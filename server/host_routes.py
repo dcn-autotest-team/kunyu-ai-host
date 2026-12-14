@@ -1,10 +1,12 @@
 """HTTP control API for the meeting host runner."""
 import asyncio
+import errno
 import json
 import os
 import re
 import tempfile
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from functools import wraps
@@ -650,6 +652,7 @@ async def agenda_update(request):
 
 
 MINUTES_LIST_LIMIT = 30
+_MINUTES_FILENAME_BYTES = 255
 
 
 def _minutes_when(text):
@@ -754,6 +757,13 @@ async def minutes_list(request):
         )
 
 
+def _minutes_error(status, message, code="invalid"):
+    return web.json_response(
+        {"code": code, "message": message}, status=status,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 async def minutes(request):
     # 指定文件优先：页面从纪要列表点进来时不再只拿“最新一份”
     file_name = request.query.get("file")
@@ -761,10 +771,14 @@ async def minutes(request):
     # 调用方是否显式提供了 meeting_id：显式提供但查不到时必须 404，
     # 绝不能回退到“最新一份”，否则会跨会议泄漏纪要。
     explicit_meeting_id = bool(str(meeting_id or "").strip())
-    if file_name:
-        if (Path(file_name).name != file_name or "\\" in file_name
+    if file_name is not None:
+        # 显式空值不能回退到最新一场。上限按含扩展名的 UTF-8 字节数计算。
+        if (not file_name or any(unicodedata.category(ch) in {"Cc", "Cs"} for ch in file_name)
+                or Path(file_name).name != file_name or "\\" in file_name
                 or Path(file_name).suffix.lower() != ".md"):
-            return web.json_response({"code": "invalid", "message": "invalid file"}, status=400)
+            return _minutes_error(400, "invalid file")
+        if len(file_name.encode("utf-8")) > _MINUTES_FILENAME_BYTES:
+            return _minutes_error(400, f"纪要文件名不能超过 {_MINUTES_FILENAME_BYTES} 字节")
     else:
         if not explicit_meeting_id and runner.brain and runner.brain.meeting_id:
             meeting_id = runner.brain.meeting_id
@@ -789,25 +803,26 @@ async def minutes(request):
         )
     # 显式指定了 meeting_id 却查不到纪要：直接 404，不回退最新一份。
     if explicit_meeting_id and not file_name:
-        return web.json_response(
-            {"code": "not_found", "message": "minutes not found"},
-            status=404, headers={"Cache-Control": "no-store"},
-        )
-    # 兼容改造前留下的 Markdown 文件
-    path = None
-    if file_name:
-        path = MINUTES_DIR / file_name
-        if path.resolve().parent != MINUTES_DIR.resolve():
-            return web.json_response({"code": "invalid", "message": "invalid file"}, status=400)
-    else:
-        latest = latest_minutes_path()
-        path = Path(latest) if latest else None
-    if not path or not path.exists():
-        return web.json_response({"code": "invalid", "message": "minutes not ready"}, status=404)
+        return _minutes_error(404, "minutes not found", "not_found")
+    # 兼容改造前留下的 Markdown 文件。直接读，避免先检查存在性再读取。
     try:
+        if file_name:
+            path = MINUTES_DIR / file_name
+            if path.resolve().parent != MINUTES_DIR.resolve():
+                return _minutes_error(400, "invalid file")
+        else:
+            latest = latest_minutes_path()
+            if not latest:
+                return _minutes_error(404, "minutes not ready")
+            path = Path(latest)
         text = await asyncio.to_thread(path.read_text, encoding="utf-8")
-    except (FileNotFoundError, IsADirectoryError):
-        return web.json_response({"code": "invalid", "message": "minutes not ready"}, status=404)
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+        return _minutes_error(404, "minutes not ready")
+    except (OSError, UnicodeDecodeError) as exc:
+        if isinstance(exc, OSError) and exc.errno == errno.ENAMETOOLONG:
+            return _minutes_error(400, "纪要文件名过长")
+        logger.warning("[HOST] minutes file read failed: %s", type(exc).__name__)
+        return _minutes_error(503, "纪要暂时不可用", "unavailable")
     return web.Response(
         text=text, content_type="text/markdown",
         headers={"Cache-Control": "no-store"},

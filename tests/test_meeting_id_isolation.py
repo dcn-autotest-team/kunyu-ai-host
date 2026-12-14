@@ -8,10 +8,12 @@
 用临时 SQLite（MEETING_DB 指向临时目录）与 aiohttp TestServer，
 不触碰 meeting_host/ 下的真实数据。
 """
+import errno
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -69,6 +71,9 @@ class _TmpDbMixin:
 class MinutesIsolationTest(_TmpDbMixin, unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self._use_tmp_db()
+        minutes_dir = patch.object(host_routes, "MINUTES_DIR", self.db.parent)
+        minutes_dir.start()
+        self.addCleanup(minutes_dir.stop)
         touch_meeting("sess-A", meeting_id="meet-A", status="closed",
                       db_path=self.db)
         close_meeting("sess-A", db_path=self.db)
@@ -85,6 +90,54 @@ class MinutesIsolationTest(_TmpDbMixin, unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.close()
+
+    async def _file_error(self, name, status, code="invalid"):
+        resp = await self.client.get("/api/host/minutes", params={"file": name})
+        self.assertEqual(resp.status, status)
+        self.assertEqual(resp.content_type, "application/json")
+        self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+        data = await resp.json()
+        self.assertEqual(data["code"], code)
+        self.assertTrue(data["message"])
+        self.assertNotIn(str(self.db.parent), str(data))
+        return data["message"]
+
+    async def test_explicit_empty_file_does_not_select_latest(self):
+        with patch.object(host_routes, "lookup_markdown") as lookup:
+            for name in ("", "   ", "notes.txt"):
+                with self.subTest(name=name):
+                    await self._file_error(name, 400)
+            lookup.assert_not_called()
+
+    async def test_filename_limit_includes_extension_and_counts_utf8_bytes(self):
+        for size in (250, 255):
+            with self.subTest(size=size):
+                await self._file_error("a" * (size - 3) + ".md", 404)
+        await self._file_error("鲲" * 84 + ".md", 404)  # 255 字节
+        with patch.object(host_routes, "lookup_markdown") as lookup:
+            for name in ("a" * 253 + ".md", "a" * 297 + ".md", "鲲" * 84 + "a.md"):
+                with self.subTest(size=len(name.encode("utf-8"))):
+                    self.assertIn("255", await self._file_error(name, 400))
+            lookup.assert_not_called()
+
+    async def test_file_selects_database_or_legacy_unicode_markdown(self):
+        name = "年度会议（第一场）\u3000Cafe\u0301 纪要.MD"
+        (self.db.parent / name).write_text("# 旧纪要", encoding="utf-8")
+        for file, expected in (("A.md", "# meeting A minutes"), (name, "# 旧纪要")):
+            with self.subTest(file=file):
+                resp = await self.client.get("/api/host/minutes", params={"file": file})
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.content_type, "text/markdown")
+                self.assertEqual(await resp.text(), expected)
+
+    async def test_legacy_file_errors_do_not_expose_exception(self):
+        for err, status, code in ((errno.ENAMETOOLONG, 400, "invalid"),
+                                  (errno.EIO, 503, "unavailable")):
+            with self.subTest(err=err):
+                failure = OSError(err, "private-detail", str(self.db.parent))
+                with patch.object(Path, "read_text", side_effect=failure):
+                    message = await self._file_error("notes.md", status, code)
+                self.assertNotIn("private-detail", message)
 
     async def test_explicit_unknown_meeting_id_returns_404(self):
         resp = await self.client.get("/api/host/minutes?meeting_id=does-not-exist")
