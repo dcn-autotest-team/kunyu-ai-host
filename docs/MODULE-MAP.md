@@ -94,6 +94,7 @@ minutes/extractor.py         从转写抽摘要与待办
 minutes/prompts.py           纪要提示词
 minutes/schema.py            纪要结构校验
 minutes/store.py             纪要落盘与检索（meeting_host/minutes）
+minutes/actions.py           纪要待办的人工负责人/截止/状态覆写 + CSV 导出（#326）
 minutes/summarizer.py        摘要器
 ```
 
@@ -120,6 +121,7 @@ share_token.py               单场纪要分享令牌：HMAC 签发/校验、过
 meeting_session.py           活跃会议的编导私有数据；不控制舞台
 rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
+minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
 programme_routes.py          节目设置 API
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话

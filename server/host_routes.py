@@ -24,6 +24,7 @@ from host.minutes.store import (
 )
 from server import deck_routes, share_token
 from server import meeting_reconcile
+from server.minutes_actions_routes import setup_minutes_actions_routes
 from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
 from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
@@ -1599,6 +1600,7 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/feed", feed)
     app.router.add_get("/api/host/minutes/list", minutes_list)
     app.router.add_get("/api/host/minutes/share", minutes_share)
+    setup_minutes_actions_routes(app)
     app.router.add_get("/api/host/minutes", minutes)
     app.router.add_get("/api/public/minutes/{token}", public_minutes)
     app.router.add_get("/api/public/minutes/{token}/recording",
