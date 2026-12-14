@@ -183,6 +183,9 @@
         if (document.body) injectButton();
         else document.addEventListener('DOMContentLoaded', injectButton);
 
+        /* #235 新手引导：纯增量、失败安全。仅步骤页加载；脚本成功后才挂入口。 */
+        loadOnboarding();
+
         /* 跨标签页 / 跨页面实时同步 */
         window.addEventListener('storage', function (event) {
             if (event.key === KEY && VALID[event.newValue]) apply(event.newValue);
@@ -200,6 +203,42 @@
             if (stored && stored !== currentTheme()) apply(stored);
             else if (!root.getAttribute('data-theme')) apply(DEFAULT_THEME);
         }, 0);
+    }
+
+    var KON_PAGES = ['index.html', 'kickoff.html', 'meeting-agenda.html',
+        'console-next.html', 'host.html', 'minutes.html'];
+
+    function loadOnboarding() {
+        try {
+            var page = location.pathname.split('/').pop() || 'index.html';
+            var params = new URLSearchParams(location.search);
+            if (KON_PAGES.indexOf(page) < 0 || window.self !== window.top ||
+                params.has('director_screen') || params.get('program_output') === '1') return;
+            if (document.querySelector('meta[http-equiv="refresh"]')) return;
+            if (!document.querySelector('link[data-kon-css]')) {
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = '/assets/onboarding.css?v=20261214e';
+                css.setAttribute('data-kon-css', '1');
+                css.onload = loadOnboarding;
+                (document.head || document.documentElement).appendChild(css);
+                return; // 样式失败时不能挂载未定位的遮罩或入口
+            }
+            if (document.querySelector('script[data-kon-js]')) return;
+            var script = document.createElement('script');
+            script.src = '/assets/js/onboarding.js?v=20261214e';
+            script.defer = true;
+            script.setAttribute('data-kon-js', '1');
+            script.onload = function () {
+                try {
+                    if (window.KunyuOnboarding && window.KunyuOnboarding.mountLauncher) {
+                        window.KunyuOnboarding.mountLauncher();
+                    }
+                } catch (e) { /* 没有入口 */ }
+            };
+            script.onerror = function () { /* 404/加载失败：页面行为不变 */ };
+            (document.head || document.documentElement).appendChild(script);
+        } catch (e) { /* 失败安全 */ }
     }
 
     /* ---- 立即执行：在首屏绘制前确定主题 ---- */
