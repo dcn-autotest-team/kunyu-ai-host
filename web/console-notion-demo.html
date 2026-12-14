@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head><meta charset="utf-8">
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
@@ -7,15 +7,20 @@
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
-  <title>编导台</title></head>
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/theme.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>编导台 · 兼容入口</title>
+</head>
 <body>
-<p>正在打开新版编导台…</p>
+<p>本页只做兼容跳转，已统一走正式入口（默认只读彩排，不会上屏）。</p>
 <script>
 (function(){
+ /* 旧的 notion 演示别名不再直接落进可接管控制台：
+    统一交给 console.html，由它补默认的只读彩排参数。 */
  var params=new URLSearchParams(location.search);
- 
- location.replace('/console-next.html'+(params.toString()?'?'+params.toString():'')+location.hash);
+ location.replace('/console.html'+(params.toString()?'?'+params.toString():'')+location.hash);
 })();
 </script>
-<p><a href="/console-legacy.html">旧版编导台</a></p>
+<p><a href="/console.html">进入编导台入口</a> · <a href="/console-legacy.html">旧版编导台</a></p>
 </body></html>

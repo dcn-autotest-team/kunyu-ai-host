@@ -10,7 +10,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LiveTalking - 虚拟摄像头控制台</title>
+    <title>虚拟摄像头控制台 · 鲲语</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
     <style>
@@ -152,6 +152,10 @@
             background: var(--kt-surface-2, rgba(255,255,255,0.055));
             color: var(--kt-text-3, #9AA0AA);
         }
+        .status-offline {
+            background: rgba(180, 83, 9, 0.12);
+            color: #B45309;
+        }
         .status-dot {
             width: 8px;
             height: 8px;
@@ -164,6 +168,18 @@
         .status-silent .status-dot {
             background: var(--kt-text-4, #6E7480);
         }
+        .status-offline .status-dot {
+            background: #B45309;
+            animation: none;
+        }
+        .engine-hint {
+            margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+            border: 1px solid rgba(180, 83, 9, 0.35);
+            background: rgba(180, 83, 9, 0.08);
+            color: #92400E; font-size: 12.5px; line-height: 1.6;
+        }
+        .engine-hint a { color: inherit; font-weight: 600; }
+        .engine-hint[hidden] { display: none !important; }
         @keyframes pulse {
             0%, 100% { opacity: 1; }
             50% { opacity: 0.5; }
@@ -357,6 +373,7 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="engine-hint" id="engineHint" role="status" hidden></div>
                     </div>
                 </div>
 
@@ -509,7 +526,7 @@
                     // 立即更新状态
                     setTimeout(checkStatus, 500);
                 } else {
-                    await KunyuDialog.notice('发送失败: ' + result.msg);
+                    await KunyuDialog.notice(engineFailureMessage(result));
                 }
             } catch (error) {
                 console.error('发送错误:', error);
@@ -541,7 +558,8 @@
                     console.log('已打断说话');
                     checkStatus();
                 } else {
-                    await KunyuDialog.notice('打断失败: ' + result.msg);
+                    await KunyuDialog.notice(/session\s*not\s*found/i.test(String(result.msg || ''))
+                        ? '引擎未连接：请先在舞台页打开画面。' : '打断失败: ' + result.msg);
                 }
             } catch (error) {
                 console.error('打断错误:', error);
@@ -558,23 +576,56 @@
                     body: JSON.stringify({ sessionid: SESSION_ID })
                 });
 
-                const result = await response.json();
-                updateStatusIndicator(result.data);
+                const result = await response.json().catch(() => ({}));
+                updateStatusIndicator(engineResultState(result, response.ok));
             } catch (error) {
                 console.error('状态检查错误:', error);
-                updateStatusIndicator(false);
+                updateStatusIndicator('error');
             }
         }
 
+        // 引擎状态与「静音」分开：session not found 是没连上引擎，不是真的静音。
+        function engineResultState(result, responseOk) {
+            if (!responseOk) return 'error';
+            if (!result || result.code !== 0) {
+                const msg = String(result && result.msg || '');
+                return /session\s*not\s*found|no\s*session/i.test(msg) ? 'offline' : 'error';
+            }
+            return result.data ? 'speaking' : 'silent';
+        }
+
+        function engineFailureMessage(result) {
+            const msg = String(result && result.msg || '');
+            if (/session\s*not\s*found|no\s*session/i.test(msg)) {
+                return '引擎未连接：请先在舞台页打开画面，再重试发送。';
+            }
+            return '发送失败：' + (msg || '未知错误');
+        }
+
         // 更新状态指示器
-        function updateStatusIndicator(isSpeaking) {
+        function updateStatusIndicator(state) {
+            if (state === true) state = 'speaking';
+            if (state === false) state = 'silent';
             const indicator = document.getElementById('statusIndicator');
-            if (isSpeaking) {
-                indicator.className = 'status-indicator status-speaking ms-auto';
-                indicator.innerHTML = '<span class="status-dot"></span><span>说话中</span>';
+            const hint = document.getElementById('engineHint');
+            const copy = {
+                speaking: ['status-speaking', '说话中'],
+                silent: ['status-silent', '静音中'],
+                offline: ['status-offline', '引擎未连接'],
+                error: ['status-offline', '引擎连接异常'],
+            }[state] || ['status-offline', '引擎未连接'];
+            indicator.className = 'status-indicator ' + copy[0] + ' ms-auto';
+            indicator.innerHTML = '<span class="status-dot"></span><span>' + copy[1] + '</span>';
+            if (state === 'offline') {
+                hint.innerHTML = '引擎会话未建立（session not found）。请先在舞台页打开画面，或点「刷新状态」。 '
+                    + '<a href="/host.html" target="_blank" rel="noopener">打开舞台页</a>';
+                hint.hidden = false;
+            } else if (state === 'error') {
+                hint.textContent = '无法连接播控引擎。请检查服务是否运行，或稍后点「刷新状态」。';
+                hint.hidden = false;
             } else {
-                indicator.className = 'status-indicator status-silent ms-auto';
-                indicator.innerHTML = '<span class="status-dot"></span><span>静音中</span>';
+                hint.hidden = true;
+                hint.textContent = '';
             }
         }
 
@@ -597,15 +648,32 @@
             renderHistory();
         }
 
-        // 渲染历史记录
+        // 渲染历史记录：用 dataset 存原文、textContent 赋值，避免引号打断 onclick 或注入。
         function renderHistory() {
             const container = document.getElementById('historyList');
-            container.innerHTML = speakingHistory.map(item => `
-                <div class="history-item" onclick="replayFromHistory('${item.text}')">
-                    <div class="time">${item.time}</div>
-                    <div class="text">${item.text}</div>
-                </div>
-            `).join('');
+            const rows = speakingHistory.map(item => {
+                const row = document.createElement('div');
+                row.className = 'history-item';
+                row.dataset.text = item.text;
+                row.setAttribute('role', 'button');
+                row.tabIndex = 0;
+                const time = document.createElement('div');
+                time.className = 'time';
+                time.textContent = item.time;
+                const text = document.createElement('div');
+                text.className = 'text';
+                text.textContent = item.text;
+                row.append(time, text);
+                row.addEventListener('click', () => replayFromHistory(item.text));
+                row.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        replayFromHistory(item.text);
+                    }
+                });
+                return row;
+            });
+            container.replaceChildren(...rows);
         }
 
         // 从历史重播
@@ -629,9 +697,15 @@
         // 加载历史
         function loadHistory() {
             const saved = localStorage.getItem('virtualcam_history');
-            if (saved) {
-                speakingHistory = JSON.parse(saved);
+            if (!saved) return;
+            try {
+                const parsed = JSON.parse(saved);
+                if (!Array.isArray(parsed)) return;
+                speakingHistory = parsed.filter(item => item && typeof item.text === 'string'
+                    && typeof item.time === 'string').slice(0, 20);
                 renderHistory();
+            } catch (error) {
+                console.error('历史记录读取失败:', error);
             }
         }
 

@@ -238,6 +238,7 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .rehearsal-bar[data-tone=down] .rb-dot{background:var(--live)}
 .rehearsal-bar #rbState{color:var(--ink);font-weight:600}
 .rehearsal-bar .rb-lease{margin-right:auto;color:var(--soft)}
+.rehearsal-bar #rbReadonly{color:var(--amber);font-weight:650}
 .rehearsal-bar button{padding:5px 12px;font-size:13px}
 .rehearsal-bar [hidden]{display:none}
 .rehearsal-bar button.is-holding,.rehearsal-bar .is-holding{background:var(--live);color:#fff;border-color:transparent}
@@ -875,7 +876,8 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
  if(id==='preview')n.toggleAttribute('data-a924-preview',!!wings);
  const named=o.kind==='avatar'&&o.avatar;
  const source=$(id+'Source');
- const label=wings?'鲲泰双翼 · 预览':o.kind==='avatar'?(named?[named.name,o.voice?.label].filter(Boolean).join(' · '):o.text):'';
+ const title=String(o.text||'').trim();
+ const label=wings?'鲲泰双翼 · 预览':o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
  if(source.textContent!==label)source.textContent=source.title=label;
  // 草稿里指定了形象就用它；否则用节目当前启用的形象，不能回退到固定宣传图。
  const avatar=o.kind==='avatar'?(o.avatar||activeAvatar):null;
@@ -895,6 +897,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
 paintDeckMonitor();
  const deckReady=rehearsalOn()&&deckTakeReady();
  $('take').disabled=takeBusy||!!override||(!deckReady&&samePicture(pv,pg));$('back').disabled=!!override||!last;$('black').disabled=override==='安全画面 · 静音';$('black').textContent=override==='画面已关 · 声音不变'?'恢复画面':'只关画面';$('panic').textContent=override==='安全画面 · 静音'?'恢复播出':'安全静音';
+ if(!rehearsalOn())$('back').title=$('back').disabled?'没有上一画面可回切':'回切到上一画面（仅一步）';
  // paint 会重置 className（has-live 跟着丢），这里按当前节目状态补回来。
  if(programLive()){if(frameTs)$('program').classList.add('has-live')}else dropLiveFrame();
  paintProgramCaption();KunyuDecks.refreshStates?.()}
@@ -2175,7 +2178,7 @@ function bindVisualApply(){
  apply.onclick=()=>{if(!draft)return;if(rehearsalOn())rehearsalPreview(draft);else stageSource(draft)};
 }
 for(const id of ['copy','kind','cueTitleStyle'])$(id).addEventListener('input',()=>{if(side==='edit')bindVisualApply()});
-$('take').onclick=()=>{last=pg;pg={...pv};rev++;frameAt=Date.now();note('模拟上屏：'+pg.text,'stage');paint();refreshDiag()};$('back').onclick=()=>{[pg,last]=[last,pg];rev++;frameAt=Date.now();note('已回切：'+pg.text,'stage');paint();refreshDiag()};
+$('take').onclick=()=>{last=pg;pg={...pv};rev++;frameAt=Date.now();note('模拟上屏：'+pg.text,'stage');paint();refreshDiag()};$('back').onclick=()=>{if(!last)return;pg=last;last=null;rev++;frameAt=Date.now();note('已回切：'+pg.text,'stage');paint();refreshDiag()};
 $('panic').onclick=()=>{override=override==='安全画面 · 静音'?'':'安全画面 · 静音';rev++;frameAt=Date.now();note(override||'已恢复模拟输出','stage');paint();refreshDiag()};$('black').onclick=()=>{override=override?'':'画面已关 · 声音不变';rev++;frameAt=Date.now();note(override||'画面已恢复','stage');paint();refreshDiag()};
 $('standby').onclick=()=>{standby=!standby;$('standby').textContent=standby?'交还自动主持':'人工待命';note(standby?'自动主持待命 · 不自动续播':'已交还 · 不补播旧句','stage')};$('say').onclick=()=>{const t=$('speech').value.trim();if(t){lastSpeech=t;note('手动播报示意：'+t,'stage');refreshDiag()}else note('请先填写口播草稿','error')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('diagView').hidden&&!dialog?.open)closeDiag()});
@@ -2544,6 +2547,7 @@ function mountRehearsal(){
  const bar=document.createElement('div');
  bar.className='rehearsal-bar';bar.setAttribute('role','status');
  bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span id="rbLease">连接中…</span>'+
+   '<span id="rbReadonly" hidden>只读彩排 · 不会上屏</span>'+
    '<button type="button" id="rbAcquire">接管播控</button>'+
    '<button type="button" id="rbRelease" hidden>交还控制</button>'+
    '<a id="rbStageOpen" href="./index.html" target="kunyu-flow-stage" rel="noopener" title="在本机打开大屏，已打开时切回该窗口" hidden>打开大屏</a>'+
@@ -3240,6 +3244,7 @@ function mountRehearsal(){
    paintStageOutputHint(KunyuRehearsal.state);
    bar.dataset.tone=!st.connected||!st.stageOnline?'down':st.writable?'live':'readonly';
    bar.title=st.lastError||(program?'当前播出 '+(program.scene||''):'');
+   $('rbReadonly').hidden=st.writable;
    gate();
    try{paintAvatarLink?.()}catch(_){}
    const entry=directorStageEntry(st,live);

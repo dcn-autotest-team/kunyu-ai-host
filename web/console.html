@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head><meta charset="utf-8">
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
@@ -7,26 +7,59 @@
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
-  <title>编导台</title></head>
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/theme.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>编导台 · 入口</title>
+  <style>
+    body { margin: 0; min-height: 100vh; background: var(--kt-page-bg, #08090C); color: var(--kt-text-1, #E8E9EC); font: 14px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    .entry { max-width: 640px; margin: 12vh auto 0; padding: 0 24px; }
+    .entry h1 { margin: 0 0 8px; font-size: 22px; }
+    .entry p { margin: 0 0 12px; color: var(--kt-text-2, #A1A1AA); }
+    .entry ul { margin: 0; padding-left: 20px; }
+    .entry li { margin: 6px 0; }
+    .entry a { color: var(--kt-red-ink, #FF6B78); }
+    .entry .fallback-note { margin-top: 18px; padding: 12px 16px; border-left: 3px solid var(--kt-red, #D7001B); background: var(--kt-surface-2, #18181B); border-radius: 8px; }
+  </style>
+</head>
 <body>
-<p>正在打开新版编导台…</p>
+<main class="entry">
+  <h1>正在打开新版编导台…</h1>
+  <p>入口跳转：默认进入只读彩排；带 <code>?rehearsal=0</code> 则进入本机演示模式，带 <code>?rehearsal=1&amp;remote=1</code> 可接管真实播控。</p>
+  <div class="fallback-note" role="status">
+    <p>如果页面没有自动跳转（浏览器禁用或未加载 JavaScript），请直接选择：</p>
+    <ul>
+      <li><a href="/console-next.html?rehearsal=1&amp;remote=1">新版编导台 · 只读彩排（不接管、不会上屏）</a></li>
+      <li><a href="/console-next.html">新版编导台 · 本机演示（只改本机画面）</a></li>
+      <li><a href="/console-legacy.html">旧版编导台（回滚入口）</a></li>
+      <li><a href="/index.html">返回首页</a></li>
+    </ul>
+  </div>
+</main>
 <script>
 (function(){
  var params=new URLSearchParams(location.search);
  /* 交接单直接进完整议程工作区编辑；改完从工作区「交给正式编导台」回到编导台（agenda=loaded）。 */
  if(params.get('agenda')==='handoff'){
-   var plan='',target='/meeting-agenda.html';try{plan=sessionStorage.getItem('kunyu.console.agenda')||'';}catch(e){}
+   var plan='',target='/meeting-agenda.html',fragment='';
+   try{plan=sessionStorage.getItem('kunyu.console.agenda')||'';}catch(e){}
    if(plan){
      /* 交接单走一次性 sessionStorage（#handoff），不把整份 JSON 塞进地址栏；存储不可用时退回 fragment。 */
-     try{sessionStorage.setItem('kunyu.meeting-agenda.incoming',plan);target+='#handoff';}
-     catch(e){target+='#plan='+encodeURIComponent(plan);}
+     try{sessionStorage.setItem('kunyu.meeting-agenda.incoming',plan);fragment='#handoff';}
+     catch(e){fragment='#plan='+encodeURIComponent(plan);}
    }
-   location.replace(target);
+   params.delete('agenda');
+   var rest=params.toString();
+   /* 令牌等调用方参数原样带到议程页，别再丢一遍。 */
+   location.replace(target+(rest?'?'+rest:'')+fragment);
    return;
  }
- params.delete('rehearsal');params.delete('remote');params.set('rehearsal','1');params.set('remote','1');
+ /* 只补默认值，不覆盖调用方显式传入的 rehearsal / remote：
+    两者都没给时仍是安全的只读彩排；显式 rehearsal=0 得到本机演示。 */
+ if(!params.has('rehearsal')&&!params.has('remote')){
+   params.set('rehearsal','1');params.set('remote','1');
+ }
  location.replace('/console-next.html'+(params.toString()?'?'+params.toString():'')+location.hash);
 })();
 </script>
-<p><a href="/console-legacy.html">旧版编导台</a></p>
 </body></html>
