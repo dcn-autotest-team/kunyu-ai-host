@@ -54,6 +54,38 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["data"]["default_voice"], "zh_meet_m01")
         self.assertFalse(self.path.exists())
 
+    async def test_missing_voice_never_creates_or_replaces_settings(self):
+        async with self.client.post("/api/programme", json={}) as resp:
+            self.assertEqual(resp.status, 400)
+            self.assertEqual((await resp.json())["message"], "voice is required")
+        self.assertFalse(self.path.exists())
+
+        # Older settings need not have updated_by. Even metadata must survive a bad POST.
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        original = b'{"version":1,"voice":"zh_spark_yanglan","updated_at":42}'
+        self.path.write_bytes(original)
+        with mock.patch("server.programme_routes._known_voices") as library:
+            for body in ({"avatar": "tpl_other"}, {"actor": "director"},
+                         *({"voice": value} for value in
+                           (None, False, True, 0, 1, [], {}, " ", "\t\n", "\u3000"))):
+                with self.subTest(body=body):
+                    async with self.client.post("/api/programme", json=body) as resp:
+                        self.assertEqual(resp.status, 400)
+                        self.assertEqual((await resp.json())["code"], "invalid")
+                    self.assertEqual(self.path.read_bytes(), original)
+                    self.assertEqual(programme_state.programme_voice(), "zh_spark_yanglan")
+            library.assert_not_awaited()
+
+    async def test_legacy_empty_override_still_loads_and_can_be_updated(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text('{"version":1,"voice":"","updated_at":42}', encoding="utf-8")
+        async with self.client.get("/api/programme") as resp:
+            data = (await resp.json())["data"]
+        self.assertEqual((data["voice"], data["default_voice"]), ("", "zh_meet_m01"))
+        async with self.client.post("/api/programme", json={"voice": "  clone_1  "}) as resp:
+            self.assertEqual(resp.status, 200)
+        self.assertEqual(programme_state.programme_voice(), "clone_1")
+
     async def test_post_persists_voice_and_get_reads_it_back(self):
         async with self.client.post("/api/programme",
                                     json={"voice": "zh_meet_m01", "actor": "director"}) as resp:
@@ -73,13 +105,19 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def test_empty_voice_clears_override(self):
         async with self.client.post("/api/programme", json={"voice": "clone_1"}) as resp:
             self.assertEqual(resp.status, 200)
-        async with self.client.post("/api/programme", json={"voice": ""}) as resp:
+        async with self.client.post("/api/programme", json={"voice": "", "actor": "desk"}) as resp:
             self.assertEqual(resp.status, 200)
             payload = await resp.json()
         self.assertEqual(payload["data"]["voice"], "")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("voice", saved)
+        self.assertEqual(saved["updated_by"], "desk")
+        self.assertEqual(programme_state.load(), payload["data"])
 
     async def test_control_token_required_when_configured(self):
         with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "secret"}, clear=False):
+            async with self.client.post("/api/programme", json={}) as resp:
+                self.assertEqual(resp.status, 401)
             async with self.client.post("/api/programme", json={"voice": "clone_1"}) as resp:
                 self.assertEqual(resp.status, 401)
             async with self.client.post(
@@ -183,6 +221,15 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
         async with self.client.post("/api/tts/preview", json={"text": "开场"}) as resp:
             self.assertEqual(resp.status, 200)
         self.assertEqual(self.calls[0]["voice"], "zh_meet_m01")
+
+    async def test_only_explicit_reset_switches_preview_to_default(self):
+        await self._save_voice("zh_spark_yanglan")
+        for body, expected_status in (({}, 400), ({"voice": ""}, 200)):
+            async with self.client.post("/api/programme", json=body) as resp:
+                self.assertEqual(resp.status, expected_status)
+            async with self.client.post("/api/tts/preview", json={"text": "开场"}) as resp:
+                self.assertEqual(resp.status, 200)
+        self.assertEqual([call["voice"] for call in self.calls], ["zh_spark_yanglan", "zh_meet_m01"])
 
     async def test_ignores_page_selected_voice(self):
         await self._save_voice("zh_spark_yanglan")

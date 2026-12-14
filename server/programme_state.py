@@ -80,12 +80,18 @@ def save(voice: str, actor: str = "") -> Dict[str, Any]:
     data["updated_at"] = int(time.time())
     data["updated_by"] = str(actor or "").strip()[:MAX_ACTOR_LEN]
 
+    # 恢复默认只移除覆盖项，不把空音色或当下的 REF_FILE 固化到文件。
+    # _clean 会为新旧文件补齐相同的 API 返回结构。
+    stored = dict(data)
+    if not data["voice"]:
+        del stored["voice"]
+
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=2)
+            json.dump(stored, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_name, path)

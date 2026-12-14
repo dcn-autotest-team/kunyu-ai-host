@@ -117,7 +117,15 @@ async def set_programme(request: web.Request) -> web.Response:
         return _json({"code": "invalid", "message": "invalid JSON"}, 400)
     if not isinstance(body, dict):
         return _json({"code": "invalid", "message": "expected a JSON object"}, 400)
-    voice = str(body.get("voice") or "").strip()
+    # 单字段接口，只有显式的 "" 才是编导台「恢复服务端默认音色」。
+    if "voice" not in body:
+        return _json({"code": "invalid", "message": "voice is required"}, 400)
+    raw_voice = body["voice"]
+    if not isinstance(raw_voice, str):
+        return _json({"code": "invalid", "message": "voice must be a string"}, 400)
+    voice = raw_voice.strip()
+    if raw_voice and not voice:
+        return _json({"code": "invalid", "message": "voice cannot be whitespace"}, 400)
     if len(voice) > programme_state.MAX_VOICE_LEN:
         return _json({"code": "invalid", "message": "voice name too long"}, 400)
     if voice:
