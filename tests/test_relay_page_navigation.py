@@ -109,6 +109,7 @@ async def run():
                                     assert u.fragment == fragment, u.fragment
                                 print("PASS", prefix or "/", label, u.path, status, flush=True)
                         cases = [
+                            ("english-templates", "index-en.html", "templates.html", "Avatar template library"),
                             ("docs-plan", "docs.html", "kickoff.html", "编排节目单", False),
                             ("docs-rehearsal", "docs.html", "meeting-agenda.html", "议程彩排", False),
                             ("minutes-history", "minutes.html", "history.html", "全部会议历史", False),
