@@ -186,6 +186,27 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await expect(p.locator('#liveDeckTitle')).to_have_text('报告')
         await expect(p.locator('#takeDeck')).to_be_disabled()
 
+
+    async def test_delete_library_deck_from_console(self):
+        from aiohttp import ClientSession
+        deck='a'*32;folder=deck_routes.ROOT/deck;folder.mkdir(parents=True)
+        Image.new('RGB',(320,180),'red').save(folder/'1.jpg')
+        (folder/'meta.json').write_text(json.dumps({
+            'title':'报告','pages':1,'created_at':'2026-12-14T00:00:00Z'}),encoding='utf-8')
+        p = await self.browser.new_page(viewport={'width':1280,'height':900})
+        await p.add_init_script("""sessionStorage.setItem('kunyu.console.agenda',JSON.stringify({
+          cues:[{id:'first',title:'开场'}]
+        })); window.confirm=()=>true""")
+        await p.goto(self.base+'console-next.html')
+        await p.locator('[data-tab=materials]').click()
+        await expect(p.locator('#list .deck-file')).to_have_count(1)
+        await p.locator('#list .doc-delete').click()
+        await expect(p.locator('#list .deck-file')).to_have_count(0)
+        await expect(p.get_by_text('已删除《报告》')).to_be_visible()
+        async with ClientSession() as client:
+            async with client.get(self.base+'api/show/decks') as res:
+                self.assertEqual((await res.json())['decks'], [])
+
     async def test_reject_bad_file(self):
         from aiohttp import ClientSession, FormData
         async with ClientSession() as client:
