@@ -42,6 +42,36 @@ jobs:
             node --test "$suite"
           done
 
+  # 首页真浏览器回归（入口点击/会议门禁 + 误报重连/真断线恢复）。
+  # 只起本机 aiohttp 假服务与真 Playwright Chromium，不连 150 的任何服务。
+  # 依赖/浏览器缺失、或有用例 skip 时这一步必须红：不许 || true，不许只靠
+  # 单测文本映射判绿（严格判定在 scripts/ci_browser_gate.py）。
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: 安装浏览器测试依赖（aiohttp + 与本地验证一致的 Playwright）
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install aiohttp "playwright==1.62.0"
+      - name: 安装 Chromium（含系统依赖）
+        run: python -m playwright install --with-deps chromium
+      - name: 浏览器预检（真的启动一次 Chromium，缺浏览器直接失败）
+        run: python scripts/ci_browser_gate.py --preflight-only
+      - name: 首页真浏览器回归（脚本见 scripts/ci_browser_modules.txt，不允许 skip）
+        run: python scripts/ci_browser_gate.py
+      - name: 失败时上传截图现场
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-artifacts
+          path: test-artifacts/
+          if-no-files-found: ignore
+
   # 150 上的真门禁（单测门/组件门/E2E-A/B）不在这里跑：
   #   bash scripts/ci.sh fast   # dry-run + unit-only + 文档引用门，约 1 分钟
   #   bash scripts/ci.sh full   # 五道门 + 全量单测，需要空闲环境
