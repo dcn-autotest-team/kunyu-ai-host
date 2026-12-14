@@ -39,7 +39,7 @@
     // consume the portable plan's size budget or become a stage instruction.
     let portable = record.plan;
     if (!key && ['native', 'a924-glide-b'].includes(portable.stage_presenter)) {
-      const {stage_presenter, ...plan} = portable;
+      const {stage_presenter, stage_host, ...plan} = portable;
       portable = plan;
     }
     const active = importPlan(JSON.stringify(portable)).filter(c => c.minutes > 0);

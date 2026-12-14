@@ -197,9 +197,34 @@ async def _tts_profile(request: web.Request) -> tuple[str, str, int]:
     return _tts_base(request), voice, data.get("updated_at", 0)
 
 
-async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0) -> tuple[bytes, str, str]:
-    """按节目音色合成 WAV，音色只能来自 /api/programme + 服务端默认值。"""
+async def _rehearsal_voice(request: web.Request, ref: object) -> str:
+    """Only an authorized, saved rehearsal version may supply a local voice."""
+    from server.rehearsal_plan import REHEARSAL_READER, PlanCorrupt, valid_rundown_id
+    reader = request.app.get(REHEARSAL_READER)
+    if not reader or not reader[1](request):
+        raise SynthError(403, "forbidden", "请从已授权的编导台试听本场主持人。")
+    if not isinstance(ref, dict) or not valid_rundown_id(ref.get("rundown_id")) or (
+            type(ref.get("version")) is not int or ref["version"] < 1):
+        raise SynthError(400, "invalid", "请重新载入本场彩排。")
+    try:
+        record = await reader[0].load(ref["rundown_id"], "")
+    except (PlanCorrupt, OSError) as exc:
+        raise SynthError(503, "unavailable", "暂时读不到彩排，请稍后重试。") from exc
+    plan = (record or {}).get("plan") or {}
+    host = plan.get("stage_host")
+    if (not record or record.get("rundown_id") != ref["rundown_id"] or record["version"] != ref["version"]
+            or plan.get("schema") != "kunyu-kickoff-plan/1" or not isinstance(host, dict)
+            or not isinstance(host.get("voice"), str)):
+        raise SynthError(409, "plan_changed", "彩排已更新，请重新载入本场节目单。")
+    return host["voice"]
+
+
+async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0,
+                     rehearsal=None) -> tuple[bytes, str, str]:
+    """只读服务端节目音色；显式彩排引用使用该版本保存的音色，不写公共设置。"""
     base, voice, _ = await _tts_profile(request)
+    if rehearsal is not None:
+        voice = await _rehearsal_voice(request, rehearsal)
     if not base:
         raise SynthError(503, "unavailable", "TTS_SERVER 未配置")
 
@@ -266,7 +291,7 @@ async def preview_tts(request: web.Request) -> web.Response:
         }, 400)
 
     try:
-        audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT)
+        audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT, rehearsal=body.get("rehearsal"))
     except SynthError as exc:
         return _json({"code": exc.code, "message": exc.message}, exc.status)
     return web.Response(
@@ -322,7 +347,7 @@ async def agenda_video(request: web.Request) -> web.Response:
         }, 429)
     async with lock:
         try:
-            audio, voice, _ctype = await _synth_wav(request, text, _AGENDA_TTS_TIMEOUT)
+            audio, voice, _ctype = await _synth_wav(request, text, _AGENDA_TTS_TIMEOUT, rehearsal=body.get("rehearsal"))
         except SynthError as exc:
             return _json({"code": exc.code, "message": exc.message}, exc.status)
 

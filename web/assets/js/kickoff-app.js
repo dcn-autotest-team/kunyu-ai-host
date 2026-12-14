@@ -13,7 +13,7 @@
       if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
       return new Promise(resolve => {
         const script = document.createElement('script');
-        script.src = './assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan';
+        script.src = './assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&pair=1';
         script.defer = true;
         script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
         script.onerror = () => resolve(null);
@@ -874,6 +874,25 @@
     if (resumedFromBack) say('已从议程彩排返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
     restoreDraft();
     render();
+    if (standalone && !params.get('meeting_key')) {
+      const current = () => JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || 'null');
+      const existing = () => current()?.rundownId || params.get('rundown') || sessionStorage.getItem('kunyu.rehearsal.rundown.v1') || '';
+      const hostButton = el('planHostEdit');
+      try {
+        if (!current()?.meetingWorkspaceKey) window.KunyuRehearsalHost?.mount(hostButton, {
+          context(save) {
+            if (current()?.meetingWorkspaceKey || state.mode === 'program') throw Error('请先结束模拟播出。');
+            if (!save) return {id:existing(),legacy:filePlan || resumedFromBack};
+            const plan = JSON.parse(outgoingPlan());
+            const id = planRundown();
+            boundScope = draftScope();
+            storeDraft();
+            return {id, plan};
+          },
+          saved(name, voice) { hostButton.textContent = name+' · '+voice; say('本场主持人已保存，可带去彩排。'); }
+        });
+      } catch { /* Limited storage: keep the original local-only editor. */ }
+    }
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();

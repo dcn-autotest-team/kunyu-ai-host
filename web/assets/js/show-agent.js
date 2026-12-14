@@ -1366,6 +1366,10 @@
     // A primary may briefly present a candidate to prove actual pixels. Only ShowState
     // commits it. Never let a lost ACK/socket leave an uncommitted choice on the projector.
     let pendingPresenter = null, lastPresenterAttempt = 0;
+    function presenterContext(s) {
+        return JSON.stringify([s.display, s.program, s.graphic?.program, s.avatar?.desired, s.meeting?.instance_id,
+            s.meeting?.running, s.meeting?.state, s.meeting?.started_at, s.meeting?.event_id]);
+    }
     function finishPresenter(restore, only) {
         if (!pendingPresenter || (only && pendingPresenter !== only)) return;
         clearTimeout(pendingPresenter.timer); pendingPresenter = null;
@@ -1411,7 +1415,17 @@
                 finishPresenter(true);
             return false;
         }
-        finishPresenter(false);  // the following authoritative application reconciles the actual surface
+        // A media reconnect schedules a read-only full sync. Its unchanged
+        // snapshot must not erase an in-flight two-frame presenter audition.
+        // Continue applying audio, safety and all other state as usual.
+        const probe = pendingPresenter;
+        const audition = probe && options.syncSource === probe.ws && probe.ws === st.ws &&
+            revisionEqual && revision === probe.revision && !st.standby && !st.viewer && !document.hidden &&
+            stageAudioLease?.id === probe.lease && stageAudioLease?.control_run === probe.run &&
+            state.lease?.id === probe.lease && state.lease?.control_run === probe.run &&
+            probe.sid && probe.sid === readSessionId() && (!state.avatar?.sessionid || probe.sid === state.avatar.sessionid) &&
+            presenterContext(state) === probe.context;
+        if (!audition) finishPresenter(false);
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
@@ -1443,7 +1457,7 @@
 
         const scene = applyProgram(state.program || {});
         applyGraphic(state.graphic || {}, scene);
-        window.KunyuStagePresenter?.apply(state);
+        if (!audition) window.KunyuStagePresenter?.apply(state);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         refreshStageClip();
@@ -2003,7 +2017,8 @@
                             throw Error('舞台状态已变化');
                         lastPresenterAttempt = args.attempt;
                         finishPresenter(false);
-                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0};
+                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0,
+                            ws:sourceWs,revision:msg.revision,sid:readSessionId(),context:presenterContext(st.state)};
                         attempt.timer = setTimeout(() => finishPresenter(true,attempt), 2600);
                         try {
                             window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
@@ -2164,7 +2179,7 @@
                 if (st.stopped || st.ws !== source) return;
                 const data = body && body.data;
                 const state = extractState(data);
-                if (state) applyState(state, {force: true});
+                if (state) applyState(state, {force: true, syncSource: source});
             })
             .catch(function (e) {
                 console.debug('[ShowAgent] state sync failed:', e);

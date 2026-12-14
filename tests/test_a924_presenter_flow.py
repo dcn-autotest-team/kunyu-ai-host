@@ -190,6 +190,47 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         lease=await state.execute(dict(action='lease_acquire',args={'ttl_sec':40},actor='fixture',command_id='lease'),deliver=self)
         await self.push_state(state.snapshot())
         return lease['lease_id']
+    async def test_same_revision_media_refresh_does_not_cancel_presenter_audition(self):
+        await self.boot_stage()
+        lease=await self.fixture_lease()
+        requested,release=asyncio.Event(),asyncio.Event()
+        self.addCleanup(release.set)
+
+        async def delay_media_refresh(route):
+            # Hold the real snapshot from syncNow until the trial is drawn.
+            snapshot=self.state.snapshot()
+            requested.set()
+            await release.wait()
+            await route.fulfill(json={'code':0,'data':snapshot})
+
+        stage=self.stage
+        await stage.route('**/api/show/state',delay_media_refresh)
+        await stage.evaluate('ShowAgent.syncNow()')
+        await asyncio.wait_for(requested.wait(),3)
+        # Pause only the trial's animation frames. The actual stage must
+        # still paint the requested surface and generate its own ACK.
+        await stage.evaluate("""() => {
+            const raf=window.requestAnimationFrame.bind(window), queued=[];
+            window.requestAnimationFrame=fn=>document.querySelector('.a924-programme-plane')
+                ? -queued.push(fn) : raf(fn);
+            window.resumeFrames=()=>{window.requestAnimationFrame=raf;queued.forEach(fn=>raf(fn))};
+        }""")
+        self.ws.send(json.dumps(dict(type='command',id='audition',action='presenter_set',
+            args=dict(lease_id=lease,presenter='a924-glide-b',attempt=1),revision=self.state.snapshot()['revision'])))
+        await stage.locator('.a924-programme-plane').wait_for(state='attached',timeout=1200)
+        await stage.evaluate("window.addEventListener('kunyu-show-meeting-state',()=>window.refreshed=true,{once:true})")
+        release.set()
+        await self.wait(stage,"window.refreshed===true",timeout=1)
+        await stage.evaluate("resumeFrames()")
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')",timeout=2)
+        for _ in range(30):
+            if self.acks:break
+            await asyncio.sleep(.03)
+        self.assertEqual([(r['id'],r['ok']) for r in self.acks],[('audition',True)])
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
+        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+        self.assertFalse(self.stage_events)
+
     async def test_primary_orphaned_audition_expires_without_any_authoritative_write(self):
         await self.boot_stage();lease=await self.fixture_lease()
         # Simulate loss of all server frames after the primary completed its two-sided audition.
@@ -387,6 +428,73 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.wait_for_url('**/console-next.html?**')
         await desk.locator('#directorConsentSkip').click()
         await desk.locator('[data-source=avatar]').click()
+
+    async def test_rehearsal_pair_prefills_formal_preview_without_activating_live_equipment(self):
+        await self.console.set_viewport_size({'width':390,'height':844})
+        run=await self.new_programme(from_home=True)
+        desk=self.console
+        await desk.set_viewport_size({'width':390,'height':844})
+        for path,data in {
+            'avatar':dict(avatars=[
+                dict(avatar_id='tpl_t16',name='原真人',status='completed',in_use=True),
+                dict(avatar_id='tpl_t13',name='暖光女主持',status='completed',in_use=False)],
+                procedural_presenters=[dict(id='a924-glide-b',name='鲲泰双翼',kind='procedural-stage')]),
+            'host/voices':dict(voices=['fixture','other'],display_names={'other':'沈温言'}),
+        }.items():
+            async def reply(r,request=None,body=data):
+                await r.fulfill(json={'code':0,'data':body})
+            await desk.route('**/api/'+path,reply)
+        await desk.locator('#agendaHostEdit').click()
+        await desk.locator('#planHostFace').select_option('tpl_t13')
+        await desk.locator('#planHostVoice').select_option('other')
+        await desk.locator('#planHostConfirm').click()
+        await desk.locator('#planHostChoice').wait_for(state='hidden')
+        pair=dict(avatar_id='tpl_t13',voice='other')
+        stored=await self.plans.load(run)
+        self.assertEqual(stored['plan']['stage_host'],pair)
+        self.assertEqual(stored['plan']['stage_presenter'],'native')
+        self.assertEqual(stored['meeting_key'],'')
+        await desk.locator('.kt-flow-next').click()
+        await desk.get_by_role('button',name='载入节目单').click()
+        await desk.wait_for_url('**/console-next.html?**')
+        await desk.locator('#directorConsentSkip').click()
+        summary=desk.locator('#rehearsalHostSummary')
+        await summary.wait_for()
+        self.assertIn('暖光女主持 · 沈温言',await summary.inner_text())
+        self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'native')
+        self.assertEqual(await desk.locator('#draftHostVoice').input_value(),'other')
+        self.assertEqual(await desk.evaluate('avatarDraft.rehearsalHost'),pair)
+        await desk.locator('.host-profile details summary').click()
+        await desk.locator('#draftHostVoice').select_option('fixture')
+        self.assertIsNone(await desk.evaluate('avatarDraft.rehearsalHost'))
+        self.assertEqual((await self.plans.load(run))['plan']['stage_host'],pair)
+        self.assertEqual(self.posts,[])
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+
+    async def test_rehearsal_host_conflict_requires_explicit_local_choice(self):
+        await self.rehearsal_fixture()
+        run=await self.new_programme()
+        desk=self.console
+        await desk.route('**/api/host/voices',lambda r:r.fulfill(json={
+            'code':0,'data':{'voices':['fixture','other']}}))
+        await desk.locator('#agendaHostEdit').click()
+        await desk.locator('#planHostFace').select_option('tpl_t16')
+        await desk.locator('#planHostVoice').select_option('other')
+        old=await self.plans.load(run)
+        remote=dict(old['plan'],stage_host={'avatar_id':'a924-glide-b','voice':'fixture'})
+        saved=await self.plans.save(rundown_id=run,meeting_key='',actor='B',version=old['version'],plan=remote)
+        await desk.locator('#planHostConfirm').click()
+        conflict=desk.locator('#kunyuPlanConflict')
+        await conflict.wait_for()
+        self.assertEqual(await self.plans.load(run),saved)
+        await conflict.get_by_role('button',name='保留本地').click()
+        await conflict.wait_for(state='hidden')
+        updated=await self.plans.load(run)
+        self.assertEqual(updated['version'],saved['version']+1)
+        self.assertEqual(updated['plan']['stage_host'],dict(avatar_id='tpl_t16',voice='other'))
+        self.assertEqual(updated['plan']['stage_presenter'],'native')
+        self.assertEqual(await desk.locator('#agendaProgrammeAvatar').text_content(),'原真人')
+        self.assertEqual(self.posts,[])
 
     async def test_host_handoff_hash_covers_preference_and_rejects_old_or_foreign_link(self):
         import hashlib

@@ -232,6 +232,11 @@ def _plan_bytes(plan: Dict[str, Any]) -> Optional[int]:
         return None
 
 
+# Reuse this installation's exact store and authorization check for isolated
+# programme-voice previews. No new route and no live meeting lookup.
+REHEARSAL_READER = web.AppKey("rehearsal_reader", tuple)
+
+
 def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
                                 root=None, clock=None) -> RehearsalPlanStore:
     """Register GET/PUT on ``/api/show/rehearsal-plan`` (plus explicit 405 guards).
@@ -240,6 +245,7 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
     unconfigured token installation yields a no-op allow (same as other routes).
     """
     store = RehearsalPlanStore(root, clock=clock)
+    app[REHEARSAL_READER] = (store, authorized)
 
     async def get_plan(request: web.Request) -> web.Response:
         if not authorized(request):
