@@ -275,10 +275,10 @@ LOSS_INIT_SCRIPT = r"""
 
 
 class HostConnectionLossTest(unittest.TestCase):
-    """画面建立后底层连接 failed，页面不能继续装作「画面已打开」。
+    """画面建立后底层连接 failed，页面不能继续装作「画面已连接」。
 
     旧代码没有任何 connectionstatechange 处理：pc 挂在 failed 且不清空，
-    stage 仍停在 live，视频停在最后一帧，角标继续写「画面已打开」。
+    stage 仍停在 live，视频停在最后一帧，角标继续写「画面已连接」。
     """
 
     @classmethod
@@ -320,7 +320,7 @@ class HostConnectionLossTest(unittest.TestCase):
             )
             self.assertIsNone(state["sid"], state)
             self.assertNotEqual(state["retry"], "none", state)
-            self.assertEqual(state["badge"], "画面没有打开", state)
+            self.assertEqual(state["badge"], "画面连接失败", state)
             # 重新连接可用：第二次 /offer 必须发出去
             page.evaluate("retryOpen()")
             page.wait_for_function("window.__offerRequests.length === 2", timeout=4000)

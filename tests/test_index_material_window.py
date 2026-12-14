@@ -112,7 +112,7 @@ class MaterialWindowTest(unittest.TestCase):
                     closed = self.assert_readable(w, h)
                     if w > 900:
                         self.assertGreater(closed, opened)
-                    p.get_by_role("button", name="屏幕资料", exact=True).tap()
+                    p.get_by_role("button", name="会议资料（大屏展示）", exact=True).tap()
                     self.assertTrue(p.locator(CLOSE).evaluate("el => el === document.activeElement"))
                     self.assertEqual(p.locator(TOGGLE).get_attribute("aria-expanded"), "true")
                     self.assertIn("年度计划", p.locator(PANEL).inner_text())

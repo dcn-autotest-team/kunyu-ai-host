@@ -99,13 +99,13 @@ test('signaling success alone does not advertise or enable starting; the first f
     const h=harness(); await h.run('connect()');
     assert.equal(h.run('sessionid'),'fixture-1');
     for(const id of ['btnStart','btnStartTop','btnPlaybackOnly']) assert.equal(h.el(id).disabled,true,id);
-    assert.doesNotMatch(h.el('startHint').textContent,/画面已打开/);
+    assert.doesNotMatch(h.el('startHint').textContent,/画面已连接/);
     h.track(); h.el('video').dispatchEvent(new Event('playing'));
     assert.notEqual(h.run('stagePhase'),'live');
     h.frame();
     for(const id of ['btnStart','btnStartTop','btnPlaybackOnly']) assert.equal(h.el(id).disabled,false,id);
-    assert.equal(h.el('sessionBadgeText').textContent,'画面已打开');
-    assert.match(h.el('startHint').textContent,/画面已打开/);
+    assert.equal(h.el('sessionBadgeText').textContent,'画面已连接');
+    assert.match(h.el('startHint').textContent,/画面已连接/);
 });
 test('no track after a successful answer becomes explicitly retryable and a late frame recovers without a new offer',async()=>{
     const h=harness(); await h.run('connect()'); h.advance(26000);
@@ -116,7 +116,7 @@ test('no track after a successful answer becomes explicitly retryable and a late
     h.track(); assert.match(h.el('videoStatusSub').textContent,/解码/);
     h.frame(); h.advance(90000);
     assert.equal(h.offers,1); assert.equal(h.starts,0);
-    assert.equal(h.el('sessionBadgeText').textContent,'画面已打开');
+    assert.equal(h.el('sessionBadgeText').textContent,'画面已连接');
 });
 test('a standard streamless track is attached; metadata and zero-sized video do not unlock the host',async()=>{
     const h=harness(); const v=h.el('video'); v.requestVideoFrameCallback=undefined;

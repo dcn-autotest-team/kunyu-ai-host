@@ -1436,7 +1436,6 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="19" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
-    <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6"/><path d="M10 3v6l-5 10a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 19l-5-10V3"/><path d="M7.5 14h9"/></symbol>
 </svg>
 
 <div class="topline"></div>
@@ -1454,7 +1453,7 @@
             </a>
             <span class="kt-status-pill" id="sessionBadge">
                 <span class="kt-dot is-off"></span>
-                <span id="sessionBadgeText">画面未打开</span>
+                <span id="sessionBadgeText">画面未连接</span>
             </span>
             <div class="kt-header-actions">
                 <button type="button" class="kt-btn kt-btn-secondary" onclick="openKbManage()">
@@ -1475,9 +1474,6 @@
                         <svg class="kt-icon" aria-hidden="true"><use href="#i-activity"/></svg>管理工作台
                     </a>
                     <a class="kt-link" href="/index.html" aria-label="返回主页" title="返回主页"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#home"/></svg><span>返回主页</span></a>
-                    <a class="kt-btn kt-btn-secondary" id="baselineEntry" href="/host.html?baseline=1" title="双人会议回归 · 测试页" aria-label="打开双人会议回归测试页">
-                        <svg class="kt-icon" aria-hidden="true"><use href="#i-test"/></svg>测试
-                    </a>
                 </div>
             </div>
         </div>
@@ -1508,7 +1504,7 @@
                                 title="开始听会">
                             <svg class="kt-icon" aria-hidden="true"><use href="#i-broadcast"/></svg>开始听会
                         </button>
-                        <a id="baselineLink" class="kt-btn kt-btn-secondary" href="?baseline=1">双人会议回归</a>
+                        <a id="baselineLink" class="kt-btn kt-btn-secondary" href="?baseline=1" hidden>双人会议回归</a>
                         <button class="kt-btn kt-btn-primary" id="btnConnect" onclick="connect()">
                             <svg class="kt-icon" aria-hidden="true"><use href="#i-plug"/></svg><span class="kt-open-copy">连接画面</span><span class="kt-reconnect-copy">重连画面</span>
                         </button>
@@ -1557,22 +1553,22 @@
                         </div>
                     </div>
                     <aside class="host-sidebar" id="hostStageSidebar" role="region"
-                           aria-label="屏幕资料：表格与图表原文" hidden>
+                           aria-label="会议资料：大屏正在展示的表格与图表原文" hidden>
                         <div class="ss-head">
                             <div class="ss-head-copy">
                                 <div class="ss-title-row">
-                                    <span class="ss-title">屏幕资料</span>
+                                    <span class="ss-title">会议资料</span>
                                     <span class="ss-kind" data-ss-kind>资料</span>
                                 </div>
-                                <span class="ss-auto" title="自动同步最新资料"
-                                      aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动同步</span>
+                                <span class="ss-auto" title="大屏正在展示的资料，自动同步最新页"
+                                      aria-label="大屏正在展示的资料，自动同步最新页"><i aria-hidden="true"></i>大屏展示 · 自动同步</span>
                             </div>
                             <div class="ss-head-tools">
                                 <button type="button" class="ss-close" onclick="closeHostStageSidebar()"
-                                        aria-label="关闭屏幕资料" title="关闭屏幕资料">×</button>
+                                        aria-label="关闭会议资料层" title="关闭会议资料层">×</button>
                             </div>
                         </div>
-                        <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
+                        <div class="ss-body" data-ss-body tabindex="0" aria-label="会议资料内容，可滚动"></div>
                         <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
                             滚动查看完整资料 <span aria-hidden="true">↓</span>
                         </button>
@@ -1584,7 +1580,7 @@
                         <div class="stage-top">
                             <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
                             <div class="stage-top-right">
-                                <span class="stage-live"><span class="dot" id="stageDot"></span><span id="stageLiveText">未打开</span></span>
+                                <span class="stage-live"><span class="dot" id="stageDot"></span><span id="stageLiveText">未连接</span></span>
                                 <span class="stage-countdown" id="stageCountdown" role="timer" aria-live="off" hidden></span>
                             </div>
                         </div>
@@ -1623,7 +1619,7 @@
                 </div>
                 <div class="kt-sound-bar">
                     <button type="button" class="kt-sound-toggle" onclick="toggleSoundSettings()" aria-expanded="false" aria-controls="soundSettings" id="soundToggle">收音设置</button>
-                    <span class="kt-sound-bar-text" id="soundSummary">收音：未开始</span>
+                    <span class="kt-sound-bar-text" id="soundSummary">收音：未开启</span>
                 </div>
                 <div class="kt-sound-settings" id="soundSettings">
                     <div class="kt-toolbar">
@@ -1689,6 +1685,7 @@
 
             <article class="kt-card" id="baselinePanel" hidden style="padding:16px">
                 <div class="kt-card-title">双人会议回归 · 现场对照</div>
+                <a class="kt-btn kt-btn-secondary" id="baselineExit" href="/host.html">退出测试，返回主持页</a>
                 <p id="baselineState" role="status">正在准备回归场景…</p>
                 <p id="baselineCue"></p>
                 <button class="kt-btn kt-btn-primary" type="button" id="baselinePlay" hidden>开启声音并开始</button>
@@ -1750,7 +1747,7 @@
                         <span id="asrText">未开始</span>
                     </span>
                 </div>
-                <div class="kt-hero-text" id="runStatus">本场尚未开始</div>
+                <div class="kt-hero-text" id="runStatus">会议未开始</div>
                 <div class="kt-ai-state" id="aiState" data-state="closed" role="status" aria-live="polite" aria-atomic="true">
                     <span class="kt-ai-dot" aria-hidden="true"></span><span id="aiStateText">未开始</span>
                 </div>
@@ -1760,7 +1757,7 @@
                 <div class="kt-sound">
                     <span class="kt-sound-label"><svg class="kt-icon" aria-hidden="true"><use href="#i-mic"/></svg>会场声音</span>
                     <span class="kt-meter" id="soundMeter"></span>
-                    <span class="kt-sound-text" id="soundText">未开始</span>
+                    <span class="kt-sound-text" id="soundText">未开启</span>
                 </div>
                 <div class="kt-meta-line kt-partial" id="partialText"></div>
                 <details class="kt-host-fold" id="hostVoiceDetails">
@@ -2509,20 +2506,8 @@ const ONE_CLICK_MODE = (new URLSearchParams(location.search).get("oneclick") || 
 const AUTO_START_MODE = (new URLSearchParams(location.search).get("autostart") || "") === "1";
 const referenceMode = baselineView === "reference";
 const baselineMode = referenceMode || baselineView === "1";
-if (!baselineMode) {
-    // 视频卡里的旧入口继续隐藏；页头「测试」按钮保留，一键进回归页
-    const bl = document.getElementById('baselineLink');
-    if (bl) bl.style.display = 'none';
-} else {
-    // 已经在测试页：同一位置改成「退出测试」，避免误点重载丢进度
-    const entry = document.getElementById('baselineEntry');
-    if (entry) {
-        entry.href = '/host.html';
-        entry.title = '退出测试，回到主持页';
-        entry.setAttribute('aria-label', '退出测试，回到主持页');
-        entry.innerHTML = '<svg class="kt-icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>退出测试';
-    }
-}
+// 回归页只在显式 ?baseline=1 打开时使用：页头不再提供入口，视频卡里的
+// #baselineLink 由 web/baseline/player.js 全程隐藏，只有知道 URL 才能进。
 // 大会事件包（?event_pack=<id>）：只在该参数存在时启用，未带参数时
 // 与旧版完全一致。事件包提供完整议程（含 speaker/script/cue）、开场/收尾词
 // 和 meeting_id；主持页据此启动会议，控制台页负责会中操作。
@@ -2814,23 +2799,23 @@ function updateSessionBadge() {
     const badge = document.getElementById('sessionBadge');
     const badgeText = document.getElementById('sessionBadgeText');
     const badgeDot = badge ? badge.querySelector('.kt-dot') : null;
-    let text = '画面未打开', on = false, busy = false;
+    let text = '画面未连接', on = false, busy = false;
     const pictureLost = pictureUnavailable();
     if (pictureLost) { text = '画面暂不可用'; busy = true; }
-    else if (stagePhase === 'live') { text = '画面已打开'; on = true; }
-    else if (stagePhase === 'opening') { text = '正在打开画面'; busy = true; }
+    else if (stagePhase === 'live') { text = '画面已连接'; on = true; }
+    else if (stagePhase === 'opening') { text = '正在连接画面'; busy = true; }
     else if (stagePhase === 'delayed') { text = '未收到画面首帧'; }
-    else if (stagePhase === 'error') { text = '画面没有打开'; }
-    else if (liveMeeting) { text = '会议进行中 · 画面断开'; }
+    else if (stagePhase === 'error') { text = '画面连接失败'; }
+    else if (liveMeeting) { text = '会议进行中 · 画面已断开'; }
     const instanceShort = meetingInstanceShort();
     if (badgeText) badgeText.textContent = text + (instanceShort ? ' · 实例 ' + instanceShort : '');
     if (badge) badge.title = meetingInstance ? ('会议实例：' + meetingInstance) : '';
     if (badge) badge.classList.toggle('is-on', on || busy);
     if (badgeDot) badgeDot.className = 'kt-dot ' + (on ? 'is-on' : busy ? 'is-busy' : 'is-off');
     const stageText = document.getElementById('stageLiveText');
-    if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'delayed' ? '等待首帧' : stagePhase === 'opening' ? '正在打开' : '未打开')
-        : statusUnavailable ? '会议状态待确认' : pictureLost ? '画面暂不可用' : !liveMeeting ? '画面已打开'
-        : pendingRebind ? '正在接回会议' : spectatorTab ? '本页未接管' : 'AI 主持中';
+    if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'delayed' ? '未收到首帧' : stagePhase === 'opening' ? '正在连接' : '未连接')
+        : statusUnavailable ? '会议状态待确认' : pictureLost ? '画面暂不可用' : !liveMeeting ? '画面已连接'
+        : pendingRebind ? '正在接回会议' : spectatorTab ? '未接管' : 'AI 主持中';
     const stageDot = document.getElementById('stageDot');
     if (stageDot) stageDot.style.opacity = on ? '1' : busy ? '.7' : '.4';
 }
@@ -3098,7 +3083,7 @@ async function connect(silent) {
             }
         });
         // 画面建立后底层连接被断开（服务重启/网络掉线）：不能继续显示
-        // 「画面已打开」停在最后一帧，要收掉旧 pc 并回到可重试状态。
+        // 「画面已连接」停在最后一帧，要收掉旧 pc 并回到可重试状态。
         myPc.addEventListener('connectionstatechange', () => {
             if (myPc !== pc || gen !== frameGen) return;
             if (myPc.connectionState !== 'failed' && myPc.connectionState !== 'closed') return;
@@ -4292,7 +4277,7 @@ async function startLoopback(retried = false) {
             starting = false;
             return startLoopback(true);
         }
-        const detail = msg || '没能开始听会，请确认画面已打开、麦克风或电脑声音可用。';
+        const detail = msg || '没能开始听会，请确认画面已连接、麦克风或电脑声音可用。';
         // 服务重启后旧的数字人会话已失效（sessionid not found）：重新打开画面
         // 拿到新会话后用同一手势外的重试，让用户不必手动判断该点什么。
         if (!retried && /sessionid not found|connect the web page first/i.test(detail)
@@ -4744,7 +4729,7 @@ function renderSound(data) {
         } else if (data.capture === 'app' && (state === 'closing' || state === 'discussing')) {
             text.textContent = '等待外挂采集连接';
         } else {
-            text.textContent = state === 'closed' ? '已结束' : (state === 'closing' || state === 'discussing') ? '未在听会' : '未开始';
+            text.textContent = state === 'closed' ? '已结束' : (state === 'closing' || state === 'discussing') ? '未在听会' : '未开启';
         }
         text.className = 'kt-sound-text';
         return;
@@ -4785,7 +4770,7 @@ function updateSoundSummary(data) {
         : data.mode === 'mic' ? '麦克风'
         : data.mode === 'loopback' ? '电脑声音'
         : data.mode === 'wav' ? '试跑录音' : '';
-    const status = (document.getElementById('soundText') || {}).textContent || '未开始';
+    const status = (document.getElementById('soundText') || {}).textContent || '未开启';
     const source = data.running && data.capture !== 'none' && data.mode !== 'wav' && mode ? mode + ' · ' : '收音：';
     el.textContent = source + status;
     el.className = 'kt-sound-bar-text' + ((status.includes('失败') || status.includes('听不到')) ? ' is-warn' : '');
@@ -5628,7 +5613,7 @@ function renderHostStageSidebar(brain) {
     revealHostSidebar(root);
     stage.classList.add('has-sidebar');
     const announce = document.getElementById('hostSidebarAnnounce');
-    if (announce) announce.textContent = '屏幕资料已更新：' + kind;
+    if (announce) announce.textContent = '会议资料已更新：' + kind;
 }
 
 // 会前独立播报走当前媒体通道。空会议轮询不是「播报结束」，更不能清掉刚来的字幕。
@@ -5699,7 +5684,7 @@ function renderStatus(data) {
     if (!brain) {
         vpObserveTranscript([], '', ''); // invalidate in-flight identification on manual reset
         const lastMinutes = data.last_minutes_path;
-        document.getElementById('runStatus').textContent = data.running ? '正在听会' : '本场尚未开始';
+        document.getElementById('runStatus').textContent = data.running ? '会议进行中 · 正在听会' : '会议未开始';
         const stageNow = document.getElementById('stageNow');
         if (stageNow) stageNow.textContent = '等待会议开始';
         nowEl.style.display = 'none';
@@ -6692,13 +6677,13 @@ function updateButtons() {
         } else if (pictureLost) {
             startHint.textContent = '画面暂不可用，恢复后可开始听会。';
         } else if (!liveMeeting && awaitingPicture()) {
-            startHint.textContent = stagePhase === 'delayed' ? '尚未收到画面，可继续等待或点「重新打开」。' : '正在打开画面，首帧出现后可开始听会。';
+            startHint.textContent = stagePhase === 'delayed' ? '尚未收到画面，可继续等待或点「重新打开」。' : '正在连接画面，首帧出现后可开始听会。';
         } else if (!sessionid && !liveMeeting) {
             startHint.textContent = '连接画面不会收音或开会。';
         } else if (!liveMeeting) {
             startHint.textContent = appActive
-                ? '画面已打开；点「开始听会」后，在外挂采集器中点「开始采集」（本页不会请求麦克风/共享）。'
-                : '画面已打开；点「开始听会」进入会议。';
+                ? '画面已连接；点「开始听会」后，在外挂采集器中点「开始采集」（本页不会请求麦克风/共享）。'
+                : '画面已连接；点「开始听会」进入会议。';
         } else if (inputRunning) {
             startHint.textContent = appActive
                 ? `外挂采集已连接（已收 ${appFrames} 帧）；会议进行中，点「结束并出纪要」收尾。`

@@ -87,7 +87,7 @@ class HostRebindRecoveryTest(unittest.TestCase):
         self.page.goto("http://127.0.0.1:18001/host.html?capture=app")
         if not attached:
             self.page.locator("#btnConnect").click()
-        expect(self.page.locator("#sessionBadgeText")).to_have_text("画面已打开")
+        expect(self.page.locator("#sessionBadgeText")).to_have_text("画面已连接")
         self.page.wait_for_function("!connecting")
 
     def test_refresh_rebind_failure_and_verified_manual_recovery(self):
@@ -170,7 +170,7 @@ class HostRebindRecoveryTest(unittest.TestCase):
     def test_one_click_does_not_start_while_existing_meeting_status_is_unknown(self):
         self.outage = True
         self.page.goto("http://127.0.0.1:18001/host.html?capture=app&oneclick=1&autostart=1")
-        expect(self.page.locator("#sessionBadgeText")).to_have_text("画面已打开")
+        expect(self.page.locator("#sessionBadgeText")).to_have_text("画面已连接")
         self.page.wait_for_function("!connecting")
         # The unattended start is scheduled 300ms after connect(); hold the
         # outage across that callback, then report the actual running meeting.

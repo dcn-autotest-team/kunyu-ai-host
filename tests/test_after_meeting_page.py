@@ -204,7 +204,11 @@ class AfterMeetingStaticTest(unittest.TestCase):
     def test_error_states_and_exports_exist(self):
         js = (WEB / "assets/js/after-meeting.js").read_text(encoding="utf-8")
         html = (WEB / "after-meeting.html").read_text(encoding="utf-8")
-        self.assertIn("链接已失效，请联系会议主办方", js)
+        self.assertIn("这个链接不完整", js)
+        self.assertIn("这个查看链接已过期", js)
+        self.assertIn("这个查看链接已失效", js)
+        self.assertIn("这场会议暂未开放查看", js)
+        self.assertNotIn("缺少会议查看参数", js)
         self.assertIn("这场会议没有可查看的纪要", js)
         self.assertIn("minutes_not_found", js)
         self.assertIn("expired_token", js)
@@ -218,7 +222,7 @@ class AfterMeetingStaticTest(unittest.TestCase):
         )
         self.assertRegex(js, r"var range = rangeText\(started, ended\);\s*live\.whenRange = range")
         self.assertRegex(js, r"function showLoading[\s\S]*?live\.whenRange = ''")
-        self.assertIn("未提供会议链接参数", js)
+        self.assertIn("未提供会议链接", js)
         self.assertIn("window.print()", js)
         self.assertIn("text/markdown", js)
         self.assertIn("a.download", js)
@@ -358,6 +362,9 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({"ok": False, "error": {"code": "invalid_token"}}, status=401)
             if token == "unavailable-token":
                 return web.json_response({"ok": False, "error": {"code": "share_unavailable"}}, status=403)
+            if token == "db-down-token":
+                # host_routes.public_minutes 读库异常：503 + code=unavailable。
+                return web.json_response({"ok": False, "error": {"code": "unavailable"}}, status=503)
             if token == "no-minutes":
                 return web.json_response({"ok": False, "error": {"code": "minutes_not_found"}}, status=404)
             if token == NOT_FOUND_WITH_MEETING:
@@ -493,9 +500,11 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
     async def test_expired_and_invalid_tokens(self):
-        for token, screenshot in (("expired-token", "B2-03-expired.png"), ("invalid-token", None)):
+        for token, title, screenshot in (
+                ("expired-token", "这个查看链接已过期", "B2-03-expired.png"),
+                ("invalid-token", "这个查看链接已失效", None)):
             await self.open("?t=" + token)
-            await expect(self.page.locator("#amStateTitle")).to_have_text("链接已失效，请联系会议主办方")
+            await expect(self.page.locator("#amStateTitle")).to_have_text(title)
             await expect(self.page.locator("#amTabs")).to_be_hidden()
             await expect(self.page.locator("#amRetry")).to_be_hidden()
             await expect(self.page.locator("#amPrint")).to_be_disabled()
@@ -504,10 +513,20 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
             if screenshot:
                 await self.page.screenshot(path=str(SHOTS / screenshot), full_page=True)
 
-    async def test_share_unavailable_is_expired_style(self):
+    async def test_share_unavailable_is_its_own_state(self):
         await self.open("?t=unavailable-token")
-        await expect(self.page.locator("#amStateTitle")).to_have_text("链接已失效，请联系会议主办方")
+        await expect(self.page.locator("#amStateTitle")).to_have_text("这场会议暂未开放查看")
+        await expect(self.page.locator("#amStateText")).to_contain_text("关闭了这场会议的分享")
         await expect(self.page.locator("#amRetry")).to_be_hidden()
+
+    async def test_service_outage_is_not_read_as_share_closed(self):
+        # 503 也可能来自读库失败（code=unavailable）：不能套「主办方关闭了分享」，
+        # 否则客户会去联系主办方，而实际是服务暂时不可用、等一会就能看。
+        await self.open("?t=db-down-token")
+        await expect(self.page.locator("#amStateTitle")).to_have_text(
+            "暂时无法查看这场会议的纪要，请稍后再试。")
+        await expect(self.page.locator("#amStateText")).to_contain_text("纪要服务暂时不可用")
+        await expect(self.page.locator("#amRetry")).to_be_visible()
 
     async def test_error_states_do_not_leave_meeting_time_loading(self):
         # D6：正文进入错误态后，会议时间头部必须中性化，不能停在“正在读取会议时间…”。
@@ -583,13 +602,13 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
         await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
 
-    async def test_missing_token_is_expired_style(self):
+    async def test_missing_token_is_incomplete_style(self):
         await self.open("")
-        await expect(self.page.locator("#amStateTitle")).to_have_text("链接已失效，请联系会议主办方")
-        await expect(self.page.locator("#amStateText")).to_contain_text("缺少会议查看参数")
+        await expect(self.page.locator("#amStateTitle")).to_have_text("这个链接不完整")
+        await expect(self.page.locator("#amStateText")).to_contain_text("这个链接不完整，请向会议主办方")
         await expect(self.page.locator("#amRetry")).to_be_hidden()
         # D6：缺参数分支保留自己的具体文案，不被通用的“会议时间不可用”覆盖。
-        await expect(self.page.locator("#amWhen")).to_have_text("未提供会议链接参数")
+        await expect(self.page.locator("#amWhen")).to_have_text("未提供会议链接")
         # D3：无 token 时复制链接也必须停用，否则会复制出一条打不开的地址。
         await expect(self.page.locator("#amCopy")).to_be_disabled()
         await self.page.screenshot(path=str(SHOTS / "D3-copy-disabled-no-token.png"), full_page=True)
