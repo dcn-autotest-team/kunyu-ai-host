@@ -48,7 +48,8 @@ class CleanupTest(unittest.TestCase):
         except (OSError, NotImplementedError):
             link = None  # Windows without the symlink privilege
         data = storage_ops.cleanup(14, root=self.root, apply=True, now=self.now)
-        self.assertTrue(link is None or link.exists())
+        # 符号链接本身不能被清理掉；目标被删后 exists() 会 False，用 is_symlink() 判
+        self.assertTrue(link is None or link.is_symlink())
         self.assertEqual([c["name"] for c in data["candidates"]], ["old.mp4"])
         self.assertFalse(old.exists())
         self.assertTrue(fresh.exists())
