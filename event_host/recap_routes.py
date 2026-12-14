@@ -25,7 +25,8 @@ import aiohttp
 from aiohttp import web
 
 from event_host import control, store
-from event_host.recap import build_backup_script, build_preflight, build_recap
+from event_host.recap import (build_backup_script, build_preflight, build_recap,
+                              load_minutes_source)
 from event_host.schema import PackValidationError
 from utils.logger import logger
 
@@ -156,9 +157,13 @@ async def event_recap(request):
     except Exception as exc:
         return _translate_load_error(exc)
 
+    # #237：?meeting=<meeting_id> 时只读取这场会的纪要/转写补进复盘正文；
+    # 不传就保持原来的事件包骨架（不同会议的数据不串场）。
+    meeting = str(request.query.get("meeting") or "").strip()
     try:
         live = await asyncio.to_thread(_live_snapshot)
-        text = await asyncio.to_thread(build_recap, pack, live)
+        minutes = await asyncio.to_thread(load_minutes_source, meeting, None) if meeting else None
+        text = await asyncio.to_thread(build_recap, pack, live, minutes)
     except Exception as exc:
         logger.exception("[EVENT-RECAP] build recap failed:")
         return _invalid(f"生成复盘失败：{exc}")

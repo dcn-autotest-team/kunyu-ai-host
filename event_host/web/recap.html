@@ -118,7 +118,9 @@
         .rc-nav-actions { width: 100%; }
         .rc-select { flex: 1 1 100%; }
         .rc-paper { padding: 16px 14px; }
+        /* #237：390 档 5 列表格不许把每格压成两字一行——整表横向滚动、单元格不换行。 */
         .rc-paper table { display: block; overflow-x: auto; }
+        .rc-paper th, .rc-paper td { white-space: nowrap; }
     }
     @media print {
         body { background: #FFFFFF; font-size: 10pt; }
@@ -174,6 +176,9 @@
                 <select class="rc-select" id="packSelect" aria-label="选择事件包">
                     <option value="">正在读取事件包…</option>
                 </select>
+                <select class="rc-select" id="meetingSelect" aria-label="选择会议纪要">
+                    <option value="">不指定会议（只看事件包）</option>
+                </select>
             </div>
         </div>
     </div>
@@ -215,10 +220,12 @@
     var API_PACKS = '/api/event/packs';
     var API_PACK = '/api/event/pack';
     var API_RECAP = '/api/event/recap';
+    var API_MINUTES = '/api/host/minutes/list';
 
     var state = {
         packs: [],
         packId: '',
+        meetingId: '',
         pack: null,
         text: '',
         loading: false
@@ -240,6 +247,16 @@
     function queryPack() {
         var params = new URLSearchParams(window.location.search);
         return textOf(params.get('pack') || params.get('name'));
+    }
+    function queryMeeting() {
+        var params = new URLSearchParams(window.location.search);
+        return textOf(params.get('meeting'));
+    }
+    function setQueryMeeting(meetingId) {
+        var url = new URL(window.location.href);
+        if (meetingId) url.searchParams.set('meeting', meetingId);
+        else url.searchParams.delete('meeting');
+        window.history.replaceState(null, '', url.toString());
     }
     function setQueryPack(packId) {
         var url = new URL(window.location.href);
@@ -506,7 +523,9 @@
         renderHeader();
 
         try {
-            var body = await getJSON(API_RECAP + '?pack=' + encodeURIComponent(state.packId), 12000);
+            var recapUrl = API_RECAP + '?pack=' + encodeURIComponent(state.packId);
+            if (state.meetingId) recapUrl += '&meeting=' + encodeURIComponent(state.meetingId);
+            var body = await getJSON(recapUrl, 12000);
             state.text = body && body.__text ? body.text : '';
         } catch (err) {
             state.text = '';
@@ -533,6 +552,41 @@
         }
         byId('footerTime').textContent = '刷新时间：' + new Date().toLocaleString('zh-CN', { hour12: false });
     }
+
+    async function loadMeetings() {
+        var select = byId('meetingSelect');
+        if (!select) return;
+        select.textContent = '';
+        var placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '不指定会议（只看事件包）';
+        select.appendChild(placeholder);
+        try {
+            var data = unwrap(await getJSON(API_MINUTES, 8000));
+            var items = (data && data.items) || [];
+            items.forEach(function (item) {
+                if (!textOf(item.meeting_id)) return;
+                var label = textOf(item.title) || textOf(item.file, '未命名纪要');
+                var when = textOf(item.ended_at || item.started_at);
+                if (when) label += ' · ' + when;
+                label += ' · ' + textOf(item.meeting_id).slice(0, 8);
+                var option = document.createElement('option');
+                option.value = textOf(item.meeting_id);
+                option.textContent = label;
+                select.appendChild(option);
+            });
+            state.meetingId = textOf(queryMeeting()) || state.meetingId;
+            if (state.meetingId) select.value = state.meetingId;
+        } catch (err) {
+            /* 纪要库不可用时保持占位：复盘仍可只用事件包骨架 */
+        }
+    }
+
+    byId('meetingSelect').addEventListener('change', function (event) {
+        state.meetingId = event.target.value;
+        setQueryMeeting(state.meetingId);
+        loadRecap();
+    });
 
     byId('packSelect').addEventListener('change', function (event) {
         state.packId = event.target.value;
@@ -592,6 +646,7 @@
 
     (async function init() {
         await loadPacks();
+        await loadMeetings();
         if (!state.packId) {
             setError('没有可用事件包。');
             return;

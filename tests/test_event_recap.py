@@ -29,6 +29,7 @@ from event_host.recap import (
     build_backup_script,
     build_preflight,
     build_recap,
+    load_minutes_source,
 )
 from event_host.schema import SCHEMA_ID
 
@@ -438,3 +439,73 @@ class RecapRoutesTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MinutesSourceTest(unittest.TestCase):
+    """#237：复盘要么只读地读纪要库，要么老实说没有，不许把开过的会写成“尚未开始”。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "meetings.db"
+        from host.minutes import store as minutes_store
+        minutes_store.init_db(self.db)
+        import sqlite3
+        conn = sqlite3.connect(self.db)
+        conn.execute(
+            "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
+            "ended_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            ("mk-1", "mid-1", "生态大会", "closed",
+             "2026-12-05T09:30:00", "2026-12-05T11:30:00", "2026-12-05T11:31:00"))
+        conn.execute(
+            "INSERT INTO minutes_docs (meeting_key, markdown, md_name, generated_at) "
+            "VALUES (?,?,?,?)",
+            ("mk-1", "# 生态大会纪要\n\n## 结论\n- 联调验收定在周三", "20261205.md",
+             "2026-12-05T11:30:00"))
+        conn.execute(
+            "INSERT INTO minutes_turns (meeting_key, seq, turn_id, t, text, agenda_index, "
+            "agenda_title) VALUES (?,?,?,?,?,?,?)",
+            ("mk-1", 0, "turn-1", 20.0, "联调验收定在周三，负责人是谁？", 0, "项目进展"))
+        conn.execute(
+            "INSERT INTO minutes_turns (meeting_key, seq, turn_id, t, text, agenda_index, "
+            "agenda_title) VALUES (?,?,?,?,?,?,?)",
+            ("mk-1", 1, "turn-2", 42.0, "负责人是张工。", 0, "项目进展"))
+        conn.execute(
+            "INSERT INTO minutes_items (meeting_key, item_id, type, text, owner, due, "
+            "due_iso, due_unparsed, agenda_index, evidence_json, raw_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            ("mk-1", "i-1", "decision", "联调验收定在周三", "张工", "周三", "", 0, 0,
+             "[]", "{}"))
+        conn.commit()
+        conn.close()
+
+    def test_loads_markdown_turns_and_items_read_only(self):
+        before = self.db.stat().st_mtime_ns
+        source = load_minutes_source("mid-1", self.db)
+        self.assertTrue(source["available"], source)
+        self.assertEqual(source["meeting"]["meeting_id"], "mid-1")
+        self.assertIn("联调验收定在周三", source["markdown"])
+        self.assertEqual(len(source["turns"]), 2)
+        self.assertEqual(self.db.stat().st_mtime_ns, before, "读纪要库不能写盘")
+        # 序号小的在前：复盘按时间正序展示
+        self.assertIn("负责人是谁", source["turns"][0]["text"])
+
+    def test_unknown_meeting_is_unavailable(self):
+        self.assertFalse(load_minutes_source("no-such-id", self.db)["available"])
+
+    def test_missing_db_is_unavailable(self):
+        self.assertFalse(load_minutes_source("mid-1", self.db.parent / "absent.db")["available"])
+
+    def test_build_recap_uses_minutes_instead_of_not_started(self):
+        source = load_minutes_source("mid-1", self.db)
+        text = build_recap(sample_pack(), {}, source)
+        self.assertIn("会议已结束（纪要已生成）", text)
+        self.assertNotIn("会议尚未开始", text)
+        self.assertIn("## 纪要要点（来自纪要库）", text)
+        self.assertIn("[结论] 联调验收定在周三（负责人 张工，截止 周三）", text)
+        self.assertIn("联调验收定在周三，负责人是谁？", text)   # 转写来自纪要库
+        self.assertNotIn("纪要库里本场也没有转写记录", text)
+
+    def test_build_recap_without_minutes_keeps_skeleton(self):
+        text = build_recap(sample_pack(), {})
+        self.assertIn("会议尚未开始", text)
