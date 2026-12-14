@@ -130,6 +130,18 @@ class ShareTokenTest(unittest.TestCase):
         self.assertIsNone(share_token.parse_share_token(token, now=now + 10))
         self.assertIsNone(share_token.parse_share_token(token, now=now + 11))
 
+
+    def test_ttl_defaults_to_24h_and_caps_at_seven_days(self):
+        now = 1_767_000_000.0
+        default = share_token.mint_share_token(MEET_A, now=now)
+        parsed = share_token.parse_share_token(default, now=now + 60)
+        self.assertEqual(parsed["exp_ms"] - int(now) * 1000,
+                         share_token.DEFAULT_TTL_SEC * 1000)
+        capped = share_token.mint_share_token(MEET_A, now=now, ttl_sec=90 * 24 * 3600)
+        parsed = share_token.parse_share_token(capped, now=now + 60)
+        self.assertEqual(parsed["exp_ms"] - int(now) * 1000,
+                         share_token.MAX_TTL_SEC * 1000)
+
     def test_ttl_env_override(self):
         self._env.stop()
         with mock.patch.dict(os.environ, _clean_env(
@@ -406,8 +418,9 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             parsed = share_token.parse_share_token(token)
             self.assertEqual(parsed["meeting_id"], MEET_A)
             expected = int(time.time() * 1000)
+            # #182：默认 24 小时（不再是 30 天），最长 7 天。
             self.assertTrue(
-                29 * 24 * 3600 * 1000 < parsed["exp_ms"] - expected < 31 * 24 * 3600 * 1000,
+                23 * 3600 * 1000 < parsed["exp_ms"] - expected <= 24 * 3600 * 1000,
                 parsed,
             )
 

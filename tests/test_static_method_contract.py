@@ -92,31 +92,29 @@ class StaticMethodContract(unittest.IsolatedAsyncioTestCase):
         self.app.router.add_post("/api/event/fixture", self.endpoint)
         c = await self.client()
         control = {"X-Control-Token": "fixture"}
-        event = {"X-Event-Token": "event"}
-        for url, status, headers in (
-            ("/api/host/fixture", 401, {}),
-            ("/api/show/fixture", 404, {}),
-            ("/api/event/fixture", 404, control),
-        ):
-            res = await c.get(url, headers=headers)
-            self.assertEqual(res.status, status)
+        # 受保护前缀鉴权先于方法提示：无凭据 401，拿不到 Allow。
+        for url in ("/api/host/fixture", "/api/show/fixture"):
+            res = await c.get(url)
+            self.assertEqual(res.status, 401, url)
             self.assertNotIn("Allow", res.headers)
-        self.assertEqual((await c.get("/api/host/fixture", headers=control)).status, 405)
-        self.assertEqual((await c.get("/api/show/fixture", headers=control)).status, 405)
-        self.assertEqual((await c.get("/api/event/fixture", headers=event)).status, 405)
+        # /api/event/* 属于显式公开前缀（自带 X-Event-Token 模型），方法提示可见；
+        # 但仍不能进入业务处理器。
+        res = await c.get("/api/event/fixture")
+        self.assertEqual((res.status, res.headers["Allow"]), (405, "POST"))
+        for url, headers in (("/api/host/fixture", control),
+                             ("/api/show/fixture", control),
+                             ("/api/event/fixture", {"X-Event-Token": "event"})):
+            self.assertEqual((await c.get(url, headers=headers)).status, 405, url)
         self.assertFalse(self.calls)
 
-    async def test_no_hint_on_unknown_authorization(self):
+    async def test_method_hint_visible_on_intranet_without_token(self):
         self.app.router.add_post("/api/show/fixture", self.endpoint)
         c = await self.client()
+        # 未配置令牌时本机/内网就是可信调用方（#177 的新姿态）：GET 必须 405，
+        # 而不是被根静态目录吞成 404/空体（#188）。
         res = await c.get("/api/show/fixture")
-        self.assertEqual(res.status, 404)
-        self.assertNotIn("Allow", res.headers)
-        os.environ["KUNYU_CONTROL_TOKEN"] = "fixture"
-        with mock.patch("server.routes._admin_authorized", side_effect=TypeError):
-            res = await c.get("/api/show/fixture")
-        self.assertEqual(res.status, 404)
-        self.assertNotIn("Allow", res.headers)
+        self.assertEqual((res.status, res.headers["Allow"]), (405, "POST"))
+        self.assertEqual((await res.json())["code"], "method_not_allowed")
         self.assertFalse(self.calls)
 
     async def test_keep_existing_static_resources_and_directories(self):

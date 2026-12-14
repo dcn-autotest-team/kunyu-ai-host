@@ -2,10 +2,13 @@
 #  服务器路由 — 统一异常处理的 API 路由
 ###############################################################################
 
-import json
 import asyncio
+import json
 import os
+import secrets
 import threading
+from pathlib import Path
+
 from aiohttp import web
 
 from utils.logger import logger
@@ -25,12 +28,196 @@ def json_ok(data=None):
     )
 
 
-def json_error(msg: str, code: int = -1, status: int = 200):
-    """返回错误 JSON 响应"""
+def json_error(msg: str, code=-1, status: int = 200):
+    """返回错误 JSON 响应。
+
+    保留历史字段 `msg` 与整数 `code`（老页面/老客户端按它判断），同时补一份
+    `message` 与 `code="invalid"` 的语义字段，逐步向 #223 的统一信封靠拢。
+    """
+    text = str(msg)
     return web.Response(
         status=status,
         content_type="application/json",
-        text=json.dumps({"code": code, "msg": str(msg)}, ensure_ascii=False),
+        text=json.dumps({"code": code, "message": text, "msg": text}, ensure_ascii=False),
+    )
+
+# ─── 全站 HTTP 安全头 + JSON 写接口 Content-Type 闸门 ─────────────────────
+# 对应 issue #225（零安全响应头、控制面可被任意页面 iframe 嵌入）与 #222
+# （写接口不校验 Content-Type，text/plain 的 JSON 体被当 JSON 执行）。
+
+_SECURITY_STATIC_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "SAMEORIGIN"),
+    ("Referrer-Policy", "no-referrer"),
+    # 页面里大量 inline script；只上不依赖 script-src 的两条指令，避免把整站打死。
+    ("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
+)
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
+_FORM_CONTENT_TYPES = frozenset({"multipart/form-data", "application/x-www-form-urlencoded"})
+# 明确读表单/文件的接口：其余写接口一律要求 application/json。
+_FORM_PATHS = frozenset({
+    "/humanaudio",
+    "/api/kb/upload",
+    "/api/avatar",            # 建形象：multipart 上传视频或 JSON
+    "/api/avatar/task",
+    "/api/host/feed",
+    "/api/tts/transcribe",
+    "/api/show/audio",
+    "/api/control/audio",
+    "/v1/audio/transcriptions",
+    "/v1/audio/voices",       # 8010 上恒 501；保留 multipart 探测语义
+    "/api/stage/covers/upload",
+})
+_FORM_PREFIXES = (
+    "/api/show/decks",        # 文稿上传：multipart
+    "/api/show/stage-audio",  # 文本走 JSON，WAV 走 multipart
+)
+# SDP / 裸文本接口：请求体本来就不是 JSON（WebRTC offer/whep），不参与闸门。
+_RAW_BODY_PATHS = frozenset({"/offer", "/whep"})
+
+
+_ERROR_MESSAGES = {
+    400: "请求参数不正确",
+    401: "缺少或错误的凭据",
+    403: "没有权限",
+    404: "接口或资源不存在",
+    405: "方法不允许",
+    409: "当前状态不允许该操作",
+    413: "请求体过大",
+    415: "请求体类型不受支持",
+    429: "请求过于频繁",
+    500: "服务器内部错误",
+    503: "服务暂不可用",
+}
+
+
+def _error_code(status: int) -> str:
+    return {
+        400: "invalid", 401: "unauthorized", 403: "forbidden", 404: "not_found",
+        405: "method_not_allowed", 409: "conflict", 413: "payload_too_large",
+        415: "unsupported_media_type", 429: "rate_limited",
+        500: "internal", 503: "unavailable",
+    }.get(status, "error")
+
+
+@web.middleware
+async def api_error_envelope_middleware(request, handler):
+    """API 路径的错误统一成 JSON 信封；未捕获异常回 500 但不回栈（#223）。
+
+    只作用于 API 面（/api/*、/v1/audio/* 与 LiveTalking 老接口）；静态页面
+    与重定向保持 aiohttp 原行为，避免把正常导航也包成 JSON。
+    """
+    try:
+        return await handler(request)
+    except web.HTTPException as exc:
+        if exc.status < 400 or not _is_api_surface(request.path):
+            raise
+        if (exc.content_type or "").lower() == "application/json":
+            raise
+        headers = {"Cache-Control": "no-store"}
+        allow = exc.headers.get("Allow")
+        if allow:
+            headers["Allow"] = allow
+        return web.json_response(
+            {"code": _error_code(exc.status),
+             "message": _ERROR_MESSAGES.get(exc.status, "请求失败")},
+            status=exc.status, headers=headers,
+        )
+    except Exception:
+        if not _is_api_surface(request.path):
+            raise
+        trace_id = secrets.token_hex(8)
+        logger.exception("[API] unhandled error trace_id=%s path=%s", trace_id, request.path)
+        return web.json_response(
+            {"code": "internal", "message": _ERROR_MESSAGES[500], "trace_id": trace_id},
+            status=500, headers={"Cache-Control": "no-store"},
+        )
+
+
+
+def configure_cors(app):
+    """只按显式白名单开 CORS；默认无跨源许可（#180）。
+
+    不再使用 ``"*"`` + allow_credentials（规范不允许且等于对任意网页开写权限）。
+    需要本地/联调跨源时用 KUNYU_CORS_ORIGINS 精确列出，逗号分隔；
+    通配 ``*`` 会被忽略并告警。
+    """
+    import aiohttp_cors  # noqa: PLC0415
+
+    origins = []
+    for item in (os.getenv("KUNYU_CORS_ORIGINS") or "").split(","):
+        origin = item.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*":
+            logger.warning("[CORS] KUNYU_CORS_ORIGINS 含通配 *，已忽略："
+                           "不允许任意来源携带凭据")
+            continue
+        origins.append(origin)
+    if not origins:
+        return None
+    cors = aiohttp_cors.setup(app, defaults={
+        origin: aiohttp_cors.ResourceOptions(
+            allow_credentials=True,
+            expose_headers="*",
+            allow_headers="*",
+        )
+        for origin in origins
+    })
+    for route in list(app.router.routes()):
+        cors.add(route)
+    return cors
+
+
+def _apply_security_headers(request: web.Request, response: web.StreamResponse) -> None:
+    headers = response.headers
+    for key, value in _SECURITY_STATIC_HEADERS:
+        headers.setdefault(key, value)
+    raw_hsts = (os.getenv("KUNYU_HSTS_MAX_AGE") or "").strip()
+    try:
+        hsts = max(0, int(raw_hsts))
+    except ValueError:
+        hsts = 0
+    # 自签证书环境强开 HSTS 会让浏览器无法绕过证书告警；默认关闭，显式开启。
+    if hsts and request.secure:
+        headers.setdefault("Strict-Transport-Security", f"max-age={hsts}")
+
+
+@web.middleware
+async def security_headers_middleware(request, handler):
+    """给正常响应与 aiohttp 抛出的 HTTPException 都补安全头。"""
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        _apply_security_headers(request, exc)
+        raise
+    _apply_security_headers(request, response)
+    return response
+
+
+def _is_form_path(path: str) -> bool:
+    return path in _FORM_PATHS or any(path.startswith(p) for p in _FORM_PREFIXES)
+
+
+@web.middleware
+async def json_content_type_middleware(request, handler):
+    """写接口只接受声明为 JSON 的请求体，堵住 CORS 简单请求绕过预检（#222）。"""
+    if request.method not in _WRITE_METHODS:
+        return await handler(request)
+    # 没有请求体时不存在“按 JSON 解析”的攻击面，交给业务层报 400。
+    if not request.can_read_body:
+        return await handler(request)
+    # WebRTC 信令是裸 SDP，不是 JSON；按业务自己的解析走。
+    if request.path in _RAW_BODY_PATHS:
+        return await handler(request)
+    if request.content_type == "application/json":
+        return await handler(request)
+    if request.content_type in _FORM_CONTENT_TYPES and _is_form_path(request.path):
+        return await handler(request)
+    return web.json_response(
+        {"code": "unsupported_media_type",
+         "message": "请求体必须为 application/json；文件上传接口使用 multipart/form-data"},
+        status=415, headers={"Cache-Control": "no-store"},
     )
 
 
@@ -67,103 +254,135 @@ def _put_audio_file_serialized(avatar_session, filebytes, datainfo):
 # ─── 路由处理函数 ──────────────────────────────────────────────────────────
 
 async def human(request):
-    """文本输入（echo/chat 模式），支持 voice/emotion 参数"""
+    """文本输入（echo/chat 模式），支持 voice/emotion 参数。"""
     try:
-        params: dict = await request.json()
+        params = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return json_error("invalid JSON", status=400)
+    if not isinstance(params, dict):
+        return json_error("expected a JSON object", status=400)
+    sessionid: str = str(params.get('sessionid') or '')
+    avatar_session = get_session(request, sessionid)
+    if avatar_session is None:
+        return json_error("session not found", status=404)
+    kind = params.get('type')
+    text = params.get('text')
+    if kind not in ('echo', 'chat'):
+        return json_error("type must be echo or chat", status=400)
+    if not isinstance(text, str) or not text.strip():
+        return json_error("text is required", status=400)
 
-        sessionid: str = params.get('sessionid', '')
-        avatar_session = get_session(request, sessionid)
-        if avatar_session is None:
-            return json_error("session not found")
+    if params.get('interrupt'):
+        avatar_session.flush_talk()
 
-        if params.get('interrupt'):
-            avatar_session.flush_talk()
+    datainfo = {}
+    if params.get('tts'):  # tts 参数透传（voice, emotion 等）
+        datainfo['tts'] = params.get('tts')
+    if params.get('kind'):
+        # Fixed-line cache hint (opening/closing). Optional: when the
+        # caller does not send it, datainfo is exactly the legacy dict.
+        datainfo['kind'] = str(params.get('kind'))
+    # 会议追踪：把 brain 的 line/turn 上下文透传给 TTS/渲染/WebRTC，
+    # 仅用于观测，不改变任何播放语义。
+    if params.get('trace_id'):
+        datainfo['_trace_id'] = str(params.get('trace_id'))[:160]
+    try:
+        if params.get('turn_id') is not None:
+            datainfo['_turn_id'] = int(params.get('turn_id'))
+    except (TypeError, ValueError):
+        pass
 
-        datainfo = {}
-        if params.get('tts'):  # tts 参数透传（voice, emotion 等）
-            datainfo['tts'] = params.get('tts')
-        if params.get('kind'):
-            # Fixed-line cache hint (opening/closing). Optional: when the
-            # caller does not send it, datainfo is exactly the legacy dict.
-            datainfo['kind'] = str(params.get('kind'))
-        # 会议追踪：把 brain 的 line/turn 上下文透传给 TTS/渲染/WebRTC，
-        # 仅用于观测，不改变任何播放语义。
-        if params.get('trace_id'):
-            datainfo['_trace_id'] = str(params.get('trace_id'))[:160]
-        try:
-            if params.get('turn_id') is not None:
-                datainfo['_turn_id'] = int(params.get('turn_id'))
-        except (TypeError, ValueError):
-            pass
-
-        if params['type'] == 'echo':
-            avatar_session.put_msg_txt(params['text'], datainfo)
-        elif params['type'] == 'chat':
+    try:
+        if kind == 'echo':
+            avatar_session.put_msg_txt(text, datainfo)
+        else:
             llm_response = request.app.get("llm_response")
             if llm_response:
                 asyncio.get_event_loop().run_in_executor(
-                    None, llm_response, params['text'], avatar_session, datainfo
+                    None, llm_response, text, avatar_session, datainfo
                 )
-
-        return json_ok()
-    except Exception as e:
+    except Exception:
         logger.exception('human route exception:')
-        return json_error(str(e))
+        return json_error("internal error", status=500)
+    return json_ok()
 
 
 async def interrupt_talk(request):
     """打断当前说话"""
     try:
         params = await request.json()
-        sessionid = params.get('sessionid', '')
-        avatar_session = get_session(request, sessionid)
-        if avatar_session is None:
-            return json_error("session not found")
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return json_error("invalid JSON", status=400)
+    if not isinstance(params, dict):
+        return json_error("expected a JSON object", status=400)
+    sessionid = str(params.get('sessionid') or '')
+    avatar_session = get_session(request, sessionid)
+    if avatar_session is None:
+        return json_error("session not found", status=404)
+    try:
         avatar_session.flush_talk()
-        return json_ok()
-    except Exception as e:
+    except Exception:
         logger.exception('interrupt_talk exception:')
-        return json_error(str(e))
-
+        return json_error("internal error", status=500)
+    return json_ok()
 
 async def humanaudio(request):
     """上传音频文件"""
     try:
         form = await request.post()
-        sessionid = str(form.get('sessionid', ''))
-        fileobj = form["file"]
-        filebytes = fileobj.file.read()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return json_error("invalid multipart form", status=400)
+    sessionid = str(form.get('sessionid', ''))
+    fileobj = form.get("file")
+    if fileobj is None or not hasattr(fileobj, "file"):
+        return json_error("file is required", status=400)
+    filebytes = fileobj.file.read()
 
-        datainfo = {}
-
-        avatar_session = get_session(request, sessionid)
-        if avatar_session is None:
-            return json_error("session not found")
-        if hasattr(avatar_session, "capture_audio_context"):
-            datainfo.update(avatar_session.capture_audio_context())
+    avatar_session = get_session(request, sessionid)
+    if avatar_session is None:
+        return json_error("session not found", status=404)
+    datainfo = {}
+    if hasattr(avatar_session, "capture_audio_context"):
+        datainfo.update(avatar_session.capture_audio_context())
+    try:
         # 解码/重采样耗时与音频时长相关，放到默认线程池执行，避免阻塞事件循环；
         # 同一会话串行、跨会话并行
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, _put_audio_file_serialized, avatar_session, filebytes, datainfo)
-        return json_ok()
-    except Exception as e:
+    except Exception:
         logger.exception('humanaudio exception:')
-        return json_error(str(e))
+        return json_error("internal error", status=500)
+    return json_ok()
 
 
 async def set_audiotype(request):
     """设置自定义状态（动作编排）"""
     try:
         params = await request.json()
-        sessionid = params.get('sessionid', '')
-        avatar_session = get_session(request, sessionid)
-        if avatar_session is None:
-            return json_error("session not found")
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return json_error("invalid JSON", status=400)
+    if not isinstance(params, dict):
+        return json_error("expected a JSON object", status=400)
+    sessionid = str(params.get('sessionid') or '')
+    avatar_session = get_session(request, sessionid)
+    if avatar_session is None:
+        return json_error("session not found", status=404)
+    if 'audiotype' not in params:
+        return json_error("audiotype is required", status=400)
+    try:
         avatar_session.set_custom_state(params['audiotype'])
-        return json_ok()
-    except Exception as e:
+    except Exception:
         logger.exception('set_audiotype exception:')
-        return json_error(str(e))
+        return json_error("internal error", status=500)
+    return json_ok()
 
 
 async def _apply_recording(action):
@@ -183,36 +402,95 @@ async def record(request):
     """录制控制"""
     try:
         params = await request.json()
-        sessionid = params.get('sessionid', '')
-        avatar_session = get_session(request, sessionid)
-        if avatar_session is None:
-            return json_error("session not found")
-        op = params.get('type')
-        if op == 'start_record':
-            return await _apply_recording(avatar_session.start_recording)
-        if op == 'end_record':
-            return await _apply_recording(avatar_session.stop_recording)
-        return json_error("invalid recording operation")
-    except Exception as e:
-        logger.exception('record exception:')
-        return json_error(str(e))
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return json_error("invalid JSON", status=400)
+    if not isinstance(params, dict):
+        return json_error("expected a JSON object", status=400)
+    sessionid = str(params.get('sessionid') or '')
+    avatar_session = get_session(request, sessionid)
+    if avatar_session is None:
+        return json_error("session not found", status=404)
+    op = params.get('type')
+    if op == 'start_record':
+        return await _apply_recording(avatar_session.start_recording)
+    if op == 'end_record':
+        return await _apply_recording(avatar_session.stop_recording)
+    return json_error("invalid recording operation", status=400)
 
 
 async def is_speaking(request):
     """查询是否正在说话"""
-    params = await request.json()
-    sessionid = params.get('sessionid', '')
+    try:
+        params = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return json_error("invalid JSON", status=400)
+    if not isinstance(params, dict):
+        return json_error("expected a JSON object", status=400)
+    sessionid = str(params.get('sessionid') or '')
     avatar_session = get_session(request, sessionid)
     if avatar_session is None:
-        return json_error("session not found")
+        return json_error("session not found", status=404)
     return json_ok(data=avatar_session.is_speaking())
 
+
+def _sse_heartbeat_sec() -> float:
+    try:
+        return max(0.05, float(os.getenv("KUNYU_SSE_HEARTBEAT_SEC", "20") or 20))
+    except ValueError:
+        return 20.0
+
+
+class _SseQueue:
+    """把渲染线程的 `send_msg`（`.put(msg)`）桥接到事件循环内的有界队列。
+
+    不能用 `queue.Queue` + 10ms 轮询：那会让每条连接 100Hz 空转，且客户端
+    静默断开时永远不写、永远检测不到断连（issue #224）。
+    """
+
+    __slots__ = ("_loop", "_queue", "closed")
+
+    def __init__(self, loop, maxsize: int = 256):
+        self._loop = loop
+        self._queue: asyncio.Queue[str] = asyncio.Queue(maxsize=maxsize)
+        self.closed = False
+
+    def put(self, msg) -> None:
+        if self.closed:
+            return
+        try:
+            self._loop.call_soon_threadsafe(self._offer, str(msg))
+        except RuntimeError:
+            self.closed = True
+
+    def _offer(self, msg: str) -> None:
+        if self.closed:
+            return
+        if self._queue.full():
+            try:
+                self._queue.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            self._queue.put_nowait(msg)
+        except asyncio.QueueFull:
+            pass
+
+    async def get(self) -> str:
+        return await self._queue.get()
+
+
 async def sse_handler(request):
-    """SSE 事件流，推送服务器状态更新到客户端"""
+    """SSE 事件流：心跳保活、有界队列、断连即退出并清理（issue #224）。"""
     sessionid = request.query.get('sessionid', '')
     avatar_session = session_manager.get_session(sessionid)
     if avatar_session is None:
-        return json_error("session not found")
+        # EventSource 遇到 200 + application/json 会无限重连；明确 404 让调用方
+        # 立刻进入失败分支，而不是假装连上了。
+        return json_error("session not found", status=404)
 
     response = web.StreamResponse(
         status=200,
@@ -221,29 +499,40 @@ async def sse_handler(request):
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
             'Connection': 'keep-alive',
-            'Access-Control-Allow-Origin': '*',
+            'X-Accel-Buffering': 'no',
         }
     )
-    await response.prepare(request)
-
-    import queue
-    msgqueue = queue.Queue()
+    msgqueue = _SseQueue(asyncio.get_running_loop())
     avatar_session.add_msgqueue(msgqueue)
-
+    await response.prepare(request)
+    heartbeat = _sse_heartbeat_sec()
+    closed_reason = "client closed"
     try:
+        await response.write(b"retry: 5000\n\n")
         while True:
             try:
-                msg = msgqueue.get_nowait()
-                await response.write(f"data: {msg}\n\n".encode('utf-8'))
-            except queue.Empty:
-                await asyncio.sleep(0.01)
-    except (asyncio.CancelledError, ConnectionResetError):
-        logger.info('SSE connection closed for session: %s', sessionid)
+                msg = await asyncio.wait_for(msgqueue.get(), timeout=heartbeat)
+            except asyncio.TimeoutError:
+                if request.transport is None:
+                    closed_reason = "transport gone"
+                    break
+                await response.write(b": ping\n\n")
+                continue
+            await response.write(f"data: {msg}\n\n".encode('utf-8'))
+    except asyncio.CancelledError:
+        closed_reason = "cancelled"
+        raise
+    except (ConnectionError, RuntimeError) as exc:
+        closed_reason = type(exc).__name__
     finally:
-        if msgqueue in avatar_session.msgqueues:
+        msgqueue.closed = True
+        try:
             avatar_session.msgqueues.remove(msgqueue)
-
+        except ValueError:
+            pass
+        logger.info('SSE connection closed for session %s (%s)', sessionid, closed_reason)
     return response
+
 
 
 # 管理面接口的令牌模型：与 server/show_routes._authorized 一致——
@@ -401,15 +690,17 @@ async def index(request):
     raise web.HTTPFound(f'/{pagename}')
 
 
-def _method_info_allowed(request):
-    """仅向已获授权的调用方展示方法；不代替业务处理器的权限检查。"""
-    try:
-        if request.path.startswith("/api/event/"):
-            from event_host.routes import _authorized
-            return bool(os.getenv("EVENT_CONTROL_TOKEN", "").strip()) and _authorized(request)
-        return bool(_admin_token()) and _admin_authorized(request)
-    except (ImportError, TypeError):
-        return False
+_LEGACY_API_PATHS = frozenset({
+    "/offer", "/whep", "/human", "/humanaudio", "/interrupt_talk",
+    "/set_audiotype", "/record", "/is_speaking", "/sse",
+})
+
+
+def _is_api_surface(path: str) -> bool:
+    """根静态目录会吞掉所有未注册 GET；这些路径必须由下面的守卫兜底。"""
+    return (path == "/api" or path.startswith("/api/")
+            or path.startswith("/v1/audio/")
+            or path in _LEGACY_API_PATHS or path.startswith("/record/"))
 
 
 def _no_static_entry(directory, url):
@@ -433,18 +724,20 @@ def _no_static_entry(directory, url):
 
 
 def _setup_web(app, path):
-    # 只索引根静态目录之前注册的字面量 POST 接口。保留资源引用而非
-    # 复制路由表：同一路径可分次注册，CORS 也会稍后补上 OPTIONS。
+    # 索引根静态目录之前注册的 API 资源。保留资源引用而非复制路由表：
+    # 同一路径可分次注册，CORS 也会稍后补上 OPTIONS。
+    # aiohttp 允许同一路径在穿插注册后重建资源，所以按 canonical 聚合成列表，
+    # 不丢方法：Allow 必须覆盖该路径全部真实方法（#188）。
     by_path = {}
-    for route in app.router.routes():
-        if route.method != "POST" or not isinstance(route.resource, web.PlainResource):
-            continue
-        url = route.resource.canonical
-        if url.startswith("/api/") or url in {"/offer", "/human", "/humanaudio"}:
-            by_path[url] = []
     for resource in app.router.resources():
-        if isinstance(resource, web.PlainResource) and resource.canonical in by_path:
-            by_path[resource.canonical].append(resource)
+        if not isinstance(resource, web.PlainResource):
+            continue
+        if not _is_api_surface(resource.canonical):
+            continue
+        if not any(route.method not in {"GET", "HEAD", "OPTIONS", "*"}
+                   for route in resource):
+            continue
+        by_path.setdefault(resource.canonical, []).append(resource)
 
     root = app.router.add_static('/', path=path)
     directory = root.get_info()["directory"]
@@ -452,18 +745,41 @@ def _setup_web(app, path):
     @web.middleware
     async def static_method_guard(request, handler):
         # 已注册的 GET/HEAD、业务自己的 404、其他静态目录和预检仍走原处理器。
-        if request.method in {"GET", "HEAD"} and request.match_info.route.resource is root:
-            resources = by_path.get(request.rel_url.raw_path)
-            if (resources and _method_info_allowed(request) is True
-                    and await asyncio.to_thread(_no_static_entry, directory, resources[0].canonical)):
-                allowed = sorted({route.method for resource in resources for route in resource})
+        if request.match_info.route.resource is root:
+            raw_path = request.rel_url.raw_path
+            resources = by_path.get(raw_path)
+            if resources and request.method in {"GET", "HEAD"}:
+                if await asyncio.to_thread(_no_static_entry, directory, raw_path):
+                    allowed = sorted({route.method for resource in resources
+                                      for route in resource})
+                    return web.json_response(
+                        {"code": "method_not_allowed", "message": "方法不允许",
+                         "allowed_methods": allowed},
+                        status=405,
+                        headers={"Allow": ", ".join(allowed), "Cache-Control": "no-store"},
+                    )
+            if (not resources and _is_api_surface(raw_path)
+                    and await asyncio.to_thread(_no_static_entry, directory, raw_path)):
+                # 未知 API 不再是 application/octet-stream 的空体 404（#223）。
                 return web.json_response(
-                    {"code": "method_not_allowed", "message": "方法不允许", "allowed_methods": allowed},
-                    status=405, headers={"Allow": ", ".join(allowed), "Cache-Control": "no-store"},
+                    {"code": "not_found", "message": "接口不存在"},
+                    status=404, headers={"Cache-Control": "no-store"},
                 )
+            response = await handler(request)
+            if isinstance(response, web.FileResponse):
+                # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源
+                # 带 Cache-Control 让 ETag 条件请求真正生效。
+                response.enable_compression()
+                suffix = Path(request.path).suffix.lower()
+                response.headers.setdefault(
+                    "Cache-Control",
+                    "no-cache" if suffix in {".html", ".htm"} else "public, max-age=300",
+                )
+                response.headers.setdefault("Vary", "Accept-Encoding")
+            return response
         return await handler(request)
 
-    # app.py 的控制鉴权中间件在外层，拒绝响应不改写。
+    # app.py 的控制鉴权中间件在外层：未授权请求在进入本守卫前已被 401 拦住。
     app.middlewares.append(static_method_guard)
 
 

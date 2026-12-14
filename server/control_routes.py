@@ -481,6 +481,10 @@ def _target_session(request: web.Request) -> tuple[str, Any]:
 
 # ─── HTTP handlers ────────────────────────────────────────
 async def control_state(request: web.Request) -> web.Response:
+    # 旧控制面是 #177 的漏网组（#232）：状态含 sessionid、音色与历史指令失败
+    # 原因，必须与控制动作同一套令牌校验。
+    if not _authorized(request):
+        return _invalid("invalid control token", 401)
     hub: StageHub = request.app[CONTROL_HUB]
     snapshot = hub.snapshot()
     host = await asyncio.to_thread(_host_snapshot)
@@ -497,6 +501,8 @@ async def control_state(request: web.Request) -> web.Response:
 
 
 async def control_frame(request: web.Request) -> web.Response:
+    if not _authorized(request):
+        return _invalid("invalid control token", 401)
     hub: StageHub = request.app[CONTROL_HUB]
     blob = hub.frame_bytes
     if not blob:

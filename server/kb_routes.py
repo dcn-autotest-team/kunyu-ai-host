@@ -356,12 +356,13 @@ async def metrics(request):
     if not rows:
         return web.json_response({"code": 0, "data": {"count": 0, "p50_ms": 0, "p95_ms": 0}})
     latencies = sorted(int(row.get("latency_ms") or 0) for row in rows)
+    # 只返回聚合计数与耗时：问答原文（含真实人名/分工）由 #182 定为敏感内容，
+    # 排查走受保护的 /api/host/minutes 等接口，不再从这里直出。
     return web.json_response({"code": 0, "data": {
         "count": len(rows),
         "refused": sum(1 for row in rows if row.get("refused")),
         "p50_ms": latencies[len(latencies) // 2],
         "p95_ms": latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))],
-        "last": rows[-1],
     }})
 
 

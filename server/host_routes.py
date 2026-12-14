@@ -1241,6 +1241,18 @@ async def minutes_share(request):
              "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
             headers={"Cache-Control": "no-store"},
         )
+    # #182：签发是把纪要送出内网的动作，必须能追溯是谁签的。没有用户体系时
+    # 记录凭据来源与来源地址，便于审计；令牌本身不落日志。
+    if request.headers.get("X-Control-Token"):
+        actor = "token-header"
+    elif request.query.get("token"):
+        actor = "token-query"
+    elif request.cookies.get("kunyu_control_token_v1"):
+        actor = "token-cookie"
+    else:
+        actor = "no-token-intranet"
+    logger.warning("[HOST] minutes share issued meeting_id=%s actor=%s peer=%s expires=%s",
+                   meeting_id, actor, request.remote, _share_expires_iso(parsed["exp_ms"]))
     base = (os.getenv("KUNYU_PUBLIC_BASE_URL") or "").strip().rstrip("/")
     if not base:
         base = f"{request.scheme}://{request.host}"

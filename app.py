@@ -29,11 +29,12 @@ from threading import Thread,Event
 import torch.multiprocessing as mp
 
 from aiohttp import web
-import aiohttp_cors
 from avatars.base_avatar import BaseAvatar
 from llm import llm_response
 import registry
-from server.routes import setup_routes
+from server.routes import (api_error_envelope_middleware, configure_cors,
+                           json_content_type_middleware,
+                           security_headers_middleware, setup_routes)
 from server.avatar_paths import avatar_directory
 from server.rtc_manager import RTCManager
 from server.session_manager import session_manager
@@ -362,8 +363,15 @@ def main():
 
     #############################################################################
     appasync = web.Application(client_max_size=1024**2*100)
-    from server.auth_middleware import control_auth_middleware
+    from server.auth_middleware import control_auth_middleware, warn_auth_posture
+    warn_auth_posture()
+    # 控制面中间件顺序（外→内）：安全响应头（#225）→ 错误信封（#223）→
+    # 鉴权（#177/#181/#232）→ JSON Content-Type 闸门（#222）。静态方法守卫
+    # 由 setup_routes 追加到最内层（#188）。
+    appasync.middlewares.append(security_headers_middleware)
+    appasync.middlewares.append(api_error_envelope_middleware)
     appasync.middlewares.append(control_auth_middleware)
+    appasync.middlewares.append(json_content_type_middleware)
     appasync["llm_response"] = llm_response
     appasync["opt"] = opt
     appasync["rtc_manager"] = rtc_manager
@@ -377,17 +385,9 @@ def main():
     # 注册 server/routes.py 中的通用 API 路由
     setup_routes(appasync)
 
-    # Configure default CORS settings.
-    cors = aiohttp_cors.setup(appasync, defaults={
-            "*": aiohttp_cors.ResourceOptions(
-                allow_credentials=True,
-                expose_headers="*",
-                allow_headers="*",
-            )
-        })
-    # Configure CORS on all routes.
-    for route in list(appasync.router.routes()):
-        cors.add(route)
+    # CORS 收敛为同源 + 显式白名单（issue #180）：默认空清单 = 不产生任何
+    # 跨源许可；需要本地/联调跨源时用 KUNYU_CORS_ORIGINS 精确列出。
+    configure_cors(appasync)
 
     # /whep 注册在 CORS 之后：自行管理 OPTIONS，避免与 aiohttp_cors 冲突
     whep_resource = appasync.router.add_resource('/whep')
