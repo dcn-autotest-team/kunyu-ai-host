@@ -17,7 +17,6 @@
 
 import asyncio
 import json
-import logging
 import math
 import os
 import threading
@@ -62,8 +61,6 @@ from aiortc import (
 )
 from aiortc.mediastreams import MediaStreamError
 
-logging.basicConfig()
-logger = logging.getLogger(__name__)
 from utils.logger import logger as mylogger
 
 

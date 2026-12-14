@@ -35,6 +35,7 @@ import registry
 from server.routes import (api_error_envelope_middleware, configure_cors,
                            json_content_type_middleware,
                            security_headers_middleware, setup_routes)
+from server.app_logging import configure_logging
 from server.avatar_paths import avatar_directory
 from server.rtc_manager import RTCManager
 from server.session_manager import session_manager
@@ -255,6 +256,8 @@ async def _prewarm_tts():
 
 def main():
     global rtc_manager, opt, model,load_avatar
+    # 启动即统一日志（时间戳/轮转/stderr 级别），之后的报错都能定位时间（#252）。
+    configure_logging()
     # 本进程启动时刻：只收口比它更早的 live 会议，避免误伤其他实例。
     startup_cutoff = datetime.now().isoformat(timespec="seconds")
     # 解析命令行参数

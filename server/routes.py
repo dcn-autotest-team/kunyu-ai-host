@@ -808,7 +808,8 @@ def setup_routes(app):
     except Exception as e:
         logger.warning(f"[ASR] Failed to register ASR endpoint: {e}")
 
-    # 注册 avatar 生成 / 形象管理路由
+    # 注册 avatar 生成 / 形象管理路由（惰性导入：PIL 只在真正起服务时要）
+    from server.avatar_routes import setup_avatar_routes
     setup_avatar_routes(app)
 
     # 注册 SenseTime TTS/ASR 适配器（/v1/audio/*）

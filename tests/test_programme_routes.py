@@ -112,6 +112,48 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
             payload = await resp.json()
         self.assertEqual(payload["data"]["voice"], "zh_meet_m01")
 
+    async def test_version_increments_and_expected_version_guards_concurrency(self):
+        """#250：version 每次写入 +1；expected_version 不一致回 409 且不覆盖。"""
+        async with self.client.post("/api/programme", json={"voice": "zh_meet_m01"}) as resp:
+            first = (await resp.json())["data"]
+        self.assertEqual(first["version"], 1)
+        async with self.client.post(
+                "/api/programme",
+                json={"voice": "zh_spark_yanglan", "expected_version": 1}) as resp:
+            self.assertEqual(resp.status, 200)
+            second = (await resp.json())["data"]
+        self.assertEqual(second["version"], 2)
+
+        # 另一个标签页仍拿着 version=1：后写者必须被拒，不能静默覆盖。
+        async with self.client.post(
+                "/api/programme", json={"voice": "clone_1", "expected_version": 1}) as resp:
+            self.assertEqual(resp.status, 409)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], "conflict")
+        self.assertIn("已被其他人修改", payload["message"])
+        self.assertEqual(payload["data"]["version"], 2)
+        self.assertEqual(programme_state.load()["voice"], "zh_spark_yanglan")
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["version"], 2)
+
+    async def test_updated_at_is_milliseconds_and_legacy_seconds_are_normalised(self):
+        async with self.client.post("/api/programme", json={"voice": "zh_meet_m01"}) as resp:
+            data = (await resp.json())["data"]
+        self.assertGreaterEqual(data["updated_at"], 10 ** 12)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text('{"version":3,"voice":"zh_meet_m01","updated_at":42}',
+                             encoding="utf-8")
+        self.assertEqual(programme_state.load()["updated_at"], 42000)
+
+    async def test_invalid_expected_version_is_rejected(self):
+        for bad in ("1", -1, True, 1.5):
+            with self.subTest(expected_version=bad):
+                async with self.client.post(
+                        "/api/programme",
+                        json={"voice": "zh_meet_m01", "expected_version": bad}) as resp:
+                    self.assertEqual(resp.status, 400)
+                    self.assertEqual((await resp.json())["code"], "invalid")
+                self.assertFalse(self.path.exists())
+
     async def test_empty_voice_clears_override(self):
         async with self.client.post("/api/programme", json={"voice": "clone_1"}) as resp:
             self.assertEqual(resp.status, 200)

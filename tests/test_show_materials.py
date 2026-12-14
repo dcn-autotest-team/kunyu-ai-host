@@ -114,6 +114,35 @@ class MaterialsTest(MaterialsFixture):
             client.assert_called_once()
         self.assertEqual(self.state.audit_items(), [])
 
+    async def test_ask_rejects_oversized_and_punctuation_only_questions(self):
+        """#249：8000 字/纯标点直接 400，不进入检索；200 字边界仍可用。"""
+        calls = []
+
+        def fake_answer(provider, meeting_id, question, transcript=""):
+            calls.append(question)
+            return SimpleNamespace(text="资料里没有提到…", citations=[], refused=True,
+                                   verified=False, error="no_evidence", timings={})
+
+        with patch.object(kb_routes, "answer_with_kb", side_effect=fake_answer):
+            async def ask(question):
+                return await self.client.post(
+                    "/api/kb/ask", headers=HEADERS,
+                    json={"meeting_id": "morning", "question": question})
+
+            resp = await ask("长" * 8000)
+            self.assertEqual(resp.status, 400)
+            self.assertIn("最多 200 字", (await resp.json())["message"])
+            self.assertEqual(calls, [])
+
+            resp = await ask("？？？？")
+            self.assertEqual(resp.status, 400)
+            self.assertIn("文字内容", (await resp.json())["message"])
+            self.assertEqual(calls, [])
+
+            resp = await ask("长" * 200)
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(calls, ["长" * 200])
+
     async def test_short_queries_variants_and_explicit_evidence(self):
         self.seed_reference()
         self.host.meeting_id = "demo"
