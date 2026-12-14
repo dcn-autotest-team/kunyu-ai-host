@@ -38,7 +38,7 @@ from aiohttp import web
 from server import meeting_session, director_resume_routes
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
-from server.show_materials import MaterialReader
+from server.show_materials import MaterialReader, index_check, probe_index
 from server.show_state import (
     MAX_FRAME_BYTES,
     ShowCommandError,
@@ -64,6 +64,7 @@ MEDIA_CONTROL_GRACE_SEC = 4.0
 
 SHOW_STATE = web.AppKey("show_state", ShowState)
 SHOW_MATERIALS = web.AppKey("show_materials", MaterialReader)
+SHOW_INDEX = web.AppKey("show_index", MaterialReader)
 
 
 def _env_token() -> str:
@@ -885,9 +886,40 @@ async def show_state_get(request: web.Request) -> web.Response:
     return _no_store({"code": 0, "data": state.snapshot()})
 
 
+def _material_meeting(app):
+    registry = app.get("meeting_registry")
+    if registry is None:
+        return None
+    state = get_show_state(app)
+
+    def current():
+        # Never trust a client-supplied event_id. Resolve this single record
+        # on the material worker; don't scan every past meeting on each poll.
+        instance = state.meeting_instance_id()
+        record = registry.get(instance) if instance else None
+        if (record and record.get("instance_id") == instance
+                and record.get("state") in ("starting", "live", "closing")):
+            return record
+        return None
+
+    return current
+
+
 async def show_preflight_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
-    return _no_store({"code": 0, "data": state.preflight()})
+    # Only the director may inspect a pack. Keep the public stage preflight
+    # available, and never add private KB information to WS state broadcasts.
+    pack = request.query.get("pack", "")
+    if not _authorized(request):
+        if pack:
+            return _unauthorized()
+        status = "private"
+    else:
+        result = await request.app[SHOW_INDEX].read(pack, _material_meeting(request.app))
+        status = result["status"]
+    data = state.preflight()
+    data["checks"].append(index_check(status))
+    return _no_store({"code": 0, "data": data})
 
 
 async def show_audit_get(request: web.Request) -> web.Response:
@@ -933,7 +965,8 @@ async def show_materials(request: web.Request) -> web.Response:
             return _no_store({"code": "invalid", "message": "请输入 1 到 200 字的问题。"}, 400)
         question = question.strip()
     data = await request.app[SHOW_MATERIALS].read(
-        question, request.query.get("pack", ""), request.query.get("scope", ""))
+        question, request.query.get("pack", ""), request.query.get("scope", ""),
+        _material_meeting(request.app))
     return _no_store({"code": 0, "data": data})
 
 
@@ -1249,6 +1282,9 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
 
     app[SHOW_MATERIALS] = MaterialReader()
     app.on_cleanup.append(app[SHOW_MATERIALS].close)
+    # Diagnostics must never take the interactive material search slot.
+    app[SHOW_INDEX] = MaterialReader(probe_index)
+    app.on_cleanup.append(app[SHOW_INDEX].close)
 
     async def _start_meeting_watch(app: web.Application) -> None:
         app[SHOW_MEETING_WATCH] = asyncio.create_task(_meeting_watch_loop(app))

@@ -8,6 +8,7 @@ kb_chunks  # BM25 corpus, ordered by idx
 Raw uploads and the rendered brief.md stay on disk as source/export artifacts.
 """
 import json
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -69,6 +70,30 @@ def _jload(value, default):
     except (TypeError, ValueError):
         return default
     return data if isinstance(data, type(default)) else default
+
+
+def probe_pack(meeting_id, db_path=None):
+    """Read just readiness from one snapshot. Never initialize or migrate a KB."""
+    path = Path(db_path) if db_path else meeting_db_path()
+    if not path.is_file():
+        return {}
+    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='kb_packs'").fetchone():
+            return {}
+        # Metadata can be written before chunks (e.g. while cloning for a new
+        # meeting). Never accept an empty corpus, nor look at another meeting.
+        row = conn.execute("""
+            SELECT status, chunk_count, started_at, queue_at, error != '' AS error,
+                   EXISTS(SELECT 1 FROM kb_chunks AS c WHERE c.meeting_id=p.meeting_id
+                          AND trim(c.text, char(9,10,13,32,12288)) != '') AS has_text
+            FROM kb_packs AS p WHERE p.meeting_id=?
+        """, (meeting_id,)).fetchone()
+        return dict(row) if row else {}
+    finally:
+        conn.close()
 
 
 def get_pack(meeting_id, db_path=None):
