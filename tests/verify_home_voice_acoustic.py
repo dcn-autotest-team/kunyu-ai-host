@@ -299,6 +299,156 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                 await lab.asyncTearDown()
 
 
+class EventTurnDemo(AudioFixture):
+    """Explicit event comparison. Speech is simulated; the touch gate and graph are real."""
+
+    async def exercise(self, case):
+        lab = harness.VoiceCall()
+        with mock.patch.multiple(harness, INIT=INIT, tone=wave_reply):
+            await lab.asyncSetUp()
+            try:
+                page = lab.page
+                await page.locator('[data-stop]').click()
+                await page.goto(str(lab.server.make_url('/kunyu/index.html?voice_turn_demo=1')))
+                entry = page.locator('#homeVoiceStart')
+                await entry.evaluate('el => el.click()')
+                self.assertTrue(await page.evaluate('!window.fakeStream'))
+                await entry.click()
+                await lab.phase('listen')
+                lab.release.set()
+                # A non-silent, moving, delayed reflection of the real answer.
+                # Fake input bypasses the muted track, so also exercise the JS fence.
+                await page.evaluate('c => room.port.postMessage(c)', {
+                    'question': samples(self.question), 'talk': None,
+                    'taps': [[14720, .65], [14887, -.46], [15218, .38]],
+                    'onset': 10880, 'noise': False, 'moving': True, 'step': True,
+                    'observe': 64000,
+                })
+                await lab.phase('reply')
+                self.assertTrue(await page.evaluate('!fakeStream.getAudioTracks()[0].enabled'))
+                if case != 'complete':
+                    await page.wait_for_function('ctx.currentTime - outputEvents[0].at >= .82')
+                    await page.locator('[data-interrupt]').click()
+                await lab.phase('drain')
+                button = page.locator('[data-next-turn]')
+                self.assertTrue(await button.is_hidden())
+                if case in ('suspend', 'frozen'):
+                    await page.evaluate('ctx.suspend()')
+                    await page.wait_for_timeout(1280)  # wall delay expired without rendering
+                    self.assertTrue(await button.is_hidden())
+                    self.assertTrue(await page.evaluate('!fakeStream.getAudioTracks()[0].enabled'))
+                    if case == 'frozen':
+                        await page.locator('[data-call-phase=error]').wait_for(timeout=9000)
+                        self.assertTrue(await page.evaluate(
+                            "fakeStream.getTracks().every(t => t.readyState === 'ended')"))
+                        self.assertEqual(len(lab.packets), 1)
+                        return
+                    await page.evaluate('ctx.resume()')
+                if case == 'reopen':
+                    await page.locator('[data-stop]').click()
+                    await entry.click()
+                    await lab.phase('idle')
+                    self.assertTrue(await page.evaluate(
+                        "fakeStream.getTracks().every(t => t.readyState === 'ended')"))
+                    self.assertTrue(await page.locator('[data-retry]').is_visible())
+                    self.assertEqual(len(lab.packets), 1)
+                    return
+                box = await page.locator('.home-voice-avatar').bounding_box()
+                await page.mouse.click(box['x'] + box['width']/2, box['y'] + box['height']/2)
+                await lab.phase('ready')
+                self.assertTrue(await button.is_visible())
+                await button.evaluate('el => el.click()')
+                self.assertTrue(await page.evaluate('!fakeStream.getAudioTracks()[0].enabled'))
+                self.assertEqual(len(lab.packets), 1)
+                self.assertEqual(len(lab.prompts), 1)
+                if case == 'denied':
+                    await page.route('**/api/home-chat/access',
+                                     lambda r: r.fulfill(json={'available': False}))
+                if case == 'poll':
+                    # A poll can close the dialogue before a tap is possible.
+                    lab.meeting = True
+                    await page.locator('#homeVoiceChat').wait_for(state='hidden')
+                    self.assertTrue(await page.evaluate(
+                        "fakeStream.getTracks().every(t => t.readyState === 'ended')"))
+                    self.assertEqual(len(lab.packets), 1)
+                    return
+                if case == 'meeting':
+                    # Force the other ordering: the trusted tap is delivered
+                    # first and the meeting starts during the access recheck.
+                    async def start_meeting(route):
+                        lab.meeting = True
+                        await route.continue_()
+                    await page.route('**/api/home-chat/access', start_meeting)
+                if case == 'complete':
+                    near = speech('rms', 'Yes please', .32, .89)
+                    await page.evaluate("""cfg => {
+                        const dlg = document.querySelector('#homeVoiceChat');
+                        const obs = new MutationObserver(() => {
+                          if (dlg.dataset.callPhase !== 'listen') return;
+                          obs.disconnect();
+                          room.port.postMessage(cfg);
+                        });
+                        obs.observe(dlg,{attributes:true,attributeFilter:['data-call-phase']});
+                    }""", {'question': samples(near), 'talk': None, 'taps': DIRECT,
+                           'onset': 99999, 'observe': 17920})
+                await button.click()
+                if case in ('denied', 'meeting'):
+                    if case == 'denied':
+                        await lab.phase('error')
+                    else:
+                        await page.locator('#homeVoiceChat').wait_for(state='hidden')
+                        self.assertTrue(lab.meeting)
+                    self.assertTrue(await page.evaluate(
+                        "fakeStream.getTracks().every(t => t.readyState === 'ended')"))
+                    self.assertEqual(len(lab.packets), 1)
+                    return
+                await lab.phase('listen')
+                self.assertTrue(await page.evaluate('fakeStream.getAudioTracks()[0].enabled'))
+                if case == 'complete':
+                    await lab.phase('ready')
+                    self.assertEqual(len(lab.packets), 2)
+                    self.assertEqual(len(lab.prompts), 2)
+                    self.assertGreater(onset_similarity(b''.join(lab.packets[1]), near), .90)
+                    self.assertIn('第一句。第二句。', str(lab.prompts[1]))
+                else:
+                    await page.wait_for_function('!!window.sampleReport')
+                    report = await page.evaluate('sampleReport')
+                    self.assertGreater(report['echoEnergy'] / report['echoSamples'], .0001)
+                    self.assertEqual(await page.evaluate(
+                        "outputEvents.filter(e=>e.type==='stop').length"), 1)
+                    self.assertEqual(len(lab.packets), 1)
+                    self.assertEqual(len(lab.prompts), 1)
+                await page.locator('[data-stop]').click()
+                self.assertTrue(await page.evaluate(
+                    "fakeStream.getTracks().every(t => t.readyState === 'ended')"))
+            finally:
+                await lab.asyncTearDown()
+
+    async def test_tap_stops_but_never_opens_input(self):
+        await self.exercise('tap')
+
+    async def test_complete_then_new_gesture_keeps_first_96ms(self):
+        await self.exercise('complete')
+
+    async def test_paused_render_clock_still_drains_before_tap(self):
+        await self.exercise('suspend')
+
+    async def test_frozen_render_clock_releases_capture(self):
+        await self.exercise('frozen')
+
+    async def test_reopen_during_drain_never_rearms(self):
+        await self.exercise('reopen')
+
+    async def test_revoked_before_next_turn(self):
+        await self.exercise('denied')
+
+    async def test_active_meeting_poll_closes_waiting_window(self):
+        await self.exercise('poll')
+
+    async def test_meeting_started_before_next_turn(self):
+        await self.exercise('meeting')
+
+
 class Acoustic(AudioFixture):
     async def test_direct(self):
         await self.run_case('direct', DIRECT)

@@ -67,6 +67,9 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
                         self.sizes.append(size)
                         await ws.send_json({"is_final":True,"text":"第%s个问题" % len(self.sizes)})
             return ws
+        async def idle_meeting(req):
+            # The full homepage requires confirmed idle status before microphone access.
+            return web.json_response({'code':0, 'data':{'running':False}})
         async def access(req):
             return web.json_response({'available': self.access==200},status=self.access)
         async def model(req):
@@ -80,6 +83,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         app = web.Application()
         for prefix in ("/kunyu",""):
             app.router.add_get(prefix + "/index.html", home)
+            app.router.add_get(prefix + "/api/host/status", idle_meeting)
             app.router.add_get(prefix + "/api/asr", asr)
             app.router.add_get(prefix + "/api/home-chat/access", access)
             app.router.add_post(prefix + "/api/home-chat/turn", model)
