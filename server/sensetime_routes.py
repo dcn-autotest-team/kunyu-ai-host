@@ -5,6 +5,7 @@ The TTS management page (`/tts/index.html`) expects a vLLM-Omni-style
 paths on the LiveTalking server, backed by the SenseTime token plan.
 """
 import asyncio
+import math
 
 from aiohttp import web
 
@@ -28,11 +29,42 @@ async def list_voices(request):
     return web.json_response({"voices": VOICES, "uploaded_voices": []})
 
 
+# The three local synthesis forms accept speed 0.25..4.0. Keep that contract;
+# utils.sensetime still applies the narrower engine limits before synthesis.
+_SPEECH_NUMBERS = (
+    ("sample_rate", int, 24000, lambda n: n > 0, "a positive integer"),
+    ("speed", float, 1.0, lambda n: 0.25 <= n <= 4.0, "a number in [0.25, 4]"),
+    ("volume", float, 1.0, lambda n: 0 < n <= 10, "a number in (0, 10]"),
+    ("pitch", int, 0, lambda n: -12 <= n <= 12, "an integer in [-12, 12]"),
+)
+
+
+def _speech_numbers(params):
+    """Default only missing fields; preserve legacy numeric form strings."""
+    numbers = {}
+    for field, cast, default, valid, expected in _SPEECH_NUMBERS:
+        raw = params.get(field, default)
+        try:
+            if isinstance(raw, bool) or (isinstance(raw, str) and "_" in raw):
+                raise ValueError
+            if cast is int and isinstance(raw, float) and not raw.is_integer():
+                raise ValueError
+            value = cast(raw)
+            if not math.isfinite(value) or not valid(value):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{field} must be {expected}") from None
+        numbers[field] = value
+    return numbers
+
+
 async def speech(request):
     try:
         params = await request.json()
     except Exception:
         return web.json_response({"code": "invalid", "message": "invalid JSON"}, status=400)
+    if not isinstance(params, dict):
+        return web.json_response({"code": "invalid", "message": "expected a JSON object"}, status=400)
     text = (params.get("input") or params.get("text") or "").strip()
     if not text:
         return web.json_response({"code": "invalid", "message": "input is required"}, status=400)
@@ -40,10 +72,10 @@ async def speech(request):
     fmt = (params.get("response_format") or "wav").lower()
     if fmt not in {"mp3", "wav", "pcm", "flac", "aac", "opus"}:
         fmt = "wav"
-    sample_rate = int(params.get("sample_rate") or 24000)
-    speed = float(params.get("speed") or 1.0)
-    volume = float(params.get("volume") or 1.0)
-    pitch = int(params.get("pitch") or 0)
+    try:
+        numbers = _speech_numbers(params)
+    except ValueError as e:
+        return web.json_response({"code": "invalid", "message": str(e)}, status=400)
     logger.info("[TTS] SenseTime synthesis voice=%s format=%s chars=%d", voice, fmt, len(text))
     try:
         body, ctype = await asyncio.to_thread(
@@ -51,10 +83,7 @@ async def speech(request):
             text=text,
             voice=voice,
             response_format=fmt,
-            sample_rate=sample_rate,
-            speed=speed,
-            volume=volume,
-            pitch=pitch,
+            **numbers,
         )
     except SenseTimeError as e:
         logger.warning("[TTS] SenseTime synthesis failed: HTTP %s", e.status)
