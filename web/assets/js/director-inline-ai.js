@@ -144,12 +144,12 @@
                 if (req.signal.aborted) throw Error();
                 if (!current(source)) { reset(); return; }
                 review = source;
-                suggestion.maxLength = limit;
                 suggestion.value = txt;
                 el('heading').textContent = type === 'polish' ? '润色建议' : '问答草稿';
                 btn('cancel').textContent = '不用';
                 panel.hidden = result.hidden = false;
-                btn('adopt').hidden = btn('adopt').disabled = false;
+                btn('adopt').hidden = false;
+                validateSuggestion();
                 reveal(btn('cancel'));
             } catch (err) {
                 if (active !== req) return;
@@ -173,15 +173,25 @@
         btn('generate').onclick = generate;
         btn('cancel').onclick = btn('stop').onclick = cancel;
         question.oninput = questionLabel;
-        suggestion.oninput = () => { btn('adopt').disabled = !suggestion.value.trim() || suggestion.value.length > max(); };
+        // Native maxlength silently drops the end of a paste. Limit adoption, not local editing.
+        function validateSuggestion() {
+            const text = suggestion.value, limit = max();
+            const message = text.length > limit ? '请缩短到 ' + limit + ' 个字符以内再采用。' :
+                text.trim() ? '' : '请先填写台词。';
+            if (status.textContent !== message) status.textContent = message;
+            suggestion.setAttribute('aria-invalid', String(!!message));
+            btn('adopt').disabled = !!message;
+            return !message;
+        }
+        suggestion.oninput = validateSuggestion;
         function write(value) {
             field.value = value;
             field.dispatchEvent(new Event('input', {bubbles:true}));
         }
         btn('adopt').onclick = () => {
             if (!current(review)) { reset(); return; }
+            if (!validateSuggestion()) return;
             const source = review, value = suggestion.value.trim();
-            if (!value || value.length > max()) return;
             close();
             if (value === source.before) return;
             write(value);
