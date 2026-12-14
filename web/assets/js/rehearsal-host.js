@@ -34,7 +34,7 @@
       try {
         const [catalog, voices, current] = await Promise.all([read('avatar'),read('host/voices'),read('programme')]);
         if (!dialog.open) return;
-        const {id,legacy} = context(false);
+        const {id} = context(false);
         const previous = client.hostFor(id);
         const items = catalog.avatars.filter(a => a?.status === 'completed' && /^(tpl_[A-Za-z0-9_]+|wave_stage_man)$/.test(a.avatar_id));
         const modes = catalog.procedural_presenters || [];
@@ -44,7 +44,7 @@
         for (const a of items) face.add(new Option(a.name || a.avatar_id, a.avatar_id));
         for (const v of voices.voices) if (typeof v === 'string' && v.trim())
           voice.add(new Option(voices.display_names?.[v] || v, v));
-        const wings = (!id && !legacy) || client.presenterFor(id) === WINGS;
+        const wings = (client.presenterFor(id) || WINGS) === WINGS;
         face.value = previous?.avatar_id || (wings && items[0].avatar_id === WINGS ? WINGS : items.find(a=>a.in_use)?.avatar_id || '');
         voice.value = previous?.voice || current.voice || current.default_voice || voices.default || '';
         for (const field of [face, voice]) {

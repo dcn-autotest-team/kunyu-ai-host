@@ -3192,6 +3192,11 @@
                     </footer>
                 </div>
             </template>
+            <div class="glass-card d-flex align-items-center gap-3 p-3 mb-4">
+                <img src="assets/a924-stage-poster.webp" width="128" height="72" class="rounded" alt="">
+                <div><strong>鲲泰双翼</strong><div class="small text-muted">默认主持画面</div></div>
+                <a class="ms-auto" href="console.html">打开编导台</a>
+            </div>
             <div class="row g-4" id="avatarGrid"></div>
         </section>
 
@@ -4866,7 +4871,7 @@
                 const specs = avatarSpecs(a.description);
                 return `
                 <div class="col-md-4 col-lg-3">
-                    <div class="glass-card avatar-card${a.in_use ? ' is-current' : ''}">
+                    <div class="glass-card avatar-card">
                         <div class="thumb-wrap">
                             ${posterSrc
                                 ? `<img class="avatar-thumb" alt="${escapeHtml(displayName)}" src="${escapeHtml(posterSrc)}"
@@ -4874,7 +4879,7 @@
                                         onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
                                    <div class="thumb-placeholder" style="display:none;"><i class="bi bi-person-bounding-box"></i></div>`
                                 : `<div class="thumb-placeholder"><i class="bi bi-person-bounding-box"></i></div>`}
-                            ${a.in_use ? '<span class="avatar-live"><i></i>使用中</span>' : ''}
+                            ${a.in_use ? '<span class="avatar-live"><i></i>真人渲染源</span>' : ''}
                             ${a.status !== 'completed'
                                 ? `<span class="avatar-state">${statusBadge(a.status)}</span>`
                                 : ''}
@@ -4905,8 +4910,8 @@
                                     ? ((a.avatar_id.startsWith('tpl_') || a.avatar_id === 'wave_stage_man')
                                         ? (a.renderable === true
                                             ? `<button class="btn btn-sm btn-primary-custom" disabled
-                                                       title="当前渲染服务正在使用这个形象">
-                                                   <i class="bi bi-check2"></i> 当前使用
+                                                       title="当前真人渲染源">
+                                                   <i class="bi bi-check2"></i> 当前真人模板
                                                </button>`
                                             : `<button class="btn btn-sm btn-primary-custom" onclick="applyTemplate('${enc}')">
                                                    <i class="bi bi-play-fill"></i> 应用此模板

@@ -819,12 +819,19 @@
     }
 
     function reportOutput(ws, state) {
-        const revision = state.revision, deadline = nowMs() + 1800;
+        const revision = state.revision, started = nowMs(), deadline = started + 1800;
+        const proof = state.confirm_presenter === true;
+        const frames = proof ? videoStats().frames : 0;
         // Defer until the browser has had a render opportunity; image decoding is asynchronous.
         function check() {
             if (ws !== st.ws || st.viewer || st.standby || st.stopped || !Number.isSafeInteger(revision) ||
                     st.lastAppliedRevision !== revision || nowMs() >= deadline) return;
-            if (outputReady(state)) send({type:'output_applied', revision});
+            if (proof && (state.avatar?.sessionid !== readSessionId() || stageAudioLease?.id !== state.lease?.id ||
+                    stageAudioLease?.control_run !== state.lease?.control_run || document.hidden)) return;
+            const video = proof && videoStats();
+            const fresh = !proof || (video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
+                    window.KunyuStagePresenter?.ready(state.display?.presenter));
+            if (fresh && outputReady(state)) send({type:'output_applied', revision});
             else setTimeout(check, 60);
         }
         requestAnimationFrame(() => requestAnimationFrame(check));
@@ -1367,7 +1374,8 @@
     // commits it. Never let a lost ACK/socket leave an uncommitted choice on the projector.
     let pendingPresenter = null, lastPresenterAttempt = 0;
     function presenterContext(s) {
-        return JSON.stringify([s.display, s.program, s.graphic?.program, s.avatar?.desired, s.meeting?.instance_id,
+        return JSON.stringify([s.display, s.program, s.preview, s.graphic, s.audio?.muted, s.avatar?.desired,
+            s.meeting?.instance_id, s.meeting?.program_session_id, s.meeting?.ended_at,
             s.meeting?.running, s.meeting?.state, s.meeting?.started_at, s.meeting?.event_id]);
     }
     function finishPresenter(restore, only) {
@@ -2008,21 +2016,32 @@
                         result = clearCaptionsLocal();
                         break;
                     case 'presenter_set': {
+                        const covered = args.prepare_covered === true;
+                        const fromCover = () => st.state?.program?.scene === 'holding' && st.state.program.data?.cover_id &&
+                            !st.state.audio?.muted && !st.state.meeting?.running && !st.state.graphic?.program && !st.state.graphic?.preview &&
+                            st.state.preview?.scene === 'avatar_live' && !Object.keys(st.state.preview.data || {}).length &&
+                            args.control_run === stageAudioLease?.control_run && !!args.sessionid && args.sessionid === readSessionId() &&
+                            readConnState() === 'connected' && window.stageHasProgrammePixels?.(activeVideo());
                         const current = () => sourceWs === st.ws && !st.viewer && !st.standby && !st.stopped &&
                             !document.hidden && Number.isSafeInteger(msg.revision) && msg.revision === st.lastAppliedRevision &&
                             stageAudioLease?.id === args.lease_id && ['native','a924-glide-b'].includes(args.presenter) &&
-                            ['avatar_live','lower_third'].includes(st.state?.program?.scene) &&
+                            (covered ? fromCover() : ['avatar_live','lower_third'].includes(st.state?.program?.scene)) &&
                             st.state?.graphic?.program?.layout !== 'full' && st.state?.graphic?.program?.kind !== 'deck' &&
                             st.state?.program?.data?.note !== 'kunyu:title-card';
                         if (!current() || !Number.isSafeInteger(args.attempt) || args.attempt <= lastPresenterAttempt)
                             throw Error('舞台状态已变化');
                         lastPresenterAttempt = args.attempt;
-                        finishPresenter(false);
+                        finishPresenter(true);
                         const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0,
                             ws:sourceWs,revision:msg.revision,sid:readSessionId(),context:presenterContext(st.state)};
                         attempt.timer = setTimeout(() => finishPresenter(true,attempt), 2600);
                         try {
-                            window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
+                            // No trial pixels on a brand cover. The stage may prepare a feed but
+                            // only an authoritative programme revision is allowed to unmask it.
+                            const frames = covered ? videoStats().frames : 0;
+                            if (covered) {
+                                if (!frames || !outputReady(st.state) || !window.KunyuStagePresenter) throw Error('待机画面未确认');
+                            } else window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
                             const deadline = nowMs() + 1400;
                             const valid=()=>current() && pendingPresenter === attempt &&
                                 stageAudioLease.control_run === attempt.run && readSessionId() === attempt.sid;
@@ -2047,9 +2066,12 @@
                                 if (!valid()) throw Error('舞台状态已变化');
                                 if (!painted || nowMs()>=deadline) throw Error('主舞台尚未显示所选主持形象');
                                 const video=videoStats();
-                                if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
+                                if (covered) {
+                                    if (video.frames>frames && outputReady(st.state)) break;
+                                } else if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
                             }
-                            result = {applied:true,presenter:args.presenter}; break;
+                            result = covered ? {prepared:true,presenter:args.presenter} : {applied:true,presenter:args.presenter};
+                            break;
                         } catch(e) { finishPresenter(true,attempt); throw e; }
                     }
                     case 'display_set': {

@@ -36,6 +36,9 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.fail_take = False
         self.reads = 0
         self.fail_mode = False
+        self.covered = False
+        self.lost_output = False
+        self.running = False
         self.start_video = None
         self.stage_telemetry = dict(page="index.html", viewport=dict(visible=True, width=960, height=540),
                                     applied_revision=1, last_seen_age_sec=0)
@@ -75,8 +78,9 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.page_errors, [])
 
     def show_state(self):
-        return {"revision": self.rev,
-                "program": {"scene": self.stage_scene, "prev":[{"scene":"avatar_live"}] if self.history else []}, "preview": {"scene": self.preview_scene},
+        return {"revision": self.rev, "meeting":{"running":self.running},
+                "program": {"scene": self.stage_scene, "prev":[{"scene":"avatar_live"}] if self.history else [],
+                            "data":{"cover_id":"builtin-1"} if self.covered and self.stage_scene=="holding" else {}}, "preview": {"scene": self.preview_scene},
                 "audio": {"muted": self.safety}, "captions": {"visible": not self.safety},
                 "graphic": {"program": {"id":"a"*32,"kind":"deck","page":1,"title":"演示"} if self.deck else None},
                 "lease": {"actor": "tester", "id": "lease", "control_run": "fixture-run",
@@ -133,13 +137,23 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                 self.granted = False
             elif action == "preview_set":
                 self.preview_scene = r.request.post_data_json["args"]["scene"]
+                if self.covered:
+                    self.stage_telemetry["applied_revision"] = self.rev + 1
             elif action == "take" and not self.stay_in_holding:
                 self.stage_scene = self.preview_scene
             elif action == "graphic_clear":
                 self.deck = False
             elif action == "presenter_set":
                 self.assertIs(r.request.post_data_json["args"]["confirm"], True)
-                self.assertEqual(self.stage_scene, "avatar_live")
+                if self.covered:
+                    self.assertEqual(self.stage_scene, "holding")
+                    self.assertIs(r.request.post_data_json["args"]["take_preview"], True)
+                    self.assertEqual(r.request.post_data_json["args"]["sessionid"], self.sid)
+                    self.stage_telemetry["applied_revision"] = self.rev + 1
+                    if not self.fail_mode:
+                        self.stage_scene = self.preview_scene
+                else:
+                    self.assertEqual(self.stage_scene, "avatar_live")
                 if not self.fail_mode:
                     self.presenter = r.request.post_data_json["args"]["presenter"]
             if not action.startswith("lease_"):
@@ -147,10 +161,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
             ack = {} if action == "preview_set" else {"acked": True, "delivered": True}
             reply = {"degraded": False, "ack": ack, "revision": self.rev, "state": self.show_state()}
             if action == "presenter_set":
-                if self.fail_mode:
+                if self.fail_mode or self.lost_output:
                     reply.update(degraded=True, ack={"acked": False})
                 else:
-                    reply["stage_result"] = {"applied": True, "presenter": self.presenter}
+                    reply["stage_result"] = {"applied": True, "presenter": self.presenter, "took_preview": self.covered}
             await r.fulfill(json={"code": 0, "data": reply})
         elif path == "/api/avatar/activate":
             body = r.request.post_data_json
@@ -384,6 +398,8 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.posts, [])
 
     async def test_failed_presenter_switch_only_retries_that_step_by_explicit_click(self):
+        self.covered = True
+        self.video = dict(presented=False, frames=22, width=1280, height=720, last_frame_age_ms=0)
         await self.load_wings()
         await self.page.locator('#stagePresenterChoice').select_option("native")
         await self.page.evaluate("KunyuRehearsalPlan.flush()")
@@ -391,7 +407,9 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.fail_mode = True
         await self.take.click()
         await expect(self.take).to_have_text("重试上屏")
-        await expect(self.page.locator("#takeOutcome")).to_contain_text("仍为双翼")
+        await expect(self.page.locator("#takeOutcome")).to_contain_text("已保留品牌待机")
+        self.assertEqual(self.stage_scene, "holding")
+        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "presenter_set"])
         self.fail_mode = False
         await self.take.click()
         await expect(self.take).to_have_text("核对状态")
@@ -400,7 +418,40 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.video = dict(presented=True, frames=30, width=1280, height=720, last_frame_age_ms=0)
         await self.page.evaluate("KunyuRehearsal.freshState()")
         await expect(self.take).to_have_text("已上屏")
-        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "take", "presenter_set", "presenter_set"])
+        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "presenter_set", "presenter_set"])
+        self.assertEqual(self.posts, [])
+
+    async def test_after_commit_missing_visible_receipt_only_rechecks_never_replays(self):
+        self.covered = self.lost_output = True
+        self.video = dict(presented=False, frames=22, width=1280, height=720, last_frame_age_ms=0)
+        await self.load_wings()
+        await self.page.locator('#stagePresenterChoice').select_option("native")
+        await self.take.click()
+        await expect(self.take).to_have_text("核对状态")
+        self.assertEqual(self.stage_scene, "avatar_live")
+        self.assertEqual(self.presenter, "native")
+        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "presenter_set"])
+        self.video.update(presented=True, frames=44)
+        await self.take.click()
+        await expect(self.take).to_have_text("核对状态")
+        await expect(self.page.locator("#takeOutcome")).to_contain_text("等待大屏确认")
+        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "presenter_set"])
+
+    async def test_started_meeting_blocks_covered_mode_change_before_side_effects(self):
+        self.covered = True
+        await self.load_wings()
+        await self.page.locator('#stagePresenterChoice').select_option("native")
+        await self.edit_before_connection()
+        await self.select("tpl_t22")
+        await self.voice.select_option("zh_fleurs_f01")
+        await expect(self.take).to_have_text("确认上屏")
+        self.running = True
+        await self.page.evaluate("KunyuRehearsal.freshState()")
+        if await self.take.is_enabled():
+            await self.take.click()
+            await expect(self.page.locator("#message")).to_contain_text("未切换")
+        self.assertEqual(self.show_commands, ["avatar_start"])
+        self.assertEqual(self.stage_scene, "holding")
         self.assertEqual(self.posts, [])
 
     async def test_holding_is_not_success_and_check_is_read_only(self):

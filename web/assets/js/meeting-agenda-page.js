@@ -292,7 +292,7 @@
         const intended = embedded ? programme.embeddedPresenter :
             !pageMeetingKey && window.KunyuRehearsalPlan?.presenterFor?.(pageRundown);
         const wings = programme.supportsWings && (live?.enabled && live.state?.meeting?.running
-            ? live.state.display?.presenter : intended) === 'a924-glide-b';
+            ? live.state.display?.presenter : intended || live?.state?.display?.presenter || 'a924-glide-b') === 'a924-glide-b';
         const pair = selectedHost();
         if (programme.wings === !!wings && programme.pair === (pair ? JSON.stringify(pair) : '')) return;
         programme.pair = pair ? JSON.stringify(pair) : '';

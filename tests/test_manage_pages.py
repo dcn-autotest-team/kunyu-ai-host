@@ -471,6 +471,7 @@ class ManagePageTest(unittest.TestCase):
         context, page, page_errors, console_errors = self.open_page(
             "/manage.html", self.manage_routes())
         page.wait_for_selector("#avatarGrid .avatar-card", timeout=10000)
+        self.assertIn("鲲泰双翼", page.locator("#avatarGrid").evaluate("n=>n.previousElementSibling.innerText"))
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
         self.assertEqual(page.locator(".kt-tab").count(), 6)
         self.assertIn("舞台待机", page.locator("#tab-stage").inner_text())
@@ -478,7 +479,7 @@ class ManagePageTest(unittest.TestCase):
         apply_btn = page.locator("#avatarGrid .avatar-card").nth(0).locator(
             "button", has_text="应用此模板")
         live_btn = page.locator("#avatarGrid .avatar-card").nth(1).locator(
-            "button", has_text="当前使用")
+            "button", has_text="当前真人模板")
         pending_btn = page.locator("#avatarGrid .avatar-card").nth(2).locator(
             "button[title='生成完成后才能使用']")
         self.assertEqual(page.locator("#avatarGrid .avatar-name").first.inner_text(), "模板候选")
@@ -858,6 +859,7 @@ class ManagePageTest(unittest.TestCase):
         page.route("**/api/avatar", json_route(AVATARS))
         page.locator("#avatarGrid").get_by_role("button", name="重新加载").click()
         page.wait_for_selector("#avatarGrid .avatar-card", timeout=5000)
+        self.assertIn("鲲泰双翼", page.locator("#avatarGrid").evaluate("n=>n.previousElementSibling.innerText"))
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
         self.assertEqual(page_errors, [])
         context.close()

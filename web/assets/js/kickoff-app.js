@@ -882,7 +882,7 @@
         if (!current()?.meetingWorkspaceKey) window.KunyuRehearsalHost?.mount(hostButton, {
           context(save) {
             if (current()?.meetingWorkspaceKey || state.mode === 'program') throw Error('请先结束模拟播出。');
-            if (!save) return {id:existing(),legacy:filePlan || resumedFromBack};
+            if (!save) return {id:existing()};
             const plan = JSON.parse(outgoingPlan());
             const id = planRundown();
             boundScope = draftScope();

@@ -243,7 +243,24 @@
       expiry=setTimeout(clearSpeech,Math.max(15000,Math.min(180000,String(text).length*900)));
     }else if(data.status==='end'&&(key===spoken||(data._remote_speech_id==null&&spoken?.startsWith('text:'))))clearSpeech();
   });
+  // Standalone monitors have their own video, without the directed stage's WebSocket.
+  function standalone(){
+    const video=document.getElementById('video');
+    const show=presenter=>api.apply({program:{scene:'avatar_live'},display:{presenter}});
+    show(id);
+    async function refresh(){
+      if(document.hidden||video.paused)return;
+      try{
+        const response=await fetch('/api/show/state',{cache:'no-store'});
+        if(response.ok)show((await response.json()).data?.display?.presenter==='native'?'native':id);
+      }catch{/* Keep the last known composition during reconnects. */}
+    }
+    video.addEventListener('playing',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    refresh();
+  }
   const api={
+    standalone,
     apply(state){const prev=selected()&&hostScene();lastState=state;
       if(!selected()||!hostScene()){watchSource(null);clearSpeech();detach();return}
       bind();if(!prev)step=geometry.motion();align();},

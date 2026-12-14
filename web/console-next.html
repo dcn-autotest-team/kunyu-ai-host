@@ -477,7 +477,7 @@ a:hover { color: var(--kt-red-ink); }
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261213-presenter-plan"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&amp;pair=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1&amp;pair=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&amp;pair=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1&amp;pair=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -593,6 +593,15 @@ function presenterDraft(){
 // A rehearsal pair is only a local preview until the operator confirms on stage.
 function preparedHost(){
  return presenterDraft() ? window.KunyuRehearsalPlan?.hostFor?.(rundownId) : null;
+}
+// Only this history entry may restore its last verified *preview*. Never
+// mark a reload as a new handoff: that has separate live-meeting semantics.
+function hostPreviewKey(){
+ const v=window.KunyuRehearsalPlan?.versionOf?.(rundownId);
+ return preparedHost()&&Number.isSafeInteger(v)&&v>0?rundownId+':'+v:'';
+}
+function rememberHostPreview(key){
+ try{history.replaceState({...history.state,kunyuHostPreview:key},'')}catch(_){/* no history: no automatic restore */}
 }
 function needsPreparedFace(){
  const pair=preparedHost();
@@ -886,12 +895,14 @@ function paintProgramCaption(){
 }
 function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'black',text:override}:pg],['preview',avatarDraft||pv]]){const n=$(id);n.className='pic '+o.kind;n.querySelector('b').textContent=o.kind==='avatar'?'':o.text;
  window.KunyuTitleCard?.paint(n,o.kind==='card'&&o.titleStyle!=null?o.text:null,o.titleStyle);
- const wings=o.kind==='avatar'&&id==='preview'&&o===avatarDraft&&presenterDraft()&&$('stagePresenterChoice')?.value==='a924-glide-b';
+ const confirmed=window.KunyuRehearsal?.state?.display?.presenter;
+ const choice=id==='preview'&&o===avatarDraft?$('stagePresenterChoice')?.value:null;
+ const wings=o.kind==='avatar'&&(choice||confirmed||'a924-glide-b')==='a924-glide-b';
  if(id==='preview')n.toggleAttribute('data-a924-preview',!!wings);
  const named=o.kind==='avatar'&&o.avatar;
  const source=$(id+'Source');
  const title=String(o.text||'').trim();
- const label=wings?'鲲泰双翼 · 预览':o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
+ const label=wings?(id==='program'?'鲲泰双翼':'鲲泰双翼 · 预览'):o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
  if(source.textContent!==label)source.textContent=source.title=label;
  // 草稿里指定了形象就用它；否则用节目当前启用的形象，不能回退到固定宣传图。
  const avatar=o.kind==='avatar'?(o.avatar||activeAvatar):null;
@@ -905,7 +916,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
    }
  }
  if(o.kind!=='guest'||!o.photo)img?.remove();
- n.setAttribute('aria-label',o.text);
+ n.setAttribute('aria-label',wings?label:o.text);
  n.style.backgroundImage=wings?'url("assets/a924-stage-poster.webp")':(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
 }
 paintDeckMonitor();
@@ -1268,7 +1279,7 @@ function profileWouldInterrupt(f, state=KunyuRehearsal.state){
 }
 // Returning to the visible wings draft is not permission to activate a hidden human.
 function avatarPresenter(){
- return presenterDraft()&&$('stagePresenterChoice')?.value==='a924-glide-b'?'a924-glide-b':'native';
+ return $('stagePresenterChoice')?.value==='a924-glide-b'?'a924-glide-b':'native';
 }
 function hiddenProfileWouldApply(){
  return avatarPresenter()==='a924-glide-b'&&avatarDraft?.avatar.id!==activeAvatar?.id;
@@ -1544,14 +1555,14 @@ function selectSource(kind){
        let busy=false,touched=false,failedAt=''; const authorized=()=>{const s=KunyuRehearsal.state,st=KunyuRehearsal.status();
          return rehearsalOn()&&st.writable&&st.stageOnline&&!rehearsalSafe()&&!rundownProblem&&planId===rundownId&&
            ['avatar_live','lower_third'].includes(s?.program?.scene)&&s?.graphic?.program?.layout!=='full'&&s?.graphic?.program?.kind!=='deck'&&s?.program?.data?.note!=='kunyu:title-card';};
-       const syncPresenter=()=>{const current=KunyuRehearsal.state?.display?.presenter||'native';
-         if(!touched&&!busy)select.value=saved&&planned()?planned():current==='native'&&planned()===procedural.id?procedural.id:current;
+       const syncPresenter=()=>{const current=KunyuRehearsal.state?.display?.presenter||procedural.id;
+         if(!touched&&!busy)select.value=planned()||current;
          // A storage restore may finish after the library is mounted.
-         if(planned()&&wrap.parentNode===library){
+         if((planned()||current===procedural.id)&&wrap.parentNode===library){
            const card=el('div','');card.className='host-library';card.append(wrap);face.before(card);
            head.textContent='本场主持画面';
          }
-         const wings=!!planned()&&select.value===procedural.id;
+         const wings=select.value===procedural.id;
          face.hidden=profileHint.hidden=wings;
          if(avatarDraft&&$('preview').hasAttribute('data-a924-preview')!==wings)paint();
          if(wings&&avatarDraft&&hiddenProfileWouldApply())$('take').disabled=true;
@@ -1567,20 +1578,20 @@ function selectSource(kind){
          if(hint.textContent!==text)hint.textContent=text;};
        async function applyPresenter(){if(busy||!authorized())return;
          const presenter=select.value,lease=KunyuRehearsal.status().leaseId,meeting=meetingWorkspaceKey,
-           previous=KunyuRehearsal.state?.display?.presenter||'native';
+           previous=KunyuRehearsal.state?.display?.presenter||procedural.id;
          busy=true;failedAt='';syncPresenter();
          try{const r=await KunyuRehearsal.command('presenter_set',{presenter,confirm:true},{
            guard:(s,st)=>tools.isConnected&&ticket===uploadTicket&&select.value===presenter&&st.leaseId===lease&&meeting===meetingWorkspaceKey&&
-             (s?.display?.presenter||'native')===previous&&authorized()});
+             (s?.display?.presenter||procedural.id)===previous&&authorized()});
            if(!presenterApplied(r,presenter)){
-             if(r.state?.display&&(r.state.display.presenter||'native')===previous)failedAt=previous;
+             if(r.state?.display&&(r.state.display.presenter||procedural.id)===previous)failedAt=previous;
              throw Error('未收到主舞台画面确认');
            }
            rememberChoice(presenter);touched=!!expected;note(presenter==='native'?'已切回真人':'鲲泰双翼已上屏','stage');
          }catch(err){failedAt||='unknown';note(err.message,'error',err.name==='AbortError'||/Failed to fetch|NetworkError|network error|Load failed/i.test(err.message)?'切换未确认，请先核对大屏':err.message)}finally{busy=false;syncPresenter();}}
        select.onchange=()=>{
          failedAt='';touched=true;
-         if(select.value===(KunyuRehearsal.state?.display?.presenter||'native'))rememberChoice(select.value);
+         if(select.value===(KunyuRehearsal.state?.display?.presenter||procedural.id))rememberChoice(select.value);
          syncPresenter();paint();refreshGraphicGate();syncPresenter();
        };select.onfocus=syncPresenter;
        wrap.className='host-surface-choice';
@@ -1641,7 +1652,10 @@ function selectSource(kind){
        summary.id='rehearsalHostSummary';tools.prepend(summary);
        const more=el('details',''),caption=el('summary','更多 · 临时更换');
        more.append(caption,face,voice.group,library);tools.append(more);
-       const changed=()=>{localHost=null;summary.textContent='临时修改 · 彩排定稿未变'};
+       const forget=()=>rememberHostPreview('');
+       rememberHostPreview(hostPreviewKey());
+       document.addEventListener('draft-context-change',forget,{once:true});
+       const changed=()=>{forget();localHost=null;summary.textContent='临时修改 · 彩排定稿未变'};
        tools.addEventListener('change',e=>{if(e.isTrusted)changed()});
        library.addEventListener('click',e=>{if(e.target.closest('[data-id]'))changed()});
      }else choose(choices.find(a=>a.inUse)||choices.find(a=>a.id===sourceAvatar?.id)||choices[0],false);
@@ -2320,7 +2334,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
      }
      if(identical)restoreWorkspace();
      receivePlan(plan,{accepted:explicit,restore:identical,selected:identical?cueIdOf(workspace.selected):undefined,
-       identity:identical?workspace.rundownId:carried});
+       identity:identical?workspace.rundownId:carried,
+       // Reading a previously saved pair must not PUT an old plan on refresh.
+       serverRestore:!!(identical&&!incoming&&!handed&&window.KunyuRehearsalPlan?.hostFor?.(workspace.rundownId))});
      // Only migrate documents when the stored plan is the same, never for a new handoff.
      const matchesLegacy=(!incoming&&!handed&&plan===legacyPlan)||(identical&&!workspace.rundownId);
      if(matchesLegacy)KunyuDecks.adoptLegacy(cues,rundownId);
@@ -2963,6 +2979,7 @@ function mountRehearsal(){
  // A local presenter draft is neither the server Preview nor evidence of a frame.
  function avatarContext(s){
    return JSON.stringify([s.lease?.id,s.lease?.control_run,s.meeting?.instance_id,s.meeting?.event_id,
+     s.meeting?.program_session_id,s.meeting?.state,s.meeting?.running,s.meeting?.ended_at,
      s.meeting?.started_at,meetingWorkspaceKey,rundownId,window.KunyuRehearsalPlan?.versionOf?.(rundownId),
      presenterDraft(),avatarPresenter()]);
  }
@@ -3034,6 +3051,10 @@ function mountRehearsal(){
    const a={avatar:target,before,lease:st.leaseId,context:avatarContext(before),revision:before.revision,
      presenter,plan,sentAt:performance.now(),oldSid:changing?before.avatar?.sessionid:retry?.oldSid,
      sid:before.avatar?.conn==='connected'&&!changing?before.avatar.sessionid:null};
+   const covered=!voiceOnly&&before.program?.scene==='holding'&&before.display?.presenter!==presenter;
+   const coverReady=s=>s.program?.scene==='holding'&&s.program.data?.cover_id&&!s.audio?.muted&&!s.meeting?.running&&
+     !s.graphic?.program&&!s.graphic?.preview&&presenterDraft()&&$('stagePresenterChoice')?.value===presenter;
+   if(covered&&!coverReady(before))return note('请核对彩排主持人和待机画面，未切换','error');
    let snapshot=before;
    const valid=s=>a.context===avatarContext(s)&&!avatarBlocked(s)&&s.stage?.online&&!s.stage.stale&&
      s.stage.viewport?.visible!==false&&avatarDraft?.avatar===target&&!hiddenProfileWouldApply()&&
@@ -3042,13 +3063,14 @@ function mountRehearsal(){
      a.action=action;a.previous=snapshot.revision;a.revision=a.previous+1;a.sentAt=performance.now();
      const reply=await checkedOutput(action,args,snapshot,a.lease,s=>valid(s)&&
        (!a.sid||s.avatar?.sessionid===a.sid)&&
-       (action!=='presenter_set'||avatarVisible(s)&&s.display?.presenter===snapshot.display?.presenter));
+       (action!=='presenter_set'||(covered?coverReady(s):avatarVisible(s))&&s.display?.presenter===snapshot.display?.presenter));
      snapshot=reply.state;
      // Preview is private: it advances the show revision but has no on-air ACK.
      if(!valid(snapshot)||snapshot.revision!==a.revision||(action!=='preview_set'&&!outputConfirmed(reply)))
        throw Error('未收到大屏确认');
      if(action==='presenter_set'){
-       if(!presenterApplied(reply,presenter)||snapshot.display?.presenter!==presenter)throw Error('主持画面未确认');
+       if(!presenterApplied(reply,presenter)||snapshot.display?.presenter!==presenter||
+           covered&&(!reply.stage_result.took_preview||!avatarVisible(snapshot)))throw Error('主持画面未确认');
        a.modePending=false;
      }
      a.surfaceAck=['take','graphic_clear','presenter_set'].includes(action);
@@ -3095,7 +3117,7 @@ function mountRehearsal(){
      if(start)await send('avatar_start',{});
      // The standby cover hides the video: decoded frames are enough to
      // prepare a TAKE, never enough to claim that the audience saw it.
-     if((switchScene||snapshot.display?.presenter!==presenter)&&(start||changing||a.oldSid||retry?.waiting)){
+     if(covered||(switchScene||snapshot.display?.presenter!==presenter)&&(start||changing||a.oldSid||retry?.waiting)){
        a.waiting=true;
        outcome.hidden=false;outcome.textContent='正在准备数字人，暂不切换画面';
        const deadline=performance.now()+6000;
@@ -3115,6 +3137,13 @@ function mountRehearsal(){
      }
      if(switchScene){
        if(snapshot.preview?.scene!=='avatar_live'||Object.keys(snapshot.preview.data||{}).length)throw Error('待播已变化');
+       if(covered){
+         // One guarded trial, not a TAKE of the previous presenter followed by a second command.
+         a.covered=true;a.modePending=true;
+         await send('presenter_set',{presenter,confirm:true,take_preview:true,sessionid:a.sid,
+           control_run:snapshot.lease.control_run,meeting_instance:snapshot.meeting?.instance_id??null});
+         return await reconcileTake(a);
+       }
        await send('take',{});
      }
      if(snapshot.program?.scene==='avatar_live'&&snapshot.graphic?.program?.kind==='deck')
@@ -3152,6 +3181,12 @@ function mountRehearsal(){
      const a=attempt;
      if(avatarDraft?.avatar!==a.avatar||a.context!==avatarContext(current)||avatarBlocked(current))
        return warnTake('播控或待播已变化，请核对大屏');
+     if(a.covered&&current.program?.scene==='holding'&&current.program.data?.cover_id&&
+         (current.revision===a.previous||current.revision===a.revision)){
+       if(current.revision===a.previous&&performance.now()-a.sentAt<2800)
+         return warnTake('正在核对切换，仍为品牌待机','check',a);
+       return warnTake('主持人未上屏，已保留品牌待机','avatarRetry',a);
+     }
      if(current.revision===a.previous)
        return warnTake('上屏未生效，已保留待播','avatarRetry',a);
      if(current.revision!==a.revision)return warnTake('节目已变化，请重新核对待播和大屏');
@@ -3166,6 +3201,8 @@ function mountRehearsal(){
          return warnTake('主持画面已提交，仍为'+picture+'，请重试切换','avatarRetry',a);
        return warnTake('当前为'+picture+'画面，请核对主持形象','check',a);
      }
+     if(a.covered&&!a.surfaceAck)
+       return warnTake('已提交主持画面，等待大屏确认','check',a);
      if(a.presenter==='a924-glide-b'&&!a.surfaceAck)return warnTake('大屏未确认双翼，请重试切换','avatarRetry',a);
      takeIssue={mode:'avatar',attempt:a,lease,revision:current.revision};
      if(!avatarFrame(a,current)){
@@ -3403,12 +3440,19 @@ function mountRehearsal(){
  };
  $('rbConnect').onclick=requestAvatarConnect;
  const consent=$('directorConsent'),formalEntry=new URLSearchParams(location.search).get('remote')==='1';
- // Restore once on the normal handoff only. Never take over a live meeting,
- // a manually selected source, an in-progress edit or another open panel.
- let restorePrepared=!!window.kunyuIncomingRun&&formalEntry&&!!preparedHost();
+ // Re-open the exact saved pair only on a reload of this handoff. The
+ // normal source picker checks the server version and full plan again.
+ const incomingPreview=!!window.kunyuIncomingRun;
+ const previewKey=performance.getEntriesByType?.('navigation')[0]?.type==='reload'&&history.state?.kunyuHostPreview;
+ let restorePrepared=formalEntry&&!!preparedHost()&&(incomingPreview||!!previewKey);
+ if(restorePrepared)document.addEventListener('draft-context-change',()=>{restorePrepared=false},{once:true});
  function restorePreparedHost(st,live){
    if(!restorePrepared||!st.connected||window.KunyuDirectorMeetingReturn?.initialSettled===false)return;
    restorePrepared=false;
+   const idleHost=live.program?.scene==='avatar_live'&&live.avatar?.desired==='disconnected'&&
+     live.avatar.conn==='idle'&&!live.avatar.sessionid;
+   if(!incomingPreview&&(previewKey!==hostPreviewKey()||st.lastError||avatarBlocked(live)||
+      (!idleHost&&!['standby','holding'].includes(live.program?.scene))||live.graphic?.program?.layout==='full'||live.graphic?.program?.kind==='deck'))return;
    if(!preparedHost()||live.meeting?.running||side!=='edit'||$('edit').dataset.cueMode==='draft'||
       new URLSearchParams(location.search).has('panel'))return;
    selectSource('avatar');

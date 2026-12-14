@@ -5847,7 +5847,7 @@ initCaptionUi();
 
 </script>
 
-<script src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261215-wings"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
@@ -5860,6 +5860,7 @@ initCaptionUi();
         window.__kunyuShowControl = !!on;
         document.body.classList.toggle('directed-stage', on || !standalone);
         window.__kunyuStandalone = !on && standalone;
+        if (window.__kunyuStandalone) window.KunyuStagePresenter?.standalone();
         document.getElementById('btnStart').hidden = on || !standalone;
         renderStageMediaState();
         applyStageCaptionPolicy(!on && standalone ? 'local' : 'pending');
