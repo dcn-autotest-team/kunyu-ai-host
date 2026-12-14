@@ -109,14 +109,16 @@ def busy_reason(*, api_fn=None, gates=None, base: str = "", ps_args=None):
     meeting = show.get("meeting") or {}
     if meeting.get("running"):
         return "show meeting active"
-    viewport = (show.get("stage") or {}).get("viewport") or {}
-    if viewport.get("visible"):
+    stage = show.get("stage") or {}
+    viewport = stage.get("viewport") or {}
+    # A closed page leaves viewport.visible behind; only a page that still has a
+    # live WS (stage.online fresh) is a real viewer (#309 follow-up).
+    if viewport.get("visible") and stage.get("online"):
         return "stage page visible"
     # A standby page without media is harmless; never restart while it is
     # actually rendering a wanted avatar (this is the branch-watch gap in #190).
     # Leftover sessions (desired=disconnected) still reconnect by themselves.
     avatar = show.get("avatar") or {}
-    stage = show.get("stage") or {}
     if stage.get("online") and avatar.get("conn") == "connected" and _media_wanted(avatar):
         return "stage media connected"
     gates = gates or EXTERNAL_GATES
@@ -139,8 +141,9 @@ def stage_only_reason(*, api_fn=None, base: str = ""):
         show = api_fn("show/state")
     except Exception as exc:
         return f"8010 status unavailable: {exc.__class__.__name__}"
-    viewport = (show.get("stage") or {}).get("viewport") or {}
-    if viewport.get("visible"):
+    stage_show = show.get("stage") or {}
+    viewport = stage_show.get("viewport") or {}
+    if viewport.get("visible") and stage_show.get("online"):
         return "stage page visible"
     avatar = show.get("avatar") or {}
     stage = show.get("stage") or {}

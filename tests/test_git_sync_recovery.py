@@ -192,6 +192,11 @@ class BlockerTest(unittest.TestCase):
     def test_standby_stage_page_may_deploy(self):
         self.assertIsNone(self.run_blocker(self.show(conn="connecting", visible=False)))
 
+    def test_stale_viewport_flag_may_deploy(self):
+        # Page closed 2 minutes ago, viewport flag left true (#309 follow-up).
+        self.assertIsNone(self.run_blocker(self.show(online=False, conn="idle",
+                                                    visible=True, desired="disconnected")))
+
     def test_leftover_media_without_intent_may_deploy(self):
         # #309: a tab keeps conn=connected while desired=disconnected; restarting
         # only costs it a 1-3s reconnect, so auto-deploy must not wait forever.

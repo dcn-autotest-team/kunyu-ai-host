@@ -15,7 +15,7 @@
 
 > 唯一路径：150 本地 commit → `git push backup main`；`kunyu-git-sync.timer` 每 5 分钟自动拉取并重启。
 
-`scripts/git_sync.py`：fetch `backup main` → fast-forward → restart → `/api/host/status` 健康检查，失败回滚。**拉取前必须提交并推送**；本地领先/分叉/已跟踪改动只报告。HOLD、发布锁、会议中（`host.running`/brain `discussing`/`closing`）、`meeting.running`、`viewport.visible`、舞台媒体 `desired=connected`、三道门禁 → 延后。
+`scripts/git_sync.py`：fetch `backup main` → fast-forward → restart → `/api/host/status` 健康检查，失败回滚。**拉取前必须提交并推送**；本地领先/分叉/已跟踪改动只报告。HOLD、发布锁、会议中（`host.running`/brain `discussing`/`closing`）、`meeting.running`、`viewport.visible`+在线、舞台媒体 `desired=connected`、三道门禁 → 延后。
 
 ```bash
 systemctl list-timers kunyu-git-sync.timer            # 下次运行
