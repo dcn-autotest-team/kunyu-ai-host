@@ -1,0 +1,5 @@
+# GitHub browser job 的真浏览器回归清单（Playwright + Chromium，只用本机 aiohttp 假服务）。
+# 与 ci_static_modules.txt 的区别：这里的用例会启动 Chromium，必须装 playwright 与浏览器。
+# scripts/ci_browser_gate.py 读取本清单，缺依赖/缺浏览器/有用例 skip 时整 job 失败。
+tests.test_home_voice_meeting_gate
+tests.test_home_voice_reconnect_browser
