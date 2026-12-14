@@ -1166,11 +1166,17 @@ class AuditPersistenceTest(unittest.TestCase):
         self.assertEqual(page["source"], "memory")
         self.assertEqual(self.audit.read_bytes(), before_bytes)
 
-    def test_missing_audit_file_is_not_degraded(self):
-        state = ShowState(state_path="", audit_path=str(self.tmpdir / "absent.jsonl"))
-        page = state.audit_page(limit=10)
+    def test_missing_audit_file_is_not_degraded_but_warns_once(self):
+        with self.assertLogs("utils.logger", level="WARNING") as logs:
+            state = ShowState(state_path="", audit_path=str(self.tmpdir / "absent.jsonl"))
+            page = state.audit_page(limit=10)
+            second = state.audit_page(limit=10)
         self.assertEqual(page["items"], [])
         self.assertNotIn("degraded", page)
+        self.assertEqual(second["items"], [])
+        self.assertEqual(len(logs.output), 1, logs.output)
+        self.assertIn("文件不存在，按尚未产生审计处理", logs.output[0])
+        self.assertIn("absent.jsonl", logs.output[0])
 
     def test_unreadable_audit_path_is_degraded_not_normal_empty(self):
         self.audit.mkdir()  # 路径是目录：open() 抛 IsADirectoryError

@@ -339,6 +339,7 @@ class ShowState:
         self._audit_path = _resolve_path(audit_path, "SHOW_AUDIT_PATH", DEFAULT_AUDIT_PATH)
         self._persist_warned = False
         self._audit_warned = False
+        self._audit_missing_warned = False
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._inflight: Dict[str, asyncio.Future] = {}
@@ -581,6 +582,19 @@ class ShowState:
             else:
                 logger.debug("[SHOW] audit write failed: %s", exc)
 
+    def _warn_audit_missing(self, path: Path) -> None:
+        """审计文件不存在只警告一次：目录配错时不能变成静默空表。
+
+        文件首次出现前（新部署）每次轮询都会走到这里，按实例节流，避免
+        页面轮询把日志刷满；``degraded`` 仍不置位（没有历史可丢，不是读取失败）。
+        """
+        if self._audit_missing_warned:
+            return
+        self._audit_missing_warned = True
+        logger.warning(
+            "[SHOW] audit file missing (%s): 文件不存在，按尚未产生审计处理（不置 degraded）",
+            path)
+
     def _restore_audit(self) -> None:
         """启动时把 audit.jsonl 最近的记录装回内存 deque（只读文件）。
 
@@ -595,6 +609,7 @@ class ShowState:
         try:
             records = list(_iter_jsonl_reverse(path, MAX_AUDIT_MEM, stats=stats))
         except FileNotFoundError:
+            self._warn_audit_missing(path)
             return
         except Exception as exc:  # noqa: BLE001 - 读不了历史不能阻塞启动
             logger.warning("[SHOW] audit restore failed (%s): %s", path, exc)
@@ -658,6 +673,7 @@ class ShowState:
                 if len(items) >= limit:
                     break
         except FileNotFoundError:
+            self._warn_audit_missing(path)
             return items, None
         except Exception as exc:  # noqa: BLE001 - 读不了历史要显式降级
             logger.warning("[SHOW] audit read failed (%s): %s", path, exc)
