@@ -6,7 +6,7 @@
 职责：
 - ``GET  /api/show/state``      权威状态快照（no-store）
 - ``GET  /api/show/preflight``  Go/No-Go 预检
-- ``GET  /api/show/audit``      最近审计
+- ``GET  /api/show/audit``      最近审计（内存 + JSONL 尾部回填；``limit`` ≤ 500，``before``=ts 毫秒）
 - ``GET  /api/show/frame``      舞台最新 JPEG
 - ``POST /api/show/command``    幂等命令（revision/租约校验）
 - ``POST /api/show/audio``      multipart 音频上送（返回同 command 结果）
@@ -1045,11 +1045,29 @@ async def show_preflight_get(request: web.Request) -> web.Response:
 
 async def show_audit_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
+    raw_limit = request.query.get("limit")
     try:
-        limit = int(request.query.get("limit") or 100)
+        limit = 100 if raw_limit is None else int(raw_limit)
     except (TypeError, ValueError):
-        limit = 100
-    return _no_store({"code": 0, "data": {"items": state.audit_items(limit)}})
+        return _no_store({"code": "invalid",
+                          "message": "limit must be an integer"}, 400)
+    if limit < 0:
+        return _no_store({"code": "invalid",
+                          "message": "limit must be >= 0"}, 400)
+    raw_before = request.query.get("before")
+    before: Optional[int] = None
+    if raw_before is not None:
+        try:
+            before = int(raw_before)
+        except (TypeError, ValueError):
+            return _no_store({"code": "invalid",
+                              "message": "before must be an integer (audit ts in ms)"}, 400)
+        if before < 0:
+            return _no_store({"code": "invalid",
+                              "message": "before must be >= 0"}, 400)
+    page = (state.audit_page(limit, before) if before is not None
+            else state.audit_page(limit))
+    return _no_store({"code": 0, "data": page})
 
 
 async def show_frame_get(request: web.Request) -> web.Response:

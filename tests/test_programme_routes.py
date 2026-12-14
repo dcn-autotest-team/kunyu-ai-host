@@ -195,8 +195,30 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
                 payload = await resp.json()
             self.assertEqual(payload["data"]["voice"], "zh_meet_m01")
 
+    async def test_post_without_actor_attributes_to_request_source(self):
+        async with self.client.post("/api/programme",
+                                    json={"voice": "zh_meet_m01"}) as resp:
+            self.assertEqual(resp.status, 200)
+            payload = await resp.json()
+        self.assertEqual(payload["data"]["updated_by"], "ip:127.0.0.1")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["updated_by"], "ip:127.0.0.1")
+
+    async def test_show_actor_header_is_used_when_body_omits_actor(self):
+        async with self.client.post(
+                "/api/programme", json={"voice": "zh_meet_m01"},
+                headers={"X-Show-Actor": "desk-7"}) as resp:
+            self.assertEqual(resp.status, 200)
+            payload = await resp.json()
+        self.assertEqual(payload["data"]["updated_by"], "desk-7")
+
+    def test_save_rejects_blank_actor(self):
+        with self.assertRaises(ValueError):
+            programme_state.save("zh_meet_m01", "   ")
+        self.assertFalse(self.path.exists())
+
     async def test_unavailable_library_preserves_settings_but_allows_explicit_clear(self):
-        programme_state.save("zh_meet_m01")
+        programme_state.save("zh_meet_m01", "fixture")
         original = self.path.read_bytes()
         with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
             async with self.client.post("/api/programme", json={"voice": "clone_1"}) as resp:
@@ -425,7 +447,7 @@ class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):
         # 旧的坏覆盖不能悄悄换人；清除覆盖后也不能把空默认值交给引擎。
         for saved, default, reason in (("vivian", "zh_meet_m01", "占位音色"),
                                        ("", "  ", "音色为空"), ("", "auto", "占位音色")):
-            programme_state.save(saved)
+            programme_state.save(saved, "fixture")
             self.app["opt"].REF_FILE = default
             with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
                 for path in ("/api/tts/preview", "/api/agenda/video"):

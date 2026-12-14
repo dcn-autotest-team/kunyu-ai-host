@@ -734,7 +734,10 @@ async def activate_avatar(request):
             fixed_voice = os.environ.get("HOST_TTS_VOICE", "").strip()
             if fixed_voice and effective_voice != fixed_voice:
                 return json_error("服务器已固定主持音色，本次形象和音色均未切换", status=409)
-            actor = str(params.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
+            actor, actor_source = programme_routes._resolve_actor(request, params)
+            if actor_source != "body":
+                logger.warning("[AVATAR-SWITCH] actor missing; attributed to %s (%s)",
+                               actor, actor_source)
             voice_info = {"voice": voice, "voice_changed": voice_changed}
             needs_rebind = (effective_voice != (prior_voice or default_voice)
                             or _active_voice_mismatch(request.app, effective_voice))
