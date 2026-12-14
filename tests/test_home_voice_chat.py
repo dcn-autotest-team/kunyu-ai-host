@@ -7,6 +7,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from server.home_chat_entry import ENTRY_ORIGINS_ENV, PUBLIC_BASE_ENV
 from server.home_voice_chat import setup_home_voice_chat
 
 
@@ -93,3 +94,35 @@ class VoiceTurn(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*tasks)
         with patch.dict(os.environ, {"MAGPIE_BASE_URL":"https://model.invalid/v1"}):
             self.assertEqual((await self.request()).status, 503)
+
+    async def test_old_browser_entry_referer_fallback(self):
+        public = "https://entry.example"
+        base = {"X-Kunyu-Voice-Chat": "1", "X-Control-Token": "test-local"}
+        cases = [
+            ("old browser referer", {**base, "Referer": public + "/index.html"}, 200),
+            ("modern same-origin", {**base, "Sec-Fetch-Site": "same-origin"}, 200),
+            ("no referer", dict(base), 403),
+            ("evil referer", {**base, "Referer": "https://evil.example/index.html"}, 403),
+            ("unparseable referer", {**base, "Referer": "not-a-url"}, 403),
+            ("cross-site with referer", {**base, "Sec-Fetch-Site": "cross-site",
+                                            "Referer": public + "/x"}, 403),
+            ("same-site with referer", {**base, "Sec-Fetch-Site": "same-site",
+                                           "Referer": public + "/x"}, 403),
+            ("origin null", {**base, "Origin": "null", "Referer": public + "/x"}, 403),
+            ("missing voice header", {"X-Control-Token": "test-local",
+                                      "Referer": public + "/x"}, 403),
+        ]
+        for env, fallback_off in (({ENTRY_ORIGINS_ENV: public}, False),
+                                  ({ENTRY_ORIGINS_ENV: "", PUBLIC_BASE_ENV: ""}, True)):
+            with patch.dict(os.environ, env):
+                app = web.Application()
+                setup_home_voice_chat(app, lambda r: r.headers.get("X-Control-Token") == "test-local",
+                                      lambda: "test-local")
+                async with TestClient(TestServer(app)) as client:
+                    for name, headers, expected in cases:
+                        if fallback_off and expected == 200 and "Sec-Fetch-Site" not in headers:
+                            continue
+                        res = await client.get("/api/home-chat/access", headers=headers)
+                        self.assertEqual(res.status, expected, (name, fallback_off))
+                        if expected == 403:
+                            self.assertEqual((await res.json())["reason"], "home_entry_required", name)

@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 
+from server.home_chat_entry import entry_allowed, entry_origins
+
 
 async def _json_answer(res):
     raw = bytearray()
@@ -368,6 +370,8 @@ def setup_home_voice_chat(app, authorized, configured_token):
     relay_started = time.time_ns()
     seen = {}  # loopback private grants only; no keys or content retained
     proof_window = 15_000_000_000
+    # Old-browser fallback is opt-in: configured public origins only, never Host.
+    allowed_entry_origins = entry_origins()
 
     async def relay_authorized(request):
         if not relay_key or peer(request) not in (ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")):
@@ -409,11 +413,14 @@ def setup_home_voice_chat(app, authorized, configured_token):
         return True
 
     async def access_error(request):
-        # The /kunyu relay changes Host, but never fabricates browser fetch metadata.
-        site = request.headers.get("Sec-Fetch-Site")
-        origin = request.headers.get("Origin")
-        if (request.headers.get("X-Kunyu-Voice-Chat") != "1" or origin == "null"
-                or (site != "same-origin" if site else origin != f"{request.scheme}://{request.host}")):
+        # Old browsers omit Sec-Fetch-Site; the /kunyu relay rewrites Host, so the
+        # fallback must come from configured public origins and a matching Referer.
+        if not entry_allowed(
+                voice_chat=request.headers.get("X-Kunyu-Voice-Chat"),
+                site=request.headers.get("Sec-Fetch-Site"),
+                origin=request.headers.get("Origin"),
+                referer=request.headers.get("Referer"),
+                allowed_origins=allowed_entry_origins):
             return result(403, reason="home_entry_required", message="请从本站首页开始对话。")
         if await relay_authorized(request):
             return None
