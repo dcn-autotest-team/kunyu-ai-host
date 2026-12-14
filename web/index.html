@@ -201,7 +201,7 @@
             box-shadow: inset 0 0 0 1px rgba(24, 24, 27, .055);
         }
 
-        /* ── 屏幕资料侧栏（覆盖在画面安全区，不重排直播构图） ──
+        /* ── 会议资料侧栏（覆盖在画面安全区，不重排直播构图） ──
            内容与面板样式见 /assets/stage-sidebar.css；这里只负责
            “资料打开时字幕在左侧安全区内居中”，视频尺寸保持不变。 */
         .stage-layout {
@@ -1447,6 +1447,14 @@
         .meeting-phase-share button:hover { background: rgba(255,255,255,.12); }
         .meeting-phase-share button:focus-visible { outline: 2px solid #E11D2E; outline-offset: 2px; }
         .meeting-phase-hint { margin-top: 12px; font-size: 12px; line-height: 1.5; color: #A1A1AA; }
+        .meeting-phase-dismiss {
+            appearance: none; margin-top: 22px; padding: 11px 22px; min-height: 44px;
+            border: 1px solid rgba(255,255,255,.18); border-radius: 999px;
+            background: rgba(255,255,255,.06); color: #FAFAFA; font-size: 14px; cursor: pointer;
+        }
+        .meeting-phase-dismiss:hover { background: rgba(255,255,255,.12); }
+        .meeting-phase-dismiss:focus-visible { outline: 2px solid #E11D2E; outline-offset: 2px; }
+        body.meeting-phase-open { overflow: hidden; }
         body.meeting-phase-starting #videoEmptyText,
         body.meeting-phase-closed #videoEmptyText,
         body.meeting-phase-starting [data-cover-host] .be-label,
@@ -1542,7 +1550,7 @@
         <nav class="nav" aria-label="工作台">
             <button id="homeVoiceStart" type="button" aria-haspopup="dialog" hidden>和 AI 对话</button>
             <button id="btnStageSidebar" class="nav-trigger" type="button" aria-controls="stageSidebar"
-                    aria-expanded="false" aria-label="屏幕资料" onclick="toggleStageSidebar()" hidden><span>屏幕</span>资料</button>
+                    aria-expanded="false" aria-label="会议资料（大屏展示）" onclick="toggleStageSidebar()" hidden>会议资料</button>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -1558,6 +1566,9 @@
                     <a role="menuitem" href="/console.html" target="_blank" rel="noopener" data-console-link>远程编导台<small>第 3 步 · 接管播控</small></a>
                     <a role="menuitem" href="/host.html" target="_blank">会议主持<small>主持控制 · 听会、答疑与结束（辅助）</small></a>
                     <a role="menuitem" href="/minutes.html" target="_blank" rel="noopener">会议纪要<small>第 5 步 · 阅读与导出</small></a>
+                    <a role="menuitem" href="/event/preflight.html" target="_blank" rel="noopener">会前预检<small>现场工具（内部）· 开播前检查</small></a>
+                    <a role="menuitem" href="/event/rundown.html" target="_blank" rel="noopener">运行单<small>现场工具（内部）· 执行流程</small></a>
+                    <a role="menuitem" href="/event/recap.html" target="_blank" rel="noopener">会后复盘<small>现场工具（内部）· 数据与行动项</small></a>
                     <a role="menuitem" href="/manage.html" target="_blank">管理工作台<small>形象 · 音色 · 运行监控</small></a>
                     <a role="menuitem" href="./templates.html" target="_blank" rel="noopener">数字人模板<small>形象模板库与启用</small></a>
                     <a role="menuitem" href="/docs.html" target="_blank" rel="noopener">使用文档<small>接口与运维速查</small></a>
@@ -1639,22 +1650,22 @@
                     <div id="recToast" class="rec-toast" role="status" aria-live="polite"></div>
 
                     <aside class="stage-sidebar" id="stageSidebar" role="region"
-                           aria-label="屏幕资料：表格与图表原文" hidden>
+                           aria-label="会议资料：大屏正在展示的表格与图表原文" hidden>
                         <div class="ss-head">
                             <div class="ss-head-copy">
                                 <div class="ss-title-row">
-                                    <span class="ss-title">屏幕资料</span>
+                                    <span class="ss-title">会议资料</span>
                                     <span class="ss-kind" data-ss-kind>资料</span>
                                 </div>
-                                <span class="ss-auto" title="自动同步最新资料"
-                                      aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动同步</span>
+                                <span class="ss-auto" title="大屏正在展示的资料，自动同步最新页"
+                                      aria-label="大屏正在展示的资料，自动同步最新页"><i aria-hidden="true"></i>大屏展示 · 自动同步</span>
                             </div>
                             <div class="ss-head-tools">
                                 <button type="button" class="ss-close" onclick="closeStageSidebar()"
-                                        aria-label="关闭屏幕资料" title="关闭屏幕资料">×</button>
+                                        aria-label="关闭会议资料层" title="关闭会议资料层">×</button>
                             </div>
                         </div>
-                        <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
+                        <div class="ss-body" data-ss-body tabindex="0" aria-label="会议资料内容，可滚动"></div>
                         <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
                             滚动查看完整资料 <span aria-hidden="true">↓</span>
                         </button>
@@ -1773,7 +1784,8 @@
     </footer>
 </dialog>
 <script src="assets/js/home-voice-chat.js?v=20261214-voice-opening-turn-gain&amp;outloud=1" defer></script>
-<div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
+<div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
+     aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
     <div class="meeting-phase-card">
         <div class="meeting-phase-eyebrow">
             <span class="meeting-phase-dot" aria-hidden="true"></span>
@@ -1792,11 +1804,12 @@
             <button id="meetingPhaseCopy" type="button">复制链接</button>
         </div>
         <div class="meeting-phase-hint" id="meetingPhaseHint" hidden></div>
+        <button id="meetingPhaseDismiss" class="meeting-phase-dismiss" type="button">返回待机</button>
     </div>
 </div>
 <audio id="meetingPhaseBgmAudio" loop preload="auto" playsinline aria-hidden="true"></audio>
 
-<img id="stageDeckPage" hidden alt="正在播出的演示文稿" style="position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090c;z-index:1899;pointer-events:none">
+<img id="stageDeckPage" hidden alt="正在播出的会议资料" style="position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090c;z-index:1899;pointer-events:none">
 <div id="programOverlayCaption" class="bigscreen-caption" aria-hidden="true"></div>
 <div id="stageOutputRecovery">
     <button id="bigscreenAudio" class="bigscreen-exit" hidden onclick="enableAudio(true)">开启声音</button>
@@ -1840,22 +1853,22 @@
             </div>
             <div id="bigscreenCaption" class="bigscreen-caption"></div>
             <aside class="bigscreen-sidebar" id="bigscreenSidebar" role="region"
-                   aria-label="屏幕资料：表格与图表原文" hidden>
+                   aria-label="会议资料：大屏正在展示的表格与图表原文" hidden>
                 <div class="ss-head">
                     <div class="ss-head-copy">
                         <div class="ss-title-row">
-                            <span class="ss-title">屏幕资料</span>
+                            <span class="ss-title">会议资料</span>
                             <span class="ss-kind" data-ss-kind>资料</span>
                         </div>
-                        <span class="ss-auto" title="自动同步最新资料"
-                              aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动同步</span>
+                        <span class="ss-auto" title="大屏正在展示的资料，自动同步最新页"
+                              aria-label="大屏正在展示的资料，自动同步最新页"><i aria-hidden="true"></i>大屏展示 · 自动同步</span>
                     </div>
                     <div class="ss-head-tools">
                         <button type="button" class="ss-close" onclick="closeStageSidebar()"
-                                aria-label="关闭屏幕资料" title="关闭屏幕资料">×</button>
+                                aria-label="关闭会议资料层" title="关闭会议资料层">×</button>
                     </div>
                 </div>
-                <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
+                <div class="ss-body" data-ss-body tabindex="0" aria-label="会议资料内容，可滚动"></div>
                 <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
                     滚动查看完整资料 <span aria-hidden="true">↓</span>
                 </button>
@@ -1892,7 +1905,7 @@
                 <span class="cd-dot" aria-hidden="true">·</span>
                 <span id="captionSpeakers">0 位发言人</span>
                 <span class="cd-dot" aria-hidden="true">·</span>
-                <span id="captionClock">尚未开始</span>
+                <span id="captionClock">未开始</span>
             </div>
         </div>
         <button type="button" class="cd-close" aria-label="关闭发言记录" onclick="closeCaptionDrawer()">
@@ -4072,7 +4085,7 @@ function captionSpeakerName(data) {
     return KunyuCaption.isAudience(data) ? '你' : '鲲语';
 }
 
-// ─── 屏幕资料侧栏：数字人读不出来的表格/框图/代码 ─────────
+// ─── 屏幕资料侧栏（对外统一称会议资料）：数字人读不出来的表格/框图/代码 ─────────
 // 两路数据：
 //   1) /api/host/status 的 brain.host_log → answer 条目的 text 是主持链路
 //      speech-first 保留的 display 原文；
@@ -4276,11 +4289,11 @@ function setStageGraphicLayout(on, layout, inFrame = true) {
     document.body.classList.toggle('graphic-full', !!on && layoutName === 'full');
 }
 
-const SIDEBAR_DEFAULT_TITLE = '屏幕资料';
+const SIDEBAR_DEFAULT_TITLE = '会议资料';
 
 // 侧栏头部第一行四件（标题 / 类型 / 同步点 / 关闭）由 stage-sidebar.js 渲染，
 // 但标题文案归页面：整屏资料（layout=full）用 Show Control 的 graphic.title，
-// 其它来源保持「屏幕资料」。不传标题时不改写现有文案。
+// 其它来源保持「会议资料」；下方「大屏展示 · 自动同步」说明这是屏上正在展示的资料。
 function setSidebarHeadTitle(root, title) {
     if (!root) return;
     const el = root.querySelector('.ss-title');
@@ -4344,7 +4357,7 @@ function showStageSidebar(payload) {
     clearTimeout(_sidebarAnnounceTimer);
     _sidebarAnnounceTimer = setTimeout(() => {
         const announce = document.getElementById('sidebarAnnounce');
-        if (announce) announce.textContent = '屏幕资料已更新：' + kind;
+        if (announce) announce.textContent = '会议资料已更新：' + kind;
     }, 300);
     if (_sidebarFrameTimer) {
         clearTimeout(_sidebarFrameTimer);
@@ -4459,7 +4472,7 @@ function applyProgramGraphic(graphic, scene) {
         page: page,
         paginate: true,
         layout: program.layout || 'side',
-        // 整屏资料头部沿用编导台给的标题；其它版式保持「屏幕资料」。
+        // 整屏资料头部沿用编导台给的标题；其它版式保持「会议资料」。
         title: String(program.layout || 'side') === 'full' ? String(program.title || '') : '',
     });
 }
@@ -4951,7 +4964,7 @@ function updateCaptionMeta(items, total) {
         speakers.textContent = `${names.size} 位发言人`;
     }
     if (clock) {
-        clock.textContent = _capHistory.length ? `${captionTime(_capHistory[0].t).slice(0, 5)} 起` : '尚未开始';
+        clock.textContent = _capHistory.length ? `${captionTime(_capHistory[0].t).slice(0, 5)} 起` : '未开始';
     }
     updateCaptionLiveState();
 }
@@ -5947,6 +5960,61 @@ window.addEventListener('pageshow', function (event) {
     let bgmAttempted = false;
     let bgmUnavailable = false;
     let bgmPlaying = false;
+    let phaseFocusReturn = null;
+    let phaseOpen = false;
+    const inertedBranches = [];
+    let dismissedKey = '';
+    try { dismissedKey = sessionStorage.getItem('kunyu_phase_dismissed_v1') || ''; } catch (e) { /* 隐私模式 */ }
+    const UUID_PREFIX = /^[0-9a-f]{8}-/i;
+    const dismissBtn = document.getElementById('meetingPhaseDismiss');
+    function phaseTitle(value, fallback) {
+        const title = String(value == null ? '' : value).trim();
+        return !title || UUID_PREFIX.test(title) ? fallback : title;
+    }
+    function phaseKeyOf(meeting, mode) {
+        const id = String(meeting.instance_id || meeting.event_id || '').trim();
+        const rest = [String(meeting.started_at || meeting.starts_at || ''), String(meeting.title || '')].join('|');
+        return mode + ':' + (id || rest);
+    }
+    function phaseFocusables() {
+        return Array.from(overlay.querySelectorAll('a[href], button')).filter(function (el) {
+            return el.getClientRects().length && !el.closest('[hidden]');
+        });
+    }
+    function setBackgroundInert(on) {
+        if (on === phaseOpen) return;
+        phaseOpen = on;
+        document.body.classList.toggle('meeting-phase-open', on);
+        if (on) {
+            Array.from(document.body.children).forEach(function (node) {
+                if (node === overlay || node === bgmAudio || node === dismissBtn
+                        || ['SCRIPT', 'LINK', 'STYLE'].includes(node.tagName)) return;
+                if (!node.inert) { node.inert = true; inertedBranches.push(node); }
+            });
+            phaseFocusReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            const first = dismissBtn || phaseFocusables()[0];
+            if (first) first.focus({preventScroll: true});
+        } else {
+            inertedBranches.forEach(function (node) { node.inert = false; });
+            inertedBranches.length = 0;
+            const back = phaseFocusReturn;
+            phaseFocusReturn = null;
+            if (back && back.isConnected && !back.inert && !back.closest('[inert]')) {
+                back.focus({preventScroll: true});
+            }
+        }
+    }
+    function openOverlay() {
+        const wasHidden = overlay.hidden;
+        overlay.hidden = false;
+        if (wasHidden) setBackgroundInert(true);
+    }
+    function dismissPhase() {
+        if (overlay.hidden) return;
+        dismissedKey = String(overlay.dataset.key || '');
+        try { sessionStorage.setItem('kunyu_phase_dismissed_v1', dismissedKey); } catch (e) { /* 隐私模式 */ }
+        hide();
+    }
 
     function safeScene(state) {
         const scene = String((state && state.program && state.program.scene) || '');
@@ -6004,6 +6072,7 @@ window.addEventListener('pageshow', function (event) {
         clearTimer();
         bgmStop(false);
         overlay.hidden = true;
+        setBackgroundInert(false);
         document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
     }
     function fmt(ms) {
@@ -6123,15 +6192,17 @@ window.addEventListener('pageshow', function (event) {
         if (left <= 0 && startsEl) startsEl.textContent = '即将开始';
     }
     function showStarting(meeting) {
+        if (phaseKeyOf(meeting, 'starting') === dismissedKey) { hide(); return; }
         clearTimer();
         closedInfo = null;
         document.body.classList.add('meeting-phase-starting');
         document.body.classList.remove('meeting-phase-closed');
-        overlay.hidden = false;
         overlay.dataset.mode = 'starting';
+        overlay.dataset.key = phaseKeyOf(meeting, 'starting');
         kicker.textContent = '会议即将开始';
-        titleEl.textContent = String(meeting.title || '会议即将开始');
+        titleEl.textContent = phaseTitle(meeting.title, '会议即将开始');
         textEl.textContent = '请就座，会议即将开始';
+        if (dismissBtn) dismissBtn.textContent = '关闭提示';
         shareEl.hidden = true;
         hintEl.hidden = true;
         const starts = Number(meeting.starts_at || 0);
@@ -6149,32 +6220,38 @@ window.addEventListener('pageshow', function (event) {
             countEl.textContent = '';
             delete countEl.dataset.startsAt;
         }
+        openOverlay();
         bgmAttempt(meeting);
     }
     function showClosed(info) {
+        const key = String(info.key || '');
+        if (key && key === dismissedKey) { hide(); return; }
         clearTimer();
         bgmStop(false);
         document.body.classList.add('meeting-phase-closed');
         document.body.classList.remove('meeting-phase-starting');
-        overlay.hidden = false;
         overlay.dataset.mode = 'closed';
+        overlay.dataset.key = key;
         kicker.textContent = '会议已结束';
-        titleEl.textContent = String(info.title || '会议已结束');
-        textEl.textContent = '感谢参与。会议纪要已生成，可点击下方链接查看。';
+        titleEl.textContent = phaseTitle(info.title, '会议已结束');
         countEl.hidden = true;
         countEl.textContent = '';
         delete countEl.dataset.startsAt;
         if (startsEl) startsEl.hidden = true;
+        if (dismissBtn) dismissBtn.textContent = '返回待机';
         const share = String(info.share_url || '');
         if (share) {
             shareEl.hidden = false;
             linkEl.href = share;
+            textEl.textContent = '感谢参与。会议纪要已生成，可点击下方链接查看。';
             hintEl.hidden = true;
         } else {
             shareEl.hidden = true;
+            textEl.textContent = '感谢参与。会议已结束。';
             hintEl.hidden = false;
-            hintEl.textContent = '会议纪要生成中；如已生成，请向主办方索取查看链接。';
+            hintEl.textContent = '会议纪要生成中；生成后可向主办方索取查看链接。';
         }
+        openOverlay();
     }
     function apply(state) {
         if (!state || typeof state !== 'object') return;
@@ -6193,10 +6270,12 @@ window.addEventListener('pageshow', function (event) {
         if (!running && (name === 'closed' || name === 'ended' || name === 'failed')) {
             // 取消 prepare 也会落成 closed，但没有 started_at：不应把“取消”显示成散场。
             if (Number(meeting.started_at || 0) > 0) {
-                if (!closedInfo) closedInfo = {title: meeting.title, share_url: meeting.share_url};
+                const key = phaseKeyOf(meeting, 'closed');
+                if (!closedInfo) closedInfo = {key: key, title: meeting.title, share_url: meeting.share_url};
                 else {
                     if (meeting.title) closedInfo.title = meeting.title;
                     if (meeting.share_url) closedInfo.share_url = meeting.share_url;
+                    if (key) closedInfo.key = key;
                 }
                 showClosed(closedInfo);
             } else {
@@ -6239,6 +6318,26 @@ window.addEventListener('pageshow', function (event) {
             copyEl.textContent = '已复制';
         }
         setTimeout(function () { copyEl.textContent = '复制链接'; }, 1600);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' || overlay.hidden) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        dismissPhase();
+    }, true);
+    overlay.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab' || overlay.hidden) return;
+        const list = phaseFocusables();
+        if (!list.length) { e.preventDefault(); return; }
+        const first = list[0], last = list[list.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !overlay.contains(active))) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (active === last || !overlay.contains(active))) {
+            e.preventDefault();
+            first.focus();
+        }
     });
     if (bgmPlayBtn) bgmPlayBtn.addEventListener('click', bgmStartByGesture);
     if (bgmAudio) bgmAudio.addEventListener('error', bgmFail);

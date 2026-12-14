@@ -167,12 +167,63 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
         await self._wait_overlay(True)
         await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("安全优先")
 
+    async def test_closed_uuid_title_and_modal_focus_trap(self):
+        import time
+        now = int(time.time() * 1000)
+        uuid = "ce00931b-6a70-4861-8e02-75387f69a8bc"
+        self.state = _state(state="closed", phase=None, title=uuid,
+                            instance_id="meet_phase_uuid", started_at=now,
+                            ended_at=now + 60_000, share_url=None)
+        await self.open()
+        await self._wait_overlay(True)
+        await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("会议已结束")
+        await expect(self.page.locator("#meetingPhaseKicker")).to_have_text("会议已结束")
+        await expect(self.page.locator("#meetingPhaseHint")).to_be_visible()
+        await expect(self.page.locator("#meetingPhaseShare")).to_be_hidden()
+        self.assertNotIn("点击下方链接", await self.page.locator("#meetingPhaseText").inner_text())
+        await expect(self.page.locator("#meetingPhaseDismiss")).to_be_visible()
+        inert = await self.page.evaluate("""() => {
+            const allowed = new Set(['meetingPhaseOverlay', 'meetingPhaseBgmAudio']);
+            return [...document.body.children]
+                .filter(n => !allowed.has(n.id) && n.tagName !== 'SCRIPT')
+                .every(n => n.inert === true);
+        }""")
+        self.assertTrue(inert, "遮罩展示时背景必须 inert")
+        inside = []
+        for _ in range(12):
+            await self.page.keyboard.press("Tab")
+            inside.append(await self.page.evaluate(
+                "() => !!document.activeElement.closest('#meetingPhaseOverlay')"))
+        self.assertTrue(all(inside), inside)
+        await self.page.screenshot(path=str(SHOTS / "A3-closed-uuid-inert.png"))
+        await self.page.keyboard.press("Escape")
+        await self._wait_overlay(False)
+        self.assertEqual(await self.page.evaluate("""() => ({
+            header: document.querySelector('.site-header').inert,
+            main: document.querySelector('main.page').inert,
+            bigscreen: document.getElementById('bigscreen').inert,
+        })"""), {"header": False, "main": False, "bigscreen": False})
+        # 同一场散场卡被关掉后，轮询不再弹回；刷新仍尊重本页的关闭状态。
+        await self.page.wait_for_timeout(2200)
+        await self._wait_overlay(False)
+        await self.open()
+        await self.page.wait_for_timeout(1800)
+        await self._wait_overlay(False)
+        # 新一场会议（新实例）照常显示结束卡。
+        self.state = _state(state="closed", phase=None, title="新产品发布会",
+                            instance_id="meet_phase_next", started_at=now + 1000,
+                            ended_at=now + 2000)
+        await expect(self.page.locator("#meetingPhaseOverlay")).to_be_visible()
+        await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("新产品发布会")
+        self.assertEqual(self.errors, [])
+
 
 class IndexMeetingPhaseStaticTest(unittest.TestCase):
     def test_overlay_markup_and_safety_guard_exist(self):
         text = (WEB / "index.html").read_text(encoding="utf-8")
         for marker in (
-                'id="meetingPhaseOverlay"', 'id="meetingPhaseTitle"',
+                'id="meetingPhaseOverlay"', 'role="dialog"', 'aria-modal="true"',
+                'id="meetingPhaseTitle"', 'id="meetingPhaseDismiss"',
                 'id="meetingPhaseCount"', 'id="meetingPhaseLink"',
                 'id="meetingPhaseCopy"', 'meeting-phase-starting',
                 'meeting-phase-closed', "safeScene(state)"):

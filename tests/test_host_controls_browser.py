@@ -84,10 +84,11 @@ class HostControls(unittest.TestCase):
                         self.assertEqual(links.count(), 0)
                         self.press("#hostMoreToggle")
                         self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
-                    self.assertEqual(links.count(), 4)
+                    self.assertEqual(links.count(), 3)
+                    self.assertEqual(toolbar.locator("a[href*='baseline=1']").count(), 0)
                     self.assertTrue(toolbar.evaluate("e => e.clientWidth >= e.scrollWidth"))
                     controls = toolbar.locator(":is(a, button):visible")
-                    self.assertEqual(controls.count(), 8 if self.touch else 7)
+                    self.assertEqual(controls.count(), 7 if self.touch else 6)
                     self.assertTrue(controls.evaluate_all("""(nodes, min) => nodes.every(el => {
                         const r = el.getBoundingClientRect();
                         return r.left >= 0 && r.right <= innerWidth && r.width >= min && r.height >= min &&
@@ -143,8 +144,8 @@ class HostControls(unittest.TestCase):
         for width, theme, path in [(390, "dark", "/kunyu/"), (1366, "light", "/")]:
             with self.subTest(width=width):
                 p = self.open_host(width, theme, path)
-                self.assertEqual(p.locator("#soundSummary").inner_text(), "收音：未开始")
-                self.assertEqual(p.locator("#runStatus").inner_text(), "本场尚未开始")
+                self.assertEqual(p.locator("#soundSummary").inner_text(), "收音：未开启")
+                self.assertEqual(p.locator("#runStatus").inner_text(), "会议未开始")
                 self.assertIn("上一场", p.locator("#btnMinutes").inner_text())
                 self.assertEqual(p.locator(".kt-col-main .kt-btn-primary:visible").count(), 1)
                 for selector in ("#btnStart", "#btnStartTop", "#btnDisconnect", "#manualText",

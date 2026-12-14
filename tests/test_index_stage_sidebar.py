@@ -390,7 +390,7 @@ class StageSidebarBrowserTest(unittest.TestCase):
 
     def test_program_graphic_full_layout_uses_graphic_title(self):
         # 整屏资料（layout=full）头部标题沿用编导台 TAKE 的 graphic.title；
-        # 没有 title（或非整屏版式）时保持默认「屏幕资料」，不残留上一条。
+        # 没有 title（或非整屏版式）时保持默认「会议资料」，不残留上一条。
         page = self._open_page()
         page.set_viewport_size({"width": 1280, "height": 720})
         graphic = {"id": "a" * 32, "title": "E2E 全屏资料", "layout": "full",
@@ -414,7 +414,7 @@ class StageSidebarBrowserTest(unittest.TestCase):
                  Object.assign({}, g, {id: 'b' * 32, title: ''}), 'avatar_live')""",
             graphic)
         page.wait_for_timeout(500)
-        self.assertEqual(page.inner_text("#stageSidebar .ss-title"), "屏幕资料")
+        self.assertEqual(page.inner_text("#stageSidebar .ss-title"), "会议资料")
         self.assertEqual(self._errors, [])
 
     def test_normal_sheet_does_not_cover_bigscreen(self):

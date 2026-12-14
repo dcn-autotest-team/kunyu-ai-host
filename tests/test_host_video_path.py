@@ -136,7 +136,7 @@ class HostVideoPath(unittest.TestCase):
             Object.defineProperty(document.getElementById('video'), 'videoHeight', {value:180});
             updateButtons(); updateSessionBadge();
         }""")
-        self.assertIn("画面已打开", self.page.locator("#sessionBadgeText").text_content())
+        self.assertIn("画面已连接", self.page.locator("#sessionBadgeText").text_content())
         self.assertEqual(self.posts.count("/offer"), 1)
 
     def test_fullscreen_escape_and_tap_keep_the_receiver(self):

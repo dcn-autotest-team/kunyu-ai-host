@@ -7,7 +7,14 @@
 
     var TOKEN = new URLSearchParams(window.location.search).get('t') || '';
     var API_PATH = '/api/public/minutes/';
-    var COPY_INVALID = '链接已失效，请联系会议主办方';
+    var COPY_INCOMPLETE = '这个链接不完整';
+    var COPY_INCOMPLETE_TEXT = '这个链接不完整，请向会议主办方（发送链接的人）索取完整链接。';
+    var COPY_EXPIRED = '这个查看链接已过期';
+    var COPY_EXPIRED_TEXT = '链接有效期 30 天，请联系会议主办方重新获取。';
+    var COPY_INVALID = '这个查看链接已失效';
+    var COPY_INVALID_TEXT = '链接可能不完整或已被替换，请联系发送链接的会议主办方重新获取完整链接。';
+    var COPY_SHARE_OFF = '这场会议暂未开放查看';
+    var COPY_SHARE_OFF_TEXT = '主办方暂时关闭了这场会议的分享，请联系主办方确认后再试。';
     var COPY_NOT_FOUND = '这场会议没有可查看的纪要';
     var COPY_NETWORK = '网络异常，纪要没能加载。请检查网络后重试。';
     var COPY_UNKNOWN = '暂时无法查看这场会议的纪要，请稍后再试。';
@@ -399,10 +406,19 @@
             showState('empty', COPY_NOT_FOUND, '这场会议结束时没有生成可查看的纪要内容。', false);
             return;
         }
-        if (code === 'not_found' || code === 'invalid_token' || code === 'expired_token'
-            || code === 'share_unavailable'
-            || status === 401 || status === 403 || status === 410) {
-            showState('error', COPY_INVALID, '分享链接可能已过期或被主办方关闭，请向会议主办方索取新的链接。', false);
+        if (code === 'expired_token' || status === 410) {
+            showState('error', COPY_EXPIRED, COPY_EXPIRED_TEXT, false);
+            return;
+        }
+        // 只认服务端的 share_unavailable：503 也可能是「纪要暂时不可用」，
+        // 不能把一次读库故障说成「主办方关闭了分享」。
+        if (code === 'share_unavailable') {
+            showState('error', COPY_SHARE_OFF, COPY_SHARE_OFF_TEXT, false);
+            return;
+        }
+        if (code === 'not_found' || code === 'invalid_token'
+            || status === 401 || status === 403) {
+            showState('error', COPY_INVALID, COPY_INVALID_TEXT, false);
             return;
         }
         if (code === 'unconfigured' || code === 'unavailable') {
@@ -419,9 +435,9 @@
     async function load() {
         if (live.busy) return;
         if (!TOKEN) {
-            showState('error', COPY_INVALID, '地址里缺少会议查看参数（t），请使用主办方发出的完整链接。', false);
+            showState('error', COPY_INCOMPLETE, COPY_INCOMPLETE_TEXT, false);
             // 缺参数是页面自己的已知状态，头部给出具体原因，不套用通用“不可用”。
-            when.textContent = '未提供会议链接参数';
+            when.textContent = '未提供会议链接';
             return;
         }
         live.busy = true;
