@@ -10,6 +10,6 @@ Type=oneshot
 User=root
 WorkingDirectory=/root/kunyu-app
 EnvironmentFile=-/etc/kunyu-engines/engines.env
-ExecStart=/root/kunyu-app/venv/bin/python -I -u /root/kunyu-app/scripts/engines_reconcile.py --apply --probe --json
+ExecStart=/usr/bin/python3 -I -u /root/kunyu-app/scripts/engines_reconcile.py --apply --probe --json
 TimeoutStartSec=300
 Nice=10

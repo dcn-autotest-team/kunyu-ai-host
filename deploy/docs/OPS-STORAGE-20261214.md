@@ -24,6 +24,8 @@ python3 -I /root/kunyu-app/scripts/storage_ops.py cleanup --days 14 --apply --js
 定时任务模板 `deploy/systemd/kunyu-record-cleanup.{service,timer}` 每天 04:10 跑，
 但**只有运维在 `/etc/kunyu-ops/storage.env` 设置 `KUNYU_RECORD_RETENTION_DAYS`
 后才会真的删**，未设置时只打印“retention days unset; no deletion”。
+安装脚本会把模板 `deploy/systemd/storage.env.example` 放到 `/etc/kunyu-ops/storage.env`
+（仅当该文件不存在；已存在则保留现场值）。默认全注释 = 不删文件、告警 90%/10 分钟。
 
 ## 水位告警（事件）
 

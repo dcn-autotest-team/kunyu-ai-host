@@ -8,6 +8,8 @@ Type=simple
 User=root
 WorkingDirectory=/root/asr-service
 EnvironmentFile=-/etc/kunyu-engines/sensevoice.env
+# 18800 已被手工进程占用时不要进 Restart=always 循环：ExecCondition 非零=跳过本次启动。
+ExecCondition=/bin/sh -c '! ss -ltn 2>/dev/null | grep -q "127.0.0.1:18800"'
 # Override SENSEVOICE_PYTHON / SENSEVOICE_SERVER if the site layout differs.
 ExecStart=/bin/sh -c 'exec "${SENSEVOICE_PYTHON:-/root/asr-venv/bin/python}" "${SENSEVOICE_SERVER:-server.py}"'
 Restart=always
