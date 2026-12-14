@@ -1351,6 +1351,7 @@
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t14">
     <link rel="stylesheet" href="/assets/host-studio.css?v=20261210-motion1" media="screen">
+    <link rel="stylesheet" href="/assets/host-brief.css?v=20261215-333">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
     <style media="screen">
         .kt-header-inner { flex-wrap: wrap; }
@@ -1464,6 +1465,10 @@
                 <span id="sessionBadgeText">画面未连接</span>
             </span>
             <div class="kt-header-actions">
+                <button type="button" class="kt-btn kt-btn-secondary" id="briefReopen" hidden
+                        aria-controls="hostBrief" title="重新打开会前 Brief">
+                    <svg class="kt-icon" aria-hidden="true"><use href="#i-list"/></svg><span id="briefReopenText">会前 Brief</span>
+                </button>
                 <button type="button" class="kt-btn kt-btn-secondary" onclick="openKbManage()">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-file"/></svg>会议资料
                 </button>
@@ -1490,6 +1495,82 @@
 
 <main class="kt-shell kt-main">
     <div id="abnormalBanner" class="kt-abnormal-banner" role="status" aria-live="polite"></div>
+    <section id="hostBrief" class="kt-card kt-brief" aria-labelledby="briefTitle">
+        <header class="kt-brief-head">
+            <div class="kt-brief-head-main">
+                <span class="kt-brief-mark" aria-hidden="true">BRIEF</span>
+                <div style="min-width:0">
+                    <h2 class="kt-brief-title" id="briefTitle" tabindex="-1">会前 Brief</h2>
+                    <div class="kt-brief-sub">上场承接 · 本场议程 · 关键数字/人名 · 建议开场</div>
+                </div>
+            </div>
+            <div class="kt-brief-tools">
+                <span class="kt-brief-status" id="briefStatus" role="status" aria-live="polite">正在读取…</span>
+                <button type="button" class="kt-btn kt-btn-secondary kt-brief-collapse" id="briefCollapse"
+                        aria-expanded="true" aria-controls="briefBody">收起</button>
+            </div>
+        </header>
+        <div class="kt-brief-body" id="briefBody">
+            <div class="kt-brief-grid">
+                <section class="kt-brief-block is-skeleton" id="briefPrior" aria-labelledby="briefPriorTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefPriorTitle">上场承接</h3>
+                        <span id="briefPriorSource" hidden></span>
+                    </div>
+                    <div class="kt-brief-subhead">结论</div>
+                    <ul class="kt-brief-list" id="briefConclusions">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                    <div class="kt-brief-subhead">未完成待办</div>
+                    <ul class="kt-brief-list" id="briefActions">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                </section>
+                <section class="kt-brief-block is-skeleton" id="briefAgenda" aria-labelledby="briefAgendaTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefAgendaTitle">本场议程</h3>
+                        <span id="briefAgendaSource" hidden></span>
+                    </div>
+                    <ul class="kt-brief-agenda" id="briefAgendaList">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                    <button type="button" class="kt-brief-more" id="briefAgendaMore" hidden aria-expanded="false">展开全部</button>
+                </section>
+                <section class="kt-brief-block is-skeleton" id="briefFacts" aria-labelledby="briefFactsTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefFactsTitle">关键数字/人名</h3>
+                        <span id="briefFactsSource" hidden></span>
+                    </div>
+                    <ul class="kt-brief-list" id="briefFactsList">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                </section>
+                <section class="kt-brief-block" id="briefOpening" aria-labelledby="briefOpeningTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefOpeningTitle">建议开场</h3>
+                        <span id="briefOpeningSource" class="kt-brief-opening-source"></span>
+                    </div>
+                    <div class="kt-brief-opening">
+                        <p class="kt-brief-opening-text" id="briefOpeningText">正在生成开场建议…</p>
+                        <div class="kt-brief-opening-foot">
+                            <span class="kt-brief-opening-source">一句话，可直接复制</span>
+                            <button type="button" class="kt-brief-copy" id="briefCopyOpening" disabled>复制给主持</button>
+                        </div>
+                    </div>
+                    <span class="kt-brief-copy-note" id="briefCopyNote" role="status" aria-live="polite"></span>
+                </section>
+            </div>
+        </div>
+    </section>
     <div class="kt-grid">
         <section class="kt-col-main">
             <article class="kt-card kt-reveal" style="--d:0ms">
@@ -1956,6 +2037,7 @@
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
+<script src="/assets/js/host-brief.js?v=20261215-333"></script>
 <script src="assets/js/kickoff-core.js"></script>
 <script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script>
 <script>
@@ -2627,6 +2709,36 @@ function kbMeetingId() {
         try { localStorage.setItem(LS_MEETING, value); } catch (e) {}
     }
     return value;
+}
+
+// 会前 Brief 的单一上下文：会中优先真实议程，其次节目单，最后本页草稿。
+function hostBriefAgendaSource() {
+    const brain = lastBrain;
+    if (brain && Array.isArray(brain.agenda) && brain.agenda.length && brain.state !== 'closed') {
+        return { source: '主持状态', items: brain.agenda };
+    }
+    if (eventPackCache && Array.isArray(eventPackCache.agenda) && eventPackCache.agenda.length) {
+        return { source: '节目单', items: eventPackCache.agenda };
+    }
+    if (boundShow && Array.isArray(boundShow.agenda) && boundShow.agenda.length) {
+        return { source: '编导台节目单', items: boundShow.agenda };
+    }
+    return { source: '本页议程', items: agendaItems };
+}
+
+function hostBriefContext() {
+    const live = !!(lastBrain && ['discussing', 'closing'].includes(lastBrain.state));
+    const running = !!(lastStatusData && lastStatusData.running) || live;
+    const agenda = hostBriefAgendaSource();
+    const currentIds = [meetingInstance, lastBrain && lastBrain.meeting_id,
+        lastStatusData && lastStatusData.meeting_id, kbMeetingId()].filter(Boolean);
+    return {
+        running,
+        meetingId: kbMeetingId(),
+        currentIds,
+        agenda: agenda.items,
+        agendaSource: agenda.source,
+    };
 }
 
 // ── 事件包直播叠加（大会名称/倒计时/演讲者名牌/下一项/字幕范围）──
@@ -3399,6 +3511,7 @@ function updateAgendaMeta() {
     document.getElementById('agendaTotal').textContent = '共 ' + agendaTotal() + ' 分钟';
     saveAgendaDraft();
     renderAgendaRhythm();
+    if (window.KunyuHostBrief) window.KunyuHostBrief.refreshAgenda();
 }
 
 /* 节奏条 + 时间轴刻度：每段宽度按分钟数分配；实时模式下按状态着色 */
@@ -3761,6 +3874,7 @@ function renderAgendaLive(brain) {
 
     // 会议结束后回到编辑态时，沿用本场实际议程，而不是本地旧稿
     agendaItems = agenda.map(x => ({ title: String(x.title || ''), minutes: clampMinutes(x.minutes) }));
+    if (window.KunyuHostBrief) window.KunyuHostBrief.refreshAgenda();
 
     const list = document.getElementById('agendaList');
     list.innerHTML = '';
@@ -5678,6 +5792,7 @@ function renderStatus(data) {
         adjustBtn.style.display = (brain && data.agenda_editable && !agendaEditLive) ? '' : 'none';
     }
     if (Object.keys(data).length) updateAgendaView(data);
+    if (window.KunyuHostBrief) window.KunyuHostBrief.tick(hostBriefContext());
     const dot = document.getElementById('dotASR');
     const asrPill = document.getElementById('asrPill');
     // 仅播放时服务端 running=true 表示正在主持，不代表麦克风在收音。
@@ -6396,6 +6511,8 @@ document.addEventListener('keydown', e => {
             closeMinutesDrawer(); closeKbDrawer(); closeKbManage();
             return;
         }
+        if (!document.fullscreenElement && window.KunyuHostBrief
+                && window.KunyuHostBrief.collapseOnEsc()) return;
         exitStage();
     }
 });
@@ -6857,6 +6974,19 @@ try {
     const savedManual = localStorage.getItem(LS_KB_MANUAL);
     if (savedManual) document.getElementById('kbManual').value = savedManual;
 } catch (e) {}
+if (window.KunyuHostBrief) {
+    window.KunyuHostBrief.init({
+        getContext: hostBriefContext,
+        openMinutes: file => openMinutesDrawer(file),
+        openMaterials: () => openKbManage(),
+        focusAgenda: () => {
+            const list = document.getElementById('agendaList');
+            if (list) list.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const add = document.querySelector('.kt-agenda-add');
+            if (add && agendaMode === 'edit') add.focus();
+        },
+    });
+}
 const initialHostStatus = referenceMode ? null : refreshStatus();
 if (!referenceMode) refreshKb();
 if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode && !boundRundown) {

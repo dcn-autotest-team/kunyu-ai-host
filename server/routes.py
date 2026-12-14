@@ -849,6 +849,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[KB] failed to register kb routes: %s", e)
 
+    # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
+    try:
+        from server.kb_brief_routes import setup_kb_brief_routes
+        setup_kb_brief_routes(app)
+        logger.info("[KB] pre-meeting brief enabled at /api/kb/brief")
+    except Exception as e:
+        logger.warning("[KB] failed to register brief route: %s", e)
+
     # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
     try:
         from server.monitor_routes import setup_monitor_routes
