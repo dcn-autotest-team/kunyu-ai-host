@@ -46,7 +46,29 @@ test('private prefix access is checked before microphone permission',async ()=>{
   assert.equal(f.e.hidden,false);assert.equal(f.mic(),0);
   f.e.dispatchEvent(new Event('click'));await new Promise(setImmediate);
   assert.deepEqual(calls,[['/kunyu/api/home-chat/access','GET']]);assert.equal(f.mic(),0);
-  assert.match(f.status.textContent,/管理员尚未/);
+  assert.match(f.status.textContent,/无法确认对话权限/);
+  assert.doesNotMatch(f.status.textContent,/本机未开通|管理员尚未/);
+});
+test('only a recognized home-chat response can attribute a device denial', async ()=>{
+  for (const [response, message] of [
+    [Response.json({reason:'device_not_enabled'}, {status:403}), /本机未开通/],
+    [Response.json({reason:'home_entry_required'}, {status:403}), /入口验证失败/],
+    [Response.json({message:'请从本站首页开始对话。'}, {status:403}), /入口验证失败/],
+    [Response.json({message:'管理员尚未为这台设备开放语音对话。'}, {status:403}), /本机未开通/],
+    [Response.json({reason:'unknown',message:'管理员尚未为这台设备开放语音对话。'}, {status:403}), /无法确认/],
+    [new Response('gateway detail',{status:403}), /无法确认/],
+    [new Response('gateway detail',{status:403,headers:{'Content-Type':'application/json'}}), /无法确认/],
+    [new Response('gateway detail',{status:401}), /登录状态未确认/],
+    [new Response('gateway detail',{status:429}), /繁忙/],
+    [new Response('gateway detail',{status:503}), /暂时不可用/],
+    [new Response('<html>gateway detail</html>'), /暂时无法确认/],
+    [Response.json({available:false}), /暂时无法确认/],
+  ]) {
+    const f=fixture('',async ()=>response);
+    f.e.dispatchEvent(new Event('click')); await new Promise(setImmediate);
+    assert.match(f.status.textContent,message); assert.doesNotMatch(f.status.textContent,/gateway detail/);
+    assert.equal(f.mic(),0);
+  }
 });
 test('closing during access check fences late replies without mic permission',async ()=>{
   let finish;const f=fixture('?show_control=0',()=>new Promise(r=>{finish=r;}));

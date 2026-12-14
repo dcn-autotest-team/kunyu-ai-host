@@ -719,6 +719,33 @@
       s.ws.send(JSON.stringify({is_speaking:false}));
     }
   }
+  // The relay, the conversation endpoint and audio preview can each return
+  // a 403. An HTTP status alone is not evidence that this device is disabled.
+  async function requestError(path, response) {
+    const tts = path === 'api/tts/preview';
+    const access = path === 'api/home-chat/access';
+    const service = tts ? '语音合成' : access ? '对话权限验证' : 'AI 回复';
+    if (response.status === 401) return '登录状态未确认，请重新登录后再试。';
+    if (response.status === 429) return service + '繁忙，请稍后再试。';
+    if (response.status === 403) {
+      if (tts) return '本次语音合成未获授权，请联系管理员。';
+      // Only match known codes (or exact replies from older servers).
+      // Never surface raw gateway HTML, error details or arbitrary messages.
+      const type = response.headers?.get('Content-Type') || '';
+      if (/^application\/json(?:;|$)/i.test(type)) {
+        const data = await response.json().catch(() => null);
+        const legacy = data && typeof data === 'object' && !('reason' in data);
+        if (data?.reason === 'home_entry_required' ||
+            (legacy && data.message === '请从本站首页开始对话。'))
+          return '入口验证失败，请从本站首页重新进入对话。';
+        if (data?.reason === 'device_not_enabled' ||
+            (legacy && data.message === '管理员尚未为这台设备开放语音对话。'))
+          return '本机未开通语音对话，请联系管理员。';
+      }
+      return access ? '无法确认对话权限，请联系管理员。' : '本次对话请求未获授权，请联系管理员。';
+    }
+    return service + '暂时不可用，请稍后再试。';
+  }
   async function post(s, path, body) {
     const headers = {'Content-Type':'application/json'};
     if (path === 'api/home-chat/turn') headers.Accept = 'text/event-stream';
@@ -728,10 +755,7 @@
     }
     const response = await fetch(localUrl(path), {method:body === undefined ? 'GET' : 'POST', mode:'same-origin', credentials:'same-origin',
       redirect:'error', cache:'no-store', headers, signal:s.abort.signal, body:JSON.stringify(body)});
-    if (!response.ok) {
-      const errors = {401:'请先配置本机的控制令牌。',403:'管理员尚未为这台设备开放语音对话。',429:'对话服务正忙，请稍后再试。'};
-      throw Error(errors[response.status] || (path.endsWith('turn') ? '对话模型暂时没有回应。' : '语音播放服务暂不可用。'));
-    }
+    if (!response.ok) throw Error(await requestError(path, response));
     return response;
   }
   async function* sentences(response, allowOpening) {
@@ -988,8 +1012,13 @@
   async function start(event) {
     if (turnDemo && !event?.isTrusted) return;
     if (session || !eligible()) return;
-    retry.hidden = true; log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
-    if (!dlg.open) dlg.showModal();
+    retry.hidden = true;
+    // Restart keeps the visible transcript only. Never re-submit the failed
+    // question, or carry over its model history into the new session.
+    if (!dlg.open) {
+      log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
+      dlg.showModal();
+    }
     const s = {abort:new AbortController(),history:[],rendered:[]}; session = s;
     // A second tap or a fast close/reopen cannot skip output isolation.
     if (turnDemo && performance.now() < demoReadyAt) {
@@ -1010,7 +1039,7 @@
       const unlocked = s.ctx.resume(); unlocked.catch(() => {});
       phase(s, 'access', '正在确认对话权限…', 8000, '无法连接对话服务。');
       const access = await post(s, 'api/home-chat/access');
-      if (turnDemo && (await access.json()).available !== true)
+      if ((await access.json().catch(() => null))?.available !== true)
         throw Error('暂时无法确认对话权限，麦克风未开启。');
       if (session !== s) return;
       if (!eligible()) { sync(); return; }
@@ -1069,7 +1098,7 @@
           const value = JSON.parse(event.data); if (!value.is_final) return;
           if (value.error) throw Error('没有成功识别这段语音。');
           await answer(s, String(value.text || '').trim());
-        } catch (e) { fail(s, e.message || '这一轮对话未能完成。'); }
+        } catch (_) { fail(s, '没有成功识别这段语音，请重新开始。'); }
       };
     } catch (e) {
       const errors = {NotAllowedError:'未获得麦克风权限，可在地址栏允许后重试。',NotFoundError:'未找到麦克风。',NotReadableError:'麦克风正被占用。'};

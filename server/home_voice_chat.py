@@ -414,7 +414,7 @@ def setup_home_voice_chat(app, authorized, configured_token):
         origin = request.headers.get("Origin")
         if (request.headers.get("X-Kunyu-Voice-Chat") != "1" or origin == "null"
                 or (site != "same-origin" if site else origin != f"{request.scheme}://{request.host}")):
-            return result(403, message="请从本站首页开始对话。")
+            return result(403, reason="home_entry_required", message="请从本站首页开始对话。")
         if await relay_authorized(request):
             return None
         if configured_token():
@@ -423,7 +423,7 @@ def setup_home_voice_chat(app, authorized, configured_token):
         else:
             address = peer(request)
             if not address or not any(address in network for network in trusted):
-                return result(403, message="管理员尚未为这台设备开放语音对话。")
+                return result(403, reason="device_not_enabled", message="管理员尚未为这台设备开放语音对话。")
         return None
 
     async def access(request):
