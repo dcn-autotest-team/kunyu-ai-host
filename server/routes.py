@@ -401,6 +401,72 @@ async def index(request):
     raise web.HTTPFound(f'/{pagename}')
 
 
+def _method_info_allowed(request):
+    """仅向已获授权的调用方展示方法；不代替业务处理器的权限检查。"""
+    try:
+        if request.path.startswith("/api/event/"):
+            from event_host.routes import _authorized
+            return bool(os.getenv("EVENT_CONTROL_TOKEN", "").strip()) and _authorized(request)
+        return bool(_admin_token()) and _admin_authorized(request)
+    except (ImportError, TypeError):
+        return False
+
+
+def _no_static_entry(directory, url):
+    # aiohttp 的 FileResponse 要到 prepare 才决定是否 404。只在明确缺失时
+    # 给出方法提示；文件、压缩副本、目录、链接或未知状态交还静态处理器。
+    if "%" in url:  # 编码路径仍由 aiohttp 自行解析
+        return False
+    target = directory / url[1:]
+    try:
+        if target.resolve() != target:
+            return False
+        for suffix in ("", ".br", ".gz"):
+            try:
+                target.with_name(target.name + suffix).lstat()
+            except FileNotFoundError:
+                continue
+            return False
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
+def _setup_web(app, path):
+    # 只索引根静态目录之前注册的字面量 POST 接口。保留资源引用而非
+    # 复制路由表：同一路径可分次注册，CORS 也会稍后补上 OPTIONS。
+    by_path = {}
+    for route in app.router.routes():
+        if route.method != "POST" or not isinstance(route.resource, web.PlainResource):
+            continue
+        url = route.resource.canonical
+        if url.startswith("/api/") or url in {"/offer", "/human", "/humanaudio"}:
+            by_path[url] = []
+    for resource in app.router.resources():
+        if isinstance(resource, web.PlainResource) and resource.canonical in by_path:
+            by_path[resource.canonical].append(resource)
+
+    root = app.router.add_static('/', path=path)
+    directory = root.get_info()["directory"]
+
+    @web.middleware
+    async def static_method_guard(request, handler):
+        # 已注册的 GET/HEAD、业务自己的 404、其他静态目录和预检仍走原处理器。
+        if request.method in {"GET", "HEAD"} and request.match_info.route.resource is root:
+            resources = by_path.get(request.rel_url.raw_path)
+            if (resources and _method_info_allowed(request) is True
+                    and await asyncio.to_thread(_no_static_entry, directory, resources[0].canonical)):
+                allowed = sorted({route.method for resource in resources for route in resource})
+                return web.json_response(
+                    {"code": "method_not_allowed", "message": "方法不允许", "allowed_methods": allowed},
+                    status=405, headers={"Allow": ", ".join(allowed), "Cache-Control": "no-store"},
+                )
+        return await handler(request)
+
+    # app.py 的控制鉴权中间件在外层，拒绝响应不改写。
+    app.middlewares.append(static_method_guard)
+
+
 def setup_routes(app):
     """注册所有路由到 aiohttp app"""
     app.router.add_get("/", index)
@@ -542,4 +608,4 @@ def setup_routes(app):
     from server.history_routes import setup_history_routes
     setup_history_routes(app)
 
-    app.router.add_static('/', path='web')
+    _setup_web(app, 'web')
