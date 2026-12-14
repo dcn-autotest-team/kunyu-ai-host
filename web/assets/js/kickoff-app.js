@@ -156,6 +156,25 @@
       } catch (_) { return ''; }
     }
     let boundScope=standalone ? draftScope() : '';
+    // 与草稿一起持久化本场「模拟上屏」与彩排记录，刷新后恢复并给提示（#215）。
+    // 问答草稿/已批准的答案不进本机存储：刷新后必须重新走一遍放行，避免旧答案被复用。
+    function runtimeSnapshot() {
+      return {mode:state.mode,programId:state.programId,previewId:state.previewId,editing,
+        interruptedIds:[...state.interruptedIds],eventLog:state.eventLog.slice(-30)};
+    }
+    function restoredRuntime(saved, cues) {
+      if(!saved || typeof saved!=='object' || !['idle','program','takeover'].includes(saved.mode))return null;
+      const ids=new Set(cues.map(c=>c.id));
+      if(saved.mode==='program'&&!ids.has(saved.programId))return null;
+      const eventLog=Array.isArray(saved.eventLog)
+        ? saved.eventLog.filter(e=>e&&Number.isSafeInteger(e.seq)&&typeof e.message==='string').slice(-30) : [];
+      return {mode:saved.mode,programId:ids.has(saved.programId)?saved.programId:null,
+        previewId:ids.has(saved.previewId)?saved.previewId:null,editing:typeof saved.editing==='boolean'?saved.editing:true,
+        interruptedIds:Array.isArray(saved.interruptedIds)?saved.interruptedIds.filter(id=>ids.has(id)):[],
+        eventLog};
+    }
+    // 只有真的在上屏/有预览项时才算「恢复了彩排状态」；纯编辑草稿仍按草稿文案。
+    const stageRestored=runtime=>!!(runtime&&(runtime.mode!=='idle'||runtime.programId||runtime.previewId));
     function storeDraft() {
       clearTimeout(draftTimer); draftTimer=0;
       if(!standalone)return;
@@ -170,7 +189,7 @@
         }
         const unresolved=[...new Set([...pendingDecks.keys(),...deckNotes.keys()])];
         sessionStorage.setItem(draftKey,JSON.stringify({entry,scope:boundScope,editorId,
-          plan:core.exportPlan(state.cues),edits:[...edits],unresolved,filePlan}));
+          plan:core.exportPlan(state.cues),edits:[...edits],unresolved,filePlan,runtime:runtimeSnapshot()}));
         text(draftBadge,'本机草稿 · 刷新可恢复');
         return true;
       } catch (_) {
@@ -203,11 +222,15 @@
           restored.set(id,Object.fromEntries(fields.map(k=>[k,row[k]])));
         }
         filePlan=cached.filePlan!==false; // Older local drafts carry no reliable origin.
-        state=next; editing=true; editorId=ids.has(cached.editorId)?cached.editorId:next.cues[0].id;
+        const runtime=restoredRuntime(cached.runtime,next.cues);
+        state=runtime?{...next,...runtime}:next;
+        armed=!!(runtime&&runtime.previewId);
+        editing=runtime?!!runtime.editing:true; editorId=ids.has(cached.editorId)?cached.editorId:next.cues[0].id;
         for(const [id,row] of restored)edits.set(id,row);
         for(const id of cached.unresolved)deckNotes.set(id,'文稿未确认，请重新选择文件。');
         text(draftBadge,'本机草稿 · 刷新可恢复');
-        say('已恢复本机草稿。'+(cached.unresolved.length?'请重新核对未完成的文稿。':'仅保留在当前标签页。'));
+        say(stageRestored(runtime)?'已恢复本场彩排状态。'+(cached.unresolved.length?'请重新核对未完成的文稿。':'仅保留在当前标签页。')
+          :'已恢复本机草稿。'+(cached.unresolved.length?'请重新核对未完成的文稿。':'仅保留在当前标签页。'));
       } catch (_) {
         say('本机草稿无法读取，请核对节目单或恢复备份。');
       }
@@ -392,7 +415,7 @@
       const changed=state.cues!==next.cues && (action.type!=='reset' || edits.size);
       state = next; bumpRevision();
       if (after) after();
-      const failed=changed && standalone && !storeDraft();
+      const failed=standalone && !storeDraft();
       render(); say(failed?'修改仅在当前页面生效，刷新前请导出备份。':message || state.eventLog.at(-1)?.message || '已重置彩排。');
       return true;
     }
@@ -408,10 +431,9 @@
       if (!toEdit && pendingDecks.size) { say('文稿正在转换，请稍候或取消上传。'); return; }
       if (toEdit === editing || state.mode === 'program') return;
       if (!toEdit && edits.size && !await askForPlan('放弃修改并进入播出？','还有未保存的环节修改。','放弃并进入')) return;
-      const discard=edits.size>0;
       const pre = armed ? state.previewId : null;
       editing = toEdit; armed = false; bumpRevision(); edits.clear(); editorId = editing ? (pre || state.cues[0]?.id) : null; shownId = null;
-      if(discard)storeDraft();
+      if(standalone)storeDraft();
       render(); say(editing?'编排模式。选择一个环节修改，或使用模板开始。':'模拟播出。请重新点选环节预览，再确认上屏。');
     }
     playMode.addEventListener('click',()=>setMode(false)); editMode.addEventListener('click',()=>setMode(true));

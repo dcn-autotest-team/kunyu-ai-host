@@ -287,11 +287,14 @@ class GlassDialog(unittest.TestCase):
         self.assertEqual(self.writes, [])
 
     def test_en_and_virtualcam_notices(self):
-        self.visit("index-en.html")
-        for action in ("sendText", "toggleRecord", "setAudiotype"):
-            self.p.locator(f'[onclick="{action}()"]').first.click()
-            expect(self.verify_box("yes")).to_contain_text("Please connect")
-            self.answer(True)
+        # 英文首页已去掉上游调试台的四张写接口表单（#210），这里只断言它们不存在，
+        # 交互提示回归落在仍使用玻璃对话框的 virtualcam.html。
+        self.p.goto(self.base + "/index-en.html", wait_until="domcontentloaded")
+        self.p.wait_for_load_state("load")
+        self.assertNotRegex(self.p.locator("body").inner_text(), r"POST\s*/human")
+        self.assertEqual(self.p.locator(
+            'form[action$="/human"], form[action$="/humanaudio"], form[action$="/record"],'
+            ' form[action$="/set_audiotype"]').count(), 0)
         self.visit("virtualcam.html")
         self.p.locator('[onclick="sendText()"]').first.click()
         expect(self.verify_box("yes")).to_contain_text("请输入文本")

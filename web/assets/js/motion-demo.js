@@ -60,7 +60,8 @@
             $('demoCaptionsToggle').textContent = state.captions ? '隐藏字幕' : '显示字幕';
         }
         if (rec) {
-            rec.textContent = state.rec ? '录制中' : '未录制';
+            // 演示页不写文件：状态文案点明，别让人以为录像目录里真有一份。
+            rec.textContent = state.rec ? '录制中 · 演示' : '未录制';
             rec.dataset.tone = state.rec ? 'bad' : 'muted';
             $('demoRecToggle').textContent = state.rec ? '停止录制' : '开始录制';
         }
@@ -255,7 +256,7 @@
         schedule(take, 1400);
         schedule(() => setTab('tabPreflight'), 2300);
         schedule(() => showToast('预检 GO · 全部关键项通过'), 3100);
-        schedule(() => { state.rec = true; render(); showToast('录制中 · 文件写入录像目录'); }, 3900);
+        schedule(() => { state.rec = true; render(); showToast('演示录制状态：本页不写任何文件'); }, 3900);
         schedule(() => setTab('tabAudit'), 4800);
         schedule(() => setTab('tabCaptions'), 5600);
         schedule(() => selectScene('holding'), 6400);
@@ -307,7 +308,7 @@
         $('demoRecToggle').addEventListener('click', () => {
             state.rec = !state.rec;
             render();
-            showToast(state.rec ? '录制已开始' : '录制已停止');
+            showToast(state.rec ? '演示：录制状态已打开，本页不写文件' : '演示：录制状态已关闭');
         });
         $('demoSay').addEventListener('click', () => showToast('播报已发送 · 演示模式'));
         $('demoStop').addEventListener('click', () => showToast('已打断当前播报'));
