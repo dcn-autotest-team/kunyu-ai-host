@@ -425,7 +425,8 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def test_operator_share_requires_control_token(self):
         with mock.patch.dict(os.environ, _clean_env(
                 KUNYU_CONTROL_TOKEN=CONTROL_KEY,
-                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY,
+                KUNYU_PUBLIC_BASE_URL="https://meet.example.com"), clear=True):
             self.assertEqual(
                 (await self.client.get(
                     f"/api/host/minutes/share?meeting_id={MEET_A}")).status, 401)
@@ -437,6 +438,10 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(data["expires_at"].endswith("Z"))
             share_url = data["share_url"]
             self.assertIn("/after-meeting.html?t=v1.", share_url)
+            self.assertTrue(
+                share_url.startswith(
+                    "https://meet.example.com/after-meeting.html?t=v1."), share_url)
+            self.assertNotIn("127.0.0.1", share_url)
             self.assertNotIn("/api/public/minutes/", share_url)
             token = share_url.rsplit("?t=", 1)[-1]
             parsed = share_token.parse_share_token(token)
@@ -447,6 +452,21 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
                 23 * 3600 * 1000 < parsed["exp_ms"] - expected <= 24 * 3600 * 1000,
                 parsed,
             )
+
+
+    async def test_operator_share_without_public_base_is_refused(self):
+        """#253：未配置公网入口时拒绝签发，而不是把请求 Host 签给客户。"""
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_CONTROL_TOKEN=CONTROL_KEY,
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+            resp = await self.client.get(
+                f"/api/host/minutes/share?meeting_id={MEET_A}",
+                headers={"X-Control-Token": CONTROL_KEY})
+            body = await resp.text()
+            self.assertEqual(resp.status, 503)
+            self.assertIn("KUNYU_PUBLIC_BASE_URL", body)
+            self.assertNotIn("share_url", body)
+            self.assertNotIn("127.0.0.1", body)
 
     async def test_operator_share_base_url_and_status_codes(self):
         with mock.patch.dict(os.environ, _clean_env(

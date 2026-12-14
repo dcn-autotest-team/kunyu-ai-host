@@ -39,11 +39,13 @@ import logging
 import os
 import re
 import time
+from urllib.parse import urlsplit
 
 logger = logging.getLogger("kunyu.share_token")
 
 KEY_ENV = "KUNYU_MINUTES_SHARE_KEY"
 TTL_ENV = "KUNYU_MINUTES_SHARE_TTL_SEC"
+PUBLIC_BASE_ENV = "KUNYU_PUBLIC_BASE_URL"
 # 单场纪要分享默认 24 小时、最长 7 天（#182）：30 天的公网链接一旦转发
 # 出去基本不可撤回，而这个 token 没有单独吊销能力。
 DEFAULT_TTL_SEC = 24 * 3600
@@ -63,6 +65,23 @@ def _key() -> str:
 def configured() -> bool:
     """分享密钥是否已配置；路由用它决定 503 还是继续。"""
     return bool(_key())
+
+
+def public_base_url(env=None) -> str | None:
+    """会后分享链接的公网前缀；未配置或不是 http(s) 绝对地址返回 None（#253）。
+
+    只认显式配置的 ``KUNYU_PUBLIC_BASE_URL``，绝不回退到请求 Host：从内网/
+    回环签发时 ``request.scheme://request.host`` 会把 127.0.0.1 发给客户，
+    链接必然打不开。调用方拿到 None 时必须拒绝签发，而不是签一条坏链接。
+    """
+    environ = os.environ if env is None else env
+    raw = str(environ.get(PUBLIC_BASE_ENV) or "").strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return None
+    return raw.rstrip("/")
 
 
 def _ttl_sec(ttl_sec=None) -> int:
