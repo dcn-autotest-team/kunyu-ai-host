@@ -24,11 +24,15 @@ from host.kb import (
 from host.kb.answer import answer_with_kb
 from host.kb.local_pack import BuildInProgress, MAX_FILE_BYTES, SUPPORTED_EXT
 from host.minutes.store import log_kb_query, read_kb_queries
+from tts.base_tts import has_pronounceable_text
 from utils.logger import logger
 
 KB_DIR = Path(os.getenv("KB_DIR", "meeting_host/kb"))
 MAX_UPLOAD_FILES = int(os.getenv("KB_MAX_UPLOAD_FILES", "20"))
 MAX_PREFETCH_QUERIES = int(os.getenv("KB_MAX_PREFETCH_QUERIES", "32"))
+# 与 /api/show/materials 同一口径（#249）：同一个「提问」概念不能一处 200 字
+# 上限、另一处无上限。超限直接 400，不进入检索/LLM，避免低成本打满 CPU。
+MAX_QUESTION_CHARS = 200
 
 
 def _safe_filename(value: str) -> str:
@@ -290,6 +294,11 @@ async def ask(request):
     question = str(params.get("question") or "").strip()
     if not question:
         return _json_error("question is required")
+    if len(question) > MAX_QUESTION_CHARS:
+        return _json_error(
+            f"问题太长了：最多 {MAX_QUESTION_CHARS} 字，当前 {len(question)} 字。")
+    if not has_pronounceable_text(question):
+        return _json_error("问题需要包含文字内容；纯标点或空白没有可检索的信息。")
     provider = _provider(request)
     try:
         result = await asyncio.to_thread(
