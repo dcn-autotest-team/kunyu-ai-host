@@ -26,3 +26,4 @@ tests.test_branch_watch
 tests.test_preflight_kb
 tests.test_admin_metrics
 tests.test_e2_pages_static
+tests.test_ops_units

@@ -9,7 +9,9 @@ Requires=docker.service
 Type=oneshot
 User=root
 WorkingDirectory=/root/kunyu-app
+# 统一解释器：engines_reconcile.py 只依赖标准库，无需仓库 venv。
+Environment=KUNYU_PYTHON=/usr/bin/python3
 EnvironmentFile=-/etc/kunyu-engines/engines.env
-ExecStart=/usr/bin/python3 -I -u /root/kunyu-app/scripts/engines_reconcile.py --apply --probe --json
+ExecStart=/bin/sh -c 'exec "$${KUNYU_PYTHON}" -I -u /root/kunyu-app/scripts/engines_reconcile.py --apply --probe --json'
 TimeoutStartSec=300
 Nice=10
