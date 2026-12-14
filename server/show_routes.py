@@ -941,6 +941,36 @@ _ENGINE_LINKS = {
     "render": ("画面渲染", "出画"),
 }
 
+# #329：诊断不能只说哪里不行。每项检查带一个静态动作入口，前端逐条渲染。
+# 只放真实页面/面板；未知检查与引擎探活默认「重新预检」，避免出现死链。
+_PREFLIGHT_ACTIONS = {
+    "stage": {"kind": "open", "label": "打开舞台页", "href": "/index.html"},
+    "avatar": {"kind": "open", "label": "打开编导台接画面",
+               "href": "/console.html?panel=avatar&host_library=1"},
+    "frame": {"kind": "open", "label": "打开舞台预览", "href": "/event/stage-preview.html"},
+    "lease": {"kind": "open", "label": "打开编导台接管播控", "href": "/console.html"},
+    "audio": {"kind": "open", "label": "打开编导台恢复声音", "href": "/console.html"},
+    "captions": {"kind": "open", "label": "打开编导台字幕设置", "href": "/console.html"},
+    "meeting": {"kind": "open", "label": "打开会议主持", "href": "/host.html"},
+    "kb": {"kind": "open", "label": "选择资料包",
+           "href": "/console.html?panel=materials"},
+}
+_PREFLIGHT_ACTION_RETRY = {"kind": "retry", "label": "重新预检"}
+_PREFLIGHT_ACTION_ENGINE = {"kind": "open", "label": "打开服务监控", "href": "/admin.html"}
+
+
+def annotate_preflight_actions(checks):
+    """Attach a copy of the static action hint to each check (never mutates the map)."""
+    for check in checks:
+        if not isinstance(check, dict):
+            continue
+        action = _PREFLIGHT_ACTIONS.get(check.get("id"))
+        if action is None:
+            action = (_PREFLIGHT_ACTION_ENGINE if check.get("scope") == "engine_link"
+                      else _PREFLIGHT_ACTION_RETRY)
+        check["action"] = dict(action)
+    return checks
+
 
 def _engine_link_state(item, max_age):
     age = item.get("age_sec")
@@ -1008,6 +1038,8 @@ async def show_preflight_get(request: web.Request) -> web.Response:
     # for anonymous traffic, including installations without a control token.
     if _env_token() and _authorized(request):
         data["checks"].extend(_engine_checks(request.app.get("probe_manager")))
+    # #329：逐项修复入口。动作只是页面/面板跳转，不携带任何私密数据。
+    data["checks"] = annotate_preflight_actions(data["checks"])
     return _no_store({"code": 0, "data": data})
 
 

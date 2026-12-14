@@ -269,6 +269,16 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
 .diag-head span.engine-warning{white-space:normal;text-align:right}
 .diag-checks .engine-warning,.diag-head span.engine-warning,.diag-checks .kb-warning,.kb-search .kb-warning,.diag-head span.kb-warning{color:var(--live);font-weight:650}
+/* #329 可执行预检：每条失败项带动作入口；变化项高亮，按钮至少 32×32。 */
+.diag-checks .preflight-item{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
+.diag-checks .preflight-act{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--tile);color:var(--ink);font-size:12px;font-weight:600;text-decoration:none;white-space:normal;overflow-wrap:anywhere}
+.diag-checks .preflight-act:hover{border-color:var(--soft);color:var(--kt-red-ink)}
+.diag-checks li.preflight-changed{background:var(--kt-red-soft)}
+.diag-checks li.preflight-changed .mark::after{content:" ·新";color:var(--kt-red-ink);font-size:10px;font-weight:650}
+.preflight-tools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.preflight-tools button{min-width:32px;min-height:32px}
+.diag-head span.pf-status{white-space:normal;text-align:right;min-width:0;overflow-wrap:anywhere}
+@media(max-width:600px){.diag-head{flex-wrap:wrap}.diag-head span.pf-status{text-align:left;flex:1 1 100%}}
 .kb-search select,.kb-search input{box-sizing:border-box;min-width:0;width:100%;min-height:44px}
 .kb-notice{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .kb-notice small{flex:1 1 11em;overflow-wrap:anywhere}
@@ -1765,45 +1775,112 @@ async function restoreBaseline(meta,text,btn){
  }catch(err){note('调音失败：'+err.message,'error')}
 }
 const CHECK_MARK=ok=>ok?'✓':'✕';
+function preflightActionNode(action,retry){
+ if(!action)return null;
+ if(action.kind==='open'&&action.href){
+   const link=document.createElement('a');
+   link.className='preflight-act';link.href=action.href;link.target='_blank';link.rel='noopener';
+   link.textContent=(action.label||'打开')+' ↗';
+   return link;
+ }
+ if(action.kind==='retry'){
+   const btn=button(action.label||'重新预检',retry);btn.className='preflight-act';return btn;
+ }
+ return null;
+}
+function preflightMarkdown(status,checks){
+ const stamp=new Date().toLocaleString('zh-CN',{hour12:false});
+ const critical=checks.filter(c=>!c.ok&&c.critical);
+ const lines=['## 上线预检 · 舞台 '+(status||'未知'),'','- 时间：'+stamp,
+   '- 结论：'+(critical.length?'NO-GO，还差 '+critical.length+' 项必需：'+critical.map(c=>c.label||c.id).join('、'):'必需项已全部通过')];
+ checks.forEach(check=>{
+   const label=(check.label||check.id||'检查')+(check.critical?'（必需）':'');
+   lines.push('- ['+(check.ok?'x':' ')+'] **'+label+'** · '+(check.ok?'PASS':'FAIL')+' — '+(check.detail||''));
+   if(!check.ok&&check.action&&check.action.label)lines.push('  - 动作：'+check.action.label+(check.action.href?'（'+check.action.href+'）':''));
+ });
+ return lines.join('\n');
+}
+function copyDiagnosis(text){
+ const done=()=>note('诊断清单已复制','stage');
+ const failed=err=>note('复制失败：'+((err&&err.message)||err),'error');
+ if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(text).then(done,failed);
+ const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';
+ document.body.append(area);area.select();
+ try{document.execCommand('copy')?done():failed(Error('copy failed'))}catch(err){failed(err)}finally{area.remove()}
+}
 async function loadPreflight(meta,body){
  clearInterval(preflightTimer);preflightTimer=null;
- async function pull(){
+ let previous=null;
+ meta.classList.add('pf-status');
+ function render(data,checks){
+   const kb=checks.find(c=>c.id==='kb'),warning=indexWarning(kb);
+   const linkAlert=c=>c.scope==='engine_link'&&['down','degraded','slow'].includes(c.state);
+   const needsCheck=checks.some(linkAlert);
+   const critical=checks.filter(c=>!c.ok&&c.critical);
+   meta.classList.toggle('kb-warning',!!warning);
+   meta.classList.toggle('engine-warning',needsCheck);
+   meta.textContent=checks.length
+     ?('舞台 '+(data.status||'—')+(critical.length?' · 还差 '+critical.length+' 项必需：'+critical.map(c=>c.label||c.id).join('、'):data.status==='GO'?' · 必需项已全部通过':'')+(warning?' · 资料问答待处理':'')+(needsCheck?' · 引擎待查':''))
+     :'等待预检';
+   body.replaceChildren();
+   if(!checks.length){body.append(el('p','预检服务未返回检查项。'));return}
+   const tools=el('div','');tools.className='preflight-tools';
+   const retry=button('全部重试',()=>{});
+   retry.onclick=()=>{
+     if(retry.disabled)return;
+     retry.disabled=true;retry.textContent='重试中…';
+     pull(true).finally(()=>{if(retry.isConnected){retry.disabled=false;retry.textContent='全部重试'}});
+   };
+   const copy=button('复制诊断清单',()=>copyDiagnosis(preflightMarkdown(data.status,checks)));
+   tools.append(retry,copy);
+   const ol=el('ol','');ol.className='diag-checks';
+   checks.forEach(check=>{
+     const li=el('li',''),mark=el('i',''),wrap=el('div',''),msg=el('span','');
+     const before=previous&&previous[check.id];
+     li.dataset.check=check.id||'';
+     li.dataset.tone=check.ok?'ok':'bad';mark.className='mark';mark.textContent=CHECK_MARK(!!check.ok);
+     if(check.scope==='engine_link'){
+       if(linkAlert(check))li.classList.add('engine-warning');
+       else{li.dataset.tone='neutral';mark.textContent='–'}
+     }
+     if(check.id==='kb'){
+       if(warning)li.classList.add('kb-warning');
+       else if(!check.ok){li.dataset.tone='neutral';mark.textContent='–'}
+     }
+     if(before&&(before.ok!==check.ok||before.state!==check.state||before.detail!==check.detail)){
+       li.classList.add('preflight-changed');
+       li.title='上次：'+CHECK_MARK(!!before.ok)+' '+(before.detail||'');
+     }
+     wrap.className='preflight-item';msg.className='msg';
+     const detail=check.id==='audio'&&check.detail==='声音输出正常'?'未静音':check.detail;
+     msg.textContent=(check.label||check.id||'检查')+(check.critical?'（必需）':'')+' · '+(detail||'');
+     wrap.append(msg);
+     if(!check.ok){
+       const act=preflightActionNode(check.action,()=>pull(true));
+       if(act)wrap.append(act);
+     }
+     li.append(mark,wrap);ol.append(li);
+   });
+   body.append(tools,ol);
+   if(kb&&(warning||kb.state==='unselected'||materialPack)){
+     body.append(button(kb.state==='unselected'?'选择资料包':'查看本场资料',()=>document.querySelector('[data-tab="materials"]').click()));
+   }
+   previous={};
+   checks.forEach(check=>{if(check.id)previous[check.id]={ok:!!check.ok,state:check.state,detail:check.detail}});
+ }
+ async function pull(manual){
    if(!body.isConnected){clearInterval(preflightTimer);preflightTimer=null;return}
    try{
+     const started=Date.now();
      const data=await deskPreflight(),checks=Array.isArray(data.checks)?data.checks:[];
      if(!body.isConnected)return;
-     const kb=checks.find(c=>c.id==='kb'),warning=indexWarning(kb);
-     const linkAlert=c=>c.scope==='engine_link'&&['down','degraded','slow'].includes(c.state);
-     const needsCheck=checks.some(linkAlert);
-     meta.classList.toggle('kb-warning',!!warning);
-     meta.classList.toggle('engine-warning',needsCheck);
-     meta.textContent=checks.length?('舞台 '+(data.status||'—')+(warning?' · 资料问答待处理':'')+(needsCheck?' · 引擎待查':'')):'等待预检';
-     if(!checks.length){body.replaceChildren(el('p','预检服务未返回检查项。'));return}
-     const ol=el('ol','');ol.className='diag-checks';
-     checks.forEach(check=>{
-       const li=el('li',''),mark=el('i',''),msg=el('span','');
-       li.dataset.tone=check.ok?'ok':'bad';mark.className='mark';mark.textContent=CHECK_MARK(!!check.ok);
-       if(check.scope==='engine_link'){
-         li.dataset.check=check.id;
-         if(linkAlert(check))li.classList.add('engine-warning');
-         else{li.dataset.tone='neutral';mark.textContent='–'}
-       }
-       if(check.id==='kb'){
-         li.dataset.check='kb';
-         if(warning)li.classList.add('kb-warning');
-         else if(!check.ok){li.dataset.tone='neutral';mark.textContent='–'}
-       }
-       msg.className='msg';
-       const detail=check.id==='audio'&&check.detail==='声音输出正常'?'未静音':check.detail;
-       msg.textContent=(check.label||check.id||'检查')+(check.critical?'（必需）':'')+' · '+(detail||'');
-       li.append(mark,msg);ol.append(li);
-     });
-     body.replaceChildren(ol);
-     if(kb&&(warning||kb.state==='unselected'||materialPack)){
-       body.append(button(kb.state==='unselected'?'选择资料包':'查看本场资料',()=>document.querySelector('[data-tab="materials"]').click()));
+     render(data,checks);
+     if(manual){
+       const ms=Date.now()-started;
+       note(checks.length?'预检已刷新 · 舞台 '+(data.status||'—')+' · '+ms+'ms':'预检服务未返回检查项','stage');
      }
    }catch(err){
-     if(body.isConnected){meta.textContent='未确认';body.replaceChildren(el('p','预检不可用，请稍后复查。'))}
+     if(body.isConnected){meta.textContent='未确认';meta.classList.remove('kb-warning','engine-warning');body.replaceChildren(el('p','预检不可用，请稍后复查。'))}
    }
  }
  await pull();
@@ -2417,6 +2494,7 @@ try{
 }catch(_){}
 const panelParam=new URLSearchParams(location.search).get('panel');
 if(panelParam==='diag')openOps('check');
+else if(panelParam==='materials')document.querySelector('[data-tab="materials"]').click();
 else if(panelParam==='avatar'&&new URLSearchParams(location.search).get('host_library')==='1'){
  // The deep link needs later inline stage/lease helpers. Do not run it mid-parser.
  document.addEventListener('DOMContentLoaded',()=>selectSource('avatar'),{once:true});
