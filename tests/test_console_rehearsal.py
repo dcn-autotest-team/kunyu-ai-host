@@ -506,10 +506,11 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
 
         # 5) 再点一次恢复直播，不留下本地假象。
         await self.page.locator("#panic").click()
-        # 来源标签已移到监视器标题栏，避免盖住字幕。
-        await self.wait_text("#programSource", "数字人主持")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "数字人主持")
+        # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
+        await self.wait_text("#programSource", "鲲泰双翼")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
         recovered = await self.state()
+        self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
         self.assertEqual(self.errors, [])
@@ -584,10 +585,11 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.shot("DEC-IMP02-04-panic-longpress.png")
         # 5) 再点一次恢复，证明上面没留下本地假象。
         await self.page.locator("#panic").click()
-        # 来源标签已移到监视器标题栏，避免盖住字幕。
-        await self.wait_text("#programSource", "数字人主持")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "数字人主持")
+        # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
+        await self.wait_text("#programSource", "鲲泰双翼")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
         recovered = await self.state()
+        self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
         self.assertEqual(self.errors, [])

@@ -14,7 +14,7 @@
   <script src="assets/theme.js"></script>
   <link rel="stylesheet" href="./assets/theme.css">
   <link rel="stylesheet" href="./assets/kickoff.css?v=20261213-ai-glass-prep">
-  <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress">
+  <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress&amp;host_pair=1">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
     .cue-deck legend { padding:0 4px;font-weight:650 }
@@ -32,11 +32,12 @@
   <script defer src="assets/js/title-card.js?v=20261213-1"></script>
   <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
+  <script defer src="assets/js/rehearsal-host.js?v=20261214-pair"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
-  <script defer src="assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep&amp;title_cards=1&amp;presenter=1"></script>
+  <script defer src="assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&amp;pair=1"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep&amp;title_cards=1&amp;presenter=1&amp;host_pair=1"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -64,6 +65,7 @@
       <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
     </div>
     <strong id="desk-plan-identity" hidden></strong>
+    <button id="planHostEdit" class="plain" type="button" hidden>选本场主持人</button>
     <div class="plan-actions">
       <button id="plan-to-agenda" class="take" type="button">带去议程彩排 →</button>
       <button id="plan-handoff" class="plain" type="button">仅载入编导台</button>

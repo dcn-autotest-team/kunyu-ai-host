@@ -860,6 +860,31 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["captions"]["recent"][0]["text"], "各位来宾，大家好。")
 
     # ─── 监看音频 ─────────────────────────────────────────────────
+    async def test_monitor_changes_cannot_start_a_weaker_presenter_receipt(self):
+        stage = await self._stage()
+        frame = dict(self.state.snapshot(), confirm_presenter=True)
+        wait = asyncio.create_task(self.bridge.push_confirmed_output(frame))
+        try:
+            first = await stage.receive_json(timeout=2)
+            self.assertTrue(first["confirm_output"])
+            self.assertTrue(first["data"]["confirm_presenter"])
+            monitor = await self._monitor()
+            on = await stage.receive_json(timeout=2)
+            await monitor.close()
+            off = await stage.receive_json(timeout=2)
+            for seq, message in enumerate((on, off), 1):
+                self.assertEqual(message["data"]["revision"], frame["revision"])
+                self.assertEqual(message["data"]["stage"]["monitor_seq"], seq)
+                # A monitor transition is delivered normally, not another request
+                # for a vanilla receipt using a frame that predates the switch.
+                self.assertFalse(message.get("confirm_output"))
+            self.assertFalse(wait.done())
+        finally:
+            await stage.close()
+            result = await wait
+        self.assertFalse(result["acked"])
+        self.assertFalse(self.bridge._output_receipts)
+
     async def test_monitor_audio_forwarding(self):
         stage = await self._stage(sessionid="sid-stage")
         monitor = await self._monitor()

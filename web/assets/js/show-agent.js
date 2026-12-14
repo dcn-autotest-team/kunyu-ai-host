@@ -818,13 +818,43 @@
         return scene === st.programScene;
     }
 
+    // A relay must advance both the underlying media and the visible output.
+    // Keep the direct RTC contract. Never carry proof across a link replacement.
+    function watchSourceProgress() {
+        const link = typeof pc === 'undefined' ? null : pc;
+        if (link?.transport !== 'https') return () => typeof pc === 'undefined' || pc?.transport !== 'https';
+        if (typeof link.sourceFrames !== 'function') return () => false;
+        let start = link.sourceFrames(activeVideo()), outerAtStart = 0;
+        return outerFrames => {
+            if (pc !== link) return false;
+            const frames = link.sourceFrames(activeVideo());
+            if (!Number.isSafeInteger(frames) || frames <= 0) return false;
+            // During startup the relay may briefly have metadata only. The first
+            // usable count is a baseline, never evidence of a new picture.
+            if (!Number.isSafeInteger(start) || start <= 0) {
+                start = frames;
+                outerAtStart = outerFrames;
+                return false;
+            }
+            return frames > start && outerFrames > outerAtStart;
+        };
+    }
+
     function reportOutput(ws, state) {
-        const revision = state.revision, deadline = nowMs() + 1800;
+        const revision = state.revision, started = nowMs(), deadline = started + 1800;
+        const proof = state.confirm_presenter === true;
+        const frames = proof ? videoStats().frames : 0;
+        const sourceAdvanced = proof && watchSourceProgress();
         // Defer until the browser has had a render opportunity; image decoding is asynchronous.
         function check() {
             if (ws !== st.ws || st.viewer || st.standby || st.stopped || !Number.isSafeInteger(revision) ||
                     st.lastAppliedRevision !== revision || nowMs() >= deadline) return;
-            if (outputReady(state)) send({type:'output_applied', revision});
+            if (proof && (state.avatar?.sessionid !== readSessionId() || stageAudioLease?.id !== state.lease?.id ||
+                    stageAudioLease?.control_run !== state.lease?.control_run || document.hidden)) return;
+            const video = proof && videoStats();
+            const fresh = !proof || (sourceAdvanced(video.frames) && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
+                    window.KunyuStagePresenter?.ready(state.display?.presenter));
+            if (fresh && outputReady(state)) send({type:'output_applied', revision});
             else setTimeout(check, 60);
         }
         requestAnimationFrame(() => requestAnimationFrame(check));
@@ -1366,8 +1396,14 @@
     // A primary may briefly present a candidate to prove actual pixels. Only ShowState
     // commits it. Never let a lost ACK/socket leave an uncommitted choice on the projector.
     let pendingPresenter = null, lastPresenterAttempt = 0;
+    function presenterContext(s) {
+        return JSON.stringify([s.display, s.program, s.preview, s.graphic, s.audio?.muted, s.avatar?.desired,
+            s.meeting?.instance_id, s.meeting?.program_session_id, s.meeting?.ended_at,
+            s.meeting?.running, s.meeting?.state, s.meeting?.started_at, s.meeting?.event_id]);
+    }
     function finishPresenter(restore, only) {
         if (!pendingPresenter || (only && pendingPresenter !== only)) return;
+        pendingPresenter.cancelPaint?.();
         clearTimeout(pendingPresenter.timer); pendingPresenter = null;
         if (restore) window.KunyuStagePresenter?.apply(st.state || {});
     }
@@ -1411,7 +1447,17 @@
                 finishPresenter(true);
             return false;
         }
-        finishPresenter(false);  // the following authoritative application reconciles the actual surface
+        // A media reconnect schedules a read-only full sync. Its unchanged
+        // snapshot must not erase an in-flight two-frame presenter audition.
+        // Continue applying audio, safety and all other state as usual.
+        const probe = pendingPresenter;
+        const audition = probe && options.syncSource === probe.ws && probe.ws === st.ws &&
+            revisionEqual && revision === probe.revision && !st.standby && !st.viewer && !document.hidden &&
+            stageAudioLease?.id === probe.lease && stageAudioLease?.control_run === probe.run &&
+            state.lease?.id === probe.lease && state.lease?.control_run === probe.run &&
+            probe.sid && probe.sid === readSessionId() && (!state.avatar?.sessionid || probe.sid === state.avatar.sessionid) &&
+            presenterContext(state) === probe.context;
+        if (!audition) finishPresenter(false);
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
@@ -1443,7 +1489,7 @@
 
         const scene = applyProgram(state.program || {});
         applyGraphic(state.graphic || {}, scene);
-        window.KunyuStagePresenter?.apply(state);
+        if (!audition) window.KunyuStagePresenter?.apply(state);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         refreshStageClip();
@@ -1993,35 +2039,63 @@
                         result = clearCaptionsLocal();
                         break;
                     case 'presenter_set': {
+                        const covered = args.prepare_covered === true;
+                        const fromCover = () => st.state?.program?.scene === 'holding' && st.state.program.data?.cover_id &&
+                            !st.state.audio?.muted && !st.state.meeting?.running && !st.state.graphic?.program && !st.state.graphic?.preview &&
+                            st.state.preview?.scene === 'avatar_live' && !Object.keys(st.state.preview.data || {}).length &&
+                            args.control_run === stageAudioLease?.control_run && !!args.sessionid && args.sessionid === readSessionId() &&
+                            readConnState() === 'connected' && window.stageHasProgrammePixels?.(activeVideo());
                         const current = () => sourceWs === st.ws && !st.viewer && !st.standby && !st.stopped &&
                             !document.hidden && Number.isSafeInteger(msg.revision) && msg.revision === st.lastAppliedRevision &&
                             stageAudioLease?.id === args.lease_id && ['native','a924-glide-b'].includes(args.presenter) &&
-                            ['avatar_live','lower_third'].includes(st.state?.program?.scene) &&
+                            (covered ? fromCover() : ['avatar_live','lower_third'].includes(st.state?.program?.scene)) &&
                             st.state?.graphic?.program?.layout !== 'full' && st.state?.graphic?.program?.kind !== 'deck' &&
                             st.state?.program?.data?.note !== 'kunyu:title-card';
                         if (!current() || !Number.isSafeInteger(args.attempt) || args.attempt <= lastPresenterAttempt)
                             throw Error('舞台状态已变化');
                         lastPresenterAttempt = args.attempt;
-                        finishPresenter(false);
-                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0};
+                        finishPresenter(true);
+                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0,
+                            ws:sourceWs,revision:msg.revision,sid:readSessionId(),context:presenterContext(st.state)};
                         attempt.timer = setTimeout(() => finishPresenter(true,attempt), 2600);
                         try {
-                            window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
+                            // No trial pixels on a brand cover. The stage may prepare a feed but
+                            // only an authoritative programme revision is allowed to unmask it.
+                            const frames = covered ? videoStats().frames : 0;
+                            const sourceAdvanced = covered && watchSourceProgress();
+                            if (covered) {
+                                if (!frames || !outputReady(st.state) || !window.KunyuStagePresenter) throw Error('待机画面未确认');
+                            } else window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
                             const deadline = nowMs() + 1400;
+                            const valid=()=>current() && pendingPresenter === attempt &&
+                                stageAudioLease.control_run === attempt.run && readSessionId() === attempt.sid;
                             for (;;) {
-                                // The server expires this audition in two seconds. Missing logo/first frame must not ACK.
+                                // Use the original budget for both draws. A short repeating
+                                // timeout can discard the first draw forever on slower devices.
                                 const painted = await new Promise(resolve => {
-                                    let frame,done=false;
-                                    const finish=value=>{if(done)return;done=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value)};
-                                    const timer=setTimeout(()=>finish(false),120);  // hidden/frozen tab is never a receipt
-                                    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>finish(true))});
+                                    let frame;
+                                    const finish=value=>{
+                                        clearTimeout(timer); cancelAnimationFrame(frame);
+                                        document.removeEventListener('visibilitychange',attempt.cancelPaint);
+                                        attempt.cancelPaint=null; resolve(value);
+                                    };
+                                    attempt.cancelPaint=()=>finish(false);
+                                    const timer=setTimeout(attempt.cancelPaint,Math.max(0,deadline-nowMs()));
+                                    document.addEventListener('visibilitychange',attempt.cancelPaint);
+                                    frame=requestAnimationFrame(()=>{
+                                        if (!valid()) return finish(false);
+                                        frame=requestAnimationFrame(()=>finish(true));
+                                    });
                                 });
-                                if (!current() || pendingPresenter !== attempt) throw Error('舞台状态已变化');
+                                if (!valid()) throw Error('舞台状态已变化');
+                                if (!painted || nowMs()>=deadline) throw Error('主舞台尚未显示所选主持形象');
                                 const video=videoStats();
-                                if (painted && video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
-                                if (nowMs() >= deadline) throw Error('主舞台尚未显示所选主持形象');
+                                if (covered) {
+                                    if (sourceAdvanced(video.frames) && video.frames>frames && outputReady(st.state)) break;
+                                } else if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
                             }
-                            result = {applied:true,presenter:args.presenter}; break;
+                            result = covered ? {prepared:true,presenter:args.presenter} : {applied:true,presenter:args.presenter};
+                            break;
                         } catch(e) { finishPresenter(true,attempt); throw e; }
                     }
                     case 'display_set': {
@@ -2164,7 +2238,7 @@
                 if (st.stopped || st.ws !== source) return;
                 const data = body && body.data;
                 const state = extractState(data);
-                if (state) applyState(state, {force: true});
+                if (state) applyState(state, {force: true, syncSource: source});
             })
             .catch(function (e) {
                 console.debug('[ShowAgent] state sync failed:', e);

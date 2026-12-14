@@ -263,6 +263,9 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             REF_FILE="zh_meet_m01",
             TTS_SERVER=str(self.tts_server.make_url("/")),
         )
+        from server.rehearsal_plan import setup_rehearsal_plan_routes
+        self.plans = setup_rehearsal_plan_routes(
+            self.app, lambda r: r.headers.get("X-Control-Token") == "fixture", root=Path(self._tmp.name) / "plans")
         setup_programme_routes(self.app)
         self.server = TestServer(self.app)
         self.client = TestClient(self.server)
@@ -301,6 +304,25 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             async with self.client.post("/api/tts/preview", json={"text": "开场"}) as resp:
                 self.assertEqual(resp.status, 200)
         self.assertEqual([call["voice"] for call in self.calls], ["zh_spark_yanglan", "zh_meet_m01"])
+
+    async def test_rehearsal_preview_is_bound_to_the_saved_version_and_never_sets_the_programme(self):
+        plan = {"schema": "kunyu-kickoff-plan/1", "cues": [], "stage_presenter": "native",
+                "stage_host": {"avatar_id": "tpl_t13", "voice": "zh_spark_yanglan"}}
+        await self.plans.save(rundown_id="room", meeting_key="", actor="tester", version=0, plan=plan)
+        ref = {"rundown_id": "room", "version": 1}
+        headers = {"X-Control-Token": "fixture"}
+        for key, auth, code in [(ref, {}, 403), ({**ref, "version": 2}, headers, 409),
+                                ({**ref, "rundown_id": "other"}, headers, 409), (ref, headers, 200)]:
+            async with self.client.post("/api/tts/preview", headers=auth,
+                                        json={"text": "彩排", "rehearsal": key, "voice": "zh_meet_m01"}) as resp:
+                self.assertEqual(resp.status, code)
+        self.assertEqual([c["voice"] for c in self.calls], ["zh_spark_yanglan"])
+        self.assertFalse(self.path.exists())
+        await self.plans.save(rundown_id="room", meeting_key="now-live", actor="tester", version=1, plan=plan)
+        async with self.client.post("/api/tts/preview", headers=headers,
+                                    json={"text": "彩排", "rehearsal": {**ref, "version": 2}}) as resp:
+            self.assertEqual(resp.status, 409)
+        self.assertEqual(len(self.calls), 1)
 
     async def test_ignores_page_selected_voice(self):
         await self._save_voice("zh_spark_yanglan")
