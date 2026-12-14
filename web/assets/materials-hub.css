@@ -130,7 +130,29 @@
     white-space: nowrap;
 }
 
-/* 文档行：缩略图 + 标题/元信息 + 状态；归属下拉在右侧第二列。 */
+/* 文档行右侧：归属下拉 + 删除入口。 */
+.doc-side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.doc-delete {
+    flex: none;
+    padding: 4px 8px;
+    color: var(--soft);
+    font-size: 12px;
+    background: transparent;
+    border: 1px solid var(--line, #d9d9d9);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.doc-delete:hover { color: var(--kt-red, #D7001B); border-color: currentColor; }
+
+
+/* 文档行：缩略图 + 标题/元信息 + 状态；归属与删除在右侧第二列。 */
 .doc-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -265,6 +287,7 @@
 
 @media (max-width: 700px) {
     .doc-row { grid-template-columns: minmax(0, 1fr); }
+    .doc-side { grid-column: 1; justify-self: start; flex-wrap: wrap; }
     .deck-relink { grid-column: 1; justify-self: start; max-width: 100%; }
     .doc-group-head { grid-template-columns: auto minmax(0, 1fr) auto; }
     .doc-group-head small { grid-column: 2; }
