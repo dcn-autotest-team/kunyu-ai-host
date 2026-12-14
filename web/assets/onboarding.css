@@ -1,0 +1,108 @@
+/* 新手引导：暗化 + 锚点高亮 + 磨砂卡片（#235，不引入构建/第三方库）。 */
+.kon-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 2147000000;
+    pointer-events: auto;
+}
+.kon-hole {
+    position: fixed;
+    border-radius: 14px;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45);
+    outline: 1px solid rgba(255, 255, 255, .28);
+    transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease;
+    pointer-events: none;
+}
+.kon-card {
+    position: fixed;
+    z-index: 2147000001;
+    width: min(380px, calc(100vw - 32px));
+    box-sizing: border-box;
+    padding: 18px 20px 14px;
+    border-radius: 26px;
+    border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(18, 20, 24, .82);
+    color: #F5F7FA;
+    box-shadow: 0 24px 70px -24px rgba(0, 0, 0, .75), inset 0 1px 0 rgba(255, 255, 255, .16);
+    backdrop-filter: blur(16px) saturate(1.15);
+    -webkit-backdrop-filter: blur(16px) saturate(1.15);
+    font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.kon-card::before {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 2px;
+    margin: 0 0 12px;
+    background: #D7001B;
+    border-radius: 2px;
+}
+.kon-title { margin: 0 0 6px; font-size: 17px; font-weight: 720; letter-spacing: .01em; }
+.kon-body { margin: 0; color: #C6CBD4; font-size: 13px; }
+.kon-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+}
+.kon-progress { margin-right: auto; color: #8A929E; font-size: 12px; font-variant-numeric: tabular-nums; }
+.kon-btn {
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, .16);
+    background: transparent;
+    color: #E8E9EC;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.kon-btn:hover { background: rgba(255, 255, 255, .06); }
+.kon-btn:focus-visible { outline: 2px solid #FF6B78; outline-offset: 2px; }
+.kon-btn-primary { border-color: transparent; background: #D7001B; color: #fff; font-weight: 650; }
+.kon-btn-primary:hover { background: #B00016; }
+.kon-skip { border: 0; background: transparent; color: #9AA0AA; padding: 0 6px; min-height: 40px; }
+.kon-launcher {
+    min-height: 32px;
+    padding: 0 10px;
+    margin-left: 6px;
+    border-radius: 999px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .2));
+    background: var(--kt-surface-2, rgba(255, 255, 255, .06));
+    color: var(--kt-text-2, #A1A1AA);
+    font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    cursor: pointer;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.kon-launcher:hover { border-color: #D7001B; color: var(--kt-text-1, #E8E9EC); }
+.kon-launcher[hidden] { display: none !important; }
+.kon-prompt {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 2146000000;
+    width: min(340px, calc(100vw - 32px));
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 18px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .2));
+    background: rgba(18, 20, 24, .9);
+    color: #E8E9EC;
+    box-shadow: 0 18px 50px -20px rgba(0, 0, 0, .7);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.kon-prompt-copy { flex: 1 1 140px; display: grid; gap: 2px; }
+.kon-prompt-copy strong { font-size: 13px; }
+.kon-prompt-copy span { color: #A1A1AA; }
+.kon-prompt .kon-btn { min-height: 32px; padding: 0 10px; }
+@media (max-width: 560px) {
+    .kon-card { left: 12px !important; right: 12px; width: auto; padding: 16px; }
+    .kon-foot { flex-wrap: wrap; }
+}
