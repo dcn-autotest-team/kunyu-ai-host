@@ -497,7 +497,18 @@
       && path.filter(x=>x.crest>.10).length<=1;
     const clear = onset || distinct || share<0.21 || (crest>rms*2.45 && share<0.33)
       || (crest>rms*3.4 && residual>0.065 && share<0.6);
-    const uncertain = share<(s.turn ? 0.43 : .47) && crest>rms*2.1;
+    // When AEC leaves no measurable path a quiet vowel can be flat.
+    // It may support, never initiate, a turn without a clear onset.
+    let uncertain = share<(s.turn ? .43 : .47) && (crest>rms*2.1 || (s.turn && !path.length));
+    // With no established return path, a vowel may accidentally resemble
+    // a different part of the reply. Only support an unbroken four-frame
+    // onset, with two clear frames, at a delay inconsistent with all four.
+    if (!clear && !uncertain && s.turn && path.length<2 && share<.65 &&
+        aligned*aligned<.20 && votes.length>=4) {
+      const lead = votes.slice(-4);
+      uncertain = lead.every(v=>v && v.share<.43 && Math.abs(v.lag-lag)>1)
+        && lead.filter(v=>v.weight===2).length>=2;
+    }
     // Two consecutive matches on a new route invalidate older weak
     // guesses. One coincidental match must not erase independent speech.
     if (linked && Math.abs(lag-s.room.linked)<=1 && Math.abs(lag-center)>2 &&
@@ -514,9 +525,9 @@
     // can get louder even in those gaps, e.g. just after routing changes.
     // Keep only scalar evidence, never a second copy of microphone audio.
     const support = s.room.support ??= [];
-    support.push({lag, share:peak ? share : 0, crest:vote ? 0 : crest});
+    support.push({lag, share:peak ? share : 0, crest, vote});
     if (support.length>6) support.shift();
-    votes.push(vote ? {weight:vote, lag, share, crest, tilt:Math.sqrt(edges/data.length)/rms} : null);
+    votes.push(vote ? {weight:vote, lag, share, peak, rms, crest, tilt:Math.sqrt(edges/data.length)/rms} : null);
     if (votes.length>6) votes.shift();
     // Require evidence spanning five blocks during playback. Short words
     // just after a stop may start a new turn without a fixed mute interval.
@@ -525,7 +536,7 @@
     if (recent.length < (s.turn ? 3 : 2) || !recent.some(v=>v.weight===2)
         || recent.reduce((total,v)=>total+v.weight,0)<(s.turn ? 6 : 3)) return false;
     const max=Math.max(...recent.map(v=>v.crest)), previous=Math.max(0,...path.map(v=>v.crest));
-    const quiet=Math.max(previous,...support.map(v=>v.crest));
+    const quiet=Math.max(previous,...support.map(v=>v.vote ? 0 : v.crest));
     // A brief vowel may resemble playback. Don't extend the exception
     // to an entire run of quieter matches, especially at sentence joins.
     const vowel = s.turn && stable && (recent.length<=4 || max>=loud)
@@ -546,6 +557,37 @@
     if (!s.turn && path.length>=5 && support.filter(v=>v.share>.38).length>=4
         && recent.filter(v=>v.weight===2).length<2) return false;
     if (!s.turn || recent.some(v=>v.share<.20)) return true;
+    // Suspected speech freezes adaptation. Re-learn a doubled gain only
+    // when the latest block and most of the energy match playback.
+    // A single strong vowel, or similarity to the last transcript, is
+    // not evidence that a person didn't interrupt.
+    const strong = v => v.share>.65;
+    if (path.length>=5 && max<1 && max>2*previous && strong(recent[recent.length-1]) &&
+        recent.reduce((n,v)=>n+(v.share-.50)*v.rms*v.rms,0)>0) {
+      const repeated = support.some(a=>strong(a) && a.crest*1.35>=max &&
+        support.some(v=>v!==a && v.lag===a.lag && v.share>.43));
+      const anchor = support.some(v=>!v.vote && strong(v) && v.crest*1.35>=max);
+      const count = recent.filter(strong).length;
+      // Uncompressed human speech can peak too. Require sustained
+      // matching, or repeated compression at the current return delay.
+      const compressed = recent.filter(v=>v.crest<=2.1*v.rms).length>=2;
+      const plateau = support.filter(v=>Math.abs(v.crest-max)<.012).length>=3;
+      const sustained = count>=3 && recent.every(v=>v.share>.43) && (max<loud || compressed || plateau);
+      const clipped = max>=loud && compressed && (anchor || count>=2) &&
+        support.slice(0,-1).some(v=>v.lag===lag && v.share>.43);
+      if (repeated && (sustained || clipped)) {
+        // Only learn output-dominant observations, once per block. Retire
+        // weaker matches only with a separate non-voting echo anchor.
+        const matched = recent.filter(v=>v.share>.50);
+        s.room.path = Array.from(new Set([...path, ...matched])).slice(-9);
+        if (recent.length>=5) {
+          for (let i=0; i<votes.length; i++) {
+            if (votes[i] && (strong(votes[i]) || (anchor && matched.includes(votes[i])))) votes[i]=null;
+          }
+        }
+        return false;
+      }
+    }
     // A changing reflection can accumulate weak votes with almost fixed
     // level and spectral shape. Reject it before stopping audio, never
     // blacklist words: a real user may repeat the preceding sentence.
