@@ -1,7 +1,6 @@
 """Private, read-only material lookup for the director; never invokes a show effect."""
 import asyncio
 import os
-import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -153,9 +152,9 @@ def index_check(status):
 
 def _spoken_excerpt(question, text):
     """Pick a short, verbatim line, not a generated or truncated factual claim."""
-    from host.kb.local_pack import content_query, tokens
+    from host.kb.relevance import EvidenceQuery, split_sentences
 
-    terms = set(tokens(content_query(question)))
+    query = EvidenceQuery(question)
     choices = []
     fence = ""
     for line in text.splitlines():
@@ -165,11 +164,11 @@ def _spoken_excerpt(question, text):
             continue
         if fence or line.startswith(("#", ">", "!", "`", "<")) or "|" in line:
             continue
-        for sentence in re.split(r"(?<=[。！？!?])", line):
+        for sentence in split_sentences(line):
             sentence = sentence.strip()
             if not (2 <= len(sentence) <= 120) or sentence.endswith(("…", "：", ":", "？", "?")):
                 continue
-            overlap = len(terms.intersection(tokens(sentence)))
+            overlap = query.score(sentence, allow_short=True)
             if overlap:
                 choices.append((overlap, sentence))
     return max(choices, key=lambda item: item[0])[1] if choices else ""
@@ -183,6 +182,7 @@ def lookup(question=None, pack_id="", expected_scope="", current_meeting=None):
         return {"status": "changed"}
     # Separate instance: don't overwrite the host's per-query diagnostics.
     from host.kb import get_provider
+    from host.kb.relevance import retrieve_evidence
     provider_name, meeting_id = target
     provider = get_provider(provider_name)
     status = provider.status(meeting_id)
@@ -191,7 +191,7 @@ def lookup(question=None, pack_id="", expected_scope="", current_meeting=None):
     if not status.get("ready"):
         unavailable = bool(status.get("error")) or provider.name != "local"
         return {"status": "unavailable" if unavailable else "empty"}
-    hits = provider.retrieve(meeting_id, question, top_k=1, max_chars=1200)
+    hits = retrieve_evidence(provider, meeting_id, question)
     current, current_target = _context(pack_id, current_meeting)
     if current.get("scope") != context["scope"] or target != current_target:
         return {"status": "changed"}
