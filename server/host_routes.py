@@ -23,6 +23,7 @@ from host.minutes.store import (
     connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
 from server import deck_routes, share_token
+from server import meeting_reconcile
 from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
 from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
@@ -325,6 +326,21 @@ async def _finish_host(request, *, require_live):
         if not still_owner() or (was_live and brain.state == "closed"):
             return conflict()
         if require_live and (not brain or brain.state not in LIVE_STATES):
+            # #261：host 已停但登记记录还挂着 live/closing 时，close 是唯一的
+            # API 自救入口——把记录补收盘并返回成功，而不是 400 把它留在 live。
+            registry = _meeting_registry(request.app)
+            reconciled = None
+            if registry is not None:
+                reconciled = await asyncio.to_thread(
+                    meeting_reconcile.reconcile, registry, brain=brain)
+            if reconciled is not None:
+                return web.json_response(
+                    {"code": 0, "data": {
+                        "reconciled": True,
+                        "instance_id": reconciled.get("instance_id"),
+                        "reason": reconciled.get("reconciled_reason"),
+                    }},
+                    headers={"Cache-Control": "no-store"})
             return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
         # Canceling the HTTP waiter cannot cancel a running stop thread. Keep
         # ownership through its final registry/display write, then release.

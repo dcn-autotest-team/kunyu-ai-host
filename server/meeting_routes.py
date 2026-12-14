@@ -27,6 +27,7 @@ from server.meeting_registry import (
     MeetingRegistry,
     validate_instance_id,
 )
+from server import meeting_reconcile
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,13 @@ def _share_url(request: web.Request, instance_id: str) -> Optional[str]:
 
 def _registry(request: web.Request) -> MeetingRegistry:
     return request.app[REGISTRY_KEY]
+
+
+async def _reconcile_orphan(request: web.Request, registry: MeetingRegistry):
+    """#261：记录是 live/closing 但 runner 已经没了 → 先收盘，免得永久 409。"""
+    from host.runner import runner  # noqa: PLC0415
+    return await asyncio.to_thread(meeting_reconcile.reconcile, registry,
+                                   brain=getattr(runner, "brain", None))
 
 
 async def _rtc_close(app: web.Application, instance_id: str) -> None:
@@ -428,6 +436,10 @@ async def prepare(request: web.Request) -> web.Response:
     registry = _registry(request)
     active = registry.active()
     if active is not None and active.get("state") != "starting":
+        closed = await _reconcile_orphan(request, registry)
+        if closed is not None:
+            active = registry.active()
+    if active is not None and active.get("state") != "starting":
         return _error("invalid", "meeting already live: " + active["instance_id"], 409)
     try:
         record = registry.prepare(
@@ -501,6 +513,10 @@ async def start(request: web.Request) -> web.Response:
     else:
         async with request.app[LIFECYCLE_LOCK]:
             active = registry.active()
+            if active is not None and active.get("state") != "starting":
+                closed = await _reconcile_orphan(request, registry)
+                if closed is not None:
+                    active = registry.active()
         if active is not None and active.get("state") != "starting":
             return _error("invalid", "meeting already live: " + active["instance_id"], 409)
         if active is not None:
@@ -783,6 +799,20 @@ def setup_meeting_routes(app: web.Application, registry: Optional[MeetingRegistr
                          auto_live_interval: Optional[float] = None) -> None:
     app.setdefault(LIFECYCLE_LOCK, asyncio.Lock())
     app[REGISTRY_KEY] = registry or MeetingRegistry()
+
+    async def _reconcile_on_startup(app: web.Application) -> None:
+        # #261：上一进程留下的 live/closing 记录不可能再有 runner（runner 是
+        # 进程内的），启动就收盘，避免第一场会就被 409 卡死。
+        try:
+            closed = await asyncio.to_thread(meeting_reconcile.close_orphans,
+                                             app[REGISTRY_KEY])
+        except Exception:  # noqa: BLE001 - 对账失败不该拖垮启动
+            logger.warning("[MEETING] 启动对账失败:", exc_info=True)
+            return
+        if closed:
+            logger.warning("[MEETING] 启动对账收盘 %d 条 live 记录", len(closed))
+
+    app.on_startup.append(_reconcile_on_startup)
     app.router.add_post("/api/meeting/prepare", prepare)
     app.router.add_post("/api/meeting/start", start)
     app.router.add_post("/api/meeting/close", close)

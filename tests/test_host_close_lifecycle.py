@@ -27,7 +27,6 @@ class HostCloseLifecycle(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.registry = MeetingRegistry(root=root / "registry")
-        self.registry.create(instance_id=A, program_session_id=A)
         self.state = ShowState(str(root / "state"), str(root / "audit"))
         self.state.update_meeting({"instance_id": A, "state": "discussing", "running": True})
         self.events = []
@@ -60,6 +59,9 @@ class HostCloseLifecycle(unittest.IsolatedAsyncioTestCase):
         meeting_routes.setup_meeting_routes(self.app, self.registry, auto_live=False)
         self.client = TestClient(TestServer(self.app))
         await self.client.start_server()
+        # 记录在 app 启动之后再建：启动对账会把「启动前遗留的 live」当上一进程孤儿收盘
+        # （#261），预置记录会被它正确吃掉，与本用例要测的「运行中关闭」无关。
+        self.registry.create(instance_id=A, program_session_id=A)
         self.addAsyncCleanup(self.client.close)
         self.addCleanup(self.release.set)
 
@@ -266,3 +268,32 @@ class HostCloseLifecycle(unittest.IsolatedAsyncioTestCase):
         self.bridge.broadcast_state.side_effect = None
         self.assertEqual((await asyncio.wait_for(self.post("host/start", {"sessionid": B}), 2))[0], 200)
         self.assertEqual(self.state.meeting_instance_id(), B)
+
+    async def test_close_reconciles_orphan_live_record(self):
+        """#261：host 已停、登记却还 live 时，close 必须补收盘而不是 400。"""
+        self.runner.brain = SimpleNamespace(state="closed", sessionid=A, meeting_id=A)
+        res = await self.client.post("/api/host/close", json={"instance_id": A, "sessionid": A})
+        self.assertEqual(res.status, 200)
+        doc = await res.json()
+        self.assertTrue(doc["data"].get("reconciled"), doc)
+        self.assertEqual(self.registry.get(A)["state"], "closed")
+        self.assertIsNotNone(self.registry.get(A)["ended_at"])
+        self.assertIsNone(self.registry.active())
+
+    async def test_prepare_recovers_from_orphan_live_record(self):
+        """#261：记录 live 但 runner 已 closed → prepare 先收盘再新建，不再永久 409。"""
+        self.runner.brain = SimpleNamespace(state="closed", sessionid=A, meeting_id=A)
+        res = await self.client.post("/api/meeting/prepare", json={})
+        self.assertEqual(res.status, 200)
+        doc = await res.json()
+        self.assertEqual(doc["data"]["phase"], "starting")
+        self.assertEqual(self.registry.get(A)["state"], "closed")
+        self.assertIsNotNone(self.registry.active())
+
+    async def test_close_still_400_when_nothing_to_reconcile(self):
+        """没有打开手的记录时，close 保持原来的 400，不假装成功。"""
+        self.registry.close(A)
+        self.runner.brain = SimpleNamespace(state="closed", sessionid=A, meeting_id=A)
+        res = await self.client.post("/api/host/close", json={"instance_id": A, "sessionid": A})
+        self.assertEqual(res.status, 400)
+        self.assertEqual((await res.json())["message"], "host is not running")

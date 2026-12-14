@@ -30,3 +30,4 @@ tests.test_admin_metrics
 tests.test_e2_pages_static
 tests.test_ops_units
 tests.test_frontend_event_a11y_static
+tests.test_meeting_reconcile
