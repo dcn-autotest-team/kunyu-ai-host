@@ -314,6 +314,7 @@ class ShowState:
         self._audio: Dict[str, Any] = {"muted": False}
         # Confirmed projection is process/session scoped. Proposals are private to one primary.
         self._presenter_attempt = 0
+        self._pending_host_cut = None  # Only during an atomic TAKE's primary-output wait.
         self._presenter_owner = None
         self._presenter_boundary_dirty = False
         self._display: Dict[str, Any] = {"bigscreen": False}
@@ -1382,6 +1383,14 @@ class ShowState:
                                        403, "lease_required",
                                        data={"revision": self._revision,
                                              "state": self.snapshot(now)})
+            # A safety gesture can arrive after its own TAKE committed but before
+            # its primary receipt. No other operation can name a second revision.
+            cut = action == "panic" and not args or action == "program_set" and args == {"scene": "blackout"}
+            after = payload.get("safety_after")
+            if (cut and expected + 1 == self._revision and isinstance(after, dict)
+                    and type(after.get("revision")) is int and after["revision"] == self._revision
+                    and self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver)):
+                expected = after["revision"]
             if expected != self._revision:
                 raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
                                        409, "conflict",
@@ -1597,7 +1606,7 @@ class ShowState:
                         or args.get("meeting_instance") != self.meeting_instance_id()
                         or presenter == self._display.get("presenter", "a924-glide-b")):
                     raise ShowCommandError("待机画面、待播或连接已变化，请核对", 409, "scene_conflict")
-                return await self._confirm_presenter(presenter, lease_id, expected, deliver, source)
+                return await self._confirm_presenter(presenter, lease_id, expected, deliver, source, command_id, actor)
             if (self._program["scene"] not in ("avatar_live", "lower_third")
                     or self._program.get("data", {}).get("note") == "kunyu:title-card"
                     or (self._graphic.get("program") or {}).get("kind") == "deck"
@@ -1894,10 +1903,14 @@ class ShowState:
                 or not sid or avatar["desired"] != "connected" or avatar["conn"] != "connected" or avatar["stalled"]
                 or video["width"] <= 2 or video["height"] <= 2 or not video["frames"]):
             return None
-        return sid, tuple(self._meeting.get(k) for k in (
-            "instance_id", "event_id", "program_session_id", "state", "started_at", "ended_at"))
+        return sid, self._host_meeting_stamp()
 
-    async def _confirm_presenter(self, presenter, lease_id, revision, deliver, covered=None):
+    def _host_meeting_stamp(self):
+        return tuple(self._meeting.get(k) for k in (
+            "instance_id", "event_id", "program_session_id", "state", "running", "started_at", "ended_at"))
+
+    async def _confirm_presenter(self, presenter, lease_id, revision, deliver, covered=None,
+                                 command_id=None, actor=None):
         """Try only on the primary; commit exclusively after its matching visible-surface receipt."""
         run = self._control_run_stamp()
         self._presenter_attempt += 1
@@ -1942,10 +1955,31 @@ class ShowState:
                 if covered:
                     # Prepared under the cover is not visible. Publish the two fields together;
                     # only a fresh primary surface receipt may turn this into a green result.
-                    ack = await deliver.push_confirmed_output(dict(self.snapshot(), confirm_presenter=True))
+                    def same_commit():
+                        return (entitled() and self._revision == revision + 1 and self._presenter_owner == attempt
+                                and self.stage_session_id() == covered[0] and self._host_meeting_stamp() == covered[1]
+                                and self._program["scene"] == "avatar_live" and self._display.get("presenter") == presenter
+                                and not self._graphic.get("program") and not self._audio["muted"])
+
+                    # Process-local, not a credential, snapshot or replay token.
+                    # The lease check precedes this predicate. A different surface,
+                    # receipt, command, meeting or owner can never match.
+                    deadline = time.monotonic() + 2.0
+                    def named_cut(after, sender, lease, bridge):
+                        waiting = getattr(deliver, "awaiting_presenter_output", None)
+                        return (bridge is deliver and sender == actor and lease == lease_id
+                                and after.get("command_id") == command_id and command_id in self._inflight
+                                and time.monotonic() < deadline and callable(waiting) and waiting(revision + 1)
+                                and same_commit())
+
+                    self._pending_host_cut = named_cut
+                    try:
+                        ack = await deliver.push_confirmed_output(dict(self.snapshot(), confirm_presenter=True))
+                    finally:
+                        if self._pending_host_cut is named_cut:
+                            self._pending_host_cut = None
                     accepted = bool(ack.get("delivered") and ack.get("acked") and not ack.get("error")
-                                    and entitled() and self._revision == revision + 1
-                                    and self.stage_session_id() == covered[0] and self._presenter_owner == attempt)
+                                    and same_commit())
                 else:
                     pushed = await self._deliver_push(deliver, self.snapshot())
                     accepted = bool(pushed and entitled(latest=False) and self._presenter_owner == attempt)

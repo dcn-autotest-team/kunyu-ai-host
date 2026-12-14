@@ -594,6 +594,11 @@ class StageBridge:
             if not future.done():
                 future.cancel()
 
+    def awaiting_presenter_output(self, revision):
+        receipt = self._output_receipts.get(revision)
+        return bool(receipt and receipt[0] is self.stage_ws and receipt[2] is not None
+                    and not receipt[1].done())
+
     def confirm_output(self, ws, revision):
         if type(revision) is not int or ws is not self.stage_ws:
             return

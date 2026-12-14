@@ -50,7 +50,7 @@
     let continuityPending = true, controlVersion = 0;
     let state = null;
     let lastError = '';
-    let pending = false;
+    let pending = false, safetyWrite = null;
     let pollTimer = null;
     let renewTimer = null;
     let stateRequest = null;
@@ -374,6 +374,16 @@
     }
 
     function command(action, args = {}, options = {}) {
+        // Only a guarded black-out or long-press panic may race an on-air
+        // command. Both POST the observed lease + revision. The server rejects
+        // an obsolete request; never rebase a late safety gesture and replay it.
+        const cut = action === 'panic' || action === 'program_set' && args.scene === 'blackout';
+        if (cut && pending?.output && options.guard && status().writable) {
+            if (safetyWrite) return Promise.reject(new Error('正在处理安全操作'));
+            controlVersion++; // Retire the older output receipt and any earlier poll.
+            safetyWrite = sendCommand(action, args, options, true).finally(() => { safetyWrite = null; });
+            return safetyWrite;
+        }
         return enqueue(() => sendCommand(action, args, options));
     }
 
@@ -408,21 +418,30 @@
         });
     }
 
-    async function sendCommand(action, args = {}, options = {}) {
+    async function sendCommand(action, args = {}, options = {}, urgent = false) {
+        if (!urgent && safetyWrite) await safetyWrite.catch(() => {});
         // Check the operator's snapshot at dispatch, not just at click. A
         // preview queued ahead of TAKE must never substitute itself for it.
         if (options.guard && !options.guard(state, status())) throw new Error('待播或播控已变化，请核对后再操作');
-        if (pending) throw new Error('上一条命令还在路上');
+        if (pending && !urgent) throw new Error('上一条命令还在路上');
         if (!state) throw new Error('尚未取到播控状态');
         const expected = controlVersion;
-        pending = true;
+        const id = newCommandId();
+        // The covered TAKE can commit while its visible-frame receipt is still
+        // outstanding. Identify that single successor, never any later edit.
+        const after = urgent && pending.covered && pending.lease === leaseId && pending.revision === state.revision
+            ? {command_id: pending.id, revision: pending.revision + 1} : null;
+        if (!urgent) pending = {id, lease: leaseId, revision: state.revision,
+            output: !!options.guard && ['presenter_set','take','graphic_take','graphic_clear','avatar_start'].includes(action),
+            covered: action === 'presenter_set' && args.take_preview === true};
         publish();
         try {
             const bind = ['lease_acquire','lease_takeover'].includes(action) && await ownTab(actor);
             const payload = await api('/api/show/command', {
                 method: 'POST', headers: {'Content-Type': 'application/json', ...(bind ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
                 body: JSON.stringify({
-                    command_id: newCommandId(),
+                    command_id: id,
+                    ...(after ? {safety_after: after} : {}),
                     actor,
                     action,
                     args,
@@ -455,12 +474,13 @@
             publish();
             return data;
         } catch (err) {
+            if (options.guard && expected !== controlVersion) throw err;
             fail(err);
             // 409 = 别人先改了或租约过期：重新取权威状态，避免继续拿旧 revision 重试。
             if (err.status === 409) refresh().catch(() => {});
             throw err;
         } finally {
-            pending = false;
+            if (!urgent) pending = false;
             publish();
         }
     }
