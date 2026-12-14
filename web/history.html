@@ -254,6 +254,13 @@
         @media (prefers-reduced-motion: reduce) {
             .hist-row, .hist-state-mark::after { transition: none; animation: none; }
         }
+        /* #234：手机档输入 16px（iOS 聚焦不放大），触控目标 ≥40 */
+        @media (max-width: 820px) {
+            input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+                font-size: 16px !important; min-height: 40px !important;
+            }
+            button, a[role="button"], [role="button"], .kt-btn { min-height: 40px; min-width: 40px; }
+        }
     </style>
 </head>
 <body>
