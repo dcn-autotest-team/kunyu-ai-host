@@ -107,6 +107,19 @@ for unit in "${units[@]}"; do
 done
 mkdir -p /var/lib/kunyu-restart/queue /var/lib/kunyu-ops /var/lib/kunyu-branch-watch
 
+# 配置模板：只补缺的两份，绝不覆盖现场值（评审指出 #255 缺 storage.env / sensevoice.env 模板）
+place_env_template() {
+  src=$1; dst=$2
+  if [ -e "$dst" ]; then echo "env: $dst 已存在，保留现场值"; return 0; fi
+  mkdir -p "$(dirname "$dst")"
+  install -m 600 "$src" "$dst"
+  echo "env: 已放置 $dst（按需修改；不改也不影响任何服务）"
+}
+place_env_template "$REPO_DIR/deploy/systemd/storage.env.example" /etc/kunyu-ops/storage.env
+if [ "$ENGINES" = 1 ]; then
+  place_env_template "$REPO_DIR/deploy/systemd/sensevoice.env.example" /etc/kunyu-engines/sensevoice.env
+fi
+
 systemctl daemon-reload
 for timer in "${timers[@]}"; do
   systemctl enable --now "$timer"
