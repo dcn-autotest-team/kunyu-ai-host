@@ -58,6 +58,20 @@ def prepare(path, key, p):
     return ids, i, cue, args, prior
 
 
+def deck_in_plan(path, key, deck_id):
+    """True when the saved rundown of this meeting binds the deck to a cue.
+
+    Deleting such a deck would make the next advance fail with
+    「本环节的演示文稿…不可用」; the library refuses instead (#301).
+    """
+    saved = db.read(path, key)
+    plan = (saved or {}).get("plan") or {}
+    if not isinstance(plan, dict):
+        return False
+    return any(isinstance(cue, dict) and isinstance(cue.get("deck"), dict)
+               and cue["deck"].get("id") == deck_id for cue in plan.get("cues") or ())
+
+
 def request_shape(p):
     return (isinstance(p, dict) and db.match(db.RUNDOWN, p.get("rundown_id"))
             and db.match(db.CUE, p.get("from_cue_id")) and db.match(db.CUE, p.get("to_cue_id"))
