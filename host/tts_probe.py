@@ -38,14 +38,19 @@ def probe_tts(
     返回 dict：``ok``（bool）、``status``、``bytes``、``voice``、``error``（人话）。
     失败原因覆盖：音色非法 / 服务不可达 / 非 200 / 返回 JSON 错误 / 音频过短。
     """
+    # 8s：探针在 /api/meeting/start 的同步路径上跑。超时只说明“忙/不确定”，
+    # 由调用方按 soft 放行，绝不把演示挡在“开不了会”上。
     timeout = float(timeout if timeout is not None
-                    else (os.getenv("HOST_TTS_PROBE_TIMEOUT", "20") or 20))
+                    else (os.getenv("HOST_TTS_PROBE_TIMEOUT", "8") or 8))
     base = str(server_url or "").rstrip("/")
     result = {
         "ok": False,
         "status": None,
         "bytes": 0,
         "voice": "",
+        # soft=True 表示“不确定/环境问题”（连不上、超时、代理层 5xx），调用方应记
+        # warning 后放行；soft=False 才是确定毒化（音色非法、引擎明确报错、返回非音频）。
+        "soft": False,
         "url": f"{base}/v1/audio/speech",
         "error": "",
     }
@@ -70,7 +75,8 @@ def probe_tts(
             headers={"Content-Type": "application/json"},
             timeout=(min(5.0, timeout), timeout),
         )
-    except Exception as e:  # noqa: BLE001 - 网络层任何异常都算不可用
+    except Exception as e:  # noqa: BLE001 - 网络层异常含超时，属于“不确定”
+        result["soft"] = True
         result["error"] = f"TTS 服务连不上（{type(e).__name__}: {e}）"
         return result
 
@@ -86,6 +92,11 @@ def probe_tts(
             detail = body[:300].decode("utf-8", "ignore")
         except Exception:  # noqa: BLE001
             detail = ""
+        body_is_json = "json" in ctype.lower()
+        if status in (502, 503, 504) and not body_is_json:
+            # 代理/网关层的 5xx 且没有引擎错误体：引擎正在重启或链路抖动，
+            # 和超时同类，按“不确定”放行，交给实际开会时的 TTS 兜底。
+            result["soft"] = True
         result["error"] = (f"TTS 合成失败 HTTP {status}"
                            + (f"：{detail}" if detail else "")
                            + "。检查 150 的 8002 是否真的在跑（可能是引擎已死、只剩端口）。")

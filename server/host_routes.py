@@ -162,10 +162,10 @@ async def start(request):
         if base:
             probe = await asyncio.to_thread(probe_tts, base, voice)
             err = str(probe.get("error") or "")
-            if not probe.get("ok") and err.startswith("TTS 服务连不上"):
-                # TTS_SERVER 没配/根本没起：属于另一种配置问题，不在这里拦（
-                # 但仍大声记日志）。真正危险的是“端口在、引擎已死”，下面才拦。
-                logger.warning("[HOST] TTS 不可达（未拦截，请确认配置）: %s", err)
+            if not probe.get("ok") and probe.get("soft"):
+                # 连不上/超时/代理层 5xx 都是“不确定”：记 warning 放行。
+                # 演示当天被探针挡在“开不了会”比带病开始更糟；确定毒化才拦。
+                logger.warning("[HOST] TTS 探针不确定（未拦截，请确认配置）: %s", err)
             elif not probe.get("ok"):
                 logger.warning("[HOST] TTS 探针失败，拒绝开始听会: %s", err)
                 return web.json_response(
