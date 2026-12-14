@@ -330,6 +330,11 @@ HOST_ECHO_MARKERS = (
     "接下来进入第",
     "今天的会议到这里",
     "已经把结论和待办整理到纪要",
+    # #251 起收尾话术按本次实际产出分支，这几句也必须当回声挡住（WAV 试跑
+    # 会把送别词重新转写回来，“散会”会再触发一次 close，虽幂等但白跑一轮）。
+    "整理到纪要里",
+    "没有识别到结论或待办",
+    "没有识别到明确的结论或待办",
     "本项已经进行",
     "本项刚开始",
 )
@@ -544,6 +549,9 @@ class MeetingHost:
         self.partial = ""
         self.last_voice_at = time.time()
         self._turn_id = 0
+        # #244：最近一次被接受的 final（turn_id, agenda_index）；partial 不动它，
+        # 打断/新的一句 final 会让它失效，`_has_floor` 用它判定答案还能不能播。
+        self._last_final_turn = None
         self.prompt_count = 0   # 本轮议程已提示次数
         self.item_started_at = None
         self._last_advance_at = 0.0   # 防抖：一次误听连喊两句“下一项”会跳项
@@ -985,6 +993,7 @@ class MeetingHost:
             # minutes_turns.speaker_*，而不是靠时间戳/文本猜测对应哪一句。
             self._turn_id += 1
             turn = (self._turn_id, self.current)
+            self._last_final_turn = turn
             self.transcript.append({"t": round(now, 1), "text": text,
                                     "turn_id": str(self._turn_id)})
             self.partial = ""
@@ -1167,8 +1176,28 @@ class MeetingHost:
                     logger.warning("[HOST] stale speech interrupt unconfirmed: %s", exc)
         return current
 
-    def _has_floor(self, turn):
-        return self.state == "discussing" and turn == (self._turn_id, self.current)
+    def _has_floor(self, turn, kind=None):
+        """这句“替谁说的”是否仍然有效（可以播），#244。
+
+        `_turn_id` 会被 **partial** 顶上（同一句的迟到 partial、采集停止时的收尾
+        flush 都会），旧判据 `turn == (_turn_id, current)` 因此把刚接住的终句答案
+        静默丢掉。所以 **answer** 另给一条判据：“最近一次被接受的 final 仍是这句”
+          - partial churn 不再作废答案；
+          - 更新的 final（新的一句话）、操作员打断（清空 _last_final_turn）、
+            议程切换（agenda index 变了）、开始收尾/已结束仍然作废。
+        其他行（prompt/advance/time_check）保持旧判据：partial 表示真的有人接话，
+        待播的“还有补充吗”不能抢着说完（tests/test_brain_rules.py 钉住这一点）。
+        """
+        if self.state != "discussing":
+            return False
+        with self._lock:
+            if tuple(turn) == (self._turn_id, self.current):
+                return True
+            if kind != "answer":
+                return False
+            last = self._last_final_turn
+            return (last is not None and tuple(turn) == tuple(last)
+                    and self.current == last[1])
 
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
               force=False, display_text=None, cue_dispatch=None):
@@ -1225,7 +1254,7 @@ class MeetingHost:
                     # only that take's authority before sending, never a later manual line.
                     if cue_dispatch is not None and not cue_dispatch():
                         break
-                    if turn and not self._has_floor(turn):
+                    if turn and not self._has_floor(turn, kind):
                         break
                     # Mute may arrive while this entry is between get() and
                     # the HTTP post; never let an automatic line leak out.
@@ -1425,6 +1454,8 @@ class MeetingHost:
                 self._speaking_until = 0.0
                 self._turn_id += 1
                 self.last_voice_at = time.time()
+                # 操作员的“打断”同时作废还没播出的答疑（#244）。
+                self._last_final_turn = None
                 self.host_log.append({"t": round(self.last_voice_at, 1), "kind": "interrupt", "text": "（已停止播报）"})
         except Exception as e:
             logger.exception("[HOST] interrupt failed:")
@@ -1588,14 +1619,36 @@ class MeetingHost:
         else:
             self.speak(f"本项已经进行{elapsed}分钟，预计还剩{remain}分钟。", kind="time_check")
 
+    def _refuse_advance(self, state, reason=""):
+        """收尾/已结束时的「推进」：不改状态、不打断送别词，只留一条可见记录（#243）。
+
+        返回 state 本身作为拒绝原因（"closing"/"closed"/"idle"），
+        HTTP 层可以把 409 + 人话留给 server/host_routes.py 做映射；
+        当前旧调用方不解析返回值，行为不变（200 但不再掐送别词）。
+        只 append 一条列表记录，不取 _lock：调用点可能在持锁的临界区里。
+        """
+        text = ("（会议正在收尾，无需推进）" if state == "closing"
+                else "（会议已结束，无需推进）" if state == "closed"
+                else "（会议未开始，不能推进）")
+        if not self.host_log or self.host_log[-1].get("text") != text:
+            self.host_log.append({"t": round(time.time(), 1), "kind": "advance",
+                                  "text": text, "reason": str(reason or "")})
+        logger.info("[HOST] advance refused: state=%s reason=%s", state, reason)
+        return state
+
     @_speech_producer
     def advance(self, reason="host", *, cue_guard=None, cue_script=None, cue_dispatch=None):
+        # #243：收尾/已结束时的“推进”不是“下一项”，先拦。旧代码在这里无条件
+        # interrupt()，把正在播的送别词掐成 interrupt，_finalize_close 随即关会。
+        if self.state != "discussing":
+            return self._refuse_advance(self.state, reason)
         if self._speaking and cue_guard is None:
             # 长回答还在播时报“下一项”：先停播，否则换项台词要排队到整句播完。
             self.interrupt()
         with self._lock:
             if self.state != "discussing":
-                return
+                # 与 close_meeting 撞车：interrupt 之后会议已进入收尾，不再推进。
+                return self._refuse_advance(self.state, reason)
             if cue_guard is not None and (self._speaking or self._standby or self._muted or
                     self._speech_worker_closed or not cue_guard()):
                 return False
@@ -1608,7 +1661,9 @@ class MeetingHost:
             self.agenda[self.current]["status"] = "done"
             last = self.current >= len(self.agenda) - 1
             if last:
-                self.current = len(self.agenda)
+                # #243：停在最后一项而不是 len(agenda)；后者让 status()/页面把
+                # 1 项议程显示成「第 2 / 1 项」，快照恢复时也判 agenda 越界。
+                self.current = len(self.agenda) - 1
             else:
                 self.current += 1
                 self.agenda[self.current]["status"] = "active"
@@ -1758,13 +1813,13 @@ class MeetingHost:
     def answer_question(self, question, turn=None):
         if self._muted or self._standby:
             return
-        if turn is not None and not self._has_floor(turn):
+        if turn is not None and not self._has_floor(turn, "answer"):
             return
         text, citations = self._make_answer(question)
         speech, display = speech_first_text(text, self._rewrite_for_speech)
         if turn is None:
             self.speak(speech, kind="answer", citations=citations, display_text=display)
-        elif self._has_floor(turn):
+        elif self._has_floor(turn, "answer"):
             self.speak(speech, kind="answer", citations=citations, turn=turn, display_text=display)
 
     def _rewrite_for_speech(self, text):
@@ -1910,6 +1965,54 @@ class MeetingHost:
             answer = "这个问题我先记下来，会后确认。"
         return answer, []
 
+    CLOSING_HEAD = "今天的会议到这里，我是鲲语，"
+
+    def _minutes_item_counts(self):
+        """本次纪要账本里按类型统计的条数（#251）。引擎缺失或被替身时返回空。"""
+        engine = getattr(self, "minutes_engine", None)
+        if engine is None:
+            return {}
+        try:
+            items = list(getattr(engine, "items", None) or [])
+        except Exception:
+            return {}
+        counts = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("type") or "").strip().lower()
+            if kind:
+                counts[kind] = counts.get(kind, 0) + 1
+        return counts
+
+    def _closing_line(self):
+        """收尾话术按本次实际产出分支，不空口宣称「已整理结论和待办」（#251）。
+
+        条数与纪要共用一个账本（`minutes_engine.items`），所以「说几条」和
+        「纪要里写几条」不会脱钩；空会与「有发言但没抽到结论」也分开说，
+        避免听众以为纪要里有内容。
+        """
+        counts = self._minutes_item_counts()
+        decisions = counts.get("decision", 0)
+        actions = counts.get("action", 0)
+        others = sum(v for k, v in counts.items()
+                     if k not in ("decision", "action"))
+        head = self.CLOSING_HEAD
+        if decisions or actions:
+            parts = []
+            if decisions:
+                parts.append(f"{decisions}条结论")
+            if actions:
+                parts.append(f"{actions}条待办")
+            return head + "纪要里已经整理了" + "、".join(parts) + "。散会。"
+        if others:
+            return (head + f"纪要里记录了 {others}条风险或问题，"
+                    "没有识别到结论或待办。散会。")
+        if getattr(self, "transcript", None):
+            return (head + "纪要里已记录讨论过程，"
+                    "没有识别到明确的结论或待办。散会。")
+        return head + "这一场没有发言记录，纪要里没有识别到结论或待办。散会。"
+
     def close_meeting(self, wait=True, timeout=CLOSE_SETTLE_TIMEOUT):
         return self._close_meeting_guarded(wait, timeout)
 
@@ -1952,7 +2055,7 @@ class MeetingHost:
             self._minutes_flush("closing", index, self.agenda[index]["title"],
                                 wait=False)
         self.speak(
-            closing or "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+            closing or self._closing_line(),
             kind="closing",
         )
         if wait:
