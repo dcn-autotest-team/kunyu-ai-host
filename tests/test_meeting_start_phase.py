@@ -249,7 +249,9 @@ class MeetingStartPhaseApiTest(unittest.IsolatedAsyncioTestCase):
             return "tok-" + meeting_id
 
         self._share_patch = patch.dict(
-            sys.modules, {"server.share_token": SimpleNamespace(mint_share_token=_mint)})
+            sys.modules, {"server.share_token": SimpleNamespace(
+                mint_share_token=_mint,
+                public_base_url=REAL_SHARE_TOKEN.public_base_url)})
         self._share_patch.start()
         self.addCleanup(self._share_patch.stop)
 
@@ -504,7 +506,8 @@ class MeetingStartPhaseApiTest(unittest.IsolatedAsyncioTestCase):
 
         status, body = await self._post("/api/meeting/start", {})
         iid = body["data"]["instance_id"]
-        fake_none = SimpleNamespace(mint_share_token=lambda _mid: None)
+        fake_none = SimpleNamespace(mint_share_token=lambda _mid: None,
+                                    public_base_url=REAL_SHARE_TOKEN.public_base_url)
         with patch.dict(sys.modules, {"server.share_token": fake_none}):
             status, body = await self._post("/api/meeting/close", {"instance_id": iid})
         self.assertEqual(status, 200)
@@ -543,6 +546,45 @@ class MeetingStartPhaseApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(body["data"]["share_url"])
         self.assertIsNone(published["share_url"])
         self.assertEqual(body["data"]["meeting"]["state"], "closed")
+
+    async def test_close_without_public_base_url_omits_share_url_with_reason(self):
+        # #253：没配 KUNYU_PUBLIC_BASE_URL 就不签发，也绝不回退到请求 Host。
+        env = {"KUNYU_MINUTES_SHARE_KEY": "unit-test-share-key",
+               "KUNYU_PUBLIC_BASE_URL": ""}
+        with patch.dict(sys.modules, {"server.share_token": REAL_SHARE_TOKEN}), \
+                patch.dict(os.environ, env), \
+                self.assertLogs("server.meeting_routes", level="WARNING") as logs:
+            status, body = await self._post("/api/meeting/start", {})
+            iid = body["data"]["instance_id"]
+            status, body = await self._post("/api/meeting/close", {"instance_id": iid})
+            published = self.show_state.calls[-1]
+        self.assertEqual(status, 200)
+        self.assertIsNone(body["data"]["share_url"])
+        self.assertEqual(body["data"]["share_url_omitted"],
+                         "KUNYU_PUBLIC_BASE_URL 未配置")
+        self.assertIsNone(published["share_url"])
+        self.assertTrue(any("KUNYU_PUBLIC_BASE_URL" in line for line in logs.output),
+                        logs.output)
+        wire = json.dumps(body, ensure_ascii=False)
+        self.assertNotIn("127.0.0.1", wire)
+        self.assertNotIn("after-meeting.html", wire)
+
+    async def test_close_uses_public_base_url_prefix_including_path(self):
+        # 公网入口带路径前缀（反代挂载）时，分享链接必须原样沿用该前缀。
+        env = {"KUNYU_MINUTES_SHARE_KEY": "unit-test-share-key",
+               "KUNYU_PUBLIC_BASE_URL": "https://kunyu.example.com/kunyu/"}
+        with patch.dict(sys.modules, {"server.share_token": REAL_SHARE_TOKEN}), \
+                patch.dict(os.environ, env):
+            status, body = await self._post("/api/meeting/start", {})
+            iid = body["data"]["instance_id"]
+            status, body = await self._post("/api/meeting/close", {"instance_id": iid})
+            published = self.show_state.calls[-1]
+        self.assertEqual(status, 200)
+        share_url = body["data"]["share_url"]
+        self.assertRegex(share_url,
+                         r"^https://kunyu\.example\.com/kunyu/after-meeting\.html\?t=v1\.")
+        self.assertNotIn("share_url_omitted", body["data"])
+        self.assertEqual(published["share_url"], body["data"]["share_url"])
 
     async def test_state_and_list_tolerate_old_record_without_starts_at(self):
         old = {"instance_id": "oldrecord1", "program_session_id": "oldrecord1",

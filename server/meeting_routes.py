@@ -159,23 +159,32 @@ def _parse_starts_at(value: Any, now_ms: int) -> Optional[int]:
     return starts_at
 
 
-def _share_url(request: web.Request, instance_id: str) -> Optional[str]:
-    """会议纪要分享链接；share_token 模块/密钥不可用时返回 None（close 仍成功）。"""
+def _share_url(instance_id: str) -> tuple[Optional[str], Optional[str]]:
+    """会议纪要分享链接；签不出来时返回 ``(None, 原因)``（close 仍成功）。
+
+    #253：只认显式配置的 ``KUNYU_PUBLIC_BASE_URL``（server.share_token.public_base_url），
+    **绝不**回退到 ``request.scheme://request.host``——从内网/回环签发会把
+    ``127.0.0.1:8010`` 发给客户，链接必然打不开。缺配置不签发并点名缺的配置。
+    """
     try:
-        from server.share_token import mint_share_token  # noqa: PLC0415
+        from server.share_token import mint_share_token, public_base_url  # noqa: PLC0415
     except Exception:  # noqa: BLE001 — 模块缺失/损坏都降级：收尾不能因分享链接失败
         logger.warning("[MEETING] share_token module unavailable; share_url omitted",
                        exc_info=True)
-        return None
+        return None, "share_token 模块不可用"
+    base = public_base_url()
+    if not base:
+        logger.warning("[MEETING] share_url omitted: KUNYU_PUBLIC_BASE_URL "
+                       "未配置或不是 http(s) 绝对地址；不回退请求 Host")
+        return None, "KUNYU_PUBLIC_BASE_URL 未配置"
     try:
         token = mint_share_token(instance_id)
     except Exception:  # noqa: BLE001
         logger.warning("[MEETING] mint share token failed: %s", instance_id, exc_info=True)
-        return None
+        return None, "分享 token 签发失败"
     if not token:
-        return None
-    base = os.getenv("KUNYU_PUBLIC_BASE_URL") or f"{request.scheme}://{request.host}"
-    return base.rstrip("/") + _SHARE_HTML + "?t=" + quote(str(token), safe="")
+        return None, "KUNYU_MINUTES_SHARE_KEY 未配置"
+    return base.rstrip("/") + _SHARE_HTML + "?t=" + quote(str(token), safe=""), None
 
 
 def _registry(request: web.Request) -> MeetingRegistry:
@@ -736,12 +745,18 @@ async def _close_instance(request: web.Request, instance_id: str) -> web.Respons
     # 会议结束不等于把大屏关掉：节目会话保留给舞台页 idle/预览，下一场会议
     # 会用新 instance_id 但复用同一路节目；平台/display 按 instance 停止订阅。
     record = registry.close(instance_id)
-    share_url = _share_url(request, instance_id)
-    logger.info("[MEETING] closed instance=%s state=%s", instance_id, record.get("state"))
+    share_url, share_omitted = _share_url(instance_id)
+    logger.info("[MEETING] closed instance=%s state=%s share_url=%s",
+                instance_id, record.get("state"),
+                "issued" if share_url else "omitted:" + str(share_omitted))
     await _publish_meeting(request.app, record, running=False, state="closed",
                            phase=None, share_url=share_url)
-    return _ok({"instance_id": instance_id, "meeting": record, "status": status,
-                "share_url": share_url})
+    data = {"instance_id": instance_id, "meeting": record, "status": status,
+            "share_url": share_url}
+    if share_url is None:
+        # 不静默省略：告诉调用方为什么没有链接（缺哪个配置），别让前端猜。
+        data["share_url_omitted"] = share_omitted or "share_url 未签发"
+    return _ok(data)
 
 
 async def state(request: web.Request) -> web.Response:
