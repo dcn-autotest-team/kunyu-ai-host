@@ -208,6 +208,37 @@
             display: grid; grid-template-columns: minmax(0, 1fr);
             align-items: start;
         }
+        #btnStageSidebar { width: auto; min-width: 44px; padding-inline: 10px; white-space: nowrap; }
+        #btnStageSidebar[hidden] { display: none; }
+        /* 手机普通窗口把资料接在画面下方，宽表只在卡片内部滚动。
+           不覆盖播放器，也不改共用的投屏 / 主持页样式。 */
+        .stage-layout > #stageSidebar {
+            position: relative; inset: auto; z-index: auto; min-width: 0; width: 100%;
+            margin-top: 12px; max-height: 48vh; max-height: 48dvh;
+            padding: 0; border: 1px solid var(--kt-border); border-radius: 16px;
+            background: var(--kt-surface-solid); transform: none;
+        }
+        .stage-layout > #stageSidebar .ss-head { padding: 8px 12px 8px 16px; gap: 8px; }
+        .stage-layout > #stageSidebar .ss-body { padding: 12px 16px; }
+        .stage-layout > #stageSidebar .ss-title { overflow: hidden; text-overflow: ellipsis; }
+        .stage-layout > #stageSidebar .ss-close { width: 44px; height: 44px; }
+        .stage-layout > #stageSidebar .ss-cites { max-height: 10vh; padding: 6px 16px; overflow-y: auto; }
+        @media (max-height: 500px) {
+            .stage-layout > #stageSidebar .ss-scroll-hint { display: none; }
+        }
+        @media (max-width: 450px) {
+            #btnStageSidebar { padding-inline: 4px; }
+            .stage-layout > #stageSidebar .ss-auto { display: none; }
+            .header-inner:has(#btnStageSidebar:not([hidden])) { padding-inline: 10px; }
+        }
+        @media (max-width: 385px) {
+            .header-inner:has(#btnStageSidebar:not([hidden])) #homeVoiceStart { padding-inline: 6px; }
+            #btnStageSidebar { padding: 0; }
+            #btnStageSidebar span { display: none; }
+            .header-inner:has(#btnStageSidebar:not([hidden])) .brand img[data-brand-theme] {
+                max-width: clamp(54px, 100vw - 256px, 102px); height: auto;
+            }
+        }
         #videoFrame.has-sidebar .video-caption {
             right: calc(min(38%, 400px) + 28px);
         }
@@ -230,8 +261,8 @@
             background-image: linear-gradient(90deg, transparent 62%,
                                               rgba(255, 255, 255, .028) 62%);
         }
-        /* 未开会时画面上是品牌海报（.cover-slide），不是 #video：这时没有“数字人
-           可让位”，资料层按浮层处理（见 stage-sidebar.css 的待机覆盖），不裁海报。 */
+        /* 普通窗口的待机封面也让出右栏。沿用 contain，不裁封面、不改正式投影。 */
+        #videoFrame.graphic-side.personal-sidebar #videoEmpty { right: 38%; }
         #videoFrame.has-graphic.graphic-side .video-caption {
             right: calc(38% + 24px);
         }
@@ -432,7 +463,35 @@
             font-size: 9px; font-weight: 650; letter-spacing: .18em;
             color: var(--kt-text-4);
         }
-        .cover-controls:has(#btnStart:not([hidden])) .cover-meta { display: none; }
+        .cover-controls:has(#btnStart:not([hidden]), #coverExperience:not([hidden])) .cover-meta { display: none; }
+        #coverExperience {
+            flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px;
+            font: 600 14px/1.3 var(--stage-font); color: var(--kt-on-red); background: var(--kt-red);
+            cursor: pointer; pointer-events: auto;
+        }
+        #coverExperience:hover { background: var(--primary-dark); }
+        #coverExperience:focus-visible { outline: 2px solid var(--kt-text-1); outline-offset: 2px; }
+        #coverExperience:active { outline: 2px solid currentColor; outline-offset: -4px; }
+        @media (max-width: 370px) {
+            .cover-controls:has(#coverExperience:not([hidden])) { padding-inline: 8px; gap: 4px; }
+            #coverExperience { padding-inline: 8px; }
+        }
+        /* 仅关联原图上印出的按钮，不能把自定义海报或整张图变成入口。
+           1852×849 原图中按钮中心 (209,671)，按 background-size: contain 同比定位。 */
+        .cover-slide:has(.cover-printed) { container-type: size; }
+        .cover-printed { display: none; }
+        #videoEmpty:has(#coverExperience:not([hidden])) .cover-slide.is-active .cover-printed {
+            --scale: min(100cqw / 1852, 100cqh / 849);
+            position: absolute; display: block; cursor: pointer; pointer-events: auto;
+            left: calc(50% - 717 * var(--scale)); top: calc(50% + 246.5 * var(--scale));
+            transform: translate(-50%, -50%); border-radius: 10px;
+            width: max(44px, 224 * var(--scale)); height: max(44px, 64 * var(--scale));
+        }
+        .cover-printed:hover { outline: 2px solid var(--kt-on-red); outline-offset: 2px; }
+        :is(body:is(.audience-standby, .guest-standby-on, .graphic-full, .bigscreen-on, .meeting-phase-starting, .meeting-phase-closed),
+            body:has(#stageDeckPage:not([hidden]), .show-overlay:not([hidden]), #showLowerThird:not([hidden])),
+            #videoFrame:is(.is-opening, .is-live, .is-error))
+            :is(#coverExperience, .cover-printed) { display: none !important; }
         .cover-dots { display: flex; align-items: center; gap: 2px; pointer-events: auto; }
         .cover-dot {
             display: grid; place-items: center; width: 26px; height: 42px;
@@ -1048,16 +1107,20 @@
         .cd-empty-hint { margin: 5px 0 0; max-width: 280px; font-size: 11px; line-height: 1.6; color: var(--kt-text-4); }
 
         .cd-foot {
-            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
             padding: 10px 18px; border-top: 1px solid var(--kt-border-2);
             background: var(--kt-surface-solid);
         }
-        .cd-foot-actions { display: flex; align-items: center; gap: 15px; }
+        .cd-foot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
         .cd-link {
-            display: inline-flex; align-items: center; gap: 4px; border: 0; background: none;
-            padding: 0; cursor: pointer; font-size: 11.5px; color: var(--kt-text-3);
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            min-width: 44px; min-height: 44px; padding: 0 10px; cursor: pointer; font-size: 13px;
+            color: var(--kt-text-2); background: var(--kt-surface-2);
+            border: 1px solid var(--kt-border); border-radius: 9px;
         }
-        .cd-link svg { width: 13px; height: 13px; }
+        .cd-link svg { width: 16px; height: 16px; }
+        .cd-link.is-danger { margin-inline-start: auto; background: transparent; border-color: transparent; }
+        .cd-link:focus-visible { outline: 2px solid var(--kt-red-ink); outline-offset: 2px; }
         .cd-link:hover { color: var(--kt-text-1); text-decoration: underline; text-underline-offset: 2px; }
         .cd-link.is-danger:hover { color: var(--kt-red-ink); }
         .cd-foot-note { font-size: 10.5px; color: var(--kt-text-4); white-space: nowrap; }
@@ -1077,7 +1140,13 @@
             .cd-head { padding: 14px 14px 12px; }
             .cd-tools { padding: 12px 14px 8px; }
             .caption-list { padding: 3px 7px 24px; }
-            .cd-foot { padding: 10px 14px; }
+            .cd-foot { padding: 10px 14px max(10px, env(safe-area-inset-bottom)); }
+            .cd-foot-actions { flex-basis: 100%; }
+            .cd-close, .cd-copy, .cd-search-clear { min-width: 44px; min-height: 44px; justify-content: center; }
+            .cd-search-clear { right: 0; }
+            #captionSearch { height: 44px; padding-right: 44px; }
+            .cd-chip, .cd-follow { min-height: 44px; }
+            .cd-headline { align-items: center; }
             .cd-text, .cd-draft-text { font-size: 14.5px; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -1426,7 +1495,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-glide1">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261213-turn3">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 <style>
@@ -1472,6 +1541,8 @@
         <span class="brand-product">鲲语 · AI 会议主持</span>
         <nav class="nav" aria-label="工作台">
             <button id="homeVoiceStart" type="button" aria-haspopup="dialog" hidden>和 AI 对话</button>
+            <button id="btnStageSidebar" class="nav-trigger" type="button" aria-controls="stageSidebar"
+                    aria-expanded="false" aria-label="屏幕资料" onclick="toggleStageSidebar()" hidden><span>屏幕</span>资料</button>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -1530,12 +1601,15 @@
                     <div class="video-empty" id="videoEmpty" data-cover-host>
                         <div class="cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                         <div class="cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
-                        <div class="cover-slide" style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                        <div class="cover-slide" data-printed-entry style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
                         <p class="empty-text" id="videoEmptyText"></p>
                         <div class="cover-controls">
                             <button type="button" class="stage-btn" id="btnStart" hidden onclick="start()" aria-label="开始连接" title="开始连接">
                                 <svg class="icon" aria-hidden="true"><use href="#i-stage-play"/></svg>开始连接
                             </button>
+                            <button id="coverExperience" type="button" aria-label="立即体验" title="立即体验：打开工作台"
+                                    aria-haspopup="menu" aria-controls="manageDropdown" aria-expanded="false"
+                                    onclick="toggleManageMenu(event)" hidden>立即体验 <span aria-hidden="true">→</span></button>
                             <span class="cover-meta" aria-hidden="true">待机画面<span class="cover-meta-en">STANDBY</span></span>
                             <div class="cover-dots" id="coverDots" role="tablist" aria-label="待机画面切换">
                                 <button type="button" class="cover-dot" role="tab" aria-selected="true" aria-label="第 1 张待机画面" data-cover="0"></button>
@@ -1680,6 +1754,7 @@
                 </svg>
             </div>
             <script src="assets/js/home-voice-wings.js?v=20261213-a924-shot2" async fetchpriority="low"></script>
+            <button type="button" data-next-turn hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>点双翼说话</span></button>
             <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按双翼打断</span></button>
             <p class="home-voice-brand">神州鲲泰</p>
         </div>
@@ -1697,7 +1772,7 @@
         </button>
     </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261213-voice-opening-stream-echo2&amp;outloud=1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261214-voice-opening-turn-gain&amp;outloud=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
     <div class="meeting-phase-card">
         <div class="meeting-phase-eyebrow">
@@ -1847,8 +1922,8 @@
     </div>
     <footer class="cd-foot">
         <div class="cd-foot-actions">
-            <button type="button" class="cd-link" onclick="copyAllCaptions()" aria-label="复制全部字幕" title="复制全部字幕"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg></button>
-            <button type="button" class="cd-link" onclick="exportCaptions()" aria-label="导出 TXT" title="导出 TXT"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#download"/></svg> TXT</button>
+            <button type="button" class="cd-link" onclick="copyAllCaptions()" aria-label="复制全部字幕" title="复制全部字幕"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="#i-copy"/></svg>复制</button>
+            <button type="button" class="cd-link" onclick="exportCaptions()" aria-label="导出 TXT" title="导出 TXT"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="#i-download"/></svg>导出 TXT</button>
             <button type="button" class="cd-link is-danger" onclick="clearCaptionHistory()">清空本页记录</button>
         </div>
         <span class="cd-foot-note">本页最近 500 条 · 不影响投影</span>
@@ -2292,6 +2367,7 @@ function updateStatus(state) {
     setConnectButtons(connState);
     // node 夹具只抽取部分脚本段，轮播钩子可能不存在
     if (typeof stageCoversOnConnection === 'function') stageCoversOnConnection(connState);
+    if (typeof syncCoverExperience === 'function') syncCoverExperience();
     if (window.StageControl) window.StageControl.syncNow();
 }
 
@@ -2334,6 +2410,7 @@ function stageCoverCollect() {
     return Array.from(document.querySelectorAll('[data-cover-host]')).map((host) => {
         const slides = Array.from(host.querySelectorAll('.cover-slide, .bs-cover-slide'));
         const bs = slides.length && slides[0].classList.contains('bs-cover-slide');
+        if (!bs) host.querySelectorAll('[data-printed-entry]').forEach(linkPrintedEntry);
         return {
             host,
             slideClass: bs ? 'bs-cover-slide' : 'cover-slide',
@@ -2341,6 +2418,29 @@ function stageCoverCollect() {
             slides,
         };
     }).filter((surface) => surface.slides.length);
+}
+
+// 点海报里印的「立即体验」与点底栏是同一个动作，键盘也只停靠一次。
+function linkPrintedEntry(slide) {
+    const image = new Image();
+    image.onload = () => {
+        if (!slide.isConnected || image.naturalWidth !== 1852 || image.naturalHeight !== 849) return;
+        const label = document.createElement('label');
+        label.htmlFor = 'coverExperience';
+        label.className = 'cover-printed';
+        label.setAttribute('aria-hidden', 'true');
+        // 手指划过或正从其它海报淡入时，不响应尚不可见的印字。
+        let down;
+        label.onpointerdown = e => { down = e; };
+        label.onpointercancel = () => { down = null; };
+        label.onclick = e => {
+            if (!down || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 10
+                    || Number(getComputedStyle(slide).opacity) < 0.5) e.preventDefault();
+            down = null;
+        };
+        slide.appendChild(label);
+    };
+    image.src = stageCoverAsset('builtin-3');
 }
 
 function stageCoverRender(list) {
@@ -2351,6 +2451,9 @@ function stageCoverRender(list) {
             const slide = document.createElement('div');
             slide.className = surface.slideClass + (i === 0 ? ' is-active' : '');
             slide.style.backgroundImage = 'url("' + item.url + '")';
+            if (surface.host.id === 'videoEmpty' && item.url === stageCoverAsset('builtin-3')) {
+                slide.dataset.printedEntry = '';
+            }
             frag.appendChild(slide);
         });
         surface.host.insertBefore(frag, surface.host.firstChild);
@@ -4029,13 +4132,72 @@ function sidebarMaxColumns(blocks) {
     return cols;
 }
 
-function sidebarSafeAreaClass(on, wide) {
+// 普通首页的阅读偏好只影响本机窗口。投屏、会场内嵌和只读观众仍按节目排版。
+function isPersonalStagePage() {
+    const q = new URLSearchParams(location.search);
+    return window.self === window.top && !programOutputRequested && !isDisplayPage()
+        && q.get('director_screen') !== '1' && q.get('viewer') !== '1'
+        && !['display', 'viewer'].includes(q.get('role'))
+        && !document.fullscreenElement && !document.body.classList.contains('bigscreen-on');
+}
+
+const sidebarNarrow = window.matchMedia('(max-width: 900px)');
+const sidebarToggle = document.getElementById('btnStageSidebar');
+const sidebarStorage = 'kunyu_sidebar_closed_v1:' + location.pathname;
+let sidebarView = null;
+
+function syncSidebarWindow() {
+    const local = isPersonalStagePage();
+    const side = document.getElementById('stageSidebar');
+    const open = !!sidebarView && !(local && sidebarView.closed);
+    sidebarToggle.hidden = !local || !sidebarView;
+    sidebarToggle.setAttribute('aria-expanded', String(open && local));
+    const inline = local && sidebarNarrow.matches;
+    document.getElementById('videoFrame').classList.toggle('personal-sidebar', open && local && !inline);
+    if (!sidebarView) return;
+    const layout = document.querySelector('.stage-layout');
+    const target = inline ? layout : document.getElementById('videoFrame');
+    if (side.parentElement !== target) {
+        const focus = side.contains(document.activeElement) && document.activeElement;
+        target.appendChild(side);
+        if (focus && open && local) focus.focus({preventScroll: true});
+    }
+    if (open) revealSidebarRoot(side);
+    else side.hidden = true;
+    // 大屏使用独立 DOM。窗口收起或下移后，不给资料预留视频宽度，也不隐藏字幕。
+    sidebarSafeAreaClass(true, sidebarView.wideTable, open && !inline);
+    setStageGraphicLayout(!!sidebarView.layout, sidebarView.layout, open && !inline);
+    layout.classList.toggle('has-sidebar', open);
+    const sheet = !local && sidebarNarrow.matches;
+    document.body.classList.toggle('sidebar-sheet-open', sheet);
+    if (sheet) document.querySelector('.stage-card')?.classList.add('stage-card-static');
+}
+
+function toggleStageSidebar() {
+    if (!sidebarView || !isPersonalStagePage()) return;
+    sidebarView.closed = !sidebarView.closed;
+    // 不保存资料正文、来宾身份或会话凭据；只记同一标签页收起的会议实例与图形标识。
+    try {
+        if (sidebarView.closed && sidebarView.id) sessionStorage.setItem(sidebarStorage, sidebarView.id);
+        else sessionStorage.removeItem(sidebarStorage);
+    } catch (_) { /* 禁用存储时仍可在本页开关 */ }
+    syncSidebarWindow();
+    if (sidebarView.closed) sidebarToggle.focus({preventScroll: true});
+    else document.querySelector('#stageSidebar .ss-close').focus();
+}
+sidebarNarrow.addEventListener('change', syncSidebarWindow);
+// 让位事件先于 show-agent 同一轮的 viewer 注册，下一微任务再读角色。
+window.addEventListener('kunyu-stage-media-standby', () => queueMicrotask(syncSidebarWindow));
+window.addEventListener('kunyu-stage-media-granted', syncSidebarWindow);
+
+function sidebarSafeAreaClass(on, wide, inFrame = true) {
     const frame = document.getElementById('videoFrame');
     const bigWrap = document.querySelector('.bigscreen-video-wrap');
     [frame, bigWrap].forEach((node) => {
         if (!node) return;
-        node.classList.toggle('has-sidebar', on);
-        node.classList.toggle('has-wide-table', on && !!wide);
+        const visible = on && (node !== frame || inFrame);
+        node.classList.toggle('has-sidebar', visible);
+        node.classList.toggle('has-wide-table', visible && !!wide);
     });
 }
 
@@ -4088,7 +4250,7 @@ function cancelSidebarHide() {
 // 广播资料版式：side = 数字人左 / 资料右两栏；over_shoulder = 画面右侧
 // 卡片；full = 全屏图形（只允许编导台显式 TAKE）。视频尺寸只由 CSS 构图
 // 改变，不再用“浮层盖住数字人”的做法。
-function setStageGraphicLayout(on, layout) {
+function setStageGraphicLayout(on, layout, inFrame = true) {
     const wraps = [
         document.getElementById('videoFrame'),
         document.querySelector('.bigscreen-video-wrap'),
@@ -4097,9 +4259,10 @@ function setStageGraphicLayout(on, layout) {
     const wrapClass = on ? ('graphic-' + layoutName) : '';
     wraps.forEach((node) => {
         if (!node) return;
-        node.classList.toggle('has-graphic', !!on);
+        const visible = on && (node !== wraps[0] || inFrame);
+        node.classList.toggle('has-graphic', !!visible);
         node.classList.remove('graphic-side', 'graphic-over', 'graphic-full');
-        if (wrapClass) node.classList.add(wrapClass);
+        if (visible) node.classList.add(wrapClass);
     });
     const panelClass = layoutName === 'side' ? 'is-docked'
         : layoutName === 'full' ? 'is-full' : 'is-over';
@@ -4130,18 +4293,21 @@ function showStageSidebar(payload) {
     if (!text) return;
     const headTitle = String(payload.title || '').trim();
     const sig = String(payload.sig || '');
+    const id = payload.graphicId
+        ? JSON.stringify([window.ShowAgent?.meetingInstance?.() || '', payload.graphicId]) : '';
     if (sig && sig === _sidebarDismissedSig) return;
     // 同一合成单元的 TTS start/end 都带同一份 _display_text：内容没变且
     // 面板仍可见时保留 DOM 与阅读位置；已收起时允许资料恢复后重新出现。
-    if (sig && sig === _sidebarSig && stageSidebarVisible()) {
+    if (sig && sig === _sidebarSig && sidebarView?.id === id && text === _sidebarLastText
+            && payload.layout === sidebarView.layout && stageSidebarVisible()) {
         // 这一条资料仍然有效：取消任何待执行的自动收起。
         // 若关闭计时已经开始（is-visible 已被摘掉），要把它补回来，
         // 否则会先淡出、1.5s 后再弹一次。
         cancelSidebarHide();
         stageSidebarRoots().forEach((root) => {
-            if (!root || root.hidden) return;
+            if (!root) return;
             setSidebarHeadTitle(root, headTitle);
-            revealSidebarRoot(root);
+            if (!root.hidden) revealSidebarRoot(root);
         });
         return;
     }
@@ -4170,7 +4336,7 @@ function showStageSidebar(payload) {
         sidebarFill(root, pageBlocks, kind, payload.citations || [], { silent });
         setSidebarHeadTitle(root, headTitle);
         root.classList.toggle('has-wide-table', wideTable);
-        revealSidebarRoot(root);
+        if (root.id === 'bigscreenSidebar') revealSidebarRoot(root);
         shown = true;
     });
     if (!shown) return;
@@ -4184,18 +4350,15 @@ function showStageSidebar(payload) {
         clearTimeout(_sidebarFrameTimer);
         _sidebarFrameTimer = null;
     }
-    sidebarSafeAreaClass(true, wideTable);
-    // 只有 Show Control 的资料带 layout；旧的 host/channel 路径保持原覆盖层。
-    if (payload.layout) setStageGraphicLayout(true, payload.layout);
-    const sheetMode = !!(window.matchMedia
-        && window.matchMedia('(max-width: 900px)').matches);
-    document.body.classList.toggle('sidebar-sheet-open', sheetMode);
-    if (sheetMode) {
-        const stageCard = document.querySelector('.stage-card');
-        if (stageCard) stageCard.classList.add('stage-card-static');
+    let closed = !!id && sidebarView?.id === id && sidebarView.closed;
+    if (sidebarView?.id !== id) {
+        try {
+            if (id && !sidebarView && sessionStorage.getItem(sidebarStorage) === id) closed = true;
+            else sessionStorage.removeItem(sidebarStorage);
+        } catch (_) {}
     }
-    const layout = document.querySelector('.stage-layout');
-    if (layout) layout.classList.add('has-sidebar');
+    sidebarView = { id, closed, wideTable, layout: payload.layout };
+    syncSidebarWindow();
 }
 
 function hideStageSidebar(clear, options) {
@@ -4212,6 +4375,15 @@ function hideStageSidebar(clear, options) {
         return;
     }
     _sidebarShownAt = 0;
+    if (!sidebarToggle.hidden && (document.activeElement === sidebarToggle ||
+            document.activeElement?.closest('#stageSidebar'))) {
+        document.getElementById('manageTrigger').focus({preventScroll: true});
+    }
+    if (sidebarView?.closed && sidebarView.id) {
+        try { sessionStorage.removeItem(sidebarStorage); } catch (_) {}
+    }
+    sidebarView = null;
+    syncSidebarWindow();
     setStageGraphicLayout(false);
     stageSidebarRoots().forEach((root) => concealSidebarRoot(root, clear));
     if (_sidebarFrameTimer) clearTimeout(_sidebarFrameTimer);
@@ -4227,6 +4399,10 @@ function hideStageSidebar(clear, options) {
 }
 
 function closeStageSidebar() {
+    if (sidebarView && isPersonalStagePage()) {
+        if (!sidebarView.closed) toggleStageSidebar();
+        return;
+    }
     // 记住用户关掉的是哪一条；同一句的 start/end 重复事件不再弹回。
     _sidebarDismissedSig = _sidebarSig;
     // 焦点在面板里时关闭，把焦点还给触发它的按钮，避免下一次 Tab 从页首开始。
@@ -4278,6 +4454,7 @@ function applyProgramGraphic(graphic, scene) {
         text: program.text,
         citations: program.citations || [],
         source: 'show',
+        graphicId: /^[\w.-]{1,96}$/.test(program.id || '') ? String(program.id) : '',
         sig: 'show|' + String(program.id || '') + '|' + page + '/' + pages,
         page: page,
         paginate: true,
@@ -5340,6 +5517,8 @@ function leaveNativeBigscreen() {
 
 // 由 show-agent 实际应用控制状态后才获得 data-show-caption-mode；加载脚本并非已经接管。
 function syncDirectedProjection() {
+    syncSidebarWindow();
+    syncCoverExperience();
     const on = !!(programOutputRequested && document.fullscreenElement
         && window.__kunyuShowControl && document.body.hasAttribute('data-show-caption-mode')
         && document.body.classList.contains('bigscreen-on'));
@@ -5550,6 +5729,7 @@ document.addEventListener('keydown', (e) => {
     const settings = document.getElementById('captionSettings');
     if (settings && !settings.hidden) return;
     const side = document.getElementById('stageSidebar');
+    if (document.querySelector('#manageDropdown:not([hidden]), dialog[open], #guestStandby:not([hidden])')) return;
     if (side && !side.hidden) closeStageSidebar();
 }, true);
 // 客屏待机是编导台远程控制的；控制通道断掉时，现场可用 Esc 兜底退出，
@@ -5564,40 +5744,60 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ─── 管理工作台下拉 ───────────────────────────────────────
+let manageOpener = null;
+// 安全画面、整屏资料等可在工作台展开时盖住待机页；焦点不能留在被盖住的链接上。
+const coverVisibility = new ResizeObserver(([entry]) => {
+    if (manageOpener === entry.target && !entry.contentRect.width) setManageMenu(null);
+});
+function setManageMenu(opener) {
+    if (manageOpener?.id === 'coverExperience') {
+        coverVisibility.disconnect();
+        document.querySelector('#manageDropdown :focus')?.blur();
+    }
+    manageOpener = opener;
+    if (opener?.id === 'coverExperience') coverVisibility.observe(opener);
+    document.getElementById('manageDropdown').hidden = !opener;
+    for (const id of ['manageTrigger', 'coverExperience']) {
+        document.getElementById(id).setAttribute('aria-expanded', String(!!opener));
+    }
+}
+
+function syncCoverExperience() {
+    const button = document.getElementById('coverExperience');
+    // 独立模式仍由「开始连接」负责接入；投屏和只读观众不展示操作入口。
+    button.hidden = !isPersonalStagePage() || window.__kunyuStandalone || connState !== 'idle'
+        || document.body.classList.contains('audience-standby');
+    if (button.hidden && manageOpener === button) setManageMenu(null);
+}
+window.addEventListener('kunyu-stage-media-standby', () => queueMicrotask(syncCoverExperience));
+window.addEventListener('kunyu-stage-media-granted', syncCoverExperience);
+
 function toggleManageMenu(event) {
-    if (event) event.stopPropagation();
-    const trigger = document.getElementById('manageTrigger');
-    const dropdown = document.getElementById('manageDropdown');
-    if (!trigger || !dropdown) return;
-    const open = dropdown.hidden;
-    dropdown.hidden = !open;
-    trigger.setAttribute('aria-expanded', String(open));
+    event.stopPropagation();
+    const button = event.currentTarget;
+    const cover = button.id === 'coverExperience';
+    if (cover && (!isPersonalStagePage() || !button.getClientRects().length)) return;
+    setManageMenu(manageOpener && (!cover || manageOpener === button) ? null : button);
+    if (cover && manageOpener) document.querySelector('#manageDropdown [role="menuitem"]').focus();
 }
 document.addEventListener('click', (event) => {
-    const trigger = document.getElementById('manageTrigger');
-    const dropdown = document.getElementById('manageDropdown');
-    if (!trigger || !dropdown || dropdown.hidden) return;
-    if (event.target.closest('#manageMenu')) return;
-    dropdown.hidden = true;
-    trigger.setAttribute('aria-expanded', 'false');
+    if (manageOpener && !event.target.closest('#manageMenu')) setManageMenu(null);
+});
+document.addEventListener('focusin', (event) => {
+    if (manageOpener?.id === 'coverExperience' && !event.target.closest('#manageMenu, #coverExperience')) setManageMenu(null);
 });
 document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    const trigger = document.getElementById('manageTrigger');
-    const dropdown = document.getElementById('manageDropdown');
-    if (!dropdown || dropdown.hidden) return;
-    dropdown.hidden = true;
-    trigger.setAttribute('aria-expanded', 'false');
-    trigger.focus();
-});
+    if (event.key !== 'Escape' || !manageOpener) return;
+    const button = manageOpener;
+    if (button.id === 'coverExperience') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }
+    setManageMenu(null);
+    (button.getClientRects().length ? button : document.getElementById('manageTrigger')).focus();
+}, true);
 document.querySelectorAll('#manageDropdown a').forEach((link) => {
-    link.addEventListener('click', () => {
-        const trigger = document.getElementById('manageTrigger');
-        const dropdown = document.getElementById('manageDropdown');
-        if (!dropdown) return;
-        dropdown.hidden = true;
-        if (trigger) trigger.setAttribute('aria-expanded', 'false');
-    });
+    link.addEventListener('click', () => setManageMenu(null));
 });
 
 // 假在线看门狗：显示“直播中”但 10 秒没有新解码帧 → 自动重连

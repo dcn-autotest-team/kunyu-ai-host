@@ -1972,6 +1972,7 @@
     let programmeVoices = {};
     let programmeCoverage = {avatar: '', voices: {}};
     let programmeBusy = false;
+    let programmeReadId = 0;
 
     function programmeStatus(text, error) {
         setText('programmeStatus', text);
@@ -2059,13 +2060,25 @@
     }
 
     async function loadProgramme(options = {}) {
+        const readId = ++programmeReadId;
+        programme = null;
+        setDisabled('btnProgrammeSave', true);
         if (!options.quiet) programmeStatus('正在读取节目设置…');
         try {
             const [progPayload, avatarPayload] = await Promise.all([
                 api('/api/programme'),
                 api('/api/avatar'),
             ]);
-            programme = progPayload.data || {};
+            if (readId !== programmeReadId) return;
+            if (typeof progPayload.data?.voice !== 'string') throw new Error('未读到节目音色，请重新打开节目设置');
+            let voices = {};
+            try {
+                const voicePayload = await api('/api/host/voices', {timeout: 20000});
+                voices = voicePayload.data || {};
+            } catch (err) {
+                // 音色库不可达时仍保留已保存的选项。
+            }
+            if (readId !== programmeReadId) return;
             const avatars = (avatarPayload.data && avatarPayload.data.avatars) || [];
             programmeAvatars = avatars.filter((item) => {
                 if (!item || item.status !== 'completed') return false;
@@ -2073,13 +2086,10 @@
                     || item.avatar_id.startsWith('tpl_')
                     || item.avatar_id === 'wave_stage_man';
             });
-            try {
-                const voicePayload = await api('/api/host/voices', {timeout: 20000});
-                programmeVoices = voicePayload.data || {};
-            } catch (err) {
-                programmeVoices = {};
-            }
+            programmeVoices = voices;
+            programme = progPayload.data;
             renderProgramme();
+            setDisabled('btnProgrammeSave', programmeBusy);
             loadProgrammeCoverage();
             if (!options.quiet) {
                 const current = programmeAvatars.find((item) => item.renderable);
@@ -2087,16 +2097,20 @@
                     + '；音色：' + (programme.voice || '服务端默认'));
             }
         } catch (err) {
+            if (readId !== programmeReadId) return;
+            programme = null;
             programmeStatus('读取失败：' + err.message, true);
         }
     }
 
     async function saveProgramme() {
-        if (programmeBusy) return;
+        if (programmeBusy || !programme) return;
         const avatarSel = $('programmeAvatar');
         const voiceSel = $('programmeVoice');
+        // 未载入选项时 select.value 也是 ""，不能误当作主动恢复默认。
+        if (!voiceSel || voiceSel.selectedIndex < 0) return programmeStatus('请先选择音色', true);
         const wantedAvatar = avatarSel ? avatarSel.value : '';
-        const wantedVoice = voiceSel ? voiceSel.value : '';
+        const wantedVoice = voiceSel.value;
         const currentAvatar = (programmeAvatars.find((item) => item.renderable) || {}).avatar_id || '';
         programmeBusy = true;
         setDisabled('btnProgrammeSave', true);
@@ -2131,7 +2145,7 @@
                 + (err.message || '未知错误'), true);
         } finally {
             programmeBusy = false;
-            setDisabled('btnProgrammeSave', false);
+            setDisabled('btnProgrammeSave', !programme);
         }
     }
 
@@ -2142,7 +2156,7 @@
             voiceSel.addEventListener('change', updateProgrammeVoiceNote);
         }
         openDrawer('programme', '节目设置');
-        loadProgramme();
+        if (!programmeBusy) loadProgramme();
     }
 
     function openDrawer(panel, title) {

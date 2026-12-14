@@ -133,6 +133,39 @@ async def _sentences(res, *, early_question=False):
         raise ValueError
 
 
+async def _opening_wav_header(reader):
+    """Read to the first PCM sample; never look for 'data' inside metadata."""
+    riff = await reader.readexactly(12)
+    if riff[:4] != b"RIFF" or riff[8:] != b"WAVE":
+        raise ValueError
+    fmt = None
+    # FFmpeg commonly writes LIST/INFO between fmt and data. Treating that
+    # as an unsupported codec would synthesize the same clause a second time.
+    # Bound both reads and iteration, including empty chunks and odd padding.
+    budget = 16 * 1024
+    for _ in range(18):  # fmt, data and at most 16 metadata chunks
+        kind, size = struct.unpack("<4sI", await reader.readexactly(8))
+        if kind == b"data":
+            if fmt is None:
+                raise ValueError
+            return (*fmt, size)
+        if kind == b"fmt ":
+            if fmt is not None:
+                raise ValueError
+            if size != 16:
+                return None
+            fmt = struct.unpack("<HHIIHH", await reader.readexactly(size))
+        elif kind in (b"LIST", b"JUNK"):
+            padded = size + size % 2
+            budget -= padded + 8
+            if budget < 0:
+                raise ValueError
+            await reader.readexactly(padded)
+        else:
+            return None  # preserve preview for other WAV layouts
+    raise ValueError
+
+
 async def _opening_audio(request, client, text, event):
     """Stream a short opening clause on the existing authorized turn.
 
@@ -175,20 +208,18 @@ async def _opening_audio(request, client, text, event):
             raise ValueError
         reader = res.content
         try:
-            head = await reader.readexactly(44)
+            header = await _opening_wav_header(reader)
         except asyncio.IncompleteReadError as exc:
             raise ValueError from exc
-        # Only canonical mono/stereo PCM16 WAV can use this fast path. Do not play
-        # arbitrary data as PCM. Inline frames always contain whole samples.
-        fmt, encoding, channels, rate, bps, align, bits = struct.unpack_from("<IHHIIHH", head, 16)
-        width = 2 * channels
-        if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
-            raise ValueError
-        if (head[12:16] != b"fmt " or head[36:40] != b"data"
-                or rate not in (16000, 24000, 48000) or channels not in (1, 2)
-                or (fmt, encoding, bps, align, bits) != (16, 1, rate * width, width, 16)):
+        if header is None:
             return False
-        size = struct.unpack_from("<I", head, 40)[0]
+        # Only mono/stereo PCM16 WAV can use this fast path. Do not play
+        # arbitrary data as PCM. Inline frames always contain whole samples.
+        encoding, channels, rate, bps, align, bits, size = header
+        width = 2 * channels
+        if (rate not in (16000, 24000, 48000) or channels not in (1, 2)
+                or (encoding, bps, align, bits) != (1, rate * width, width, 16)):
+            return False
         maximum = min(1024 * 1024, rate * width * 20)
         # Streamed WAV may have no final length until EOF.
         known = size not in (0, 0xFFFFFFFF)

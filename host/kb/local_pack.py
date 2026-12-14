@@ -45,7 +45,7 @@ from host.kb.base import (
     validate_meeting_id,
 )
 
-from host.kb.pack_db import delete_pack, get_pack, load_chunks, save_chunks, upsert_pack
+from host.kb.pack_db import delete_pack, get_pack, load_chunks, probe_pack, save_chunks, upsert_pack
 from host.minutes.store import meeting_db_path
 
 KB_DIR = Path(os.getenv("KB_DIR", "meeting_host/kb"))
@@ -499,8 +499,20 @@ class LocalPackProvider:
         logger.info("[KB] imported legacy pack %s chunks=%d", meeting_id, len(chunks))
         return get_pack(meeting_id, self.db_path)
 
+    def probe_status(self, meeting_id: str) -> Dict:
+        """Preflight must not trigger _pack's legacy import or create a DB."""
+        meeting_id = validate_meeting_id(meeting_id)
+        pack = probe_pack(meeting_id, self.db_path)
+        data = self._status(meeting_id, pack)
+        data["has_text"] = bool(pack.get("has_text"))
+        data["failed"] = pack.get("status") == "failed"
+        return data
+
     def status(self, meeting_id: str) -> Dict:
         meeting_id = validate_meeting_id(meeting_id)
+        return self._status(meeting_id, self._pack(meeting_id))
+
+    def _status(self, meeting_id, pack):
         base = {
             "provider": self.name,
             "meeting_id": meeting_id,
@@ -511,7 +523,6 @@ class LocalPackProvider:
             "brief_ready": False,
             "error": "",
         }
-        pack = self._pack(meeting_id)
         if not pack:
             return base
         base.update({

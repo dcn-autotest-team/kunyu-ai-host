@@ -6,6 +6,7 @@ import os
 import struct
 import unittest
 import wave
+from contextlib import AsyncExitStack
 from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -58,8 +59,11 @@ class Opening(unittest.IsolatedAsyncioTestCase):
 
         app = web.Application()
         app.router.add_post("/v1/audio/speech", tts)
-        self.tts = TestServer(app)
-        await self.tts.start_server()
+        # Python 3.10 has no TestCase.enterContext. Unwind the nested environment
+        # patches before StreamTurn restores its own model and relay settings.
+        stack = AsyncExitStack()
+        self.addAsyncCleanup(stack.aclose)
+        self.tts = await stack.enter_async_context(TestServer(app))
         self.opt = SimpleNamespace(tts="omnitts", TTS_SERVER=str(self.tts.make_url("/")),
                                    REF_FILE="zh_meet_m01")
         original = relay.setup_home_voice_chat
@@ -70,16 +74,13 @@ class Opening(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(relay, "setup_home_voice_chat", configure):
             await stream.StreamTurn.asyncSetUp(self)
+        stack.push_async_callback(stream.StreamTurn.asyncTearDown, self)
         self.hold.set()
         self.tail = ["第二句。"]
-        self.enterContext(patch.dict(os.environ, {"KUNYU_HOME_CHAT_STREAM_AUDIO": "1",
-                                                   "MAGPIE_API_KEY": "model-only-secret"}))
-        self.saved = self.enterContext(patch("server.programme_state.load", return_value={}))
-
-    async def asyncTearDown(self):
-        self.pause.set()
-        await stream.StreamTurn.asyncTearDown(self)
-        await self.tts.close()
+        stack.enter_context(patch.dict(os.environ, KUNYU_HOME_CHAT_STREAM_AUDIO="1",
+                                      MAGPIE_API_KEY="model-only-secret"))
+        self.saved = stack.enter_context(patch("server.programme_state.load", return_value={}))
+        stack.callback(self.pause.set)
 
     async def turn(self, **opts):
         return await self.session.post(self.path, headers=self.headers, json={

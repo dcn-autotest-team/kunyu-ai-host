@@ -107,7 +107,7 @@
         /* ── 卡片网格 ───────────────────────────────────────── */
         .tpl-grid {
             display: grid; gap: 16px;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
         }
         .tpl-card { padding: 0 !important; margin-bottom: 0 !important; }
         /* 进场：错峰 60ms 淡入上移；悬停时画面轻微推近 */
@@ -127,11 +127,6 @@
         }
         .tpl-media video, .tpl-media img {
             width: 100%; height: 100%; object-fit: cover; display: block; background: #000;
-        }
-        .tpl-poster-tag {
-            position: absolute; left: 10px; bottom: 10px; padding: 2px 8px;
-            border-radius: 6px; font-size: 11px; color: #FFFFFF;
-            background: rgba(8, 9, 12, .62); backdrop-filter: blur(6px);
         }
         .tpl-body { display: flex; flex-direction: column; gap: 10px; flex: 1; padding: 14px 16px 16px; }
         .tpl-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -171,13 +166,6 @@
             background: var(--kt-surface-2, #F4F4F5);
             border: 1px solid var(--kt-border-2, #F1F1F3);
         }
-        .tpl-pkg {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
-            padding: 6px 8px; border-radius: 7px; overflow-wrap: anywhere;
-            color: var(--kt-text-4, #A1A1AA);
-            background: var(--kt-surface-2, #F4F4F5);
-            border: 1px dashed var(--kt-border, #E4E4E7);
-        }
         .tpl-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
         .btn-primary-custom, .btn-outline-custom {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -208,11 +196,6 @@
             border-top: 1px solid var(--kt-border-2, #F1F1F3);
             color: var(--kt-text-3, #71717A); font-size: 13px; line-height: 1.9;
         }
-        .tpl-foot b { color: var(--kt-text-2, #3F3F46); font-weight: 600; }
-        .tpl-foot .tpl-pkg { display: inline-block; padding: 1px 6px; }
-        .tpl-legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0; font-size: 12px; }
-        .tpl-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-        .tpl-rule { height: 1px; background: var(--kt-border-2, #F1F1F3); margin: 12px 0; }
 
         /* ── 切换遮罩 ───────────────────────────────────────── */
         .mask {
@@ -259,7 +242,7 @@
         .tpl-preview.open { display: flex; }
         .tpl-preview-panel {
             position: relative; display: flex; flex-direction: column;
-            width: min(880px, 100%); max-height: 90vh; overflow-y: auto;
+            width: min(880px, 100%); min-width: 0; max-height: 90vh; overflow-y: auto;
             border-radius: 26px; border: 1px solid var(--kt-border, #E4E4E7);
             background: rgba(20, 21, 25, .68); color: var(--kt-text-1, #18181B);
             box-shadow: 0 40px 100px -36px rgba(0, 0, 0, .78), 0 2px 0 rgba(255, 255, 255, .06) inset;
@@ -339,7 +322,6 @@
             color: var(--kt-text-2, #3F3F46); font-weight: 600;
             font-variant-numeric: tabular-nums;
         }
-        .tpl-preview-meta .tpl-pkg { grid-column: 1 / -1; }
         .tpl-preview-foot {
             display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
             padding: 14px 26px 18px; margin-top: auto;
@@ -371,6 +353,7 @@
             .current-chip { white-space: normal; overflow-wrap: anywhere; }
             /* 预览浮层窄屏：标题优先，类型/同步点收紧，元数据单列 */
             .tpl-preview { padding: 14px; }
+            .tpl-preview-close, .tpl-preview-foot button { min-width: 44px; min-height: 44px; }
             .tpl-preview-head { gap: 8px; padding: 16px 14px 10px 18px; }
             .tpl-preview-title { font-size: 15px; }
             .tpl-preview-kind { padding: 2px 7px; font-size: 10px; }
@@ -405,13 +388,11 @@
         <div class="page-head">
             <div>
                 <h1>数字人模板库</h1>
-                <p>
-                    从 <b>01-30-.mp4</b> 拆分：3m13s / 1280×720 / 25fps，共 <b>30 个动作片段</b>，归并为 <b>10 个主播场景</b>。已去掉左下角烧录标签；T13/T25 重新裁成胸像，人脸更大。
-                </p>
+                <p>点形象预览。会议室选 <b>T16</b>，演播室选 <b>T13</b>。</p>
             </div>
             <div class="page-head-side">
                 <span class="tpl-count">共 10 个模板</span>
-                <span class="current-chip" id="currentLine">当前生产：读取中…</span>
+                <span class="current-chip" id="currentLine" role="status">正在读取当前形象…</span>
             </div>
         </div>
 
@@ -422,8 +403,8 @@
         </figure>
 
         <div class="tpl-notice">
-            <b>可以直接在本页选模板。</b>点卡片上的「使用此模板」会切换生产：热切换 18830 形象（模型常驻，约 1–2 秒），并断开当前已打开的画面；<b>会议进行中不可切换</b>。切换成功后自动打开会议主持页，点「打开画面」即可看效果。只有当前生产的那张卡显示「当前使用」置灰，其他模板都可以点；T07 是吉祥物，只保留视频预览。T07 蓝鲸吉祥物 MuseTalk 人脸检测失败，仅保留视频模板。
-            <div class="meeting-hint" id="meetingHint">会议正在进行，模板切换已暂时禁用；结束会议后再选。</div>
+            选好后点「使用此模板」。<b>切换会断开当前画面</b>，完成后自动进入会议主持页。
+            <div class="meeting-hint" id="meetingHint">会议进行中，只能预览。请在会议结束后切换形象。</div>
         </div>
 
         <article class="tpl-notice" aria-label="内置舞台主持">
@@ -434,21 +415,7 @@
         <div class="tpl-grid" id="grid"></div>
 
         <footer class="tpl-foot">
-            <div class="tpl-rule"></div>
-            <b>构建结果：</b>9 个 MuseTalk 可用包（T01/T04/T10/T13/T16/T19/T22/T25/T28）+ 1 个视频模板（T07）。
-            每个主播另有两个动作片段（挥手/倾听/点头/致谢等），共 30 个 3.8s 片段，源文件在
-            <span class="tpl-pkg">data/avatar_src/templates/clips_720p/</span>。
-            <div class="tpl-legend">
-                <span><i style="background:var(--kt-red,#D7001B)"></i>推荐 / 当前生产</span>
-                <span><i style="background:var(--kt-text-4,#A1A1AA)"></i>插画风格（MuseTalk 可驱动，但不是照片级）</span>
-                <span><i style="background:var(--kt-warning,#B45309)"></i>仅视频（非人类/无脸）</span>
-            </div>
-            <div class="tpl-rule"></div>
-            <b>切换建议：</b>T16 坐姿会议室男主持（人脸 217×294，最贴近会议主持场景，首选推荐）；T13 暖光演播室女主持（人脸 219×303，演播室质感最好，可随时切换）。
-            T01 与旧 v4 同一舞台，但 v4 是原生 1080p/18.2s。
-            <b>想要自然待机请选 380 帧 / 15.2s 的照片级模板</b>（T16/T13/T01/T19/T22/T28）；T04、T10 是 95 帧 / 3.8s 的动作片段，循环更频繁；T04/T25 是插画风格，动作幅度有限，观感会更僵。
-            <div class="tpl-rule"></div>
-            <button class="btn-outline-custom" type="button" onclick="useTemplate('wave_stage_man')">回滚到 wave_stage_man v4（18.2s 品牌舞台原版）</button>
+            <button class="btn-outline-custom" id="restoreTemplate" type="button" disabled onclick="useTemplate('wave_stage_man')">恢复品牌舞台原版</button>
         </footer>
     </main>
 
@@ -456,7 +423,7 @@
         <div class="mask-card">
             <div class="spinner"></div>
             <h3 id="maskTitle">正在切换数字人…</h3>
-            <p id="maskText">正在热切换形象，约 1–2 秒。请不要关闭页面。</p>
+            <p id="maskText">请稍候，不要关闭页面。</p>
         </div>
     </div>
 
@@ -472,7 +439,7 @@
             <figure class="tpl-preview-stage" id="tplPreviewStage"></figure>
             <div class="tpl-preview-meta" id="tplPreviewMeta"></div>
             <footer class="tpl-preview-foot">
-                <p id="tplPreviewHint">仅预览画面，不会切换生产；切换请点卡片上的「使用此模板」。</p>
+                <p id="tplPreviewHint">预览不会更换当前形象。</p>
                 <button class="btn-outline-custom" type="button" id="tplPreviewDismiss">关闭</button>
             </footer>
         </div>
@@ -480,16 +447,16 @@
 
     <script>
         const DATA = [
-            {n:"01", id:"tpl_stage_man", name:"品牌舞台男主持", scene:"品牌舞台 · 全身", face:"120×160", frames:"380 帧 / 15.2s", acts:["待机","开场挥手","倾听"], tag:"info", tagText:"与 v4 同场景", video:"t01.mp4", pkg:"tpl_stage_man"},
-            {n:"04", id:"tpl_stage_man_illustrated", name:"品牌舞台插画男主持", scene:"品牌舞台 · 插画", face:"124×194", frames:"95 帧 / 3.8s", acts:["开场挥手","讲解","点头"], tag:"illus", tagText:"插画", video:"t04.mp4", pkg:"tpl_stage_man_illustrated"},
-            {n:"07", id:"", name:"鲲泰蓝鲸吉祥物", scene:"品牌舞台 · 3D 吉祥物", face:"人脸检测失败", frames:"95 帧 / 3.8s", acts:["开场挥手","点头","讲解"], tag:"video", tagText:"仅视频", video:"t07.mp4", pkg:"—", posterOnly:true},
-            {n:"10", id:"tpl_datacenter_woman", name:"数据中心女主持", scene:"数据中心 · 讲解", face:"143×210", frames:"95 帧 / 3.8s", acts:["讲解","致谢","倾听"], tag:"info", tagText:"单动作", video:"t10.mp4", pkg:"tpl_datacenter_woman"},
-            {n:"13", id:"tpl_warm_studio_woman", name:"暖光演播室女主持", scene:"暖光演播室 · 胸像", face:"219×303", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"rec", tagText:"推荐", video:"t13.mp4", pkg:"tpl_warm_studio_woman"},
-            {n:"16", id:"tpl_meeting_room_man", name:"坐姿会议室男主持", scene:"会议室 · 坐姿", face:"217×294", frames:"380 帧 / 15.2s", acts:["待机","点头","倾听"], tag:"rec", tagText:"推荐", video:"t16.mp4", pkg:"tpl_meeting_room_man", demo:"t16_live_demo_face.mp4"},
-            {n:"19", id:"tpl_white_studio_woman", name:"白棚女主持", scene:"白棚 · 全身", face:"122×168", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"info", tagText:"白棚", video:"t19.mp4", pkg:"tpl_white_studio_woman"},
-            {n:"22", id:"tpl_dark_stage_man", name:"深蓝灯光舞台男主持", scene:"深蓝灯光舞台", face:"148×203", frames:"380 帧 / 15.2s", acts:["待机","点头","倾听"], tag:"info", tagText:"舞台", video:"t22.mp4", pkg:"tpl_dark_stage_man"},
-            {n:"25", id:"tpl_warm_illustrated_woman", name:"暖色插画女主持", scene:"暖色插画 · 胸像", face:"267×354", frames:"380 帧 / 15.2s", acts:["待机","点头","倾听"], tag:"illus", tagText:"插画", video:"t25.mp4", pkg:"tpl_warm_illustrated_woman"},
-            {n:"28", id:"tpl_led_hall_man", name:"LED 演播厅男主持", scene:"LED 演播厅", face:"126×170", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"info", tagText:"LED", video:"t28.mp4", pkg:"tpl_led_hall_man"}
+            {n:"01", id:"tpl_stage_man", name:"品牌舞台男主持", scene:"品牌舞台 · 全身", acts:["待机","开场挥手","倾听"], tag:"info", tagText:"舞台", video:"t01.mp4", pkg:"tpl_stage_man"},
+            {n:"04", id:"tpl_stage_man_illustrated", name:"品牌舞台插画男主持", scene:"品牌舞台 · 插画", acts:["开场挥手","讲解","点头"], tag:"illus", tagText:"插画", video:"t04.mp4", pkg:"tpl_stage_man_illustrated"},
+            {n:"07", id:"", name:"鲲泰蓝鲸吉祥物", scene:"品牌舞台 · 3D 吉祥物", acts:["开场挥手","点头","讲解"], tag:"video", tagText:"仅预览", video:"t07.mp4", pkg:"—", posterOnly:true},
+            {n:"10", id:"tpl_datacenter_woman", name:"数据中心女主持", scene:"数据中心 · 讲解", acts:["讲解","致谢","倾听"], tag:"info", tagText:"讲解", video:"t10.mp4", pkg:"tpl_datacenter_woman"},
+            {n:"13", id:"tpl_warm_studio_woman", name:"暖光演播室女主持", scene:"暖光演播室 · 胸像", acts:["待机","倾听","致谢"], tag:"rec", tagText:"推荐", video:"t13.mp4", pkg:"tpl_warm_studio_woman"},
+            {n:"16", id:"tpl_meeting_room_man", name:"坐姿会议室男主持", scene:"会议室 · 坐姿", acts:["待机","点头","倾听"], tag:"rec", tagText:"推荐", video:"t16.mp4", pkg:"tpl_meeting_room_man", demo:"t16_live_demo_face.mp4"},
+            {n:"19", id:"tpl_white_studio_woman", name:"白棚女主持", scene:"白棚 · 全身", acts:["待机","倾听","致谢"], tag:"info", tagText:"白棚", video:"t19.mp4", pkg:"tpl_white_studio_woman"},
+            {n:"22", id:"tpl_dark_stage_man", name:"深蓝灯光舞台男主持", scene:"深蓝灯光舞台", acts:["待机","点头","倾听"], tag:"info", tagText:"舞台", video:"t22.mp4", pkg:"tpl_dark_stage_man"},
+            {n:"25", id:"tpl_warm_illustrated_woman", name:"暖色插画女主持", scene:"暖色插画 · 胸像", acts:["待机","点头","倾听"], tag:"illus", tagText:"插画", video:"t25.mp4", pkg:"tpl_warm_illustrated_woman"},
+            {n:"28", id:"tpl_led_hall_man", name:"LED 演播厅男主持", scene:"LED 演播厅", acts:["待机","倾听","致谢"], tag:"info", tagText:"LED", video:"t28.mp4", pkg:"tpl_led_hall_man"}
         ];
 
         // 卡片主体渲染口径（E2E-14 / IMP-03，2026-12-11 验收契约）：.tpl-media 仅声明
@@ -501,26 +468,24 @@
                 <div class="tpl-media" role="button" tabindex="0" aria-haspopup="dialog" aria-label="预览 T${t.n} ${t.name}">
                     <span class="tpl-preview-cue" aria-hidden="true">预览</span>
                     ${t.posterOnly
-                        ? `<img src="/assets/templates/${t.video.replace(".mp4",".jpg")}" alt="${t.name}" loading="lazy"><span class="tpl-poster-tag">仅视频</span>`
+                        ? `<img src="/assets/templates/${t.video.replace(".mp4",".jpg")}" alt="${t.name}" loading="lazy">`
                         : `<video src="/assets/templates/${t.video}" poster="/assets/templates/${t.video.replace(".mp4",".jpg")}" muted autoplay loop playsinline preload="metadata"></video>`}
                 </div>
                 <div class="tpl-body">
                     <div class="tpl-title-row">
                         <h2 class="tpl-title">T${t.n} ${t.name}</h2>
                         <span class="tpl-tags">
-                            <span class="tpl-tag current">当前生产</span>
+                            <span class="tpl-tag current">使用中</span>
                             <span class="tpl-tag ${t.tag}">${t.tagText}</span>
                         </span>
                     </div>
                     <div class="tpl-meta">
-                        <div>场景：<b>${t.scene}</b> · 人脸：<b>${t.face}</b></div>
-                        <div>素材：<b>${t.frames}</b> · 动作：<b>${t.acts.length} 个</b></div>
+                        <div>场景：<b>${t.scene}</b></div>
                     </div>
                     <div class="tpl-acts">${t.acts.map(a=>`<span class="tpl-act">${a}</span>`).join('')}</div>
-                    <div class="tpl-pkg">包：${t.pkg}</div>
                     <div class="tpl-actions">
                         ${t.demo ? `<a class="btn-outline-custom" href="/assets/templates/${t.demo}" target="_blank" rel="noopener">▶ 实拍口播 5 秒</a>` : ''}
-                        <button class="use-btn ${t.pkg === "—" ? "btn-outline-custom" : "btn-primary-custom"}" type="button" data-avatar="${t.pkg}" onclick="useTemplate('${t.pkg}')" ${t.pkg === "—" ? "disabled title=\"该模板没有人脸，MuseTalk 无法驱动，仅视频预览\"" : ""}>${t.pkg === "—" ? "仅视频，不可上播" : "使用此模板"}</button>
+                        <button class="use-btn ${t.pkg === "—" ? "btn-outline-custom" : "btn-primary-custom"}" type="button" data-avatar="${t.pkg}" disabled onclick="useTemplate('${t.pkg}')">${t.posterOnly ? "仅预览，不能主持" : "使用此模板"}</button>
                     </div>
                 </div>
             </div>
@@ -528,6 +493,13 @@
 
         let currentAvatar = "";
         let meetingRunning = false;
+        let stateError = '正在读取当前形象…';
+
+        function templateName(id) {
+            if (id === 'wave_stage_man') return '品牌舞台原版';
+            const t = DATA.find(item => item.id && item.id === id);
+            return t ? `T${t.n} ${t.name}` : '其他形象';
+        }
 
         function showMask(title, text) {
             document.getElementById('maskTitle').textContent = title;
@@ -557,7 +529,7 @@
             const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             previewVideo = null;
             if (t.posterOnly || reduced) {
-                previewStage.innerHTML = `<img src="${poster}" alt="${t.name}"><span class="tpl-poster-tag">仅视频</span>`;
+                previewStage.innerHTML = `<img src="${poster}" alt="${t.name}">`;
             } else {
                 previewStage.innerHTML = `<video src="/assets/templates/${t.video}" poster="${poster}" muted loop playsinline controls autoplay></video>`;
                 previewVideo = previewStage.querySelector('video');
@@ -568,10 +540,10 @@
             }
             previewMeta.innerHTML = `
                 <div>场景：<b>${t.scene}</b></div>
-                <div>人脸：<b>${t.face}</b></div>
-                <div>素材：<b>${t.frames}</b></div>
-                <div>动作：<b>${t.acts.join(' / ')}</b></div>
-                <div class="tpl-pkg">包：${t.pkg}</div>`;
+                <div>动作：<b>${t.acts.join(' / ')}</b></div>`;
+            document.getElementById('tplPreviewHint').textContent = t.posterOnly
+                ? '这个形象仅供预览，不能担任主持。请选其他模板。'
+                : '预览不会更换当前形象。';
             previewOverlay.classList.add('open');
             previewOverlay.setAttribute('aria-hidden', 'false');
             document.body.style.overflow = 'hidden';
@@ -635,8 +607,8 @@
         });
 
         function renderState() {
-            const nameById = {};
-            DATA.forEach(t => { nameById[t.id] = `T${t.n} ${t.name}`; });
+            const blocked = meetingRunning || !!stateError;
+            document.getElementById('restoreTemplate').disabled = blocked || currentAvatar === 'wave_stage_man';
             document.querySelectorAll('.tpl-card').forEach(card => {
                 const id = card.dataset.id || '';
                 const isCurrent = !!id && id === currentAvatar;
@@ -644,45 +616,59 @@
                 const btn = card.querySelector('.use-btn');
                 if (!btn) return;
                 if (card.dataset.avatar === '—') {
-                    btn.textContent = '仅视频，不可上播';
                     btn.disabled = true;
                     btn.classList.remove('is-current');
                     return;
                 }
                 if (isCurrent) {
                     btn.textContent = '当前使用';
-                    btn.title = '当前生产正在使用这个形象，无需重复切换';
                     btn.classList.add('is-current');
                     btn.disabled = true;
                 } else {
                     btn.textContent = '使用此模板';
                     btn.classList.remove('is-current');
-                    btn.disabled = meetingRunning;
+                    btn.disabled = blocked;
                 }
             });
             const line = document.getElementById('currentLine');
-            line.textContent = currentAvatar
-                ? `当前生产：${nameById[currentAvatar] || currentAvatar}（${currentAvatar}）`
-                : '当前生产：读取失败，请刷新';
-            line.title = line.textContent;
+            const summary = stateError || (currentAvatar
+                ? `当前形象：${templateName(currentAvatar)}`
+                : '未找到当前形象');
+            if (line.textContent !== summary) line.textContent = summary;
             document.getElementById('meetingHint').style.display = meetingRunning ? 'block' : 'none';
         }
 
+        // 已收到新一轮状态时，丢弃迟到的旧响应（包括错误）；慢网下不等所有请求结束。
+        let refreshSeq = 0, appliedSeq = 0;
         async function refreshState() {
+            const seq = ++refreshSeq;
             try {
                 const [avatarsRes, statusRes] = await Promise.all([
                     fetch('/api/avatar', {cache: 'no-store'}),
                     fetch('/api/host/status', {cache: 'no-store'}),
                 ]);
-                const avatars = (await avatarsRes.json()).data.avatars || [];
-                const st = (await statusRes.json()).data || {};
-                const cur = avatars.find(a => a.renderable === true);
+                const denied = [avatarsRes, statusRes].some(res => res.status === 401 || res.status === 403);
+                if (!avatarsRes.ok || !statusRes.ok) throw new Error(denied ? 'denied' : 'unavailable');
+                const avatars = await avatarsRes.json();
+                const status = await statusRes.json();
+                const st = status.data;
+                if (avatars.code !== 0 || !Array.isArray(avatars.data?.avatars) ||
+                    status.code !== 0 || typeof st?.running !== 'boolean') throw new Error('unavailable');
+                const cur = avatars.data.avatars.find(a => a.renderable === true);
+                if (seq < appliedSeq) return;
                 currentAvatar = cur ? cur.avatar_id : '';
-                const state = (st.brain || {}).state;
-                meetingRunning = (st.running === true) || (state && state !== 'idle' && state !== 'closed');
+                const state = st.brain?.state;
+                meetingRunning = st.running || !!(state && state !== 'idle' && state !== 'closed');
+                stateError = '';
             } catch (e) {
-                console.error('refresh state failed', e);
+                if (seq < appliedSeq) return;
+                currentAvatar = '';
+                meetingRunning = false;
+                stateError = e?.message === 'denied'
+                    ? '仅可预览。需要切换形象，请联系管理员授权。'
+                    : '暂时无法确认状态，仅可预览。正在重试…';
             }
+            appliedSeq = seq;
             renderState();
         }
 
@@ -690,26 +676,30 @@
             return KunyuDialog.once('useTemplate:' + 'switch', () => useTemplateOnce(avatarId));
         }
 
+        function switchError(status) {
+            if (status === 401 || status === 403) return '没有切换权限。请联系管理员授权后重试。';
+            if (status === 409) return '当前无法切换。请确认会议已结束，且没有其他人正在切换形象。';
+            if (status === 400) return '这个模板暂时不可用。请换一个模板，或联系管理员。';
+            return '未能确认切换结果。请先核对当前形象，再重试。';
+        }
+
         async function useTemplateOnce(avatarId) {
-            if (!avatarId || avatarId === '—') return;
+            if (!avatarId || avatarId === '—' || stateError || currentAvatar === avatarId) return;
             if (meetingRunning) {
                 await KunyuDialog.notice('会议正在进行，切换会打断主持。请等会议结束后再切换。');
                 return;
             }
             const shortLoop = ['tpl_stage_man_illustrated', 'tpl_datacenter_woman'].includes(avatarId);
             const illustrated = ['tpl_stage_man_illustrated', 'tpl_warm_illustrated_woman'].includes(avatarId);
-            const warning = (shortLoop
-                ? '\n\n注意：这是 95 帧 / 3.8s 的动作片段，循环较频繁；想要自然待机建议选 380 帧 / 15.2s 的模板。'
-                : '')
-                + (illustrated
-                ? '\n\n这是插画风格，动作幅度和真实感有限，观感会比照片级更僵；想要自然建议选 T16 或 T13。'
-                : '');
-            if (!await KunyuDialog.ask('切换数字人？', '切换到「' + avatarId + '」约需 1–2 秒，会断开当前已打开的画面。' + warning, '切换形象')) return;
-            if (meetingRunning) {
-                await KunyuDialog.notice('会议已开始，未切换形象。');
+            const name = templateName(avatarId);
+            const warning = (shortLoop ? '\n\n动作重复较快，适合短时讲解。' : '')
+                + (illustrated ? '\n\n插画风格，动作较少。偏好自然动作可选 T16 或 T13。' : '');
+            if (!await KunyuDialog.ask('切换数字人？', `将切换到「${name}」，已打开的画面会断开。` + warning, '切换形象')) return;
+            if (meetingRunning || stateError || currentAvatar === avatarId) {
+                await KunyuDialog.notice(stateError || (meetingRunning ? '会议已开始，未切换形象。' : '已在使用该形象。'));
                 return;
             }
-            showMask('正在切换数字人…', `正在加载 ${avatarId}，约 1–2 秒。请不要关闭页面。`);
+            showMask('正在切换数字人…', `正在加载「${name}」，请不要关闭页面。`);
             try {
                 const res = await fetch('/api/avatar/activate', {
                     method: 'POST',
@@ -717,17 +707,17 @@
                     body: JSON.stringify({avatar_id: avatarId}),
                 });
                 const data = await res.json().catch(() => ({}));
-                if (!res.ok || data.code !== 0) {
+                if (!res.ok || data?.code !== 0) {
                     hideMask();
-                    await KunyuDialog.notice(data.msg || `切换失败（HTTP ${res.status}）`);
+                    await KunyuDialog.notice(switchError(res.status));
                     refreshState();
                     return;
                 }
-                showMask('切换成功', `已切换到 ${avatarId}，正在打开画面…`);
+                showMask('已切换形象', `已切换到「${name}」，正在打开会议主持页…`);
                 setTimeout(() => { location.href = '/host.html'; }, 600);
-            } catch (e) {
+            } catch {
                 hideMask();
-                await KunyuDialog.notice('网络错误：' + (e.message || e));
+                await KunyuDialog.notice(switchError());
                 refreshState();
             }
         }

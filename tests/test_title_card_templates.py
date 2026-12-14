@@ -4,6 +4,7 @@ No live event, physical display, microphone or renderer is involved.
 import os
 import tempfile
 import unittest
+from contextlib import AsyncExitStack
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -28,16 +29,19 @@ class TitleCards(unittest.IsolatedAsyncioTestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         # The usual meeting cleanup watch would clear a stand-alone test screen.
-        self.enterContext(patch.object(show_routes, "MEETING_WATCH_SEC", 3600))
-        self.enterContext(patch.dict(os.environ, KUNYU_REHEARSAL_ROOT=root.name,
-                                     KUNYU_CONTROL_TOKEN="", EVENT_CONTROL_TOKEN=""))
+        # TestCase.enterContext / enterAsyncContext require Python 3.11; CI uses 3.10.
+        stack = AsyncExitStack()
+        self.addAsyncCleanup(stack.aclose)
+        stack.enter_context(patch.object(show_routes, "MEETING_WATCH_SEC", 3600))
+        stack.enter_context(patch.dict(os.environ, KUNYU_REHEARSAL_ROOT=root.name,
+                                       KUNYU_CONTROL_TOKEN="", EVENT_CONTROL_TOKEN=""))
         app = web.Application()
         show_routes.setup_show_routes(app, state_path=root.name + "/state.json",
                                       audit_path=root.name + "/audit.log")
         app.router.add_static("/", path=str(WEB))
-        server = await self.enterAsyncContext(TestServer(app))
+        server = await stack.enter_async_context(TestServer(app))
         self.base = str(server.make_url("")).rstrip("/")
-        pw = await self.enterAsyncContext(async_playwright())
+        pw = await stack.enter_async_context(async_playwright())
         self.browser = await pw.chromium.launch(executable_path=os.getenv("KUNYU_CHROMIUM") or None)
         self.addAsyncCleanup(self.browser.close)
 

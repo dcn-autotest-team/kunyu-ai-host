@@ -71,6 +71,74 @@ class HostControls(unittest.TestCase):
         target = self.page.locator(selector)
         target.tap() if self.touch else target.click()
 
+    def test_host_header_and_agenda_targets(self):
+        for width in (320, 390, 1366):
+            for theme in ("light", "dark"):
+                with self.subTest(width=width, theme=theme):
+                    p = self.open_host(width, theme, "/kunyu/")
+                    toolbar = p.locator(".kt-header-actions")
+                    toggle = p.locator("#hostMoreToggle")
+                    links = p.locator("#hostMoreActions a:visible")
+                    self.assertEqual(toggle.is_visible(), self.touch)
+                    if self.touch:
+                        self.assertEqual(links.count(), 0)
+                        self.press("#hostMoreToggle")
+                        self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
+                    self.assertEqual(links.count(), 4)
+                    self.assertTrue(toolbar.evaluate("e => e.clientWidth >= e.scrollWidth"))
+                    controls = toolbar.locator(":is(a, button):visible")
+                    self.assertEqual(controls.count(), 8 if self.touch else 7)
+                    self.assertTrue(controls.evaluate_all("""(nodes, min) => nodes.every(el => {
+                        const r = el.getBoundingClientRect();
+                        return r.left >= 0 && r.right <= innerWidth && r.width >= min && r.height >= min &&
+                            el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+                    })""", 44 if self.touch else 32))
+                    if self.touch:
+                        links.first.press("Escape")
+                        self.assertEqual(links.count(), 0)
+                        self.assertTrue(toggle.evaluate("e => e === document.activeElement"))
+                    self.press("#kunyuThemeToggle")
+                    self.assertEqual(p.locator("html").get_attribute("data-theme"),
+                                     "dark" if theme == "light" else "light")
+                    self.press("#kunyuThemeToggle")
+                    self.assertEqual(p.locator("html").get_attribute("data-theme"), theme)
+                    self.press(".kt-header-actions button[onclick='openKbManage()']")
+                    self.press("#kbManageMask [aria-label='关闭会议资料']")
+                    self.assertFalse(p.locator("#kbManageMask.is-open").count())
+
+                    row = "#agendaList .kt-agenda-row:first-child "
+                    self.assertTrue(p.locator(row + "button").evaluate_all(
+                        "buttons => buttons.length === 4 && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)"))
+                    field = p.locator(row + ".kt-agenda-min input")
+                    initial = int(field.input_value())
+                    self.press(row + ".kt-agenda-step:last-child")
+                    self.assertEqual(int(field.input_value()), initial + 1)
+                    self.press(row + ".kt-agenda-step:first-child")
+                    self.assertEqual(int(field.input_value()), initial)
+
+                    grips = p.locator("#agendaList .kt-agenda-grip")
+                    titles = p.locator("#agendaList .kt-agenda-title")
+                    first = titles.first.input_value()
+                    grips.first.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+                    if self.touch:
+                        cdp = p.context.new_cdp_session(p)
+                        for event, grip in (("touchStart", grips.first), ("touchMove", grips.nth(1))):
+                            rect = grip.bounding_box()
+                            cdp.send("Input.dispatchTouchEvent", {"type": event, "touchPoints": [
+                                {"x": rect["x"] + rect["width"]/2, "y": rect["y"] + rect["height"]/2}]})
+                        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                        cdp.detach()
+                    else:
+                        grips.first.drag_to(grips.nth(1))
+                    self.assertEqual(titles.nth(1).input_value(), first)
+                    grips.nth(1).press("ArrowUp")
+                    self.assertEqual(titles.first.input_value(), first)
+                    self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    self.assertEqual(p.evaluate("captureCalls"), 0)
+                    self.assertEqual(self.posts, [])
+                    self.assertEqual(self.errors, [])
+                    p.close()
+
     def test_actions_are_explicit_and_use_the_existing_frame_gate(self):
         for width, theme, path in [(390, "dark", "/kunyu/"), (1366, "light", "/")]:
             with self.subTest(width=width):

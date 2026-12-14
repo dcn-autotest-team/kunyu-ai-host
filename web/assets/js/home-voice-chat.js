@@ -7,6 +7,10 @@
   const retry = dlg.querySelector('[data-retry]'), home = entry.parentElement;
   const interrupt = dlg.querySelector('[data-interrupt]');
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
+  // Explicit comparison only. Starting a private call authorizes the
+  // first turn, never any of the following turns in the event demo.
+  const turnDemo = q.get('voice_turn_demo') === '1';
+  const nextTurn = dlg.querySelector('[data-next-turn]');
   let session = null, viewer = false, granted = false, meetingRunning = false;
   function privatePage() {
     // 入口只看“是不是普通可交互页面”：投放/观众/全屏/大屏态排除；普通首页与舞台控制页都显示。
@@ -19,23 +23,35 @@
   // 会议进行中首页不提供私有对话入口：事实源 /api/host/status.running。
   // 只在带会议阶段浮层的真实首页/舞台页轮询；抽出的纯对话页没有会议上下文，
   // 不向 host/show 发请求，避免把私有对话页接进控制面。
-  let statusBusy = false;
+  let statusRequest = null;
   function meetingPage() { return Boolean(document.getElementById('meetingPhaseOverlay')); }
-  async function refreshMeeting() {
-    if (statusBusy || !meetingPage() || !privatePage()) return;
-    statusBusy = true;
+  async function refreshMeeting(beforeMic = false) {
+    if (!meetingPage()) return true;
+    if (!privatePage() || (statusRequest && !beforeMic)) return false;
+    // A click must not inherit an old in-flight poll's cached idle verdict.
+    statusRequest?.abort();
+    const request = statusRequest = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 3500);
     try {
       const response = await fetch(localUrl('api/host/status'), {cache:'no-store', credentials:'same-origin',
-        mode:'same-origin', redirect:'error'});
-      if (!response.ok) return;
+        mode:'same-origin', redirect:'error', signal:request.signal});
+      if (!response.ok) return false;
       const body = await response.json();
-      const running = !!(body && body.data && body.data.running);
-      if (running === meetingRunning) return;
-      meetingRunning = running;
-      sync();
+      const running = body?.data?.running;
+      if (request.signal.aborted || typeof running !== 'boolean' ||
+          (body.code !== undefined && body.code !== 0)) return false;
+      if (running !== meetingRunning) {
+        meetingRunning = running;
+        sync();
+      }
+      return !running;
     } catch (_) {
-      // 状态不可达时保留上一次判断：会议中宁可晚一点恢复入口，也不误开麦克风。
-    } finally { statusBusy = false; }
+      // A failed poll keeps the last display state; it never authorizes a new mic.
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      if (statusRequest === request) statusRequest = null;
+    }
   }
   function pollMeeting() {
     if (!meetingPage()) return;
@@ -49,6 +65,7 @@
     cancelAnswer(s);
     s.reference = s.room = null; s.rendered.length = 0; s.pre = [];
     if (interrupt) interrupt.hidden = true;
+    if (nextTurn) nextTurn.hidden = true;
     wings(0);
     clearTimeout(s.timer);
     s.abort.abort();
@@ -87,6 +104,7 @@
     clearTimeout(s.timer); s.phase = key; status.textContent = label;
     if (dlg.dataset) dlg.dataset.callPhase = key;
     if (interrupt) interrupt.hidden = !s.turn;
+    if (nextTurn) nextTurn.hidden = !turnDemo || key !== 'ready';
     if (key !== 'reply') wings(0);
     if (deadline) s.timer = setTimeout(() => fail(s, timeoutText), deadline);
   }
@@ -103,6 +121,62 @@
     s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
     phase(s, 'listen', '正在听，请说话…');
   }
+  // Event-demo fallback, not an acoustic classifier. One second of late
+  // reflections plus two 64 ms capture blocks after the reported output path.
+  // This is a bounded contract, NOT a claim that speaker echo has vanished.
+  // Keep the boundary across a close/reopen on this page, but no mic data.
+  let demoReadyAt = 0;
+  function endOfPlayout(s) {
+    if (!turnDemo) return;
+    const latency = (s.ctx.outputLatency || 0) + (s.ctx.baseLatency || 0);
+    const delay = Math.max(0, latency) + 1 + 2 * 1024 / 16000;
+    demoReadyAt = performance.now() + 1000 * delay;
+    s.audioReadyAt = s.ctx.currentTime + delay;
+  }
+  function afterPlayout(s, show) {
+    if (session !== s || !eligible()) return;
+    // On audio focus loss, wall time runs while the render clock freezes.
+    // Neither clock alone can prove that the buffered output has drained.
+    const wall = demoReadyAt - performance.now();
+    const audio = s.audioReadyAt ? (s.audioReadyAt - s.ctx.currentTime) * 1000 : 0;
+    const wait = Math.max(wall, audio);
+    if (wait <= 0) return show();
+    if (wall < -5000) return fail(s, '声音播放已暂停，麦克风已关闭。请重新开始。');
+    if (s.phase !== 'drain') phase(s, 'drain', '麦克风已暂停，稍后可说话');
+    // This timer can reveal a button only. It cannot start the microphone.
+    s.timer = setTimeout(() => afterPlayout(s, show), Math.max(16, Math.ceil(wait)));
+  }
+  function handoff(s, label) {
+    if (!turnDemo) return listen(s);
+    // No mic data or voice detector can reopen the listener. Even a tap
+    // to STOP the current reply never grants a new turn.
+    s.stream.getAudioTracks().forEach(t => { t.enabled = false; });
+    s.pre = []; s.talking = false; s.pcm = null;
+    s.reference = null; s.rendered.length = 0;
+    afterPlayout(s, () => phase(s, 'ready', label));
+  }
+  nextTurn?.addEventListener('click', async event => {
+    const s = session;
+    if (!turnDemo || !event.isTrusted || s?.phase !== 'ready' || !eligible()) return;
+    phase(s, 'verify', '正在确认，请稍候…', 8000, '未能确认对话权限，麦克风已关闭。');
+    try {
+      // The track is still disabled at this point. Check current permission
+      // and meeting role, never reuse an earlier poll or reopen on a timer.
+      const access = await post(s, 'api/home-chat/access');
+      if ((await access.json()).available !== true) throw Error();
+      if (session !== s || !eligible()) return;
+      if (!await refreshMeeting(true)) throw Error();
+      if (session !== s || !eligible()) return;
+      const track = s.stream.getAudioTracks()[0];
+      if (track?.readyState !== 'live' || s.ctx.state !== 'running') throw Error();
+      // The user has expressly taken the floor. Retain the first syllable,
+      // and fence off all audio captured before this fresh authorization.
+      track.enabled = true;
+      listen(s);
+    } catch (_) {
+      fail(s, '暂时无法继续对话，麦克风已关闭。请重试。');
+    }
+  });
   // 公网入口要过 Apache/haproxy 的 WS 隧道：每 20ms 一个 128 采样的 256B 小帧会被拖成
   // “一直听着但没有任何转写”。这里攒够 800 采样（1600B / 50ms）再发，局域网与公网都不受影响。
   const PCM_FRAME = 800;
@@ -546,6 +620,7 @@
       const out = s.play;
       s.play = null; out.onended = null;
       try { out.stop(); } catch (_) {}
+      endOfPlayout(s);
       if (continuing) speaker(s, true);
       out.disconnect();
       turn.finish?.();
@@ -556,7 +631,7 @@
       if (turn.line) turn.line.appendData(marker);
       // Never teach the next turn that an unheard, queued sentence was spoken.
       s.history = [...turn.history, {role:'assistant', content:(turn.heard + marker).slice(0, 1000)}];
-      listen(s);
+      handoff(s, '已打断，麦克风已暂停');
     }
   }
   function frame(s, data, output, at) {
@@ -565,6 +640,19 @@
     // Keep both timelines aligned across recognition and sentence gaps.
     const playbackRms = output ? rememberOutput(s, output) : speaker(s);
     if ((!s.turn && s.phase !== 'listen') || (Number.isFinite(at) && at+.064 <= s.listenAfter)) return;
+    if (turnDemo) {
+      if (s.turn) {
+        // No VAD, pre-roll or ASR while thinking, playing, or between sentences.
+        if (s.play) wings(playbackRms);
+        return;
+      }
+      // A delayed worklet message may straddle the trusted capture boundary.
+      // Keep only samples from the newly authorized turn, not queued echoes.
+      if (!Number.isFinite(at)) return fail(s, '语音输入版本已更新，请刷新页面。');
+      const stale = Math.ceil((s.listenAfter - at) * s.ctx.sampleRate);
+      if (stale >= data.length) return;
+      if (stale > 0) data.fill(0, 0, stale);
+    }
     const rms = level(data);
     if (s.play) wings(playbackRms);
     else if (!s.turn) wings(rms);
@@ -625,6 +713,7 @@
     }
     s.frames += data.length; s.quiet = voiced ? 0 : s.quiet + data.length;
     if (s.quiet >= 11200 || s.frames >= 16 * 16000) {
+      if (turnDemo) s.stream.getAudioTracks().forEach(t => { t.enabled = false; });
       phase(s, 'recognize', '正在识别…', 30000, '语音识别超时，麦克风已关闭。');
       sendPcm(s, new Int16Array(0), true);
       s.ws.send(JSON.stringify({is_speaking:false}));
@@ -694,7 +783,7 @@
     out.connect(s.input, 0, 1);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
-    phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
+    phase(s, 'reply', turnDemo ? '正在回答，结束后点双翼说话' : s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
     if (!turn.line) turn.line = line('鲲语', '');
     turn.line.appendData(text);
     log.scrollTop = log.scrollHeight;
@@ -704,6 +793,7 @@
       out.onended = () => {
         if (s === session && s.turn === turn && s.play === out) {
           speaker(s, true);
+          endOfPlayout(s);
           s.play = null;
           out.disconnect();
           turn.heard += text;
@@ -811,7 +901,7 @@
   }
   async function answer(s, transcript) {
     // Some recognizers return only punctuation for a noise burst.
-    if (!/[^\s\p{P}]/u.test(transcript)) return listen(s);
+    if (!/[^\s\p{P}]/u.test(transcript)) return handoff(s, '没听清，请再说一次');
     const user = {role:'user',content:transcript.slice(0,1000)};
     line('你', user.content);
     const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
@@ -867,7 +957,7 @@
       if (!turn.heard) throw Error('没有收到有效回复。');
       s.history = [...turn.history,{role:'assistant', content:turn.heard}];
       s.turn = null;
-      listen(s);
+      handoff(s, '回答完毕，麦克风已暂停');
     } catch (error) {
       // A failed speculative next sentence must not cut off good audio.
       // Explicit stop, role loss and interruption still settle this immediately.
@@ -895,23 +985,45 @@
       if (s.abort.signal.aborted) aborted(); else changed();
     });
   }
-  async function start() {
+  async function start(event) {
+    if (turnDemo && !event?.isTrusted) return;
     if (session || !eligible()) return;
     retry.hidden = true; log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
     if (!dlg.open) dlg.showModal();
     const s = {abort:new AbortController(),history:[],rendered:[]}; session = s;
+    // A second tap or a fast close/reopen cannot skip output isolation.
+    if (turnDemo && performance.now() < demoReadyAt) {
+      afterPlayout(s, () => {
+        stop();
+        status.textContent = '现在可以重新开始对话';
+        dlg.dataset.callPhase = 'idle';
+        retry.hidden = false;
+      });
+      return;
+    }
     phase(s, 'start', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
     try {
+      if (turnDemo && !nextTurn) throw Error('页面版本已更新，请刷新页面。');
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode)
         throw Error('请使用支持麦克风的浏览器，通过 HTTPS 打开。');
       s.ctx = new AudioContext({sampleRate:16000});
       const unlocked = s.ctx.resume(); unlocked.catch(() => {});
       phase(s, 'access', '正在确认对话权限…', 8000, '无法连接对话服务。');
-      await post(s, 'api/home-chat/access');
+      const access = await post(s, 'api/home-chat/access');
+      if (turnDemo && (await access.json()).available !== true)
+        throw Error('暂时无法确认对话权限，麦克风未开启。');
       if (session !== s) return;
       if (!eligible()) { sync(); return; }
-      phase(s, 'permission', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
-      const requestMic = () => navigator.mediaDevices.getUserMedia({video:false,audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+      const requestMic = async () => {
+        if (meetingPage()) {
+          phase(s, 'access', '正在确认会议状态…');
+          if (!await refreshMeeting(true))
+            throw Error('无法确认会议状态，麦克风未开启。请重试。');
+          if (session !== s || !eligible()) throw Error('麦克风已关闭。返回后可重新开始。');
+        }
+        phase(s, 'permission', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
+        return navigator.mediaDevices.getUserMedia({video:false,audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+      };
       let stream = await requestMic();
       if (session === s && privatePage() && document.hidden) {
         stream.getTracks().forEach(t => t.stop());
@@ -935,8 +1047,12 @@
       if (s.ctx.state === 'running') await unlocked; else await s.ctx.resume();
       if (session !== s) return;
       if (s.ctx.state !== 'running') throw Error('音频未能启动。请点「重新开始」再试。');
-      await s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-paired2'));
+      // The system permission sheet can outlive a meeting start. Recheck alongside
+      // worklet setup, before attaching the stream or opening an ASR connection.
+      const [idle] = await Promise.all([refreshMeeting(true),
+        s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-paired2'))]);
       if (session !== s) return;
+      if (!idle || !eligible()) throw Error('无法确认会议状态，麦克风已关闭。请重试。');
       s.source = s.ctx.createMediaStreamSource(stream);
       s.input = new AudioWorkletNode(s.ctx, 'home-voice-input', {numberOfInputs:2, channelCount:2, channelCountMode:'clamped-max', processorOptions:{paired:true}});
       s.source.connect(s.input); const sink = s.ctx.createGain(); sink.gain.value = 0;

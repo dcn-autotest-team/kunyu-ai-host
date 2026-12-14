@@ -726,6 +726,11 @@ class ShowState:
         with self._lock:
             return self._preflight_data(now)
 
+    def meeting_instance_id(self):
+        """Control-plane hint only. Resolve its authority in MeetingRegistry."""
+        with self._lock:
+            return self._meeting.get("instance_id")
+
     def _control_run_stamp(self):
         # No host module is loaded on a standalone rehearsal installation. A
         # newly started host can belong to the current pre-show, but an ended
@@ -1275,12 +1280,20 @@ class ShowState:
         except Exception:
             pass
 
+    @staticmethod
+    def _guarded_material(args):
+        return (isinstance(args, dict) and "graphic" not in args
+                and args.get("kind") == "material" and "expected_material_meeting" in args)
+
     def _audit_record(self, payload: Dict[str, Any], action: str, actor: str,
                       command_id: str, status: str, *, duplicate: bool = False,
                       result: Optional[Dict[str, Any]] = None,
                       error: Optional[ShowCommandError] = None) -> Dict[str, Any]:
         args = payload.get("args")
         cleaned_args = _clean(args) if isinstance(args, dict) else {}
+        if action == "graphic_preview" and self._guarded_material(args):
+            # A rejected late KB preview must not disclose a previous answer in audit.
+            cleaned_args = {"kind": "material"}
         if isinstance(cleaned_args, dict):
             # 文本类参数在审计里截断，避免审计文件被长台词撑大
             for key in ("text", "question", "note"):
@@ -1585,6 +1598,13 @@ class ShowState:
             mutated = True
 
         elif action == "graphic_preview":
+            if self._guarded_material(args):
+                # Meeting changes need not bump revision. Compare on receipt, after
+                # the normal lease + revision checks, before writing any preview.
+                current = {key: self._meeting.get(key)
+                           for key in ("instance_id", "event_id", "started_at", "running")}
+                if args["expected_material_meeting"] != current:
+                    raise ShowCommandError("会议已变化，请重新检索本场资料", 409, "conflict")
             graphic = self._graphic_args(args, now)
             self._graphic["preview"] = graphic
             if (args.get("compose_deck_preview") is True and graphic["kind"] == "deck"

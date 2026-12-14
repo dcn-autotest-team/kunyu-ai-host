@@ -191,6 +191,7 @@ class HostStopConfirmBrowser(unittest.IsolatedAsyncioTestCase):
         self.stop_calls = []
         self.close_calls = []
         self.stopped = False
+        self.reject_stop = False
         self.no_started_at = False
         self.errors = []
         SHOTS.mkdir(parents=True, exist_ok=True)
@@ -212,8 +213,10 @@ class HostStopConfirmBrowser(unittest.IsolatedAsyncioTestCase):
                 payload["started_at"] = started_at
             return web.json_response({"code": 0, "data": payload})
 
-        async def stop(_request):
-            self.stop_calls.append(time.time())
+        async def stop(request):
+            self.stop_calls.append(await request.text())
+            if self.reject_stop:
+                return web.json_response({"code": "conflict"}, status=409)
             self.stopped = True
             return web.json_response({"code": 0, "data": {"stopped": True}})
 
@@ -412,12 +415,37 @@ class HostStopConfirmBrowser(unittest.IsolatedAsyncioTestCase):
         # 确认后原路径不变：一次 stop → 一次 meeting/close → 自动展开本场纪要。
         self.assertEqual(await self.page.evaluate("window.__stopCalls.length"), 1)
         self.assertEqual(len(self.stop_calls), 1)
+        self.assertEqual(json.loads(self.stop_calls[0]), {"instance_id": "m-d5"})
         self.assertEqual(len(self.close_calls), 1)
         self.assertEqual(json.loads(self.close_calls[0] or "{}"), {"instance_id": "m-d5"})
         self.assertEqual(self.errors, [])
         self.assertEqual(await self.page.evaluate("window.__confirmCalls"), 0)
         self.assertFalse(await self.page.evaluate("() => !!browserCapture"))
         await self.screenshot("D5-after-confirm.png", full_page=False)
+
+    async def test_late_confirmation_target_is_pinned_and_rejection_does_not_close_successor(self):
+        self.reject_stop = True
+        await self.open_host()
+        await self.open_dialog()
+        async with self.page.expect_response(lambda r: r.url.endswith("/api/host/stop")) as pending:
+            await self.page.click("#stopConfirmOk")
+        self.assertEqual((await pending.value).status, 409)
+        await self.page.wait_for_function("() => !stopping")
+        self.assertEqual([json.loads(body) for body in self.stop_calls], [{"instance_id": "m-d5"}])
+        self.assertEqual(self.close_calls, [])
+        self.assertFalse(self.stopped)
+        self.assertEqual(await self.page.evaluate("meetingInstance"), "m-d5")
+        self.assertEqual(self.errors, [])
+
+    async def test_confirm_without_instance_preserves_legacy_bodyless_stop(self):
+        await self.open_host()
+        await self.page.evaluate("() => { meetingInstance = ''; }")
+        await self.open_dialog()
+        await self.page.click("#stopConfirmOk")
+        await self.page.wait_for_selector("#minutesList .kt-minutes-item")
+        self.assertEqual(self.stop_calls, [""])
+        self.assertEqual(self.close_calls, [])
+        self.assertEqual(self.errors, [])
 
     async def test_audio_frames_keep_flowing_while_dialog_open(self):
         """弹层打开 ≥2s 音频帧计数持续增长；取消后继续；确认后按收尾逻辑停止。"""

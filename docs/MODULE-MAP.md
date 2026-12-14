@@ -85,6 +85,7 @@ kb/base.py                   知识库抽象基类
 kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
 kb/pack_db.py                知识包索引库
+kb/relevance.py              编导查资料与主持问答共用的证据筛选
 minutes/engine.py            纪要生成编排
 minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
 minutes/extractor.py         从转写抽摘要与待办
@@ -197,7 +198,8 @@ streamout/base_output.py     输出基类
 capture_app/capture_app.py   Windows 外挂采集（59KB，麦克风 + WASAPI + 自动重连）
 capture_app/aec.py           纯 numpy 回声消除与语音活动检测
 utils/logger.py              统一日志
-utils/recording.py           录制共享定义：异常类型与容器帧率
+utils/recording.py           录制错误、帧率、临时空间与只读查找
+utils/storage.py             部署数据根与独立录像目录（见 deploy/docs/STORAGE-ROOTS.md）
 utils/sensetime.py           商汤 TTS/ASR 客户端 + 本地加密凭据
 utils/llm_compat.py          关思考、截断超长上下文
 utils/trace.py               会议级轻量追踪

@@ -48,6 +48,11 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.running = False
         self.status_hits = 0
+        self.status_http = 200
+        self.release_status = asyncio.Event()
+        self.release_status.set()
+        self.release_access = asyncio.Event()
+        self.release_access.set()
         self.paths = []
         self.html = _markup()
 
@@ -56,9 +61,13 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
 
         async def host_status(request):
             self.status_hits += 1
-            return web.json_response({"code": 0, "data": {"running": self.running}})
+            running = self.running
+            await self.release_status.wait()
+            return web.json_response({"code": 0, "data": {"running": running}},
+                                     status=self.status_http)
 
         async def access(request):
+            await self.release_access.wait()
             return web.json_response({"available": True})
 
         app = web.Application()
@@ -89,6 +98,8 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
         SHOTS.mkdir(parents=True, exist_ok=True)
 
     async def asyncTearDown(self):
+        self.release_status.set()
+        self.release_access.set()
         await self.browser.close()
         await self.pw.stop()
         await self.server.close()
@@ -160,6 +171,81 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
         await self.page.evaluate("document.body.classList.add('bigscreen-on')")
         await self.wait_hidden()
         self.assertTrue(await self.entry.is_hidden())
+
+    async def test_active_status_in_flight_never_opens_mic(self):
+        self.running = True
+        self.release_status.clear()
+        await self.go()
+        await self.wait_status_hits()
+        await self.entry.click()
+        await self.wait_status_hits(2)
+        self.assertEqual(await self.page.evaluate('captureCalls'), 0)
+        self.release_status.set()
+        await self.wait_hidden()
+        self.assertFalse(await self.dialog.is_visible())
+        self.assertEqual(await self.page.evaluate('captureCalls'), 0)
+
+    async def test_unknown_status_retry_requires_explicit_idle(self):
+        self.status_http = 503
+        await self.go()
+        await self.entry.click()
+        retry = self.dialog.locator('[data-retry]')
+        await retry.wait_for()
+        self.assertEqual(await self.page.evaluate('captureCalls'), 0)
+        self.status_http = 200
+        self.running = None  # malformed: not a confirmed idle meeting
+        await retry.click()
+        await self.wait_status_hits(3)
+        await retry.wait_for()
+        self.assertEqual(await self.page.evaluate('captureCalls'), 0)
+        self.running = False
+        await retry.click()
+        # This fixture deliberately refuses any microphone request.
+        await self.page.wait_for_function('captureCalls === 1', timeout=2000)
+        self.assertFalse(any('/api/asr' in url for url in self.paths))
+
+    async def test_meeting_started_during_access_check_blocks_mic(self):
+        self.release_access.clear()
+        await self.go()
+        await self.wait_status_hits()
+        async with self.page.expect_request('**/api/home-chat/access'):
+            await self.entry.click()
+        self.running = True
+        self.release_access.set()
+        await self.wait_hidden(timeout=2000)
+        self.assertEqual(await self.page.evaluate('captureCalls'), 0)
+
+    async def test_close_during_status_check_fences_late_idle(self):
+        self.release_status.clear()
+        await self.go()
+        await self.entry.click()
+        await self.wait_status_hits(2)
+        await self.dialog.locator('[data-stop]').click()
+        self.release_status.set()
+        await self.page.wait_for_timeout(250)
+        self.assertFalse(await self.dialog.is_visible())
+        self.assertEqual(await self.page.evaluate('captureCalls'), 0)
+
+    async def test_meeting_starts_while_permission_is_pending(self):
+        await self.go()
+        await self.page.evaluate("""() => {
+          navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+            window.grant = () => {
+              const ctx = new AudioContext({sampleRate:16000});
+              window.testMic = ctx.createMediaStreamDestination().stream;
+              resolve(testMic);
+            };
+          });
+        }""")
+        sockets = []
+        self.page.on('websocket', lambda ws: sockets.append(ws.url))
+        await self.entry.click()
+        await self.page.wait_for_function('!!window.grant', timeout=2000)
+        self.running = True
+        await self.page.evaluate('grant()')
+        await self.wait_hidden(timeout=2000)
+        self.assertTrue(await self.page.evaluate("testMic.getTracks().every(t=>t.readyState==='ended')"))
+        self.assertEqual(sockets, [])
 
 
 if __name__ == "__main__":

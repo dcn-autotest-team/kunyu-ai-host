@@ -38,7 +38,7 @@ from aiohttp import web
 from server import meeting_session, director_resume_routes
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
-from server.show_materials import MaterialReader
+from server.show_materials import MaterialReader, index_check, probe_index
 from server.show_state import (
     MAX_FRAME_BYTES,
     ShowCommandError,
@@ -64,6 +64,7 @@ MEDIA_CONTROL_GRACE_SEC = 4.0
 
 SHOW_STATE = web.AppKey("show_state", ShowState)
 SHOW_MATERIALS = web.AppKey("show_materials", MaterialReader)
+SHOW_INDEX = web.AppKey("show_index", MaterialReader)
 
 
 def _env_token() -> str:
@@ -885,9 +886,97 @@ async def show_state_get(request: web.Request) -> web.Response:
     return _no_store({"code": 0, "data": state.snapshot()})
 
 
+def _material_meeting(app):
+    registry = app.get("meeting_registry")
+    if registry is None:
+        return None
+    state = get_show_state(app)
+
+    def current():
+        # Never trust a client-supplied event_id. Resolve this single record
+        # on the material worker; don't scan every past meeting on each poll.
+        instance = state.meeting_instance_id()
+        record = registry.get(instance) if instance else None
+        if (record and record.get("instance_id") == instance
+                and record.get("state") in ("starting", "live", "closing")):
+            return record
+        return None
+
+    return current
+
+
+# ProbeManager only checks health, voices and model-list URLs. Keep this
+# separate from ShowState: neither the audience nor stage GO depends on it.
+_ENGINE_LINKS = {
+    "asr": ("语音识别", "转写"),
+    "tts": ("语音合成", "出声"),
+    "llm": ("AI 问答", "回答"),
+    "render": ("画面渲染", "出画"),
+}
+
+
+def _engine_link_state(item, max_age):
+    age = item.get("age_sec")
+    if type(age) not in (int, float) or not 0 <= age <= max_age:
+        return "unknown", "近期状态未确认"
+    status = item.get("status")
+    if status == "down":
+        return "down", "接口检查失败，请先排查"
+    if status == "degraded":
+        return "degraded", "接口返回异常，请先排查"
+    http, latency = item.get("http_status"), item.get("latency_ms")
+    if (status != "up" or type(http) is not int or not 200 <= http < 300
+            or type(latency) not in (int, float) or not 0 <= latency < float("inf")):
+        return "unknown", "近期状态未确认"
+    # Half of the existing two-second HTTP probe budget, not an inference SLA.
+    if latency >= 1000:
+        return "slow", "接口响应慢"
+    return "reachable", "接口可达"
+
+
+def _engine_checks(probes):
+    # Never refresh on demand (including a cold cache) or expose raw URLs,
+    # upstream names/errors or credentials to the desk.
+    try:
+        links = probes.snapshot() if probes is not None else []
+        interval = getattr(probes, "interval", 15)
+    except Exception:
+        links, interval = [], 15
+    # At most two polls old, capped even if an operator extended the interval.
+    if (not isinstance(links, list) or type(interval) not in (int, float)
+            or not 0 < interval < float("inf")):
+        links, interval = [], 15
+    max_age = min(2 * interval, 60)
+    for key, (label, action) in _ENGINE_LINKS.items():
+        matches = [v for v in links if isinstance(v, dict) and v.get("key") == key]
+        item = matches[0] if len(matches) == 1 else {}
+        state, detail = _engine_link_state(item, max_age)
+        if state in ("reachable", "slow"):
+            detail += "，未验证" + action
+        # No model invocation or physical media check: never mark capability OK.
+        yield {"id": key, "label": label, "scope": "engine_link", "state": state,
+               "detail": detail, "critical": False, "ok": False}
+
+
 async def show_preflight_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
-    return _no_store({"code": 0, "data": state.preflight()})
+    # Only the director may inspect a pack. Keep the public stage preflight
+    # available, and never add private KB information to WS state broadcasts.
+    pack = request.query.get("pack", "")
+    if not _authorized(request):
+        if pack:
+            return _unauthorized()
+        status = "private"
+    else:
+        result = await request.app[SHOW_INDEX].read(pack, _material_meeting(request.app))
+        status = result["status"]
+    data = state.preflight()
+    data["checks"].append(index_check(status))
+    # This endpoint also serves the public stage. No additional diagnostics
+    # for anonymous traffic, including installations without a control token.
+    if _env_token() and _authorized(request):
+        data["checks"].extend(_engine_checks(request.app.get("probe_manager")))
+    return _no_store({"code": 0, "data": data})
 
 
 async def show_audit_get(request: web.Request) -> web.Response:
@@ -933,7 +1022,8 @@ async def show_materials(request: web.Request) -> web.Response:
             return _no_store({"code": "invalid", "message": "请输入 1 到 200 字的问题。"}, 400)
         question = question.strip()
     data = await request.app[SHOW_MATERIALS].read(
-        question, request.query.get("pack", ""), request.query.get("scope", ""))
+        question, request.query.get("pack", ""), request.query.get("scope", ""),
+        _material_meeting(request.app))
     return _no_store({"code": 0, "data": data})
 
 
@@ -1249,6 +1339,9 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
 
     app[SHOW_MATERIALS] = MaterialReader()
     app.on_cleanup.append(app[SHOW_MATERIALS].close)
+    # Diagnostics must never take the interactive material search slot.
+    app[SHOW_INDEX] = MaterialReader(probe_index)
+    app.on_cleanup.append(app[SHOW_INDEX].close)
 
     async def _start_meeting_watch(app: web.Application) -> None:
         app[SHOW_MEETING_WATCH] = asyncio.create_task(_meeting_watch_loop(app))

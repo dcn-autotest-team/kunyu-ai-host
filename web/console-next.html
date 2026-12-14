@@ -266,6 +266,12 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks li[data-tone=ok] .mark{color:#63c78a}
 .diag-checks li[data-tone=bad] .mark{color:var(--live)}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
+.diag-head span.engine-warning{white-space:normal;text-align:right}
+.diag-checks .engine-warning,.diag-head span.engine-warning,.diag-checks .kb-warning,.kb-search .kb-warning,.diag-head span.kb-warning{color:var(--live);font-weight:650}
+.kb-search select,.kb-search input{box-sizing:border-box;min-width:0;width:100%;min-height:44px}
+.kb-notice{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.kb-notice small{flex:1 1 11em;overflow-wrap:anywhere}
+.kb-notice button{min-height:44px}
 .host-surface-choice{display:grid;grid-template-columns:minmax(110px,144px) minmax(0,1fr);align-items:center;gap:7px 12px;padding:10px 0 14px;border-bottom:1px solid var(--line)}.host-surface-choice h4{grid-column:1/-1;margin:0}.host-library .host-surface-choice img{grid-column:1;grid-row:2/6;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:6px}.host-surface-choice label{font-size:.78em;color:var(--soft)}.host-surface-choice select,.host-surface-choice button{grid-column:2;min-width:0}.host-surface-choice small{grid-column:1/-1;color:var(--soft)}
 #localStage{display:block;width:100%;aspect-ratio:16/9;border:0;background:#111}
 #program:has(+ #localStage){display:none!important}
@@ -554,6 +560,22 @@ function mountAgendaBoard(root){
 }
 const acceptedPlanKey='kunyu.meeting-agenda.last-handoff';
 let rundownId='',rundownProblem='',meetingWorkspaceKey='';
+// Only this desk tab selects a rehearsal pack. Never infer it from the last
+// meeting or pass an arbitrary KB meeting_id; the server resolves the binding.
+let materialPack=new URLSearchParams(location.search).get('event_pack')||'';
+async function deskRead(path){
+ const token=window.KunyuControlToken?.get?.()||'';
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
+ try{
+   const response=await fetch(path,{cache:'no-store',redirect:'error',signal:controller.signal,headers:token?{'X-Control-Token':token}:{}});
+   if(!response.ok)throw Error(response.status===401?'请在已授权的编导台重试。':'暂时无法读取，请稍后复查。');
+   return (await response.json()).data;
+ }finally{clearTimeout(timer)}
+}
+function deskPreflight(){
+ return deskRead('./api/show/preflight'+(materialPack?'?pack='+encodeURIComponent(materialPack):''));
+}
+const indexWarning=check=>check&&!check.ok&&!['unselected','disabled','private'].includes(check.state);
 const validRundownId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 const newRundownId=()=>{const id=crypto.randomUUID?.()||'plan-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);window.KunyuRehearsalPlan?.remember?.(id);return id};
 let wingsAvailable=false;
@@ -676,8 +698,13 @@ function graphicTakeReady(preview,program){
  return preview.kind!=='deck'||!Number(program.taken_at)||Number(preview.since)>Number(program.taken_at);
 }
 function deckTakeReady(){return graphicTakeReady(liveDeck('preview'),liveDeck('program'))}
+function deckStageTitle(d){
+ // 内置节目单中的待填角色只供编导核对，不是观众要读到的讲者姓名。
+ const placeholder=core.template.some(c=>c.owner===d.speaker&&c.owner.endsWith('（待填）'));
+ return [placeholder?'':d.speaker,d.title].filter(Boolean).join(' · ');
+}
 function stageDeck(d){const payload={compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',page:d.page,pages:d.pages,
- title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title||'演示文稿',
+ title:deckStageTitle(d),text:d.title||'演示文稿',
  ...cueLink(side==='edit'?cueIdOf(taskKey):null)};
  if(rehearsalOn())return rehearsalWrite('graphic_preview',payload,'文稿已送入待播').then(paintDeckMonitor);
  stageSource({...d,kind:'slides',text:d.title||'演示文稿',page:d.page,pages:d.pages,url:KunyuDecks.url(d.id,d.page)});
@@ -954,37 +981,75 @@ if(tab==='materials'){
    const searchBtn=button('检索'),useHit=button('用这段资料');useHit.hidden=true;
    const searchStatus=el('small','');
    searchRow.append(searchBtn,useHit);
-   search.append(el('strong','资料检索'),question,searchRow,searchStatus);
+   const picker=el('select',''),notice=el('div',''),indexInfo=el('small','正在检查资料索引…');
+   picker.hidden=true;picker.setAttribute('aria-label','选择资料包');
+   notice.className='kb-notice';indexInfo.setAttribute('role','status');
+   const recheck=button('复查',()=>readContext());
+   notice.append(indexInfo,recheck);
+   search.append(el('strong','资料检索'),picker,notice,question,searchRow,searchStatus);
    root.append(search);
-   let hit=null,pack='';
+   function materialMeeting(){
+     const m=KunyuRehearsal.state?.meeting||{};
+     return {instance_id:m.instance_id??null,event_id:m.event_id??null,started_at:m.started_at??null,running:!!m.running};
+   }
+   function materialRun(){return JSON.stringify([meetingWorkspaceKey,rundownId,materialMeeting()])}
+   let hit=null,probe=0,query=0,run=materialRun();
    function setStatus(text,tone){searchStatus.textContent=text;searchStatus.style.color=tone==='error'?'var(--live)':''}
+   function clearHit(){
+     query++;hit=null;useHit.hidden=true;search.querySelector('p')?.remove();
+     setStatus('');searchBtn.disabled=false;
+   }
+   async function readContext(reloadChoices=true){
+     const ticket=++probe,valid=()=>ticket===probe&&search.isConnected;
+     clearHit();indexInfo.className='';indexInfo.textContent='正在检查资料索引…';recheck.disabled=true;
+     try{
+       if(reloadChoices){
+         const ctx=await deskRead('./api/show/materials');
+         if(!valid())return;
+         if(ctx.status==='active')materialPack='';
+         picker.hidden=ctx.status!=='choose_pack';
+         picker.replaceChildren(new Option('选择资料包（可选）',''));
+         for(const pack of ctx.packs||[])picker.add(new Option(pack.title+' · '+pack.date,pack.id));
+         picker.value=materialPack;
+       }
+       const data=await deskPreflight();
+       if(!valid())return;
+       const item=data.checks.find(c=>c.id==='kb');
+       indexInfo.classList.toggle('kb-warning',!!indexWarning(item));
+       indexInfo.textContent=item?.detail||'未确认资料索引，请先试查。';
+     }catch{
+       if(valid()){indexInfo.textContent='未能检查资料索引，请复查。';indexInfo.className='kb-warning'}
+     }finally{if(valid())recheck.disabled=false}
+   }
+   picker.onchange=()=>{materialPack=picker.value;readContext(false)};
+   question.oninput=clearHit;
+   readContext();
    async function runSearch(){
      const q=question.value.trim();
      if(!q)return setStatus('先输入要查的问题','error');
+     if(searchBtn.disabled)return;
+     clearHit();
+     const ticket=query,valid=()=>ticket===query&&search.isConnected;
      searchBtn.disabled=true;setStatus('检索中…');
      try{
-       const data=await KunyuRehearsal.materials(q,pack);
-       useHit.hidden=true;hit=null;
+       const data=await KunyuRehearsal.materials(q,materialPack);
+       if(!valid())return;
        if(data.status==='found'){
-         hit={text:data.text,citation:data.citation};
+         hit={text:data.text,citation:data.citation,scope:data.scope,run:materialRun()};
          setStatus('找到：'+(data.citation?.title||'本场资料')+(data.citation?.section?(' · '+data.citation.section):''));
          const quote=document.createElement('p');quote.textContent=data.excerpt||data.text.slice(0,120);
-         search.querySelector('p')?.remove();search.append(quote);useHit.hidden=false;
-       }else if(data.status==='choose_pack'){
-         const packs=data.packs||[];search.querySelector('.pack-row')?.remove();
-         if(packs.length){
-           const row=el('div','');row.className='actions pack-row';
-           for(const item of packs)row.append(button(item.title,()=>{pack=item.id;row.remove();runSearch()}));
-           search.append(row);setStatus('先选用哪套资料');
-         }else setStatus('没有可用资料包');
-       }else if(data.status==='no_match')setStatus('资料里没有直接答案');
+         search.append(quote);useHit.hidden=false;
+       }else if(data.status==='choose_pack')setStatus('请先选择资料包');
+       else if(data.status==='changed'){await readContext();setStatus('会议已变化，请核对资料后重新检索。','error')}
+       else if(data.status==='no_meeting')setStatus('未关联会议或资料包');
+       else if(data.status==='no_match')setStatus('资料里没有直接答案');
        else if(data.status==='empty')setStatus('资料库还没建好');
        else if(data.status==='building')setStatus('资料库构建中，稍后再查');
        else if(data.status==='busy')setStatus('上一次检索还没结束');
        else if(data.status==='timeout')setStatus('检索超时，请重试');
-       else setStatus('资料检索不可用（'+(data.status||'未知')+'）','error');
-     }catch(err){setStatus(err.status>=500?'资料检索不可用':('检索失败：'+err.message),'error')}
-     finally{searchBtn.disabled=false}
+       else setStatus('资料检索暂不可用，请先复查资料索引。','error');
+     }catch(err){if(valid())setStatus('检索失败，请重试。','error')}
+     finally{if(valid())searchBtn.disabled=false}
    }
    searchBtn.onclick=runSearch;
    question.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();runSearch()}});
@@ -1013,7 +1078,7 @@ if(tab==='materials'){
    const available=()=>['avatar_live','lower_third'].includes(KunyuRehearsal.state?.program?.scene);
    const canTake=(p,kind)=>p?.kind===kind&&reviewed(p)&&available()&&graphicTakeReady(p,liveGraphic().program);
    const canClear=(p,kind)=>p?.kind===kind&&!anotherRundown(p);
-   async function change(action,args,label,valid){
+   async function change(action,args,label,valid,accept){
      const state=KunyuRehearsal.state,lease=KunyuRehearsal.status().leaseId,edit=editVersion;
      if(!canStage()||!valid())return;
      graphicBusy=true;refreshGraphicGate();
@@ -1023,6 +1088,7 @@ if(tab==='materials'){
        const result=await checkedOutput(action,args,state,lease,()=>writable()&&valid());
        if(action==='graphic_preview'){
          if(edit!==editVersion||!box.isConnected)return;
+         if(accept){if(!valid())return;accept()}
          approved=stamp(result.state.graphic.preview);
        }else if(!outputConfirmed(result))return note('操作已提交，大屏未确认，请核对大屏','error');
        note(label,'stage');
@@ -1031,15 +1097,37 @@ if(tab==='materials'){
        note('操作未确认，请核对待播和大屏：'+err.message,'error');
      }finally{graphicBusy=false;refreshGraphicGate()}
    }
-   function stageText(citations=[]){
-     const data={text:text(),title:task||'屏幕资料',kind:'material',layout:'side',source:'console',citations};
+   function stageText(chosen=null){
+     const data={text:chosen?chosen.text:text(),title:task||'屏幕资料',kind:'material',layout:'side',source:'console',
+       citations:chosen?.citation?[chosen.citation]:[]};
      const edit=editVersion;
-     return change('graphic_preview',data,'资料已送入预览',()=>!!data.text&&edit===editVersion&&data.text===text());
+     // A meeting change need not bump the show revision. Pin it through
+     // dispatch *and* server receipt; don't replace the operator's draft on 409.
+     if(chosen)data.expected_material_meeting=materialMeeting();
+     const valid=()=>!!data.text&&edit===editVersion&&(chosen?
+       chosen===hit&&chosen.run===materialRun()&&side==='slides'&&tab==='materials':data.text===text());
+     return change('graphic_preview',data,'资料已送入预览',valid,chosen?()=>{
+       area.value=chosen.text;area.dispatchEvent(new Event('input'));
+     }:null);
    }
-   useHit.onclick=()=>{
-     if(!hit||!canStage())return;
-     area.value=hit.text;area.dispatchEvent(new Event('input'));
-     return stageText(hit.citation?[hit.citation]:[]);
+   let checkingHit=false;
+   useHit.onclick=async()=>{
+     if(checkingHit||!hit||!canStage())return;
+     const chosen=hit,edit=editVersion,lease=KunyuRehearsal.status().leaseId,revision=KunyuRehearsal.state.revision;
+     const pack=materialPack;
+     checkingHit=true;useHit.disabled=true;
+     try{
+       const ctx=await deskRead('./api/show/materials'+(pack?'?pack='+encodeURIComponent(pack):'')).catch(()=>null);
+       if(chosen!==hit||!box.isConnected)return;
+       const fresh=await KunyuRehearsal.freshState?.().catch(()=>null);
+       if(chosen!==hit||!box.isConnected||side!=='slides'||tab!=='materials')return;
+       if(!fresh||!chosen.scope||chosen.scope!==ctx?.scope||pack!==materialPack||chosen.run!==materialRun()){
+         clearHit();return setStatus('未确认本场资料，请复查后重新检索。','error');
+       }
+       if(!canStage()||edit!==editVersion||lease!==KunyuRehearsal.status().leaseId||revision!==fresh.revision)
+         return setStatus('文字或播控已变化，原稿未变，请核对后重试。','error');
+       await stageText(chosen);
+     }finally{checkingHit=false;if(box.isConnected)refreshGraphicGate()}
    };
    area.addEventListener('input',()=>{
      editVersion++;
@@ -1068,6 +1156,7 @@ if(tab==='materials'){
    root.append(deckBox);
    paintDeckControls=()=>{
      if(!deckBox.isConnected){paintDeckControls=null;reviewedGraphic=null;return}
+     if(run!==materialRun()){run=materialRun();materialPack='';readContext()}
      const {program,preview:pending}=liveGraphic(),enabled=canStage();
      const isDeck=item=>item?.kind==='deck';
      shown={preview:stamp(pending),program:stamp(program)};
@@ -1079,7 +1168,7 @@ if(tab==='materials'){
      preview.disabled=!enabled||!text();
      take.disabled=!enabled||!canTake(pending,'material');
      clear.disabled=!enabled||!canClear(program,'material');
-     useHit.disabled=!enabled;
+     useHit.disabled=checkingHit||!enabled;
      deckTake.disabled=!enabled||!canTake(pending,'deck');
      deckPrev.disabled=!canPage()||!isDeck(program)||KunyuRehearsal.plannedProgramPage()<=1;
      deckNext.disabled=!canPage()||!isDeck(program)||KunyuRehearsal.plannedProgramPage()>=(program.pages||1);
@@ -1113,7 +1202,7 @@ if(tab==='materials'){
      changed:(d,page)=>{selectedPage={...d,page};refreshGraphicGate()},
      isStaged:(d,page)=>{const p=liveGraphic().preview;return matchPage(p,d,page)&&reviewed(p)},
      stage:d=>change('graphic_preview',{compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',
-       page:d.page,pages:d.pages,title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title,...cueLink(d.cueId)},
+       page:d.page,pages:d.pages,title:deckStageTitle(d),text:d.title,...cueLink(d.cueId)},
        '文稿已送入资料预览',()=>!!selectedPage&&selectedPage.id===d.id&&selectedPage.page===d.page&&selectedPage.cueId===d.cueId)});
    root.append(button('交给正式编导台',handoff));
    return;
@@ -1671,24 +1760,44 @@ async function loadPreflight(meta,body){
  async function pull(){
    if(!body.isConnected){clearInterval(preflightTimer);preflightTimer=null;return}
    try{
-     const response=await fetch('/api/show/preflight',{cache:'no-store'});
-     if(!response.ok)throw Error('HTTP '+response.status);
-     const data=(await response.json()).data||{},checks=Array.isArray(data.checks)?data.checks:[];
+     const data=await deskPreflight(),checks=Array.isArray(data.checks)?data.checks:[];
      if(!body.isConnected)return;
-     meta.textContent=checks.length?('状态 '+(data.status||'—')):'等待预检';
+     const kb=checks.find(c=>c.id==='kb'),warning=indexWarning(kb);
+     const linkAlert=c=>c.scope==='engine_link'&&['down','degraded','slow'].includes(c.state);
+     const needsCheck=checks.some(linkAlert);
+     meta.classList.toggle('kb-warning',!!warning);
+     meta.classList.toggle('engine-warning',needsCheck);
+     meta.textContent=checks.length?('舞台 '+(data.status||'—')+(warning?' · 资料问答待处理':'')+(needsCheck?' · 引擎待查':'')):'等待预检';
      if(!checks.length){body.replaceChildren(el('p','预检服务未返回检查项。'));return}
      const ol=el('ol','');ol.className='diag-checks';
      checks.forEach(check=>{
        const li=el('li',''),mark=el('i',''),msg=el('span','');
        li.dataset.tone=check.ok?'ok':'bad';mark.className='mark';mark.textContent=CHECK_MARK(!!check.ok);
+       if(check.scope==='engine_link'){
+         li.dataset.check=check.id;
+         if(linkAlert(check))li.classList.add('engine-warning');
+         else{li.dataset.tone='neutral';mark.textContent='–'}
+       }
+       if(check.id==='kb'){
+         li.dataset.check='kb';
+         if(warning)li.classList.add('kb-warning');
+         else if(!check.ok){li.dataset.tone='neutral';mark.textContent='–'}
+       }
        msg.className='msg';
-       msg.textContent=(check.label||check.id||'检查')+(check.critical?'（必需）':'')+' · '+(check.detail||'');
+       const detail=check.id==='audio'&&check.detail==='声音输出正常'?'未静音':check.detail;
+       msg.textContent=(check.label||check.id||'检查')+(check.critical?'（必需）':'')+' · '+(detail||'');
        li.append(mark,msg);ol.append(li);
      });
      body.replaceChildren(ol);
-   }catch(err){if(body.isConnected)body.replaceChildren(el('p','预检不可用：'+err.message))}
+     if(kb&&(warning||kb.state==='unselected'||materialPack)){
+       body.append(button(kb.state==='unselected'?'选择资料包':'查看本场资料',()=>document.querySelector('[data-tab="materials"]').click()));
+     }
+   }catch(err){
+     if(body.isConnected){meta.textContent='未确认';body.replaceChildren(el('p','预检不可用，请稍后复查。'))}
+   }
  }
- await pull();preflightTimer=setInterval(pull,10000);
+ await pull();
+ if(body.isConnected&&!$('diagView').hidden)preflightTimer=setInterval(pull,10000);
 }
 async function loadMinutes(meta,body){
  clearInterval(minutesTimer);minutesTimer=null;

@@ -41,6 +41,33 @@ class ConsoleMaterialsTest(MaterialsFixture):
         await self.box.fill(text)
         await self.page.get_by_role("button", name="查找", exact=True).click()
 
+    async def test_normal_entry_rejects_a_weak_hit_and_clears_previous_draft_action(self):
+        self.host = None
+        self.seed_reference()
+        self.add_pack("sample", "demo", "演练会议")
+        await self.page.goto(str(self.client.make_url("/console.html?event_pack=sample&token=desk-test")))
+        await self.page.get_by_role("button", name="仅查看", exact=True).click()
+        await self.page.get_by_role("button", name="工具与诊断").click()
+        await self.page.get_by_role("button", name="查看本场资料").click()
+        box = self.page.locator(".kb-search")
+        await expect(box).to_contain_text("资料索引已就绪")
+        use = box.get_by_role("button", name="用这段资料")
+        for q, expected in [("联调验收谁负责？", "李娜"), ("会议室 WiFi 密码是多少？", ""),
+                            (QUESTION, "周三"), ("今天北京的天气怎么样？", "")]:
+            await box.get_by_role("textbox").fill(q)
+            await expect(use).to_be_hidden()
+            await box.get_by_role("button", name="检索", exact=True).click()
+            if expected:
+                await expect(box.locator("p")).to_contain_text(expected)
+                await expect(use).to_be_visible()
+            else:
+                await expect(box).to_contain_text("资料里没有直接答案")
+                await expect(use).to_be_hidden()
+                await expect(box.locator("p")).to_have_count(0)
+        self.assertEqual(self.posts, ["/api/show/materials"] * 4)
+        self.assertFalse(self.state.audit_items())
+        self.assertFalse(self.errors)
+
     async def test_search_no_lease_then_spoken_draft_never_auto_sends_or_overwrites(self):
         await self.open_lookup()
         await self.search()
