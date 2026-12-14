@@ -2730,12 +2730,17 @@ function hostBriefContext() {
     const live = !!(lastBrain && ['discussing', 'closing'].includes(lastBrain.state));
     const running = !!(lastStatusData && lastStatusData.running) || live;
     const agenda = hostBriefAgendaSource();
-    const currentIds = [meetingInstance, lastBrain && lastBrain.meeting_id,
-        lastStatusData && lastStatusData.meeting_id, kbMeetingId()].filter(Boolean);
+    // 只排除“当前/正在开”的实例；刚结束的会议要能作为上场承接。
+    const ended = !!(lastBrain && lastBrain.state === 'closed') && !lastStatusData.running;
+    const currentIds = [];
+    if (meetingInstance && !ended) currentIds.push(meetingInstance);
+    if (live) currentIds.push(lastBrain.meeting_id);
+    if (lastStatusData.running) currentIds.push(lastStatusData.meeting_id);
+    const ids = currentIds.filter(Boolean);
     return {
         running,
         meetingId: kbMeetingId(),
-        currentIds,
+        currentIds: ids,
         agenda: agenda.items,
         agendaSource: agenda.source,
     };
