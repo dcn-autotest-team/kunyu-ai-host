@@ -1,6 +1,7 @@
 """Two real browser pages, isolated ShowState and converted slide assets; no venue access."""
 import asyncio
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -28,6 +29,9 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name)
+        rehearsal = patch.dict(os.environ, KUNYU_REHEARSAL_ROOT=str(path/'rehearsal'))
+        rehearsal.start()
+        self.addCleanup(rehearsal.stop)
         patcher = patch.object(deck_routes, 'ROOT',path/'decks')
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -63,16 +67,15 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.get_by_label('预览页码').select_option('2')
         await p.locator('#apply').click()
         await expect(p.locator('#preview')).to_have_attribute('aria-label','回顾')
-        await expect(p.locator('#program b')).to_have_text('主持人开场')
+        # 主持人名称已移到监视器标题栏，不能再压到画面和字幕上。
+        await expect(p.locator('#programSource')).to_have_text('主持人开场')
+        await expect(p.locator('#program b')).to_be_empty()
         await p.get_by_role('button',name='交给正式编导台').click()
         await p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         # console.html 现在跳转到新版编导台，文稿库随会话存储带过去。
-        await p.wait_for_url(lambda url: 'console-next.html' in url)
-        # #61 起正式入口先弹一次「接管本场导播？」，授权即接管；未弹时点「接管播控」。
-        if await p.locator('#directorConsent').is_visible():
-            await p.locator('#directorConsentAllow').click()
-        else:
-            await p.locator('#rbAcquire').click()
+        await p.wait_for_url('**/console-next.html?*remote=1*')
+        # 首次交接必须在正式入口授权，不抢在异步弹窗前点被它遮住的按钮。
+        await p.locator('#directorConsentAllow').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
         await p.locator('[data-tab=materials]').click()
         await expect(p.locator('.deck-file')).to_have_count(3)
@@ -120,6 +123,49 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         # 后台翻页：编导台播出条改 program page，大屏跟随同一页。
         await p.locator('#pgNext').click()
         await expect(slide).to_have_attribute('alt', '年度战略发布 · 第 2 页')
+
+    async def test_prepared_slides_hide_template_role_but_keep_speaker(self):
+        # 只测已备文稿，不替代上面两条经过真实 PDF 转换的链路。
+        deck = dict(id='c'*32, title='年度战略发布', pages=2)
+        root = deck_routes.ROOT / deck['id']
+        root.mkdir(parents=True)
+        (root/'meta.json').write_text(json.dumps(deck), encoding='utf-8')
+        for page, color in enumerate(('red', 'blue'), 1):
+            Image.new('RGB', (420, 260), color).save(root/f'{page}.jpg')
+
+        def cue(key, owner, page):
+            return dict(id=key, title='发言'+key, owner=owner, kind='human', minutes=5,
+                        content='欢迎。', backup='', topic='', question='', backupQuestion='',
+                        deck={**deck, 'startPage':page})
+
+        plan = dict(schema='kunyu-kickoff-plan/1', cues=[
+            cue('A', '致辞嘉宾（待填）', 1), cue('B', '李明（主讲）', 2)])
+        stage = await self.browser.new_page()
+        p = await self.browser.new_page(viewport={'width':390, 'height':844})
+        await p.add_init_script(f"""if (window === top)
+            sessionStorage.setItem('kunyu.demo.plan', JSON.stringify({json.dumps(plan)}))""")
+        await stage.goto(self.base+'index.html?show_control=1')
+        await p.goto(self.base+'console-next.html?rehearsal=1&remote=1')
+        await p.locator('#directorConsentAllow').click()
+        await expect(p.locator('#rbLease')).to_contain_text('已接管')
+        slide = stage.locator('#stageDeckPage')
+        for page, title in [(1, '年度战略发布'), (2, '李明（主讲） · 年度战略发布')]:
+            if page == 2:
+                await p.locator('[data-rundown-cue="B"] button').click()
+            await expect(p.locator('#ops .deck-page-image')).to_have_attribute(
+                'alt', f'年度战略发布 · 第 {page} 页')
+            await p.locator('#apply').click()
+            await p.wait_for_function("s=>document.querySelector('#preview.slides')?.style.backgroundImage.includes(s)",
+                                      arg=f"{deck['id']}/{page}.jpg")
+            if page == 1:
+                await expect(slide).to_be_hidden()
+            else:
+                await expect(slide).to_have_attribute('alt','年度战略发布 · 第 1 页')
+            await p.locator('#take').click()
+            await expect(slide).to_be_visible()
+            await expect(slide).to_have_attribute('alt', f'{title} · 第 {page} 页')
+            await stage.wait_for_function("""s=>{const i=document.querySelector('#stageDeckPage');
+                return i.src.endsWith(s)&&i.complete&&i.naturalWidth>0}""", arg=f"{deck['id']}/{page}.jpg")
 
     async def test_upload_from_empty_cue(self):
         p = await self.browser.new_page(viewport={'width':390,'height':844})
