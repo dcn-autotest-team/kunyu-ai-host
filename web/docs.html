@@ -263,6 +263,14 @@
         <section class="docs-card">
             <h2><i class="bi bi-braces"></i> 只读接口</h2>
             <p>以下接口均为 GET，返回 JSON 或 Markdown；设置页读取这些信息时不提交写入请求。</p>
+            <div class="note">
+                <strong>主舞台状态（推荐）</strong> · <code>GET /api/show/state</code><br>
+                看 <code>data.stage.connected</code> 和 <code>stale</code>，分别表示主屏是否连接、心跳是否过期。连接不代表已出画，也不代表会议空闲。
+            </div>
+            <p>
+                <strong>旧舞台状态（已弃用）</strong> · <code>GET /api/control/state</code><br>
+                <code>data.stage.online</code> 要求主屏已连接且心跳新鲜。<code>status</code> 为 <code>unknown</code> 或 <code>stale</code> 时，不要判为就绪或空闲。<code>source</code> 优先取 <code>show</code>，此时不提供旧通道的会话、缩略图、字幕或命令记录，也不转发旧指令。仅旧通道接入时取 <code>control</code>。
+            </p>
             <div class="table-wrap">
                 <table>
                     <thead><tr><th>接口</th><th>用途</th><th>关键字段</th></tr></thead>
