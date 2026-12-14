@@ -764,7 +764,17 @@
             detailRetry.hidden = true;
             detailExtra.replaceChildren();
             var candidates = (body && body.candidates) || [];
-            (body && body.meeting_keys || []).forEach(function (key, index) {
+            var keys = (body && body.meeting_keys) || [];
+            var total = keys.length;
+            var LIMIT = 50;
+            // #213：复用 instance_id 动辄上千场；一次全渲染会到 24k 节点/41 万像素。
+            // 页面只列最近 50 场，完整检索交给历史页的搜索框（服务端分页另协调）。
+            if (total > LIMIT) {
+                detailExtra.appendChild(node('p', 'hist-candidate-note',
+                    '该标识对应 ' + total + ' 场会议，仅列出最近 ' + LIMIT
+                    + ' 场；更早的请用会议历史按日期或标题搜索。'));
+            }
+            keys.slice(0, LIMIT).forEach(function (key, index) {
                 var candidate = candidates[index] || {meeting_key: key};
                 var button = node('button', 'hist-candidate');
                 button.type = 'button';

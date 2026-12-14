@@ -35,3 +35,4 @@ tests.test_public_base_url
 tests.test_metrics_params
 tests.test_client_abort_logging
 tests.test_mobile_typography_static
+tests.test_history_minutes_static
