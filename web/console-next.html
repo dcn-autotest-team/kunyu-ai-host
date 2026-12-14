@@ -676,8 +676,13 @@ function graphicTakeReady(preview,program){
  return preview.kind!=='deck'||!Number(program.taken_at)||Number(preview.since)>Number(program.taken_at);
 }
 function deckTakeReady(){return graphicTakeReady(liveDeck('preview'),liveDeck('program'))}
+function deckStageTitle(d){
+ // 内置节目单中的待填角色只供编导核对，不是观众要读到的讲者姓名。
+ const placeholder=core.template.some(c=>c.owner===d.speaker&&c.owner.endsWith('（待填）'));
+ return [placeholder?'':d.speaker,d.title].filter(Boolean).join(' · ');
+}
 function stageDeck(d){const payload={compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',page:d.page,pages:d.pages,
- title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title||'演示文稿',
+ title:deckStageTitle(d),text:d.title||'演示文稿',
  ...cueLink(side==='edit'?cueIdOf(taskKey):null)};
  if(rehearsalOn())return rehearsalWrite('graphic_preview',payload,'文稿已送入待播').then(paintDeckMonitor);
  stageSource({...d,kind:'slides',text:d.title||'演示文稿',page:d.page,pages:d.pages,url:KunyuDecks.url(d.id,d.page)});
@@ -1113,7 +1118,7 @@ if(tab==='materials'){
      changed:(d,page)=>{selectedPage={...d,page};refreshGraphicGate()},
      isStaged:(d,page)=>{const p=liveGraphic().preview;return matchPage(p,d,page)&&reviewed(p)},
      stage:d=>change('graphic_preview',{compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',
-       page:d.page,pages:d.pages,title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title,...cueLink(d.cueId)},
+       page:d.page,pages:d.pages,title:deckStageTitle(d),text:d.title,...cueLink(d.cueId)},
        '文稿已送入资料预览',()=>!!selectedPage&&selectedPage.id===d.id&&selectedPage.page===d.page&&selectedPage.cueId===d.cueId)});
    root.append(button('交给正式编导台',handoff));
    return;
