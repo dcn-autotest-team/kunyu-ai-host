@@ -81,6 +81,22 @@ def _authorized(request: web.Request, ws: bool = False) -> bool:
         provided = request.headers.get("X-Control-Token", "")
     return hmac.compare_digest(str(provided), token)
 
+def _same_origin(request: web.Request) -> bool:
+    """浏览器舞台页的 Origin 必须与请求 Host 同源；非浏览器客户端无 Origin。
+
+    无令牌的内网演示部署（#177 尚未切换默认鉴权）不能靠 token 区分匿名连接，
+    但浏览器跨站脚本一定会带 Origin，这条挡掉"任意网页借访客浏览器点亮舞台"。
+    带 token 的合法跨源控制不在此限制内。
+    """
+    origin = (request.headers.get("Origin") or "").strip()
+    if not origin:
+        return True
+    try:
+        from urllib.parse import urlsplit
+        return (urlsplit(origin).netloc or "").lower() == request.host.lower()
+    except ValueError:
+        return False
+
 
 def _no_store(payload: Dict[str, Any], status: int = 200) -> web.Response:
     # Lease expiry uses the origin server's clock, not the operator workstation's.
@@ -1137,22 +1153,28 @@ async def show_audio_post(request: web.Request) -> web.Response:
 
 # ─── WebSocket handlers ─────────────────────────────────────────────
 async def show_ws(request: web.Request) -> web.WebSocketResponse:
-    role = str(request.query.get("role") or "stage").strip().lower()
+    role = str(request.query.get("role") or "").strip().lower()
     # operator/display 是控制面/媒体面的新名字；旧 stage/viewer 继续可用。
     display = role == "display"
     role = {"operator": "stage", "display": "viewer"}.get(role, role)
-    if role not in {"stage", "viewer"}:
+    if not role or role not in {"stage", "viewer"}:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         await ws.send_json({"type": "error",
-                            "message": "only role=operator|display（兼容 stage|viewer）"})
-        await ws.close(code=4400, message=b"unexpected role")
+                            "message": "role is required (operator|display, stage|viewer aliases)"})
+        await ws.close(code=4400, message=b"role required or unexpected")
         return ws
     if not _authorized(request, ws=True):
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
+        return ws
+    if role == "stage" and not _env_token() and not _same_origin(request):
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        await ws.send_json({"type": "error", "message": "stage role requires same-origin"})
+        await ws.close(code=4403, message=b"origin rejected")
         return ws
 
     if role == "viewer":
