@@ -292,7 +292,7 @@ dry_migrate() {
   plan "ln -s -- $DEST $LINK_TMP"
   plan "mv -T -- $SRC $BAK"
   plan "mv -T -- $LINK_TMP $SRC"
-  plan "复校验：$SRC(->$DEST) vs $DEST vs $BAK"
+  plan "复校验：链接指向 $DEST + $DEST vs $BAK（软链起点不参与 find）"
   say "保持源数据：改名 $BAK（不删除）；失败自动回退源目录"
 }
 
