@@ -62,12 +62,14 @@
 ### 4.1 签发（兼容扩展）
 
 ```
-GET /api/host/minutes/share?meeting_id=<8..64 位 [A-Za-z0-9_-]>&expires_days=1|7|30
+GET /api/host/minutes/share?meeting_id=<8..64 位 [A-Za-z0-9_-]>&expires_days=1|7
 ```
 
 - `expires_days` 可省略：默认仍是 **24 小时**（`KUNYU_MINUTES_SHARE_TTL_SEC`
-  可覆盖，均封顶 30 天）。显式值只接受 `1` / `7` / `30`，其它（含 `2`、
+  可覆盖，均封顶 7 天）。显式值只接受 `1` / `7`，其它（含 `2`、`8`、
   `1.0`、`abc`、`-1`）→ 400 `invalid_expiry`。
+- **TTL 上限保持 7 天不变**；把它延长属对外安全面变更，需产品负责人
+  决策（#323 协调方 2026-12-15 决定），本 PR 不提供超过 7 天的预设。
 - 成功 `200`：
   ```json
   {"ok": true, "code": 0, "data": {
@@ -157,7 +159,7 @@ Content-Type: application/json
    - `:1810-1827` 纪要抽屉工具栏/“更多”菜单区：加“分享管理”入口与面板，
      展示字段直接用 §4.2 的 `items[]`；
    - 签发调用 `web/host.html:6311` 的 `copyMinutesShareLink()`：
-     查询串加 `&expires_days=<1|7|30>`（默认不传 = 24h），并保存响应
+     查询串加 `&expires_days=<1|7>`（默认不传 = 24h），并保存响应
      `data.id`；
    - 撤销按钮：`POST /api/host/minutes/share/revoke`，body 用当前选中会议的
      `meeting_id` + 行 `id`；成功后重新拉列表；
@@ -167,8 +169,8 @@ Content-Type: application/json
    - `:409-412` 的 `status === 410` 分支已能显示可读错误；建议在
      `codeOf(payload) === 'share_revoked'` 时用“主办方已关闭这条分享链接，
      请联系主办方重新获取”，避免复用“已过期”文案；
-   - `:12-13` 的 `COPY_EXPIRED_TEXT` 仍写“有效期 30 天”，当前默认是 24 小时，
-     建议一并改成“链接已失效或已过期，请联系会议主办方重新获取”。
+   - `:12-13` 的 `COPY_EXPIRED_TEXT` 把有效期写死，且与当前 24 小时默认
+     不符，建议改成“链接已失效或已过期，请联系会议主办方重新获取”。
 3. relay Basic Auth 放行、`/api/public/*` 公网可达性仍属 #253，不在本 PR。
 
 ## 6. 本机验证命令

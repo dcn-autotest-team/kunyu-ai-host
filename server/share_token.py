@@ -46,12 +46,13 @@ logger = logging.getLogger("kunyu.share_token")
 KEY_ENV = "KUNYU_MINUTES_SHARE_KEY"
 TTL_ENV = "KUNYU_MINUTES_SHARE_TTL_SEC"
 PUBLIC_BASE_ENV = "KUNYU_PUBLIC_BASE_URL"
-# 单场纪要分享默认 24 小时（#182，保持不变）。单条撤销上线后（#323），
-# “没有吊销能力所以最长 7 天”的理由不再成立：显式 expires_days 预设最长
-# 30 天；KUNYU_MINUTES_SHARE_TTL_SEC 同样封顶 30 天。
+# TTL 上限保持 7 天（#182；#323 协调方 2026-12-15 决定）：延长属对外安全
+# 面变更，需产品负责人决策，不在代码里默认放宽。单条撤销只负责“撤回”，
+# 不改变有效期上限。默认 24 小时；KUNYU_MINUTES_SHARE_TTL_SEC 与显式
+# expires_days 预设（1/7 天）都封顶 7 天。
 DEFAULT_TTL_SEC = 24 * 3600
-MAX_TTL_SEC = 30 * 24 * 3600
-EXPIRY_PRESETS_DAYS = (1, 7, 30)
+MAX_TTL_SEC = 7 * 24 * 3600
+EXPIRY_PRESETS_DAYS = (1, 7)
 MEETING_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _TAG_BYTES = 16  # 128-bit truncated HMAC tag
 _TAG_B64_LEN = 22  # 16 字节 base64url 无填充长度：末字符 2 位有效 + 4 位填充
@@ -137,8 +138,7 @@ def mint_share_token(meeting_id, *, now=None, ttl_sec=None) -> str | None:
     """签发单场只读 token；密钥缺失或 meeting_id 非法时返回 None。
 
     now 为 Unix 秒（测试可注入）；ttl_sec 默认 24 小时，可被
-    KUNYU_MINUTES_SHARE_TTL_SEC 覆盖；两者都封顶 30 天（MAX_TTL_SEC，
-    与 EXPIRY_PRESETS_DAYS 的 30 天预设一致）。
+    KUNYU_MINUTES_SHARE_TTL_SEC 覆盖；两者都封顶 7 天（MAX_TTL_SEC）。
     返回形如 ``v1.<payload>.<tag>`` 的 ASCII 串，可直接拼进 URL。
     """
     meeting_id = str(meeting_id or "").strip()

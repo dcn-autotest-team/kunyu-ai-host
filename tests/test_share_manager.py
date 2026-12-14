@@ -2,7 +2,7 @@
 
 覆盖：
 - GET /api/host/minutes/share：签发即登记（只存 sha256，不存明文），
-  expires_days 预设 1/7/30（缺省仍是 24h），非法值 400；
+  expires_days 预设 1/7（上限 7 天），缺省仍是 24h，非法值 400；
 - GET /api/host/minutes/share/list：本场链接的创建/到期/访问/最近访问/状态；
 - POST /api/host/minutes/share/revoke：撤销后公开页与单场媒体都 410，
   重复撤销幂等（保留第一次 revoked_at），跨会议/未知 id 404；
@@ -319,7 +319,7 @@ class ShareManagerRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_expires_days_presets_default_and_invalid(self):
         now = time.time()
-        for days in (1, 7, 30):
+        for days in (1, 7):
             resp = await self._issue(MEET_A, expires_days=days)
             self.assertEqual(resp.status, 200, f"days={days}")
             data = (await resp.json())["data"]
@@ -339,7 +339,7 @@ class ShareManagerRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(delta, share_token.DEFAULT_TTL_SEC + 5)
         self.assertGreater(delta, share_token.DEFAULT_TTL_SEC - 10)
 
-        for raw in ("0", "2", "31", "abc", "1.0", "-1"):
+        for raw in ("0", "2", "30", "31", "abc", "1.0", "-1"):
             bad = await self._issue(MEET_A, expires_days=raw)
             self.assertEqual(bad.status, 400, raw)
             body = await bad.json()

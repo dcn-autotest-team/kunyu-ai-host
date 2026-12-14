@@ -1293,7 +1293,7 @@ async def public_bgm(request):
 
 
 async def minutes_share(request):
-    """GET /api/host/minutes/share?meeting_id=...&expires_days=1|7|30。
+    """GET /api/host/minutes/share?meeting_id=...&expires_days=1|7。
 
     签发时登记进分享注册表（撤销/访问统计从此可用）；返回 share_url、
     expires_at 与 share_id（id 只用于管理接口，不是凭证）。
@@ -1307,7 +1307,7 @@ async def minutes_share(request):
         presets = {str(day) for day in share_token.EXPIRY_PRESETS_DAYS}
         if raw_days not in presets:
             return _share_error(
-                "invalid_expiry", "expires_days 只支持 1 / 7 / 30 天", 400)
+                "invalid_expiry", "expires_days 只支持 1 / 7 天", 400)
         ttl_sec = int(raw_days) * 24 * 3600
     if not share_token.configured():
         return _share_error("share_unavailable", "分享链接未配置", 503)
