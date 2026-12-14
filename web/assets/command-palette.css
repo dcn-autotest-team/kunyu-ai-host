@@ -8,6 +8,13 @@
 .kunyu-cmd__note[hidden],
 .kunyu-cmd-toast[hidden] { display: none !important; }
 
+/* 只在本组件内归一盒模型：真实手机安全区内边距不能把全屏面板撑出视口。 */
+.kunyu-cmd,
+.kunyu-cmd *,
+.kunyu-cmd-trigger,
+.kunyu-cmd-trigger *,
+.kunyu-cmd-toast { box-sizing: border-box; }
+
 html.kunyu-cmd-open,
 html.kunyu-cmd-open body {
     overflow: hidden !important;
