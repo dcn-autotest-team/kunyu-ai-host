@@ -136,7 +136,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         original=await self.boot_stage()
         await desk.goto(self.origin+'/kunyu/templates.html')
         self.assertEqual(await desk.get_by_role('link',name='下载形象包').count(),0)
-        await desk.get_by_role('link',name='在编导台选择').click()
+        await desk.get_by_role('link',name='打开编导台').click()
         await desk.wait_for_url('**/console-next.html?**')
         self.assertIn('remote=1',desk.url)
         await desk.locator('#stagePresenterChoice').wait_for()
@@ -313,14 +313,44 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
         await desk.locator('#directorConsentSkip').click()
         await desk.locator('[data-source="avatar"]').click()
-        await desk.locator('.host-choices button').first.click()
         choice=desk.locator('#stagePresenterChoice')
         await choice.wait_for()
         self.assertEqual(await choice.input_value(),'a924-glide-b')
+        self.assertTrue(await desk.locator('.host-face').is_hidden())
+        for area in ('program','preview'):
+            self.assertIn('鲲泰双翼',await desk.locator('#'+area+'Source').inner_text())
+            self.assertIn('a924-stage-poster',await desk.locator('#'+area).evaluate('n=>n.style.backgroundImage'))
+        await desk.locator('#preview canvas').wait_for()
         self.assertEqual(await desk.get_by_role('button',name='导入形象包').count(),0)
         await self.evidence(desk,'default-console')
         self.assertNotIn('presenter_set',self.posts)
         self.assertFalse(self.stage_events)
+
+    async def test_standalone_host_monitors_draw_default_wings(self):
+        self.state._display.pop('presenter')
+        page=self.console
+        await page.add_init_script("RTCPeerConnection.prototype.createOffer=()=>new Promise(()=>{})")
+        for path in ('host.html','index-en.html','index.html?show_control=0'):
+            await page.goto(self.origin+'/kunyu/'+path)
+            button=page.locator('#btnConnect' if path=='host.html' else '#btnStart')
+            await button.click()
+            await page.evaluate("""async host=>{
+                const c=document.createElement('canvas');c.width=640;c.height=360;
+                const g=c.getContext('2d');
+                setInterval(()=>{g.fillStyle='green';g.fillRect(0,0,640,360)},40);
+                const v=document.querySelector('#video');
+                v.srcObject=c.captureStream(25);
+                await v.play();
+                if(host) watchFirstVideoFrame(v,frameGen);
+                else if(document.getElementById('bigscreenVideo')){
+                    _remoteVideoStream=v.srcObject;connState='connected';drivingState='opening';
+                    _sawRemoteFrame=true;_answerAppliedAt=Date.now();markStageLive();
+                }
+            }""",path=='host.html')
+            await self.wait(page,"window.KunyuStagePresenter?.ready('a924-glide-b')")
+            self.assertTrue(await page.locator('.a924-programme-plane').is_visible())
+            await self.evidence(page,'monitor-'+path.split('.')[0])
+        self.assertNotIn('presenter_set',self.posts)
 
     async def rehearsal_fixture(self):
         import io, wave
@@ -542,18 +572,18 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(excluded,self.posts)
         self.assertFalse(self.stage_events)
 
-    async def test_legacy_id_keeps_existing_human(self):
+    async def test_legacy_id_defaults_to_wings(self):
+        self.state._display.pop('presenter')
         await self.rehearsal_fixture()
         desk=self.console
         await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1&rundown=old-room')
         await desk.locator('#plan-to-agenda').click()
         await desk.locator('dialog[open] [data-a=yes]').click()
         await desk.wait_for_url('**/meeting-agenda.html#handoff')
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='原真人'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='鲲泰双翼'")
         self.assertNotIn('stage_presenter',(await self.plans.load('old-room'))['plan'])
         await self.handoff_programme()
-        await desk.locator('.host-choices button').first.click()
-        self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'native')
+        self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'a924-glide-b')
         self.assertEqual(self.posts,[])
         self.assertFalse(self.stage_events)
 
@@ -614,7 +644,8 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.posts,[])
         self.assertFalse(self.stage_events)
 
-    async def test_imported_backup_uses_the_original_host_after_editor_reload(self):
+    async def test_imported_backup_defaults_to_wings_after_editor_reload(self):
+        self.state._display.pop('presenter')
         await self.rehearsal_fixture()
         desk=self.console
         await desk.set_viewport_size(dict(width=320,height=768))
@@ -627,10 +658,10 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('#plan-to-agenda').click()
         await desk.locator('dialog[open] [data-a=yes]').click()
         await desk.wait_for_url('**/meeting-agenda.html#handoff')
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='原真人'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='鲲泰双翼'")
         run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
         self.assertNotIn('stage_presenter',(await self.plans.load(run))['plan'])
-        self.assertEqual(await desk.locator('#agendaProgrammeStage canvas').count(),0)
+        await desk.locator('#agendaProgrammeStage canvas').wait_for()
         self.assertEqual(self.posts,[])
         self.assertFalse(self.stage_events)
 
