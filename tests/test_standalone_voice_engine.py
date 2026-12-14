@@ -215,6 +215,25 @@ class VoicePage(unittest.TestCase):
         p.wait_for_load_state("networkidle")
         self.assertEqual(p.locator("#voiceListContainer strong").all_text_contents(), ["newer"])
 
+    def test_preview_failure_is_localised_and_keeps_input(self):
+        p = self.page
+        p.route("**/v1/audio/speech", lambda r: r.fulfill(
+            content_type="application/json", json={"error": {"message": "private-service-detail"}}))
+        for name, expected in zip(PAGES, ("有效音频", "No valid audio")):
+            with self.subTest(page=name):
+                self.visit("/kunyu", name)
+                p.locator("#synthVoice").select_option("clone_0")
+                p.locator("#synthText").fill("keep this draft")
+                self.click("#btnSynthesize")
+                toast = p.locator("#toastContainer .custom-toast.error")
+                self.assertIn(expected, toast.inner_text())
+                self.assertNotIn("private-service-detail", toast.inner_text())
+                self.assertEqual(p.locator("#synthText").input_value(), "keep this draft")
+                self.assertEqual(p.locator("#synthVoice").input_value(), "clone_0")
+                self.assertFalse(p.locator("#btnSynthesize").is_disabled())
+                self.assertTrue(p.locator("#btnDownload").is_disabled())
+                self.assertFalse(p.locator("#audioPreviewSection").is_visible())
+
 
 if __name__ == "__main__":
     unittest.main()

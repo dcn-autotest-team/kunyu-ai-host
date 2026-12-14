@@ -462,7 +462,7 @@
     </div>
 
     <!-- Toast Container -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
 
     <!-- Navbar -->
     <nav class="navbar navbar-dark navbar-custom">
@@ -704,6 +704,7 @@
 
         </div>
 
+        <script src="/assets/js/tts-preview.js?v=20261214-303"></script>
         <script src="/assets/js/tts-voice-engine.js?v=20261214-283"></script>
         <script>
             // ==================== State ====================
@@ -985,7 +986,7 @@
                 audio.onerror = () => {
                     try { recognition.stop(); } catch (e) { /* ignore */ }
                     URL.revokeObjectURL(audio.src);
-                    showToast('<i class="bi bi-x-circle me-1"></i>Audio playback failed', 'error');
+                    ttsPreview.notify(audio.error, true);
                     btnTranscribe.disabled = false;
                     hideSpinner();
                 };
@@ -995,7 +996,7 @@
                     recognitionStarted = true;
                     setTimeout(() => audio.play().catch(e => {
                         try { recognition.stop(); } catch (e2) { /* ignore */ }
-                        showToast('<i class="bi bi-x-circle me-1"></i>Audio playback failed: ' + e.message, 'error');
+                        ttsPreview.notify(e, true);
                         btnTranscribe.disabled = false;
                         hideSpinner();
                     }), 300);
@@ -1116,6 +1117,8 @@
                     audioUrl = null;
                 }
                 audioBlob = null;
+                document.getElementById('audioPreviewSection').style.display = 'none';
+                document.getElementById('btnDownload').disabled = true;
 
                 try {
                     const body = {
@@ -1149,37 +1152,22 @@
                         body: JSON.stringify(body),
                     });
 
-                    if (!resp.ok) {
-                        const errText = await resp.text();
-                        let errMsg = `${resp.status} ${resp.statusText}`;
-                        try {
-                            const errJson = JSON.parse(errText);
-                            errMsg = errJson.detail || errJson.message || errMsg;
-                        } catch (e) { /* use raw text */ }
-                        throw new Error(errMsg);
-                    }
-
-                    audioBlob = await resp.blob();
-
+                    audioBlob = await ttsPreview.readAudio(resp);
                     const mimeType = getMimeType(format);
                     audioUrl = URL.createObjectURL(new Blob([audioBlob], { type: mimeType }));
 
                     const previewSection = document.getElementById('audioPreviewSection');
                     const audioEl = document.getElementById('audioPreview');
                     previewSection.style.display = 'block';
-                    audioEl.src = audioUrl;
-                    audioEl.load();
+                    ttsPreview.loadPlayer(audioEl, audioUrl, format);
 
                     document.getElementById('btnDownload').disabled = false;
 
                     audioEl.onplay = () => document.getElementById('playingIndicator').classList.add('active');
                     audioEl.onpause = () => document.getElementById('playingIndicator').classList.remove('active');
                     audioEl.onended = () => document.getElementById('playingIndicator').classList.remove('active');
-
-                    showToast(`<i class="bi bi-check-circle me-1"></i>Speech synthesized successfully!`, 'success');
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>Synthesis failed: ${escapeHtml(e.message)}`, 'error');
-                    console.error('Synthesis error:', e);
+                    ttsPreview.notify(e);
                 } finally {
                     btnSynthesize.disabled = !voiceEngine.ready();
                     hideSpinner();

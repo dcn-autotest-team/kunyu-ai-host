@@ -1,14 +1,24 @@
 """管理台真实 Chromium 操作，所有请求由本地夹具响应，不依赖 TTS 服务。"""
+import io
 import json
 import mimetypes
 import os
 import re
 import unittest
+import wave
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+
+
+def preview_wav():
+    sample = io.BytesIO()
+    with wave.open(sample, "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", ""))
+        audio.writeframes(b"\x10\x00\xef\xff" * 1600)
+    return sample.getvalue()
 
 
 class ManageStaticTest(unittest.TestCase):
@@ -165,6 +175,114 @@ class ManageTtsConnectionTest(unittest.TestCase):
         self.assertEqual(self.badge(), "已连接")
         self.assertFalse(self.page.locator("#voiceCatalogueStale").is_visible())
         self.assertEqual(self.page.locator(".voice-row").first.get_attribute("data-name"), "newest")
+
+    def test_preview_errors_are_actionable_and_retry_only_on_click(self):
+        p = self.page
+        p.set_default_timeout(5000)
+        p.locator(".voice-row .tts-act-use").first.click()
+        p.locator("#synthText").fill("保留这段稿件")
+        button = p.locator(".voice-row [data-preview-btn]").first
+        toast = p.locator("#toastContainer .custom-toast.error")
+        calls = []
+
+        def speech(route):
+            calls.append(route.request.method)
+            if case == "network":
+                return route.abort("connectionrefused")
+            if case == "bad":
+                return route.fulfill(content_type="audio/wav", body=b"not audio" * 100)
+            if case == "good":
+                return route.fulfill(content_type="audio/wav", body=preview_wav())
+            return route.fulfill(status=case, content_type="text/html", body="private-service-detail")
+
+        p.route("**/v1/audio/speech", speech)
+        for n, (case, message) in enumerate([
+                (403, "登录"), (504, "超时"), ("network", "网络"),
+                (503, "合成失败"), (200, "有效音频"), ("bad", "解码")], 1):
+            with self.subTest(case=case):
+                button.click()
+                toast.first.wait_for()
+                self.assertIn(message, toast.first.inner_text())
+                self.assertNotIn("private-service-detail", toast.first.inner_text())
+                self.assertEqual(button.inner_text(), "试听")
+                self.assertEqual(calls, ["POST"] * n)
+                p.evaluate("toastContainer.replaceChildren()")
+
+        # Reject just one play; retry via the selected voice card uses the same valid WAV.
+        case = "good"
+        p.evaluate("""() => {
+            const play = HTMLMediaElement.prototype.play;
+            HTMLMediaElement.prototype.play = function () {
+                if (!window.blocked) {
+                    window.blocked = true;
+                    return Promise.reject(new DOMException('private-browser-detail', 'NotAllowedError'));
+                }
+                this.addEventListener('playing', () => window.played = true);
+                return play.call(this);
+            };
+            window.played = false;
+        }""")
+        button.click()
+        toast.first.wait_for()
+        self.assertIn("拦截播放", toast.first.inner_text())
+        self.assertNotIn("private-browser-detail", toast.first.inner_text())
+        self.assertFalse(p.evaluate("window.played"))
+        p.locator("#selectedVoiceCard [data-preview-btn]").click()
+        p.wait_for_function("window.played")
+        self.assertEqual(calls, ["POST"] * 7)
+        self.assertEqual(p.locator("#synthText").input_value(), "保留这段稿件")
+        self.assertEqual(p.locator("#synthVoice").input_value(), "voice_before")
+
+    def test_preview_timeout_after_headers_restores_button(self):
+        p = self.page
+        p.set_default_timeout(5000)
+        p.evaluate("""() => {
+            // Chromium can report an aborted body read as TypeError rather than AbortError.
+            const request = window.fetch;
+            const timer = window.setTimeout;
+            window.setTimeout = (fn, delay, ...args) => timer(fn, delay === 90000 ? 100 : delay, ...args);
+            window.fetch = (url, opts) => {
+                if (!String(url).endsWith('/v1/audio/speech')) return request(url, opts);
+                return Promise.resolve(new Response(new ReadableStream({start(controller) {
+                    opts.signal.addEventListener('abort', () => controller.error(new TypeError('private')));
+                }}), {headers: {'Content-Type': 'audio/wav'}}));
+            };
+        }""")
+        button = p.locator(".voice-row [data-preview-btn]").first
+        button.click()
+        self.assertIn("超时", p.locator("#toastContainer .custom-toast.error").inner_text())
+        self.assertEqual(button.inner_text(), "试听")
+
+    def test_meeting_started_before_preview_arrived_does_not_play(self):
+        p = self.page
+        p.set_default_timeout(5000)
+        p.evaluate("""() => {
+            window.attempts = 0;
+            HTMLMediaElement.prototype.play = function () { window.attempts++; return Promise.resolve(); };
+        }""")
+        running = False
+        pending = []
+        p.route("**/api/host/status", lambda r: r.fulfill(json={"code": 0, "data": {"running": running}}))
+        p.route("**/v1/audio/speech", lambda r: pending.append(r))
+        p.evaluate("refreshMeetingGuard()")
+        button = p.locator(".voice-row [data-preview-btn]").first
+        with p.expect_request("**/v1/audio/speech"):
+            button.click()
+        running = True
+        p.evaluate("refreshMeetingGuard()")
+        pending.pop().fulfill(content_type="audio/wav", body=preview_wav())
+        p.get_by_text("会议进行中，请会后再试听", exact=True).wait_for()
+        self.assertEqual(button.inner_text(), "试听")
+        self.assertEqual(p.evaluate("[attempts, previewCache.size]"), [0, 0])
+
+        running = False
+        p.evaluate("refreshMeetingGuard()")
+        self.assertEqual(p.evaluate("attempts"), 0)
+        with p.expect_request("**/v1/audio/speech"):
+            button.click()
+        p.wait_for_function("ttsSpeechState.promise !== null")
+        pending.pop().fulfill(content_type="audio/wav", body=preview_wav())
+        p.wait_for_function("attempts === 1")
 
 
 if __name__ == "__main__":

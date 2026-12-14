@@ -3061,7 +3061,7 @@
             <div class="fw-bold" id="spinnerText">处理中...</div>
         </div>
     </div>
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
 
     <dialog id="actionDialog" aria-labelledby="actionTitle" aria-describedby="actionDetail">
         <h2 id="actionTitle"></h2>
@@ -5234,6 +5234,7 @@
         }
     </script>
 
+    <script src="/assets/js/tts-preview.js?v=20261214-303"></script>
     <script>
         // ============================================================
         // TTS 语音
@@ -5249,6 +5250,7 @@
             let voiceListExpanded = false;
             let currentDefaultVoice = '';
             let previewAudio = null;
+            let previewRevision = 0;
             let previewPlayingName = '';
             const previewCache = new Map();
             const PREVIEW_TEXT = '你好，欢迎使用鲲语 AI 会议主持。';
@@ -5285,15 +5287,15 @@
 
             // 150 TTS 同一时间只处理一路 speech 请求。手机端连续点「试听/合成」
             // 会把 30–50s 的请求叠成 2 分钟，看起来像“卡住”。这里做单飞：
-            //   - 同一个 key 复用同一个响应（各自 clone，避免 body 被重复消费）；
+            //   - 同一个 key 共享只读音频，读完响应体再结束超时和取消保护；
             //   - 新请求取消旧请求，避免在 TTS 队列里排队；
             //   - 合成（高优先级）进行中时，试听直接提示稍候，不抢占。
             const ttsSpeechState = { key: '', controller: null, promise: null };
             let ttsSynthLoading = false;
 
-            function ttsSpeechFetch(url, opts, key, timeoutMs = 120000) {
+            function ttsSpeechFetch(url, opts, key, timeoutMs = 120000, minBytes = 1) {
                 if (ttsSpeechState.promise && ttsSpeechState.key === key) {
-                    return ttsSpeechState.promise.then(resp => resp.clone());
+                    return ttsSpeechState.promise;
                 }
                 const previous = ttsSpeechState.controller;
                 if (previous) {
@@ -5303,12 +5305,15 @@
                 const controller = new AbortController();
                 const timer = setTimeout(() => { try { controller.abort(); } catch (e) { /* ignore */ } }, timeoutMs);
                 const promise = fetch(url, Object.assign({}, opts, { signal: controller.signal }))
+                    .then(resp => ttsPreview.readAudio(resp, minBytes))
                     .catch(err => {
                         if (controller.__superseded) {
                             const e = new Error('已取消上一次合成');
                             e.name = 'TtsSupersededError';
                             throw e;
                         }
+                        // A cancelled response body may reject as TypeError rather than AbortError.
+                        if (controller.signal.aborted) throw new DOMException('Speech timeout', 'TimeoutError');
                         throw err;
                     })
                     .finally(() => {
@@ -5322,7 +5327,7 @@
                 ttsSpeechState.key = key;
                 ttsSpeechState.controller = controller;
                 ttsSpeechState.promise = promise;
-                return promise.then(resp => resp.clone());
+                return promise;
             }
 
             function isTtsSuperseded(err) {
@@ -6193,7 +6198,9 @@
             }
 
             function stopPreview() {
+                ++previewRevision;
                 if (previewAudio) {
+                    previewAudio.onended = previewAudio.onerror = null;
                     try { previewAudio.pause(); } catch (e) { /* ignore */ }
                     previewAudio = null;
                 }
@@ -6232,6 +6239,7 @@
                 const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === name.toLowerCase());
                 if (!item) return;
                 const key = `${baseUrl}|${name.toLowerCase()}`;
+                const revision = previewRevision;
                 let url = previewCache.get(key);
                 if (!url) {
                     if (btn) {
@@ -6247,7 +6255,7 @@
                             language: 'Chinese',
                         };
                         if (!isSenseTimeServer(baseUrl) && item.kind !== 'preset') body.task_type = 'Base';
-                        const resp = await ttsSpeechFetch(
+                        const blob = await ttsSpeechFetch(
                             `${baseUrl}/v1/audio/speech`,
                             {
                                 method: 'POST',
@@ -6255,25 +6263,20 @@
                                 body: JSON.stringify(body),
                             },
                             `preview|${key}|${PREVIEW_TEXT}`,
-                            90000,
+                            90000, 512,
                         );
-                        if (!resp.ok) {
-                            const text = await resp.text();
-                            let message = `${resp.status} ${resp.statusText}`;
-                            try { message = ttsErrorMessage(JSON.parse(text), message); } catch (e) { message = text.slice(0, 180) || message; }
-                            throw new Error(message);
+                        if (revision !== previewRevision) return;
+                        if (isMeetingTtsBusy()) {
+                            stopPreview();
+                            showToast('<i class="bi bi-info-circle me-1"></i>会议进行中，请会后再试听', 'info');
+                            return;
                         }
-                        const blob = await resp.blob();
-                        if (blob.size < 512) throw new Error('服务返回空音频');
                         url = URL.createObjectURL(blob);
                         previewCache.set(key, url);
                     } catch (e) {
-                        if (btn) {
-                            btn.classList.remove('is-busy');
-                            btn.innerHTML = '<i class="bi bi-play-fill"></i><span>试听</span>';
-                        }
-                        if (isTtsSuperseded(e)) return;
-                        showToast(`<i class="bi bi-x-circle me-1"></i>试听失败: ${escapeHtml(friendlyServiceError(e.message || e))}`, 'error');
+                        if (revision !== previewRevision) return;
+                        stopPreview();
+                        if (!isTtsSuperseded(e)) ttsPreview.notify(e);
                         return;
                     }
                 }
@@ -6287,17 +6290,25 @@
                     btn.classList.remove('is-busy');
                     btn.innerHTML = '<i class="bi bi-stop-fill"></i><span>停止</span>';
                 }
-                previewAudio = new Audio(url);
-                previewAudio.onended = stopPreview;
-                previewAudio.onerror = () => {
+                // 一次点击可同时触发 error 和 play 拒绝，过期回调也不能中止下一次试听。
+                function playbackFailed(error) {
+                    if (revision !== previewRevision) return;
                     stopPreview();
-                    showToast('<i class="bi bi-x-circle me-1"></i>试听播放失败，请重试', 'error');
-                };
+                    // 仅播放手势受阻时保留音频，用户再点一次即可直接播放。
+                    if (error?.name !== 'NotAllowedError' && previewCache.get(key) === url) {
+                        previewCache.delete(key);
+                        URL.revokeObjectURL(url);
+                    }
+                    ttsPreview.notify(error, true);
+                }
                 try {
-                    await previewAudio.play();
+                    const audio = new Audio(url);
+                    previewAudio = audio;
+                    audio.onended = () => { if (revision === previewRevision) stopPreview(); };
+                    audio.onerror = () => playbackFailed(audio.error);
+                    await audio.play();
                 } catch (e) {
-                    stopPreview();
-                    showToast(`<i class="bi bi-x-circle me-1"></i>无法播放试听音频: ${escapeHtml(e.message || e)}`, 'error');
+                    playbackFailed(e);
                 }
             }
 
@@ -7042,7 +7053,7 @@
                 }
                 audio.play().catch((e) => {
                     updateCloneSamplePlayIcon(false);
-                    showToast(`<i class="bi bi-x-circle me-1"></i>无法播放样本: ${escapeHtml(e.message || e)}`, 'error');
+                    ttsPreview.notify(e, true);
                 });
             }
 
@@ -7333,13 +7344,13 @@
                         const duration = audio.duration;
                         cleanup();
                         if (Number.isFinite(duration) && duration > 0) resolve(duration);
-                        else reject(new Error('无法读取验收音频时长'));
+                        else reject(new DOMException('No duration', 'EncodingError'));
                     };
                     audio.onerror = () => {
                         if (done) return;
                         done = true;
                         cleanup();
-                        reject(new Error('无法解析验收音频'));
+                        reject(new DOMException('Invalid audio', 'EncodingError'));
                     };
                     audio.src = url;
                 });
@@ -7445,7 +7456,7 @@
                         language: 'Chinese',
                         task_type: 'Base',
                     };
-                    const resp = await ttsSpeechFetch(
+                    const blob = await ttsSpeechFetch(
                         `${baseUrl}/v1/audio/speech`,
                         {
                             method: 'POST',
@@ -7453,18 +7464,9 @@
                             body: JSON.stringify(body),
                         },
                         `clone-gate|${hash}`,
-                        120000,
+                        120000, 512,
                     );
                     if (token !== gate.token) return;
-                    if (!resp.ok) {
-                        const raw = await resp.text();
-                        let message = `${resp.status} ${resp.statusText}`;
-                        try { message = ttsErrorMessage(JSON.parse(raw), message); } catch (e) { message = raw.slice(0, 180) || message; }
-                        throw new Error(message);
-                    }
-                    const blob = await resp.blob();
-                    if (token !== gate.token) return;
-                    if (blob.size < 512) throw new Error('服务返回空音频');
                     const duration = await probeCloneAudioDuration(blob);
                     if (token !== gate.token) return;
                     gate.duration = duration;
@@ -7472,7 +7474,9 @@
                     gate.url = URL.createObjectURL(blob);
                     if (!gateDurationUsable(duration)) {
                         const expected = estimateSpeechSec(CLONE_GATE_TEXT, 1.0);
-                        throw new Error(`输出 ${duration.toFixed(1)} 秒，与预期约 ${expected.toFixed(1)} 秒明显不符；请重录 3–5 秒或核对参考文本`);
+                        gate.message = `输出 ${duration.toFixed(1)} 秒，与预期约 ${expected.toFixed(1)} 秒明显不符；请重录 3–5 秒或核对参考文本`;
+                        gate.kind = 'error';
+                        return;
                     }
                     let asrText = '';
                     let cer = null;
@@ -7510,7 +7514,7 @@
                         gate.message = '已取消上一次验收合成。';
                         gate.kind = 'warn';
                     } else {
-                        gate.message = `验收失败：${friendlyServiceError(e.message || e)}`;
+                        gate.message = '验收失败：' + ttsPreview.message(e);
                         gate.kind = 'error';
                     }
                     updateCloneGateState();
@@ -8541,23 +8545,25 @@
                 const cacheKey = `${baseUrl}|${name.toLowerCase()}|preview|${text}`;
                 const cached = previewCache.get(cacheKey);
 
-                if (audio && cached) {
-                    audio.src = cached;
+                async function playClip(url) {
+                    const failed = error => {
+                        if (audio.src !== url) return;
+                        if (error?.name !== 'NotAllowedError' && previewCache.get(cacheKey) === url) {
+                            previewCache.delete(cacheKey);
+                            URL.revokeObjectURL(url);
+                        }
+                        if (status) {
+                            status.className = 'clone-preview-status is-error';
+                            status.textContent = ttsPreview.message(error, true);
+                        }
+                    };
+                    audio.onerror = () => failed(audio.error);
+                    audio.src = url;
                     audio.hidden = false;
-                    try {
-                        await audio.play();
-                        if (status) {
-                            status.className = 'clone-preview-status is-ok';
-                            status.textContent = '正在播放试听…';
-                        }
-                    } catch (e) {
-                        if (status) {
-                            status.className = 'clone-preview-status';
-                            status.textContent = '试听已就绪，点击播放按钮即可收听。';
-                        }
-                    }
-                    return;
+                    try { await audio.play(); }
+                    catch (e) { failed(e); }
                 }
+                if (audio && cached) return playClip(cached);
 
                 cloneState.previewLoading = true;
                 if (btn) {
@@ -8577,7 +8583,7 @@
                         language: 'Chinese',
                         task_type: 'Base',
                     };
-                    const resp = await ttsSpeechFetch(
+                    const blob = await ttsSpeechFetch(
                         `${baseUrl}/v1/audio/speech`,
                         {
                             method: 'POST',
@@ -8585,36 +8591,26 @@
                             body: JSON.stringify(body),
                         },
                         `clone-preview|${baseUrl}|${name}|${text}`,
-                        120000,
+                        120000, 512,
                     );
-                    if (!resp.ok) {
-                        const raw = await resp.text();
-                        let message = `${resp.status} ${resp.statusText}`;
-                        try { message = ttsErrorMessage(JSON.parse(raw), message); } catch (e) { message = raw.slice(0, 180) || message; }
-                        throw new Error(message);
+                    if (isMeetingTtsBusy()) {
+                        if (status) {
+                            status.className = 'clone-preview-status';
+                            status.textContent = '音色已创建。会议进行中，请会后再点「试听效果」。';
+                        }
+                        return;
                     }
-                    const blob = await resp.blob();
-                    if (blob.size < 512) throw new Error('服务返回空音频');
                     warnIfAbnormalDuration(blob, 'wav', text, 1.0);
-                    if (cloneState.previewUrl) URL.revokeObjectURL(cloneState.previewUrl);
+                    if (cloneState.previewUrl) {
+                        for (const [key, url] of previewCache) {
+                            if (url === cloneState.previewUrl) previewCache.delete(key);
+                        }
+                        URL.revokeObjectURL(cloneState.previewUrl);
+                    }
                     cloneState.previewUrl = URL.createObjectURL(blob);
                     previewCache.set(cacheKey, cloneState.previewUrl);
                     if (audio) {
-                        audio.src = cloneState.previewUrl;
-                        audio.hidden = false;
-                        audio.load();
-                        try {
-                            await audio.play();
-                            if (status) {
-                                status.className = 'clone-preview-status is-ok';
-                                status.textContent = '正在播放试听…首次合成已完成，之后试听会更快。';
-                            }
-                        } catch (e) {
-                            if (status) {
-                                status.className = 'clone-preview-status is-ok';
-                                status.textContent = '试听已生成，点击播放按钮即可收听。';
-                            }
-                        }
+                        await playClip(cloneState.previewUrl);
                     } else if (status) {
                         status.className = 'clone-preview-status is-ok';
                         status.textContent = '试听已生成。';
@@ -8627,9 +8623,8 @@
                         }
                     } else if (status) {
                         status.className = 'clone-preview-status is-error';
-                        status.textContent = `试听失败：${friendlyServiceError(e.message || e)}。音色已创建，可在右侧「试听与合成」重试。`;
+                        status.textContent = '音色已创建。' + ttsPreview.message(e);
                     }
-                    if (!isTtsSuperseded(e)) console.error('Clone preview error:', e);
                 } finally {
                     cloneState.previewLoading = false;
                     if (btn) {
@@ -8773,7 +8768,7 @@
                         if (xVectorOnly) body.x_vector_only_mode = true;
                     }
 
-                    const resp = await ttsSpeechFetch(
+                    audioBlob = await ttsSpeechFetch(
                         `${baseUrl}/v1/audio/speech`,
                         {
                             method: 'POST',
@@ -8786,18 +8781,6 @@
                         120000,
                     );
 
-                    if (!resp.ok) {
-                        const errText = await resp.text();
-                        let errMsg = `${resp.status} ${resp.statusText}`;
-                        try {
-                            const errJson = JSON.parse(errText);
-                            errMsg = ttsErrorMessage(errJson, errMsg);
-                        } catch (e) { /* use raw text */ }
-                        throw new Error(errMsg);
-                    }
-
-                    // Get audio blob from response
-                    audioBlob = await resp.blob();
                     audioFormat = format;
                     warnIfAbnormalDuration(audioBlob, format, text, speed);
 
@@ -8813,13 +8796,7 @@
                     previewSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                     audioEl.style.display = isPcm ? 'none' : '';
                     document.getElementById('pcmPreviewHint').style.display = isPcm ? 'block' : 'none';
-                    if (isPcm) {
-                        audioEl.removeAttribute('src');
-                        audioEl.load();
-                    } else {
-                        audioEl.src = audioUrl;
-                        audioEl.load();
-                    }
+                    ttsPreview.loadPlayer(audioEl, audioUrl, format);
 
                     // Enable download button
                     document.getElementById('btnDownload').disabled = false;
@@ -8828,14 +8805,11 @@
                     audioEl.onplay = () => document.getElementById('playingIndicator').classList.add('active');
                     audioEl.onpause = () => document.getElementById('playingIndicator').classList.remove('active');
                     audioEl.onended = () => document.getElementById('playingIndicator').classList.remove('active');
-
-                    showToast(`<i class="bi bi-check-circle me-1"></i>语音合成成功！`, 'success');
                 } catch (e) {
                     if (isTtsSuperseded(e)) {
                         showToast('<i class="bi bi-info-circle me-1"></i>已取消上一次合成，请重试', 'info');
                     } else {
-                        showToast(`<i class="bi bi-x-circle me-1"></i>合成失败: ${escapeHtml(friendlyServiceError(e.message || e))}`, 'error');
-                        console.error('Synthesis error:', e);
+                        ttsPreview.notify(e);
                     }
                 } finally {
                     ttsSynthLoading = false;
