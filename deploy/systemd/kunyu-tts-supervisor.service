@@ -1,0 +1,21 @@
+[Unit]
+Description=Kunyu TTS supervisor (restarts 8002 when the engine inside prod-tts dies)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+Environment=KUNYU_TTS_CONTAINER=prod-tts
+Environment=KUNYU_TTS_START_SCRIPT=/root/prod/start_all.sh
+Environment=KUNYU_TTS_SUP_INTERVAL=15
+Environment=KUNYU_TTS_SUP_MIN_GAP_SEC=90
+Environment=KUNYU_TTS_SUP_MAX_PER_HOUR=3
+Environment=KUNYU_TTS_SUP_RESTART_IN_MEETING=0
+ExecStart=/root/kunyu-app/venv/bin/python /root/kunyu-app/deploy/tts/tts_supervisor.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

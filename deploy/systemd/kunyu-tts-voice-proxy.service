@@ -1,0 +1,18 @@
+[Unit]
+Description=Kunyu TTS voice proxy (8004 -> 8002, rewrites empty/placeholder voice)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+Environment=KUNYU_TTS_UPSTREAM=http://127.0.0.1:8002
+Environment=KUNYU_TTS_DEFAULT_VOICE=zh_meet_m01
+Environment=KUNYU_TTS_PROXY_HOST=127.0.0.1
+Environment=KUNYU_TTS_PROXY_PORT=8004
+ExecStart=/root/kunyu-app/venv/bin/python /root/kunyu-app/deploy/tts/voice_proxy.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
