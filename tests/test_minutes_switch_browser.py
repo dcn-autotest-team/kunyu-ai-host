@@ -127,6 +127,72 @@ class MinutesSwitchBrowser(unittest.TestCase):
             ["验收开场", "演示（含问答）", "复盘", "收尾"])
         expect(page.locator("#paper")).to_contain_text("3/4 项议程完成")
 
+    def pending_clipboard(self, page):
+        # Synthetic clipboard only. Complete permission prompts in a controlled order.
+        page.evaluate("""() => {
+            window.copies = [];
+            window.fallbacks = [];
+            Object.defineProperty(navigator, 'clipboard', {value: {
+                writeText: text => new Promise((resolve, reject) => copies.push({text, resolve, reject}))
+            }});
+            document.execCommand = command => {
+                if (command !== 'copy') return false;
+                fallbacks.push(document.querySelector('textarea[data-copy-fallback]').value);
+                return true;
+            };
+        }""")
+
+    def test_late_copy_denial_cannot_replace_new_meeting(self):
+        page = self.select_second("/kunyu")
+        self.release(page, body=notes("B"))
+        self.pending_clipboard(page)
+        copy = page.locator("#copyMinutes")
+        toast = page.locator("#copyToast")
+        copy.click()
+        expect(toast).to_contain_text("正在复制文字记录")
+        page.locator('[data-file="A.md"]').click()
+        expect(toast).to_have_text("")
+        self.release(page, body=notes("A"))
+        copy.click()
+        page.evaluate("copies[1].resolve()")
+        expect(toast).to_contain_text("已复制文字记录")
+        self.assertIn("A发言", page.evaluate("copies[1].text"))
+        page.evaluate("copies[0].reject()")
+        self.assertEqual(page.evaluate("fallbacks"), [])
+        page.emulate_media(media="print")
+        expect(toast).to_be_hidden()
+
+    def test_copy_feedback_belongs_to_the_current_view(self):
+        page = self.select_second("")
+        self.release(page, body=notes("B"))
+        self.pending_clipboard(page)
+        copy = page.locator("#copyMinutes")
+        toast = page.locator("#copyToast")
+        copy.click()
+        page.locator('[data-view="summary"]').click()
+        page.evaluate("copies[0].resolve()")
+        expect(toast).to_have_text("")
+        copy.click()
+        page.evaluate("copies[1].reject()")
+        expect(toast).to_contain_text("已复制会议纪要")
+        self.assertEqual(page.evaluate("fallbacks"), [page.locator("#paper").inner_text().strip()])
+        page.locator('[data-view="transcript"]').click()
+        expect(toast).to_have_text("")
+
+    def test_only_latest_click_can_fallback_and_offer_manual_copy(self):
+        page = self.select_second("")
+        self.release(page, body=notes("B"))
+        self.pending_clipboard(page)
+        copy = page.locator("#copyMinutes")
+        toast = page.locator("#copyToast")
+        copy.click()
+        copy.click()
+        page.evaluate("copies[0].reject()")
+        self.assertEqual(page.evaluate("fallbacks"), [])
+        page.evaluate("document.execCommand = () => false; copies[1].reject()")
+        expect(toast).to_contain_text("请手动选中正文复制")
+        self.assertEqual(page.locator("textarea[data-copy-fallback]").count(), 0)
+
     def test_print_only_current_meeting(self):
         page = self.select_second("/kunyu")
         pdf = page.locator("#downloadPdf")
