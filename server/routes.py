@@ -1012,6 +1012,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[FIXEDCACHE] failed to register fixed cache routes: %s", e)
 
+    # 音色 A/B 样本刷新持久化（#446）：合成走 8002，写 GET /api/tts/ab 读的 manifest。
+    try:
+        from server.tts_ab_routes import setup_tts_ab_routes
+        setup_tts_ab_routes(app)
+        logger.info("[TTS-AB] sample refresh enabled at /api/tts/ab/refresh")
+    except Exception as e:
+        logger.warning("[TTS-AB] failed to register sample refresh routes: %s", e)
+
     # 会议实例生命周期：权威 instance_id（= 节目会话 id）留档与起停
     try:
         from server.meeting_routes import setup_meeting_routes

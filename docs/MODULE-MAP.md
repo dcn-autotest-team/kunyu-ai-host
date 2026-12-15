@@ -141,6 +141,7 @@ programme_routes.py          节目设置 API
 studio_routes.py             HTTPS 音色管理同源接口，固定连接本机 Base 服务
 voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
 fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
+tts_ab_routes.py             音色 A/B 样本刷新持久化（#446）：POST /api/tts/ab/refresh + 轮询，只调 8002
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
