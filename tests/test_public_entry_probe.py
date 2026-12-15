@@ -1,18 +1,22 @@
 """#256 回归：源站自环的公网探活不得判失败。
 
-用本机临时 HTTP 服务模拟三种现场：
+用本机临时 HTTP 服务模拟现场：
 - 公网正常 → pass；
 - 公网 0 字节/超时、内网直连正常 → inconclusive（退出码 0，日志带 self-loop）；
-- 两边都失败 → fail（退出码 2）。
+- 两边都失败 → fail（退出码 2）；401 保留真实状态码；
+- Basic Auth 凭据只从环境变量读、未配置 URL → 结构化 skip（退出码 0）。
 """
 import contextlib
 import io
+import json
+import os
 import sys
 import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -117,6 +121,69 @@ class PublicEntryProbeTest(unittest.TestCase):
             code = probe_mod.main(["--url", "http://127.0.0.1:1/never", "--timeout", "0.2"])
         self.assertEqual(code, 0)
         self.assertIn("INCONCLUSIVE", out.getvalue())
+
+    def test_http_error_keeps_status_and_body(self):
+        # 401/403 不是网络故障：status/bytes 要如实保留，不能被压成 000。
+        denied = self._serve(
+            lambda h, n: (401, b"Kunyu: authentication required\n", 0))
+        result = probe_mod.probe(denied + "/page", timeout=2)
+        self.assertEqual(result["final"]["status"], 401)
+        self.assertEqual(result["final"]["bytes"],
+                         len(b"Kunyu: authentication required\n"))
+        self.assertFalse(result["ok"])
+        verdict = probe_mod.classify(result)
+        self.assertEqual(verdict["verdict"], probe_mod.INCONCLUSIVE)
+        self.assertEqual(verdict["exit_code"], 0)
+        self.assertIn("401", verdict["reason"])
+        self.assertIn("认证", verdict["reason"])
+        self.assertNotIn("self-loop", verdict["reason"])
+
+    def test_basic_auth_env_turns_401_into_pass(self):
+        # 公网入口有 Basic Auth 时，凭据只从环境变量读；401 → 200 才算 pass。
+        behavior = lambda h, n: (  # noqa: E731 - 测试内联行为
+            (200, b"x" * 4096, 0)
+            if h.headers.get("Authorization", "").startswith("Basic ")
+            else (401, b"Kunyu: authentication required\n", 0)
+        )
+        base = self._serve(behavior)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"PROBE_AUTH": "kunyu:probe-secret"}):
+            with contextlib.redirect_stdout(out):
+                code = probe_mod.main([
+                    "--url", base + "/console-next.html",
+                    "--auth-env", "PROBE_AUTH", "--json",
+                ])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["verdict"], probe_mod.PASS)
+        self.assertEqual(payload["public"]["final"]["status"], 200)
+        self.assertNotIn("probe-secret", out.getvalue())
+
+    def test_auth_env_without_colon_is_config_error(self):
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"PROBE_AUTH": "kunyu-only-user"}):
+            with contextlib.redirect_stderr(err):
+                code = probe_mod.main([
+                    "--url", "http://127.0.0.1:1/page",
+                    "--auth-env", "PROBE_AUTH", "--timeout", "0.2",
+                ])
+        self.assertEqual(code, 2)
+        self.assertIn("user:password", err.getvalue())
+
+    def test_url_userinfo_is_redacted_in_output(self):
+        result = probe_mod.probe(
+            "http://probe-user:probe-pass@127.0.0.1:1/never", timeout=0.2)
+        self.assertEqual(result["final"]["url"], "http://127.0.0.1:1/never")
+        self.assertNotIn("probe-pass", json.dumps(result))
+
+    def test_empty_url_is_structured_skip(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = probe_mod.main(["--url", "  ", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["verdict"], probe_mod.SKIP)
+        self.assertEqual(payload["exit_code"], 0)
 
 
 if __name__ == "__main__":

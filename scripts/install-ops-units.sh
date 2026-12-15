@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 安装/更新 #176/#190/#192/#193 的运维单元（不安装服务、不重启任何东西）。
+# 安装/更新 #176/#190/#192/#193/#256 的运维单元（不安装服务、不重启任何东西）。
 #
 # 用法：
 #   bash scripts/install-ops-units.sh --dry-run
@@ -36,12 +36,14 @@ core_units=(
   kunyu-backup.service kunyu-backup.timer
   kunyu-backup-check.service kunyu-backup-check.timer
   kunyu-backup-sqlite.service kunyu-backup-sqlite.timer
+  kunyu-public-entry-check.service kunyu-public-entry-check.timer
 )
 engine_units=(kunyu-sensevoice.service kunyu-engines.service kunyu-engines.timer)
 
 timers=(
   kunyu-branch-watch.timer kunyu-storage-alert.timer kunyu-record-cleanup.timer
   kunyu-backup.timer kunyu-backup-check.timer kunyu-backup-sqlite.timer
+  kunyu-public-entry-check.timer
 )
 [ "$ENGINES" = 1 ] && timers+=(kunyu-engines.timer)
 
@@ -107,7 +109,7 @@ fi
 
 systemctl daemon-reload
 
-# 配置模板：只补缺的两份，绝不覆盖现场值（评审指出 #255 缺 storage.env / sensevoice.env 模板）
+# 配置模板：只补缺的模板，绝不覆盖现场值（评审指出 #255 缺 storage.env / sensevoice.env 模板）
 place_env_template() {
   src=$1; dst=$2
   if [ -e "$dst" ]; then echo "env: $dst 已存在，保留现场值"; return 0; fi
@@ -116,6 +118,7 @@ place_env_template() {
   echo "env: 已放置 $dst（按需修改；不改也不影响任何服务）"
 }
 place_env_template "$REPO_DIR/deploy/systemd/storage.env.example" /etc/kunyu-ops/storage.env
+place_env_template "$REPO_DIR/deploy/systemd/public-entry.env.example" /etc/kunyu-ops/public-entry.env
 if [ "$ENGINES" = 1 ]; then
   place_env_template "$REPO_DIR/deploy/systemd/sensevoice.env.example" /etc/kunyu-engines/sensevoice.env
 fi
@@ -155,5 +158,7 @@ cat <<'EOF'
   cat /var/lib/kunyu-restart/queue/*.json 2>/dev/null || true
   python3 -I /root/kunyu-app/scripts/restart_gate.py --report --hours 24
   ls -l /etc/kunyu-ops/storage.env /etc/kunyu-engines/engines.env /etc/kunyu-backup/backup.env 2>/dev/null || true
+  journalctl -u kunyu-public-entry-check.service -n 5
+  sed -n 's/^KUNYU_PUBLIC_PROBE_URL=//p' /etc/kunyu-ops/public-entry.env 2>/dev/null || true
 回滚：bash scripts/install-ops-units.sh --disable
 EOF
