@@ -26,6 +26,8 @@ from server.auth_middleware import control_auth_middleware
 
 KEY = "20261215-090000-000001-structured"
 MID = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+KEY2 = "20261215-110000-000002-structured"
+MID2 = "b7c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7"
 DECK = "0123456789abcdef0123456789abcdef"
 PID = "abcdef01-2345-6789-abcd-ef0123456789"
 DECK2 = "fedcba9876543210fedcba9876543210"
@@ -310,12 +312,61 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
             ("/api/host/minutes/archive?meeting_id=a%2Fb", 400, "invalid"),
             ("/api/host/minutes/archive?meeting_id=" + "x" * 201, 400, "invalid"),
             ("/api/host/minutes/archive?meeting_id=" + "z" * 64, 404, "not_found"),
+            ("/api/host/minutes/archive?meeting_id=default", 400, "meeting_id_default"),
+            ("/api/host/minutes/archive?meeting_id=%20default%20", 400,
+             "meeting_id_default"),
         ]
         for path, status, code in cases:
             response = await self.client.get(path)
             self.assertEqual(response.status, status, path)
             payload = await response.json()
             self.assertEqual(payload["code"], code, path)
+
+    async def test_shared_default_key_is_rejected(self):
+        # #427：default 被线上 8278 场会共用，归档接口不能静默挑其中一场。
+        _seed(self.db, mid="default", items=[_item("it_d", "别的会的待办")])
+        for query in ("default", "%20default%20", "default%20"):
+            response = await self.client.get(
+                f"/api/host/minutes/archive?meeting_id={query}")
+            self.assertEqual(response.status, 400, query)
+            self.assertEqual(response.content_type, "application/json", query)
+            payload = await response.json()
+            self.assertEqual(payload["code"], "meeting_id_default", query)
+            self.assertIn("meeting_id", payload["message"], query)
+            # 定位不到一场会就不该有 zip 的响应头/包体。
+            self.assertNotIn("X-Archive-Meeting-Id", response.headers, query)
+            self.assertNotIn("X-Archive-Missing-Items", response.headers, query)
+        # 语法层的空值仍归 invalid，同样不生成 zip。
+        for query in ("", "%20%20"):
+            response = await self.client.get(
+                f"/api/host/minutes/archive?meeting_id={query}")
+            self.assertEqual(response.status, 400, query)
+            self.assertEqual(response.content_type, "application/json", query)
+            self.assertEqual((await response.json())["code"], "invalid", query)
+
+    async def test_each_meeting_serves_only_its_own_content(self):
+        # 两场会各请求一次：包内 meta/README/minutes 只能是自己的（#427）。
+        _seed(self.db, mid=MID, key=KEY, title="第一场会",
+              markdown="# 第一场会\n\n## 结论（decision）\n- 只属于第一场\n")
+        _seed(self.db, mid=MID2, key=KEY2, title="第二场会",
+              markdown="# 第二场会\n\n## 结论（decision）\n- 只属于第二场\n")
+        for mid, title, own, other in (
+            (MID, "第一场会", "只属于第一场", "只属于第二场"),
+            (MID2, "第二场会", "只属于第二场", "只属于第一场"),
+        ):
+            response = await self._get(mid)
+            self.assertEqual(response.status, 200, mid)
+            self.assertEqual(response.headers["X-Archive-Meeting-Id"], mid)
+            zf = zipfile.ZipFile(io.BytesIO(await response.read()))
+            meta = json.loads(zf.read("meta.json"))
+            self.assertEqual(meta["meeting_id"], mid)
+            self.assertEqual(meta["title"], title)
+            minutes = zf.read("minutes.md").decode("utf-8")
+            self.assertIn(own, minutes)
+            self.assertNotIn(other, minutes)
+            readme = zf.read("README.txt").decode("utf-8")
+            self.assertIn(f"meeting_id: {mid}", readme)
+            self.assertIn(title, readme)
 
     async def test_unauthorized_uses_existing_middleware(self):
         app = web.Application(middlewares=[control_auth_middleware])

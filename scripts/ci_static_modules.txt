@@ -50,3 +50,4 @@ tests.test_template_store
 tests.test_home_chat_entry
 tests.test_gate_log_parse
 tests.test_show_materials_relevance
+tests.test_archive_meeting_id

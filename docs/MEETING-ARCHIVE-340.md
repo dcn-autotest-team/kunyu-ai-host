@@ -8,19 +8,26 @@
 
 - 鉴权：走 `server/auth_middleware.py` 的统一中间件（`/api/host/*` 受保护）；
   未配置控制令牌的内网演示保持 no-op。
-- `meeting_id`：非空、≤200 字符，不含 `/`、`\`、`..`、控制字符；非法 400。
+- `meeting_id`：非空、≤200 字符，不含 `/`、`\`、`..`、控制字符；非法 400
+  `{"code":"invalid"}`。
+- `default`（含仅空白包裹）明确拒绝：400 `{"code":"meeting_id_default"}`。
+  这是早期客户端的缺省值，被线上 8278 场会共用（#427）；归档不猜「哪一场」，直接挑一场
+  只会把另一场会的纪要交给调用方。调用方要传真实 `meeting_id`（纪要接口返回的
+  `X-Minutes-Meeting-Id` 就是）。
 - 会议不存在：404 `{"code":"not_found"}`。
 - 正在生成另一个包：429 `{"code":"busy"}`（单实例串行打包）。
 - 正常：200，`Content-Type: application/zip`，
   `Content-Length`、`Content-Disposition`（`filename` ASCII 兜底 +
   `filename*=UTF-8''…`）。
+- `X-Archive-Meeting-Id`：包里实际服务的 `meeting_id`（取自会议行，不回显请求参数），
+  调用方可据此核对「拿到的是不是自己要的那场会」。
 - `X-Archive-Missing-Items`：缺失项个数，方便页面提示。
 
 ## 包内清单
 
 | 路径 | 来源 |
 | --- | --- |
-| `meta.json` | meeting_id、标题（#380：库标题优先，注册表补空）、started_at/ended_at、状态、导出时间、manifest |
+| `meta.json` | meeting_id（实际服务的场次，非请求参数）、标题（#380：库标题优先，注册表补空）、started_at/ended_at、状态、导出时间、manifest |
 | `minutes.md` | `minutes_docs.markdown` |
 | `minutes.pdf` | 服务端有 `pandoc` 时由 minutes.md 渲染；没有则进缺件 |
 | `todos.csv` | #326 `actions_json` 的有效待办，RFC4180；0 条待办只有表头 |
@@ -50,7 +57,7 @@ const resp = await fetch(
 );
 if (!resp.ok) {
   const err = await resp.json();              // 400/404/429/500 都是 JSON
-  // err.code: invalid | not_found | busy | internal
+  // err.code: invalid | meeting_id_default | not_found | busy | internal
 } else {
   const blob = await resp.blob();
   const name = (resp.headers.get("Content-Disposition") || "")
