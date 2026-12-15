@@ -2,6 +2,7 @@
 import re
 import unicodedata
 
+from host import vocab
 from host.kb.base import default_evidence_chars, default_top_k
 from host.kb.local_pack import content_query, normalize_query, tokens
 
@@ -19,11 +20,21 @@ split_sentences = re.compile(r"(?<=[。！？!?；;])|\n").split
 
 
 class EvidenceQuery:
-    """Require both the requested subject and an answer to the requested field."""
+    """Require both the requested subject and an answer to the requested field.
 
-    def __init__(self, question):
+    ``aliases`` is the meeting glossary's synonym map (#324/#416): the spoken
+    variant must be expanded *before* the subject/field split, otherwise the
+    gate checks spelling the documents never use while BM25 already matched
+    the canonical term and the hit is thrown away.
+    """
+
+    def __init__(self, question, aliases=None):
         raw = normalize_query(question)
-        subject = content_query(question.replace("什么地方", "哪里"))
+        if aliases:
+            raw = vocab.apply_aliases(raw, aliases)
+        # Same alias implementation as the BM25 query (`content_query`), so
+        # retrieval and the gate can never disagree on the canonical spelling.
+        subject = content_query(question.replace("什么地方", "哪里"), aliases=aliases)
         self.field = None
         if _WHEN.search(raw):
             self.field = _TIME_VALUE
@@ -75,7 +86,7 @@ def retrieve_evidence(provider, meeting_id, question, *, top_k=0, max_chars=0):
     # would reject legitimate paraphrases. Never compare BM25 with that score.
     if getattr(provider, "name", None) != "local" or not hits:
         return hits
-    query = EvidenceQuery(question)
+    query = EvidenceQuery(question, vocab.aliases(meeting_id))
     # e.g. a schedule names 联调验收 and a separate line names the person
     # responsible for 验收记录. Don't infer that person for *every* 验收.
     anchored = {h.doc_id for h in hits if h.doc_id and query.field is _OWNER
