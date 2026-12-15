@@ -124,6 +124,63 @@ AVATAR_LINKS_PROBE = """
 }
 """
 
+# manage.html 的「版本历史（3）」只在 /api/avatar 有品牌舞台快照时才会渲染，
+# 静态页看不到这条 <=24 的 summary。这里给出最小夹具（3 个归档版本 + 1 个在用形象）。
+AVATAR_HISTORY_FIXTURE = {"code": 0, "data": {"avatars": [
+    {"avatar_id": "wave_stage_man_v1", "name": "品牌舞台 T3", "status": "completed"},
+    {"avatar_id": "wave_stage_man_v2", "name": "品牌舞台 T3", "status": "completed"},
+    {"avatar_id": "wave_stage_man_v3", "name": "品牌舞台 T3", "status": "completed"},
+    {"avatar_id": "wave_stage_man", "name": "品牌舞台", "status": "completed", "in_use": True},
+]}}
+
+# #458 复检：summary 命中盒用 padding-block 外扩后用负外边距抵消，
+# 因此命中高度必须 >=44 而文字、卡片高度、展开后的行距与整页高度都不动。
+MANAGE_HISTORY_PROBE = """
+() => {
+  const d = document.querySelector('.avatar-history');
+  const s = d.querySelector('summary');
+  const textBox = () => {
+    const range = document.createRange();
+    range.selectNodeContents(s);
+    const b = range.getBoundingClientRect();
+    return {x: b.x, y: b.y, w: b.width, h: b.height};
+  };
+  const snap = () => {
+    const sb = s.getBoundingClientRect();
+    const row = d.querySelector('.history-row');
+    return {
+      summary: {x: sb.x, y: sb.y, w: sb.width, h: sb.height},
+      text: textBox(),
+      detailsH: d.offsetHeight,
+      rowTop: row ? row.getBoundingClientRect().top : null,
+      paneTop: document.getElementById('pane-avatars').offsetTop,
+      docH: document.documentElement.scrollHeight,
+      fontSize: getComputedStyle(s).fontSize,
+      lineHeight: getComputedStyle(s).lineHeight,
+      label: s.textContent.trim(),
+      open: d.open,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  };
+  const fixed = snap();
+  const prev = s.getAttribute('style');
+  s.style.paddingBlock = '0px';
+  s.style.marginBlock = '0px';
+  const plain = snap();
+  if (prev === null) s.removeAttribute('style'); else s.setAttribute('style', prev);
+  return {fixed, plain};
+}
+"""
+
+# 命中盒上沿（外扩出来的 13px 区域）在修复前落在卡片空白处，点不动。
+MANAGE_HISTORY_EDGE_POINT = """
+() => {
+  const s = document.querySelector('.avatar-history summary');
+  const r = s.getBoundingClientRect();
+  return [r.x + r.width / 2, r.top + 4];
+}
+"""
+
 
 def page_path(rel):
     if rel.startswith("event/"):
@@ -205,6 +262,20 @@ class DesktopTouchBaselineStaticTest(unittest.TestCase):
         self.assertRegex(avatar, r"\.kt-touch-link\s*\{[^}]*padding-block:\s*12px[^}]*margin-block:\s*-12px")
         self.assertRegex(avatar, r'class="[^"]*kt-touch-link[^"]*">返回形象管理</a>')
         self.assertRegex(avatar, r'class="[^"]*kt-touch-link[^"]*"\s+data-bs-toggle="collapse"')
+
+    def test_manage_avatar_history_summary_uses_scoped_44px_hit_area(self):
+        # 版本历史 summary 只在 manage.html 出现，按页面作用域加高，
+        # 不动全站 summary/details 的通用规则（其它页仍有各自的行高）。
+        css = css_no_comments(text("web/manage.html"))
+        self.assertRegex(
+            css,
+            r"@media \(min-width: 821px\)\s*\{[\s\S]{0,200}"
+            r"\.avatar-history > summary\s*\{[\s\S]{0,120}"
+            r"padding-block:\s*13px;[\s\S]{0,60}margin-block:\s*-13px;",
+        )
+        # 只有这个作用域选择器吃到 13px 外扩，没有把其它页的 details/summary 一起拉高
+        self.assertEqual(1, css.count(".avatar-history > summary"))
+        self.assertEqual(1, css.count("padding-block: 13px"))
 
 
 
@@ -351,6 +422,72 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                         self.assertEqual(plain["advRowH"], fixed["advRowH"])
                         self.assertEqual(plain["submit"], fixed["submit"])
                         self.assertEqual(0, fixed["overflow"])
+                        self.assertEqual([], errors)
+                    finally:
+                        context.close()
+
+    def test_manage_avatar_history_summary_hits_44_without_layout_shift(self):
+        # 「版本历史（3）」只在 /api/avatar 返回品牌舞台快照时才渲染，静态页量不到；
+        # 这里注入夹具后再量 1440 与 390，并验证 summary 仍能开合。
+        def serve_avatar_list(route):
+            url = route.request.url.split("?")[0].split("#")[0]
+            if url.endswith("/api/avatar"):
+                route.fulfill(json=AVATAR_HISTORY_FIXTURE)
+            else:
+                route.continue_()
+
+        for width, height in ((1440, 900), (390, 844)):
+            for theme in ("dark", "light"):
+                with self.subTest(viewport=f"{width}x{height}", theme=theme):
+                    context = self.browser.new_context(viewport={"width": width, "height": height})
+                    page = context.new_page()
+                    page.set_default_timeout(10000)
+                    errors = []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.route("**/api/avatar*", serve_avatar_list)
+                    page.goto(self.base_url + "/manage.html#avatars", wait_until="domcontentloaded")
+                    page.evaluate(
+                        "t => { localStorage.setItem('kunyu_theme', t);"
+                        " document.documentElement.setAttribute('data-theme', t); }", theme)
+                    page.wait_for_timeout(300)
+                    page.evaluate("() => loadAvatars()")
+                    page.wait_for_selector(".avatar-history summary", timeout=5000)
+                    probe = page.evaluate(MANAGE_HISTORY_PROBE)
+                    try:
+                        fixed, plain = probe["fixed"], probe["plain"]
+                        self.assertEqual("版本历史（3）", fixed["label"])
+                        # 命中区：横向满行，纵向 >=44
+                        self.assertGreaterEqual(fixed["summary"]["w"], 44)
+                        self.assertGreaterEqual(fixed["summary"]["h"], 44)
+                        # 视觉/排版不动：文字矩形、卡片高度、展开行顶、整页高度逐值相等
+                        self.assertEqual(plain["text"], fixed["text"])
+                        self.assertEqual(plain["detailsH"], fixed["detailsH"])
+                        self.assertEqual(plain["rowTop"], fixed["rowTop"])
+                        self.assertEqual(plain["paneTop"], fixed["paneTop"])
+                        self.assertEqual(plain["docH"], fixed["docH"])
+                        self.assertEqual(plain["fontSize"], fixed["fontSize"])
+                        self.assertEqual(plain["lineHeight"], fixed["lineHeight"])
+                        self.assertEqual(0, fixed["overflow"])
+                        self.assertEqual(0, plain["overflow"])
+
+                        # summary 仍是真实开合控件：点一次开、再点一次关
+                        self.assertFalse(fixed["open"])
+                        page.click(".avatar-history summary")
+                        self.assertTrue(page.evaluate(
+                            "() => document.querySelector('.avatar-history').open"))
+                        page.click(".avatar-history summary")
+                        self.assertFalse(page.evaluate(
+                            "() => document.querySelector('.avatar-history').open"))
+                        # 外扩命中区上沿（离顶部 4px）也要点得动 —— 修复前这里落在卡片空白
+                        page.locator(".avatar-history summary").scroll_into_view_if_needed()
+                        page.wait_for_timeout(100)
+                        point = page.evaluate(MANAGE_HISTORY_EDGE_POINT)
+                        page.mouse.click(*point)
+                        self.assertTrue(page.evaluate(
+                            "() => document.querySelector('.avatar-history').open"))
+                        page.mouse.click(*point)
+                        self.assertFalse(page.evaluate(
+                            "() => document.querySelector('.avatar-history').open"))
                         self.assertEqual([], errors)
                     finally:
                         context.close()
