@@ -98,3 +98,5 @@
 - 会中字幕：`docs/BILINGUAL-CAPTIONS.md`、`server/translate_routes.py`。
 - 纪要存储与解析：`host/minutes/store.py`、`server/host_routes.py`。
 - 回归：`tests/test_minutes_lang_routes.py`。
+- 公开分享同款参数：`GET /api/public/minutes/{token}?lang=`（复用本模块的
+  语言/翻译实现，另有限次与缓存命中口径）见 `docs/PUBLIC-MINUTES-LANG.md`。
