@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import tempfile
@@ -39,6 +40,11 @@ class _ConverterExit(ValueError):
         self.status = status
 
 
+def _linux_arch():
+    """Multiarch triplet used for the sandbox bind. os.uname() is Linux-only (#440)."""
+    return (platform.machine() or "unknown") + "-linux-gnu"
+
+
 async def _run(job, argv, timeout):
     overlay = Path(os.getenv("KUNYU_IMPRESS_ROOT", str(Path.home()/".local/share/kunyu-impress-7.3")))
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -47,7 +53,7 @@ async def _run(job, argv, timeout):
            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(job), "/work",
            "--chdir", "/work", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin",
            "--setenv", "LANG", "C.UTF-8", "--setenv", "SAL_USE_VCLPLUGIN", "svp"]
-    arch = os.uname().machine+"-linux-gnu"
+    arch = _linux_arch()
     cmd.extend(["--ro-bind", "/usr/lib/"+arch, "/usr/lib/"+arch, "--ro-bind", "/usr/lib/locale", "/usr/lib/locale"])
     for loader in Path("/usr/lib").glob("ld-linux*.so*"):
         cmd.extend(["--ro-bind", str(loader.resolve()), str(loader)])

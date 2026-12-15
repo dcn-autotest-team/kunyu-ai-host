@@ -8,6 +8,7 @@
   新保护前缀无需逐个前端改动）。
 """
 import os
+import re
 import unittest
 from html.parser import HTMLParser
 from unittest import mock
@@ -120,8 +121,11 @@ class ControlTokenPageLoadTest(unittest.TestCase):
              "console-legacy.html", "templates.html", "admin-en.html", "history.html",
              "meeting-agenda.html")
     TOKEN = "/assets/js/control-token.js"
+    # 只允许 ?v= 缓存版本；判据是脚本路径与出现顺序，不比对整段标签文本（#440）。
+    TOKEN_SRC = re.compile(r"^assets/js/control-token\.js(\?v=[0-9A-Za-z._-]+)?$")
+    # 允许先于令牌脚本加载的工具脚本：自身不发请求，没有令牌也不改变行为。
     REQUEST_FREE = ("assets/theme.js", "assets/js/stage-cover-url.js",
-                    "assets/js/director-phase-clock.js")
+                    "assets/js/director-phase-clock.js", "assets/js/home-nav-links.js")
     ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
     def test_pages_load_control_token_before_business_scripts(self):
@@ -138,6 +142,8 @@ class ControlTokenPageLoadTest(unittest.TestCase):
                 token = parser.scripts[index]
                 self.assertFalse({"async", "defer", "nomodule"} & token.keys(), name)
                 self.assertIn(token.get("type", ""), ("", "text/javascript", "application/javascript"))
+                self.assertRegex((token["src"] or "").removeprefix("./").removeprefix("/"),
+                                 self.TOKEN_SRC, f"{name} 令牌脚本 src 只能是 control-token.js 或带 ?v=")
                 for path in paths[:index]:
                     self.assertIn(path.removeprefix("./").removeprefix("/"), self.REQUEST_FREE,
                                   f"{name} 中 {path} 在 control-token.js 之前加载")
