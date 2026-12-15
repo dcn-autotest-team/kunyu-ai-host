@@ -31,6 +31,9 @@ from server.show_routes import (
 )
 from server.show_state import ShowState
 
+# #428：舞台 WS 的非浏览器客户端必须显式声明身份；测试客户端不带 Origin。
+STAGE_WS_HEADERS = {"X-Kunyu-Stage": "1"}
+
 
 class MeetingEndWatcherTest(unittest.TestCase):
     """会议结束一次清理：进行中不动，收盘/换会才复位。"""
@@ -152,7 +155,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         url = "/api/show/ws?role=stage&page=index"
         if owner:
             url += "&owner=" + owner
-        ws = await client.ws_connect(url)
+        ws = await client.ws_connect(url, headers=STAGE_WS_HEADERS)
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -525,7 +528,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(snap["stage"]["online"])
 
         # 重连：服务端 hello 直接带全量 state，且不重放旧 command
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -556,7 +559,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_second_stage_takes_over(self):
         ws1 = await self._stage(sessionid="sid-1")
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -569,7 +572,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         # 会场大屏（owner=pg-a）在线时，另一个标签页（pg-b）只能待命，
         # 绝不能把大屏踢成离线。
         ws1 = await self._stage(owner="pg-a")
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -590,7 +593,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         stale_ms = int(time.time() * 1000) - 60_000
         self.state.update_stage_status({"page": "index.html"}, now_ms=stale_ms)
         self.assertTrue(self.state.stage_heartbeat_stale())
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -611,7 +614,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.stage_viewport_zero())
         self.assertFalse(self.state.stage_heartbeat_stale())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -649,7 +653,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         await self._prime_live_presented("sid-a", {"width": 0, "height": 0})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -665,7 +670,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         await self._prime_live_presented("sid-a", {"width": 0, "height": 0})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -679,7 +685,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
             "sid-a", {"width": 1920, "height": 1080, "visible": False})
         self.assertTrue(self.state.stage_viewport_hidden())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -694,7 +701,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await self._prime_live_presented(
             "sid-a", {"width": 1920, "height": 1080, "visible": True})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -706,7 +714,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         ws1 = await self._stage(owner="pg-a")
         self.assertFalse(self.state.stage_viewport_zero())
         self.assertFalse(self.state.stage_viewport_hidden())
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -723,7 +731,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                                     "visible": False}})
         self.assertTrue(self.state.stage_viewport_hidden())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -740,7 +749,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                        "viewport": {"width": 1595, "height": 736,
                                                     "visible": False}})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -756,7 +766,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                                     "visible": True}})
         self.assertFalse(self.state.stage_viewport_hidden())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -793,7 +804,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_owner_refresh_takes_over(self):
         ws1 = await self._stage(owner="pg-a")
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-a")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-a", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")

@@ -270,7 +270,8 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(viewport["visible"], True)
                 self.assertGreater(viewport["width"], 0)
                 incumbent=app[SHOW_STAGE].stage_ws
-                second=await client.ws_connect("/api/show/ws?role=stage&owner=other&visible=1")
+                second=await client.ws_connect("/api/show/ws?role=stage&owner=other&visible=1",
+                                               headers={"X-Kunyu-Stage": "1"})
                 result=await second.receive_json(timeout=3)
                 self.assertEqual(result["type"],"error", "contender replaced the confirmed presenter")
                 msg=await second.receive(timeout=3); self.assertEqual(msg.data,4008)

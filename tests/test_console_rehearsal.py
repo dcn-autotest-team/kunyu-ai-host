@@ -304,7 +304,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         from aiohttp import ClientSession
         self.http = ClientSession()
         self.addAsyncCleanup(self.http.close)
-        self.stage_ws = await self.http.ws_connect(self.base + "/api/show/ws?role=stage&page=index")
+        self.stage_ws = await self.http.ws_connect(
+            self.base + "/api/show/ws?role=stage&page=index",
+            headers={"X-Kunyu-Stage": "1"})
         self.addAsyncCleanup(self.stage_ws.close)
         hello = await self.stage_ws.receive_json(timeout=3)
         self.assertEqual(hello["type"], "hello")
