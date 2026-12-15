@@ -157,6 +157,7 @@ kb_open_question_routes.py   拒答问题清单只读 API（#344）：GET /api/k
 vocab_routes.py              术语表 API（#324）：GET/PUT/DELETE /api/vocab（全局 + 会级覆盖）
 translate_routes.py          双语字幕翻译 API：POST /api/host/caption/translate（#328）
 minutes_lang_routes.py       会后双语纪要：GET /api/host/minutes?lang= 的最内层中间件（#328 后半）
+public_minutes_lang_routes.py 公开分享纪要译文：GET /api/public/minutes/{token}?lang= 中间件（#328）
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）

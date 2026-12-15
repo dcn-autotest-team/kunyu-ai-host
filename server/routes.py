@@ -915,6 +915,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[MINUTES] failed to register bilingual minutes: %s", e)
 
+    # #328：公开分享纪要 GET /api/public/minutes/{token}?lang=；token 校验沿用现有 handler。
+    try:
+        from server.public_minutes_lang_routes import setup_public_minutes_lang_routes
+        setup_public_minutes_lang_routes(app)
+        logger.info("[SHARE] public minutes lang enabled at GET /api/public/minutes/{token}?lang=")
+    except Exception as e:
+        logger.warning("[SHARE] failed to register public minutes lang: %s", e)
+
     # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
     try:
         from server.kb_brief_routes import setup_kb_brief_routes
