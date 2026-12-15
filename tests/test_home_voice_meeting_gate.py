@@ -140,10 +140,12 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
             path=SHOTS / "R32-meeting-entry-hidden-1440.png", full_page=False)
 
         # 隐藏态即使被程序化 click（脚本/快捷键/无障碍工具）也不得开弹窗或碰麦克风。
+        # 页面加载时的可用性探测已经发生过；点击后不得再新增任何 access 请求。
+        access_before = sum("api/home-chat/access" in url for url in self.paths)
         await self.page.evaluate("document.getElementById('homeVoiceStart').click()")
         await self.page.wait_for_timeout(300)
         self.assertFalse(await self.dialog.is_visible())
-        self.assertFalse(any("api/home-chat/access" in url for url in self.paths))
+        self.assertEqual(sum("api/home-chat/access" in url for url in self.paths), access_before)
         self.assertFalse(any("api/asr" in url for url in self.paths))
         self.assertEqual(await self.page.evaluate("window.captureCalls"), 0)
 
