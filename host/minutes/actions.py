@@ -18,6 +18,10 @@ exactly like before this feature.
 The rendered Markdown is a projection: the `## 待办（action）` section is
 rewritten in place using the effective items, so the minutes page and the
 read-only share page show the new owner/due/status after a refresh.
+
+A session selector (`file=`, the `minutes_docs.md_name` basename) pins the
+read/patch to that one document (#390); omitting it keeps the latest-document
+behaviour unchanged.
 """
 import csv
 import io
@@ -26,7 +30,9 @@ import re
 from datetime import datetime
 
 from host.minutes import summarizer
+from host.minutes.doc_ref import normalize_minutes_file as _normalize_file
 from host.minutes.store import connect, now_iso, resolve_db
+
 
 STATUSES = ("open", "done", "blocked")
 # `disputed` is produced by the extractor when two sources conflict; the API
@@ -176,21 +182,39 @@ def effective_actions(doc):
     return actions
 
 
-def _find_meeting_doc(conn, meeting_id):
+def normalize_minutes_file(value):
+    """Explicit session (`file=` / md_name): ``None`` keeps the legacy path."""
+    if value is None:
+        return None
+    try:
+        return _normalize_file(value)
+    except ValueError as exc:
+        raise _invalid(str(exc))
+
+
+def _find_meeting_doc(conn, meeting_id, file_name=None):
+    # No explicit session: byte-for-byte the pre-#390 query and ordering.
+    if file_name is None:
+        return conn.execute(
+            "SELECT d.meeting_key, d.doc_json, d.markdown, d.md_name FROM minutes_docs d "
+            "JOIN meetings m ON m.meeting_key=d.meeting_key "
+            "WHERE m.meeting_id=? AND d.md_name IS NOT NULL AND d.md_name<>'' "
+            "ORDER BY d.generated_at DESC, d.meeting_key DESC LIMIT 1",
+            (meeting_id,),
+        ).fetchone()
     return conn.execute(
         "SELECT d.meeting_key, d.doc_json, d.markdown, d.md_name FROM minutes_docs d "
         "JOIN meetings m ON m.meeting_key=d.meeting_key "
-        "WHERE m.meeting_id=? AND d.md_name IS NOT NULL AND d.md_name<>'' "
-        "ORDER BY d.generated_at DESC, d.meeting_key DESC LIMIT 1",
-        (meeting_id,),
+        "WHERE m.meeting_id=? AND d.md_name=? LIMIT 1",
+        (meeting_id, file_name),
     ).fetchone()
 
 
-def load_actions(db_path=None, meeting_id=""):
-    """(meeting_key, effective actions) for the latest minutes of meeting_id."""
+def load_actions(db_path=None, meeting_id="", file_name=None):
+    """(meeting_key, effective actions): named session or latest one."""
     conn = connect(resolve_db(db_path))
     try:
-        row = _find_meeting_doc(conn, meeting_id)
+        row = _find_meeting_doc(conn, meeting_id, file_name)
         if not row:
             raise ActionError("not_found", "纪要不存在或尚未生成", 404)
         doc = json.loads(row["doc_json"] or "{}")
@@ -331,8 +355,12 @@ def _baseline(item):
 
 
 def patch_action(db_path=None, meeting_id="", item_id=None, index=None,
-                 fields=None, now=None):
-    """Validate, merge, persist and return the idempotent PATCH payload."""
+                 fields=None, now=None, file_name=None):
+    """Validate, merge, persist and return the idempotent PATCH payload.
+
+    ``file_name`` pins the session; without it the latest document of
+    ``meeting_id`` is patched exactly as before #390.
+    """
     fields = dict(fields or {})
     if not fields:
         raise _invalid("没有可更新的字段")
@@ -351,7 +379,7 @@ def patch_action(db_path=None, meeting_id="", item_id=None, index=None,
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            row = _find_meeting_doc(conn, meeting_id)
+            row = _find_meeting_doc(conn, meeting_id, file_name)
             if not row:
                 raise ActionError("not_found", "纪要不存在或尚未生成", 404)
             doc = json.loads(row["doc_json"] or "{}")

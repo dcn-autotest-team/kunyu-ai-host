@@ -5,6 +5,7 @@
 """
 import asyncio
 import csv
+import hashlib
 import io
 import json
 import tempfile
@@ -72,7 +73,7 @@ def _markdown(doc):
         })
 
 
-def _seed_doc(db, doc, key=KEY, meeting_id=MID):
+def _seed_doc(db, doc, key=KEY, meeting_id=MID, md_name=None):
     touch_meeting(key, meeting_id, [{"title": "项目进展"}], "live",
                   "2026-12-15T09:00:00", str(db), f"/tmp/{key}")
     close_meeting(key, "2026-12-15T10:00:00", title="周会", db_path=str(db))
@@ -84,7 +85,7 @@ def _seed_doc(db, doc, key=KEY, meeting_id=MID):
             "doc_json=excluded.doc_json, markdown=excluded.markdown, "
             "md_name=excluded.md_name, generated_at=excluded.generated_at",
             (key, json.dumps(doc, ensure_ascii=False), _markdown(doc),
-             f"{key}.md", doc["generated_at"]),
+             md_name or f"{key}.md", doc["generated_at"]),
         )
     finally:
         conn.close()
@@ -99,6 +100,20 @@ def _doc_row(db, key=KEY):
     finally:
         conn.close()
 
+
+LATEST_KEY = "20261215-100000-000002-structured"
+LATEST_FILE = "20261215-100000-000002.md"
+OLD_KEY = "20261215-080000-000001-structured"
+OLD_FILE = "20261215-080000-000001.md"
+OTHER_MID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+OTHER_KEY = "20261215-110000-000003-structured"
+OTHER_FILE = "20261215-110000-000003.md"
+
+# GET/PATCH without `file` on the pre-#390 code must produce these exact
+# bodies. `LegacyByteCompatTest` is also run against a `git archive
+# origin/main` tree to prove the hashes were produced by the old code.
+LEGACY_GET_SHA256 = "95706c38fe022d8e6f02ee45ec94555aaf5845e202398c49e0b19700462f7223"
+LEGACY_PATCH_SHA256 = "403165cf51b40b7d96e570a41dc4b02dc578ac05220a62095653834b2ec2860f"
 
 def _actions_doc(items):
     return _doc(items)
@@ -414,3 +429,180 @@ class StorePreservationTest(unittest.TestCase):
             saved = store.load_minutes()
             self.assertEqual(saved["generated_at"], "2026-12-15T10:10:00")
             self.assertEqual(saved["actions_json"]["items"][IT_A]["status"], "done")
+
+
+class SessionScopedActionsApiTest(unittest.IsolatedAsyncioTestCase):
+    """#390: `file=` pins read/patch/CSV to one session under a shared meeting_id."""
+
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db = Path(self._tmp.name) / "meetings.db"
+        self.app = web.Application()
+        setup_minutes_actions_routes(self.app, db_path=str(self.db))
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+        latest_items = [
+            _item(IT_A, "确认由张伟跟进权限"),
+            _item("it_latest_only", "最新场待办"),
+        ]
+        old_items = [
+            _item(IT_A, "确认由张伟跟进权限", owner="张伟"),
+            _item("it_old_only", "旧场独有待办"),
+        ]
+        _seed_doc(self.db, _doc(latest_items, generated="2026-12-15T10:00:05"),
+                  key=LATEST_KEY, md_name=LATEST_FILE)
+        _seed_doc(self.db, _doc(old_items, generated="2026-12-15T08:00:05"),
+                  key=OLD_KEY, md_name=OLD_FILE)
+        _seed_doc(self.db, _doc([_item(IT_A, "另一场待办", owner="王五")],
+                                generated="2026-12-15T11:00:05"),
+                  key=OTHER_KEY, meeting_id=OTHER_MID, md_name=OTHER_FILE)
+
+    async def get(self, **params):
+        response = await self.client.get("/api/host/minutes/actions", params=params)
+        return response, await response.json()
+
+    async def patch(self, body):
+        response = await self.client.patch("/api/host/minutes/actions", json=body)
+        return response, await response.json()
+
+    async def test_get_without_file_returns_latest_session(self):
+        response, body = await self.get(meeting_id=MID)
+        self.assertEqual(response.status, 200, body)
+        data = body["data"]
+        self.assertEqual(data["meeting_key"], LATEST_KEY)
+        self.assertEqual([row["item_id"] for row in data["actions"]],
+                         [IT_A, "it_latest_only"])
+        self.assertEqual(data["actions"][0]["owner"], "待确认")
+
+    async def test_get_file_returns_named_session(self):
+        response, body = await self.get(meeting_id=MID, file=OLD_FILE)
+        self.assertEqual(response.status, 200, body)
+        data = body["data"]
+        self.assertEqual(data["meeting_key"], OLD_KEY)
+        self.assertEqual([row["item_id"] for row in data["actions"]],
+                         [IT_A, "it_old_only"])
+        self.assertEqual(data["actions"][0]["owner"], "张伟")
+        latest_response, latest = await self.get(meeting_id=MID, file=LATEST_FILE)
+        self.assertEqual(latest_response.status, 200, latest)
+        self.assertEqual(latest["data"]["meeting_key"], LATEST_KEY)
+        # 显式最新场与不传参数解析到同一份文档。
+        self.assertEqual([row["item_id"] for row in latest["data"]["actions"]],
+                         [IT_A, "it_latest_only"])
+
+    async def test_patch_without_file_changes_latest_only(self):
+        old_before = _doc_row(self.db, OLD_KEY)
+        response, body = await self.patch(
+            {"meeting_id": MID, "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(body["data"]["meeting_key"], LATEST_KEY)
+        latest = json.loads(_doc_row(self.db, LATEST_KEY)["doc_json"])
+        self.assertEqual(latest["actions_json"]["items"][IT_A]["status"], "done")
+        old_after = _doc_row(self.db, OLD_KEY)
+        self.assertEqual(old_before["doc_json"], old_after["doc_json"])
+        self.assertEqual(old_before["markdown"], old_after["markdown"])
+        self.assertNotIn("actions_json", old_after["doc_json"])
+
+    async def test_patch_file_changes_named_session_only(self):
+        latest_before = _doc_row(self.db, LATEST_KEY)
+        response, body = await self.patch(
+            {"meeting_id": MID, "file": OLD_FILE, "item_id": IT_A,
+             "status": "done"})
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(body["data"]["meeting_key"], OLD_KEY)
+        self.assertEqual(body["data"]["item"]["status"], "done")
+        old = json.loads(_doc_row(self.db, OLD_KEY)["doc_json"])
+        self.assertEqual(old["actions_json"]["items"][IT_A]["status"], "done")
+        latest_after = _doc_row(self.db, LATEST_KEY)
+        self.assertEqual(latest_before["doc_json"], latest_after["doc_json"])
+        self.assertEqual(latest_before["markdown"], latest_after["markdown"])
+        self.assertNotIn("actions_json", latest_after["doc_json"])
+
+    async def test_file_must_belong_to_the_named_meeting_id(self):
+        response, body = await self.get(meeting_id=OTHER_MID, file=OLD_FILE)
+        self.assertEqual(response.status, 404, body)
+        self.assertEqual(body["code"], "not_found")
+        response, body = await self.get(meeting_id=MID, file=OTHER_FILE)
+        self.assertEqual(response.status, 404, body)
+        self.assertEqual(body["code"], "not_found")
+
+    async def test_empty_or_unsafe_file_is_400(self):
+        for params in ({"meeting_id": MID, "file": ""},
+                       {"meeting_id": MID, "file": "  "},
+                       {"meeting_id": MID, "file": "../" + OLD_FILE},
+                       {"meeting_id": MID, "file": OLD_FILE + ".txt"}):
+            response, body = await self.get(**params)
+            self.assertEqual(response.status, 400, (params, body))
+            self.assertEqual(body["code"], "invalid", (params, body))
+        response, body = await self.patch(
+            {"meeting_id": MID, "file": "", "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 400, body)
+        self.assertEqual(body["code"], "invalid")
+
+    async def test_unknown_file_is_404(self):
+        for response, body in (await self.get(
+                meeting_id=MID, file="20261215-000000-000000.md"),
+                await self.patch({"meeting_id": MID,
+                                  "file": "20261215-000000-000000.md",
+                                  "item_id": IT_A, "status": "done"})):
+            self.assertEqual(response.status, 404, body)
+            self.assertEqual(body["code"], "not_found")
+
+    async def test_csv_file_exports_that_session(self):
+        response = await self.client.get(
+            "/api/host/minutes/actions.csv",
+            params={"meeting_id": MID, "file": OLD_FILE})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Kunyu-Export-Rows"], "2")
+        rows = list(csv.reader(io.StringIO((await response.text()).lstrip("\ufeff"))))
+        self.assertEqual(rows[1][1], "确认由张伟跟进权限")
+        self.assertEqual(rows[2][1], "旧场独有待办")
+        latest = await self.client.get(
+            "/api/host/minutes/actions.csv",
+            params={"meeting_id": MID, "file": LATEST_FILE})
+        self.assertEqual(latest.status, 200)
+        latest_rows = list(csv.reader(
+            io.StringIO((await latest.text()).lstrip("\ufeff"))))
+        self.assertEqual(latest_rows[1][1], "确认由张伟跟进权限")
+        self.assertEqual(latest_rows[2][1], "最新场待办")
+
+
+class LegacyByteCompatTest(unittest.IsolatedAsyncioTestCase):
+    """No `file`: the response bytes equal the pre-#390 origin/main output."""
+
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db = Path(self._tmp.name) / "meetings.db"
+        self.app = web.Application()
+        setup_minutes_actions_routes(self.app, db_path=str(self.db))
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+        self.items = [
+            _item(IT_A, "联调排期", due="周三", due_iso="2026-12-17"),
+            _item(IT_B, "验收材料，含逗号", owner="李四"),
+        ]
+        _seed_doc(self.db, _doc(self.items))
+
+    async def test_get_without_file_hashes_like_pre_390(self):
+        first = await self.client.get("/api/host/minutes/actions",
+                                      params={"meeting_id": MID})
+        second = await self.client.get("/api/host/minutes/actions",
+                                       params={"meeting_id": MID})
+        self.assertEqual(first.status, 200)
+        first_body = await first.read()
+        self.assertEqual(first_body, await second.read())
+        self.assertEqual(hashlib.sha256(first_body).hexdigest(), LEGACY_GET_SHA256)
+
+    async def test_patch_without_file_hashes_like_pre_390(self):
+        payload = {"meeting_id": MID, "item_id": IT_A, "status": "done",
+                   "owner": "张三"}
+        first = await self.client.patch("/api/host/minutes/actions", json=payload)
+        self.assertEqual(first.status, 200)
+        first_body = await first.read()
+        second = await self.client.patch("/api/host/minutes/actions", json=payload)
+        self.assertEqual(second.status, 200)
+        self.assertEqual(first_body, await second.read())
+        self.assertEqual(hashlib.sha256(first_body).hexdigest(), LEGACY_PATCH_SHA256)
