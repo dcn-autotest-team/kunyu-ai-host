@@ -37,7 +37,8 @@ python3 -I scripts/public_entry_probe.py \
 - Basic Auth：公网入口由代理层校验。把 `user:password` 放在
   `/etc/kunyu-ops/public-entry.env` 的 `KUNYU_PUBLIC_PROBE_AUTH`（0600）。探针只从
   环境变量读，不进 argv、不进输出；URL 里的 userinfo 也会被抹掉。
-- 退出码：0 = pass/inconclusive/skip；2 = fail（公网与内网直连都失败）。
+- 退出码：0 = pass/inconclusive/skip；2 = fail（公网与内网直连都失败），或
+  `KUNYU_PUBLIC_PROBE_AUTH` 不是 `user:password`（配置错误在 stderr 提示）。
 
 ### 2.2 定时巡检（每 15 分钟）
 
@@ -52,7 +53,7 @@ journalctl -u kunyu-public-entry-check.service -n 5 --no-pager
 bash scripts/install-ops-units.sh --disable          # 停用（unit 文件保留）
 ```
 
-- 频次：开机 3 分钟后首跑，此后每 15 分钟（`OnUnitInactiveSec=15min`，单次最长 120 秒）。
+- 频次：启用/开机后 3 分钟首跑，此后每 15 分钟（`OnUnitInactiveSec=15min`，单次最长 120 秒）。
 - 安装器只写 unit 与 `/etc/kunyu-ops/public-entry.env`（缺才放模板，**不覆盖**现场值），
   不重启 8010、不启停容器。实际安装与首跑需要 150 窗口。
 - 未配置 `KUNYU_PUBLIC_PROBE_URL` 时探针输出 `{"verdict":"skip","exit_code":0,...}`：
