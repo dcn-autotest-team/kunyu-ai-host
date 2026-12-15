@@ -59,6 +59,33 @@ class HostBilingualStaticTest(unittest.TestCase):
         self.assertIn(".stage-caption .caption-translation.is-unavailable", self.html)
         self.assertIn("-webkit-line-clamp: 2", self.html)
 
+    def test_caption_mode_controls_default_to_bilingual(self):
+        self.assertIn("const CAPTION_MODE_DEFAULT = 'bilingual'", self.script)
+        self.assertIn("const CAPTION_MODE_KEY = 'kunyu_caption_mode_v1'", self.script)
+        self.assertIn("const CAPTION_LANG_KEY = 'kunyu_caption_lang_v1'", self.script)
+        self.assertIn("get('caption_mode')", self.script)
+        self.assertIn("get('caption_lang')", self.script)
+        for mode in ("original", "translation", "bilingual"):
+            self.assertIn(f'data-caption-mode="{mode}"', self.html)
+        self.assertIn(
+            '<button type="button" data-caption-mode="bilingual" class="is-active" '
+            'aria-pressed="true">双语</button>', self.html,
+        )
+        for lang in ("en", "ja", "ko", "zh-Hans", "zh-Hant"):
+            self.assertIn(f'<option value="{lang}">', self.html)
+        self.assertIn("min-height: 44px", self.html)
+        self.assertIn("initCaptionControls();", self.script)
+
+    def test_translation_only_keeps_original_for_screen_readers(self):
+        # 译文模式：原文视觉隐藏（clip）但不出 DOM，读屏仍可读；不能用 display:none。
+        self.assertIn(".stage-caption.is-translation-only .caption-final", self.html)
+        self.assertIn("clip-path: inset(50%)", self.html)
+        self.assertIn("cap.classList.toggle('is-translation-only'", self.script)
+        # 原文模式不请求翻译；模式/语言只影响后续定稿。
+        self.assertIn("if (captionMode() === 'original') return;", self.script)
+        self.assertIn("function setCaptionMode(mode, persist)", self.script)
+        self.assertIn("function setCaptionLang(lang, persist)", self.script)
+
     def test_translate_call_is_final_only(self):
         self.assertIn("const CAPTION_TRANSLATE_API = '/api/host/caption/translate'", self.script)
         self.assertIn("const CAPTION_TRANSLATION_NOTICE = '译文暂不可用'", self.script)
@@ -231,6 +258,211 @@ class HostBilingualBrowserTest(unittest.TestCase):
           };
         }""")
 
+    @staticmethod
+    def _mode_geometry(page):
+        return page.evaluate("""() => {
+          const rect = el => {
+            const b = el.getBoundingClientRect();
+            return {top: b.top, bottom: b.bottom, left: b.left, right: b.right,
+                    width: b.width, height: b.height};
+          };
+          const cap = document.getElementById('stageCaption');
+          const fin = document.getElementById('captionFinal');
+          const tr = document.getElementById('captionTranslation');
+          const sel = document.getElementById('captionLangSelect');
+          const active = document.querySelector('[data-caption-mode].is-active');
+          return {
+            stage: rect(document.getElementById('stage')),
+            dock: rect(document.querySelector('.stage-caption-dock')),
+            actions: rect(document.querySelector('.kt-video-actions')),
+            controls: rect(document.getElementById('captionControls')),
+            final: rect(fin),
+            translation: rect(tr),
+            lang: rect(sel),
+            langValue: sel.value,
+            buttons: Array.from(document.querySelectorAll('[data-caption-mode]')).map(el => Object.assign(
+              {mode: el.dataset.captionMode, pressed: el.getAttribute('aria-pressed'),
+               active: el.classList.contains('is-active')}, rect(el))),
+            activeMode: active ? active.dataset.captionMode : '',
+            capClass: cap.className,
+            finPosition: getComputedStyle(fin).position,
+            finDisplay: getComputedStyle(fin).display,
+            finText: fin.textContent,
+            trText: tr.textContent,
+            trHidden: tr.hidden,
+            trClass: tr.className,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: innerWidth,
+          };
+        }""")
+
+    @staticmethod
+    def _stage_focus(page):
+        page.evaluate("document.getElementById('stage').scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(80)
+
+    def test_caption_controls_are_compact_and_never_cover_the_dock(self):
+        evidence = []
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self._open(width, height)
+                self._show_host_final(page)
+                page.wait_for_function(
+                    "() => { const e = document.getElementById('captionTranslation');"
+                    " return e && !e.hidden && e.textContent; }",
+                    timeout=5000,
+                )
+                geo = self._mode_geometry(page)
+                evidence.append({"viewport": f"{width}x{height}", **geo})
+                self.assertEqual(geo["activeMode"], "bilingual")
+                self.assertFalse(geo["trHidden"])
+                self.assertGreater(geo["final"]["height"], 8)
+                # 控件在视频卡片头部，整组位于画面之上，不压字幕坞/控制条。
+                self.assertLessEqual(geo["controls"]["bottom"], geo["actions"]["bottom"] + 1)
+                self.assertLessEqual(geo["actions"]["bottom"], geo["stage"]["top"] + 1)
+                self.assertLessEqual(geo["controls"]["right"], geo["actions"]["right"] + 1)
+                self.assertLessEqual(geo["actions"]["bottom"], geo["dock"]["top"] + 1)
+                self.assertLessEqual(geo["scrollWidth"], geo["innerWidth"] + 1)
+                for btn in geo["buttons"]:
+                    self.assertEqual(btn["pressed"], "true" if btn["mode"] == "bilingual" else "false")
+                    self.assertGreaterEqual(btn["height"], 44)
+                    self.assertGreaterEqual(btn["width"], 44)
+                self.assertGreaterEqual(geo["lang"]["height"], 44)
+                self.assertEqual(geo["langValue"], "en")
+                page.screenshot(path=str(SHOTS / f"328b-{width}-bilingual.png"))
+        (SHOTS / "mode-controls-geometry.json").write_text(
+            json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8",
+        )
+
+    def test_three_modes_switch_without_blank_caption(self):
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self._open(width, height)
+                self._show_host_final(page)
+                page.wait_for_function("() => !document.getElementById('captionTranslation').hidden")
+
+                page.click('[data-caption-mode="translation"]')
+                self._stage_focus(page)
+                geo = self._mode_geometry(page)
+                self.assertEqual(geo["activeMode"], "translation")
+                self.assertIn("is-translation-only", geo["capClass"])
+                self.assertFalse(geo["trHidden"])
+                self.assertEqual(geo["trText"], TRANSLATION)
+                self.assertEqual(geo["finPosition"], "absolute")
+                self.assertLessEqual(geo["final"]["width"], 2)
+                self.assertNotEqual(geo["finDisplay"], "none")
+                # 原文仍在 DOM，供读屏；不是空字幕。
+                self.assertIn("鲲语是本次会议的主持人", geo["finText"])
+                page.screenshot(path=str(SHOTS / f"328b-{width}-translation-only.png"))
+
+                page.click('[data-caption-mode="original"]')
+                self._stage_focus(page)
+                geo = self._mode_geometry(page)
+                self.assertEqual(geo["activeMode"], "original")
+                self.assertNotIn("is-translation-only", geo["capClass"])
+                self.assertTrue(geo["trHidden"])
+                self.assertGreater(geo["final"]["width"], 2)
+                self.assertIn("鲲语是本次会议的主持人", geo["finText"])
+                page.screenshot(path=str(SHOTS / f"328b-{width}-original.png"))
+
+                page.click('[data-caption-mode="bilingual"]')
+                self._stage_focus(page)
+                geo = self._mode_geometry(page)
+                self.assertEqual(geo["activeMode"], "bilingual")
+                self.assertFalse(geo["trHidden"])
+                self.assertEqual(geo["trText"], TRANSLATION)
+                self.assertGreater(geo["final"]["width"], 2)
+                page.screenshot(path=str(SHOTS / f"328b-{width}-bilingual-after.png"))
+                self.assertFalse(self.errors)
+
+    def test_mode_and_language_persist_after_reload(self):
+        page = self._open(390, 844)
+        page.click('[data-caption-mode="original"]')
+        self.assertEqual(
+            page.evaluate("localStorage.getItem('kunyu_caption_mode_v1')"), "original",
+        )
+        page.select_option("#captionLangSelect", "ja")
+        self.assertEqual(
+            page.evaluate("localStorage.getItem('kunyu_caption_lang_v1')"), "ja",
+        )
+        self.assertEqual(page.evaluate("captionTargetLang()"), "ja")
+        page.reload(wait_until="load")
+        page.wait_for_function("typeof pollTimer === 'number'")
+        page.evaluate("clearInterval(pollTimer)")
+        geo = self._mode_geometry(page)
+        self.assertEqual(geo["activeMode"], "original")
+        self.assertEqual(geo["langValue"], "ja")
+        # 原文模式：后续定稿不发翻译请求，字幕只显示原文。
+        self._show_host_final(page)
+        page.wait_for_timeout(500)
+        self.assertEqual(self.requests, [])
+        geo = self._mode_geometry(page)
+        self.assertTrue(geo["trHidden"])
+        self.assertIn("鲲语是本次会议的主持人", geo["finText"])
+        self._stage_focus(page)
+        page.screenshot(path=str(SHOTS / "328b-390-persisted-original-ja.png"))
+
+    def test_language_switch_only_applies_to_subsequent_finals(self):
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                self.requests = []
+                page = self._open(width, height)
+                self._show_host_final(page)
+                page.wait_for_function("() => !document.getElementById('captionTranslation').hidden")
+                self.assertEqual(self.requests[0]["lang"], "en")
+                page.select_option("#captionLangSelect", "ja")
+                self.assertEqual(page.evaluate("captionTargetLang()"), "ja")
+                self.assertEqual(
+                    page.evaluate("localStorage.getItem('kunyu_caption_lang_v1')"), "ja",
+                )
+                self._show_host_final(page, text="第二句定稿，继续演示。", speech_id=2)
+                for _ in range(40):
+                    if len(self.requests) >= 2:
+                        break
+                    page.wait_for_timeout(50)
+                self.assertEqual(len(self.requests), 2)
+                self.assertEqual(self.requests[0]["lang"], "en")
+                self.assertEqual(self.requests[1]["lang"], "ja")
+                self.assertIn("第二句定稿", self.requests[1]["text"])
+                self._stage_focus(page)
+                page.screenshot(path=str(SHOTS / f"328b-{width}-lang-ja.png"))
+
+    def test_translation_mode_degraded_falls_back_to_original_once(self):
+        self.translate_mode = "degraded"
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                page = self._open(width, height)
+                page.click('[data-caption-mode="translation"]')
+                self._show_host_final(page)
+                page.wait_for_function(
+                    "() => { const e = document.getElementById('captionTranslation');"
+                    " return e && !e.hidden && e.textContent === '译文暂不可用'; }",
+                    timeout=5000,
+                )
+                self._stage_focus(page)
+                geo = self._mode_geometry(page)
+                self.assertEqual(geo["activeMode"], "translation")
+                self.assertNotIn("is-translation-only", geo["capClass"])
+                self.assertNotEqual(geo["finPosition"], "absolute")
+                self.assertGreater(geo["final"]["height"], 8)
+                self.assertIn("鲲语是本次会议的主持人", geo["finText"])
+                self.assertEqual(geo["trText"], "译文暂不可用")
+                self.assertEqual(geo["trText"].count("译文暂不可用"), 1)
+                self.assertIn("is-unavailable", geo["trClass"])
+                self.assertFalse(self.errors)
+                page.screenshot(path=str(SHOTS / f"328b-{width}-translation-degraded.png"))
+
+    def test_query_caption_mode_translation_initial_state(self):
+        page = self._open(390, 844, query="?caption_mode=translation")
+        self.assertEqual(self._mode_geometry(page)["activeMode"], "translation")
+        self._show_host_final(page)
+        page.wait_for_function("() => !document.getElementById('captionTranslation').hidden")
+        geo = self._mode_geometry(page)
+        self.assertIn("is-translation-only", geo["capClass"])
+        self.assertEqual(geo["trText"], TRANSLATION)
+        self._stage_focus(page)
+        page.screenshot(path=str(SHOTS / "328b-390-query-translation.png"))
+
     def test_two_line_dock_inside_stage_at_both_views_of_328(self):
         evidence = []
         for width, height in ((390, 844), (1440, 900)):
@@ -309,6 +541,23 @@ class HostBilingualBrowserTest(unittest.TestCase):
         self.assertIn("草稿片段", page.locator("#captionPartial").text_content())
         page.screenshot(path=str(SHOTS / "328-390-partial-not-translated.png"))
 
+    def test_translation_mode_partial_is_never_translated(self):
+        for width, height in ((390, 844), (1440, 900)):
+            with self.subTest(viewport=f"{width}x{height}"):
+                self.requests = []
+                page = self._open(width, height, query="?caption_mode=translation")
+                page.evaluate("""() => {
+                    handleCaptionEvent({status: 'partial', text: '草稿片段', partial: true});
+                }""")
+                page.wait_for_timeout(400)
+                self.assertEqual(self.requests, [])
+                geo = self._mode_geometry(page)
+                self.assertEqual(geo["activeMode"], "translation")
+                self.assertTrue(geo["trHidden"])
+                self.assertIn("草稿片段", page.locator("#captionPartial").text_content())
+                self._stage_focus(page)
+                page.screenshot(path=str(SHOTS / f"328b-{width}-translation-partial.png"))
+
     def test_stale_translation_after_clear_never_reaches_the_dock(self):
         self.translate_mode = "pending"
         page = self._open(390, 844)
@@ -338,6 +587,17 @@ class HostBilingualBrowserTest(unittest.TestCase):
         self.assertEqual(self.requests[0]["lang"], "ja")
         self.assertTrue(self.requests[0]["final"])
         self.assertEqual(self.requests[0]["text"], FINAL_TEXT)
+
+    def test_original_mode_never_requests_translation(self):
+        page = self._open(1440, 900)
+        page.click('[data-caption-mode="original"]')
+        self._show_host_final(page)
+        page.wait_for_timeout(500)
+        self.assertEqual(self.requests, [])
+        self.assertTrue(page.evaluate(
+            "document.getElementById('captionTranslation').hidden",
+        ))
+        page.screenshot(path=str(SHOTS / "328b-1440-original-no-request.png"))
 
 
 @unittest.skipUnless(sync_playwright, "Playwright 未安装，跳过浏览器用例")

@@ -186,6 +186,37 @@
 
         /* ── 视频 ─────────────────────────────────────────── */
         .kt-video-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+        /* #328 字幕模式/语言：紧凑一行，触屏 44px 命中区；窄屏整组换行，
+           不占用字幕坞，也不会盖住画面控制条。 */
+        .kt-caption-ctrls {
+            display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px;
+            min-width: 0; max-width: 100%;
+        }
+        .kt-caption-ctrls-label { font-size: 12px; color: var(--zinc-500); white-space: nowrap; }
+        .kt-caption-seg {
+            display: inline-flex; align-items: center; padding: 2px;
+            border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+        }
+        .kt-caption-seg button {
+            min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px;
+            background: transparent; color: var(--zinc-500); font-size: 12px; font-weight: 600;
+            cursor: pointer; white-space: nowrap;
+        }
+        .kt-caption-seg button.is-active {
+            background: var(--red-50); color: var(--red-dark);
+            box-shadow: inset 0 0 0 1px var(--red-100);
+        }
+        .kt-caption-ctrls .kt-caption-lang {
+            display: inline-flex; align-items: center; gap: 6px;
+            min-width: 0; max-width: 100%; font-size: 12px; color: var(--zinc-500);
+        }
+        .kt-caption-lang select {
+            width: auto; max-width: 100%; min-height: 44px; padding: 0 8px; font-size: 12px;
+        }
+        @media (max-width: 560px) {
+            .kt-caption-ctrls { flex: 1 1 100%; }
+            .kt-caption-ctrls-label { display: none; }
+        }
         .kt-voice-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
         .kt-voice-pick label { font-size: 12px; color: var(--zinc-500); white-space: nowrap; }
         .kt-voice-value {
@@ -392,6 +423,14 @@
             display: -webkit-box; -webkit-box-orient: vertical;
             -webkit-line-clamp: 2; overflow: hidden;
         }
+        /* #328 字幕模式：译文-only 时原文只做视觉隐藏，DOM 保留给读屏；
+           未返回译文/降级时不会加这个类，原文照出。 */
+        .stage-caption.is-translation-only .caption-final {
+            position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+            overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+            white-space: nowrap; border: 0;
+        }
+        .stage-caption.is-translation-only .caption-partial { display: none; }
         .stage-eyebrow { font-size: clamp(9px, .9vw, 13px); letter-spacing: .18em; color: var(--zinc-400); margin-bottom: 4px; }
         .stage-now { letter-spacing: .02em; font-size: clamp(11px, 1vw, 15px); color: rgba(255, 255, 255, .78); }
         .stage-title { color: #FFFFFF; font-size: clamp(18px, 2.2vw, 32px); font-weight: 700; letter-spacing: -.02em; }
@@ -1599,6 +1638,23 @@
                         </div>
                     </div>
                     <div class="kt-video-actions">
+                        <div class="kt-caption-ctrls" id="captionControls">
+                            <span class="kt-caption-ctrls-label" id="captionControlsLabel">字幕</span>
+                            <div class="kt-caption-seg" role="group" aria-labelledby="captionControlsLabel">
+                                <button type="button" data-caption-mode="original" aria-pressed="false">原文</button>
+                                <button type="button" data-caption-mode="translation" aria-pressed="false">译文</button>
+                                <button type="button" data-caption-mode="bilingual" class="is-active" aria-pressed="true">双语</button>
+                            </div>
+                            <label class="kt-caption-lang" for="captionLangSelect">译文语言
+                                <select class="kt-select" id="captionLangSelect">
+                                    <option value="en">English</option>
+                                    <option value="ja">日本語</option>
+                                    <option value="ko">한국어</option>
+                                    <option value="zh-Hans">简体中文</option>
+                                    <option value="zh-Hant">繁體中文</option>
+                                </select>
+                            </label>
+                        </div>
                         <div class="kt-voice-pick" title="主持音色由编导台「节目设置」统一管理；保存后下一次打开/重连画面生效。">
                             <label>音色</label>
                             <span class="kt-voice-value" id="hostVoiceApplied" role="status" aria-live="polite">读取中…</span>
@@ -2147,23 +2203,127 @@ function captionPartialEl() { return document.getElementById('captionPartial'); 
 // 都退化成「译文暂不可用」轻提示，原文照出，不弹错误、不阻塞播放。
 const CAPTION_TRANSLATE_API = '/api/host/caption/translate';
 const CAPTION_LANG_DEFAULT = 'en';
+const CAPTION_LANGS = ['en', 'ja', 'ko', 'zh-Hans', 'zh-Hant'];
+const CAPTION_LANG_KEY = 'kunyu_caption_lang_v1';
+const CAPTION_MODE_DEFAULT = 'bilingual';
+const CAPTION_MODES = ['bilingual', 'original', 'translation'];
+const CAPTION_MODE_KEY = 'kunyu_caption_mode_v1';
 const CAPTION_TRANSLATION_NOTICE = '译文暂不可用';
 const CAPTION_TRANSLATE_TIMEOUT_MS = 5000;
-let _capTrSeq = 0, _capTrAbort = null, _capTrSource = '', _capTrDone = false;
+let _capTrSeq = 0, _capTrAbort = null, _capTrSource = '', _capTrDone = false, _capTrLang = '';
+let _capMode = '', _capLang = '';
 
 function captionTranslationEl() { return document.getElementById('captionTranslation'); }
 
-// 目标语言：页面没有独立语言设置时按合同默认 en；预留 URL/localStorage 覆盖。
+// 目标语言：UI 选择优先；其次 window / URL / localStorage 覆盖，缺省 en。
+// 切换语言只改后续定稿的请求，不回头重译已经上屏的句子。
+function normalizeCaptionLang(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const lower = raw.toLowerCase();
+    if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-hans') return 'zh-Hans';
+    if (lower === 'zh-tw' || lower === 'zh-hant' || lower === 'zh-hk') return 'zh-Hant';
+    return CAPTION_LANGS.find(item => item.toLowerCase() === lower) || '';
+}
+
 function captionTargetLang() {
+    if (_capLang) return _capLang;
     try {
-        const forced = String(window.KUNYU_CAPTION_LANG || '').trim();
+        const forced = normalizeCaptionLang(window.KUNYU_CAPTION_LANG);
         if (forced) return forced;
-        const fromQuery = String(new URLSearchParams(location.search).get('caption_lang') || '').trim();
+        const fromQuery = normalizeCaptionLang(new URLSearchParams(location.search).get('caption_lang'));
         if (fromQuery) return fromQuery;
-        const saved = String(localStorage.getItem('kunyu_caption_lang_v1') || '').trim();
+        const saved = normalizeCaptionLang(localStorage.getItem(CAPTION_LANG_KEY));
         if (saved) return saved;
     } catch (e) { /* 隐私模式 / 无 location */ }
     return CAPTION_LANG_DEFAULT;
+}
+
+function setCaptionLang(lang, persist) {
+    const next = normalizeCaptionLang(lang);
+    if (!next) return captionTargetLang();
+    _capLang = next;
+    if (persist !== false) {
+        try { localStorage.setItem(CAPTION_LANG_KEY, next); } catch (e) { /* 隐私模式 */ }
+    }
+    const sel = document.getElementById('captionLangSelect');
+    if (sel) sel.value = next;
+    return next;
+}
+
+// 显示模式：原文 / 译文 / 双语（默认双语）。双语=原文一行+译文一行；
+// 译文=只显示译文，原文保留在 DOM 里做视觉隐藏，读屏仍能读到（不是 display:none）；
+// 若当前句没有可用译文（未返回/降级），译文模式回落到原文，不出现空字幕。
+function normalizeCaptionMode(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw) return '';
+    if (raw === 'both' || raw === 'bilingual' || raw === '双语') return 'bilingual';
+    if (raw === 'original' || raw === 'source' || raw === '原文') return 'original';
+    if (raw === 'translation' || raw === 'target' || raw === '译文') return 'translation';
+    return CAPTION_MODES.includes(raw) ? raw : '';
+}
+
+function captionMode() {
+    if (_capMode) return _capMode;
+    try {
+        const forced = normalizeCaptionMode(window.KUNYU_CAPTION_MODE);
+        if (forced) return forced;
+        const fromQuery = normalizeCaptionMode(new URLSearchParams(location.search).get('caption_mode'));
+        if (fromQuery) return fromQuery;
+        const saved = normalizeCaptionMode(localStorage.getItem(CAPTION_MODE_KEY));
+        if (saved) return saved;
+    } catch (e) { /* 隐私模式 / 无 location */ }
+    return CAPTION_MODE_DEFAULT;
+}
+
+function captionTranslationReady() {
+    const el = captionTranslationEl();
+    return !!(el && el.textContent && !el.classList.contains('is-unavailable'));
+}
+
+function syncCaptionControls() {
+    const mode = captionMode();
+    document.querySelectorAll('[data-caption-mode]').forEach(btn => {
+        const on = btn.dataset.captionMode === mode;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const sel = document.getElementById('captionLangSelect');
+    if (sel) sel.value = captionTargetLang();
+}
+
+// 模式只改排列：立即作用于当前字幕，不重新请求翻译；后续定稿才用新语言/新模式。
+function refreshStageCaptionMode() {
+    const cap = stageCaptionEl();
+    const el = captionTranslationEl();
+    if (!cap || !el) return;
+    const mode = captionMode();
+    const ready = captionTranslationReady();
+    el.hidden = mode === 'original' || !el.textContent;
+    cap.classList.toggle('is-translation-only', mode === 'translation' && ready);
+    cap.classList.toggle('is-original-only', mode === 'original');
+}
+
+function setCaptionMode(mode, persist) {
+    const next = normalizeCaptionMode(mode);
+    if (!next) return captionMode();
+    _capMode = next;
+    if (persist !== false) {
+        try { localStorage.setItem(CAPTION_MODE_KEY, next); } catch (e) { /* 隐私模式 */ }
+    }
+    refreshStageCaptionMode();
+    syncCaptionControls();
+    return next;
+}
+
+function initCaptionControls() {
+    document.querySelectorAll('[data-caption-mode]').forEach(btn => {
+        btn.addEventListener('click', () => setCaptionMode(btn.dataset.captionMode));
+    });
+    const sel = document.getElementById('captionLangSelect');
+    if (sel) sel.addEventListener('change', () => setCaptionLang(sel.value));
+    syncCaptionControls();
+    refreshStageCaptionMode();
 }
 
 function clearStageCaptionTranslation() {
@@ -2174,6 +2334,9 @@ function clearStageCaptionTranslation() {
     }
     _capTrSource = '';
     _capTrDone = false;
+    _capTrLang = '';
+    const cap = stageCaptionEl();
+    if (cap) cap.classList.remove('is-translation-only', 'is-original-only');
     const el = captionTranslationEl();
     if (!el) return;
     el.textContent = '';
@@ -2188,8 +2351,8 @@ function showStageCaptionTranslation(text, lang) {
     el.textContent = text;
     el.classList.remove('is-unavailable');
     el.lang = String(lang || captionTargetLang());
-    el.hidden = false;
     stageCaptionEl()?.classList.remove('is-empty');
+    refreshStageCaptionMode();
 }
 
 function showStageCaptionTranslationNotice() {
@@ -2198,18 +2361,22 @@ function showStageCaptionTranslationNotice() {
     el.textContent = CAPTION_TRANSLATION_NOTICE;
     el.removeAttribute('lang');
     el.classList.add('is-unavailable');
-    el.hidden = false;
     stageCaptionEl()?.classList.remove('is-empty');
+    refreshStageCaptionMode();
 }
 
 function requestStageCaptionTranslation(text) {
     const el = captionTranslationEl();
     const source = captionPlain(text).trim();
     if (!el || !source) return;
-    if (_capTrDone && source === _capTrSource) return;   // 同一句已译好，不重复请求
+    // 原文模式不需要译文：不请求，避免为看不见的行付翻译成本。
+    if (captionMode() === 'original') return;
+    const lang = captionTargetLang();
+    if (_capTrDone && source === _capTrSource && lang === _capTrLang) return;   // 同一句同语言已译好，不重复请求
     const seq = ++_capTrSeq;
     _capTrSource = source;
     _capTrDone = false;
+    _capTrLang = lang;
     if (_capTrAbort) {
         try { _capTrAbort.abort(); } catch (e) { /* 已结束 */ }
         _capTrAbort = null;
@@ -2221,7 +2388,6 @@ function requestStageCaptionTranslation(text) {
         timedOut = true;
         try { ctrl.abort(); } catch (e) { /* 已结束 */ }
     }, CAPTION_TRANSLATE_TIMEOUT_MS) : null;
-    const lang = captionTargetLang();
     const body = {text: source, lang: lang, final: true};
     if (meetingInstance) body.meeting_id = meetingInstance;
     const finish = function (translation, targetLang) {
@@ -7105,6 +7271,7 @@ function startPolling() {
 
 restoreInputMode();
 initDevicePersistence();
+initCaptionControls();
 renderAgendaEditor();
 if (boundRundown) previewBoundShow();
 initMeter();
