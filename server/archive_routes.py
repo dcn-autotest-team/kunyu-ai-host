@@ -47,6 +47,10 @@ COMPONENT_MAX = 72          # 单个路径段字符上限（再按 UTF-8 字节�
 COMPONENT_BYTES = 180
 CHUNK = 64 * 1024
 _PDF_TIMEOUT = 45
+# 由 minutes.md 产 PDF：pandoc + 至少一个引擎，缺一不可（#426）。
+_PDF_ENGINES = ("pdflatex", "xelatex", "wkhtmltopdf", "weasyprint")
+_CHROMIUM_ENGINES = ("chromium", "chromium-browser", "google-chrome",
+                     "google-chrome-stable")
 _ILLEGAL = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
 _RESERVED = frozenset({"CON", "PRN", "AUX", "NUL", *(
     f"{stem}{n}" for stem in ("COM", "LPT") for n in range(1, 10))})
@@ -246,7 +250,7 @@ def _program_session(meeting_id: str, registry_root: Path):
 def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
     pid = _program_session(meeting_id, registry_root)
     if not pid:
-        return None, "本场注册表没有 program_session_id，无法定位录屏"
+        return None, "本场没有关联的录屏记录"
     if records_root is None:
         path = find_recording(pid)
     else:
@@ -258,7 +262,7 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
         except OSError:
             path = None
     if path is None:
-        return None, "本场没有已生成且落盘的录屏（录制未完成、失败或已清理）"
+        return None, "录屏未完成、失败或已被清理"
     return path, ""
 
 
@@ -321,29 +325,78 @@ def _deck_pages(deck, decks_root: Path):
             continue
 
 
-def _render_pdf(md_path: Path, out_path: Path) -> tuple:
-    """minutes.md → minutes.pdf；没有现成工具链就如实返回失败原因。"""
+def pdf_capability():
+    """当前能否由 minutes.md 产 PDF：(pandoc, 引擎名, 引擎路径) 或 None。
+
+    只有 pandoc、没有任何引擎时视为「不具备能力」。每次归档请求探测一次、
+    不缓存：装好引擎后无需改代码或重启，下次归档就能出 PDF（#426）。
+    """
     pandoc = shutil.which("pandoc")
     if not pandoc:
-        return False, "服务器未安装 pandoc（PDF 渲染工具链），无法由 minutes.md 生成 PDF"
+        return None
+    for engine in _PDF_ENGINES + _CHROMIUM_ENGINES:
+        path = shutil.which(engine)
+        if path:
+            return pandoc, engine, path
+    return None
+
+
+def _tool_error(step: str, proc) -> str:
+    """内部失败原因（只进服务端日志）：步骤 + 工具 stderr 首行。"""
+    head = (proc.stderr or proc.stdout or "").strip().splitlines()
+    return f"{step}: {(head[0] if head else '未知错误')[:200]}"
+
+
+def _has_pdf(path: Path) -> bool:
     try:
-        proc = subprocess.run(
-            [pandoc, str(md_path), "-o", str(out_path), "--standalone"],
-            capture_output=True, text=True, timeout=_PDF_TIMEOUT,
-        )
+        with open(path, "rb") as fh:
+            return fh.read(5) == b"%PDF-"
+    except OSError:
+        return False
+
+
+def _render_pdf(md_path: Path, out_path: Path, capability) -> tuple:
+    """minutes.md → minutes.pdf；返回 (是否成功, 内部失败原因)。
+
+    内部原因只用于日志，不写进 zip / 响应头（#426）。Chromium 家族由
+    pandoc 先转 HTML，再用无头浏览器打印，其余引擎交给 pandoc 直接调用。
+    """
+    pandoc, engine, engine_path = capability
+    out_path.unlink(missing_ok=True)
+    try:
+        if engine in _CHROMIUM_ENGINES:
+            html_path = out_path.with_suffix(".html")
+            proc = subprocess.run(
+                [pandoc, str(md_path), "-t", "html5", "--standalone",
+                 "-o", str(html_path)],
+                capture_output=True, text=True, timeout=_PDF_TIMEOUT,
+            )
+            if proc.returncode != 0 or not html_path.is_file():
+                return False, _tool_error("pandoc html5", proc)
+            proc = subprocess.run(
+                [engine_path, "--headless", "--disable-gpu", "--no-sandbox",
+                 f"--print-to-pdf={out_path}", html_path.as_uri()],
+                capture_output=True, text=True, timeout=_PDF_TIMEOUT,
+            )
+        else:
+            proc = subprocess.run(
+                [pandoc, str(md_path), "-o", str(out_path), "--standalone",
+                 f"--pdf-engine={engine}"],
+                capture_output=True, text=True, timeout=_PDF_TIMEOUT,
+            )
     except (OSError, subprocess.SubprocessError) as exc:
         out_path.unlink(missing_ok=True)
-        return False, f"pandoc 调用失败：{type(exc).__name__}"
-    if proc.returncode != 0 or not out_path.is_file() or out_path.stat().st_size <= 0:
-        head = (proc.stderr or "").strip().splitlines()
+        return False, f"{engine} 调用失败：{type(exc).__name__}: {exc}"
+    if proc.returncode != 0 or not _has_pdf(out_path):
         out_path.unlink(missing_ok=True)
-        return False, f"pandoc 渲染 PDF 失败：{(head[0] if head else '未知错误')[:200]}"
+        return False, _tool_error(f"{engine} 未产出 PDF", proc)
     return True, ""
 
 
 # ── 打包 ────────────────────────────────────────────────────────
 
-def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note="") -> str:
+def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note="",
+            pdf_note="") -> str:
     present = sum(1 for item in manifest if item["status"] == "present")
     lines = [
         f"会议归档包 — {title or '（未命名会议）'}",
@@ -362,6 +415,8 @@ def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note
     lines.append("")
     if material_note:
         lines.append(f"资料：{material_note}")
+    if pdf_note:
+        lines.append(pdf_note)
     lines.append("说明：缺失项不会阻断下载；本包仍可直接留存。")
     return "\n".join(lines) + "\n"
 
@@ -408,23 +463,32 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
                      "reason": None})
 
     markdown = str(row.get("markdown") or "") if row.get("md_name") else ""
+    pdf_note = ""
     if markdown.strip():
         add_text("minutes.md", markdown)
     else:
-        add_text("minutes.md", "", status="missing",
-                 reason="本场没有已生成的纪要（minutes_docs 无正文）")
+        add_text("minutes.md", "", status="missing", reason="本场尚未生成会议纪要")
 
+    # minutes.pdf 只在「有纪要且工具链真的具备」时进清单：缺引擎是能力限制，
+    # 不算缺件、不虚增 X-Archive-Missing-Items（#426）。
+    capability = pdf_capability() if markdown.strip() else None
     if not markdown.strip():
-        add_text("minutes.pdf", "", status="missing", reason="本场没有纪要，PDF 无来源")
+        pass  # 没有纪要就没有 PDF；来源缺失已由 minutes.md 的缺件说明
+    elif capability is None:
+        pdf_note = ("纪要说明：本包提供 Markdown 格式的会议纪要；"
+                    "如需 PDF 版，可在系统内导出。")
     else:
         md_path = workdir / "minutes.md"
         md_path.write_text(markdown, encoding="utf-8")
         out_path = workdir / "minutes.pdf"
-        ok, reason = _render_pdf(md_path, out_path)
+        ok, detail = _render_pdf(md_path, out_path, capability)
         if ok:
             add_file("minutes.pdf", out_path)
         else:
-            add_text("minutes.pdf", "", status="missing", reason=reason)
+            logger.warning("[ARCHIVE] archive_pdf_render_failed meeting_id=%s reason=%s",
+                           served_id[:8], detail)
+            add_text("minutes.pdf", "", status="missing",
+                     reason="PDF 版纪要本次未能生成，包内已提供 Markdown 版")
 
     actions = []
     if row.get("md_name") and row.get("doc_json"):
@@ -438,7 +502,7 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
         add_text("todos.csv", minute_actions.render_actions_csv(actions))
     else:
         add_text("todos.csv", "", status="missing",
-                 reason="本场没有纪要，待办没有来源")
+                 reason="本场尚未生成会议纪要，暂无待办清单")
 
     decks = _meeting_decks(meeting_key, db_path, decks_root) if meeting_key else []
     pages = []
@@ -452,8 +516,7 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
         for arcname, path in pages:
             add_file(arcname, path)
     else:
-        reason = ("本场编导记录没有绑定演示文稿（plan_json/program_json 无 deck）"
-                  if not decks else "文稿目录里没有可读的页图")
+        reason = ("本场未附演示文稿" if not decks else "演示文稿页图本次未能读取")
         add_text("materials/", "", status="missing", reason=reason)
 
     recording, reason = _recording(served_id, registry_root, records_root)
@@ -466,7 +529,8 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
                      "reason": None})
     material_note = (f"{len(decks)} 个文稿 / {len(pages)} 页"
                      "（原始 PPT/PDF 未留存，包内为已渲染页图）") if decks else ""
-    readme = _readme(title, served_id, meeting_key, exported_at, manifest, material_note)
+    readme = _readme(title, served_id, meeting_key, exported_at, manifest,
+                     material_note, pdf_note)
     meta = {
         "meeting_id": served_id,
         "meeting_key": meeting_key,
