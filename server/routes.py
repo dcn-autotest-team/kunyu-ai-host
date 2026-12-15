@@ -12,6 +12,7 @@ from pathlib import Path
 from aiohttp import web
 
 from server.home_chat_entry import ENTRY_COOKIE, ENTRY_COOKIE_PROOF
+from server.static_dir_routes import setup_static_dir_routes
 from utils.logger import logger
 from utils.recording import RecordingError
 
@@ -764,6 +765,12 @@ def _setup_web(app, path):
                    for route in resource):
             continue
         by_path.setdefault(resource.canonical, []).append(resource)
+
+    # 目录入口（/tts、/tts/）：目录里有 index 跳转页就 301 到它，没有 index
+    # 的目录维持根静态资源的 403（issue #386）。
+    dir_entries = setup_static_dir_routes(app, path)
+    if dir_entries:
+        logger.info("[STATIC] dir index redirects enabled: %s", ", ".join(dir_entries))
 
     root = app.router.add_static('/', path=path)
     directory = root.get_info()["directory"]
