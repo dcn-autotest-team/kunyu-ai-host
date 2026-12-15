@@ -47,3 +47,4 @@ tests.test_tts_params
 tests.test_home_voice_entry_static
 tests.test_template_store
 tests.test_home_chat_entry
+tests.test_gate_log_parse

@@ -57,6 +57,7 @@ except Exception:
     pass
 
 from utils.llm_compat import thinking_off_extra_body  # noqa: E402
+from scripts.gate_log_parse import parse_log_line  # noqa: E402
 
 API = os.getenv("BENCH_API", "https://127.0.0.1:8010").rstrip("/")
 ASR_URL = os.getenv("HOST_ASR_URL", "http://127.0.0.1:18800").rstrip("/")
@@ -768,12 +769,10 @@ def ensure_idle() -> dict:
     return status
 
 
-TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d+) - .* - (INFO|WARNING|ERROR) - (.*)$")
-
-
 def _server_log_tz():
     """kunyu-app 用 TZ=Asia/Shanghai 写日志，门禁进程通常跑在 UTC。
 
+    只用于无时区的旧格式时间戳；ISO-8601 行自带偏移，不经过这里。
     不显式换算会把日志 epoch 当成 UTC，和录屏/feed 的客户端 epoch 差 8 小时
     （2026-12-08 e2e.opening_audio 报 28801s 就是这个原因）。
     """
@@ -791,14 +790,11 @@ _LOG_TZ = _server_log_tz()
 def parse_server_log(text: str) -> list[dict]:
     events = []
     for line in text.splitlines():
-        m = TS_RE.match(line)
-        if not m:
+        parsed = parse_log_line(line, default_tz=_LOG_TZ)
+        if parsed is None:
             continue
-        ts_s, level, msg = m.groups()
-        dt = datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S,%f")
-        if _LOG_TZ is not None:
-            dt = dt.replace(tzinfo=_LOG_TZ)
-        epoch = dt.timestamp()
+        level, msg = parsed.level, parsed.msg
+        epoch = parsed.t
         ev = {"t": round(epoch, 3), "level": level, "msg": msg}
         mm = re.match(r"OmniTTS first chunk latency: (\d+\.\d+)s", msg)
         if mm:
