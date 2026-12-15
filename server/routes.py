@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from server.home_chat_entry import ENTRY_COOKIE, ENTRY_COOKIE_PROOF
 from utils.logger import logger
 from utils.recording import RecordingError
 
@@ -52,6 +53,14 @@ _SECURITY_STATIC_HEADERS = (
     # 页面里大量 inline script；只上不依赖 script-src 的两条指令，避免把整站打死。
     ("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
 )
+# HTML 文档改用 origin-only Referer：同源请求带 origin、跨站只带 origin 不带路径，
+# 既是老浏览器/WebView 入口回退（Referer 白名单）成立的前提，也不泄露文档路径。
+# API 与静态资源继续 no-referrer。
+_DOCUMENT_REFERRER_POLICY = "strict-origin-when-cross-origin"
+# 同站来过的证明：只写在 HTML 文档响应上；HttpOnly 防脚本读取，
+# SameSite=Lax 保证跨站 iframe/子请求不带，第三方页面也无法为本域设置。
+_ENTRY_COOKIE_HEADER = (f"{ENTRY_COOKIE}={ENTRY_COOKIE_PROOF}; Path=/; Max-Age=1800; "
+                        "HttpOnly; SameSite=Lax")
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 _FORM_CONTENT_TYPES = frozenset({"multipart/form-data", "application/x-www-form-urlencoded"})
 # 明确读表单/文件的接口：其余写接口一律要求 application/json。
@@ -169,10 +178,27 @@ def configure_cors(app):
     return cors
 
 
+def _is_html_document(request: web.Request, response: web.StreamResponse) -> bool:
+    """Document response, including FileResponse before its Content-Type is prepared."""
+    if (response.content_type or "").lower() == "text/html":
+        return True
+    return (isinstance(response, web.FileResponse)
+            and Path(request.path).suffix.lower() in {".html", ".htm"})
+
+
 def _apply_security_headers(request: web.Request, response: web.StreamResponse) -> None:
     headers = response.headers
+    is_document = _is_html_document(request, response)
     for key, value in _SECURITY_STATIC_HEADERS:
+        if is_document and key == "Referrer-Policy":
+            continue  # 文档默认值在下面按 is_document 选，避免覆盖处理器显式设置
         headers.setdefault(key, value)
+    if is_document:
+        # 处理器显式给的 no-referrer（如带 token 的分享页）保持权威。
+        headers.setdefault("Referrer-Policy", _DOCUMENT_REFERRER_POLICY)
+        if not any(f"{ENTRY_COOKIE}=" in value
+                   for value in headers.getall("Set-Cookie", ())):
+            headers.add("Set-Cookie", _ENTRY_COOKIE_HEADER)
     raw_hsts = (os.getenv("KUNYU_HSTS_MAX_AGE") or "").strip()
     try:
         hsts = max(0, int(raw_hsts))

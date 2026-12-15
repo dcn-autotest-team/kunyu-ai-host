@@ -49,9 +49,10 @@ class EntryOriginsConfig(unittest.TestCase):
 
 
 class EntryDecision(unittest.TestCase):
-    def allowed(self, *, voice="1", site=None, origin=None, referer=None, origins=(PUBLIC,)):
+    def allowed(self, *, voice="1", site=None, origin=None, referer=None, cookie=None,
+                origins=(PUBLIC,)):
         return entry_allowed(voice_chat=voice, site=site, origin=origin, referer=referer,
-                             allowed_origins=origins)
+                             cookie=cookie, allowed_origins=origins)
 
     def test_modern_browser_same_origin_is_unchanged(self):
         self.assertTrue(self.allowed(site="same-origin"))
@@ -94,6 +95,13 @@ class EntryDecision(unittest.TestCase):
         self.assertTrue(self.allowed(referer=lan + "/index.html", origins=(lan,)))
         self.assertFalse(self.allowed(referer=lan + "/index.html", origins=(PUBLIC,)))
 
+    def test_document_cookie_is_a_third_proof(self):
+        # Same-site document cookie proves an earlier visit when Referer is absent.
+        self.assertTrue(self.allowed(cookie="1"))
+        self.assertFalse(self.allowed(cookie="0"))
+        self.assertFalse(self.allowed(cookie="1", site="cross-site"))
+        self.assertFalse(self.allowed(cookie="1", origin="https://evil.example"))
+        self.assertFalse(self.allowed(cookie="1", origins=()))
 
 if __name__ == "__main__":
     unittest.main()

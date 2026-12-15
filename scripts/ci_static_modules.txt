@@ -46,3 +46,4 @@ tests.test_public_topology_static
 tests.test_tts_params
 tests.test_home_voice_entry_static
 tests.test_template_store
+tests.test_home_chat_entry

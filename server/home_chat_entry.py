@@ -5,7 +5,10 @@ Chromium WebView < 76) send no ``Sec-Fetch-Site``. The public ``/kunyu`` path
 relay rewrites ``Host`` to the loopback upstream, so the former fallback
 ``Origin == request.scheme://request.host`` can never match a public page: treat
 a missing ``Sec-Fetch-Site`` as entrance only when the ``Referer`` origin exactly
-matches an origin configured from the public entry.
+matches an origin configured from the public entry, or when the document
+response already planted the ``kunyu_entry=1`` proof cookie. That cookie is
+HttpOnly + SameSite=Lax and is set only on our own HTML documents, so cross-site
+subrequests and third-party pages cannot obtain it.
 
 The allowlist comes from configuration only. Never derive it from
 ``request.host``/``Host``: that is exactly what the relay rewrites. No
@@ -16,6 +19,9 @@ from urllib.parse import urlsplit
 
 ENTRY_ORIGINS_ENV = "KUNYU_HOME_CHAT_ENTRY_ORIGINS"
 PUBLIC_BASE_ENV = "KUNYU_PUBLIC_BASE_URL"
+# Proof planted on HTML documents by server.routes security_headers_middleware.
+ENTRY_COOKIE = "kunyu_entry"
+ENTRY_COOKIE_PROOF = "1"
 
 
 def http_origin(value):
@@ -60,14 +66,17 @@ def entry_origins(env=None):
     return (base,) if base else ()
 
 
-def entry_allowed(*, voice_chat, site, origin, referer, allowed_origins):
+def entry_allowed(*, voice_chat, site, origin, referer, cookie, allowed_origins):
     """Whether browser metadata proves the request started on our own page.
 
     ``site`` is ``Sec-Fetch-Site``. When present it is authoritative: only
-    ``same-origin`` passes and nothing falls back to ``Referer``. When absent
-    (old browser/WebView), a Parseable http(s) ``Referer`` must exactly match
-    one configured origin; a supplied ``Origin`` must match it too. ``Origin:
-    null`` and a missing ``X-Kunyu-Voice-Chat`` are always rejected.
+    ``same-origin`` passes and nothing falls back to ``Referer`` or the cookie.
+    When absent (old browser/WebView), a supplied ``Origin`` must match one
+    configured origin; then either the document proof cookie
+    (``kunyu_entry=1``, planted only on our HTML documents) or a parseable
+    http(s) ``Referer`` origin that exactly matches one configured origin
+    passes. ``Origin: null`` and a missing ``X-Kunyu-Voice-Chat`` are always
+    rejected; without configured origins the fallback stays closed.
     """
     if voice_chat != "1":
         return False
@@ -77,9 +86,9 @@ def entry_allowed(*, voice_chat, site, origin, referer, allowed_origins):
         return site.strip() == "same-origin"
     if not allowed_origins:
         return False
-    referer_origin = http_origin(referer)
-    if referer_origin is None or referer_origin not in allowed_origins:
-        return False
     if origin is not None and http_origin(origin) not in allowed_origins:
         return False
-    return True
+    if cookie == ENTRY_COOKIE_PROOF:
+        return True
+    referer_origin = http_origin(referer)
+    return referer_origin is not None and referer_origin in allowed_origins

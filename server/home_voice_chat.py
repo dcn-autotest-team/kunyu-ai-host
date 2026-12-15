@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 
-from server.home_chat_entry import entry_allowed, entry_origins
+from server.home_chat_entry import ENTRY_COOKIE, entry_allowed, entry_origins, http_origin
+from utils.logger import logger
 
 
 async def _json_answer(res):
@@ -339,6 +340,31 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False):
     return response
 
 
+def _log_entry_decision(request, allowed):
+    """KUNYU_ENTRY_DEBUG=1: exactly one WARNING per entry check.
+
+    Fixed fields, origin-only Referer: never the full URL, query, token or
+    cookie value. Disabled by default (silent unless the env var is ``1``).
+    """
+    if os.environ.get("KUNYU_ENTRY_DEBUG") != "1":
+        return
+    raw_origin = (request.headers.get("Origin") or "").strip()
+    origin = "null" if raw_origin.lower() == "null" else (http_origin(raw_origin) or "-")
+    site = " ".join((request.headers.get("Sec-Fetch-Site") or "").split())[:20] or "-"
+    referer = http_origin(request.headers.get("Referer")) or "-"
+    ua = " ".join((request.headers.get("User-Agent") or "").split())[:60] or "-"
+    logger.warning(
+        "home_chat_entry voice=%s site=%s origin=%s referer=%s cookie=%s allowed=%s ua=%s",
+        "1" if request.headers.get("X-Kunyu-Voice-Chat") == "1" else "0",
+        site,
+        origin,
+        referer,
+        "1" if request.cookies.get(ENTRY_COOKIE) else "0",
+        "1" if allowed else "0",
+        ua,
+    )
+
+
 def setup_home_voice_chat(app, authorized, configured_token):
     slot = asyncio.Semaphore(2)
     recent = deque()  # bounded to 50 model requests/minute/process
@@ -415,12 +441,15 @@ def setup_home_voice_chat(app, authorized, configured_token):
     async def access_error(request):
         # Old browsers omit Sec-Fetch-Site; the /kunyu relay rewrites Host, so the
         # fallback must come from configured public origins and a matching Referer.
-        if not entry_allowed(
+        allowed = entry_allowed(
                 voice_chat=request.headers.get("X-Kunyu-Voice-Chat"),
                 site=request.headers.get("Sec-Fetch-Site"),
                 origin=request.headers.get("Origin"),
                 referer=request.headers.get("Referer"),
-                allowed_origins=allowed_entry_origins):
+                cookie=request.cookies.get(ENTRY_COOKIE),
+                allowed_origins=allowed_entry_origins)
+        _log_entry_decision(request, allowed)
+        if not allowed:
             return result(403, reason="home_entry_required", message="请从本站首页开始对话。")
         if await relay_authorized(request):
             return None
