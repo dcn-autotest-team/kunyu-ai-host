@@ -126,6 +126,17 @@ class KunyuPathProxyRewriteTests(unittest.TestCase):
                 self.assertIn(b'href="/kunyu/console.html"', out)
                 self.assertNotIn(b"demo/kunyu/api/", out)
 
+    def test_tts_dir_redirect_location_keeps_the_public_prefix(self):
+        """issue #386：应用对 /tts 回 301 到 /tts/index.html，公网必须带 /kunyu。"""
+        rewrite = self.proxy.Handler._rewrite_location
+        for value in ("/tts/index.html", "/tts/"):
+            with self.subTest(value=value):
+                self.assertEqual(rewrite(None, value, "/kunyu"), "/kunyu" + value)
+        # 前缀已存在时不重复叠加。
+        self.assertEqual(
+            rewrite(None, "/kunyu/tts/index.html", "/kunyu"), "/kunyu/tts/index.html"
+        )
+
 
 class KunyuPathProxyWebSocketHeadersTests(unittest.TestCase):
     """#358：WS 握手先剥离客户端转发头，再写中继自己的受信头。"""
