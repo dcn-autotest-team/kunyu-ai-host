@@ -586,16 +586,16 @@
 
         // 引擎状态与「静音」分开：session not found 是没连上引擎，不是真的静音。
         function engineResultState(result, responseOk) {
-            if (!responseOk) return 'error';
-            if (!result || result.code !== 0) {
-                const msg = String(result && result.msg || '');
-                return /session\s*not\s*found|no\s*session/i.test(msg) ? 'offline' : 'error';
-            }
+            // 后端对「没有会话」按 HTTP 404 + JSON {message:"session not found"} 返回：
+            // 先读响应体语义，再退回 HTTP 状态码，否则 offline 分支在真实链路上不可达。
+            const msg = String(result && (result.message || result.msg) || '');
+            if (/session\s*not\s*found|no\s*session/i.test(msg)) return 'offline';
+            if (!responseOk || !result || result.code !== 0) return 'error';
             return result.data ? 'speaking' : 'silent';
         }
 
         function engineFailureMessage(result) {
-            const msg = String(result && result.msg || '');
+            const msg = String(result && (result.message || result.msg) || '');
             if (/session\s*not\s*found|no\s*session/i.test(msg)) {
                 return '引擎未连接：请先在舞台页打开画面，再重试发送。';
             }
