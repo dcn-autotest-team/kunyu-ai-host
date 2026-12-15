@@ -43,7 +43,7 @@ parent: /root/kunyu-app/AGENTS.md
 | `capture_app/` | Windows 外挂采集客户端（麦克风 + WASAPI 回环 + AEC） | 独立进程，推 `/api/host/audio` |
 | `utils/` | 日志、商汤客户端、LLM 兼容件、会议追踪、音频与图像工具 | 全仓（71 处 logger、17 处 registry） |
 | `web/` | 页面与前端脚本 | 用户浏览器 |
-| `scripts/` | 性能门禁、基准测量、音色种子、150 同步、本机启动 | 人 / CI |
+| `scripts/` | 性能门禁、基准测量、音色种子、150 同步、本机启动、磁盘归档/清理（`archive-optimization-cleanup.sh`、`storage_ops.py`） | 人 / CI |
 | `tests/` | 单测与门禁工具（240+ 个顶层测试文件 + `tests/tools/` 10 个门禁脚本） | 人 / CI |
 | `deploy/`、`deploy150/`、`optimization/` | 一键部署包、150 一次性改造脚本、优化实验资产 | 人 |
 | `data/`、`meeting_host/`、`logs/`、`certs/` | 运行数据：admin.db、纪要、缓存、KB、自签证书 | 运行时写入 |
