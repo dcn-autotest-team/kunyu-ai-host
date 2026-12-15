@@ -851,6 +851,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register host routes: %s", e)
 
+    # 会议归档包（#340）：一场会的纪要/待办/资料/录屏打包下载
+    try:
+        from server.archive_routes import setup_archive_routes
+        setup_archive_routes(app)
+        logger.info("[ARCHIVE] meeting archive package enabled at /api/host/minutes/archive")
+    except Exception as e:
+        logger.warning("[ARCHIVE] failed to register archive routes: %s", e)
+
     # 会议声纹与说话人标签（复用 meeting_host/minutes/meetings.db）
     try:
         from server.voiceprint_routes import setup_voiceprint_routes
