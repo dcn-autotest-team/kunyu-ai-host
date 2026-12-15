@@ -1,13 +1,15 @@
 """Action-item API for finished minutes (#326).
 
-    GET   /api/host/minutes/actions?meeting_id=…        JSON rows for the table
-    PATCH /api/host/minutes/actions                      owner / due / status
-    GET   /api/host/minutes/actions.csv?meeting_id=…    RFC4180 export
+    GET   /api/host/minutes/actions?meeting_id=…&file=…  JSON rows for the table
+    PATCH /api/host/minutes/actions                      owner / due / status (+ optional file)
+    GET   /api/host/minutes/actions.csv?meeting_id=…&file=…  RFC4180 export
 
-All three resolve the same meeting: the latest minutes document of one
-client `meeting_id`, exactly like `/api/host/minutes/list`. The operator
-`meeting_id` is explicit — there is no "latest meeting" fallback, so a bad
-id returns 404 instead of silently editing another meeting.
+Without `file` all three resolve the latest minutes document of one client
+`meeting_id`, exactly like before #390. With `file` (the `minutes_docs.md_name`
+basename, same selector as `/api/host/minutes?file=…`) they use that exact
+session, so the shared `meeting_id` no longer decides which meeting is edited.
+The operator `meeting_id` is explicit — there is no "latest meeting" fallback,
+so a bad id returns 404 instead of silently editing another meeting.
 
 State lives in `minutes_docs.doc_json["actions_json"]` (see
 `host/minutes/actions.py`); no new table and no new column.
@@ -45,12 +47,19 @@ def _query_meeting_id(request) -> str:
     return minute_actions.normalize_meeting_id(request.query.get("meeting_id"))
 
 
+def _query_file(request):
+    """Optional `file=`: absent keeps the legacy path, empty/invalid is 400."""
+    return minute_actions.normalize_minutes_file(request.query.get("file"))
+
+
 async def actions_list(request):
     """GET 待办列表：原文/负责人/截止/状态，供前端表格渲染。"""
     try:
         meeting_id = _query_meeting_id(request)
+        file_name = _query_file(request)
         meeting_key, rows = await asyncio.to_thread(
-            minute_actions.load_actions, _db_path(request), meeting_id)
+            minute_actions.load_actions, _db_path(request), meeting_id,
+            file_name=file_name)
     except minute_actions.ActionError as exc:
         return _error(exc)
     except Exception:  # noqa: BLE001 - DB 异常统一 500，不泄露路径
@@ -80,6 +89,7 @@ async def actions_patch(request):
         )
     try:
         meeting_id = minute_actions.normalize_meeting_id(params.get("meeting_id"))
+        file_name = minute_actions.normalize_minutes_file(params.get("file"))
         item_id = params.get("item_id")
         if item_id is not None and (not isinstance(item_id, str) or not item_id):
             raise minute_actions.ActionError("invalid", "item_id 需为非空字符串", 400)
@@ -95,6 +105,7 @@ async def actions_patch(request):
         result = await asyncio.to_thread(
             minute_actions.patch_action,
             _db_path(request), meeting_id, item_id, index, fields,
+            file_name=file_name,
         )
     except minute_actions.ActionError as exc:
         return _error(exc)
@@ -111,8 +122,10 @@ async def actions_csv(request):
     """GET 待办 CSV：表头 + 每条一行；0 条待办时只返回表头。"""
     try:
         meeting_id = _query_meeting_id(request)
+        file_name = _query_file(request)
         meeting_key, rows = await asyncio.to_thread(
-            minute_actions.load_actions, _db_path(request), meeting_id)
+            minute_actions.load_actions, _db_path(request), meeting_id,
+            file_name=file_name)
     except minute_actions.ActionError as exc:
         return _error(exc)
     except Exception:  # noqa: BLE001 - DB 异常统一 500，不泄露路径
