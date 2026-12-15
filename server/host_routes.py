@@ -365,6 +365,8 @@ async def status(request):
     data = await asyncio.to_thread(runner.status)
     # 换音色请求随状态一起下发：页面 1s 轮询即可弹出确认条，无需另开 SSE。
     data["tts_voice_switch"] = get_voice_switch_gate().snapshot()
+    # #378：管理面可见性——公网入口没配时整条客户分享链路不可用，页面不必猜。
+    data["share_base_configured"] = share_token.public_base_url() is not None
     return web.json_response(
         {"code": 0, "data": data},
         headers={"Cache-Control": "no-store"},
@@ -900,11 +902,13 @@ _PAGE_RE = re.compile(r"[1-9][0-9]?")
 _MEDIA_HEADERS = {**_SHARE_PAGE_HEADERS, "X-Content-Type-Options": "nosniff"}
 
 
-def _share_error(code: str, message: str, status: int, meeting=None) -> web.Response:
+def _share_error(code: str, message: str, status: int, meeting=None,
+                 extra: dict | None = None) -> web.Response:
     """公开分享错误体：同时给 ok/error 与既有 code/message，客户端契约统一。
 
     meeting 只用于 minutes_not_found：调用方仅回显 title/started_at/ended_at/host
-    这四个只读字段，绝不带正文、转写或路径。
+    这四个只读字段，绝不带正文、转写或路径。extra 用于只读状态位（如
+    ``share_base_configured``），不得带配置值或凭证。
     """
     body = {
         "ok": False,
@@ -912,6 +916,8 @@ def _share_error(code: str, message: str, status: int, meeting=None) -> web.Resp
         "message": message,
         "error": {"code": code, "message": message},
     }
+    if extra:
+        body.update(extra)
     if meeting is not None:
         body["meeting"] = meeting
     return web.json_response(
@@ -1315,14 +1321,18 @@ async def minutes_share(request):
     if not text:
         return _share_error(
             "minutes_not_found", "纪要不存在或尚未生成", 404)
-    # #253：分享链接必须基于显式配置的公网入口；绝不回退到请求 Host。
-    # 在 mint/登记之前检查，避免列表里出现从未交付给操作员的“幽灵链接”。
-    base = share_token.public_base_url()
+    # #253：分享链接必须基于显式配置的公网入口；绝不回退请求 Host，也不借用
+    # 入口来源配置。在 mint/登记之前检查，避免列表里出现从未交付的“幽灵链接”。
+    # #378：对终端用户只给稳定 code + 面向用户文案；变量名进服务端 WARNING，
+    # 状态位让页面/管理员判断“是不是没配”。
+    base, base_problem = share_token.public_base()
     if not base:
+        share_token.warn_public_base_once(base_problem or "invalid")
         return _share_error(
-            "share_unavailable",
-            "分享链接未配置公网入口 KUNYU_PUBLIC_BASE_URL，拒绝签发",
+            "share_base_unconfigured",
+            "分享链接未开通：管理员需先配置公网入口",
             503,
+            extra={"share_base_configured": False},
         )
     token = share_token.mint_share_token(meeting_id, ttl_sec=ttl_sec)
     parsed = share_token.parse_share_token(token) if token else None
