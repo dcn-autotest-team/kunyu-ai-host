@@ -1,7 +1,7 @@
 """Minutes timestamps stay ISO so the newest meeting sorts first."""
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from host.minutes.store import (
@@ -35,9 +35,10 @@ class StoreTimeTest(unittest.TestCase):
             )
             conn.close()
             init_db(db)
+            local_end = datetime.fromtimestamp(epoch).isoformat(timespec="seconds")
             rows = list_meetings(5, db_path=db)
             self.assertEqual(rows[0]["meeting_key"], "new")
-            self.assertTrue(rows[0]["ended_at"].startswith("2026-12-04T17:01"))
+            self.assertEqual(rows[0]["ended_at"], local_end)
 
             close_meeting("old", ended_at=epoch, db_path=db)
             conn = connect(db)
@@ -45,7 +46,11 @@ class StoreTimeTest(unittest.TestCase):
                 "SELECT ended_at FROM meetings WHERE meeting_key='old'"
             ).fetchone()["ended_at"]
             conn.close()
-            self.assertTrue(ended.startswith("2026-12-04T17:01"))
+            # 写入口径（#435）：close_meeting 统一写 UTC + 显式偏移。
+            self.assertEqual(
+                ended,
+                datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="seconds"),
+            )
 
             conn = connect(db)
             conn.execute("UPDATE meetings SET ended_at=? WHERE meeting_key='old'", (str(epoch),))
@@ -53,8 +58,10 @@ class StoreTimeTest(unittest.TestCase):
                 "SELECT ended_at FROM meetings WHERE meeting_key='old'"
             ).fetchone()["ended_at"]
             conn.close()
-            self.assertTrue(triggered.startswith("2026-12-04T17:01"))
-            self.assertEqual(iso_time("2026-12-04T11:57:20"), "2026-12-04T11:57:20")
+            # 旧 schema 触发器仍把裸 epoch 归一成服务本地墙钟（历史行口径）。
+            self.assertEqual(triggered, local_end)
+            # naive 的旧服务 CST 串按 CST 解释后才转 UTC（写入只有一种基准）。
+            self.assertEqual(iso_time("2026-12-04T11:57:20"), "2026-12-04T03:57:20+00:00")
 
     def test_list_meetings_exposes_agenda_for_the_directory(self):
         with tempfile.TemporaryDirectory(prefix="minutes-agenda-") as tmp:

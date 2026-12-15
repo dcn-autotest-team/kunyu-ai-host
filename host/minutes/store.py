@@ -28,6 +28,9 @@ from pathlib import Path
 
 from utils.logger import logger
 from host.minutes.meeting_titles import read_title
+from host.minutes.timebase import (
+    CST, UTC, meeting_now_iso, parse_stamp, sql_start_epoch, sql_stamp_epoch, utc_epoch,
+)
 
 DB_NAME = "meetings.db"
 
@@ -193,24 +196,24 @@ def atomic_write(path, text):
 
 
 def now_iso():
+    """辅助时间戳（纪要条目/文档等）：沿用本地墙钟，单表内始终同一口径。"""
     return datetime.now().isoformat(timespec="seconds")
 
 
 def iso_time(value=None):
-    """统一成 ISO 时间串；接受 datetime、Unix 时间戳或其字符串形式。"""
+    """会议窗口写入：统一 UTC ISO 串（显式 ``+00:00``）。
+
+    历史调用方可能传入旧服务的 CST naive 串或 Unix 时间戳；naive 一律按 CST
+    解释。写入点因此只有一种基准（UTC），读侧用偏移是否存在区分新旧行。
+    """
     if value is None or value == "":
-        return now_iso()
-    if isinstance(value, datetime):
-        return value.isoformat(timespec="seconds")
-    try:
-        if isinstance(value, (int, float)):
-            return datetime.fromtimestamp(value).isoformat(timespec="seconds")
-        text = str(value).strip()
-        if text.replace(".", "", 1).isdigit():
-            return datetime.fromtimestamp(float(text)).isoformat(timespec="seconds")
-        return datetime.fromisoformat(text).isoformat(timespec="seconds")
-    except (TypeError, ValueError, OSError, OverflowError):
-        return now_iso()
+        return meeting_now_iso()
+    when = parse_stamp(value)
+    if when is None:
+        return meeting_now_iso()
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=CST)
+    return when.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def _json_load(value, default):
@@ -243,9 +246,9 @@ def touch_meeting(meeting_key, meeting_id="", agenda=None, status="live",
             "ELSE meetings.session_dir END, "
             "updated_at=excluded.updated_at",
             (meeting_key, meeting_id or "", _meeting_title(title, meeting_id, registry_root),
-             status or "live", started_at or now_iso(),
+             status or "live", iso_time(started_at),
              json.dumps(agenda or [], ensure_ascii=False), session_dir or "",
-             now_iso(), now_iso()),
+             meeting_now_iso(), meeting_now_iso()),
         )
     finally:
         conn.close()
@@ -266,7 +269,7 @@ def close_meeting(meeting_key, ended_at=None, title=None, db_path=None):
             "UPDATE meetings SET status='closed', ended_at=?, "
             "title=CASE WHEN ?<>'' THEN ? ELSE title END, updated_at=? "
             "WHERE meeting_key=?",
-            (iso_time(ended_at), title or "", title or "", now_iso(), meeting_key),
+            (iso_time(ended_at), title or "", title or "", meeting_now_iso(), meeting_key),
         )
     finally:
         conn.close()
@@ -279,20 +282,30 @@ def reconcile_interrupted_meetings(db_path=None, cutoff=None):
     live 改成 closed，列表会永远显示“进行中”。启动时只处理本次进程启动
     之前更新的行，避免误伤另一个仍在运行的实例。
 
+    旧行 updated_at 是 CST 墙钟、新行是 UTC+偏移，必须按时间戳语义比较；
+    字符串比较在跨格式时会偏 8 小时。
+
     返回收口的行数。永不抛出到启动流程。
     """
-    cutoff = cutoff or now_iso()
+    cutoff_dt = parse_stamp(cutoff) if cutoff else datetime.now(UTC)
+    if cutoff_dt is None:
+        cutoff_dt = datetime.now(UTC)
+    if cutoff_dt.tzinfo is None:
+        cutoff_dt = cutoff_dt.replace(tzinfo=CST)
+    cutoff_ts = cutoff_dt.timestamp()
     count = 0
     try:
         conn = connect(_db(db_path))
         try:
             rows = conn.execute(
-                "SELECT meeting_key, meta_json FROM meetings "
-                "WHERE status='live' AND (updated_at IS NULL OR updated_at < ?)",
-                (cutoff,),
+                "SELECT meeting_key, meta_json, updated_at FROM meetings "
+                "WHERE status='live'"
             ).fetchall()
-            ts = now_iso()
+            ts = meeting_now_iso()
             for row in rows:
+                updated = utc_epoch(row["updated_at"])
+                if updated is not None and updated >= cutoff_ts:
+                    continue
                 meta = _json_load(row["meta_json"], {})
                 meta["ended_reason"] = "process_restart"
                 conn.execute(
@@ -320,7 +333,7 @@ def meeting_id_for_session(session_dir, db_path=None):
     try:
         row = conn.execute(
             "SELECT meeting_id FROM meetings WHERE session_dir=? "
-            "ORDER BY updated_at DESC LIMIT 1", (str(session_dir),)
+            f"ORDER BY {sql_stamp_epoch('updated_at')} DESC LIMIT 1", (str(session_dir),)
         ).fetchone()
         return row["meeting_id"] if row else ""
     finally:
@@ -337,7 +350,8 @@ def list_meetings(limit=30, db_path=None):
             "d.generated_at FROM meetings m "
             "LEFT JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
             "WHERE m.status='closed' OR d.md_name IS NOT NULL "
-            "ORDER BY COALESCE(m.ended_at, m.updated_at) DESC LIMIT ?",
+            f"ORDER BY COALESCE({sql_stamp_epoch('m.ended_at')}, "
+            f"{sql_stamp_epoch('m.updated_at')}) DESC LIMIT ?",
             (int(limit),),
         ).fetchall()
         return [dict(r) for r in rows]
@@ -347,15 +361,18 @@ def list_meetings(limit=30, db_path=None):
 
 _MINUTES_DOC_COLUMNS = (
     "m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
-    "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
-    "d.generated_at"
+    "m.ended_at, m.updated_at, m.created_at, m.agenda_json, d.md_name, "
+    "length(d.markdown) AS size, d.generated_at"
 )
 # 一份“真纪要”必须有文件名和正文。排序键必须与 host_routes._minutes_stamp 一致：
 # 结束时间 → 纪要生成时间 → 开始时间 → 更新时间；否则目录的 latest 与正文接口会各说各话。
 _MINUTES_DOC_SOURCE = (
     "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
     "WHERE d.md_name IS NOT NULL AND d.md_name <> '' AND TRIM(d.markdown) <> '' "
-    "ORDER BY COALESCE(m.ended_at, d.generated_at, m.started_at, m.updated_at) DESC, "
+    "ORDER BY COALESCE("
+    f"{sql_stamp_epoch('m.ended_at')}, {sql_stamp_epoch('d.generated_at')},"
+    f" {sql_start_epoch('m.started_at', 'm.ended_at', 'm.created_at')},"
+    f" {sql_stamp_epoch('m.updated_at')}) DESC, "
     "m.meeting_key DESC"
 )
 
@@ -465,7 +482,7 @@ class MinutesStore:
         try:
             row = conn.execute(
                 "SELECT meeting_key FROM meetings WHERE meeting_id=? "
-                "ORDER BY updated_at DESC LIMIT 1", (self.meeting_id,)
+                f"ORDER BY {sql_stamp_epoch('updated_at')} DESC LIMIT 1", (self.meeting_id,)
             ).fetchone()
             return row["meeting_key"] if row else ""
         finally:
@@ -599,7 +616,7 @@ class MinutesStore:
                 conn.execute(
                     "UPDATE meetings SET processed_turns=?, meta_json=?, updated_at=? "
                     "WHERE meeting_key=?",
-                    (processed, json.dumps(merged, ensure_ascii=False), now_iso(),
+                    (processed, json.dumps(merged, ensure_ascii=False), meeting_now_iso(),
                      self.meeting_key),
                 )
                 conn.execute("COMMIT")
@@ -713,7 +730,7 @@ class MinutesStore:
                     "WHERE meeting_key=?",
                     (ended, doc_title, doc_title, derived_title,
                      json.dumps(agenda, ensure_ascii=False),
-                     self.meeting_id, self.meeting_id, now_iso(), self.meeting_key),
+                     self.meeting_id, self.meeting_id, meeting_now_iso(), self.meeting_key),
                 )
                 conn.execute("COMMIT")
             except Exception:

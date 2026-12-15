@@ -31,6 +31,9 @@ from aiohttp import web
 from host.minutes import actions as minute_actions
 from host.minutes.meeting_titles import ID_RE as REGISTRY_ID_RE, read_title
 from host.minutes.store import connect, resolve_db
+from host.minutes.timebase import (
+    display_cst, normalize_window, parse_stamp, sql_start_epoch, sql_stamp_epoch,
+)
 from server import deck_routes
 from server.archive_ids import ArchiveIdError, archive_meeting_id
 from utils.logger import logger
@@ -153,9 +156,12 @@ def _when(value):
 
 def _meeting_date(row) -> str:
     for key in ("ended_at", "started_at", "updated_at"):
-        when = _when(row.get(key))
-        if when:
-            return when.strftime("%Y-%m-%d")
+        value = row.get(key)
+        if not parse_stamp(value):
+            continue
+        text = display_cst(value)
+        if text:
+            return text[:10]
     return datetime.now().strftime("%Y-%m-%d")
 
 
@@ -203,19 +209,23 @@ def find_meeting(db_path, meeting_id: str, registry_root: Path = None):
     try:
         row = conn.execute(
             "SELECT m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
-            "m.ended_at, m.updated_at, d.doc_json, d.markdown, d.md_name, d.generated_at "
+            "m.ended_at, m.updated_at, m.created_at, d.doc_json, d.markdown, "
+            "d.md_name, d.generated_at "
             "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
             "WHERE m.meeting_id=? AND d.md_name IS NOT NULL AND d.md_name<>'' "
-            "ORDER BY COALESCE(m.ended_at, d.generated_at, m.started_at, m.updated_at) "
-            "DESC, m.meeting_key DESC LIMIT 1",
+            "ORDER BY COALESCE("
+            f"{sql_stamp_epoch('m.ended_at')}, {sql_stamp_epoch('d.generated_at')},"
+            f" {sql_start_epoch('m.started_at', 'm.ended_at', 'm.created_at')},"
+            f" {sql_stamp_epoch('m.updated_at')}) DESC, m.meeting_key DESC LIMIT 1",
             (meeting_id,),
         ).fetchone()
         if row:
             return dict(row)
         row = conn.execute(
             "SELECT meeting_key, meeting_id, title, status, started_at, ended_at, "
-            "updated_at FROM meetings WHERE meeting_id=? "
-            "ORDER BY COALESCE(ended_at, updated_at) DESC, meeting_key DESC LIMIT 1",
+            "updated_at, created_at FROM meetings WHERE meeting_id=? "
+            f"ORDER BY COALESCE({sql_stamp_epoch('ended_at')}, "
+            f"{sql_stamp_epoch('updated_at')}) DESC, meeting_key DESC LIMIT 1",
             (meeting_id,),
         ).fetchone()
         if row:
@@ -531,13 +541,15 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
                      "（原始 PPT/PDF 未留存，包内为已渲染页图）") if decks else ""
     readme = _readme(title, served_id, meeting_key, exported_at, manifest,
                      material_note, pdf_note)
+    pre_start, pre_end = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
     meta = {
         "meeting_id": served_id,
         "meeting_key": meeting_key,
         "title": title,
         "status": row.get("status") or "",
-        "started_at": row.get("started_at"),
-        "ended_at": row.get("ended_at"),
+        "started_at": display_cst(pre_start) if pre_start else row.get("started_at"),
+        "ended_at": display_cst(pre_end) if pre_end else row.get("ended_at"),
         "exported_at": exported_at,
         "minutes_file": row.get("md_name") or "",
         "materials": {"decks": len(decks), "pages": len(pages),

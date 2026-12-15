@@ -23,6 +23,9 @@ from host import translate as caption_translate
 from host.minutes.store import (
     connect, latest_minutes_doc, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
+from host.minutes.timebase import (
+    CST, normalize_window, seconds_between, sql_stamp_epoch, utc_epoch,
+)
 from host.minutes.meeting_titles import read_title, read_titles
 from server import deck_routes, share_registry, share_token
 from server import meeting_reconcile
@@ -702,30 +705,22 @@ MINUTES_LIST_LIMIT = 30
 _MINUTES_FILENAME_BYTES = 255
 
 
-def _minutes_when(text):
-    """把 ISO 串或旧数据里的 Unix 时间戳串解析成 datetime；解析不了返回 None。"""
-    raw = str(text or "").strip()
-    if not raw:
-        return None
-    try:
-        if raw.replace(".", "", 1).isdigit():
-            return datetime.fromtimestamp(float(raw))
-        return datetime.fromisoformat(raw)
-    except (TypeError, ValueError, OSError, OverflowError):
-        return None
-
-
 def _minutes_stamp(row):
     """纪要排序时间：结束时间 → 生成时间 → 开始时间 → 更新时间。
 
-    与 store._MINUTES_DOC_SOURCE 的 ORDER BY 逐键一致，保证目录 latest
-    与 /api/host/minutes 解析到同一份纪要。
+    与 store._MINUTES_DOC_SOURCE 的 ORDER BY 逐键一致（同一套 UTC epoch 口径），
+    保证目录 latest 与 /api/host/minutes 解析到同一份纪要。
     """
-    for key in ("ended_at", "generated_at", "started_at", "updated_at"):
-        when = _minutes_when(row.get(key))
-        if when:
-            return when.timestamp()
-    return 0.0
+    start, end = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+    if end:
+        return end.timestamp()
+    generated = utc_epoch(row.get("generated_at"))
+    if generated:
+        return generated
+    if start:
+        return start.timestamp()
+    return utc_epoch(row.get("updated_at")) or 0.0
 
 
 def _minutes_agenda(raw):
@@ -751,14 +746,11 @@ def _minutes_item(row):
     if not file_name:
         return None
     ts = _minutes_stamp(row)
-    when = datetime.fromtimestamp(ts) if ts else None
-    started = _minutes_when(row.get("started_at"))
-    ended = _minutes_when(row.get("ended_at"))
-    duration = 0
-    if started and ended:
-        span = (ended - started).total_seconds()
-        if 0 <= span <= 86400:
-            duration = int(span)
+    when = datetime.fromtimestamp(ts, CST) if ts else None
+    start, end = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+    span = seconds_between(start, end)
+    duration = span if span is not None and span <= 86400 else 0
     return {
         "meeting_id": row.get("meeting_id") or "",
         "title": row.get("title") or "",
@@ -1039,7 +1031,8 @@ def _share_meeting_echo(meeting_id: str, registry_root=None):
             row = conn.execute(
                 "SELECT title, started_at, ended_at FROM meetings "
                 "WHERE meeting_id=? "
-                "ORDER BY COALESCE(updated_at, created_at, '') DESC, meeting_key DESC "
+                f"ORDER BY COALESCE({sql_stamp_epoch('updated_at')}, "
+                f"{sql_stamp_epoch('created_at')}) DESC, meeting_key DESC "
                 "LIMIT 1", (meeting_id,),
             ).fetchone()
         finally:

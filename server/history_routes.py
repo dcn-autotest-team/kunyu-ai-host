@@ -59,6 +59,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from aiohttp import web
 
 from host.minutes.store import connect, init_db, meeting_db_path
+from host.minutes.timebase import (
+    display_cst, normalize_window, seconds_between, sql_cst_date, sql_start_epoch,
+    sql_stamp_epoch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -128,34 +132,9 @@ def _db_path(request: web.Request) -> Path:
     return _ensure_db(meeting_db_path())
 
 
-# ── 字段容错 ────────────────────────────────────────────────
-def _parse_when(raw: Any) -> Optional[datetime]:
-    """ISO 串 / Unix 时间戳串 → naive datetime；解析不了返回 None。"""
-    text = str(raw or "").strip()
-    if not text:
-        return None
-    if text.replace(".", "", 1).isdigit():
-        try:
-            return datetime.fromtimestamp(float(text))
-        except (TypeError, ValueError, OSError, OverflowError):
-            return None
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        value = datetime.fromisoformat(text)
-    except (TypeError, ValueError):
-        return None
-    if value.tzinfo is not None:
-        value = value.astimezone().replace(tzinfo=None)
-    return value
-
-
-def _duration_seconds(started_at: Any, ended_at: Any) -> Optional[int]:
-    started = _parse_when(started_at)
-    ended = _parse_when(ended_at)
-    if started is None or ended is None:
-        return None
-    return max(0, int((ended - started).total_seconds()))
+# ── 时间口径（#435：库内 UTC，历史 CST/UTC 混排一次性推断） ──────
+# 排序/日期筛选与 Python 推断共用 host/minutes/timebase.py 的同一套常量与规则。
+_START_EPOCH = sql_start_epoch("m.started_at", "m.ended_at", "m.created_at")
 
 
 def _doc_ref(md_name: Any) -> Optional[str]:
@@ -276,8 +255,11 @@ def _meeting_item(row: Dict[str, Any],
     meeting_key = str(row.get("meeting_key") or "")
     # 对外 instance_id：服务端权威 meeting_id 优先；历史/测试行可能为空，回退 key。
     instance_id = str(row.get("meeting_id") or "").strip() or meeting_key
-    started_at = str(row.get("started_at") or "")
-    ended_at = str(row.get("ended_at") or "")
+    start_utc, end_utc = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+    # 展示保持 CST 墙钟原格式；历史混排行的 started_at 会被一次性前移 8h。
+    started_at = display_cst(start_utc) if start_utc else str(row.get("started_at") or "")
+    ended_at = display_cst(end_utc) if end_utc else str(row.get("ended_at") or "")
     md_size = int(row.get("md_size") or 0)
     has_minutes = md_size > 0
     title = str(row.get("title") or "").strip() or _first_agenda_title(row.get("agenda_json"))
@@ -293,7 +275,7 @@ def _meeting_item(row: Dict[str, Any],
         "started_at": started_at,
         "ended_at": ended_at,
         "state": str(row.get("status") or ""),
-        "duration_seconds": _duration_seconds(started_at, ended_at),
+        "duration_seconds": seconds_between(start_utc, end_utc),
         "has_minutes": has_minutes,
         "minutes_ref": minute_ref if has_minutes else None,
         "host": host,
@@ -314,7 +296,7 @@ def _where_clause(q: str, day: str) -> Tuple[str, List[Any]]:
         clauses.append("(m.title LIKE ? ESCAPE '\\' OR m.agenda_json LIKE ? ESCAPE '\\')")
         params.extend([pattern, pattern])
     if day:
-        clauses.append("substr(m.started_at, 1, 10) = ?")
+        clauses.append(f"{sql_cst_date(_START_EPOCH)} = ?")
         params.append(day)
     return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
@@ -343,12 +325,12 @@ def _valid_day(text: str) -> bool:
 # ── 查询（同步，一律放到线程里跑） ─────────────────────────────
 _SELECT = (
     "SELECT m.meeting_id, m.meeting_key, m.title, m.status, m.started_at, m.ended_at,"
-    " m.updated_at, m.agenda_json, m.meta_json, d.md_name, d.generated_at,"
+    " m.updated_at, m.created_at, m.agenda_json, m.meta_json, d.md_name, d.generated_at,"
     " length(d.markdown) AS md_size"
     " FROM meetings m LEFT JOIN minutes_docs d ON d.meeting_key = m.meeting_key"
 )
-_ORDER = (" ORDER BY COALESCE(NULLIF(m.started_at, ''), NULLIF(m.updated_at, ''),"
-          " NULLIF(m.created_at, ''), '') DESC, m.meeting_key DESC")
+_ORDER = (f" ORDER BY COALESCE({_START_EPOCH}, {sql_stamp_epoch('m.updated_at')},"
+          f" {sql_stamp_epoch('m.created_at')}) DESC, m.meeting_key DESC")
 
 # 详情：meeting_key 是运行唯一键，精确命中优先；meeting_id 可能跨场复用，
 # 只在恰好一场时可用，多场由 handler 返回 409（不静默取最近一场）。
