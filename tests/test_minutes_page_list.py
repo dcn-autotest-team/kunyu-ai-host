@@ -304,11 +304,13 @@ class MinutesPageTest(unittest.TestCase):
         page.wait_for_selector("#railList .rail-item", timeout=10000)
         page.fill("#railSearch", "不存在的议程")
         page.wait_for_selector("#railList .rail-empty", timeout=5000)
-        self.assertEqual(page.inner_text("#railSub").strip(), "全库没有匹配")
+        self.assertEqual(page.inner_text("#railSub").strip(), "没有匹配")
         self.assertEqual(page.inner_text("#railCount").strip(), "0")
         rail = page.inner_text("#railList")
-        self.assertIn("全库没有标题、日期、会议编号", rail)
-        self.assertIn("不存在的议程", rail)
+        # #486：零结果不宣称「全库没有」；只列实际搜过的字段并给可用的收窄方式。
+        self.assertNotIn("全库没有", rail)
+        self.assertIn("没有标题、日期、会议编号或议程包含「不存在的议程」", rail)
+        self.assertIn("日期可写 20261208 或 2026-12-08", rail)
         self.assertEqual(errors, [])
         context.close()
 
@@ -398,7 +400,7 @@ class MinutesPageTest(unittest.TestCase):
         page.fill("#railSearch", "NoSuch")
         page.wait_for_timeout(700)
         page.wait_for_function(
-            "() => document.getElementById('railSub').textContent === '全库没有匹配'")
+            "() => document.getElementById('railSub').textContent === '没有匹配'")
         # 旧请求已取消；迟到的 Alpha 结果不能覆盖 NoSuch 的空结果。
         self.assertEqual(page.locator("#railList .rail-item").count(), 0)
         self.assertIn("NoSuch", page.inner_text("#railList"))
@@ -506,6 +508,20 @@ class MinutesPageTest(unittest.TestCase):
             "() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth")
         self.assertLessEqual(searched_overflow, 1,
                              "mobile search overflow: %s" % searched_overflow)
+        # #486 空态文案带着原样关键词：200 字符无空格的词也不能撑破左栏。
+        long_query = "Z" * 160
+        page.fill("#railSearch", long_query)
+        page.wait_for_function(
+            "() => document.getElementById('railSub').textContent === '没有匹配'")
+        empty_overflow = page.evaluate(
+            "() => { const rail = document.getElementById('railList');"
+            " return rail.scrollWidth - rail.clientWidth; }")
+        self.assertLessEqual(empty_overflow, 1,
+                             "mobile empty-state overflow: %s" % empty_overflow)
+        document_overflow = page.evaluate(
+            "() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth")
+        self.assertLessEqual(document_overflow, 1,
+                             "mobile empty-state page overflow: %s" % document_overflow)
         self.assertEqual(errors, [])
         context.close()
 
