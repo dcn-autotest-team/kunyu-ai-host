@@ -26,15 +26,25 @@ class VoiceABRetiredTest(unittest.TestCase):
         self.assertIn("ab-player${voiceRetired(side) ? ' is-retired' : ''}", html)
         self.assertIn("has('A') && has('B') && !retired", html)
 
-    def test_generation_entry_uses_same_origin_tts_endpoint(self):
+    def test_generation_entry_uses_backend_refresh_api(self):
         html = text("web/voice_ab.html")
         self.assertIn('id="generateBtn"', html)
-        self.assertIn("meta[name=\"kunyu-tts-base\"]", html)
-        self.assertIn("`${base}/v1/audio/speech`", html)
+        self.assertIn("/api/tts/ab/refresh", html)
+        self.assertIn("async function generateSamples", html)
+        self.assertIn("schedulePoll", html)
+        self.assertIn("REFRESH_POLL_MAX", html)
+        self.assertIn("REFRESH_ERROR_TEXT", html)
+        self.assertIn("音色 A 与 B 相同", html)
         self.assertIn("function audioSource", html)
         self.assertIn("DEFAULT_SENTENCES", html)
         self.assertIn("生成失败", html)
-        self.assertIn("可重试", html)
+        self.assertIn("旧样本", html)
+
+    def test_page_no_longer_synthesizes_audio_locally(self):
+        html = text("web/voice_ab.html")
+        self.assertNotIn("/v1/audio/speech", html)
+        self.assertNotIn("URL.createObjectURL", html)
+        self.assertNotIn("generated_session", html)
 
 
 if __name__ == "__main__":

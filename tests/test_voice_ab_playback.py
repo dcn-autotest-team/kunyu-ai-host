@@ -20,8 +20,13 @@ const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].at(-1
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
-    constructor() { this.listeners = {}; this.textContent = ''; }
+    constructor() {
+        this.listeners = {}; this.textContent = ''; this.value = '';
+        this.dataset = {}; this.disabled = false;
+        this.classList = {toggle() {}};
+    }
     addEventListener(name, cb) { (this.listeners[name] ||= []).push(cb); }
+    setAttribute() {}
     emit(name) {
         this['on' + name]?.({target: this});
         for (const cb of this.listeners[name] || []) cb({target: this});
@@ -40,7 +45,7 @@ class Media extends Element {
 async function open(files = [{A:'a.wav', B:'b.wav'}, {A:'c.wav', B:'d.wav'}]) {
     const elements = {}, names = [], win = new Element();
     const get = id => elements[id] || null;
-    for (const id of ['meta','rows','toggleNames']) elements[id] = new Element();
+    for (const id of ['meta','rows','toggleNames','generateStatus','voiceA','voiceB','generateBtn']) elements[id] = new Element();
     let markup = '';
     Object.defineProperty(elements.rows, 'innerHTML', {
         get: () => markup,
@@ -55,8 +60,13 @@ async function open(files = [{A:'a.wav', B:'b.wav'}, {A:'c.wav', B:'d.wav'}]) {
     });
     const data = {voices:{A:'PRIVATE_VOICE_ONE', B:'PRIVATE_VOICE_TWO'},
         sentences:files.map((f,i)=>({label:'场景'+i,text:'测试文本',files:f}))};
+    const voices = ['PRIVATE_VOICE_ONE', 'PRIVATE_VOICE_TWO'];
     const document = {getElementById:get, querySelectorAll:s=>s==='.ab-name'? names : []};
-    const env = vm.createContext({document, window:win, fetch:async()=>({json:async()=>({code:0,data})})});
+    const reply = payload => ({json: async () => payload});
+    const fetch = async url => reply(String(url).includes('/api/host/voices')
+        ? {code: 0, data: {voices}}
+        : {code: 0, data});
+    const env = vm.createContext({document, window:win, fetch});
     vm.runInContext(script, env); await tick();
     return {get, win, names, pair:i=>env.playPair('s'+i), markup:()=>markup};
 }

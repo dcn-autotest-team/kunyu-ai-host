@@ -1,8 +1,9 @@
 # 音色 A/B 样本刷新 API（#446）
 
-页面 `/voice_ab.html` 的「生成样本」目前是**浏览器本地合成**（#372），只在本页有效；
+页面 `/voice_ab.html` 的「生成样本」已接线到本接口（#446）：点击后 POST，收到 202 就按
+1 秒轮询，完成后用 `result.manifest` 刷新页面样本（#372 的浏览器本地合成已移除）。
 本接口把同一对音色的样本落成 `GET /api/tts/ab` 读的 manifest + wav，刷新页面后仍可用，
-`generated_at` 是本次生成时间。页面接线是后续动作，接口契约先定在这里。
+`generated_at` 是本次生成时间。
 
 - 实现：`server/tts_ab_routes.py`（`server/routes.py` 只做注册）
 - 合成：现有 8002 `POST /v1/audio/speech`（`WAV / 语速 1.0 / Chinese / Base`），
@@ -107,4 +108,4 @@ curl -k -sS https://<app>/api/tts/ab/refresh/<task_id>
 curl -k -sS https://<app>/api/tts/ab
 ```
 
-回归：`python -m unittest tests.test_tts_ab_refresh -v`（本机假 8002，免服务）。
+回归：`python -m unittest tests.test_tts_ab_refresh tests.test_voice_ab_refresh_page -v`（本机假 8002，免服务）。
