@@ -58,3 +58,4 @@ tests.test_relay_share_whitelist
 tests.test_test_artifact_isolation
 tests.test_stage_client_header_static
 tests.test_fixed_line_seed
+tests.test_meeting_time

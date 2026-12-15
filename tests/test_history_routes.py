@@ -8,6 +8,7 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -635,6 +636,110 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["minutes"]["name"], "20261211-090000-111111.md")
         self.assertNotIn("/", body["minutes"]["name"])
 
+
+    # ── 10. #435 时间口径：历史混排行 + UTC 反例 + 幂等 + 日期筛选 ──
+    async def test_history_duration_normalizes_legacy_timezone_mix(self):
+        init_db(self.db)
+        fmt = "%Y-%m-%dT%H:%M:%S"
+        reals = [270, 2586, 60, 300, 1200, 1800, 2700, 3600, 5400, 7200]
+        legacy = []
+        for i, real in enumerate(reals):
+            start = datetime(2026, 12, 14, 17, 26, 5) + timedelta(seconds=10 * i)
+            end = start + timedelta(hours=8, seconds=real)
+            legacy.append((f"tz-mixed-{i}", start.strftime(fmt), end.strftime(fmt),
+                           start.strftime(fmt), real))
+        conn = connect(self.db)
+        try:
+            # 10 条旧混排行：#408 生产形态（started_at/created_at=UTC 墙钟，
+            # ended_at/updated_at=服务收口的 CST 墙钟）。
+            conn.executemany(
+                "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
+                "ended_at, created_at, updated_at) VALUES (?,?,'','closed',?,?,?,?)",
+                [(key, "tz" + key, started, ended, created, ended)
+                 for key, started, ended, created, _ in legacy],
+            )
+            rows = (
+                ("tz-legacy-cst", "2026-12-13T09:00:00", "2026-12-13T09:30:00",
+                 "2026-12-13T09:00:00"),
+                # 反例：测试进程整行按 UTC 写下的旧行，时长不能被改。
+                ("tz-legacy-utc", "2026-12-10T05:00:00", "2026-12-10T05:05:00",
+                 "2026-12-10T05:00:00"),
+                # 反例：修复后的新行（带偏移），权威，不得再减 8 小时。
+                ("tz-utc-new", "2026-12-15T08:00:00+00:00", "2026-12-15T08:20:00+00:00",
+                 "2026-12-15T08:00:00+00:00"),
+            )
+            conn.executemany(
+                "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
+                "ended_at, created_at, updated_at) VALUES (?,?,'','closed',?,?,?,?)",
+                [(key, "tz" + key, started, ended, created, ended)
+                 for key, started, ended, created in rows],
+            )
+        finally:
+            conn.close()
+
+        _, body = await self.get_json("/api/history/meetings?limit=50")
+        by_key = {m["meeting_key"]: m for m in body["meetings"]}
+        for key, started, ended, created, real in legacy:
+            item = by_key[key]
+            # 修前口径（naive 直接相减）系统性多 8 小时；修后等于真实时长。
+            raw = int((datetime.fromisoformat(ended) -
+                       datetime.fromisoformat(started)).total_seconds())
+            self.assertEqual(raw, real + 8 * 3600, key)
+            self.assertEqual(item["duration_seconds"], real, key)
+            # 展示层：started_at 前移 8h 到 CST 墙钟，ended_at 原样。
+            self.assertEqual(item["started_at"],
+                             (datetime.fromisoformat(started) +
+                              timedelta(hours=8)).strftime(fmt), key)
+            self.assertEqual(item["ended_at"], ended, key)
+
+        self.assertEqual(by_key["tz-legacy-cst"]["duration_seconds"], 1800)
+        self.assertEqual(by_key["tz-legacy-cst"]["started_at"], "2026-12-13T09:00:00")
+        # 反例：整行 UTC 墙钟的旧行，时长与更新前一致（300s）。
+        self.assertEqual(by_key["tz-legacy-utc"]["duration_seconds"], 300)
+        self.assertEqual(by_key["tz-utc-new"]["duration_seconds"], 1200)
+        self.assertEqual(by_key["tz-utc-new"]["started_at"], "2026-12-15T16:00:00")
+        # 排序用有效 UTC 时刻：12-15 16:00 CST 的新行第一。
+        self.assertEqual(body["meetings"][0]["meeting_key"], "tz-utc-new")
+
+        # 幂等：同一批行连续读 3 次，duration 恒定，库内文本不变。
+        durations = []
+        for _ in range(3):
+            _, again = await self.get_json("/api/history/meetings?limit=50")
+            durations.append({m["meeting_key"]: m["duration_seconds"]
+                              for m in again["meetings"]})
+        self.assertEqual(durations[0], durations[1])
+        self.assertEqual(durations[1], durations[2])
+        self.assertEqual(durations[2]["tz-mixed-0"], 270)
+        conn = connect(self.db)
+        try:
+            stored = conn.execute(
+                "SELECT started_at, ended_at, created_at FROM meetings "
+                "WHERE meeting_key='tz-mixed-0'"
+            ).fetchone()
+        finally:
+            conn.close()
+        self.assertEqual(tuple(stored), (legacy[0][1], legacy[0][2], legacy[0][3]))
+
+        # date 筛选按 CST 展示日：混排行的 started_at 已前移到 12-15，
+        # 不能再用存储的 UTC 日期（12-14）过滤。
+        _, by_date = await self.get_json("/api/history/meetings?date=2026-12-15")
+        self.assertEqual(by_date["total"], len(legacy) + 1)
+        self.assertEqual({m["meeting_key"] for m in by_date["meetings"]},
+                         {row[0] for row in legacy} | {"tz-utc-new"})
+        _, by_cst_day = await self.get_json("/api/history/meetings?date=2026-12-13")
+        self.assertEqual([m["meeting_key"] for m in by_cst_day["meetings"]],
+                         ["tz-legacy-cst"])
+
+        # 新写入（走 touch/close）落 UTC+偏移，接口 duration 与真实起止差一致。
+        started = datetime(2026, 12, 16, 8, 0, tzinfo=timezone.utc)
+        ended = started + timedelta(minutes=7)
+        touch_meeting("tz-new-run", "tznew", status="live", started_at=started,
+                      db_path=str(self.db))
+        close_meeting("tz-new-run", ended_at=ended, db_path=str(self.db))
+        _, after = await self.get_json("/api/history/meetings?limit=50")
+        new_item = next(m for m in after["meetings"] if m["meeting_key"] == "tz-new-run")
+        self.assertEqual(new_item["duration_seconds"], 420)
+        self.assertEqual(new_item["started_at"], "2026-12-16T16:00:00")
 
 if __name__ == "__main__":
     unittest.main()
