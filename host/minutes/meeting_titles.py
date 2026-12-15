@@ -22,6 +22,11 @@ REGISTRY_ROOT_ENV = "KUNYU_MEETINGS_ROOT"
 # 与 server/meeting_routes.py 的 TITLE_MAX 一致；超长标题按 API 契约截断。
 TITLE_MAX = 300
 ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+# 纪要目录的 q 搜索要按标题比对全部“库标题为空”的历史行（#214），一次可能读
+# 几百个注册表文件；按 (mtime_ns, size) 缓存标题，标题被改写就自然失效。
+# 只缓存纯文本结果，不缓存目录/对象；上限一到整体清空，不做淘汰算法。
+_TITLE_CACHE: Dict[str, tuple] = {}
+_TITLE_CACHE_MAX = 4096
 
 
 def registry_root(root: Any = None) -> Path:
@@ -36,14 +41,26 @@ def registry_root(root: Any = None) -> Path:
 
 def _record_title(path: Path) -> str:
     """读一条注册表记录里的 title；缺失/损坏/非字符串一律空串。"""
+    key = str(path)
+    try:
+        stat = path.stat()
+    except OSError:
+        _TITLE_CACHE.pop(key, None)
+        return ""
+    cached = _TITLE_CACHE.get(key)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return ""
-    if not isinstance(data, dict):
-        return ""
-    title = data.get("title")
-    return title.strip()[:TITLE_MAX] if isinstance(title, str) and title.strip() else ""
+        data = None
+    title = ""
+    if isinstance(data, dict) and isinstance(data.get("title"), str):
+        title = data["title"].strip()[:TITLE_MAX]
+    if len(_TITLE_CACHE) >= _TITLE_CACHE_MAX:
+        _TITLE_CACHE.clear()
+    _TITLE_CACHE[key] = (stat.st_mtime_ns, stat.st_size, title)
+    return title
 
 
 def read_title(meeting_id: Any, root: Any = None) -> str:
