@@ -517,6 +517,12 @@
         html[data-theme="light"] .cover-slide::after {
             background: radial-gradient(115% 115% at 50% 44%, transparent 64%, rgba(24, 24, 27, .05) 100%);
         }
+        .cover-fallback:not([hidden]) {
+            position: absolute; inset: 0; z-index: 2; display: grid; place-items: center;
+            color: var(--kt-text-1); font: 600 clamp(18px, 3vw, 44px)/1.25 var(--stage-font);
+            background: radial-gradient(ellipse at center, rgb(215 0 27 / 9%), transparent 70%) var(--kt-surface-solid);
+        }
+        #videoEmpty .cover-fallback { bottom: var(--cover-controls-h, 56px); }
         .cover-slide.is-active { opacity: 1; z-index: 1; transform: none; }
         .cover-slide.is-leaving { opacity: 1; z-index: 0; }
         /* 观众屏只看已选待机图，不需要操作说明或翻图控件。 */
@@ -595,7 +601,7 @@
             box-shadow: 0 0 10px -1px rgba(225, 29, 46, .55);
         }
         .cover-dot:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; border-radius: 8px; }
-        .cover-dots[hidden] { display: none; }
+        .cover-dots[hidden], .cover-dot[hidden] { display: none; }
         @media (prefers-reduced-motion: reduce) { .cover-slide, .cover-slide.is-active { transition: none; transform: none; } }
 
         .empty-text:empty { display: none; }
@@ -1778,6 +1784,7 @@
                         <div class="cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                         <div class="cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                         <div class="cover-slide" data-printed-entry style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                        <span class="cover-fallback" hidden>鲲语 · AI 会议主持</span>
                         <p class="empty-text" id="videoEmptyText"></p>
                         <div class="cover-controls">
                             <button type="button" class="stage-btn" id="btnStart" hidden onclick="start()" aria-label="开始连接" title="开始连接">
@@ -2031,6 +2038,7 @@
                 <div class="bs-cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                <span class="cover-fallback" hidden>鲲语 · AI 会议主持</span>
                 <span class="be-label">画面准备中，马上开始</span>
                 <div class="cover-dots" role="tablist" aria-label="大屏待机画面切换">
                     <button type="button" class="cover-dot" role="tab" aria-selected="true" aria-label="第 1 张待机画面" data-cover="0"></button>
@@ -2604,7 +2612,7 @@ function setVideoEmpty(msg) {
 // 舞台小窗与大屏共用同一份封面与节奏；只在未连接时转动。
 // 悬停、键盘聚焦或切到后台时暂停，减少动态偏好下不自动播放。
 const STAGE_COVER_MS = 8000;
-const stageCover = { index: 0, timer: null, paused: false, surfaces: [], ready: false };
+const stageCover = { index: 0, timer: null, paused: false, surfaces: [], items: [], ready: false };
 
 function stageCoverCollect() {
     return Array.from(document.querySelectorAll('[data-cover-host]')).map((host) => {
@@ -2643,6 +2651,42 @@ function linkPrintedEntry(slide) {
     image.src = stageCoverAsset('builtin-3');
 }
 
+// CSS 背景即便 404 或尚未解码也会淡入，导致原来的封面被空底色替掉。
+// 两个画面共用一份就绪状态。自定义首张可用之前保留内置轮播，不让坏图抢占画面。
+function prepareStageCovers(list, custom = false) {
+    if (!custom) stageCover.items = list;
+    function refresh() {
+        if (stageCover.items !== list) {
+            if (!custom) return;  // 内置图迟到，不覆盖已启用的自定义列表。
+            const first = list.findIndex(item => item.ready !== false);
+            if (!list[first]?.ready) return;
+            stageCover.items = list;
+            stageCoverRender(list);
+            stageCoverShow(first);
+        }
+        const available = list.some(item => item.ready);
+        const single = list.filter(item => item.ready !== false).length < 2;
+        for (const surface of stageCover.surfaces) {
+            surface.host.querySelector('.cover-fallback').hidden = available;
+            surface.host.querySelector('.cover-dots').hidden = single;
+            surface.dots.forEach((dot, i) => {
+                dot.disabled = !list[i]?.ready;
+                dot.hidden = list[i]?.ready === false;
+            });
+        }
+        // 首图可能一直不返回。其余只剩一张时也要立即出图，不依赖轮播计时器。
+        if (!list[stageCover.index]?.ready) stageCoverShow(0);
+        if (!stageCover.timer) stageCoverRestart();
+    }
+    list.forEach(item => {
+        const image = new Image();
+        const settle = ok => { item.ready = ok; refresh(); };
+        image.src = item.url;
+        image.decode().then(() => settle(true), () => settle(false));
+    });
+    refresh();
+}
+
 function stageCoverRender(list) {
     stageCover.surfaces.forEach((surface) => {
         surface.host.querySelectorAll('.cover-slide, .bs-cover-slide').forEach((node) => node.remove());
@@ -2678,8 +2722,10 @@ function stageCoverRender(list) {
 
 function stageCoverShow(next, opts) {
     if (!stageCover.surfaces.length) return;
-    const total = Math.max(1, Math.max.apply(null, stageCover.surfaces.map((s) => s.slides.length)));
-    const index = ((next % total) + total) % total;
+    let index = stageCover.items.findIndex((item, i) => i >= next && item.ready);
+    if (index < 0) index = stageCover.items.findIndex(item => item.ready);
+    // 首次加载期间保留原图位置；全部失败才清空选中态，由本地品牌字兜底。
+    if (index < 0 && stageCover.items.some(item => item.ready !== false)) return;
     stageCover.index = index;
     stageCover.surfaces.forEach((surface) => {
         surface.slides.forEach((el, i) => el.classList.toggle('is-active', i === index));
@@ -2689,8 +2735,8 @@ function stageCoverShow(next, opts) {
 }
 function stageCoverRestart() {
     stageCoverClear();
-    const total = stageCover.surfaces.reduce((n, surface) => Math.max(n, surface.slides.length), 0);
-    if (stageCover.paused || total < 2 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    const total = stageCover.items.filter(item => item.ready).length;
+    if (connState !== 'idle' || stageCover.paused || total < 2 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
     stageCover.timer = setInterval(() => stageCoverShow(stageCover.index + 1, { restart: false }), STAGE_COVER_MS);
 }
 function stageCoverClear() {
@@ -2709,8 +2755,7 @@ function loadStageCoverConfig() {
         .then((payload) => {
             const slides = (payload && payload.data && payload.data.slides) || [];
             if (!slides.length) return;
-            stageCoverRender(slides.map((slide) => ({ url: stageCoverUrl(slide.url) })));
-            stageCoverShow(0);
+            prepareStageCovers(slides.map((slide) => ({ url: stageCoverUrl(slide.url) })), true);
         })
         .catch(() => { /* 保留内置封面 */ });
 }
@@ -2733,6 +2778,7 @@ function initStageCovers() {
     if (!surfaces.length) return;
     stageCover.surfaces = surfaces;
     stageCover.ready = true;
+    prepareStageCovers(surfaces[0].slides.map((_, i) => ({ url: stageCoverAsset('builtin-' + (i + 1)) })));
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
     if (reduce && reduce.matches) stageCover.paused = true;
     // 服务端替换封面会重建圆点，统一用容器事件委托。
