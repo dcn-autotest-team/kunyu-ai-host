@@ -326,11 +326,11 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已结束", await self.page.locator("#scheduleBody").inner_text())
         self.assertIn("有纪要", await self.page.locator("#scheduleBody").inner_text())
         self.assertEqual(
-            await self.page.locator('#scheduleBody .sched-links a[href="/host.html"]').count(),
+            await self.page.locator('#scheduleBody .sched-links a[href="./host.html"]').count(),
             count, "每条排期都要能打开主持页")
         href = await self.page.locator(
             '#scheduleBody .sched-links a:has-text("查看纪要")').first.get_attribute("href")
-        self.assertEqual(href, "/minutes.html?file=" + A_DOC)
+        self.assertEqual(href, "./minutes.html?file=" + A_DOC)
 
         # ② 待办：跨会议聚合、负责人/截止/来源、回纪要
         actions_text = await self.page.locator("#actionsBody").inner_text()
@@ -342,7 +342,7 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("有冲突", actions_text)
         self.assertEqual(await self.page.locator("#actionsBody .act-row").count(), 4)
         self.assertEqual(await self.page.locator(
-            '#actionsBody .act-meta a[href="/minutes.html?file=' + D_DOC + '"]').count(), 1)
+            '#actionsBody .act-meta a[href="./minutes.html?file=' + D_DOC + '"]').count(), 1)
         disputed = self.page.locator(
             '#actionsBody .act-row[data-item="it_a_disputed"] input[type="checkbox"]')
         self.assertTrue(await disputed.is_disabled(), "有冲突待办只能回纪要人工核对")
@@ -379,7 +379,7 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#scheduleBody")).to_have_attribute(
             "data-state", "ready")
         await expect(self.page.locator("#scheduleBody .sched-row")).to_have_count(6)
-        self.assertEqual(await self.page.locator("#scheduleCount").inner_text(), "6")
+        self.assertEqual(await self.page.locator("#scheduleCount").inner_text(), "6 场")
         self.assertIn("还有 2 场",
                       await self.page.locator("#scheduleBody .note").inner_text())
         self.assertEqual(self.errors, [])
@@ -456,7 +456,7 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
         await self.page.unroute("**/api/host/minutes/actions**")
         self.assertEqual(self.errors, [])
 
-    async def test_375_single_column_no_overflow_and_32px_targets(self):
+    async def test_375_single_column_no_overflow_and_44px_targets(self):
         await self.open_home(viewport={"width": 375, "height": 812})
         await self.wait_ready()
         overflow = await self.page.evaluate(
@@ -473,11 +473,91 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(boxes[0]["y"] + boxes[0]["height"], boxes[1]["y"] + 1)
         self.assertLess(boxes[1]["y"] + boxes[1]["height"], boxes[2]["y"] + 1)
 
-        selectors = [".bar .btn", "#scheduleBody .sched-links .btn",
-                     "#actionsBody .act-check", "#actionsBody .act-links .btn"]
+        selectors = [".bar .back", ".bar .btn", "#scheduleBody .sched-links .btn",
+                     "#actionsBody .act-check", "#actionsBody .act-links .btn",
+                     "#actionsBody .act-meta a", "#kunyuThemeToggle"]
         for selector in selectors:
             box = await self.page.locator(selector).first.bounding_box()
-            self.assertGreaterEqual(box["height"], 32, selector + " 高度需 ≥32")
+            self.assertGreaterEqual(box["width"], 44, selector + " 宽度需 ≥44")
+            self.assertGreaterEqual(box["height"], 44, selector + " 高度需 ≥44")
+        # 勾选：视觉仍 18px，命中区由 label 撑到 44。
+        input_box = await self.page.locator(
+            '#actionsBody .act-check input[type="checkbox"]').first.bounding_box()
+        self.assertEqual((input_box["width"], input_box["height"]), (18, 18))
+        self.assertEqual(self.errors, [])
+
+    async def test_theme_default_dark_stored_light_and_toggle(self):
+        await self.open_home(viewport={"width": 390, "height": 844})
+        await self.wait_ready()
+
+        def read_theme():
+            return self.page.evaluate(
+                "() => { const cs = getComputedStyle(document.body);"
+                " const back = document.querySelector('.bar .back');"
+                " const toggle = document.getElementById('kunyuThemeToggle');"
+                " return {theme: document.documentElement.getAttribute('data-theme'),"
+                " stored: localStorage.getItem('kunyu_theme'),"
+                " bg: cs.backgroundColor, ink: cs.color,"
+                " scheme: document.documentElement.style.colorScheme,"
+                " backHref: back && back.getAttribute('href'),"
+                " backPath: back && new URL(back.href, location.href).pathname,"
+                " toggle: toggle && [toggle.offsetWidth, toggle.offsetHeight]}; }")
+
+        fresh = await read_theme()
+        self.assertEqual(fresh["theme"], "dark", "站点默认深色，会议主页不能再是白页")
+        self.assertEqual(fresh["bg"], "rgb(8, 9, 12)")
+        self.assertEqual(fresh["ink"], "rgb(232, 233, 236)")
+        self.assertEqual(fresh["scheme"], "dark")
+        self.assertEqual(fresh["backHref"], "./manage.html")
+        self.assertEqual(fresh["backPath"], "/manage.html")
+        self.assertEqual(fresh["toggle"], [44, 44], "主题切换按钮需 ≥44")
+        self.assertIsNone(fresh["stored"])
+
+        await self.page.evaluate("() => localStorage.setItem('kunyu_theme', 'light')")
+        await self.page.reload()
+        await self.wait_ready()
+        stored = await read_theme()
+        self.assertEqual(stored["theme"], "light", "必须尊重 kunyu_theme")
+        self.assertEqual(stored["bg"], "rgb(250, 250, 250)")
+        self.assertEqual(stored["ink"], "rgb(24, 24, 27)")
+        self.assertEqual(stored["scheme"], "light")
+
+        await self.page.locator("#kunyuThemeToggle").click()
+        await self.page.wait_for_timeout(300)
+        toggled = await read_theme()
+        self.assertEqual(toggled["theme"], "dark")
+        self.assertEqual(toggled["stored"], "dark", "切换结果写回全站 key")
+        self.assertEqual(toggled["bg"], "rgb(8, 9, 12)")
+        self.assertEqual(self.errors, [])
+
+    async def test_390_and_1440_all_interactive_targets_are_at_least_44(self):
+        probe = (
+            "() => { const SEL = 'a[href], button, input:not([type=hidden]), select, textarea,"
+            " summary, [role=button], [role=link], [role=checkbox], [role=switch]';"
+            " const out = [];"
+            " for (const el of document.querySelectorAll(SEL)) {"
+            "   if (!el.getClientRects().length || el.closest('.sr-only')) continue;"
+            "   const cs = getComputedStyle(el);"
+            "   if (cs.visibility === 'hidden' || cs.display === 'none'"
+            "       || parseFloat(cs.opacity) === 0) continue;"
+            "   if ((el.type === 'checkbox' || el.type === 'radio') && el.closest('label')) {"
+            "     const b = el.closest('label').getBoundingClientRect();"
+            "     out.push({id: el.className || 'checkbox', w: b.width, h: b.height}); continue; }"
+            "   const b = el.getBoundingClientRect();"
+            "   if (b.width < 1 || b.height < 1) continue;"
+            "   out.push({id: el.id || el.className || el.tagName, w: b.width, h: b.height});"
+            " }"
+            " return {small: out.filter(t => t.w < 44 || t.h < 44),"
+            "   overflow: Math.max(0, document.documentElement.scrollWidth"
+            "     - document.documentElement.clientWidth)}; }")
+        for viewport in ({"width": 390, "height": 844}, {"width": 1440, "height": 900}):
+            await self.open_home(viewport=viewport)
+            await self.wait_ready()
+            await self.page.wait_for_timeout(500)  # 主题/命令面板入口在 DOM 就绪后注入
+            result = await self.page.evaluate(probe)
+            self.assertEqual(result["small"], [],
+                             "%s 有 <44 的可交互目标" % viewport)
+            self.assertLessEqual(result["overflow"], 1)
         self.assertEqual(self.errors, [])
 
     async def test_tab_order_is_document_order(self):
@@ -504,7 +584,7 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
                 " return n ? (n.getAttribute('href') || n.getAttribute('aria-label')"
                 " || n.textContent.trim()) : ''; }"))
         self.assertEqual(walked, focusables[:len(walked)], "Tab 顺序必须是文档顺序")
-        self.assertIn("/host.html", walked)
+        self.assertIn("./host.html", walked)
         self.assertEqual(self.errors, [])
 
     async def test_skeleton_visible_without_javascript(self):
@@ -587,11 +667,11 @@ class MeetingsHomeEmptyAndErrorTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("还没有可回顾的会议",
                       await self.page.locator("#recentBody").inner_text())
         self.assertEqual(
-            await self.page.locator('#scheduleBody .empty a[href="/host.html"]').count(), 1)
+            await self.page.locator('#scheduleBody .empty a[href="./host.html"]').count(), 1)
         self.assertEqual(
-            await self.page.locator('#actionsBody .empty a[href="/minutes.html"]').count(), 1)
+            await self.page.locator('#actionsBody .empty a[href="./minutes.html"]').count(), 1)
         self.assertEqual(
-            await self.page.locator('#recentBody .empty a[href="/host.html"]').count(), 1)
+            await self.page.locator('#recentBody .empty a[href="./host.html"]').count(), 1)
         for selector in ("#scheduleBody .empty .btn", "#actionsBody .empty .btn",
                          "#recentBody .empty .btn"):
             box = await self.page.locator(selector).bounding_box()

@@ -48,8 +48,9 @@
         while (body.firstChild) body.removeChild(body.firstChild);
     }
 
-    function setCount(node, n) {
-        node.textContent = String(n);
+    function setCount(node, n, unit) {
+        node.textContent = String(n) + ' ' + (unit || '项');
+        node.setAttribute('aria-label', '共 ' + n + ' ' + (unit || '项'));
         node.classList.toggle('is-zero', n === 0);
     }
 
@@ -304,7 +305,7 @@
 
     function renderSchedule(meetings, minutesItems, failure) {
         if (failure || !meetings) {
-            setCount(ui.scheduleCount, 0);
+            setCount(ui.scheduleCount, 0, '场');
             ui.scheduleSub.textContent = '按预约时间排序，最多 6 场';
             showError(ui.scheduleBody, errorLabel(failure, '读取排期'), loadSchedule);
             return;
@@ -315,7 +316,7 @@
         var shown = candidates.slice(0, MAX_SCHEDULE);
         clear(ui.scheduleBody);
         setState(ui.scheduleBody, 'ready');
-        setCount(ui.scheduleCount, shown.length);
+        setCount(ui.scheduleCount, shown.length, '场');
         ui.scheduleSub.textContent = shown.length
             ? '今天起至本周日 · 最多 6 场'
             : '今天起至本周日';
@@ -324,7 +325,7 @@
             showEmpty(ui.scheduleBody, {
                 title: '今天和本周还没有排期',
                 sub: '在主持页预约或直接开一场会，时间会出现在这里。',
-                action: '/host.html',
+                action: './host.html',
                 actionLabel: '打开会议主持',
                 target: true
             });
@@ -352,13 +353,13 @@
             var links = el('div', 'sched-links');
             if (mine && mine.file) {
                 var minutesLink = el('a', 'btn', '查看纪要');
-                minutesLink.href = '/minutes.html?file=' + encodeURIComponent(mine.file);
+                minutesLink.href = './minutes.html?file=' + encodeURIComponent(mine.file);
                 minutesLink.target = '_blank';
                 minutesLink.rel = 'noopener';
                 links.appendChild(minutesLink);
             }
             var hostLink = el('a', 'btn btn-ghost', record.state === 'live' || record.state === 'closing' ? '进入主持页' : '主持页');
-            hostLink.href = '/host.html';
+            hostLink.href = './host.html';
             hostLink.target = '_blank';
             hostLink.rel = 'noopener';
             links.appendChild(hostLink);
@@ -433,8 +434,8 @@
         meta.appendChild(el('span', '', '来源'));
         var source = el('a', '', row.meetingTitle);
         source.href = row.file
-            ? '/minutes.html?file=' + encodeURIComponent(row.file)
-            : '/minutes.html';
+            ? './minutes.html?file=' + encodeURIComponent(row.file)
+            : './minutes.html';
         source.target = '_blank';
         source.rel = 'noopener';
         meta.appendChild(source);
@@ -479,7 +480,7 @@
 
         var links = el('div', 'act-links');
         var back = el('a', 'btn btn-ghost btn-sm', '回纪要');
-        back.href = row.file ? '/minutes.html?file=' + encodeURIComponent(row.file) : '/minutes.html';
+        back.href = row.file ? './minutes.html?file=' + encodeURIComponent(row.file) : './minutes.html';
         back.target = '_blank';
         back.rel = 'noopener';
         links.appendChild(back);
@@ -512,7 +513,7 @@
         input.checked = true;
         input.disabled = true;
         var remaining = countOpenRows();
-        setCount(ui.actionsCount, remaining);
+        setCount(ui.actionsCount, remaining, '条');
         toast('已完成 · 已写回原纪要');
 
         var verified = await verifyMinutesDone(row);
@@ -540,11 +541,11 @@
     }
 
     function renderActionsEmpty() {
-        setCount(ui.actionsCount, 0);
+        setCount(ui.actionsCount, 0, '条');
         showEmpty(ui.actionsBody, {
             title: '没有未完成的待办',
             sub: '纪要里的待办勾完成后会从这里消失；新的待办会在纪要生成后出现。',
-            action: '/minutes.html',
+            action: './minutes.html',
             actionLabel: '打开最近纪要',
             target: true
         });
@@ -552,7 +553,7 @@
 
     function renderActions(items, failure) {
         if (failure || !items) {
-            setCount(ui.actionsCount, 0);
+            setCount(ui.actionsCount, 0, '条');
             showError(ui.actionsBody, errorLabel(failure, '读取纪要列表'), loadActions);
             return;
         }
@@ -560,7 +561,7 @@
             var rows = result.rows;
             clear(ui.actionsBody);
             setState(ui.actionsBody, 'ready');
-            setCount(ui.actionsCount, rows.length);
+            setCount(ui.actionsCount, rows.length, '条');
             ui.actionsSub.textContent = items.length
                 ? '跨最近 ' + result.scope + ' 场有纪要会议 · 勾完成会写回原纪要'
                 : '跨会议聚合 · 勾完成会写回原纪要';
@@ -640,7 +641,7 @@
         node.appendChild(meta);
         var foot = el('div', 'recent-foot');
         var link = el('a', 'btn btn-ghost btn-sm', '查看全文');
-        link.href = '/minutes.html?file=' + encodeURIComponent(minutes.file);
+        link.href = './minutes.html?file=' + encodeURIComponent(minutes.file);
         link.target = '_blank';
         link.rel = 'noopener';
         foot.appendChild(link);
@@ -673,7 +674,7 @@
 
     function renderRecent(meetings, minutesItems, meetingFailure, minutesFailure) {
         if ((meetingFailure || !meetings) && (minutesFailure || !minutesItems)) {
-            setCount(ui.recentCount, 0);
+            setCount(ui.recentCount, 0, '场');
             showError(ui.recentBody,
                 errorLabel(meetingFailure || minutesFailure, '读取最近会议'), loadRecent);
             return;
@@ -681,12 +682,12 @@
         var entries = recentCandidates(meetings, minutesItems);
         clear(ui.recentBody);
         setState(ui.recentBody, 'ready');
-        setCount(ui.recentCount, entries.length);
+        setCount(ui.recentCount, entries.length, '场');
         if (!entries.length) {
             showEmpty(ui.recentBody, {
                 title: '还没有可回顾的会议',
                 sub: '结束一场会并生成纪要后，最近三场会出现在这里。',
-                action: '/host.html',
+                action: './host.html',
                 actionLabel: '打开会议主持',
                 target: true
             });
