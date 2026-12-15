@@ -9,6 +9,10 @@
 逃生开关 `KUNYU_TEST_ALLOW_PROD_DB=1` 默认关闭，仅限受控演练；打开时会在 stdout
 打印醒目警告后放行。
 
+同类守卫 `assert_test_artifact_root`（#439）：测试产物根（`meeting_host/traces`、
+`meeting_host/events` 等）同样不得落到生产树；错误类型为 `ProdArtifactPathError`
+（`ProdDbPathError` 子类），逃生开关沿用 `KUNYU_TEST_ALLOW_PROD_DB`。
+
 纯标准库，可进 `scripts/ci_static_modules.txt` 的免服务静态门。
 """
 from __future__ import annotations
@@ -28,6 +32,10 @@ ALLOW_VALUES = ("1", "true", "yes", "on")
 
 class ProdDbPathError(RuntimeError):
     """路径落在生产数据目录标记下。"""
+
+
+class ProdArtifactPathError(ProdDbPathError):
+    """测试产物根路径落在生产树标记下。"""
 
 
 def _resolved(path) -> Path:
@@ -69,5 +77,30 @@ def assert_test_db(path, stream: Optional[TextIO] = None) -> Path:
     raise ProdDbPathError(
         f"测试禁止连生产库：{resolved} 落在生产数据目录（标记 {marker}）。"
         "请用临时库（tests/__init__.py 已把 MEETING_DB / HOST_METRICS_DB / KUNYU_DATA_ROOT 指向本次运行独立临时目录），"
+        f"或显式 {ALLOW_ENV}=1（仅限受控演练）。"
+    )
+
+
+def assert_test_artifact_root(path, stream: Optional[TextIO] = None) -> Path:
+    """校验测试产物根（traces/events 等）；命中生产标记就抛错。
+
+    只做路径字符串判断，不创建、不删除任何文件。逃生开关与三库守卫共用
+    `KUNYU_TEST_ALLOW_PROD_DB`，打开时告警放行。
+    """
+    resolved = _resolved(path)
+    marker = prod_marker(resolved)
+    if marker is None:
+        return resolved
+    if allow_prod_db():
+        print(
+            f"!! WARNING 测试正在把产物写进生产树：{resolved}（标记 {marker}）。"
+            f"仅限受控演练；{ALLOW_ENV}=1 默认关闭，演练结束请立即取消。",
+            file=stream or sys.stdout,
+            flush=True,
+        )
+        return resolved
+    raise ProdArtifactPathError(
+        f"测试禁止把产物写进生产树：{resolved} 落在生产目录（标记 {marker}）。"
+        "请用临时产物根（tests/__init__.py 已把 HOST_TRACE_DIR / EVENT_PACK_DIR 指向本次运行独立临时目录），"
         f"或显式 {ALLOW_ENV}=1（仅限受控演练）。"
     )

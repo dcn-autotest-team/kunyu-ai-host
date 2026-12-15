@@ -55,3 +55,4 @@ tests.test_kb_provider_names
 tests.test_minutes_doc_ref
 tests.test_db_path_isolation
 tests.test_relay_share_whitelist
+tests.test_test_artifact_isolation
