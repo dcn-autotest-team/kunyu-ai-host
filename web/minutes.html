@@ -135,7 +135,7 @@
             overflow: hidden; margin-top: 3px;
             color: var(--zinc-500); font-size: 12px; line-height: 1.6; word-break: break-word;
         }
-        .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; }
+        .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; overflow-wrap: anywhere; }
         /* #458：目录空态里的「打开主持页」是行内文字链，上下内边距把命中区撑到 44，行高不变。 */
         .rail-empty a { color: var(--red); display: inline-block; padding-block: 14px; margin-block: -14px; }
         /* #214：服务端筛选时在目录顶部说明 500 份上限。 */
@@ -450,8 +450,8 @@
         </div>
         <div class="rail-search">
             <input id="railSearch" type="search" autocomplete="off" spellcheck="false"
-                maxlength="200" enterkeyhint="search" placeholder="搜索全部纪要：标题 / 日期 / 会议编号"
-                aria-label="搜索全部纪要（标题、日期、会议编号；另匹配近 30 份的议程与时间）">
+                maxlength="200" enterkeyhint="search" placeholder="搜索全部纪要：标题 / 日期 / 会议编号 / 议程"
+                aria-label="搜索全部纪要（标题、日期、会议编号、议程；另在近 30 份里补匹配时间）">
         </div>
         <div class="rail-list" id="railList"><div class="rail-empty">正在读取纪要目录…</div></div>
         <div class="rail-foot"><span id="railFoot">纪要目录</span><span>只读</span></div>
@@ -534,7 +534,7 @@
     let view = 'summary';
     let seq = 0;
     let listFailed = false;
-    // #214 服务端筛选：q 打接口（标题 / 日期 / meeting_id），不再只在最近 30 份里本地过滤。
+    // #214/#486 服务端筛选：q 打接口（标题 / 日期 / 会议编号 / 议程），不再只在最近 30 份里本地过滤。
     let searchState = 'idle';     // idle | pending | loading | ready | error
     let searchQuery = '';         // 防抖后提交给接口的 q
     let searchTotal = 0;          // 接口 data.total：全库命中份数
@@ -840,7 +840,7 @@
                 : '近 ' + defaultItems.length + ' 份里议程/时间匹配 ')
                 + searchLocalHits + ' 份');
         }
-        return parts.length ? parts.join(' · ') : '全库没有匹配';
+        return parts.length ? parts.join(' · ') : '没有匹配';
     }
 
     function showRailItems(list) {
@@ -858,7 +858,7 @@
         });
     }
 
-    // 服务端 q 覆盖标题/日期/meeting_id；议程/时刻不在库里，仍只在本轮已加载的 30 份中补充。
+    // 服务端 q 覆盖标题/日期/会议编号/议程；时刻不在库里，仍只在本轮已加载的 30 份中补充（同文件去重）。
     function mergeSearchItems(remote, query) {
         const seen = new Set();
         const merged = [];
@@ -913,11 +913,11 @@
 
         if (!items.length) {
             if (searchState === 'ready') {
-                railSub.textContent = '全库没有匹配';
+                railSub.textContent = '没有匹配';
                 railFoot.textContent = '没有命中';
                 railList.appendChild(railMessage(
-                    '全库没有标题、日期、会议编号或近 ' + defaultItems.length
-                        + ' 份的议程/时间包含「' + searchQuery + '」的纪要。',
+                    '没有标题、日期、会议编号或议程包含「' + searchQuery + '」的纪要。'
+                        + '日期可写 20261208 或 2026-12-08，也可以换关键词。',
                     '/history.html', '打开会议历史搜索'));
             } else if (searching) {
                 railList.appendChild(railMessage('正在搜索全部纪要…'));
