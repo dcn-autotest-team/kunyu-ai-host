@@ -101,6 +101,47 @@ class BriefRouteTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["code"], "invalid")
         self.assertEqual(provider.calls, [])
 
+    async def test_unknown_provider_is_400_with_field_and_allowed(self):
+        provider = FakeProvider(status={})
+        await self.make_client(provider)
+        response, body = await self.get(
+            "/api/kb/brief?meeting_id=meeting-5&provider=nope")
+        self.assertEqual(response.status, 400, body)
+        self.assertEqual(body["code"], "invalid")
+        self.assertEqual(body["field"], "provider")
+        self.assertEqual(body["allowed"], ["local", "openviking"])
+        self.assertIn("nope", body["message"])
+        self.assertEqual(provider.calls, [])
+
+    async def test_empty_provider_is_400(self):
+        provider = FakeProvider(status={})
+        await self.make_client(provider)
+        for value in ("", "%20", "%20%09"):
+            response, body = await self.get(
+                f"/api/kb/brief?meeting_id=meeting-5&provider={value}")
+            self.assertEqual(response.status, 400, (value, body))
+            self.assertEqual(body["field"], "provider")
+            self.assertEqual(body["allowed"], ["local", "openviking"])
+        self.assertEqual(provider.calls, [])
+
+    async def test_valid_provider_name_is_trimmed_and_case_insensitive(self):
+        provider = FakeProvider(status={"brief_ready": False})
+        await self.make_client(provider)
+        for value in ("local", "%20LOCAL%20", "Local"):
+            response, body = await self.get(
+                f"/api/kb/brief?meeting_id=meeting-5&provider={value}")
+            self.assertEqual(response.status, 200, (value, body))
+        self.assertEqual(provider.calls,
+                         [("status", "meeting-5"), ("brief", "meeting-5")] * 3)
+
+    async def test_absent_provider_keeps_default_behaviour(self):
+        provider = FakeProvider(status={"brief_ready": False})
+        await self.make_client(provider)
+        response, body = await self.get("/api/kb/brief?meeting_id=meeting-5")
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(body["data"]["brief_ready"], False)
+        self.assertEqual(provider.calls, [("status", "meeting-5"), ("brief", "meeting-5")])
+
     async def test_control_token_required_when_configured(self):
         provider = FakeProvider(status={"brief_ready": True},
                                 text="# 会议资料简报\n- 负责人：张伟\n")
@@ -124,13 +165,21 @@ class BriefRouteTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200, body)
 
     async def test_read_error_is_500_without_leaking_details(self):
-        provider = FakeProvider(error=RuntimeError("sqlite private path /tmp/x"))
+        provider = FakeProvider(error=RuntimeError(
+            "sqlite private path /tmp/x KB_PROVIDER=nope ValueError Traceback"))
         await self.make_client(provider)
-        response, body = await self.get("/api/kb/brief?meeting_id=meeting-4")
+        with patch("server.kb_brief_routes.logger.exception") as log:
+            response, body = await self.get("/api/kb/brief?meeting_id=meeting-4",
+                                            headers={"X-Request-ID": "corr-385"})
         self.assertEqual(response.status, 500, body)
         self.assertEqual(body, {"code": "internal", "message": "资料简报暂时不可用"})
-        self.assertNotIn("sqlite", str(body))
-        self.assertNotIn("Traceback", str(body))
+        for leak in ("sqlite", "Traceback", "KB_PROVIDER", "ValueError",
+                     "RuntimeError", ".py", " /tmp"):
+            self.assertNotIn(leak, str(body))
+        self.assertEqual(response.headers["X-Request-ID"], "corr-385")
+        log.assert_called_once()
+        self.assertIn("meeting-4", str(log.call_args))
+        self.assertIn("corr-385", str(log.call_args))
 
     async def test_real_local_pack_reads_brief_md_and_docs(self):
         with tempfile.TemporaryDirectory() as tmp:

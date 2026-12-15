@@ -171,6 +171,19 @@ def get_provider(name: Optional[str] = None) -> KBProvider:
     raise ValueError(f"unknown KB_PROVIDER: {selected}")
 
 
+BUILTIN_PROVIDERS = ("local", "openviking")
+
+
+def provider_names() -> List[str]:
+    """Every name get_provider accepts: built-ins plus registered plugins."""
+    return sorted(set(BUILTIN_PROVIDERS) | set(_PROVIDERS))
+
+
+def is_known_provider(name) -> bool:
+    """True when a caller-supplied provider name resolves (normalized)."""
+    return str(name or "").strip().lower() in provider_names()
+
+
 def list_providers() -> List[Dict]:
     """Describe available backends for the UI; does not probe the network."""
     items = [

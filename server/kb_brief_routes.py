@@ -1,6 +1,10 @@
 """Read-only pre-meeting brief API (#333).
 
-    GET /api/kb/brief?meeting_id=<id>
+    GET /api/kb/brief?meeting_id=<id>[&provider=local|openviking]
+
+A caller-supplied `provider` must be one of `host.kb.provider_names()`; an
+unknown or empty value is a 400 `invalid` carrying `field`/`allowed`.  An
+absent `provider` keeps the `KB_PROVIDER` default.
 
 Returns the short Markdown brief that the local pack already builds for a
 meeting (`kb_packs.brief_md`) plus the document list needed to label sources.
@@ -17,10 +21,16 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+import uuid
 
 from aiohttp import web
 
-from host.kb import get_provider, require_meeting_id
+from host.kb import (
+    get_provider,
+    is_known_provider,
+    provider_names,
+    require_meeting_id,
+)
 from utils.logger import logger
 
 COOKIE_NAME = "kunyu_control_token_v1"
@@ -43,9 +53,19 @@ def _authorized(request: web.Request) -> bool:
     return hmac.compare_digest(str(provided), token)
 
 
-def _invalid(message: str) -> web.Response:
-    return web.json_response(
-        {"code": "invalid", "message": str(message)}, status=400, headers=_NO_STORE)
+def _request_id(request: web.Request) -> str:
+    """Correlation id for server logs; echoed on 500 responses only."""
+    provided = (request.headers.get("X-Request-ID") or "").strip()
+    return provided[:64] if provided else f"kb-brief-{uuid.uuid4().hex[:8]}"
+
+
+def _invalid(message: str, *, field: str = "", allowed=None) -> web.Response:
+    body = {"code": "invalid", "message": str(message)}
+    if field:
+        body["field"] = field
+    if allowed is not None:
+        body["allowed"] = list(allowed)
+    return web.json_response(body, status=400, headers=_NO_STORE)
 
 
 def _unauthorized() -> web.Response:
@@ -54,9 +74,12 @@ def _unauthorized() -> web.Response:
         status=401, headers=_NO_STORE)
 
 
-def _internal() -> web.Response:
+def _internal(request_id: str = "") -> web.Response:
+    headers = dict(_NO_STORE)
+    if request_id:
+        headers["X-Request-ID"] = request_id
     return web.json_response(
-        {"code": "internal", "message": "资料简报暂时不可用"}, status=500, headers=_NO_STORE)
+        {"code": "internal", "message": "资料简报暂时不可用"}, status=500, headers=headers)
 
 
 def _docs(status: dict) -> list:
@@ -85,13 +108,27 @@ async def kb_brief(request: web.Request) -> web.Response:
         meeting_id = require_meeting_id(request.query.get("meeting_id"))
     except ValueError as exc:
         return _invalid(exc)
-    name = request.query.get("provider") or os.getenv("KB_PROVIDER", "local")
+    raw_provider = request.query.get("provider")
+    if raw_provider is None:
+        # Absent query keeps the configured default. An invalid KB_PROVIDER is
+        # server misconfiguration and must keep failing as a 500.
+        name = os.getenv("KB_PROVIDER", "local")
+    else:
+        name = str(raw_provider).strip()
+        allowed = provider_names()
+        if not name:
+            return _invalid("provider 不能为空", field="provider", allowed=allowed)
+        if not is_known_provider(name):
+            return _invalid(f"未知的资料 provider：{name[:64]}",
+                            field="provider", allowed=allowed)
+    request_id = _request_id(request)
     try:
         provider = get_provider(name)
         status, text = await asyncio.to_thread(_read, provider, meeting_id)
     except Exception:
-        logger.exception("[KB] brief read failed")
-        return _internal()
+        logger.exception("[KB] brief read failed request_id=%s meeting_id=%s provider=%s",
+                         request_id, meeting_id, name)
+        return _internal(request_id)
     if not isinstance(status, dict):
         status = {}
     if not isinstance(text, str):
