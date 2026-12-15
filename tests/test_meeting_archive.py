@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -31,6 +32,13 @@ MID2 = "b7c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7"
 DECK = "0123456789abcdef0123456789abcdef"
 PID = "abcdef01-2345-6789-abcd-ef0123456789"
 DECK2 = "fedcba9876543210fedcba9876543210"
+
+# #426：客户可见文本（README.txt / meta.json）不得出现的内部字样。
+FORBIDDEN_INTERNAL = ("pandoc", "pdflatex", "xelatex", "wkhtmltopdf",
+                      "weasyprint", "/usr/share", "plan_json", "program_json")
+MINIMAL_PDF = (b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+               b"trailer\n<< /Root 1 0 R >>\n%%EOF\n")
+CAPABILITY = ("/usr/bin/pandoc", "pdflatex", "/usr/bin/pdflatex")
 
 
 def _item(item_id, text, owner="待确认", due="周三", status="open", kind="action"):
@@ -139,6 +147,11 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self.meetings = root / "meetings"
         for path in (self.decks, self.records, self.meetings):
             path.mkdir()
+        # 工具链能力由用例显式控制；默认「无 PDF 引擎」（#426）。
+        capability_patch = mock.patch.object(archive_routes, "pdf_capability",
+                                             return_value=None)
+        capability_patch.start()
+        self.addCleanup(capability_patch.stop)
         self.app = web.Application()
         setup_archive_routes(self.app, db_path=str(self.db), decks_root=str(self.decks),
                              records_root=str(self.records), registry_root=str(self.meetings))
@@ -164,16 +177,31 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
     def _record(self, pid=PID, payload=b"fake-mp4"):
         (self.records / f"{pid}.mp4").write_bytes(payload)
 
-    def _fake_pdf(self, md_path, out_path):
-        out_path.write_bytes(b"%PDF-1.4\n")
-        return True, ""
+    def _fake_run(self, record=None, returncode=0, stderr=""):
+        """subprocess.run 桩：成功时把最小合法 PDF 写进 `-o` 目标。"""
+        def run(cmd, **kwargs):
+            if record is not None:
+                record.append(list(cmd))
+            out = cmd[cmd.index("-o") + 1] if "-o" in cmd else None
+            if out and returncode == 0:
+                Path(out).write_bytes(MINIMAL_PDF)
+            return subprocess.CompletedProcess(cmd, returncode, "", stderr)
+        return run
+
+    def _forbid(self, *texts):
+        for text in texts:
+            for word in FORBIDDEN_INTERNAL:
+                self.assertNotIn(word, text, f"客户可见文本泄漏内部字样 {word!r}")
 
     async def _get(self, mid):
         return await self.client.get(f"/api/host/minutes/archive?meeting_id={mid}")
 
     async def test_full_package_contents_and_headers(self):
         self._seed_full()
-        with mock.patch.object(archive_routes, "_render_pdf", side_effect=self._fake_pdf):
+        with mock.patch.object(archive_routes, "pdf_capability",
+                               return_value=CAPABILITY), \
+                mock.patch.object(archive_routes.subprocess, "run",
+                                  new=self._fake_run()):
             response = await self._get(MID)
         body = await response.read()
         self.assertEqual(response.status, 200)
@@ -229,27 +257,120 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self._deck()
         self._record()
 
-    async def test_missing_items_still_200_with_readme_reasons(self):
+    async def test_engine_missing_omits_pdf_and_stays_customer_facing(self):
         _seed(self.db, mid=MID, title="缺件会", items=[_item("it_a", "联调排期")])
-        with mock.patch.object(archive_routes, "_render_pdf",
-                               return_value=(False, "本机未安装 pandoc")):
-            response = await self._get(MID)
+        response = await self._get(MID)
         body = await response.read()
         self.assertEqual(response.status, 200)
-        self.assertEqual(response.headers["X-Archive-Missing-Items"], "3")
-        names = _zip_names(body)
+        # 只有 materials/ 与 recording.mp4 是真缺件；PDF 是能力不支持，不计。
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "2")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        names = zf.namelist()
         self.assertNotIn("minutes.pdf", names)
         self.assertNotIn("recording.mp4", names)
-        readme = zipfile.ZipFile(io.BytesIO(body)).read("README.txt").decode("utf-8")
-        self.assertIn("[缺失] minutes.pdf", readme)
-        self.assertIn("本机未安装 pandoc", readme)
+        readme = zf.read("README.txt").decode("utf-8")
+        meta_raw = zf.read("meta.json").decode("utf-8")
+        self.assertNotIn("minutes.pdf", [i["path"] for i in json.loads(meta_raw)["manifest"]])
+        self.assertEqual(readme.count("[缺失]"), 2)
+        self.assertEqual(readme.count("[缺失]"),
+                         int(response.headers["X-Archive-Missing-Items"]))
+        self.assertIn("Markdown 格式的会议纪要", readme)
         self.assertIn("[缺失] materials/", readme)
-        self.assertIn("plan_json/program_json 无 deck", readme)
+        self.assertIn("本场未附演示文稿", readme)
         self.assertIn("[缺失] recording.mp4", readme)
-        self.assertIn("program_session_id", readme)
         self.assertIn("[存在] meta.json", readme)
         self.assertIn("[存在] minutes.md", readme)
         self.assertIn("[存在] todos.csv", readme)
+        self._forbid(readme, meta_raw, str(dict(response.headers)))
+
+    async def test_render_failure_is_customer_facing_and_only_logged(self):
+        _seed(self.db, mid=MID, title="渲染失败会")
+        calls = []
+        stderr = ("pandoc: pdflatex not found. Please select a different "
+                  "--pdf-engine or install pdflatex -- see also "
+                  "/usr/share/doc/pandoc/README.Debian")
+        with mock.patch.object(archive_routes, "pdf_capability",
+                               return_value=CAPABILITY), \
+                mock.patch.object(archive_routes.subprocess, "run",
+                                  new=self._fake_run(calls, returncode=1,
+                                                     stderr=stderr)), \
+                mock.patch.object(archive_routes, "logger") as log:
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        # 引擎在、渲染失败：这是「本应存在但缺失」，计一项。
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "3")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        names = zf.namelist()
+        self.assertNotIn("minutes.pdf", names)
+        readme = zf.read("README.txt").decode("utf-8")
+        meta_raw = zf.read("meta.json").decode("utf-8")
+        self.assertIn("[缺失] minutes.pdf", readme)
+        self.assertIn("PDF 版纪要本次未能生成", readme)
+        self._forbid(readme, meta_raw, str(dict(response.headers)))
+        self.assertEqual(calls[0][-1], "--pdf-engine=pdflatex")
+        self.assertTrue(log.warning.called)
+        args = log.warning.call_args.args
+        self.assertIn("archive_pdf_render_failed", args[0])
+        self.assertEqual(args[1], MID[:8])         # 请求标识
+        self.assertIn("pdflatex not found", args[2])  # 内部原因只在日志
+
+    async def test_engine_present_renders_minutes_pdf(self):
+        self._seed_full()
+        calls = []
+        with mock.patch.object(archive_routes, "pdf_capability",
+                               return_value=CAPABILITY), \
+                mock.patch.object(archive_routes.subprocess, "run",
+                                  new=self._fake_run(calls)):
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        self.assertIn("minutes.pdf", zf.namelist())
+        self.assertEqual(zf.read("minutes.pdf"), MINIMAL_PDF)
+        self.assertIn("--pdf-engine=pdflatex", calls[0])
+        entry = next(i for i in json.loads(zf.read("meta.json"))["manifest"]
+                     if i["path"] == "minutes.pdf")
+        self.assertEqual(entry["status"], "present")
+        self.assertEqual(entry["bytes"], len(MINIMAL_PDF))
+
+    async def test_probe_reenables_pdf_after_engine_install(self):
+        # 不是写死「永不出 PDF」：同一场会，探测结果变「有」就产出 PDF。
+        _seed(self.db, mid=MID, title="自动恢复会")
+        first = await self._get(MID)
+        self.assertNotIn("minutes.pdf", _zip_names(await first.read()))
+        with mock.patch.object(archive_routes, "pdf_capability",
+                               return_value=CAPABILITY), \
+                mock.patch.object(archive_routes.subprocess, "run",
+                                  new=self._fake_run()):
+            second = await self._get(MID)
+        self.assertEqual(second.status, 200)
+        self.assertIn("minutes.pdf", _zip_names(await second.read()))
+
+    async def test_chromium_engine_goes_html_then_print(self):
+        self._seed_full()
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(list(cmd))
+            if "html5" in cmd:
+                Path(cmd[cmd.index("-o") + 1]).write_text("<html></html>",
+                                                          encoding="utf-8")
+            else:
+                target = next(arg for arg in cmd if arg.startswith("--print-to-pdf="))
+                Path(target.split("=", 1)[1]).write_bytes(MINIMAL_PDF)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(
+                archive_routes, "pdf_capability",
+                return_value=("/usr/bin/pandoc", "chromium", "/usr/bin/chromium")), \
+                mock.patch.object(archive_routes.subprocess, "run", new=run):
+            response = await self._get(MID)
+        self.assertEqual(response.status, 200)
+        self.assertIn("minutes.pdf", _zip_names(await response.read()))
+        self.assertIn("html5", calls[0])
+        self.assertTrue(any(arg.startswith("--print-to-pdf=") for arg in calls[1]))
 
     async def test_no_minutes_is_200_not_404(self):
         _seed(self.db, mid=MID, title="只有会议记录", write_doc=False)
@@ -259,12 +380,14 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         names = _zip_names(body)
         self.assertNotIn("minutes.md", names)
         self.assertNotIn("todos.csv", names)
+        self.assertNotIn("minutes.pdf", names)  # 没有纪要就不谈 PDF（#426）
         self.assertIn("meta.json", names)
         readme = zipfile.ZipFile(io.BytesIO(body)).read("README.txt").decode("utf-8")
         self.assertIn("[缺失] minutes.md", readme)
-        self.assertIn("本场没有已生成的纪要", readme)
+        self.assertIn("本场尚未生成会议纪要", readme)
         self.assertIn("[缺失] todos.csv", readme)
         self.assertIn("[缺失] recording.mp4", readme)
+        self._forbid(readme, zipfile.ZipFile(io.BytesIO(body)).read("meta.json").decode("utf-8"))
         meta = json.loads(zipfile.ZipFile(io.BytesIO(body)).read("meta.json"))
         self.assertEqual(meta["meeting_id"], MID)
         self.assertEqual(meta["minutes_file"], "")
@@ -281,7 +404,7 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         response = await self._get(mid)
         body = await response.read()
         self.assertEqual(response.status, 200)
-        self.assertEqual(response.headers["X-Archive-Missing-Items"], "5")
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "4")
         meta = json.loads(zipfile.ZipFile(io.BytesIO(body)).read("meta.json"))
         self.assertEqual(meta["meeting_id"], mid)
         self.assertEqual(meta["title"], "只有注册表")
@@ -427,10 +550,39 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self._seed_full()
         big = b"R" * (2 * 1024 * 1024)
         (self.records / f"{PID}.mp4").write_bytes(big)
-        with mock.patch.object(archive_routes, "_render_pdf", side_effect=self._fake_pdf):
+        with mock.patch.object(archive_routes, "pdf_capability",
+                               return_value=CAPABILITY), \
+                mock.patch.object(archive_routes.subprocess, "run",
+                                  new=self._fake_run()):
             response = await self._get(MID)
         body = await response.read()
         self.assertEqual(response.status, 200)
         self.assertEqual(int(response.headers["Content-Length"]), len(body))
         with zipfile.ZipFile(io.BytesIO(body)) as zf:
             self.assertEqual(zf.read("recording.mp4"), big)
+
+
+class PdfCapabilityTest(unittest.TestCase):
+    """#426：只有 pandoc 不算能力；有 pandoc + 任一引擎才算。"""
+
+    def _probe(self, table):
+        with mock.patch.object(archive_routes.shutil, "which",
+                               new=lambda name: table.get(name)):
+            return archive_routes.pdf_capability()
+
+    def test_nothing_installed(self):
+        self.assertIsNone(self._probe({}))
+
+    def test_pandoc_without_engine_is_not_enough(self):
+        self.assertIsNone(self._probe({"pandoc": "/usr/bin/pandoc"}))
+
+    def test_pandoc_plus_each_engine_family(self):
+        for engine in archive_routes._PDF_ENGINES + archive_routes._CHROMIUM_ENGINES:
+            with self.subTest(engine=engine):
+                table = {"pandoc": "/usr/bin/pandoc", engine: f"/usr/bin/{engine}"}
+                self.assertEqual(self._probe(table),
+                                 ("/usr/bin/pandoc", engine, f"/usr/bin/{engine}"))
+
+    def test_engine_without_pandoc_is_not_enough(self):
+        self.assertIsNone(self._probe({"pdflatex": "/usr/bin/pdflatex",
+                                       "chromium": "/usr/bin/chromium"}))

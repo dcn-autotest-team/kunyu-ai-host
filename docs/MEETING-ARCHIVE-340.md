@@ -21,7 +21,8 @@
   `filename*=UTF-8''…`）。
 - `X-Archive-Meeting-Id`：包里实际服务的 `meeting_id`（取自会议行，不回显请求参数），
   调用方可据此核对「拿到的是不是自己要的那场会」。
-- `X-Archive-Missing-Items`：缺失项个数，方便页面提示。
+- `X-Archive-Missing-Items`：缺失项个数（语义见下节），方便页面提示。缺失项
+  只算「本应存在但缺失」；能力不支持（如服务器无 PDF 引擎）不算缺失。
 
 ## 包内清单
 
@@ -29,13 +30,30 @@
 | --- | --- |
 | `meta.json` | meeting_id（实际服务的场次，非请求参数）、标题（#380：库标题优先，注册表补空）、started_at/ended_at、状态、导出时间、manifest |
 | `minutes.md` | `minutes_docs.markdown` |
-| `minutes.pdf` | 服务端有 `pandoc` 时由 minutes.md 渲染；没有则进缺件 |
+| `minutes.pdf` | 由 minutes.md 渲染；需服务端同时具备 pandoc 与 PDF 引擎（pdflatex / xelatex / wkhtmltopdf / weasyprint / chromium 之一）。每次归档请求探测：引擎缺失时本包不列此项、不算缺失；引擎存在但渲染失败时进缺件，客户向文案，内部报错只进日志 |
 | `todos.csv` | #326 `actions_json` 的有效待办，RFC4180；0 条待办只有表头 |
 | `materials/*.jpg` | 本场 `meeting_director` 绑定的 deck 页图（服务端只留存渲染页图） |
 | `recording.mp4` | 注册表 `program_session_id` 对应的录屏文件 |
-| `README.txt` | 逐项「存在/缺失 + 原因」，缺件不阻断下载 |
+| `README.txt` | 逐项「存在/缺失 + 客户向原因」，缺件不阻断下载；不含工具链内部信息 |
 
-会议只有记录、没有纪要时仍返回 200；`minutes.md/pdf`、`todos.csv` 进缺件。
+## 缺失项语义与客户可见文本（#426）
+
+- `X-Archive-Missing-Items` 只统计「本应存在但缺失」：本场绑定了演示文稿但
+  页图读不到、录屏未完成、纪要没生成等。**能力不支持不算缺失**：服务器没有
+  PDF 引擎时不产出 `minutes.pdf`，也不出现在 manifest / README / 计数里，以后
+  装好引擎会自动恢复出 PDF（每次请求重新探测，不缓存）。
+- 引擎存在但渲染失败：仍按缺件列出，但 README / `meta.json` 只写客户向文案
+  （「PDF 版纪要本次未能生成，包内已提供 Markdown 版」），不出现工具名、路径
+  或英文报错；内部原因只写服务端日志 `archive_pdf_render_failed`，带
+  `meeting_id` 前缀，不进 zip、不进响应头。
+- 客户可见文本（README.txt / meta.json）禁止出现 `pandoc`、`pdflatex`、
+  `xelatex`、`wkhtmltopdf`、`weasyprint`、`/usr/share`、`plan_json`、
+  `program_json` 等内部字样；`tests/test_meeting_archive.py` 逐条断言（计数为 0）。
+- `meta.json.manifest` 结构不变：仍是 `path/status/bytes/reason`；只是
+  `minutes.pdf` 在能力缺失时不再占一条。
+
+会议只有记录、没有纪要时仍返回 200；`minutes.md`、`todos.csv` 进缺件
+（没有纪要就不列 `minutes.pdf`）。
 会议只在注册表里（库里没有行）也算存在：meta 取注册表的标题/状态/起止时间，
 其余进缺件。数据库与注册表都没有才 404。
 
