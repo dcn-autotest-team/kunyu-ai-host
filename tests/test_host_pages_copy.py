@@ -110,9 +110,9 @@ class HostPagesCopyTest(unittest.TestCase):
 
     def test_event_pages_are_reachable_from_the_management_menu(self):
         index = (WEB / "index.html").read_text(encoding="utf-8")
-        for path in ("/event/preflight.html", "/event/rundown.html", "/event/recap.html"):
+        for path in ("event/preflight.html", "event/rundown.html", "event/recap.html"):
             with self.subTest(path=path):
-                self.assertIn('href="%s"' % path, index)
+                self.assertIn('href="./%s"' % path, index)
 
 
 if __name__ == "__main__":
