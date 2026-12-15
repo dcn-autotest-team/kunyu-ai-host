@@ -51,9 +51,9 @@
             byId('designText').value = recipe.text;
             byId('designPrompt').focus();
         };
-        row.querySelector('button').onclick = () => {
+        row.querySelector('button').onclick = async () => {
             if (cloneState.uploading || cloneState.gate.loading) return message(design, '请等待当前音色操作完成');
-            if ((cloneState.file || byId('cloneName').value) && !confirm('用这条样音替换未保存的克隆草稿？')) return;
+            if ((cloneState.file || byId('cloneName').value) && !await confirmAction('替换未保存的克隆草稿', '将使用选中的设计样音和试读原文。', '替换草稿')) return;
             design.close();
             resetCloneFormFields();
             resetCloneStudio();
@@ -79,7 +79,12 @@
         const recipe = {description: byId('designPrompt').value.trim(),
             language: byId('designLanguage').value, text: byId('designText').value.trim()};
         submit.disabled = true;
-        message(design, '正在生成独立样音，首次加载模型需要一些时间…');
+        const started = performance.now();
+        message(design, '正在生成样音，首次使用需加载模型…');
+        const timer = setInterval(() => {
+            const seconds = Math.floor((performance.now() - started) / 1000);
+            message(design, '正在生成样音 · 已用 ' + seconds + ' 秒，可关闭窗口稍后回来试听');
+        }, 1000);
         try {
             const response = await fetch('./api/tts/design', {method:'POST', headers:stageCoverHeaders(true),
                 body:JSON.stringify(recipe), signal:AbortSignal.timeout(250000)});
@@ -88,7 +93,7 @@
             addSample(recipe, await response.blob());
             message(design, '已生成。可继续调整描述对比，关闭窗口后本页保留最近三次。');
         } catch (e) { error(design, e); }
-        finally { submit.disabled = false; }
+        finally { clearInterval(timer); submit.disabled = false; }
     };
 
     const narrator = byId('narrator');
@@ -166,7 +171,15 @@
             const parts = parse(text.value);
             if (!parts.length || parts.length > 120) throw new Error('每章支持 1–120 段');
             const decoder = new OfflineAudioContext(1, 1, 24000);
-            let duration = 0;
+            // Encode each segment once. A long chapter never needs a full float mix.
+            const chunks = [];
+            let frames = 0;
+            function padTo(target) {
+                if (target > frames) {
+                    chunks.push(new Uint8Array((target - frames) * 2));
+                    frames = target;
+                }
+            }
             for (const [i,part] of parts.entries()) {
                 if (!rendering) throw new Error('已停止配音');
                 if (isManagementTtsBusy()) throw new Error('会议或验收开始，已停止配音');
@@ -175,24 +188,21 @@
                 const blob = await ttsSpeechFetch(base+'/v1/audio/speech', {
                     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
                 }, 'narration|'+base+'|'+voice+'|'+i+'|'+part.text, 120000);
-                part.buffer = await decoder.decodeAudioData(await blob.arrayBuffer());
+                const buffer = await decoder.decodeAudioData(await blob.arrayBuffer());
                 if (!rendering) throw new Error('已停止配音');
-                part.start ??= duration + (i ? 0.45 : 0);
-                duration = part.start + part.buffer.duration;
-                if (part.end != null && duration > part.end + 0.001)
+                const start = part.start == null ? frames + (i ? 10800 : 0) : Math.round(part.start * 24000);
+                const end = start + buffer.length;
+                if (part.end != null && end > Math.round(part.end * 24000))
                     throw new Error('第 ' + (i+1) + ' 条配音超出字幕时间，请缩短该句或延长时间，未截断音频');
-                duration = part.end ?? duration;
-                if (duration > 600) throw new Error('超过 10 分钟，请分章生成');
+                if (end > 600 * 24000) throw new Error('超过 10 分钟，请分章生成');
+                padTo(start);
+                chunks.push(exportCloneWav(buffer, 0, buffer.duration, 'part').slice(44));
+                frames = end;
+                if (part.end != null) padTo(Math.round(part.end * 24000));
             }
-            const mix = new OfflineAudioContext(1, Math.ceil(duration*24000), 24000);
-            for (const part of parts) {
-                const source = mix.createBufferSource();
-                source.buffer = part.buffer;
-                source.connect(mix.destination);
-                source.start(part.start);
-            }
-            const audio = await mix.startRendering();
-            player.src = download.href = URL.createObjectURL(exportCloneWav(audio,0,audio.duration,'narration'));
+            const duration = frames / 24000;
+            const wav = new Blob([monoWavHeader(24000, frames), ...chunks], {type:'audio/wav'});
+            player.src = download.href = URL.createObjectURL(wav);
             player.hidden = download.hidden = false;
             message(narration, '已合成 ' + parts.length + ' 段，共 ' + duration.toFixed(1) + ' 秒');
         } catch (e) { error(narration, e); }

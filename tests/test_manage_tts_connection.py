@@ -106,7 +106,7 @@ class ManageTtsConnectionTest(unittest.TestCase):
         page.evaluate("""document.querySelector('meta[name="kunyu-tts-base"]').remove(); loadConfig()""")
         self.assertEqual(field.input_value(), "/saved")
         page.evaluate("localStorage.removeItem('tts_config'); serverUrl.value = ''; loadConfig()")
-        self.assertEqual(field.input_value(), "http://kunyu.test:8002")
+        self.assertEqual(field.input_value(), "/api/tts/engine")
         field.fill("/manual")
         self.click_probe("#btnCheckServer")
         self.assertEqual(self.badge(), "已连接")

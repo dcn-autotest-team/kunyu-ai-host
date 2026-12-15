@@ -420,7 +420,14 @@ def setup_programme_routes(app: web.Application) -> None:
     from server.copy_assist import setup_copy_assist
     from server.home_voice_chat import setup_home_voice_chat
     from server.voice_design import setup_voice_design
-    setup_voice_design(app, _authorized, _meeting_is_live)
+    from server.studio_routes import setup_studio
+    def studio_busy():
+        from server.show_routes import SHOW_STATE
+        state = app.get(SHOW_STATE)
+        return _meeting_is_live() or bool(state and state.snapshot()["meeting"].get("running"))
+
+    setup_studio(app, studio_busy, _tts_profile, PROGRAMME_WRITE_LOCK)
+    setup_voice_design(app, _authorized, studio_busy)
     setup_copy_assist(app, _authorized)
     setup_home_voice_chat(app, _authorized, _control_token)
     app[AGENDA_VIDEO_LOCK] = asyncio.Lock()

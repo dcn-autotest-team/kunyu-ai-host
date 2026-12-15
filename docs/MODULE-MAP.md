@@ -132,6 +132,7 @@ history_routes.py            会议历史只读 API（/api/history/meetings、�
 minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
 archive_routes.py             会议归档包（#340）：GET /api/host/minutes/archive，zip 流式下载 + README 缺件说明
 programme_routes.py          节目设置 API
+studio_routes.py             HTTPS 音色管理同源接口，固定连接本机 Base 服务
 voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
 fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
 programme_state.py           节目级设置：下一次打开/重连画面生效

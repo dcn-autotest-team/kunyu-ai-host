@@ -205,6 +205,8 @@ class ManagePageTest(unittest.TestCase):
             ("**/api/admin/metrics*", json_route(METRICS)),
             ("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}})),
             ("**/api/host/status", json_route(HOST_STATUS)),
+            ("**/api/host/speaker-labels?*", json_route({"code": 0, "data": {"labels": {}}})),
+            ("**/api/host/minutes/actions?*", json_route({"code": 0, "data": {"items": []}})),
             ("**/api/show/state", json_route({"code": 0, "data": {
                 "revision": 0, "meeting": {"running": False}, "lease": None}})),
             ("**/v1/audio/voices", json_route(voices or VOICES)),

@@ -2,7 +2,7 @@
 import asyncio
 import json
 import os
-import tempfile
+import io
 import wave
 from pathlib import Path
 
@@ -13,30 +13,47 @@ LANGUAGES = {"Chinese", "English", "Japanese", "Korean", "German", "French",
              "Russian", "Portuguese", "Spanish", "Italian"}
 
 
-async def generate(recipe, python, model):
-    with tempfile.TemporaryDirectory(prefix="kunyu-design-") as tmp:
-        output = Path(tmp) / "sample.wav"
-        proc = await asyncio.create_subprocess_exec(
-            python, "-I", str(WORKER), model, str(output),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
-            env={**os.environ, "HF_HUB_OFFLINE": "1", "TORCH_DEVICE_BACKEND_AUTOLOAD": "0"},
-        )
-        try:
-            await asyncio.wait_for(proc.communicate(json.dumps(recipe).encode()), 240)
-        finally:
+class DesignWorker:
+    """One lazy CPU model per app. The request lock serializes pipe ownership."""
+    proc = None
+
+    async def close(self, app=None):
+        proc, self.proc = self.proc, None
+        if proc is not None:
             if proc.returncode is None:
-                proc.kill()
-                await proc.wait()
-        if proc.returncode or not output.exists() or output.stat().st_size > 2_000_000:
-            raise ValueError("invalid output")
-        with wave.open(str(output)) as audio:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            # Drain pending WAV bytes, otherwise a paused stdout pipe can block wait().
+            await proc.communicate()
+
+    async def generate(self, recipe, python, model):
+        if self.proc is None or self.proc.returncode is not None:
+            self.proc = await asyncio.create_subprocess_exec(
+                python, "-I", str(WORKER), model,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                env={**os.environ, "HF_HUB_OFFLINE": "1", "TORCH_DEVICE_BACKEND_AUTOLOAD": "0"},
+            )
+        proc = self.proc
+        proc.stdin.write(json.dumps(recipe).encode() + b"\n")
+        await proc.stdin.drain()
+        size = int.from_bytes(await proc.stdout.readexactly(4), "big")
+        if not 44 < size <= 2_000_000:
+            raise ValueError("invalid WAV length")
+        data = await proc.stdout.readexactly(size)
+        with wave.open(io.BytesIO(data)) as audio:
+            if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, 24000):
+                raise ValueError("unexpected worker audio format")
             if not 1 <= audio.getnframes() / audio.getframerate() <= 10:
                 raise web.HTTPUnprocessableEntity(text="样音应为 1–10 秒，请调整试读文字长度")
-        return output.read_bytes()
+        return data
 
 
 def setup_voice_design(app, authorized, meeting_live):
     lock = asyncio.Lock()
+    worker = DesignWorker()
+    app.on_cleanup.append(worker.close)
 
     async def design(request):
         if not authorized(request):
@@ -65,10 +82,15 @@ def setup_voice_design(app, authorized, meeting_live):
             raise web.HTTPServiceUnavailable(text="未安装独立 VoiceDesign 引擎，请按部署文档配置模型")
         async with lock:
             try:
-                wav = await generate(recipe, python, model)
+                wav = await asyncio.wait_for(worker.generate(recipe, python, model), 240)
+            except asyncio.CancelledError:
+                await worker.close()
+                raise
             except asyncio.TimeoutError:
+                await worker.close()
                 raise web.HTTPGatewayTimeout(text="生成超时，请缩短试读文字")
             except (OSError, ValueError, EOFError, wave.Error):
+                await worker.close()
                 raise web.HTTPBadGateway(text="设计引擎未生成有效样音，请查看服务日志")
         return web.Response(body=wav, content_type="audio/wav", headers={"Cache-Control": "no-store"})
 

@@ -22,13 +22,13 @@ export KUNYU_VOICE_DESIGN_PYTHON=/opt/kunyu-design/venv/bin/python
 export KUNYU_VOICE_DESIGN_MODEL=/opt/kunyu-design/model
 ```
 
-`POST /api/tts/design` 使用节目设置接口的控制令牌策略。配置令牌时带 `X-Control-Token`。一次只生成一个候选，同一进程忙碌或检测到主持会议时返回 409。工作进程离线读取本地权重，仅 CPU，8 线程，240 秒超时，返回 1–10 秒的 WAV。未配置返回 503。试读语言为中、英、日、韩、德、法、俄、葡、西、意。模型按描述生成，不保证精确还原年龄、口音或情绪。不要用来冒充真人。
+`POST /api/tts/design` 使用节目设置接口的控制令牌策略。配置令牌时带 `X-Control-Token`。一次只生成一个候选，同一进程忙碌或检测到主持会议时返回 409。工作进程离线读取本地权重，仅 CPU，32 线程，使用 FP32 和 SDPA。首次请求加载模型，后续请求复用同一进程。240 秒超时后回收进程，下次请求重新加载，返回 1–10 秒的 WAV。未配置返回 503。试读语言为中、英、日、韩、德、法、俄、葡、西、意。模型按描述生成，不保证精确还原年龄、口音或情绪。不要用来冒充真人。
 
 ```json
 {"description":"四十岁左右的男声，普通话，低沉亲切，语调从容。","language":"Chinese","text":"各位来宾，大家好。欢迎来到今天的分享会。"}
 ```
 
-设计只需要同源 API。克隆验收、保存、章节朗读和字幕配音沿用管理页的 Base 引擎连接。HTTPS 部署优先使用现有 `deploy/relay/kunyu_path_proxy.py` 注入的同源 `_tts` 地址，指向支持参考音频的 8002。直接从 HTTPS 页面连接 HTTP 8002 可能被浏览器拦截。不要将商汤只读适配器或会强制补默认音色的代理当作克隆后端。内网服务的访问控制沿用部署配置，勿公开无认证的音色写接口。
+设计只需要同源 API。克隆验收、保存、章节朗读和字幕配音沿用管理页的 Base 引擎连接。HTTPS 管理页缺省使用 `/api/tts/engine`，服务端固定访问本机 8002，支持读取音色、Base 合成及克隆的增删。受保护音色及当前节目音色不可替换或删除。已有 `deploy/relay/kunyu_path_proxy.py` 的部署仍优先使用中继注入的 `_tts` 地址。不要将商汤只读适配器或会强制补默认音色的代理当作克隆后端。内网服务的访问控制沿用部署配置，勿公开无认证的音色写接口。
 
 ## 配音与有声书
 
@@ -47,7 +47,7 @@ ffmpeg -n -i source.mp4 -i narration.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aa
 ## 回归
 
 ```bash
-venv/bin/python -m unittest tests.test_voice_design tests.test_manage_pages tests.test_manage_tts_connection tests.test_clone_quality_gate
+venv/bin/python -m unittest tests.test_voice_design tests.test_studio_routes tests.test_manage_pages tests.test_manage_tts_connection tests.test_clone_quality_gate
 venv/bin/python scripts/rules_gate.py
 venv/bin/python scripts/optimization_gate.py --unit-only --baseline tests/baseline/20261208_t16_30fps
 ```

@@ -5342,7 +5342,13 @@
                 return document.getElementById('serverUrl').value.replace(/\/+$/, '');
             }
 
+            function studioOptions(url, opts) {
+                if (!url.startsWith('/api/tts/engine/')) return opts;
+                return {...opts, headers: {...opts.headers, ...stageCoverHeaders(false), 'X-Kunyu-Studio':'1'}};
+            }
+
             function ttsFetch(url, opts = {}) {
+                opts = studioOptions(url, opts);
                 if (!opts.signal && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
                     opts = Object.assign({}, opts, { signal: AbortSignal.timeout(30000) });
                 }
@@ -5368,7 +5374,7 @@
                 }
                 const controller = new AbortController();
                 const timer = setTimeout(() => { try { controller.abort(); } catch (e) { /* ignore */ } }, timeoutMs);
-                const promise = fetch(url, Object.assign({}, opts, { signal: controller.signal }))
+                const promise = fetch(url, Object.assign({}, studioOptions(url, opts), { signal: controller.signal }))
                     .then(resp => ttsPreview.readAudio(resp, minBytes))
                     .catch(err => {
                         if (controller.__superseded) {
@@ -5575,7 +5581,9 @@
                     }
                 } catch (e) { /* ignore */ }
                 const input = document.getElementById('serverUrl');
-                if (!input.value || input.value.includes('8091')) {
+                if (location.protocol === 'https:' && (!input.value || input.value === 'http://' + location.hostname + ':8002')) {
+                    input.value = '/api/tts/engine';
+                } else if (!input.value || input.value.includes('8091')) {
                     // 默认指向本机 8002；换机器/隧道时仍可在输入框改
                     const host = window.location.hostname;
                     input.value = host ? `http://${host}:8002` : '';
@@ -6953,6 +6961,31 @@
                 updateCloneSubmitState();
             }
 
+            function monoWavHeader(sampleRate, length) {
+                const bytesPerSample = 2;
+                const dataSize = length * bytesPerSample;
+                const arrayBuffer = new ArrayBuffer(44);
+                const view = new DataView(arrayBuffer);
+                const writeString = (offset, value) => {
+                    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
+                };
+                writeString(0, 'RIFF');
+                view.setUint32(4, 36 + dataSize, true);
+                writeString(8, 'WAVE');
+                writeString(12, 'fmt ');
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);
+                view.setUint16(22, 1, true);
+                view.setUint32(24, sampleRate, true);
+                view.setUint32(28, sampleRate * bytesPerSample, true);
+                view.setUint16(32, bytesPerSample, true);
+                view.setUint16(34, 16, true);
+                writeString(36, 'data');
+                view.setUint32(40, dataSize, true);
+
+                return arrayBuffer;
+            }
+
             function exportCloneWav(buffer, startSec, endSec, sourceName) {
                 const sampleRate = buffer.sampleRate;
                 const startSample = Math.max(0, Math.floor(startSec * sampleRate));
@@ -6984,35 +7017,16 @@
                     mono[length - 1 - i] *= gain;
                 }
 
-                const bytesPerSample = 2;
-                const dataSize = length * bytesPerSample;
-                const arrayBuffer = new ArrayBuffer(44 + dataSize);
+                const arrayBuffer = new ArrayBuffer(length * 2);
                 const view = new DataView(arrayBuffer);
-                const writeString = (offset, value) => {
-                    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
-                };
-                writeString(0, 'RIFF');
-                view.setUint32(4, 36 + dataSize, true);
-                writeString(8, 'WAVE');
-                writeString(12, 'fmt ');
-                view.setUint32(16, 16, true);
-                view.setUint16(20, 1, true);
-                view.setUint16(22, 1, true);
-                view.setUint32(24, sampleRate, true);
-                view.setUint32(28, sampleRate * bytesPerSample, true);
-                view.setUint16(32, bytesPerSample, true);
-                view.setUint16(34, 16, true);
-                writeString(36, 'data');
-                view.setUint32(40, dataSize, true);
-
-                let offset = 44;
+                let offset = 0;
                 for (let i = 0; i < length; i += 1) {
                     const value = Math.max(-1, Math.min(1, mono[i]));
                     view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7FFF, true);
                     offset += 2;
                 }
                 const base = String(sourceName || 'sample').replace(/\.[^.]+$/, '') || 'sample';
-                return new File([arrayBuffer], `${base}-clone.wav`, { type: 'audio/wav' });
+                return new File([monoWavHeader(sampleRate, length), arrayBuffer], `${base}-clone.wav`, { type: 'audio/wav' });
             }
 
             function drawCloneWaveform(progress) {

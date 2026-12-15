@@ -1,13 +1,14 @@
 import asyncio
 import os
 import sys
+import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 from aiohttp.test_utils import AioHTTPTestCase
 
-from server.voice_design import setup_voice_design
+from server.voice_design import DesignWorker, setup_voice_design
 
 
 class DesignTest(AioHTTPTestCase):
@@ -36,14 +37,14 @@ class DesignTest(AioHTTPTestCase):
     async def test_single_flight_and_no_default_speaker(self):
         started, finish = asyncio.Event(), asyncio.Event()
 
-        async def slow(recipe, python, model):
+        async def slow(worker, recipe, python, model):
             self.assertEqual(set(recipe), {"description", "text", "language"})
             started.set()
             await finish.wait()
             return b"mock audio"
 
         with patch.dict(os.environ, KUNYU_VOICE_DESIGN_MODEL=str(Path.cwd()),
-                        KUNYU_VOICE_DESIGN_PYTHON=sys.executable), patch("server.voice_design.generate", slow):
+                        KUNYU_VOICE_DESIGN_PYTHON=sys.executable), patch("server.voice_design.DesignWorker.generate", slow):
             task = asyncio.ensure_future(self.post(voice="not-a-speaker", model="other"))
             try:
                 await asyncio.wait_for(started.wait(), 3)
@@ -59,5 +60,31 @@ class DesignTest(AioHTTPTestCase):
         with patch.dict(os.environ, KUNYU_VOICE_DESIGN_MODEL=str(Path.cwd()),
                         KUNYU_VOICE_DESIGN_PYTHON=sys.executable):
             for failure, status in [(asyncio.TimeoutError(), 504), (ValueError(), 502)]:
-                with patch("server.voice_design.generate", AsyncMock(side_effect=failure)):
+                with patch("server.voice_design.DesignWorker.generate", AsyncMock(side_effect=failure)):
                     self.assertEqual((await self.post()).status, status)
+
+    async def test_real_pipe_reuse_and_shutdown(self):
+        worker = DesignWorker()
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "stub.py"
+            script.write_text("""import io, sys, wave
+for line in sys.stdin.buffer:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams((1, 2, 24000, 0, "NONE", ""))
+        wav.writeframes(bytes(96000))
+    data = out.getvalue()
+    sys.stdout.buffer.write(len(data).to_bytes(4, "big") + data)
+    sys.stdout.buffer.flush()
+""", encoding="utf-8")
+            with patch("server.voice_design.WORKER", script):
+                try:
+                    first = await worker.generate({}, sys.executable, folder)
+                    proc = worker.proc
+                    self.assertEqual(first[:4], b"RIFF")
+                    self.assertEqual(await worker.generate({}, sys.executable, folder), first)
+                    self.assertIs(proc, worker.proc)
+                finally:
+                    await asyncio.wait_for(worker.close(), 3)
+                self.assertIsNotNone(proc.returncode)
+                self.assertIsNone(worker.proc)
