@@ -29,7 +29,8 @@ from pathlib import Path
 from utils.logger import logger
 from host.minutes.meeting_titles import read_title
 from host.minutes.timebase import (
-    CST, UTC, meeting_now_iso, parse_stamp, sql_start_epoch, sql_stamp_epoch, utc_epoch,
+    CST, UTC, meeting_now_iso, parse_stamp, sql_cst_date, sql_start_epoch,
+    sql_stamp_epoch, utc_epoch,
 )
 
 DB_NAME = "meetings.db"
@@ -366,14 +367,26 @@ _MINUTES_DOC_COLUMNS = (
 )
 # 一份“真纪要”必须有文件名和正文。排序键必须与 host_routes._minutes_stamp 一致：
 # 结束时间 → 纪要生成时间 → 开始时间 → 更新时间；否则目录的 latest 与正文接口会各说各话。
-_MINUTES_DOC_SOURCE = (
-    "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
-    "WHERE d.md_name IS NOT NULL AND d.md_name <> '' AND TRIM(d.markdown) <> '' "
-    "ORDER BY COALESCE("
+_MINUTES_DOC_EPOCH = (
+    "COALESCE("
     f"{sql_stamp_epoch('m.ended_at')}, {sql_stamp_epoch('d.generated_at')},"
     f" {sql_start_epoch('m.started_at', 'm.ended_at', 'm.created_at')},"
-    f" {sql_stamp_epoch('m.updated_at')}) DESC, "
-    "m.meeting_key DESC"
+    f" {sql_stamp_epoch('m.updated_at')})"
+)
+_MINUTES_DOC_FROM = "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key"
+_MINUTES_DOC_WHERE = (
+    "WHERE d.md_name IS NOT NULL AND d.md_name <> '' AND TRIM(d.markdown) <> ''"
+)
+_MINUTES_DOC_ORDER = f"ORDER BY {_MINUTES_DOC_EPOCH} DESC, m.meeting_key DESC"
+_MINUTES_DOC_SOURCE = f"{_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} {_MINUTES_DOC_ORDER}"
+# q 的日期口径与 _minutes_item 的 date 字段相同（CST 墙钟日期）。
+_MINUTES_DOC_DATE = sql_cst_date(_MINUTES_DOC_EPOCH)
+# q 只认「标题 / 展示日期 / meeting_id」三类字段。用 instr(lower(col), ?) 做字面
+# 子串匹配：不用 LIKE，用户输入的 %/_ 不是通配符；值仍全部走参数绑定。
+_MINUTES_Q_FILTER = (
+    "AND (instr(lower(m.title), ?) > 0"
+    " OR instr(lower(m.meeting_id), ?) > 0"
+    f" OR instr({_MINUTES_DOC_DATE}, ?) > 0)"
 )
 
 
@@ -390,6 +403,57 @@ def list_minutes_docs(limit=30, db_path=None):
             (int(limit),),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def find_minutes_docs(query, db_path=None):
+    """q 命中的全部纪要行（SQL 侧筛标题/日期/meeting_id，时间倒序，不截断）。
+
+    不带 LIMIT：调用方要先合并“注册表标题命中”的旧行再按 limit 切片，提前
+    只取 limit 条会把第 31 条之后的旧纪要永久挤出去（#214）。
+    """
+    needle = str(query or "").strip().lower()
+    if not needle:
+        return []
+    conn = connect(_db(db_path))
+    try:
+        rows = conn.execute(
+            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} "
+            f"{_MINUTES_Q_FILTER} {_MINUTES_DOC_ORDER}",
+            (needle, needle, needle),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def untitled_minutes_docs(db_path=None):
+    """库标题为空的历史纪要行（标题只在会议注册表里，见 meeting_titles）。
+
+    这些行的 m.title 永远匹配不到 q，只能由调用方按 meeting_id 读注册表标题
+    再比对；SQL 侧仍按同一排序返回，保证合并后顺序与目录一致。
+    """
+    conn = connect(_db(db_path))
+    try:
+        rows = conn.execute(
+            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} "
+            f"AND m.title = '' {_MINUTES_DOC_ORDER}"
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def count_minutes_docs(db_path=None):
+    """真纪要份数（按文件名去重）；给列表页的“共 N 份”口径。"""
+    conn = connect(_db(db_path))
+    try:
+        row = conn.execute(
+            "SELECT COUNT(DISTINCT d.md_name) AS n "
+            f"{_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE}"
+        ).fetchone()
+        return int((row["n"] if row else 0) or 0)
     finally:
         conn.close()
 

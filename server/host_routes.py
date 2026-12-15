@@ -21,7 +21,8 @@ from host.tts_probe import probe_tts
 from host.last_chat import read_last_chat
 from host import translate as caption_translate
 from host.minutes.store import (
-    connect, latest_minutes_doc, list_minutes_docs, lookup_markdown, meeting_db_path,
+    connect, count_minutes_docs, find_minutes_docs, latest_minutes_doc,
+    list_minutes_docs, lookup_markdown, meeting_db_path, untitled_minutes_docs,
 )
 from host.minutes.timebase import (
     CST, normalize_window, seconds_between, sql_stamp_epoch, utc_epoch,
@@ -702,6 +703,8 @@ async def agenda_update(request):
 
 
 MINUTES_LIST_LIMIT = 30
+MINUTES_LIST_MAX_LIMIT = 500     # 单次最多发 500 份；更早的用 q 精确检索
+MINUTES_LIST_MAX_QUERY = 200     # 与 /api/history/meetings 的 q 上限一致
 _MINUTES_FILENAME_BYTES = 255
 
 
@@ -784,11 +787,83 @@ def _minutes_items(rows, limit=MINUTES_LIST_LIMIT):
     return items
 
 
+def _minutes_limit_param(raw):
+    """``limit``：缺省/空白 → (30, False)；1–500 → (n, True)；其余 ValueError。"""
+    text = str(raw).strip() if raw is not None else ""
+    if not text:
+        return MINUTES_LIST_LIMIT, False
+    if not re.fullmatch(r"[0-9]+", text):
+        raise ValueError(f"limit 必须是 1–{MINUTES_LIST_MAX_LIMIT} 的整数")
+    value = int(text)
+    if not 1 <= value <= MINUTES_LIST_MAX_LIMIT:
+        raise ValueError(f"limit 必须是 1–{MINUTES_LIST_MAX_LIMIT} 的整数")
+    return value, True
+
+
+def _minutes_query_param(raw):
+    """``q``：去首尾空白、ASCII 转小写、最多 200 字符；空/全空白 → None。"""
+    text = str(raw or "").strip()[:MINUTES_LIST_MAX_QUERY].lower()
+    return text or None
+
+
+def _minutes_row_key(row):
+    return str(row.get("meeting_key") or row.get("md_name") or "")
+
+
+def _merge_minutes_rows(rows, extra):
+    """合并 SQL 命中与注册表标题命中，按 meeting_key 去重、目录同口径倒序。"""
+    seen, merged = set(), []
+    for group in (rows, extra):
+        for row in group:
+            key = _minutes_row_key(row)
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(row)
+    merged.sort(
+        key=lambda row: (_minutes_stamp(row), str(row.get("meeting_key") or "")),
+        reverse=True,
+    )
+    return merged
+
+
+async def _minutes_registry_title_rows(request, needle):
+    """库标题为空的历史行：按注册表标题匹配 q（标题不在 SQLite，见 #380）。"""
+    rows = await asyncio.to_thread(untitled_minutes_docs)
+    if not rows:
+        return []
+    registry = _meeting_registry(request.app)
+    root = getattr(registry, "root", None) if registry is not None else None
+    titles = await asyncio.to_thread(
+        read_titles, [row.get("meeting_id") for row in rows], root)
+    return [row for row in rows
+            if needle in str(titles.get(row.get("meeting_id") or "")).lower()]
+
+
 async def minutes_list(request):
-    """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。"""
+    """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。
+
+    ``q`` / ``limit`` 都可选；都不带时响应与旧版逐字节一致（页面现有调用不变）。
+    带任一参数时 data 多一个 ``total``（匹配份数），其余字段与旧版相同。
+    """
     try:
-        rows = await asyncio.to_thread(list_minutes_docs, MINUTES_LIST_LIMIT)
-        items = _minutes_items(rows)
+        limit, limit_given = _minutes_limit_param(request.query.get("limit"))
+    except ValueError as exc:
+        return _minutes_error(400, str(exc))
+    needle = _minutes_query_param(request.query.get("q"))
+    try:
+        if needle is not None:
+            rows = await asyncio.to_thread(find_minutes_docs, needle)
+            rows = _merge_minutes_rows(
+                rows, await _minutes_registry_title_rows(request, needle))
+            total = len({str(row.get("md_name") or "") for row in rows})
+            rows = rows[:limit]
+        else:
+            rows = await asyncio.to_thread(
+                list_minutes_docs, limit if limit_given else MINUTES_LIST_LIMIT)
+            total = (await asyncio.to_thread(count_minutes_docs)
+                     if limit_given else None)
+        items = _minutes_items(rows, limit)
         # 历史纪要行的 title 是空串：按 meeting_id 批量读注册表合成（只读，不改库）。
         missing = [item["meeting_id"] for item in items
                    if not item["title"] and item["meeting_id"]]
@@ -799,9 +874,11 @@ async def minutes_list(request):
             for item in items:
                 if not item["title"]:
                     item["title"] = titles.get(item["meeting_id"]) or ""
-        return web.json_response({"code": 0, "data": {
-            "dir": str(meeting_db_path()), "items": items,
-        }}, headers={"Cache-Control": "no-store"})
+        data = {"dir": str(meeting_db_path()), "items": items}
+        if needle is not None or limit_given:
+            data["total"] = total
+        return web.json_response({"code": 0, "data": data},
+                                 headers={"Cache-Control": "no-store"})
     except Exception as e:
         logger.exception("[HOST] minutes list failed:")
         return web.json_response(
