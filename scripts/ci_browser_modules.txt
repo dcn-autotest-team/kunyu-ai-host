@@ -7,3 +7,4 @@ tests.test_voice_ab_refresh_browser
 tests.test_minutes_translation_browser
 tests.test_voice_ab_header_hit_browser
 tests.test_static_artifacts_browser
+tests.test_manage_history_hit_browser
