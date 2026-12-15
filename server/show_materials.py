@@ -159,11 +159,16 @@ def index_blocks(status):
     return status != "ready" and status not in _NON_BLOCKING_INDEX
 
 
-def _spoken_excerpt(question, text):
-    """Pick a short, verbatim line, not a generated or truncated factual claim."""
+def _spoken_excerpt(question, text, aliases=None):
+    """Pick a short, verbatim line, not a generated or truncated factual claim.
+
+    ``aliases`` is the meeting glossary map (#419): the evidence gate already
+    matched the canonical spelling, so this filter must judge the same query
+    instead of the spoken variant the documents never contain.
+    """
     from host.kb.relevance import EvidenceQuery, split_sentences
 
-    query = EvidenceQuery(question)
+    query = EvidenceQuery(question, aliases)
     choices = []
     fence = ""
     for line in text.splitlines():
@@ -190,6 +195,7 @@ def lookup(question=None, pack_id="", expected_scope="", current_meeting=None):
     if expected_scope and expected_scope != context["scope"]:
         return {"status": "changed"}
     # Separate instance: don't overwrite the host's per-query diagnostics.
+    from host import vocab
     from host.kb import get_provider
     from host.kb.relevance import retrieve_evidence
     provider_name, meeting_id = target
@@ -200,7 +206,8 @@ def lookup(question=None, pack_id="", expected_scope="", current_meeting=None):
     if not status.get("ready"):
         unavailable = bool(status.get("error")) or provider.name != "local"
         return {"status": "unavailable" if unavailable else "empty"}
-    hits = retrieve_evidence(provider, meeting_id, question)
+    aliases = vocab.aliases(meeting_id)
+    hits = retrieve_evidence(provider, meeting_id, question, aliases=aliases)
     current, current_target = _context(pack_id, current_meeting)
     if current.get("scope") != context["scope"] or target != current_target:
         return {"status": "changed"}
@@ -208,6 +215,6 @@ def lookup(question=None, pack_id="", expected_scope="", current_meeting=None):
         return {"status": "unavailable" if getattr(provider, "last_error", "") else "no_match"}
     hit = hits[0]
     return {"status": "found", "scope": context["scope"], "text": hit.text,
-            "excerpt": _spoken_excerpt(question, hit.text),
+            "excerpt": _spoken_excerpt(question, hit.text, aliases),
             "citation": {"n": 1, "title": hit.title or "本场资料",
                          "section": hit.section or "", "page": hit.page or None}}

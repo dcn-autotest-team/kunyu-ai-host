@@ -13,7 +13,8 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from event_host import store
-from host.kb.local_pack import LocalPackProvider
+from host import vocab
+from host.kb.local_pack import LocalPackProvider, invalidate_query_cache
 from server import kb_routes, show_materials
 from server.show_routes import setup_show_routes
 
@@ -35,6 +36,7 @@ class MaterialsFixture(unittest.IsolatedAsyncioTestCase):
             "MEETING_DB": str(self.root / "test.db"),
         }))
         stack.enter_context(patch("host.kb.local_pack.KB_DIR", self.root / "kb"))
+        stack.enter_context(patch.object(vocab, "VOCAB_DIR", self.root / "vocab"))
         self.provider = LocalPackProvider()
         self.host = SimpleNamespace(kb=self.provider, started_at=12, meeting_id="morning",
                                     event={"title": "上午场"})
@@ -196,6 +198,22 @@ class MaterialsTest(MaterialsFixture):
         for key in ("lease", "revision", "program", "graphic", "audio", "avatar"):
             self.assertEqual(after[key], before[key])
         self.assertEqual(self.state.audit_items(), [])
+
+    async def test_glossary_alias_reaches_the_material_excerpt(self):
+        """#419: a spoken variant must return the material and a usable excerpt."""
+        self.seed_meeting("client", "鲲泰是本项目的最终客户，负责年度维保验收。")
+        self.host.meeting_id = "client"
+        self.host.event = {"title": "客户会"}
+        self.assertEqual(await self.query("昆泰是谁"), {"status": "no_match"})
+
+        vocab.save_meeting("client", [{"term": "鲲泰", "synonyms": ["昆泰"]}])
+        invalidate_query_cache("client")
+        found = await self.query("昆泰是谁")
+        self.assertEqual(found["status"], "found")
+        self.assertIn("鲲泰是本项目的最终客户", found["excerpt"])
+        self.assertIn(found["excerpt"], found["text"])
+        # The alias must expand the query, not blanket-match every question.
+        self.assertEqual(await self.query("预算总额是多少"), {"status": "no_match"})
 
     async def test_no_leak_on_refusal_or_meeting_change(self):
         self.assertEqual(await self.query("海豚游泳"), {"status": "no_match"})
