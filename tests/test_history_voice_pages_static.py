@@ -26,13 +26,23 @@ class VoiceABRetiredTest(unittest.TestCase):
         self.assertIn("ab-player${voiceRetired(side) ? ' is-retired' : ''}", html)
         self.assertIn("has('A') && has('B') && !retired", html)
 
-    def test_generation_entry_uses_same_origin_tts_endpoint(self):
+    def test_generation_uses_authenticated_same_origin_refresh_and_readback(self):
         html = text("web/voice_ab.html")
         self.assertIn('id="generateBtn"', html)
-        self.assertIn("meta[name=\"kunyu-tts-base\"]", html)
-        self.assertIn("`${base}/v1/audio/speech`", html)
+        self.assertIn("const SAMPLES = '/api/tts/ab'", html)
+        self.assertIn("requestData(SAMPLES + '/refresh',", html)
+        self.assertIn("requestData(SAMPLES + '/refresh/'", html)
+        self.assertIn("requestData(SAMPLES, {signal})", html)
+        self.assertIn("mode: 'same-origin'", html)
+        self.assertIn("redirect: 'error'", html)
+        self.assertIn("X-Control-Token", html)
+        # 由服务端沿用现有台词或填充默认六句；不再直连引擎、生成临时链接。
+        self.assertIn("JSON.stringify({voice_a, voice_b})", html)
+        self.assertIn("DEFAULT_SENTENCES", text("server/tts_ab_routes.py"))
+        self.assertNotIn("kunyu-tts-base", html)
+        self.assertNotIn("/v1/audio/speech", html)
+        self.assertNotIn("URL.createObjectURL", html)
         self.assertIn("function audioSource", html)
-        self.assertIn("DEFAULT_SENTENCES", html)
         self.assertIn("生成失败", html)
         self.assertIn("可重试", html)
 
