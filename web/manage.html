@@ -567,6 +567,18 @@
         .avatar-history .history-thumb { width: 48px; height: 60px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; }
         .avatar-history .history-main { flex: 1 1 auto; min-width: 0; }
         .avatar-history .history-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+        /* #458：桌面 1440 下「版本历史（3）」summary 只有 18.75px 高（1218×18.75），
+           够不到 44 命中区。padding-block 把命中盒外扩到 44.75px，负外边距抵消，
+           卡片高度、文字位置与展开后的行距都不动；只在桌面档生效，
+           390 的 44px 由既有移动档 summary 规则保证。 */
+        @media (min-width: 821px) {
+            .avatar-history > summary {
+                position: relative;
+                padding-block: 13px;
+                margin-block: -13px;
+            }
+        }
+
 
         .badge-status {
             padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;

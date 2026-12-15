@@ -83,13 +83,3 @@
         transform: translate(-50%, -50%);
     }
 }
-
-/* #458：仅管理台「版本历史」的摘要。相对定位让展开后的首行不覆盖
-   摘要下沿；内外间距相抵，不移动正文、历史项或它们的操作按钮。 */
-@media (min-width: 821px) {
-    #pane-avatars .avatar-history > summary {
-        position: relative;
-        padding-block: 13px;
-        margin-block: -13px;
-    }
-}
