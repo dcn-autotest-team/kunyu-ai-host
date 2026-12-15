@@ -136,7 +136,8 @@
             color: var(--zinc-500); font-size: 12px; line-height: 1.6; word-break: break-word;
         }
         .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; }
-        .rail-empty a { color: var(--red); }
+        /* #458：目录空态里的「打开主持页」是行内文字链，上下内边距把命中区撑到 44，行高不变。 */
+        .rail-empty a { color: var(--red); display: inline-block; padding-block: 14px; margin-block: -14px; }
         .rail-foot {
             display: flex; align-items: center; justify-content: space-between; gap: 10px;
             padding: 9px 15px; border-top: 1px solid var(--line);
@@ -402,9 +403,12 @@
             html[data-theme="dark"] .archive-state-title { color: var(--kt-text-1); }
             html[data-theme="dark"] .archive-state-note { color: var(--kt-text-3); }
         }
+        /* #458：桌面档筛选框命中高度补到 44（侧栏头部随内容撑高，不挤压纪要正文）。 */
+        @media (min-width: 821px) { .rail-search input { height: 44px; } }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261211-progress">
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 <div class="topline"></div>

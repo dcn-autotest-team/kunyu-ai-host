@@ -457,8 +457,14 @@ a:hover { color: var(--kt-red-ink); }
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]),
     textarea, select { min-height: 44px !important; }
 }
+@media (min-width: 821px) {
+    /* #458：桌面档输出开关的命中区由共享基线外扩，间距补到 8px，避免相邻命中区压边。 */
+    .output-strip { gap: 8px; }
+    /* 模板名输入框同样补到 44 命中高度（条内只有一行，不会挤动其余布局）。 */
+    #templateName { min-height: 44px; }
+}
 </style>
-</head><body>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458"></head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
 <nav class="rail" aria-label="工具"><button data-tab="agenda" aria-label="会议议程" title="会议议程" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><button data-tab="materials" aria-label="资料和文档" title="资料和文档" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8m-8 3h5"/></svg></button><button data-open="check" aria-label="工具与诊断" title="工具与诊断" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-5 4 10 2-5h7"/></svg></button></nav>
 <main><section id="diagView" class="diag-view" hidden><section class="server-metrics" id="serverMetrics" aria-label="服务器运行指标"><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6h12v12H6z M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4 M10 10h4v4h-4z"/></svg>CPU 负载</small><strong id="metric-cpu">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6h20v11H2z M6 10v3m4-3v3m4-3v3m4-3v3 M5 17v3m4-3v3m4-3v3m4-3v3"/></svg>内存占用</small><strong id="metric-memory">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 14l3-9h12l3 9v5H3z M3 14h18m-5 3h2"/></svg>磁盘占用</small><strong id="metric-disk">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 8l3-3a5 5 0 0 1 7 7l-3 3M15 16l-3 3a5 5 0 0 1-7-7l3-3m1 6 6-6"/></svg>在线链路</small><strong id="metric-links">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div></section><section class="telemetry" id="diagTables" aria-label="运行监控明细">

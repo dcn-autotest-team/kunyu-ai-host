@@ -58,3 +58,8 @@
   #meetingAgendaDesk .ma-browsing .ma-deck-page{position:relative;aspect-ratio:16/9;max-height:15rem;margin:.45rem 0}
   #meetingAgendaDesk .ma-browsing .ma-deck-page img{position:absolute;inset:0;width:100%;height:100%;margin:0}
 }
+
+/* #458：原生复选框只有 13px；点击目标交给 44px 高的 label（点文字同样切换），
+   勾选框本身放大到 24px，仍远小于视觉上的 44 按钮。 */
+.agenda-audio label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.agenda-audio input { width: 24px; height: 24px; }
