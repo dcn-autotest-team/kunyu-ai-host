@@ -7,7 +7,7 @@ online centroid tracker.  The tracker mirrors the stable-ID logic of FunASR
 
 * cosine similarity to known speaker centroids, match ``threshold=0.6``;
 * at most ``max_speakers=15`` identities;
-* a bounded history of ``max_history_chunks=128`` embeddings;
+* a bounded history of ``max_history_chunks=128`` accepted embeddings;
 * EMA centroid update with weight ``1/min(count + 1, 20)``.
 
 Utterance embeddings are the mean of CAM++ chunk embeddings (1.5 s window,
@@ -17,6 +17,10 @@ The module never guesses a person's name.  ``rename()`` is an explicit operator
 action; ``status()`` uses neutral ``speaker_N`` labels until then.  Whenever the
 model is missing or inference fails, ``embed()`` returns ``None`` and
 ``assign()`` returns ``None`` so the caller can leave the speaker field empty.
+At capacity a new utterance needs to match an existing centroid; weak matches
+are left unknown and do not affect cluster state. A tracker is single-session.
+With available capacity, re-clustering can refine a confirmed match, but
+only the current utterance may create a new stable speaker ID.
 
 The optional MFCC fallback exists only to exercise the interface without the
 CAM++ model.  It is marked ``production_usable=False`` in ``status()`` and must
@@ -139,6 +143,7 @@ class SpeakerTracker:
             else fallback.strip().lower()
         )
 
+        self._closed = False
         self._embedder = embedder
         self._backend = "injected" if embedder else "campplus"
         self._model = None
@@ -240,6 +245,8 @@ class SpeakerTracker:
             return None
         t0 = time.perf_counter()
         with self._embed_lock:
+            if self._closed:
+                return None
             if not self._ensure_backend_locked():
                 self._last_error = self._backend_error or "embedding backend unavailable"
                 self._record_embed_ms(t0)
@@ -256,14 +263,10 @@ class SpeakerTracker:
                 logger.warning("[diarize] embedding failed: %s", e)
                 self._record_embed_ms(t0)
                 return None
-        normalized = _l2_normalize(embedding)
-        if normalized is None:
-            self._last_error = "empty or non-finite embedding"
+            normalized = _l2_normalize(embedding)
+            self._last_error = None if normalized is not None else "empty or non-finite embedding"
             self._record_embed_ms(t0)
-            return None
-        self._last_error = None
-        self._record_embed_ms(t0)
-        return normalized
+            return normalized
 
     def _record_embed_ms(self, t0: float):
         self._last_embed_ms = (time.perf_counter() - t0) * 1000.0
@@ -304,12 +307,13 @@ class SpeakerTracker:
     def assign(self, embedding) -> int | None:
         """Map one embedding to a stable speaker id; ``None`` means unknown."""
         vector = _l2_normalize(embedding) if embedding is not None else None
-        if vector is None:
-            with self._lock:
-                self._unknown_assignments += 1
-            return None
         t0 = time.perf_counter()
         with self._lock:
+            if self._closed:
+                return None
+            if vector is None:
+                self._unknown_assignments += 1
+                return None
             if self._history and self._history[0].shape[0] != vector.shape[0]:
                 logger.warning(
                     "[diarize] embedding dim changed %d -> %d; resetting tracker",
@@ -317,114 +321,63 @@ class SpeakerTracker:
                 )
                 self._reset_clusters_locked()
             sid = self._assign_locked(vector)
-            self._history.append(vector)
-            self._assignments += 1
-        self._last_assign_ms = (time.perf_counter() - t0) * 1000.0
-        return sid
+            if sid is None:
+                self._unknown_assignments += 1
+            else:
+                self._history.append(vector)
+                self._assignments += 1
+            self._last_assign_ms = (time.perf_counter() - t0) * 1000.0
+            return sid
 
-    def _assign_locked(self, vector: np.ndarray) -> int:
-        if len(self._history) >= 20:
-            sid = self._assign_with_recluster_locked(vector)
-            if sid is not None:
-                return sid
+    def _assign_locked(self, vector: np.ndarray) -> int | None:
         if not self._centers:
             sid = self._create_speaker_locked(vector)
             self._bump_locked(sid)
             return sid
+
         similarities = np.asarray([float(np.dot(c, vector)) for c in self._centers])
         best = int(np.argmax(similarities))
+        at_capacity = len(self._centers) >= self.max_speakers
         if float(similarities[best]) >= self.threshold:
-            self._update_center_locked(best, vector)
+            update = vector
+            # A batch may refine a supported match, but cannot change who was
+            # matched or allocate IDs for already classified historical turns.
+            if not at_capacity and len(self._history) >= 20:
+                center = self._recluster_center_locked(vector)
+                if (center is not None
+                        and float(np.dot(center, vector)) >= self.threshold
+                        and float(np.dot(center, self._centers[best])) >= self.threshold):
+                    update = center
+            self._update_center_locked(best, update)
             self._bump_locked(best)
             return best
-        if len(self._centers) < self.max_speakers:
+        if not at_capacity:
             sid = self._create_speaker_locked(vector)
             self._bump_locked(sid)
             return sid
-        # Identity cap reached: keep the nearest existing speaker, as FunASR
-        # HybridSpeakerTracker does, instead of growing unbounded identities.
-        self._update_center_locked(best, vector)
-        self._bump_locked(best)
-        return best
+        # Out of capacity and no qualifying match: do not update any centroid.
+        return None
 
-    def _assign_with_recluster_locked(self, vector: np.ndarray) -> int | None:
-        """Batch re-clustering once history is large enough for ClusterBackend.
+    def _recluster_center_locked(self, vector: np.ndarray) -> np.ndarray | None:
+        """Suggest the current turn's centroid without changing cluster state.
 
-        FunASR's ClusterBackend returns all-zero labels below 20 embeddings, so
-        this path is only used above that threshold.  Failure falls back to the
-        online centroid path.
+        FunASR's backend returns all-zero labels below 20 embeddings. An
+        invalid or unassigned batch result falls back to the online centroid.
         """
         try:
             from funasr.models.campplus.cluster_backend import ClusterBackend
 
             history = np.stack(list(self._history) + [vector], axis=0)
             backend = ClusterBackend(merge_thr=self.merge_thr)
-            labels = np.asarray(backend(history, oracle_num=None))
-            labels = self._canonical_labels(labels)
-            centers = []
-            for label in range(int(labels.max()) + 1):
-                members = history[labels == label]
-                if members.size == 0:
-                    continue
-                center = _l2_normalize(members.mean(axis=0))
-                if center is not None:
-                    centers.append(center)
-            stable = self._map_centers_locked(centers)
-            current_label = int(labels[-1])
-            if current_label < 0 or current_label >= len(stable):
+            labels = np.asarray(backend(history, oracle_num=None)).reshape(-1)
+            if (labels.size != len(history) or labels.dtype.kind not in "iu"
+                    or labels[-1] < 0):
                 return None
-            sid = stable[current_label]
-            if sid is None:
-                return None
-            self._bump_locked(sid)
-            return int(sid)
+            members = history[labels == labels[-1]]
+            return _l2_normalize(members.mean(axis=0))
         except Exception as e:
             self._last_error = f"recluster failed: {e}"
             return None
-
-    @staticmethod
-    def _canonical_labels(labels) -> np.ndarray:
-        """Relabel clusters in chronological first-appearance order."""
-        labels = np.asarray(labels).reshape(-1)
-        mapping: dict[int, int] = {}
-        for label in labels:
-            label = int(label)
-            if label not in mapping:
-                mapping[label] = len(mapping)
-        return np.asarray([mapping[int(v)] for v in labels], dtype=np.int32)
-
-    def _map_centers_locked(self, centers: list[np.ndarray]) -> list[int | None]:
-        stable: list[int | None] = []
-        used_ids: set[int] = set()
-        for center in centers:
-            best_id = None
-            best_similarity = float("-inf")
-            if self._centers:
-                sims = np.asarray([float(np.dot(center, c)) for c in self._centers])
-                for candidate in np.argsort(sims)[::-1].tolist():
-                    if candidate not in used_ids:
-                        best_id = int(candidate)
-                        best_similarity = float(sims[candidate])
-                        break
-            matched = best_id is not None and best_similarity >= self.threshold
-            created = False
-            if matched:
-                pass
-            elif len(self._centers) < self.max_speakers:
-                best_id = self._create_speaker_locked(center)
-                created = True
-            elif best_id is None:
-                if self._centers:
-                    sims = np.asarray([float(np.dot(center, c)) for c in self._centers])
-                    best_id = int(np.argmax(sims))
-                else:
-                    best_id = self._create_speaker_locked(center)
-                    created = True
-            if not created:
-                self._update_center_locked(int(best_id), center)
-            stable.append(int(best_id))
-            used_ids.add(int(best_id))
-        return stable
 
     def _create_speaker_locked(self, vector: np.ndarray) -> int:
         sid = len(self._centers)
@@ -512,7 +465,19 @@ class SpeakerTracker:
             }
 
     def close(self):
-        """Drop the model reference so the process can exit promptly."""
-        with self._embed_lock:
+        """End the session and release its model and transient speaker state."""
+        # Lock order: backend, then clusters. A late result can no longer
+        # recreate a cluster or reopen the model after this call has returned.
+        with self._embed_lock, self._lock:
+            self._closed = True
             self._model = None
+            self._embedder = None
+            self._resolved_model_path = None
             self._backend_ready = False
+            self._backend_error = None
+            self._reset_clusters_locked()
+            self._assignments = 0
+            self._unknown_assignments = 0
+            self._last_embed_ms = None
+            self._last_assign_ms = None
+            self._last_error = None

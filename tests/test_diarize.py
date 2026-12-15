@@ -4,7 +4,12 @@ These tests inject deterministic embeddings so clustering logic is checked
 without loading CAM++ or touching the network.  The CAM++ path itself is
 exercised by scripts/diarize_probe.py against tests/fixtures/meeting_main.wav.
 """
+import sys
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
@@ -60,10 +65,114 @@ class SpeakerTrackerLogicTest(unittest.TestCase):
             tracker.assign(_block_vector(speaker, noise=0.03, seed=i))
             for i, speaker in enumerate([0, 1, 2, 0, 1])
         ]
-        self.assertEqual(len(tracker.status()["speakers"]), 2)
-        # Third direction is closer to one of the first two; it must not create
-        # an unbounded identity once the cap is reached.
-        self.assertIn(ids[2], {0, 1})
+        status = tracker.status()
+        self.assertEqual(ids, [0, 1, None, 0, 1])
+        self.assertEqual([s["segments"] for s in status["speakers"]], [2, 2])
+        self.assertEqual(status["assignments"], 4)
+        self.assertEqual(status["unknown_assignments"], 1)
+        self.assertEqual(status["embeddings_seen"], 4)
+
+    def test_at_capacity_only_a_match_at_or_above_threshold_is_known(self):
+        for similarity, expected in ((0.599, None), (0.600, 0), (0.601, 0)):
+            with self.subTest(similarity=similarity):
+                tracker = SpeakerTracker(
+                    embedder=lambda _: None, threshold=0.6, max_speakers=1,
+                )
+                self.assertEqual(tracker.assign([1.0, 0.0]), 0)
+                candidate = [similarity, np.sqrt(1.0 - similarity ** 2)]
+                self.assertEqual(tracker.assign(candidate), expected)
+
+    def test_full_tracker_does_not_let_reclustering_absorb_outlier(self):
+        tracker = SpeakerTracker(embedder=lambda _: None, max_speakers=2)
+        a, b, c = (_block_vector(i) for i in range(3))
+        for _ in range(10):
+            self.assertEqual(tracker.assign(a), 0)
+            self.assertEqual(tracker.assign(b), 1)
+        backend = mock.Mock()
+        backend.return_value.return_value = np.array([0, 1] * 10 + [0])
+        with mock.patch.dict(sys.modules, {
+            "funasr.models.campplus.cluster_backend": SimpleNamespace(ClusterBackend=backend),
+        }):
+            self.assertIsNone(tracker.assign(c))
+            self.assertEqual(tracker.assign(a), 0)
+            self.assertEqual(tracker.assign(b), 1)
+        status = tracker.status()
+        self.assertEqual([s["segments"] for s in status["speakers"]], [11, 11])
+        self.assertEqual(status["embeddings_seen"], 22)
+        self.assertEqual(status["unknown_assignments"], 1)
+
+    def test_recluster_inconsistent_labels_do_not_change_ids_or_create_speakers(self):
+        a, b, c = [_block_vector(i) for i in range(3)]
+        for labels in (
+            [0, 1] * 10 + [-1],            # the current turn marked as noise
+            [0, 1] * 10 + [1],             # an A turn wrongly grouped with Bs
+            [0, 1] * 9,                    # malformed length
+            [0, 1] * 9 + [2, 1, 0],        # suggested split of a past A
+            [0, 1] * 10 + [0.5],           # malformed fractional label
+        ):
+            with self.subTest(last=labels[-1], length=len(labels)):
+                tracker = SpeakerTracker(embedder=lambda _: None, max_speakers=3)
+                for _ in range(10):
+                    self.assertEqual(tracker.assign(a), 0)
+                    self.assertEqual(tracker.assign(b), 1)
+
+                backend = mock.Mock()
+                backend.return_value.return_value = np.array(labels)
+                with mock.patch.dict(sys.modules, {
+                    "funasr.models.campplus.cluster_backend": SimpleNamespace(ClusterBackend=backend),
+                }):
+                    self.assertEqual(tracker.assign(a), 0)
+                    self.assertEqual(tracker.assign(c), 2)
+                backend.assert_called_once()
+                self.assertEqual(tracker.assign(b), 1)
+                status = tracker.status()
+                self.assertEqual([s["segments"] for s in status["speakers"]], [11, 11, 1])
+                self.assertEqual(status["unknown_assignments"], 0)
+
+    def test_close_clears_session_and_ignores_late_embedding(self):
+        started, finishing, closing = threading.Event(), threading.Event(), threading.Event()
+
+        def embedder(_):
+            started.set()
+            if not finishing.wait(5):
+                raise TimeoutError("test never released fixture")
+            return _block_vector(0)
+
+        tracker = SpeakerTracker(embedder=embedder)
+        tracker.assign(_block_vector(0))
+        tracker.rename(0, "测试标签")
+        tracker.assign(None)
+
+        def close():
+            closing.set()
+            tracker.close()
+
+        pcm = np.zeros(16000, dtype=np.float32)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            worker = pool.submit(tracker.embed, pcm)
+            try:
+                self.assertTrue(started.wait(5))
+                cleanup = pool.submit(close)
+                self.assertTrue(closing.wait(5))
+            finally:
+                finishing.set()
+            late = worker.result(timeout=5)
+            cleanup.result(timeout=5)
+        tracker.close()
+        self.assertIsNotNone(late)
+        self.assertIsNone(tracker.assign(late))
+        self.assertIsNone(tracker.embed(pcm))
+        self.assertIsNone(tracker.assign(None))
+        with self.assertRaises(KeyError):
+            tracker.rename(0, "不该复活")
+        status = tracker.status()
+        self.assertEqual(status["speakers"], [])
+        self.assertFalse(status["available"])
+        self.assertEqual(status["embeddings_seen"], 0)
+        self.assertEqual(status["assignments"], 0)
+        self.assertEqual(status["unknown_assignments"], 0)
+        self.assertIsNone(status["last_assign_ms"])
+        self.assertIsNone(status["last_embed_ms"])
 
     def test_rename_is_explicit_and_validated(self):
         tracker = SpeakerTracker(embedder=lambda _: None)
