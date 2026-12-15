@@ -93,7 +93,7 @@
                 const data = result?.data;
                 if (result?.code !== 0 || data?.lang !== lang || data.file !== source.file ||
                     (query.has('meeting_id') && data.meeting_id !== source.meetingId) ||
-                    typeof data.md !== 'string' || !data.md.trim() ||
+                    typeof data.md !== 'string' || !data.md.trim() || data.md.trim() === source.markdown.trim() ||
                     !Number.isSafeInteger(data.translated) || !Number.isSafeInteger(data.total) ||
                     data.translated <= 0 || data.translated > data.total ||
                     typeof data.translation_unavailable !== 'boolean' || typeof data.truncated !== 'boolean') {

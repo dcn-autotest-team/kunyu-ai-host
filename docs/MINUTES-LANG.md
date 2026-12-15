@@ -11,7 +11,7 @@
    这是一份**完整纪要**，可包含逐字记录，不是公开分享稿；不会修改原文、归档包或分享链接。
 
 本次不改公开分享范围。现有签名允许读取指定场次的公开纪要，不等同于主持人翻译授权。
-若后续向外宾交付译文，应由主持人先预览、明确勾选本次分享的译文版本，且可撤销。
+若后续支持将主持人选定的双语稿分享给外宾，应先预览、明确勾选本次分享的译文版本，且可撤销。
 不能让访客代为请求主持人接口，也不能默认扩大既有链接可读的内容。
 
 ## 契约
@@ -87,7 +87,8 @@
 - 翻译服务不可达/超时/熔断：HTTP **200**，`data.md` 保持原文，
   `data.translation_unavailable=true`；失败原因（`timeout`、`circuit_open`、
   `llm_error` 等）只写日志 `[MINUTES-LANG] … 首位原因=…`，**不写响应**，绝不 500。
-- 同一行有多块时，任一块失败就整行保留原文，避免半句混排。上限切在长行中间时，
+- 同一行有多块时，任一块失败就整行保留原文，避免半句混排。`attempted` 统计实际请求的单元，
+  `translated` 只统计整行实际替换的单元。若只有原文，不提供双语下载。上限切在长行中间时，
   整行留原文，不消耗前半句的额度。术语表的指定译法经引擎严格重试后仍未被采用时，
   同样保留这一行的原文，不把错误术语当成完整译文导出。
 - 部分失败（例如只有几行超时）：成功的行照常替换，失败的行保留原文；
@@ -112,3 +113,5 @@
 - 会中字幕：`docs/BILINGUAL-CAPTIONS.md`、`server/translate_routes.py`。
 - 纪要存储与解析：`host/minutes/store.py`、`server/host_routes.py`。
 - 回归：`tests/test_minutes_lang_routes.py`、`tests/test_minutes_translation_browser.py`。
+- 公开分享同款参数：`GET /api/public/minutes/{token}?lang=`（复用本模块的
+  语言/翻译实现，另有限次与缓存命中口径）见 `docs/PUBLIC-MINUTES-LANG.md`。

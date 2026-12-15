@@ -65,6 +65,8 @@ class MinutesTranslationBrowser(unittest.TestCase):
                     return route.fulfill(status=403, body="internal details")
                 if self.mode == "unavailable":
                     data.update(translation_unavailable=True, translated=0, md=source(meeting))
+                if self.mode == "unchanged":
+                    data.update(translated=1, md=source(meeting))  # 旧接口只译出半行，最终仍是原文
                 if self.mode == "wrong":
                     data["file"] = "other.md"
                 if self.mode == "partial":
@@ -134,7 +136,7 @@ class MinutesTranslationBrowser(unittest.TestCase):
         self.mode = "unavailable"
         self.lang.select_option("en")
         retry = page.get_by_role("button", name="重试翻译")
-        for mode in ("reject", "offline", "wrong", "partial"):
+        for mode in ("reject", "offline", "wrong", "unchanged", "partial"):
             expect(self.status).to_contain_text("译文暂不可用")
             expect(self.body).to_contain_text("alpha 发言")
             expect(self.save).to_be_hidden()

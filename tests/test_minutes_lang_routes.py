@@ -300,6 +300,17 @@ class TranslationTest(_MinutesLangCase):
         self.assertIn("## [en] 议程", data["md"])
         self.assertIn("- [en] 本次会议确认权限与审计接口在周三前完成联调。", data["md"])
 
+    async def test_partial_long_line_counts_only_chunks_in_displayed_translations(self):
+        long_line = "甲" * translate.MAX_TEXT_CHARS + "张伟。"
+        for prefix, displayed in (("", ""), ("# 标题\n", "# [en] 标题\n")):
+            with self.subTest(prefix=prefix):
+                data = await minutes_lang_routes._translate_markdown(
+                    prefix + long_line, "en", "m1", FakeEngine(fail_contains="张伟"))
+                self.assertEqual(data["md"], displayed + long_line)
+                self.assertEqual(data["attempted"], 3 if prefix else 2)
+                self.assertEqual(data["translated"], 1 if prefix else 0)
+                self.assertEqual(data["translation_unavailable"], not prefix)
+
     async def test_unit_cap_never_replaces_a_line_with_only_its_first_chunk(self):
         body = "很长。" * 410 + "应保留这段结尾"
         self.seed("# 标题\n- " + body)
@@ -367,7 +378,8 @@ class SplitTest(unittest.TestCase):
         units, _ = minutes_lang_routes._split_units(md)
         results = [{"translation": "x", "translation_unavailable": False}
                    for _ in units]
-        out = minutes_lang_routes._apply(md, units, results, "en")
+        out, translated = minutes_lang_routes._apply(md, units, results, "en")
+        self.assertEqual(translated, len(units))
         self.assertEqual(out, "- " + " ".join(["x"] * len(units)))
         self.assertTrue(out.startswith("- x"))
         self.assertEqual(out.count("\n"), 0)

@@ -3,4 +3,5 @@
 # scripts/ci_browser_gate.py 读取本清单，缺依赖/缺浏览器/有用例 skip 时整 job 失败。
 tests.test_home_voice_meeting_gate
 tests.test_home_voice_reconnect_browser
+tests.test_voice_ab_refresh_browser
 tests.test_minutes_translation_browser
