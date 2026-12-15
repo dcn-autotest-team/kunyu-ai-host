@@ -6,7 +6,7 @@
 职责：
 - ``GET  /api/show/state``      权威状态快照（no-store）
 - ``GET  /api/show/preflight``  Go/No-Go 预检
-- ``GET  /api/show/audit``      最近审计
+- ``GET  /api/show/audit``      最近审计（内存 + JSONL 尾部回填；``limit`` ≤ 500，``before``=ts 毫秒）
 - ``GET  /api/show/frame``      舞台最新 JPEG
 - ``POST /api/show/command``    幂等命令（revision/租约校验）
 - ``POST /api/show/audio``      multipart 音频上送（返回同 command 结果）
@@ -141,7 +141,7 @@ class StageBridge:
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
-        self._output_receipts = {}  # revision -> (original primary socket, future)
+        self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None)
         self.monitors: set = set()
         # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
         self._reject_log: Dict[str, float] = {}
@@ -551,7 +551,10 @@ class StageBridge:
             try:
                 message = {"type": "state", "data": payload}
                 waiting = self._output_receipts.get(payload.get("revision"))
-                if waiting and waiting[0] is ws:
+                # Monitor joins/leaves also publish this revision. They must not
+                # start a second, ordinary receipt while we await a fresh host frame.
+                if (waiting and waiting[0] is ws and not waiting[1].done()
+                        and (waiting[2] is None or waiting[2] is payload)):
                     message["confirm_output"] = True
                 await ws.send_json(message)
                 delivered = True
@@ -569,8 +572,10 @@ class StageBridge:
         ws = self.stage_ws
         revision = state["revision"]
         future = asyncio.get_running_loop().create_future()
+        protected = state if state.get("confirm_presenter") is True else None
+        receipt = (ws, future, protected)
         if ws and self.online():
-            self._output_receipts[revision] = (ws, future)
+            self._output_receipts[revision] = receipt
         started = time.monotonic()
         try:
             pushed = await self.push_state(state)  # viewers are always updated, even with no primary
@@ -584,9 +589,15 @@ class StageBridge:
                     "effect_ms": int((time.monotonic() - started) * 1000) if pushed else None,
                     "error": None if confirmed or not pushed else "主舞台未确认当前画面"}
         finally:
-            self._output_receipts.pop(revision, None)
+            if self._output_receipts.get(revision) is receipt:
+                self._output_receipts.pop(revision, None)
             if not future.done():
                 future.cancel()
+
+    def awaiting_presenter_output(self, revision):
+        receipt = self._output_receipts.get(revision)
+        return bool(receipt and receipt[0] is self.stage_ws and receipt[2] is not None
+                    and not receipt[1].done())
 
     def confirm_output(self, ws, revision):
         if type(revision) is not int or ws is not self.stage_ws:
@@ -672,7 +683,7 @@ class StageBridge:
         })
 
     def _fail_pending(self, message: str) -> None:
-        for _, future in self._output_receipts.values():
+        for _, future, _ in self._output_receipts.values():
             if not future.done():
                 future.set_result(False)
         for entry in list(self.pending.values()):
@@ -930,6 +941,36 @@ _ENGINE_LINKS = {
     "render": ("画面渲染", "出画"),
 }
 
+# #329：诊断不能只说哪里不行。每项检查带一个静态动作入口，前端逐条渲染。
+# 只放真实页面/面板；未知检查与引擎探活默认「重新预检」，避免出现死链。
+_PREFLIGHT_ACTIONS = {
+    "stage": {"kind": "open", "label": "打开舞台页", "href": "/index.html"},
+    "avatar": {"kind": "open", "label": "打开编导台接画面",
+               "href": "/console.html?panel=avatar&host_library=1"},
+    "frame": {"kind": "open", "label": "打开舞台预览", "href": "/event/stage-preview.html"},
+    "lease": {"kind": "open", "label": "打开编导台接管播控", "href": "/console.html"},
+    "audio": {"kind": "open", "label": "打开编导台恢复声音", "href": "/console.html"},
+    "captions": {"kind": "open", "label": "打开编导台字幕设置", "href": "/console.html"},
+    "meeting": {"kind": "open", "label": "打开会议主持", "href": "/host.html"},
+    "kb": {"kind": "open", "label": "选择资料包",
+           "href": "/console.html?panel=materials"},
+}
+_PREFLIGHT_ACTION_RETRY = {"kind": "retry", "label": "重新预检"}
+_PREFLIGHT_ACTION_ENGINE = {"kind": "open", "label": "打开服务监控", "href": "/admin.html"}
+
+
+def annotate_preflight_actions(checks):
+    """Attach a copy of the static action hint to each check (never mutates the map)."""
+    for check in checks:
+        if not isinstance(check, dict):
+            continue
+        action = _PREFLIGHT_ACTIONS.get(check.get("id"))
+        if action is None:
+            action = (_PREFLIGHT_ACTION_ENGINE if check.get("scope") == "engine_link"
+                      else _PREFLIGHT_ACTION_RETRY)
+        check["action"] = dict(action)
+    return checks
+
 
 def _engine_link_state(item, max_age):
     age = item.get("age_sec")
@@ -997,16 +1038,36 @@ async def show_preflight_get(request: web.Request) -> web.Response:
     # for anonymous traffic, including installations without a control token.
     if _env_token() and _authorized(request):
         data["checks"].extend(_engine_checks(request.app.get("probe_manager")))
+    # #329：逐项修复入口。动作只是页面/面板跳转，不携带任何私密数据。
+    data["checks"] = annotate_preflight_actions(data["checks"])
     return _no_store({"code": 0, "data": data})
 
 
 async def show_audit_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
+    raw_limit = request.query.get("limit")
     try:
-        limit = int(request.query.get("limit") or 100)
+        limit = 100 if raw_limit is None else int(raw_limit)
     except (TypeError, ValueError):
-        limit = 100
-    return _no_store({"code": 0, "data": {"items": state.audit_items(limit)}})
+        return _no_store({"code": "invalid",
+                          "message": "limit must be an integer"}, 400)
+    if limit < 0:
+        return _no_store({"code": "invalid",
+                          "message": "limit must be >= 0"}, 400)
+    raw_before = request.query.get("before")
+    before: Optional[int] = None
+    if raw_before is not None:
+        try:
+            before = int(raw_before)
+        except (TypeError, ValueError):
+            return _no_store({"code": "invalid",
+                              "message": "before must be an integer (audit ts in ms)"}, 400)
+        if before < 0:
+            return _no_store({"code": "invalid",
+                              "message": "before must be >= 0"}, 400)
+    page = (state.audit_page(limit, before) if before is not None
+            else state.audit_page(limit))
+    return _no_store({"code": 0, "data": page})
 
 
 async def show_frame_get(request: web.Request) -> web.Response:

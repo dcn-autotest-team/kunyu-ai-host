@@ -20,6 +20,13 @@ def note(key):
     title = {"A": "销售复盘", "B": "项目周会"}.get(key, "历史会议")
     return f"# {title}\n## 结论\n- {key}场决策\n## 对话记录\n- 00:00:01 {key}场发言\n"
 
+def note_with_actions(key):
+    return (f"# {key}场周会\n## 结论\n- {key}场决策\n"
+            "## 待办（action）\n"
+            "- 权限联调｜负责人：张伟｜截止：2026-12-20｜状态：已完成\n"
+            "- 预算确认｜负责人：待确认｜状态：阻塞\n"
+            "## 对话记录\n- 00:00:01 {key}场发言\n")
+
 
 class HostMinutesBrowser(unittest.TestCase):
     @classmethod
@@ -49,6 +56,14 @@ class HostMinutesBrowser(unittest.TestCase):
             path = url.path[len(prefix):]
             if url.netloc != "drawer.test" or not url.path.startswith(prefix + "/"):
                 return route.abort()
+            # #333 会前 Brief 复用纪要接口；本用例只验证抽屉，先给空数据隔离。
+            if route.request.headers.get("x-kunyu-brief") == "1":
+                if path == "/api/kb/brief":
+                    return route.fulfill(json={"code": 0, "data": {
+                        "brief_ready": False, "brief_md": "", "docs": []}})
+                if path == "/api/host/minutes/list":
+                    return route.fulfill(json={"code": 0, "data": {"items": []}})
+                return route.fulfill(json={"code": 0, "data": {}})
             if path == "/api/host/stop" and route.request.method == "POST":
                 self.closed = True
                 return route.fulfill(json={"code": 0, "data": {}})
@@ -188,4 +203,24 @@ class HostMinutesBrowser(unittest.TestCase):
             self.assertIn("无法确认", p.locator("#minutesShareHint").inner_text())
             self.assertEqual(self.pending, [])
             self.assertTrue(p.locator("#minutesOpen").get_attribute("href").endswith("file=" + key + ".md"))
+        self.assertFalse(self.errors)
+
+    def test_actions_status_chips_and_markdown_copy(self):
+        # #326：主持页待办区与纪要页同源（后端重写的 Markdown），状态可见且可复制清单。
+        p = self.open_drawer()
+        self.deliver(body=note_with_actions("A"))
+        body = p.locator("#minutesBody")
+        expect(body).to_contain_text("已完成")
+        expect(body).to_contain_text("阻塞")
+        expect(body).to_contain_text("责任人 张伟")
+        expect(body).to_contain_text("截止 2026-12-20")
+        expect(p.locator("#minutesActionsCopyBtn")).to_be_enabled()
+        p.locator(".kt-minutes-more summary").click()
+        p.locator("#minutesActionsCopyBtn").click()
+        p.wait_for_function("() => window.writes.length > 0")
+        self.assertEqual(p.evaluate("window.writes")[-1].splitlines(), [
+            "- [x] 权限联调｜负责人：张伟｜截止：2026-12-20",
+            "- [ ] 预算确认｜负责人：待确认｜状态：阻塞",
+        ])
+        expect(p.locator("#minutesShareHint")).to_contain_text("已复制待办清单")
         self.assertFalse(self.errors)

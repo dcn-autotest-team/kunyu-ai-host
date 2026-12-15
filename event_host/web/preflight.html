@@ -139,6 +139,25 @@
     .pf-footer { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--zinc-400); font-size: 11px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .pf-loading { color: var(--zinc-500); font-size: 12px; padding: 10px 0; }
 
+    /* #329 可执行预检：失败项带动作入口；变化项高亮，按钮至少 32×32。 */
+    .pf-row.has-action { grid-template-columns: 64px minmax(0, 1fr) auto; }
+    .pf-row.is-changed { background: #FFF7ED; box-shadow: inset 3px 0 var(--warn); }
+    .pf-row-act {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 32px; min-height: 32px; padding: 0 10px;
+        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+        color: var(--ink); font-size: 11.5px; font-weight: 650; text-decoration: none;
+        white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+    }
+    .pf-row-act:hover { border-color: var(--red); color: var(--red-dark); }
+    .pf-row-act:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+    .pf-show-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
+    .pf-show-tools .pf-btn { min-width: 32px; min-height: 32px; }
+    @media (max-width: 560px) {
+        .pf-row.has-action { grid-template-columns: 56px minmax(0, 1fr); }
+        .pf-row.has-action .pf-row-act { grid-column: 2; justify-self: start; margin-top: 6px; }
+    }
+
     @media (max-width: 900px) {
         .pf-grid { grid-template-columns: 1fr; }
         .pf-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -299,6 +318,16 @@
 
             <section class="pf-card">
                 <div class="pf-card-head">
+                    <h2 class="pf-card-title">上线预检</h2>
+                    <span class="pf-card-note" id="showNote">—</span>
+                </div>
+                <div class="pf-card-body" id="showBody">
+                    <div class="pf-loading">等待检查…</div>
+                </div>
+            </section>
+
+            <section class="pf-card">
+                <div class="pf-card-head">
                     <h2 class="pf-card-title">浏览器与设备</h2>
                     <span class="pf-card-note">本机实时检测</span>
                 </div>
@@ -352,6 +381,7 @@
         packs: [],
         packId: '',
         preflight: null,
+        showPrev: null,
         showPreflight: null,
         showPreflightError: '',
         health: null,
@@ -420,8 +450,26 @@
         return 'FAIL';
     }
 
-    function addRow(container, check) {
-        var row = el('div', 'pf-row');
+    function actionNode(action, onRetry) {
+        if (!action) return null;
+        if (action.kind === 'open' && action.href) {
+            var link = el('a', 'pf-row-act', (action.label || '打开') + ' ↗');
+            link.href = action.href;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            return link;
+        }
+        if (action.kind === 'retry') {
+            var btn = el('button', 'pf-row-act', action.label || '重新预检');
+            btn.type = 'button';
+            btn.addEventListener('click', onRetry || function () { refresh(); });
+            return btn;
+        }
+        return null;
+    }
+
+    function addRow(container, check, action, changed) {
+        var row = el('div', 'pf-row' + (action ? ' has-action' : '') + (changed ? ' is-changed' : ''));
         row.appendChild(el('span', 'pf-badge ' + statusClass(check.level), statusLabel(check.level)));
         var body = el('div');
         body.appendChild(el('div', 'pf-row-label', check.label));
@@ -432,6 +480,8 @@
             body.appendChild(el('div', detailClass, check.detail));
         }
         row.appendChild(body);
+        var actionEl = actionNode(action);
+        if (actionEl) row.appendChild(actionEl);
         container.appendChild(row);
     }
 
@@ -500,6 +550,7 @@
         state.packId = event.target.value;
         setQueryPack(state.packId);
         try { localStorage.setItem('kunyu-preflight-pack', state.packId); } catch (err) {}
+        state.showPrev = null;
         loadChecklist();
         refresh();
     });
@@ -798,6 +849,137 @@
         }
     }
 
+    // #329：上线预检逐条渲染状态、说明和失败项动作，避免只当红灯展示板。
+    function showCheckLevel(check) {
+        if (check.ok) return 'pass';
+        if (check.critical) return 'fail';
+        if (check.scope === 'engine_link' &&
+                !/^(down|degraded|slow)$/.test(textOf(check.state, ''))) return 'warn';
+        if (/^(unselected|disabled|private|unbound)$/.test(textOf(check.state, ''))) return 'warn';
+        return 'fail';
+    }
+
+    function showSnapshot(checks) {
+        var map = {};
+        (checks || []).forEach(function (check) {
+            if (!check || !check.id) return;
+            map[check.id] = { ok: !!check.ok, state: check.state, detail: check.detail };
+        });
+        return map;
+    }
+
+    function showDiagnosisText() {
+        var pre = state.showPreflight || {};
+        var checks = Array.isArray(pre.checks) ? pre.checks : [];
+        var critical = checks.filter(function (check) { return check && !check.ok && check.critical; });
+        var lines = [
+            '## 上线预检 · 舞台 ' + textOf(pre.status, '未知'),
+            '',
+            '- 时间：' + new Date().toLocaleString('zh-CN', { hour12: false }),
+            '- 结论：' + (critical.length
+                ? 'NO-GO，还差 ' + critical.length + ' 项必需：' +
+                  critical.map(function (check) { return textOf(check.label, check.id); }).join('、')
+                : textOf(pre.status, '未知') === 'GO' ? '必需项已全部通过' : textOf(pre.status, '未知'))
+        ];
+        checks.forEach(function (check) {
+            if (!check) return;
+            var label = textOf(check.label, check.id || '检查') + (check.critical ? '（必需）' : '');
+            lines.push('- [' + (check.ok ? 'x' : ' ') + '] **' + label + '** · ' +
+                showCheckLevel(check).toUpperCase() + ' — ' + textOf(check.detail, ''));
+            if (!check.ok && check.action && check.action.label) {
+                lines.push('  - 动作：' + check.action.label +
+                    (check.action.href ? '（' + check.action.href + '）' : ''));
+            }
+        });
+        return lines.join('\n');
+    }
+
+    function renderShow() {
+        var body = byId('showBody');
+        var note = byId('showNote');
+        body.textContent = '';
+        var pre = state.showPreflight;
+        if (!pre) {
+            note.textContent = state.showPreflightError ? '不可用' : '—';
+            emptyRow(body, state.showPreflightError
+                ? '上线预检不可用：' + state.showPreflightError
+                : '尚无上线预检数据。');
+            return;
+        }
+        var checks = Array.isArray(pre.checks) ? pre.checks : [];
+        if (!checks.length) {
+            note.textContent = '未返回检查项';
+            emptyRow(body, '预检服务未返回检查项。');
+            return;
+        }
+        var critical = checks.filter(function (check) { return check && !check.ok && check.critical; });
+        var noteText = textOf(pre.status, '—');
+        if (critical.length) {
+            noteText += ' · 还差 ' + critical.length + ' 项必需：' +
+                critical.map(function (check) { return textOf(check.label, check.id); }).join('、');
+        } else if (pre.status === 'GO') {
+            noteText += ' · 必需项已全部通过';
+        }
+        note.textContent = noteText;
+        var tools = el('div', 'pf-show-tools');
+        var retry = el('button', 'pf-btn pf-btn-primary', '全部重试');
+        retry.type = 'button';
+        retry.addEventListener('click', function () { retryShow(retry); });
+        var copy = el('button', 'pf-btn', '复制诊断清单');
+        copy.type = 'button';
+        copy.addEventListener('click', function () {
+            copyText(showDiagnosisText()).then(function () {
+                copy.textContent = '已复制';
+                setTimeout(function () { copy.textContent = '复制诊断清单'; }, 1600);
+            }).catch(function (err) {
+                setError('复制失败', String(err.message || err));
+            });
+        });
+        tools.appendChild(retry);
+        tools.appendChild(copy);
+        body.appendChild(tools);
+        checks.forEach(function (check) {
+            if (!check || typeof check !== 'object') return;
+            var level = showCheckLevel(check);
+            var before = state.showPrev && check.id ? state.showPrev[check.id] : null;
+            var changed = !!before && (before.ok !== !!check.ok ||
+                before.state !== check.state || before.detail !== check.detail);
+            addRow(body, {
+                label: textOf(check.label, check.id),
+                level: level,
+                detail: textOf(check.detail, '')
+            }, level === 'pass' ? null : check.action, changed);
+        });
+        state.showPrev = showSnapshot(checks);
+    }
+
+    async function retryShow(button) {
+        if (!state.packId) return;
+        var old = button ? button.textContent : '';
+        if (button) {
+            button.disabled = true;
+            button.textContent = '重试中…';
+        }
+        try {
+            var data = unwrap(await getJSON(API_SHOW_PREFLIGHT + '?pack=' +
+                encodeURIComponent(state.packId), 9000));
+            state.showPreflight = data;
+            state.showPreflightError = '';
+            renderShow();
+            renderSummary();
+            renderMeta();
+        } catch (err) {
+            state.showPreflight = null;
+            state.showPreflightError = String(err.message || err);
+            renderShow();
+        } finally {
+            if (button && button.isConnected) {
+                button.disabled = false;
+                button.textContent = old || '全部重试';
+            }
+        }
+    }
+
     function renderBrowser() {
         var body = byId('browserBody');
         body.textContent = '';
@@ -859,6 +1041,14 @@
         });
         var serverMissing = !state.showPreflight;
         var serverStatus = state.showPreflight && state.showPreflight.status;
+        var serverChecks = state.showPreflight && Array.isArray(state.showPreflight.checks)
+            ? state.showPreflight.checks : [];
+        var criticalFailed = serverChecks.filter(function (check) {
+            return check && !check.ok && check.critical;
+        });
+        var criticalNames = criticalFailed.map(function (check) {
+            return textOf(check.label, check.id);
+        }).join('、');
         if (preflightMissing || serverMissing) fail += 1;
         byId('statPass').textContent = String(pass);
         byId('statFail').textContent = String(fail);
@@ -871,7 +1061,9 @@
             byId('statOverallNote').textContent = serverMissing
                 ? '服务端预检不可用，无法确认大会状态'
                 : serverStatus !== 'GO'
-                    ? '服务端预检 ' + (serverStatus || '未知') + (fail ? ' · ' + fail + ' 项必须处理' : '')
+                    ? '服务端预检 ' + (serverStatus || '未知') +
+                      (criticalFailed.length ? ' · 还差 ' + criticalFailed.length + ' 项必需：' + criticalNames :
+                       fail ? ' · ' + fail + ' 项必须处理' : '')
                     : fail + ' 项必须处理';
         } else if (warn > 0) {
             overall.textContent = 'WARN';
@@ -922,6 +1114,8 @@
         emptyRow(byId('scheduleBody'), '检查中…');
         byId('kbBody').textContent = '';
         emptyRow(byId('kbBody'), '检查中…');
+        byId('showBody').textContent = '';
+        emptyRow(byId('showBody'), '检查中…');
 
         var encoded = encodeURIComponent(state.packId);
         var results = await Promise.allSettled([
@@ -998,6 +1192,7 @@
         addPackChecks();
         renderSchedule();
         renderKb();
+        renderShow();
         renderBrowser();
         renderSummary();
         renderMeta();

@@ -16,7 +16,8 @@
   command_id 会被当作新命令执行一次，这是已知边界，不影响 revision/节目恢复。
 
 审计：默认 ``meeting_host/show/audit.jsonl``，``SHOW_AUDIT_PATH`` 覆盖；
-JSONL 追加，进程内另保留最近 MAX_AUDIT_MEM 条供 ``/api/show/audit`` 快速返回。
+JSONL 追加，进程内另保留最近 MAX_AUDIT_MEM 条；启动时从文件尾部回填这
+500 条，查询再按需从文件反向流式补齐更早记录（重启后审计不再归零）。
 """
 from __future__ import annotations
 
@@ -270,6 +271,59 @@ def _resolve_path(explicit: Optional[str], env_name: str, default: str) -> Optio
     return Path(default)
 
 
+AUDIT_TAIL_CHUNK = 64 * 1024
+
+
+def _audit_key(item: Dict[str, Any]) -> str:
+    """内存与文件回填去重用的整条记录指纹。"""
+    return json.dumps(item, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _iter_jsonl_reverse(path: Path, limit: int,
+                        before_ts: Optional[int] = None,
+                        stats: Optional[Dict[str, int]] = None):
+    """反向流式读取 append-only JSONL，按写入倒序产出合法记录。
+
+    只从文件尾部按 ``AUDIT_TAIL_CHUNK`` 块读取，读够 ``limit`` 条即停，不会把
+    整个审计文件一次性载入。坏行（崩在半行、非 JSON、非对象、``ts`` 非整数）
+    跳过并计入 ``stats["skipped"]``；文件本身从不改写。
+    """
+    if limit <= 0:
+        return
+    with open(path, "rb") as handle:
+        remaining = handle.seek(0, os.SEEK_END)
+        buffer = b""
+        emitted = 0
+        while remaining > 0:
+            step = min(AUDIT_TAIL_CHUNK, remaining)
+            remaining -= step
+            handle.seek(remaining)
+            buffer = handle.read(step) + buffer
+            lines = buffer.split(b"\n")
+            if remaining > 0:
+                buffer, lines = lines[0], lines[1:]  # 块首可能是被切断的半行
+            else:
+                buffer = b""
+            for raw in reversed(lines):
+                if not raw.strip():
+                    continue
+                try:
+                    record = json.loads(raw)
+                except (TypeError, ValueError, UnicodeDecodeError):
+                    record = None
+                if (not isinstance(record, dict)
+                        or not isinstance(record.get("ts"), int)):
+                    if stats is not None:
+                        stats["skipped"] = stats.get("skipped", 0) + 1
+                    continue
+                if before_ts is not None and record["ts"] >= before_ts:
+                    continue
+                yield record
+                emitted += 1
+                if emitted >= limit:
+                    return
+
+
 class ShowState:
     """演出控制面权威状态机。"""
 
@@ -285,6 +339,7 @@ class ShowState:
         self._audit_path = _resolve_path(audit_path, "SHOW_AUDIT_PATH", DEFAULT_AUDIT_PATH)
         self._persist_warned = False
         self._audit_warned = False
+        self._audit_missing_warned = False
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._inflight: Dict[str, asyncio.Future] = {}
@@ -292,6 +347,7 @@ class ShowState:
 
         self._init_defaults()
         self._load_persisted()
+        self._restore_audit()
 
     # ─── 初始化 / 持久化 ────────────────────────────────────────────
     def _init_defaults(self) -> None:
@@ -314,6 +370,7 @@ class ShowState:
         self._audio: Dict[str, Any] = {"muted": False}
         # Confirmed projection is process/session scoped. Proposals are private to one primary.
         self._presenter_attempt = 0
+        self._pending_host_cut = None  # Only during an atomic TAKE's primary-output wait.
         self._presenter_owner = None
         self._presenter_boundary_dirty = False
         self._display: Dict[str, Any] = {"bigscreen": False}
@@ -525,10 +582,119 @@ class ShowState:
             else:
                 logger.debug("[SHOW] audit write failed: %s", exc)
 
-    def audit_items(self, limit: int = 100) -> List[Dict[str, Any]]:
-        limit = max(1, min(int(limit), 500))
-        items = list(self._audit_mem)
-        return [copy.deepcopy(item) for item in reversed(items[-limit:])]
+    def _warn_audit_missing(self, path: Path) -> None:
+        """审计文件不存在只警告一次：目录配错时不能变成静默空表。
+
+        文件首次出现前（新部署）每次轮询都会走到这里，按实例节流，避免
+        页面轮询把日志刷满；``degraded`` 仍不置位（没有历史可丢，不是读取失败）。
+        """
+        if self._audit_missing_warned:
+            return
+        self._audit_missing_warned = True
+        logger.warning(
+            "[SHOW] audit file missing (%s): 文件不存在，按尚未产生审计处理（不置 degraded）",
+            path)
+
+    def _restore_audit(self) -> None:
+        """启动时把 audit.jsonl 最近的记录装回内存 deque（只读文件）。
+
+        重启后 ``/api/show/audit`` 仍要能回答“重启前谁做了什么”：只反向读
+        尾部最近 MAX_AUDIT_MEM 条，不整文件载入，也不改写任何一行。
+        """
+        path = self._audit_path
+        if path is None:
+            return
+        started = time.perf_counter()
+        stats: Dict[str, int] = {"skipped": 0}
+        try:
+            records = list(_iter_jsonl_reverse(path, MAX_AUDIT_MEM, stats=stats))
+        except FileNotFoundError:
+            self._warn_audit_missing(path)
+            return
+        except Exception as exc:  # noqa: BLE001 - 读不了历史不能阻塞启动
+            logger.warning("[SHOW] audit restore failed (%s): %s", path, exc)
+            return
+        for record in reversed(records):  # deque 追加顺序 = 从旧到新
+            self._audit_mem.append(record)
+        if stats["skipped"]:
+            logger.warning("[SHOW] audit restore skipped %d malformed line(s) (%s)",
+                           stats["skipped"], path)
+        if records:
+            logger.info("[SHOW] audit restored %d record(s) in %.1f ms (%s)",
+                        len(records), (time.perf_counter() - started) * 1000, path)
+
+    def audit_page(self, limit: int = 100,
+                   before: Optional[int] = None) -> Dict[str, Any]:
+        """审计分页：内存优先，不足时从 JSONL 尾部流式回填更早记录。
+
+        记录字段与旧实现完全一致，顺序仍是最新在前；``before`` 是审计 ``ts``
+        （毫秒），只返回严格早于它的记录。``degraded`` 为真时 ``items`` 只是
+        内存里已有的条目（``source="memory"``），调用方不能把这种空表当成
+        “没有任何操作”。
+        """
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            limit = 100
+        limit = max(0, min(limit, MAX_AUDIT_MEM))
+        with self._lock:
+            memory = list(self._audit_mem)
+        items = list(reversed(memory))
+        if before is not None:
+            items = [item for item in items if int(item.get("ts") or 0) < before]
+        reason = None
+        if len(items) < limit:
+            items, reason = self._fill_audit_from_file(items, limit, before)
+        page: Dict[str, Any] = {
+            "items": [copy.deepcopy(item) for item in items[:limit]],
+        }
+        if reason:
+            page["degraded"] = True
+            page["degraded_reason"] = reason
+            page["source"] = "memory"
+        return page
+
+    def _fill_audit_from_file(self, items: List[Dict[str, Any]], limit: int,
+                              before: Optional[int]):
+        """从 JSONL 尾部补齐更早的审计；返回 ``(items, 降级原因|None)``。"""
+        path = self._audit_path
+        if path is None or len(items) >= limit:
+            return items, None
+        stats: Dict[str, int] = {"skipped": 0}
+        seen = {_audit_key(item) for item in items}
+        try:
+            for record in _iter_jsonl_reverse(path, limit + len(seen), before,
+                                              stats=stats):
+                key = _audit_key(record)
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(record)
+                if len(items) >= limit:
+                    break
+        except FileNotFoundError:
+            self._warn_audit_missing(path)
+            return items, None
+        except Exception as exc:  # noqa: BLE001 - 读不了历史要显式降级
+            logger.warning("[SHOW] audit read failed (%s): %s", path, exc)
+            return items, "audit_read_failed"
+        if stats["skipped"]:
+            return items, "malformed_lines:%d" % stats["skipped"]
+        return items, None
+
+    def audit_items(self, limit: int = 100,
+                    before: Optional[int] = None) -> List[Dict[str, Any]]:
+        try:
+            limit = max(1, min(int(limit), MAX_AUDIT_MEM))
+        except (TypeError, ValueError):
+            limit = 100
+        return list(self.audit_page(limit, before)["items"])
+
+    def record_event(self, action: str, *, actor: Optional[str] = None,
+                     code: str = "ok", **detail: Any) -> None:
+        """追加一条业务审计（会议改期/取消等）；只写审计，不参与 revision 状态机。"""
+        self._audit({"action": str(action), "actor": actor or "anonymous",
+                     "code": str(code), **detail})
 
     # ─── 快照 / 预检 ──────────────────────────────────────────────────
     def stage_online(self, now_ms: Optional[int] = None) -> bool:
@@ -1382,6 +1548,14 @@ class ShowState:
                                        403, "lease_required",
                                        data={"revision": self._revision,
                                              "state": self.snapshot(now)})
+            # A safety gesture can arrive after its own TAKE committed but before
+            # its primary receipt. No other operation can name a second revision.
+            cut = action == "panic" and not args or action == "program_set" and args == {"scene": "blackout"}
+            after = payload.get("safety_after")
+            if (cut and expected + 1 == self._revision and isinstance(after, dict)
+                    and type(after.get("revision")) is int and after["revision"] == self._revision
+                    and self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver)):
+                expected = after["revision"]
             if expected != self._revision:
                 raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
                                        409, "conflict",
@@ -1589,6 +1763,15 @@ class ShowState:
             presenter = args.get("presenter")
             if presenter not in ("native", "a924-glide-b") or args.get("confirm") is not True:
                 raise ShowCommandError("请确认所选主持形象", 400, "invalid")
+            if args.get("take_preview") is True:
+                # Never unmask the previous presenter between TAKE and a mode switch.
+                source = self._covered_host_source()
+                if (not source or not callable(getattr(deliver, "push_confirmed_output", None))
+                        or args.get("sessionid") != source[0] or args.get("control_run") != self._control_run_stamp()
+                        or args.get("meeting_instance") != self.meeting_instance_id()
+                        or presenter == self._display.get("presenter", "a924-glide-b")):
+                    raise ShowCommandError("待机画面、待播或连接已变化，请核对", 409, "scene_conflict")
+                return await self._confirm_presenter(presenter, lease_id, expected, deliver, source, command_id, actor)
             if (self._program["scene"] not in ("avatar_live", "lower_third")
                     or self._program.get("data", {}).get("note") == "kunyu:title-card"
                     or (self._graphic.get("program") or {}).get("kind") == "deck"
@@ -1873,7 +2056,26 @@ class ShowState:
             result.pop("stage_result", None)
         return result
 
-    async def _confirm_presenter(self, presenter, lease_id, revision, deliver):
+    def _covered_host_source(self):
+        """An explicit brand cover and a decoded, still hidden primary feed. Never PANIC or slides."""
+        avatar, video, vp = self._avatar, self._avatar["video"], self._stage_viewport or {}
+        sid = self.stage_session_id()
+        if (self._program["scene"] != "holding" or not self._program["data"].get("cover_id")
+                or self._audio["muted"] or self._meeting.get("running") or self._graphic.get("program")
+                or self._graphic.get("preview") or self._preview["scene"] != "avatar_live" or self._preview.get("data")
+                or not self.stage_heartbeat()[0] or self._stage_applied_revision != self._revision
+                or vp.get("visible") is not True or (_as_int(vp.get("width")) or 0) <= 0 or (_as_int(vp.get("height")) or 0) <= 0
+                or not sid or avatar["desired"] != "connected" or avatar["conn"] != "connected" or avatar["stalled"]
+                or video["width"] <= 2 or video["height"] <= 2 or not video["frames"]):
+            return None
+        return sid, self._host_meeting_stamp()
+
+    def _host_meeting_stamp(self):
+        return tuple(self._meeting.get(k) for k in (
+            "instance_id", "event_id", "program_session_id", "state", "running", "started_at", "ended_at"))
+
+    async def _confirm_presenter(self, presenter, lease_id, revision, deliver, covered=None,
+                                 command_id=None, actor=None):
         """Try only on the primary; commit exclusively after its matching visible-surface receipt."""
         run = self._control_run_stamp()
         self._presenter_attempt += 1
@@ -1891,27 +2093,68 @@ class ShowState:
                     and lease and lease["id"] == lease_id and self._deliver_online(deliver)
                     and getattr(deliver, "stage_ws", None) is ws)
 
+        def can_trial():
+            return (entitled() and self._revision == revision
+                    and (not covered or (ws is not None and self._covered_host_source() == covered)))
+
         try:
             # Synchronize the actual revision first. No proposed pixels enter the public snapshot.
-            if await self._deliver_push(deliver, self.snapshot()) and entitled() and self._revision == revision:
-                ack = await self._deliver_command(deliver, "presenter_set", {
-                    "presenter": presenter, "attempt": attempt, "lease_id": lease_id}, revision)
+            if await self._deliver_push(deliver, self.snapshot()) and can_trial():
+                trial = {"presenter": presenter, "attempt": attempt, "lease_id": lease_id}
+                if covered:
+                    trial.update(prepare_covered=True, sessionid=covered[0], control_run=run)
+                ack = await self._deliver_command(deliver, "presenter_set", trial, revision)
             receipt = ack.get("result")
             if (ack.get("acked") and ack.get("delivered") and not ack.get("error")
-                    and isinstance(receipt, dict) and receipt.get("applied") is True
-                    and receipt.get("presenter") == presenter and entitled() and self._revision == revision):
+                    and isinstance(receipt, dict) and receipt.get("presenter") == presenter and can_trial()
+                    and receipt.get("prepared" if covered else "applied") is True):
+                if covered:
+                    self._push_prev()
+                    self._set_program("avatar_live", {}, int(self._clock()))
                 self._display["presenter"] = presenter
                 self._presenter_owner = attempt
                 self._bump(int(self._clock()))
                 committed = True
                 # The confirmed choice survives a page reconnection, not a server restart or a meeting change.
                 persisted = self.save_state()
-                pushed = await self._deliver_push(deliver, self.snapshot())
-                accepted = bool(pushed and entitled(latest=False) and self._presenter_owner == attempt)
+                if covered:
+                    # Prepared under the cover is not visible. Publish the two fields together;
+                    # only a fresh primary surface receipt may turn this into a green result.
+                    def same_commit():
+                        return (entitled() and self._revision == revision + 1 and self._presenter_owner == attempt
+                                and self.stage_session_id() == covered[0] and self._host_meeting_stamp() == covered[1]
+                                and self._program["scene"] == "avatar_live" and self._display.get("presenter") == presenter
+                                and not self._graphic.get("program") and not self._audio["muted"])
+
+                    # Process-local, not a credential, snapshot or replay token.
+                    # The lease check precedes this predicate. A different surface,
+                    # receipt, command, meeting or owner can never match.
+                    deadline = time.monotonic() + 2.0
+                    def named_cut(after, sender, lease, bridge):
+                        waiting = getattr(deliver, "awaiting_presenter_output", None)
+                        return (bridge is deliver and sender == actor and lease == lease_id
+                                and after.get("command_id") == command_id and command_id in self._inflight
+                                and time.monotonic() < deadline and callable(waiting) and waiting(revision + 1)
+                                and same_commit())
+
+                    self._pending_host_cut = named_cut
+                    try:
+                        ack = await deliver.push_confirmed_output(dict(self.snapshot(), confirm_presenter=True))
+                    finally:
+                        if self._pending_host_cut is named_cut:
+                            self._pending_host_cut = None
+                    accepted = bool(ack.get("delivered") and ack.get("acked") and not ack.get("error")
+                                    and same_commit())
+                else:
+                    pushed = await self._deliver_push(deliver, self.snapshot())
+                    accepted = bool(pushed and entitled(latest=False) and self._presenter_owner == attempt)
         finally:
             if not accepted:
                 # Undo only this assignment, never a later confirmed presenter or other programme fields.
-                own_commit = (committed and self._presenter_owner == attempt and self._control_run_stamp() == run)
+                # After the atomic TAKE an absent output receipt is inconclusive, not authority
+                # to cut away from an already visible presenter or replay an old scene.
+                own_commit = (not covered and committed and self._presenter_owner == attempt
+                              and self._control_run_stamp() == run)
                 if own_commit:
                     if previous is None:
                         self._display.pop("presenter", None)
@@ -1932,6 +2175,8 @@ class ShowState:
                   "degraded": not accepted, "ack": meta}
         if accepted:
             result["stage_result"] = {"applied": True, "presenter": presenter}
+            if covered:
+                result["stage_result"]["took_preview"] = True
         if not persisted:
             result["persisted"] = False
         return result

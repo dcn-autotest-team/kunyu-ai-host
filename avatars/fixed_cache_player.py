@@ -100,12 +100,15 @@ class CachedClipPlayer:
         self.tts_engine = tts_engine
         self.kinds = kinds or cache_kinds()
         self.require_kind = require_kind
-        self._warned_voices: set[str] = set()
 
     # ── lookup ───────────────────────────────────────────────
     def _warn_missing_voice(self, voice: str) -> None:
-        """缓存 key 含音色：某音色一个 clip 都没有时显性告警（只报一次）。"""
-        if not voice or voice in self._warned_voices:
+        """缓存 key 含音色：某音色一个 clip 都没有时显性告警（整个进程只报一次）。
+
+        warn-once 集合在 ``fixed_cache_admin`` 里按 ``(avatar, voice)`` 共享，
+        第一次建会话的告警与这里只留一条，且状态接口调用过就不再重复。
+        """
+        if not voice:
             return
         try:
             voices = self.store.voices(self.avatar_id)
@@ -113,7 +116,9 @@ class CachedClipPlayer:
             return
         if voices.get(voice):
             return
-        self._warned_voices.add(voice)
+        from avatars.fixed_cache_admin import warn_nocache_once
+        if not warn_nocache_once(self.avatar_id, voice):
+            return
         try:
             from utils.logger import logger
             logger.warning(

@@ -95,3 +95,11 @@
     .kt-flow.is-expanded .kt-flow-chip:not([hidden]) { font-size: 11px; text-align: center; }
 }
 @media print { .kt-flow, .kt-flow-wrap { display: none !important; } }
+
+/* Shared rehearsal picker. Keep native select, focus and Escape behaviour on phones. */
+#planHostChoice label { display:block; margin-top:12px; color:var(--kt-text-2); }
+#planHostChoice select { display:block; width:100%; min-width:0; min-height:44px; margin-top:4px; padding:8px;
+  border:1px solid var(--kt-border); border-radius:10px; background:var(--kt-surface-solid); color:var(--kt-text-1); font:inherit; }
+#planHostChoice img { width:100%; height:min(24vh,170px); margin-top:12px; object-fit:contain; }
+#planHostEdit,#agendaHostEdit { min-height:44px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+#agendaHostEdit { justify-self:start; margin-top:4px; }

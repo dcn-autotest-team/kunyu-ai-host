@@ -86,7 +86,8 @@ kb/answer.py                 KB 命中后的应答组织
 kb/base.py                   知识库抽象基类
 kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
-kb/pack_db.py                知识包索引库
+kb/pack_db.py                知识包索引库（kb_chunks 的 pack/memory 两分区）
+kb/memory.py                 会议记忆（#332）：会后沉淀、两路召回、软删/恢复
 kb/relevance.py              编导查资料与主持问答共用的证据筛选
 minutes/engine.py            纪要生成编排
 minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
@@ -94,6 +95,7 @@ minutes/extractor.py         从转写抽摘要与待办
 minutes/prompts.py           纪要提示词
 minutes/schema.py            纪要结构校验
 minutes/store.py             纪要落盘与检索（meeting_host/minutes）
+minutes/actions.py           纪要待办的人工负责人/截止/状态覆写 + CSV 导出（#326）
 minutes/summarizer.py        摘要器
 ```
 
@@ -116,12 +118,17 @@ control_routes.py            编导台 /console.html 的服务端控制通道
 meeting_registry.py          会议实例注册表
 meeting_routes.py            会议实例生命周期 API（/api/meeting/*）
 meeting_reconcile.py         登记记录孤儿对账：runner 已停/换场/进程启动时收盘（#261）
-share_token.py               单场纪要分享令牌：HMAC 签发/校验、过期与撤销
+share_token.py               单场纪要分享令牌：HMAC 签发/校验、过期、expires_days 预设（1/7 天，上限 7 天）
+share_registry.py            分享注册表（#323）：token hash 登记、单条撤销、访问计数；独立 SQLite meeting_host/minutes/share_links.db
 meeting_session.py           活跃会议的编导私有数据；不控制舞台
 rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
+template_store.py            会议模板持久化（#338）：data/templates/<uuid4>.json，只存环节/时长/要点
+template_routes.py           会议模板 API（#338）：GET/POST /api/templates、GET /api/templates/{id}
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
+minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
 programme_routes.py          节目设置 API
 voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
+fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
@@ -131,6 +138,8 @@ monitor_routes.py            监控 API + 后台采样
 client_abort.py              客户端断开日志降噪：断开类 WARNING，真错误仍 ERROR
 probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
+kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资料简报 + 文档清单，不写盘）
+kb_memory_routes.py          会议记忆管理 API（#332）：GET /api/kb/memory、软删/恢复、结构化写入
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）
@@ -138,6 +147,7 @@ stage_cover_routes.py        待机轮播图：观众只读，编导可上传/�
 stage_media.py               WebRTC 不通时的同源舞台媒体传输
 copy_assist.py               草稿式写作助手：不碰会议/媒体/播控
 home_voice_chat.py           首页语音对话的开麦权限与限流模型问答；不写会议、不发舞台指令
+home_chat_entry.py           首页语音对话入口判据：Sec-Fetch-Site/Referer/Origin；仅标准库，静态门覆盖
 voiceprint_routes.py         声纹与说话人标签 HTTP API
 voiceprint_store.py          声纹与标签服务端持久化
 avatar_routes.py             形象管理 API
@@ -178,6 +188,7 @@ fixed_cache_store.py         固定话术音视频缓存：key 方案、原子�
 fixed_cache_player.py        命中的缓存片段直接播放
 fixed_cache_build.py         单条缓存片段构建（TTS WAV + MuseTalk MP4）
 fixed_cache_prebuild.py      批量重建某形象+音色的全部缓存
+fixed_cache_admin.py         固定话术缓存状态（已预热/期望/失败原因）与异步手动预热（#346）
 audio_first.py               音画优先与计时纯函数
 base_avatar.py               形象基类
 musetalk_avatar.py / wav2lip_avatar.py / ultralight_avatar.py   其他渲染后端

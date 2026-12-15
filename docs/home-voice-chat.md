@@ -11,6 +11,8 @@
 - **反向代理会把多个用户折叠成同一个对端。** 不要仅因代理地址是内网或回环就放行它；应优先使用控制令牌。只有代理本身强制认证且确保无不受控入口时，才考虑显式允许该代理。
 - 仅对话模型推理：每个应用进程并发 2、每分钟最多 50 次，同一 TCP 对端（IP）每分钟最多 20 次；最多 7 条上下文、24 KB 请求、30 秒模型超时。代理后的用户可能共享限额。
 
+- 不支持 Fetch Metadata 的老浏览器/内置 WebView（iOS Safari < 16.4、Chromium WebView < 76）不发 `Sec-Fetch-Site`。入口判定在这种情况下只接受 `Referer` 的 origin 精确命中 `KUNYU_HOME_CHAT_ENTRY_ORIGINS`（逗号分隔），未配置时取 `KUNYU_PUBLIC_BASE_URL` 的 origin；两者都空则回退关闭（403）。白名单只来自配置，不从请求 `Host` 推导：公网 `/kunyu` 路径中继会把 `Host` 改写成回环上游，`request.host` 永远不是浏览器文档的 origin。`Sec-Fetch-Site` 存在时只认 `same-origin`，`cross-site`/`same-site`/`none` 一律 403，不会退回 `Referer`。直连内网的老浏览器需把直连 origin（如 `http://192.168.41.150:8010`）一并列进白名单，否则仍按 fail closed 拒绝。
+
 ## 外网登录后直接使用（可选；不授予会议控制权）
 
 仅适用于：**独享的操作员 Basic 账号、可信 HTTPS 外部域名，且路径中继和单进程会议应用在同一主机**。先确认该账号不发给观众，域名由受控的 TLS 网关提供；共享账号、任意对外开放的 HTTP 入口或一组多进程应用不使用此模式。不要把代理 IP 加入可信网段。未配置时仍按上面的原方案运行。

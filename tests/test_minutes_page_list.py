@@ -82,6 +82,9 @@ def minutes_route(route):
 
 
 DOC_ROUTE = re.compile(r".*/api/host/minutes(?:\?|$)")
+# #326 待办执行接口：本文件专注目录/复制，桩成 404 并校验页面不崩。
+ACTIONS_ROUTE = re.compile(r".*/api/host/minutes/actions(?:\?|$)")
+LABELS_ROUTE = re.compile(r".*/api/host/speaker-labels(?:\?|$)")
 
 
 class MinutesPageTest(unittest.TestCase):
@@ -122,6 +125,9 @@ class MinutesPageTest(unittest.TestCase):
         page.route("**/api/host/minutes/list", json_route(
             {"code": 0, "data": {"dir": "test/meetings.db", "items": ITEMS if items is None else items}}))
         page.route(DOC_ROUTE, minutes_route if doc_status == 200 else self._missing_route)
+        page.route(ACTIONS_ROUTE, json_route(
+            {"code": 0, "data": {"meeting_id": "", "meeting_key": "", "actions": []}}))
+        page.route(LABELS_ROUTE, json_route({"code": 0, "data": []}))
         page.goto(self.base_url + path, wait_until="load", timeout=20000)
         return context, page, errors, console_errors
 

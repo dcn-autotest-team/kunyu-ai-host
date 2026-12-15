@@ -105,6 +105,11 @@ def save(voice: str, actor: str = "", expected_version: int | None = None) -> Di
     version 每次成功写入 +1；expected_version 非 None 时做乐观并发检查，
     不一致抛 ProgrammeConflict，绝不静默覆盖别人刚写的设置（#250）。
     """
+    actor = str(actor or "").strip()[:MAX_ACTOR_LEN]
+    if not actor:
+        # 节目音色是“无主变更”的高发点：控制面必须给出真实操作者
+        # （请求体、X-Show-Actor 或来源地址），不再静默落空串。
+        raise ValueError("actor is required")
     with _write_lock:
         path = _path()
         current = _read_file(path)
@@ -114,7 +119,7 @@ def save(voice: str, actor: str = "", expected_version: int | None = None) -> Di
         data["version"] = int(current["version"]) + 1
         data["voice"] = str(voice or "").strip()[:MAX_VOICE_LEN]
         data["updated_at"] = int(time.time() * 1000)
-        data["updated_by"] = str(actor or "").strip()[:MAX_ACTOR_LEN]
+        data["updated_by"] = actor
 
         # 恢复默认只移除覆盖项，不把空音色或当下的 REF_FILE 固化到文件。
         # _clean 会为新旧文件补齐相同的 API 返回结构。

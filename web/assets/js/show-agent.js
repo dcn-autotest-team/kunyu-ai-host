@@ -104,8 +104,12 @@
         pollInFlight: false,
         pollForceOnce: false,
         toastTimer: null,
-        // 连接中断提示：everConnected 避免首屏冷启动失败也报“中断”；
-        // linkNotice 记录“重连中”提示是否还在屏上，恢复后换成“已重新连接”。
+        // 控制面链路：accepted 只表示当前这条 WS 已收到服务端 hello/registered，
+        // 即“控制面真的接上了本页”。仅 onopen 不算——公网路径代理下舞台 WS
+        // 会先 101 再被服务端以 4403 拒绝，把握手成功当已连接就会误报
+        // “连接中断，正在重连…”。linkNotice 记录“重连中”提示是否还在屏上，
+        // 恢复后换成“已重新连接”。
+        accepted: false,
         everConnected: false,
         linkNotice: false,
 
@@ -366,6 +370,8 @@
             program_scene: st.programScene,
             role: st.viewer ? 'viewer' : 'stage',
             viewer: !!st.viewer,
+            accepted: st.accepted,
+            ever_connected: !!st.everConnected,
             monitor_active: !!st.monitorActive,
             audio_monitor_error: st.audioError || null,
             captions_visible: !!st.captionVisible && st.captionMode !== 'off',
@@ -818,13 +824,43 @@
         return scene === st.programScene;
     }
 
+    // A relay must advance both the underlying media and the visible output.
+    // Keep the direct RTC contract. Never carry proof across a link replacement.
+    function watchSourceProgress() {
+        const link = typeof pc === 'undefined' ? null : pc;
+        if (link?.transport !== 'https') return () => typeof pc === 'undefined' || pc?.transport !== 'https';
+        if (typeof link.sourceFrames !== 'function') return () => false;
+        let start = link.sourceFrames(activeVideo()), outerAtStart = 0;
+        return outerFrames => {
+            if (pc !== link) return false;
+            const frames = link.sourceFrames(activeVideo());
+            if (!Number.isSafeInteger(frames) || frames <= 0) return false;
+            // During startup the relay may briefly have metadata only. The first
+            // usable count is a baseline, never evidence of a new picture.
+            if (!Number.isSafeInteger(start) || start <= 0) {
+                start = frames;
+                outerAtStart = outerFrames;
+                return false;
+            }
+            return frames > start && outerFrames > outerAtStart;
+        };
+    }
+
     function reportOutput(ws, state) {
-        const revision = state.revision, deadline = nowMs() + 1800;
+        const revision = state.revision, started = nowMs(), deadline = started + 1800;
+        const proof = state.confirm_presenter === true;
+        const frames = proof ? videoStats().frames : 0;
+        const sourceAdvanced = proof && watchSourceProgress();
         // Defer until the browser has had a render opportunity; image decoding is asynchronous.
         function check() {
             if (ws !== st.ws || st.viewer || st.standby || st.stopped || !Number.isSafeInteger(revision) ||
                     st.lastAppliedRevision !== revision || nowMs() >= deadline) return;
-            if (outputReady(state)) send({type:'output_applied', revision});
+            if (proof && (state.avatar?.sessionid !== readSessionId() || stageAudioLease?.id !== state.lease?.id ||
+                    stageAudioLease?.control_run !== state.lease?.control_run || document.hidden)) return;
+            const video = proof && videoStats();
+            const fresh = !proof || (sourceAdvanced(video.frames) && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
+                    window.KunyuStagePresenter?.ready(state.display?.presenter));
+            if (fresh && outputReady(state)) send({type:'output_applied', revision});
             else setTimeout(check, 60);
         }
         requestAnimationFrame(() => requestAnimationFrame(check));
@@ -1366,8 +1402,14 @@
     // A primary may briefly present a candidate to prove actual pixels. Only ShowState
     // commits it. Never let a lost ACK/socket leave an uncommitted choice on the projector.
     let pendingPresenter = null, lastPresenterAttempt = 0;
+    function presenterContext(s) {
+        return JSON.stringify([s.display, s.program, s.preview, s.graphic, s.audio?.muted, s.avatar?.desired,
+            s.meeting?.instance_id, s.meeting?.program_session_id, s.meeting?.ended_at,
+            s.meeting?.running, s.meeting?.state, s.meeting?.started_at, s.meeting?.event_id]);
+    }
     function finishPresenter(restore, only) {
         if (!pendingPresenter || (only && pendingPresenter !== only)) return;
+        pendingPresenter.cancelPaint?.();
         clearTimeout(pendingPresenter.timer); pendingPresenter = null;
         if (restore) window.KunyuStagePresenter?.apply(st.state || {});
     }
@@ -1411,7 +1453,17 @@
                 finishPresenter(true);
             return false;
         }
-        finishPresenter(false);  // the following authoritative application reconciles the actual surface
+        // A media reconnect schedules a read-only full sync. Its unchanged
+        // snapshot must not erase an in-flight two-frame presenter audition.
+        // Continue applying audio, safety and all other state as usual.
+        const probe = pendingPresenter;
+        const audition = probe && options.syncSource === probe.ws && probe.ws === st.ws &&
+            revisionEqual && revision === probe.revision && !st.standby && !st.viewer && !document.hidden &&
+            stageAudioLease?.id === probe.lease && stageAudioLease?.control_run === probe.run &&
+            state.lease?.id === probe.lease && state.lease?.control_run === probe.run &&
+            probe.sid && probe.sid === readSessionId() && (!state.avatar?.sessionid || probe.sid === state.avatar.sessionid) &&
+            presenterContext(state) === probe.context;
+        if (!audition) finishPresenter(false);
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
@@ -1443,7 +1495,7 @@
 
         const scene = applyProgram(state.program || {});
         applyGraphic(state.graphic || {}, scene);
-        window.KunyuStagePresenter?.apply(state);
+        if (!audition) window.KunyuStagePresenter?.apply(state);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         refreshStageClip();
@@ -1993,35 +2045,63 @@
                         result = clearCaptionsLocal();
                         break;
                     case 'presenter_set': {
+                        const covered = args.prepare_covered === true;
+                        const fromCover = () => st.state?.program?.scene === 'holding' && st.state.program.data?.cover_id &&
+                            !st.state.audio?.muted && !st.state.meeting?.running && !st.state.graphic?.program && !st.state.graphic?.preview &&
+                            st.state.preview?.scene === 'avatar_live' && !Object.keys(st.state.preview.data || {}).length &&
+                            args.control_run === stageAudioLease?.control_run && !!args.sessionid && args.sessionid === readSessionId() &&
+                            readConnState() === 'connected' && window.stageHasProgrammePixels?.(activeVideo());
                         const current = () => sourceWs === st.ws && !st.viewer && !st.standby && !st.stopped &&
                             !document.hidden && Number.isSafeInteger(msg.revision) && msg.revision === st.lastAppliedRevision &&
                             stageAudioLease?.id === args.lease_id && ['native','a924-glide-b'].includes(args.presenter) &&
-                            ['avatar_live','lower_third'].includes(st.state?.program?.scene) &&
+                            (covered ? fromCover() : ['avatar_live','lower_third'].includes(st.state?.program?.scene)) &&
                             st.state?.graphic?.program?.layout !== 'full' && st.state?.graphic?.program?.kind !== 'deck' &&
                             st.state?.program?.data?.note !== 'kunyu:title-card';
                         if (!current() || !Number.isSafeInteger(args.attempt) || args.attempt <= lastPresenterAttempt)
                             throw Error('舞台状态已变化');
                         lastPresenterAttempt = args.attempt;
-                        finishPresenter(false);
-                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0};
+                        finishPresenter(true);
+                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0,
+                            ws:sourceWs,revision:msg.revision,sid:readSessionId(),context:presenterContext(st.state)};
                         attempt.timer = setTimeout(() => finishPresenter(true,attempt), 2600);
                         try {
-                            window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
+                            // No trial pixels on a brand cover. The stage may prepare a feed but
+                            // only an authoritative programme revision is allowed to unmask it.
+                            const frames = covered ? videoStats().frames : 0;
+                            const sourceAdvanced = covered && watchSourceProgress();
+                            if (covered) {
+                                if (!frames || !outputReady(st.state) || !window.KunyuStagePresenter) throw Error('待机画面未确认');
+                            } else window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
                             const deadline = nowMs() + 1400;
+                            const valid=()=>current() && pendingPresenter === attempt &&
+                                stageAudioLease.control_run === attempt.run && readSessionId() === attempt.sid;
                             for (;;) {
-                                // The server expires this audition in two seconds. Missing logo/first frame must not ACK.
+                                // Use the original budget for both draws. A short repeating
+                                // timeout can discard the first draw forever on slower devices.
                                 const painted = await new Promise(resolve => {
-                                    let frame,done=false;
-                                    const finish=value=>{if(done)return;done=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value)};
-                                    const timer=setTimeout(()=>finish(false),120);  // hidden/frozen tab is never a receipt
-                                    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>finish(true))});
+                                    let frame;
+                                    const finish=value=>{
+                                        clearTimeout(timer); cancelAnimationFrame(frame);
+                                        document.removeEventListener('visibilitychange',attempt.cancelPaint);
+                                        attempt.cancelPaint=null; resolve(value);
+                                    };
+                                    attempt.cancelPaint=()=>finish(false);
+                                    const timer=setTimeout(attempt.cancelPaint,Math.max(0,deadline-nowMs()));
+                                    document.addEventListener('visibilitychange',attempt.cancelPaint);
+                                    frame=requestAnimationFrame(()=>{
+                                        if (!valid()) return finish(false);
+                                        frame=requestAnimationFrame(()=>finish(true));
+                                    });
                                 });
-                                if (!current() || pendingPresenter !== attempt) throw Error('舞台状态已变化');
+                                if (!valid()) throw Error('舞台状态已变化');
+                                if (!painted || nowMs()>=deadline) throw Error('主舞台尚未显示所选主持形象');
                                 const video=videoStats();
-                                if (painted && video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
-                                if (nowMs() >= deadline) throw Error('主舞台尚未显示所选主持形象');
+                                if (covered) {
+                                    if (sourceAdvanced(video.frames) && video.frames>frames && outputReady(st.state)) break;
+                                } else if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
                             }
-                            result = {applied:true,presenter:args.presenter}; break;
+                            result = covered ? {prepared:true,presenter:args.presenter} : {applied:true,presenter:args.presenter};
+                            break;
                         } catch(e) { finishPresenter(true,attempt); throw e; }
                     }
                     case 'display_set': {
@@ -2106,7 +2186,7 @@
             stopPolling();
             return;
         }
-        if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+        if (st.accepted && st.ws && st.ws.readyState === WebSocket.OPEN) {
             stopPolling();
             return;
         }
@@ -2120,7 +2200,7 @@
             })
             .then(function (body) {
                 if (st.stopped || st.ws !== source) return;
-                if (st.ws && st.ws.readyState === WebSocket.OPEN) return;
+                if (st.accepted && st.ws && st.ws.readyState === WebSocket.OPEN) return;
                 const data = body && body.data;
                 const state = extractState(data);
                 if (state) {
@@ -2164,7 +2244,7 @@
                 if (st.stopped || st.ws !== source) return;
                 const data = body && body.data;
                 const state = extractState(data);
-                if (state) applyState(state, {force: true});
+                if (state) applyState(state, {force: true, syncSource: source});
             })
             .catch(function (e) {
                 console.debug('[ShowAgent] state sync failed:', e);
@@ -2278,9 +2358,24 @@
         promoteToStage();
     }
 
+    // 服务端 hello/registered 才表示控制面真正接纳了本页。只有这时才重置
+    // 退避、停掉 HTTP 兜底轮询，并把“重连中”换成“已重新连接”。仅 onopen
+    // 触发时，被 4403 等拒绝的握手会伪造成一次“断线”。
+    function markAccepted() {
+        st.accepted = true;
+        st.everConnected = true;
+        st.retry = 0;
+        stopPolling();
+        if (st.linkNotice) {
+            st.linkNotice = false;
+            notice('已重新连接');
+        }
+    }
+
     let mediaKey = '', returnMediaKey = '', mediaGrantEpoch = 0;
     function handleServerHello(data) {
         const viewerHello = !!(data && data.viewer);
+        markAccepted();
         const nextKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
         if (nextKey !== mediaKey) mediaGrantEpoch++;
         const audioKey = viewerHello || st.viewer ? '' : (typeof data?.stage_audio_key === 'string' ? data.stage_audio_key : '');
@@ -2313,6 +2408,7 @@
     }
 
     function handleRegistered(data) {
+        markAccepted();
         st.standby = false;
         installCaptionHook();
         const state = extractState(data);
@@ -2359,6 +2455,7 @@
         resetStageAudio();
         st.ws = ws;
         st.viewer = asViewer;
+        st.accepted = false;  // hello/registered 才置 true；拒绝的握手不算接上。
         // 重连后必须重新应用一次同 revision 的全量 state。
         st.lastAppliedRevision = null;
         st.hasApplied = false;
@@ -2367,14 +2464,6 @@
         ws.onopen = function () {
             if (st.ws !== ws) return;
             mediaKey = '';  // This socket needs its own server hello, even after a hot restart.
-            st.retry = 0;
-            st.everConnected = true;
-            if (st.linkNotice) {
-                // 断线提示在屏上时换成短暂“已重新连接”，随后自动淡出。
-                st.linkNotice = false;
-                notice('已重新连接');
-            }
-            stopPolling();
             installCaptionHook();
             if (asViewer) {
                 // 观众屏只读：不发 status、不报帧；只报“是否真的在屏幕前”，
@@ -2435,8 +2524,15 @@
             }
             if (type === 'error') {
                 const text = (msg.data && msg.data.message) || msg.message || '控制面返回错误';
-                if (text === '另一个舞台页正在控制；本页进入待命') enterStandby(4008);
-                else notice(String(text));
+                if (text === '另一个舞台页正在控制；本页进入待命') {
+                    enterStandby(4008);
+                } else if (st.accepted) {
+                    notice(String(text));
+                } else {
+                    // 握手后即被拒绝（如路径代理下的 4403）不是断线，也不该
+                    // 弹给首页访客看；留一条控制台线索足够定位部署问题。
+                    console.info('[ShowAgent] 控制面拒绝：' + String(text).slice(0, 160));
+                }
             }
         };
 
@@ -2444,6 +2540,8 @@
             if (st.ws !== ws) return;
             finishPresenter(true); lastPresenterAttempt = 0;
             st.ws = null;
+            const wasAccepted = st.accepted;
+            st.accepted = false;
             resetStageAudio();
             mediaKey = '';
             clearInterval(st.viewerVisibleTimer);
@@ -2477,8 +2575,9 @@
             // 普通控制 WS 抖动/被服务端短暂断开：不要动 avatar_reconnect 的
             // 700ms 定时器——它是“媒体层 stop()+start()”，与这条控制 WS 无关，
             // 无条件取消会让「连接数字人」在有残留/刚抖线时表现为“什么都没发生”。
-            // 但断线本身要可见：sticky 提示留到重连 onopen 换掉，避免静默重连。
-            if (st.everConnected && !st.linkNotice) {
+            // 但断线本身要可见：只有这条 WS 曾被控制面接纳（收到 hello）才
+            // 算真断线。被 4403 等拒绝的握手从不显示“重连中”，避免首页误报。
+            if (wasAccepted && !st.linkNotice) {
                 st.linkNotice = true;
                 notice('连接中断，正在重连…', {sticky: true, warn: true});
             }
@@ -2660,7 +2759,7 @@
     // 接管，恢复后 onopen 负责把“重连中”换成“已重新连接”。
     function bindNetworkLink() {
         window.addEventListener('offline', function () {
-            if (st.stopped || st.standby || !st.everConnected || st.linkNotice) return;
+            if (st.stopped || st.standby || !st.accepted || st.linkNotice) return;
             st.linkNotice = true;
             notice('网络已断开，正在等待重连…', {sticky: true, warn: true});
             const ws = st.ws;

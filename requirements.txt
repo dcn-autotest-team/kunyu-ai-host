@@ -20,7 +20,8 @@ scipy
 #face_alignment
 #python_speech_features
 ##numba
-resampy
+# 音频重采样版本与 deploy/docker/app/requirements.lock 保持一致。
+resampy==0.4.3
 #pyaudio
 soundfile==0.12.1
 einops

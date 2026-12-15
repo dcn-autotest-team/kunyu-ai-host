@@ -9,3 +9,4 @@ tests/stage_open_deadline.cjs
 tests/test_meeting_agenda_runner.js
 tests/test_meeting_agenda_live.js
 tests/home_voice_entry.test.cjs
+tests/host_brief.test.cjs

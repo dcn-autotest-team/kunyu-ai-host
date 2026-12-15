@@ -124,7 +124,7 @@
     let linkTarget=null,linkVersion=0;
     function updateHostLink() {
       const link=el('hostlink'), t=opts.hostTarget?.()||{};
-      if(linkTarget && ['id','key','plan','blocked','presenter'].every(k=>t[k]===linkTarget[k]))return;
+      if(linkTarget && ['id','key','plan','blocked','presenter','hostPair'].every(k=>t[k]===linkTarget[k]))return;
       linkTarget=t;const own=++linkVersion;
       link.removeAttribute('href');link.setAttribute('aria-disabled','true');
       link.title=t.blocked?'请先核对本场节目单':'正在准备主持页';

@@ -35,6 +35,17 @@
         const link = {
             transport: 'https', connectionState: 'connecting',
             presented() { clearTimeout(timeout); link.connectionState = 'connected'; },
+            // captureStream() can repeat the last picture while the MSE decoder
+            // has no new input. Read only this link's non-dropped source frames.
+            sourceFrames(video) {
+                if (closed || source.paused || source.ended || source.readyState < 2 ||
+                    !video?.srcObject?.getVideoTracks?.().some(t => tracks.has(t) && t.readyState === 'live')) return null;
+                try {
+                    const q = source.getVideoPlaybackQuality();
+                    const n = q.totalVideoFrames - q.droppedVideoFrames;
+                    return Number.isSafeInteger(n) && n > 0 ? n : null;
+                } catch (_) { return null; }
+            },
             close() {
                 if (closed) return;
                 closed = true;

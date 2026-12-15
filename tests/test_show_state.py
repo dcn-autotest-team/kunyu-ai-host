@@ -5,6 +5,7 @@ import json
 import random
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -1106,6 +1107,108 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         # 0 不变量违反由 assert_invariants 保证；这里只做总量核对
         self.assertEqual(successes + duplicates + errors, 10000)
         self.assertGreater(successes, 5000)
+
+
+class AuditPersistenceTest(unittest.TestCase):
+    """#349：审计重启不再归零；查询内存/文件混合且降级可见。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmpdir = Path(self._tmp.name)
+        self.audit = self.tmpdir / "audit.jsonl"
+
+    def _write_rows(self, count, *, base_ts=1_000, broken=()):
+        rows = [{"ts": base_ts + i, "revision": i, "action": "lease_renew",
+                 "actor": "tester", "command_id": "cmd-%04d" % i,
+                 "status": "ok", "duplicate": False} for i in range(count)]
+        lines = [json.dumps(row, ensure_ascii=False) for row in rows]
+        for index in broken:
+            lines[index] = '{"ts": 10, "action": "broken"'
+        self.audit.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+        return rows
+
+    def test_restart_restores_recent_records_newest_first(self):
+        self._write_rows(620)
+        state = ShowState(state_path="", audit_path=str(self.audit))
+        items = state.audit_items(limit=3)
+        self.assertEqual([item["ts"] for item in items], [1_619, 1_618, 1_617])
+        full = state.audit_items(limit=500)
+        self.assertEqual(len(full), 500)
+        self.assertEqual(full[-1]["ts"], 1_120)
+        # 内存窗口（500 条）以外仍从文件补齐，且不标注降级
+        page = state.audit_page(limit=120, before=1_120)
+        self.assertNotIn("degraded", page)
+        self.assertEqual([item["ts"] for item in page["items"]],
+                         list(range(1_119, 999, -1)))
+
+    def test_new_writes_land_in_memory_and_file_after_restore(self):
+        self._write_rows(600)
+        state = ShowState(state_path="", audit_path=str(self.audit))
+        state._audit({"action": "audio_set", "actor": "director",
+                      "command_id": "live-1", "status": "ok"})
+        items = state.audit_items(limit=2)
+        self.assertEqual(items[0]["command_id"], "live-1")
+        self.assertEqual(items[1]["ts"], 1_599)
+        lines = self.audit.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(json.loads(lines[-1])["command_id"], "live-1")
+
+    def test_tail_reader_skips_broken_and_truncated_lines_without_rewriting(self):
+        self._write_rows(10, broken=(4,))
+        with self.audit.open("ab") as handle:
+            handle.write(b'{"ts": 2000, "action": "half')  # 崩溃留下的半行
+        before_bytes = self.audit.read_bytes()
+        state = ShowState(state_path="", audit_path=str(self.audit))
+        page = state.audit_page(limit=50)
+        self.assertEqual(len(page["items"]), 9)
+        self.assertTrue(page["degraded"])
+        self.assertIn("malformed_lines", page["degraded_reason"])
+        self.assertEqual(page["source"], "memory")
+        self.assertEqual(self.audit.read_bytes(), before_bytes)
+
+    def test_missing_audit_file_is_not_degraded_but_warns_once(self):
+        with self.assertLogs("utils.logger", level="WARNING") as logs:
+            state = ShowState(state_path="", audit_path=str(self.tmpdir / "absent.jsonl"))
+            page = state.audit_page(limit=10)
+            second = state.audit_page(limit=10)
+        self.assertEqual(page["items"], [])
+        self.assertNotIn("degraded", page)
+        self.assertEqual(second["items"], [])
+        self.assertEqual(len(logs.output), 1, logs.output)
+        self.assertIn("文件不存在，按尚未产生审计处理", logs.output[0])
+        self.assertIn("absent.jsonl", logs.output[0])
+
+    def test_unreadable_audit_path_is_degraded_not_normal_empty(self):
+        self.audit.mkdir()  # 路径是目录：open() 抛 IsADirectoryError
+        state = ShowState(state_path="", audit_path=str(self.audit))
+        page = state.audit_page(limit=10)
+        self.assertEqual(page["items"], [])
+        self.assertTrue(page["degraded"])
+        self.assertEqual(page["degraded_reason"], "audit_read_failed")
+        self.assertEqual(page["source"], "memory")
+
+    def test_concurrent_appends_keep_one_whole_json_per_line(self):
+        state = ShowState(state_path="", audit_path=str(self.audit))
+        threads, per_thread = 8, 25
+
+        def writer(index):
+            for seq in range(per_thread):
+                state._audit({"action": "lease_renew",
+                              "actor": "t%d" % index,
+                              "command_id": "c-%d-%d" % (index, seq),
+                              "status": "ok"})
+
+        workers = [threading.Thread(target=writer, args=(i,))
+                   for i in range(threads)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        lines = self.audit.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), threads * per_thread)
+        parsed = [json.loads(line) for line in lines]
+        self.assertEqual(len({row["command_id"] for row in parsed}),
+                         threads * per_thread)
 
 
 def uuid_hex(rng):

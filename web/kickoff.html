@@ -12,9 +12,10 @@
   <meta name="color-scheme" content="dark light">
   <title>启动会彩排台 · 鲲语</title>
   <script src="assets/theme.js"></script>
+  <script src="assets/js/control-token.js?v=20261211-tokenpersist"></script>
   <link rel="stylesheet" href="./assets/theme.css">
   <link rel="stylesheet" href="./assets/kickoff.css?v=20261213-ai-glass-prep">
-  <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress">
+  <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress&amp;host_pair=1">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
     .cue-deck legend { padding:0 4px;font-weight:650 }
@@ -32,11 +33,12 @@
   <script defer src="assets/js/title-card.js?v=20261213-1"></script>
   <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
+  <script defer src="assets/js/rehearsal-host.js?v=20261214-pair"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
-  <script defer src="assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep&amp;title_cards=1&amp;presenter=1"></script>
+  <script defer src="assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&amp;pair=1"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep&amp;title_cards=1&amp;presenter=1&amp;host_pair=1"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -64,6 +66,7 @@
       <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
     </div>
     <strong id="desk-plan-identity" hidden></strong>
+    <button id="planHostEdit" class="plain" type="button" hidden>选本场主持人</button>
     <div class="plan-actions">
       <button id="plan-to-agenda" class="take" type="button">带去议程彩排 →</button>
       <button id="plan-handoff" class="plain" type="button">仅载入编导台</button>
@@ -243,5 +246,166 @@
   </details>
 </main>
 <footer><span>鲲语</span> / 数字人主持工作台</footer>
+<script>
+(() => {
+  'use strict';
+  /* #338 我的模板：只在“编排节目单”里追加服务端模板；内置示例仍由 kickoff-app.js
+     原有的 deskPrograms 处理。选中我的模板时走现有“导入节目单”路径，不另造复制接口。 */
+  const API = './api/templates';
+  const RECENT_KEY = 'kunyu.templates.recent';
+  const RECENT_MAX = 5;
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const PLAN_SCHEMA = 'kunyu-kickoff-plan/1';
+  const GROUP_ATTR = 'data-kunyu-template-group';
+  const token = () => {
+    try { return window.KunyuControlToken?.get?.() || ''; } catch (_) { return ''; }
+  };
+  const headers = () => {
+    const value = token();
+    return value ? {'X-Control-Token': value} : {};
+  };
+  const readJson = async url => {
+    const response = await fetch(url, {cache: 'no-store', credentials: 'same-origin', headers: headers()});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload.message || ('模板接口返回 HTTP ' + response.status));
+      error.status = response.status;
+      throw error;
+    }
+    return payload.data || {};
+  };
+  const say = text => { const node = document.getElementById('notice'); if (node) node.textContent = text; };
+  const recentIds = () => {
+    try {
+      const value = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      return Array.isArray(value) ? value.filter(id => typeof id === 'string'
+        && (/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) || UUID.test(id))).slice(0, RECENT_MAX) : [];
+    } catch (_) { return []; }
+  };
+  const remember = id => {
+    if (!id) return;
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentIds().filter(value => value !== id)].slice(0, RECENT_MAX)));
+    } catch (_) { /* 隐私模式：最近使用只是本机便利，不阻塞模板本身 */ }
+  };
+  const label = template => template.name + ' · ' + template.item_count + ' 环节 / ' + template.duration_minutes + ' 分钟';
+  const makeGroup = (name, marker) => {
+    const group = document.createElement('optgroup');
+    group.label = name;
+    group.setAttribute('data-kunyu-template-group', marker);
+    return group;
+  };
+  const disabled = (group, text) => {
+    const option = document.createElement('option');
+    option.textContent = text;
+    option.disabled = true;
+    option.value = '';
+    group.append(option);
+  };
+  let mine = [];
+
+  function render() {
+    const select = document.getElementById('template-select');
+    if (!select) return;
+    for (const group of select.querySelectorAll('optgroup[' + GROUP_ATTR + ']')) {
+      if (group.getAttribute('data-kunyu-template-group') !== 'builtin') group.remove();
+    }
+    const builtins = [...select.options].filter(option => option.value);
+    if (builtins.length && !select.querySelector('optgroup[label="内置示例"]')) {
+      const group = makeGroup('内置示例', 'builtin');
+      select.insertBefore(group, select.firstElementChild);
+      for (const option of builtins) group.append(option);
+    }
+    const mineGroup = makeGroup('我的模板', 'mine');
+    if (!mine.length) disabled(mineGroup, '暂无我的模板（在编导台另存为模板）');
+    for (const template of mine) {
+      const option = document.createElement('option');
+      option.value = template.id;
+      option.textContent = label(template);
+      mineGroup.append(option);
+    }
+    select.append(mineGroup);
+    const recentGroup = makeGroup('最近使用', 'recent');
+    const byId = new Map(mine.map(template => [template.id, template]));
+    let recentCount = 0;
+    for (const id of recentIds()) {
+      const option = document.createElement('option');
+      option.value = id;
+      const template = byId.get(id);
+      const builtin = builtins.find(item => item.value === id);
+      if (template) option.textContent = label(template);
+      else if (builtin) option.textContent = builtin.textContent;
+      else continue;
+      recentGroup.append(option);
+      recentCount += 1;
+    }
+    if (!recentCount) disabled(recentGroup, '暂无最近使用');
+    select.append(recentGroup);
+  }
+
+  function applyRecord(record) {
+    const editMode = document.getElementById('mode-edit');
+    if (!editMode || editMode.disabled || editMode.getAttribute('aria-pressed') !== 'true') {
+      say('先切换到「编排节目单」，再用模板新建。');
+      return false;
+    }
+    const agenda = Array.isArray(record.agenda) ? record.agenda : [];
+    if (!agenda.length) {
+      say('「' + record.name + '」还没有环节：在编导台另存为模板时先加入环节。');
+      return false;
+    }
+    const cues = agenda.map((item, index) => ({
+      id: 'tpl-' + String(index + 1),
+      kind: 'human',
+      title: typeof item.title === 'string' ? item.title : '待命名环节',
+      minutes: Number.isInteger(item.minutes) && item.minutes > 0 ? item.minutes : 0,
+      topic: typeof item.goal === 'string' ? item.goal : '',
+      owner: '', content: '', backup: '', question: '', backupQuestion: ''
+    }));
+    const input = document.getElementById('plan-import');
+    if (!input) return false;
+    const file = new File([JSON.stringify({schema: PLAN_SCHEMA, cues})], 'meeting-template.json',
+      {type: 'application/json'});
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+    return true;
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('template-select');
+    const apply = document.getElementById('template-apply');
+    if (!select || !apply) return;
+    render();
+    apply.addEventListener('click', async () => {
+      const id = select.value;
+      if (!id) return;
+      remember(id);
+      if (!UUID.test(id)) return; // 内置示例交给 kickoff-app.js 的原路径
+      try {
+        const record = await readJson(API + '/' + id);
+        applyRecord(record);
+        render();
+        if (select.value !== id) select.value = id;
+      } catch (error) {
+        say('未载入我的模板：' + (error.message || '接口不可用') + '。原节目单未改变。');
+      }
+    });
+    (async () => {
+      try {
+        const data = await readJson(API);
+        mine = Array.isArray(data.templates) ? data.templates : [];
+      } catch (error) {
+        mine = [];
+        say(error.status === 401
+          ? '我的模板需要控制令牌；内置示例仍可使用。'
+          : '我的模板暂不可用，保留内置示例。');
+      }
+      render();
+    })();
+  }, {once: true});
+})();
+</script>
 </body>
 </html>

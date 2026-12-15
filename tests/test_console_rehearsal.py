@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import re
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -506,10 +507,11 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
 
         # 5) 再点一次恢复直播，不留下本地假象。
         await self.page.locator("#panic").click()
-        # 来源标签已移到监视器标题栏，避免盖住字幕。
-        await self.wait_text("#programSource", "数字人主持")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "数字人主持")
+        # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
+        await self.wait_text("#programSource", "鲲泰双翼")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
         recovered = await self.state()
+        self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
         self.assertEqual(self.errors, [])
@@ -584,10 +586,11 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.shot("DEC-IMP02-04-panic-longpress.png")
         # 5) 再点一次恢复，证明上面没留下本地假象。
         await self.page.locator("#panic").click()
-        # 来源标签已移到监视器标题栏，避免盖住字幕。
-        await self.wait_text("#programSource", "数字人主持")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "数字人主持")
+        # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
+        await self.wait_text("#programSource", "鲲泰双翼")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
         recovered = await self.state()
+        self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
         self.assertEqual(self.errors, [])
@@ -1179,6 +1182,64 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_text("#diagView", "会议纪要")
         await self.wait_text("#diagView", "操作速查")
         await self.wait_text("#diagView", "呈现基线")
+        self.assertEqual(self.errors, [])
+
+    async def test_preflight_checklist_actions_retry_copy_and_narrow_layout(self):
+        """#329：每项失败都能点开真实面板；全部重试保留上次结果并高亮变化项。"""
+        from server.show_routes import SHOW_STATE
+        await self.start_stage()
+        await self.open_console()
+        await self.page.locator('[data-open="check"]').click()
+        await self.wait_text("#diagView", "上线预检")
+        checks = self.page.locator(".diag-checks li")
+        await expect(checks).to_have_count(8)
+        avatar = self.page.locator('.diag-checks li[data-check="avatar"]')
+        await expect(avatar).to_contain_text("（必需）")
+        avatar_act = avatar.locator(".preflight-act")
+        await expect(avatar_act).to_have_count(1)
+        self.assertEqual(await avatar_act.get_attribute("href"),
+                         "/console.html?panel=avatar&host_library=1")
+        meeting = self.page.locator('.diag-checks li[data-check="meeting"]')
+        self.assertEqual(await meeting.locator(".preflight-act").get_attribute("href"),
+                         "/host.html")
+        kb = self.page.locator('.diag-checks li[data-check="kb"]')
+        self.assertEqual(await kb.locator(".preflight-act").get_attribute("href"),
+                         "/console.html?panel=materials")
+        # 通过项（舞台页在线）不显示修复动作。
+        stage = self.page.locator('.diag-checks li[data-check="stage"]')
+        await expect(stage).to_have_attribute("data-tone", "ok")
+        await expect(stage.locator(".preflight-act")).to_have_count(0)
+        # 舞台补报首帧后重试：2 秒内刷新并高亮变化行，保留上次结果。
+        self.server.app[SHOW_STATE].update_stage_status({"sessionid": "sid-rehearsal",
+            "conn": "connected", "video": {"presented": True, "width": 1080,
+            "height": 1920, "decoded_frames": 3, "last_frame_age_ms": 20,
+            "stalled": False}})
+        retry = self.page.locator(".preflight-tools button", has_text="全部重试")
+        started = asyncio.get_running_loop().time()
+        await retry.click()
+        await expect(avatar).to_have_class(re.compile("preflight-changed"))
+        self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
+        self.assertIn("上次：✕", await avatar.get_attribute("title"))
+        # 复制诊断清单：Markdown 含时间、逐项状态与说明。
+        await self.page.evaluate("""Object.defineProperty(navigator,'clipboard',{
+            value:{writeText:async text => {window.report = text}},configurable:true});""")
+        await self.page.locator(".preflight-tools button", has_text="复制诊断清单").click()
+        report = await self.page.evaluate("window.report")
+        self.assertIn("## 上线预检", report)
+        self.assertIn("- 时间：", report)
+        self.assertIn("数字人画面（必需）", report)
+        self.assertIn("尚未收到舞台缩略图", report)
+        # 375 宽：预检卡不横向溢出，动作按钮不小于 32×32。
+        await self.page.set_viewport_size({"width": 375, "height": 800})
+        await self.page.wait_for_timeout(200)
+        card = await self.page.locator(".diag-checks").evaluate_handle(
+            "el => el.closest('.diag-card')")
+        overflow = await card.evaluate("el => el.scrollWidth > el.clientWidth + 1")
+        self.assertFalse(overflow)
+        for action in await self.page.locator(".diag-checks .preflight-act").all():
+            box = await action.bounding_box()
+            self.assertGreaterEqual(box["width"], 32)
+            self.assertGreaterEqual(box["height"], 32)
         self.assertEqual(self.errors, [])
 
     async def test_kickoff_agenda_is_imported(self):

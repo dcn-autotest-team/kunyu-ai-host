@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/assets/theme.css">
   <link rel="stylesheet" href="assets/meeting-agenda-desk.css?v=20261213-glass">
   <link rel="stylesheet" href="assets/meeting-agenda-page.css?v=20261214-preview-nav&amp;presenter=1">
-  <link rel="stylesheet" href="assets/meeting-flow.css?v=20261211-progress">
+  <link rel="stylesheet" href="assets/meeting-flow.css?v=20261211-progress&amp;host_pair=1">
   <script src="/assets/theme.js?v=20261210-t1"></script>
   <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
   <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
@@ -24,11 +24,12 @@
   <script defer src="assets/js/meeting-agenda-live.js?v=20261211-live1"></script>
   <script defer src="assets/js/meeting-agenda-runner.js?v=2"></script>
   <script defer src="assets/js/meeting-agenda-desk.js?v=20261214-preview-nav&amp;title_cards=1"></script>
+  <script defer src="assets/js/rehearsal-host.js?v=20261214-pair"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
-  <script defer src="assets/js/console-rehearsal.js?v=20261211-lease-clock"></script>
+  <script defer src="assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;safe_priority=1"></script>
   <script defer src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
   <script defer data-rehearsal-preview src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
-  <script defer src="assets/js/meeting-agenda-page.js?v=20261213-operator-copy-preview1&amp;caption_paint=1&amp;presenter=3"></script>
+  <script defer src="assets/js/meeting-agenda-page.js?v=20261213-operator-copy-preview1&amp;caption_paint=1&amp;presenter=3&amp;host_pair=1"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
@@ -60,6 +61,7 @@
       <strong id="agendaProgrammeAvatar">形象读取中…</strong>
       <span id="agendaProgrammeVoice">音色读取中…</span>
       <small id="agendaProgrammeSource">同步自编导台「节目设置」</small>
+      <button id="agendaHostEdit" type="button" class="agenda-live-btn quiet" hidden>更换主持人或音色</button>
     </div>
   </div>
   <div class="agenda-audio">

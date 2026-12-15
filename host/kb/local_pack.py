@@ -45,6 +45,7 @@ from host.kb.base import (
     validate_meeting_id,
 )
 
+from host.kb import memory as kb_memory
 from host.kb.pack_db import delete_pack, get_pack, load_chunks, probe_pack, save_chunks, upsert_pack
 from host.minutes.store import meeting_db_path
 
@@ -101,6 +102,14 @@ _MAX_INDEX_ENTRIES = max(4, env_int("KB_INDEX_MAX_ENTRIES", 16))
 _MAX_QUERY_ENTRIES = max(16, env_int("KB_CACHE_MAX_ENTRIES", 256))
 _PREFETCH_POOL: Optional[concurrent.futures.ThreadPoolExecutor] = None
 _PREFETCH_POOL_LOCK = threading.Lock()
+# Meeting memory (#332): ingestion checks are throttled per (db, client scope)
+# because HTTP handlers build a fresh provider per request; instance state
+# would re-scan the meetings table on every request.
+_MEMORY_TICKS: Dict[Tuple[str, str], float] = {}
+_MEMORY_TICK_GUARD = threading.Lock()
+_MEMORY_TOP_K = max(1, min(6, env_int("KB_MEMORY_TOP_K", 2)))
+_MEMORY_EVIDENCE_CHARS = max(120, min(1500, env_int("KB_MEMORY_EVIDENCE_CHARS", 600)))
+_MEMORY_INGEST_THROTTLE_S = max(1, env_int("KB_MEMORY_INGEST_THROTTLE_S", 5))
 
 
 def normalize_query(text: str) -> str:
@@ -176,8 +185,10 @@ def _cache_key(root: Union[str, _CacheScope], meeting_id: str, query: str, top_k
     # Older callers pass just the containing directory of meetings.db.
     if isinstance(root, str):
         root = (root, str(Path(root) / "meetings.db"))
+    # The memory switch decides whether a hit may come from the memory route;
+    # toggling it must not serve an old cached answer from the other policy.
     return (root, meeting_id, normalize_query(query), int(top_k), int(max_chars),
-            _filters_key(filters))
+            _filters_key(filters), kb_memory.enabled())
 
 
 def _filters_key(filters: Optional[Dict]) -> Tuple:
@@ -503,16 +514,59 @@ class LocalPackProvider:
         """Preflight must not trigger _pack's legacy import or create a DB."""
         meeting_id = validate_meeting_id(meeting_id)
         pack = probe_pack(meeting_id, self.db_path)
-        data = self._status(meeting_id, pack)
+        data = self._status(meeting_id, pack, probe=True)
         data["has_text"] = bool(pack.get("has_text"))
         data["failed"] = pack.get("status") == "failed"
         return data
 
     def status(self, meeting_id: str) -> Dict:
         meeting_id = validate_meeting_id(meeting_id)
+        self._maybe_ingest_closed(meeting_id)
         return self._status(meeting_id, self._pack(meeting_id))
 
-    def _status(self, meeting_id, pack):
+    def _memory_counts(self, meeting_id: str, probe: bool = False) -> Dict:
+        try:
+            if probe:
+                return kb_memory.probe_counts(meeting_id, self.db_path)
+            if not Path(self.db_path).is_file():
+                return {"active": 0, "deleted": 0}
+            return kb_memory.counts(meeting_id, self.db_path)
+        except Exception as exc:
+            # Visibility must never break pack status; the failure is logged.
+            logger.warning("[KB] memory count failed for %s: %s", meeting_id, exc)
+            return {"active": 0, "deleted": 0}
+
+    def _maybe_ingest_closed(self, meeting_id: str) -> None:
+        """Close-time ingestion hook: /api/host/status polls here after close.
+
+        Throttled per (db, client scope); a lock already held by a running
+        pack build means "retry on the next tick" rather than waiting.
+        """
+        if not kb_memory.enabled():
+            return
+        key = (str(self.db_path), meeting_id)
+        now = time.monotonic()
+        with _MEMORY_TICK_GUARD:
+            if now - _MEMORY_TICKS.get(key, 0.0) < _MEMORY_INGEST_THROTTLE_S:
+                return
+            _MEMORY_TICKS[key] = now
+        try:
+            pending = kb_memory.pending_meetings(meeting_id, self.db_path, limit=3)
+        except Exception as exc:
+            logger.warning("[KB] memory pending scan failed: %s", exc)
+            return
+        for row in pending:
+            meeting_key = row.get("meeting_key") or ""
+            lock = _lock_for(self._cache_root, meeting_id)
+            if not lock.acquire(blocking=False):
+                return
+            try:
+                self._memory_build_job(meeting_id, meeting_key)
+            finally:
+                _release_build_lock(self._cache_root, meeting_id)
+
+    def _status(self, meeting_id, pack, probe: bool = False):
+        counts = self._memory_counts(meeting_id, probe)
         base = {
             "provider": self.name,
             "meeting_id": meeting_id,
@@ -522,6 +576,9 @@ class LocalPackProvider:
             "chunk_count": 0,
             "brief_ready": False,
             "error": "",
+            "memory_active": counts["active"],
+            "memory_deleted": counts["deleted"],
+            "memory_enabled": kb_memory.enabled(),
         }
         if not pack:
             return base
@@ -542,44 +599,85 @@ class LocalPackProvider:
         return base
 
     # ── build ─────────────────────────────────────────────────
-    def queue_build(self, meeting_id: str, files: List[str], manual: str = "") -> Dict:
+    def queue_build(self, meeting_id: str, files: List[str], manual: str = "",
+                    source: str = "pack", meeting_key: str = "") -> Dict:
+        """Queue a pack build, or a meeting-memory build (source="memory").
+
+        Memory ingestion reuses this lock/queue/invalidation pipeline instead
+        of starting a second index: the job writes kb_memories and rebuilds
+        the meeting_id's memory chunks (kb_chunks.source='memory').
+        """
         meeting_id = validate_meeting_id(meeting_id)
+        source = "memory" if str(source) == "memory" else "pack"
         lock = _lock_for(self._cache_root, meeting_id)
         if not lock.acquire(blocking=False):
             raise BuildInProgress("资料正在解析，请等待完成后再提交")
         try:
-            self._dir(meeting_id).mkdir(parents=True, exist_ok=True)
-            upsert_pack(
-                meeting_id, self.db_path, provider=self.name, status="queued", error="",
-                started_at=None, queue_at=time.time(),
-            )
+            if source == "pack":
+                self._dir(meeting_id).mkdir(parents=True, exist_ok=True)
+                upsert_pack(
+                    meeting_id, self.db_path, provider=self.name, status="queued", error="",
+                    started_at=None, queue_at=time.time(),
+                )
             _invalidate(self._cache_scope, meeting_id)
             threading.Thread(
-                target=self._run_queued_build, args=(meeting_id, list(files or []), manual, lock),
-                name=f"kb-build-{meeting_id}", daemon=True,
+                target=self._run_queued_build,
+                args=(meeting_id, list(files or []), manual, lock, source, meeting_key),
+                name=f"kb-{source}-{meeting_id}", daemon=True,
             ).start()
         except Exception:
             _release_build_lock(self._cache_root, meeting_id)
             raise
+        if source == "memory":
+            return {"provider": self.name, "meeting_id": meeting_id,
+                    "source": "memory", "queued": True, "meeting_key": meeting_key}
         return self.status(meeting_id)
 
-    def _run_queued_build(self, meeting_id, files, manual, lock):
+    def _run_queued_build(self, meeting_id, files, manual, lock, source="pack",
+                          meeting_key=""):
         try:
-            self._build_job(meeting_id, files, manual)
+            self._build_job(meeting_id, files, manual, source=source,
+                            meeting_key=meeting_key)
         finally:
             _release_build_lock(self._cache_root, meeting_id)
 
-    def build(self, meeting_id: str, files: List[str], manual: str = "") -> Dict:
-        """Synchronous build, used by tests and scripts."""
+    def build(self, meeting_id: str, files: List[str], manual: str = "",
+              source: str = "pack", meeting_key: str = "") -> Dict:
+        """Synchronous build, used by the close hook, tests and scripts."""
         meeting_id = validate_meeting_id(meeting_id)
+        source = "memory" if str(source) == "memory" else "pack"
         lock = _lock_for(self._cache_root, meeting_id)
         lock.acquire()
         try:
-            return self._build_job(meeting_id, list(files or []), manual)
+            return self._build_job(meeting_id, list(files or []), manual,
+                                   source=source, meeting_key=meeting_key)
         finally:
             _release_build_lock(self._cache_root, meeting_id)
 
-    def _build_job(self, meeting_id: str, files: List[str], manual: str) -> Dict:
+    def _memory_build_job(self, meeting_id: str, meeting_key: str) -> Dict:
+        """Ingest one closed run; failures are recorded, never swallowed."""
+        if not kb_memory.enabled():
+            return {"provider": self.name, "meeting_id": meeting_id,
+                    "source": "memory", "skipped": "disabled"}
+        try:
+            result = kb_memory.ingest_meeting(meeting_id, meeting_key, self.db_path)
+            _invalidate(self._cache_scope, meeting_id)
+            return {"provider": self.name, **result}
+        except Exception as exc:
+            logger.exception("[KB] memory ingest failed for %s:", meeting_key)
+            try:
+                kb_memory.mark_ingest(meeting_key, meeting_id, "error", self.db_path,
+                                      error=str(exc)[:500])
+                _invalidate(self._cache_scope, meeting_id)
+            except Exception:
+                logger.exception("[KB] memory ingest error state failed:")
+            return {"provider": self.name, "meeting_id": meeting_id,
+                    "source": "memory", "ok": False, "error": str(exc)[:300]}
+
+    def _build_job(self, meeting_id: str, files: List[str], manual: str,
+                   source: str = "pack", meeting_key: str = "") -> Dict:
+        if source == "memory":
+            return self._memory_build_job(meeting_id, meeting_key)
         path = self._dir(meeting_id)
         path.mkdir(parents=True, exist_ok=True)
         try:
@@ -767,10 +865,17 @@ class LocalPackProvider:
         key = (self._cache_scope, meeting_id)
         while True:
             pack = self._pack(meeting_id)
-            if not pack or pack.get("status") != "ready":
+            memory_live = False
+            if kb_memory.enabled():
+                try:
+                    memory_live = kb_memory.active_count(meeting_id, self.db_path) > 0
+                except Exception as exc:
+                    logger.warning("[KB] memory index check failed: %s", exc)
+                    memory_live = False
+            if not (pack and pack.get("status") == "ready") and not memory_live:
                 self.last_index_hit = False
                 return None
-            stamp = pack.get("updated_at") or 0
+            stamp = (pack.get("updated_at") or 0) if pack else 0
             with _CACHE_LOCK:
                 cached = _INDEX_CACHE.get(key)
                 if cached and cached.get("stamp") == stamp:
@@ -792,8 +897,10 @@ class LocalPackProvider:
                     # Pack metadata and chunks come from separate DB reads. Do
                     # not label new chunks with a retired stamp (or vice versa).
                     current = get_pack(meeting_id, self.db_path)
-                    valid = (current and current.get("status") == "ready"
-                             and (current.get("updated_at") or 0) == stamp)
+                    valid = (bool(current) and (current.get("updated_at") or 0) == stamp
+                             and (current.get("status") == "ready"
+                                  or (kb_memory.enabled()
+                                      and kb_memory.active_count(meeting_id, self.db_path) > 0)))
                     with _CACHE_LOCK:
                         if _INDEX_FLIGHTS.get(key) is not flight:
                             index = _INDEX_RETRY
@@ -821,6 +928,7 @@ class LocalPackProvider:
         df: Dict[str, int] = {}
         total_len = 0
         for item in load_chunks(meeting_id, self.db_path):
+            item.setdefault("source", "pack")
             item["_tokens"] = tokens(item.get("text", ""))
             item["_tf"] = {}
             for token in item["_tokens"]:
@@ -877,8 +985,8 @@ class LocalPackProvider:
         return True
 
     def _score(self, meeting_id: str, query: str, top_k: int, max_chars: int,
-               filters: Optional[Dict]) -> List[Dict]:
-        """BM25 scoring only; returns plain dicts so they can be cached."""
+               filters: Optional[Dict], sources: Tuple[str, ...] = ("pack",)) -> List[Dict]:
+        """BM25 scoring over one partition ("pack" / "memory")."""
         index = self._load_index(meeting_id)
         if not index or not index["chunks"]:
             return []
@@ -895,6 +1003,8 @@ class LocalPackProvider:
         )
         scored = []
         for chunk in index["chunks"]:
+            if str(chunk.get("source") or "pack") not in sources:
+                continue
             if not self._matches_filters(chunk, filters):
                 continue
             tf = chunk["_tf"]
@@ -927,7 +1037,7 @@ class LocalPackProvider:
             if len(text) > remaining:
                 text = text[:remaining].rstrip() + "…"
             used += len(text)
-            items.append({
+            item = {
                 "chunk_id": chunk["chunk_id"],
                 "doc_id": chunk.get("doc_id", ""),
                 "title": chunk.get("title", ""),
@@ -936,17 +1046,65 @@ class LocalPackProvider:
                 "text": text,
                 "score": float(score),
                 "uri": chunk.get("uri", ""),
-            })
+                "source": chunk.get("source") or "pack",
+            }
+            if item["source"] == "memory":
+                item.update({
+                    "memory_id": chunk.get("memory_id") or chunk["chunk_id"],
+                    "meeting_key": chunk.get("meeting_key") or "",
+                    "meeting_title": chunk.get("memory_title") or "",
+                    "created_at": chunk.get("memory_created_at") or "",
+                    "source_quote": chunk.get("memory_quote") or "",
+                })
+            items.append(item)
             if used >= max_chars:
                 break
         return items
+
+    def _score_all(self, meeting_id: str, query: str, top_k: int, max_chars: int,
+                   filters: Optional[Dict]) -> List[Dict]:
+        """Two-way recall: meeting memory first when asked to recap, else pack.
+
+        Each partition is scored from the same BM25 index; the memory route
+        gets its own small budget so it cannot be drowned by pack chunks.
+        """
+        memory_items: List[Dict] = []
+        recap = False
+        if kb_memory.enabled():
+            memory_budget = min(_MEMORY_EVIDENCE_CHARS, max(120, max_chars // 2))
+            memory_items = self._score(
+                meeting_id, query, _MEMORY_TOP_K, memory_budget, filters,
+                sources=("memory",))
+            recap = kb_memory.has_recap_cue(query)
+            if not memory_items and recap:
+                used = 0
+                for row in kb_memory.recap_rows(
+                        meeting_id, query, min(_MEMORY_TOP_K, max(1, top_k)), self.db_path):
+                    if not self._matches_filters(row, filters):
+                        continue
+                    remaining = memory_budget - used
+                    if remaining <= 80:
+                        break
+                    text = row.get("text") or ""
+                    if len(text) > remaining:
+                        text = text[:remaining].rstrip() + "…"
+                    item = dict(row)
+                    item["text"] = text
+                    memory_items.append(item)
+                    used += len(text)
+        memory_used = sum(len(item.get("text") or "") for item in memory_items)
+        pack_budget = max_chars - memory_used
+        pack_items = (self._score(meeting_id, query, top_k, pack_budget, filters,
+                                  sources=("pack",))
+                      if pack_budget > 80 else [])
+        return (memory_items + pack_items) if recap else (pack_items + memory_items)
 
     def _score_to_cache(self, key, meeting_id, query, top_k, max_chars, filters, ttl_s):
         # Take this before scoring (including an empty/missing pack). A build
         # or delete can complete before this caller gets to publish its result.
         with _CACHE_LOCK:
             generation = _QUERY_GENERATIONS.setdefault(key[:2], _QueryGeneration())
-        items = self._score(meeting_id, query, top_k, max_chars, filters)
+        items = self._score_all(meeting_id, query, top_k, max_chars, filters)
         self._cache_put(key, items, ttl_s, generation)
         return items
 
@@ -995,6 +1153,7 @@ class LocalPackProvider:
         self.last_deadline_ms = int(deadline_ms or 0)
         self.last_deadline_exceeded = False
         self.last_cache_hit = False
+        self._maybe_ingest_closed(meeting_id)
         if not query:
             self.last_retrieve_ms = 0.0
             return []
@@ -1100,6 +1259,89 @@ class LocalPackProvider:
 
     def brief(self, meeting_id: str) -> str:
         return str(self._pack(validate_meeting_id(meeting_id)).get("brief_md") or "")
+
+    # ── meeting memory (#332) ─────────────────────────────────
+    def memory_list(self, meeting_id: Optional[str] = None, include_deleted: bool = True,
+                    limit: int = 200) -> List[Dict]:
+        if meeting_id:
+            meeting_id = validate_meeting_id(meeting_id)
+        return kb_memory.list_memories(meeting_id, include_deleted, limit, self.db_path)
+
+    def memory_ingests(self, meeting_id: Optional[str] = None, limit: int = 50) -> List[Dict]:
+        if meeting_id:
+            meeting_id = validate_meeting_id(meeting_id)
+        return kb_memory.ingest_state(meeting_id, self.db_path, limit)
+    def memory_counts(self, meeting_id: Optional[str] = None) -> Dict:
+        if meeting_id:
+            meeting_id = validate_meeting_id(meeting_id)
+        return kb_memory.counts(meeting_id, self.db_path)
+
+    @staticmethod
+    def memory_enabled() -> bool:
+        return kb_memory.enabled()
+
+    def _memory_locked(self, meeting_id: str):
+        lock = _lock_for(self._cache_root, meeting_id)
+        lock.acquire()
+        return lock
+
+    def memory_delete(self, memory_id: Optional[str] = None,
+                      meeting_id: Optional[str] = None) -> Optional[Dict]:
+        if meeting_id:
+            meeting_id = validate_meeting_id(meeting_id)
+        scope = meeting_id
+        if memory_id:
+            row = kb_memory.get_memory(memory_id, self.db_path)
+            if not row:
+                return None
+            scope = row["meeting_id"]
+        if not scope:
+            return None
+        lock = self._memory_locked(scope)
+        try:
+            result = kb_memory.set_deleted(memory_id=memory_id, meeting_id=meeting_id,
+                                           deleted=True, db_path=self.db_path)
+            if result:
+                kb_memory.refresh_scope(result.get("meeting_ids") or [], self.db_path)
+                _invalidate(self._cache_scope, scope)
+            return result
+        finally:
+            _release_build_lock(self._cache_root, scope)
+
+    def memory_restore(self, memory_id: Optional[str] = None,
+                       meeting_id: Optional[str] = None) -> Optional[Dict]:
+        if meeting_id:
+            meeting_id = validate_meeting_id(meeting_id)
+        scope = meeting_id
+        if memory_id:
+            row = kb_memory.get_memory(memory_id, self.db_path)
+            if not row:
+                return None
+            scope = row["meeting_id"]
+        if not scope:
+            return None
+        lock = self._memory_locked(scope)
+        try:
+            result = kb_memory.set_deleted(memory_id=memory_id, meeting_id=meeting_id,
+                                           deleted=False, db_path=self.db_path)
+            if result:
+                kb_memory.refresh_scope(result.get("meeting_ids") or [], self.db_path)
+                _invalidate(self._cache_scope, scope)
+            return result
+        finally:
+            _release_build_lock(self._cache_root, scope)
+
+    def memory_write(self, meeting_id: str, entries: List[Dict],
+                     meeting_key: str = "", meeting_title: str = "") -> Dict:
+        meeting_id = validate_meeting_id(meeting_id)
+        lock = self._memory_locked(meeting_id)
+        try:
+            result = kb_memory.write_entries(meeting_id, entries, meeting_key,
+                                             meeting_title, self.db_path)
+            _invalidate(self._cache_scope, meeting_id)
+            return result
+        finally:
+            _release_build_lock(self._cache_root, meeting_id)
 
     def delete(self, meeting_id: str) -> None:
         meeting_id = validate_meeting_id(meeting_id)

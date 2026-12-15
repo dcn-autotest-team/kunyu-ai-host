@@ -1,0 +1,229 @@
+"""固定台词缓存：按 avatar+voice 的状态 + 异步手动预热（#346）。
+
+独立路由模块，不往 ``server/show_routes.py`` 加路径，也不改 8002 引擎：
+
+- ``GET  /api/show/fixed-cache`` 读既有 ClipStore，返回已预热/期望/缺失/任务/失败原因；
+- ``POST /api/show/fixed-cache/prewarm`` 触发既有 ``avatars.fixed_cache_prebuild``
+  （202，同一组合运行中再次触发幂等返回 ``already_running=true``）。
+
+缓存 key 含音色：换音色后旧 clip 全部 miss，固定台词逐条现场合成（首声慢 1–3 秒）。
+这里不开自动预热入口；换音色时由页面提示 + 一键触发。
+"""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import os
+
+from aiohttp import web
+
+from utils.logger import logger
+
+FIXED_CACHE_SERVICE = web.AppKey("fixed_cache_service", object)
+
+
+def _control_token() -> str:
+    return (os.getenv("KUNYU_CONTROL_TOKEN") or os.getenv("EVENT_CONTROL_TOKEN") or "").strip()
+
+
+def _authorized(request: web.Request) -> bool:
+    token = _control_token()
+    if not token:
+        return True
+    return hmac.compare_digest(str(request.headers.get("X-Control-Token", "")), token)
+
+
+def _no_store(payload, status: int = 200) -> web.Response:
+    return web.json_response(payload, status=status, headers={"Cache-Control": "no-store"})
+
+
+def _unauthorized() -> web.Response:
+    return _no_store({"code": "unauthorized", "message": "invalid control token"}, 401)
+
+
+class _FixedCacheBadRequest(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+    def response(self) -> web.Response:
+        return _no_store({"code": self.code, "message": self.message}, self.status)
+
+
+def _fixed_cache_opt(request: web.Request, name: str, default):
+    return getattr(request.app.get("opt"), name, default)
+
+
+def _fixed_cache_target(request: web.Request, *, avatar=None, voice=None) -> tuple:
+    """Resolve and validate avatar+voice; explicit empty strings are rejected."""
+    avatar_id = avatar if avatar is not None else _fixed_cache_opt(request, "avatar_id", "")
+    avatar_id = str(avatar_id or "").strip()
+    if not avatar_id:
+        raise _FixedCacheBadRequest(
+            400, "invalid_avatar", "avatar 不能为空（当前服务也没有默认形象）")
+    if len(avatar_id) > 64:
+        raise _FixedCacheBadRequest(400, "invalid_avatar", "avatar 名字过长")
+    try:
+        from server.avatar_paths import avatar_directory
+        avatar_directory(".", avatar_id)  # 只校验名字是否安全，不要求目录存在
+    except ValueError:
+        raise _FixedCacheBadRequest(400, "invalid_avatar", "avatar 非法")
+    if voice is None:
+        from server import programme_state
+        voice = (programme_state.programme_voice()
+                 or str(_fixed_cache_opt(request, "REF_FILE", "") or ""))
+    voice = str(voice or "").strip()
+    try:
+        from tts.voice_guard import require_voice
+        voice = require_voice(voice, source="voice")
+    except ValueError as exc:
+        raise _FixedCacheBadRequest(400, "invalid_voice", str(exc))
+    return avatar_id, voice
+
+
+def _fixed_cache_kinds() -> tuple:
+    from avatars.fixed_cache_player import cache_kinds
+    return cache_kinds()
+
+
+def _fixed_cache_dir() -> str:
+    return os.getenv("HOST_FIXED_CACHE_DIR", "meeting_host/cache")
+
+
+def _fixed_cache_engine(request: web.Request) -> str:
+    # 播放器用 opt.tts 作为缓存 key 的 tts_engine，预热必须与它逐字一致。
+    return str(_fixed_cache_opt(request, "tts", "omnitts") or "omnitts")
+
+
+def _fixed_cache_guard(app_url: str, allow_unknown: bool) -> dict:
+    """同 idle_guard，但在进程内读 runner，避免自调用 /api/host/status 时
+    被控制令牌挡成 401 而误判「无法确认空闲」。"""
+    try:
+        from host.runner import runner
+        data = runner.status() or {}
+    except Exception as exc:  # noqa: BLE001
+        if allow_unknown:
+            return {"ok": False, "error": str(exc), "allowed": True}
+        raise SystemExit(f"refuse: cannot verify idle ({exc})")
+    brain = data.get("brain") or {}
+    state = brain.get("state") if isinstance(brain, dict) else None
+    busy = bool(data.get("running")) or state in ("discussing", "closing")
+    if busy:
+        raise SystemExit(
+            f"refuse: meeting live (running={data.get('running')} state={state})")
+    return {"ok": True, "running": data.get("running"), "state": state}
+
+
+def _fixed_cache_runtime(request: web.Request, voice: str) -> dict:
+    """Build the shipped TTS/render clients for one prewarm batch."""
+    from avatars import fixed_cache_build as build
+
+    tts_server = str(_fixed_cache_opt(request, "TTS_SERVER", "")
+                     or os.getenv("TTS_SERVER", "http://127.0.0.1:8002"))
+    language = str(_fixed_cache_opt(request, "omni_tts_language", "Auto") or "Auto")
+    task_type = str(_fixed_cache_opt(request, "omni_tts_task_type", "Base") or "Base")
+    try:
+        initial_frames = int(
+            _fixed_cache_opt(request, "omni_tts_initial_codec_chunk_frames", 0) or 0)
+    except (TypeError, ValueError):
+        initial_frames = 0
+    if initial_frames <= 0:
+        initial_frames = 8  # 与 fixed_cache_prebuild CLI 默认一致
+    render_url = str(_fixed_cache_opt(request, "render_url", "")
+                     or os.getenv("RENDER_URL", "http://127.0.0.1:18830"))
+    cache_dir = _fixed_cache_dir()
+
+    def synth(text: str):
+        return build._audio_from_tts(text, tts_server, voice, language,
+                                     task_type, initial_frames, cache_dir)
+
+    def render(audio):
+        return build.render_mp4(audio, render_url)
+
+    return {"synth_fn": synth, "render_fn": render, "cache_dir": cache_dir}
+
+
+def _fixed_cache_service(request: web.Request):
+    from avatars import fixed_cache_admin
+    service = request.app.get(FIXED_CACHE_SERVICE)
+    if service is None:
+        service = fixed_cache_admin.service
+        request.app[FIXED_CACHE_SERVICE] = service
+    return service
+
+
+async def show_fixed_cache_get(request: web.Request) -> web.Response:
+    """GET /api/show/fixed-cache[?avatar=&voice=] — 当前组合的缓存状态。"""
+    if not _authorized(request):
+        return _unauthorized()
+    try:
+        avatar_id, voice = _fixed_cache_target(
+            request, avatar=request.query.get("avatar"),
+            voice=request.query.get("voice"))
+    except _FixedCacheBadRequest as exc:
+        return exc.response()
+    service = _fixed_cache_service(request)
+    try:
+        data = await asyncio.to_thread(
+            service.status, avatar_id=avatar_id, voice=voice,
+            kinds=_fixed_cache_kinds(), cache_dir=_fixed_cache_dir(),
+            tts_engine=_fixed_cache_engine(request))
+    except Exception:  # noqa: BLE001 - 只读扫描失败也要给可见错误
+        logger.exception("[FixedCache] status failed avatar=%s voice=%s",
+                         avatar_id, voice)
+        return _no_store({"code": "unavailable",
+                          "message": "固定台词缓存状态读取失败"}, 503)
+    return _no_store({"code": 0, "data": data})
+
+
+async def show_fixed_cache_prewarm_post(request: web.Request) -> web.Response:
+    """POST /api/show/fixed-cache/prewarm — 异步预热，202 + 任务快照。"""
+    if not _authorized(request):
+        return _unauthorized()
+    try:
+        body = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except ValueError:
+        return _no_store({"code": "invalid", "message": "invalid JSON"}, 400)
+    if not isinstance(body, dict):
+        return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
+    force = body.get("force", False)
+    if not isinstance(force, bool):
+        return _no_store({"code": "invalid", "message": "force must be a boolean"}, 400)
+    try:
+        avatar_id, voice = _fixed_cache_target(
+            request, avatar=body.get("avatar"), voice=body.get("voice"))
+    except _FixedCacheBadRequest as exc:
+        return exc.response()
+    kinds = _fixed_cache_kinds()
+    from avatars.fixed_cache_prebuild import load_sources
+    items = await asyncio.to_thread(load_sources, source="cache",
+                                    avatar_id=avatar_id, kinds=kinds,
+                                    source_dir=_fixed_cache_dir())
+    if not items:
+        return _no_store({
+            "code": "no_source",
+            "message": "缓存里没有该形象的固定台词文本可复制；先保留一个已缓存音色，"
+                       "或用 deploy/agent/deploy.sh prebuild-cache --from seed 建一次。",
+            "data": {"avatar": avatar_id, "voice": voice, "kinds": list(kinds)},
+        }, 409)
+    runtime = _fixed_cache_runtime(request, voice)
+    service = _fixed_cache_service(request)
+    started = service.start(
+        avatar_id=avatar_id, voice=voice, items=items, kinds=kinds,
+        cache_dir=runtime["cache_dir"], tts_engine=_fixed_cache_engine(request),
+        synth_fn=runtime["synth_fn"], render_fn=runtime["render_fn"],
+        guard_fn=_fixed_cache_guard, force=force,
+        app_url=os.getenv("HOST_SERVER_URL", "https://127.0.0.1:8010"))
+    return _no_store({"code": 0, "data": started}, 202)
+
+
+def setup_fixed_cache_routes(app: web.Application) -> None:
+    from avatars import fixed_cache_admin
+    # 进程内任务表随 app 生命周期；磁盘上只有既有 ClipStore，无新状态文件。
+    app[FIXED_CACHE_SERVICE] = fixed_cache_admin.PrewarmService()
+    app.router.add_get("/api/show/fixed-cache", show_fixed_cache_get)
+    app.router.add_post("/api/show/fixed-cache/prewarm", show_fixed_cache_prewarm_post)

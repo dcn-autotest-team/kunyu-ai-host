@@ -849,6 +849,22 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[KB] failed to register kb routes: %s", e)
 
+    # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
+    try:
+        from server.kb_brief_routes import setup_kb_brief_routes
+        setup_kb_brief_routes(app)
+        logger.info("[KB] pre-meeting brief enabled at /api/kb/brief")
+    except Exception as e:
+        logger.warning("[KB] failed to register brief route: %s", e)
+
+    # 会议记忆管理接口（#332）：列表 / 软删 / 恢复 / 结构化写入。
+    try:
+        from server.kb_memory_routes import setup_kb_memory_routes
+        setup_kb_memory_routes(app)
+        logger.info("[KB] meeting memory enabled at /api/kb/memory")
+    except Exception as e:
+        logger.warning("[KB] failed to register memory routes: %s", e)
+
     # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
     try:
         from server.monitor_routes import setup_monitor_routes
@@ -914,6 +930,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[SHOW] failed to register show routes: %s", e)
 
+    # 固定台词缓存状态/手动预热（#346）：独立模块，不占用 show_routes.py。
+    try:
+        from server.fixed_cache_routes import setup_fixed_cache_routes
+        setup_fixed_cache_routes(app)
+        logger.info("[FIXEDCACHE] status/prewarm enabled at /api/show/fixed-cache")
+    except Exception as e:
+        logger.warning("[FIXEDCACHE] failed to register fixed cache routes: %s", e)
+
     # 会议实例生命周期：权威 instance_id（= 节目会话 id）留档与起停
     try:
         from server.meeting_routes import setup_meeting_routes
@@ -921,6 +945,14 @@ def setup_routes(app):
         logger.info("[MEETING] lifecycle routes enabled")
     except Exception as e:
         logger.warning("[MEETING] failed to register meeting routes: %s", e)
+
+    # 会议模板与复用（#338）：我的模板只存环节/时长/要点，独立于 meeting_host/
+    try:
+        from server.template_routes import setup_template_routes
+        setup_template_routes(app)
+        logger.info("[TEMPLATE] meeting template routes enabled at /api/templates")
+    except Exception as e:
+        logger.warning("[TEMPLATE] failed to register template routes: %s", e)
 
     from server.history_routes import setup_history_routes
     setup_history_routes(app)
