@@ -377,8 +377,13 @@ class Handler(BaseHTTPRequestHandler):
     config = None
 
     def log_message(self, fmt, *args):
-        # Keep a short access log; no Authorization header, query tokens, or credentials.
+        # Keep a short access log: no Authorization header, no query tokens, and
+        # no share token even though the bearer credential travels in the path.
         path = urlsplit(self.path).path
+        share_api = self.config.prefix + "/api/public/minutes/"
+        if path.startswith(share_api):
+            token, sep, tail = path[len(share_api):].partition("/")
+            path = share_api + ("<token>" + sep + tail if token else "")
         sys.stderr.write("[%s] %s %s\n" % (time.strftime("%H:%M:%S"), self.command, path))
 
     def _authorized(self):

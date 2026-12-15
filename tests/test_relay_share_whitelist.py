@@ -187,11 +187,15 @@ class RelayShareWhitelistTests(unittest.TestCase):
         log = io.StringIO()
         with redirect_stderr(log):
             status, _, _ = self.fetch("/kunyu/after-meeting.html?t=" + SHARE_TOKEN)
-        self.assertEqual(status, 200)
+            self.assertEqual(status, 200)
+            status, _, _ = self.fetch("/kunyu/api/public/minutes/" + SHARE_TOKEN
+                                      + "/recording")
+            self.assertEqual(status, 200)
         text = log.getvalue()
         self.assertNotIn(SHARE_TOKEN, text)
         self.assertNotIn("t=", text)
         self.assertIn("/kunyu/after-meeting.html", text)
+        self.assertIn("/kunyu/api/public/minutes/<token>/recording", text)
 
 
 class PublicSharePathTests(unittest.TestCase):
