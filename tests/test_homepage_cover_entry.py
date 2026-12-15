@@ -14,6 +14,7 @@ except ImportError:
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 BASE = "https://stage.test/kunyu"
+FIRST = "/assets/templates/stage-covers/cover-1.webp"
 THIRD = "/assets/templates/stage-covers/cover-3.webp"
 CUSTOM = "/api/stage/covers/file/" + "a" * 32 + ".webp"
 
@@ -133,6 +134,74 @@ class CoverEntryBrowser(unittest.TestCase):
         self.assertLessEqual(p.locator("#coverDots").evaluate("e => e.getBoundingClientRect().right"), 320)
         p.locator("#coverExperience").tap()
         self.assert_menu()
+
+    def test_automatic_rotation_skips_unavailable_covers_on_both_surfaces(self):
+        p = self.page
+        p.set_viewport_size({"width": 390, "height": 844})
+        p.emulate_media(reduced_motion="no-preference")
+        corrupt = CUSTOM.replace("a" * 32, "b" * 32)
+        p.route(BASE + CUSTOM, lambda r: r.fulfill(status=404))
+        p.route(BASE + corrupt, lambda r: r.fulfill(content_type="image/webp", body=b"bad image"))
+        self.covers = [THIRD, CUSTOM, corrupt, FIRST]
+        p.goto(BASE + "/index.html?theme=dark")
+        p.locator("#coverDots button").nth(3).wait_for()
+        # 实际等一轮，两个画面应从第三张内置图直接到第一张，而不是空背景。
+        p.wait_for_function("""() => ['videoEmpty', 'bigscreenEmpty'].every(id =>
+            document.querySelector('#' + id + ' .is-active')?.style.backgroundImage.includes('cover-1.webp')
+            && document.querySelector('#' + id + ' [aria-selected=true]')?.dataset.cover === '3')""",
+                            timeout=12500)
+        self.assertEqual(p.locator("#coverDots button:visible").count(), 2)
+        p.locator("#coverDots button").first.tap()
+        p.locator("#videoEmpty .is-active .cover-printed").wait_for()
+        p.locator("#coverExperience").tap()
+        self.assert_menu()
+
+    def test_slow_image_cannot_blank_standby_and_joins_after_decoding(self):
+        p = self.page
+        pending = []
+        p.route(BASE + CUSTOM, lambda r: pending.append(r))
+        self.covers = [THIRD, CUSTOM]
+        p.goto(BASE + "/index.html?theme=light", wait_until="domcontentloaded")
+        p.locator("#videoEmpty .is-active .cover-printed").wait_for()
+        dot = p.locator("#coverDots button").nth(1)
+        self.assertTrue(dot.is_disabled())
+        self.assertTrue(p.locator("#showBlackout").is_hidden())
+        for route in pending:
+            route.fulfill(path=WEB / FIRST.lstrip("/"))
+        dot.tap()
+        self.assertIn(CUSTOM, p.locator("#videoEmpty .is-active").evaluate("e => e.style.backgroundImage"))
+        self.assertEqual(self.errors, [])
+
+    def test_broken_custom_first_and_builtin_second_keep_a_usable_home(self):
+        p = self.page
+        self.covers = [CUSTOM]
+        p.route(BASE + CUSTOM, lambda r: r.fulfill(status=404))
+        p.route(BASE + FIRST.replace("-1.webp", "-2.webp"), lambda r: r.fulfill(status=404))
+        p.goto(BASE + "/index.html")
+        p.locator("#coverDots button").nth(1).wait_for(state="hidden")
+        self.assertIn("cover-1.webp", p.locator("#videoEmpty .is-active").evaluate("e => e.style.backgroundImage"))
+        p.locator("#coverDots button").nth(2).tap()
+        p.locator("#videoEmpty .is-active .cover-printed").wait_for()
+        p.locator("#coverExperience").tap()
+        self.assert_menu()
+
+    def test_late_config_does_not_resume_rotation_during_connection(self):
+        p = self.page
+        p.emulate_media(reduced_motion="no-preference")
+        pending = []
+        p.route(BASE + "/api/stage/covers", lambda r: pending.append(r))
+        p.goto(BASE + "/index.html")
+        p.wait_for_function("!!stageCover.timer")
+        p.evaluate("updateStatus('connecting')")
+        self.assertEqual(len(pending), 1)
+        pending[0].fulfill(json={"data": {"slides": [{"url": THIRD}, {"url": FIRST}]}})
+        p.wait_for_function("""() => document.querySelectorAll('#coverDots button').length === 2
+            && document.querySelectorAll('#coverDots button:enabled').length === 2""")
+        self.assertTrue(p.locator("#coverExperience").is_hidden())
+        self.assertFalse(p.evaluate("!!stageCover.timer"))
+        p.evaluate("updateStatus('idle')")
+        p.wait_for_function("!!stageCover.timer")
+        self.assertEqual(self.errors, [])
 
     def test_program_output_closes_cover_menu_without_hidden_focus(self):
         p = self.page
