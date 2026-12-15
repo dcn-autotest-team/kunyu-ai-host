@@ -891,6 +891,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[KB] failed to register memory routes: %s", e)
 
+    # 拒答问题清单只读接口（#344）：/api/kb/open-questions
+    try:
+        from server.kb_open_question_routes import setup_kb_open_question_routes
+        setup_kb_open_question_routes(app)
+        logger.info("[KB] refused-question list enabled at /api/kb/open-questions")
+    except Exception as e:
+        logger.warning("[KB] failed to register open-question route: %s", e)
+
     # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
     try:
         from server.monitor_routes import setup_monitor_routes
