@@ -329,6 +329,29 @@ def hotwords_param() -> str:
     return ",".join(current_hotwords())
 
 
+# ─── ASR 注入方式（#417）────────────────────────────────────────────────
+# 8001 的 vLLM qwen3-asr 接受 hotwords 字段但不消费；它可用的上下文通道是
+# OpenAI 转写接口的 prompt 字段（vLLM 映射成 stt_params.request_prompt，
+# 拼进 system turn）。field 保持 #324 现状；prompt/off 是可选开关，
+# 默认 field，未配置时请求体不变。改默认值需产品/部署决策。
+HOTWORDS_MODES = ("field", "prompt", "off")
+DEFAULT_HOTWORDS_MODE = "field"
+
+
+def hotwords_mode() -> str:
+    """HOST_ASR_HOTWORDS_MODE 的值；未配置或拼错时按 field（现状）。"""
+    raw = (os.getenv("HOST_ASR_HOTWORDS_MODE") or "").strip().lower()
+    if not raw:
+        return DEFAULT_HOTWORDS_MODE
+    if raw not in HOTWORDS_MODES:
+        logger.warning(
+            "[VOCAB] invalid HOST_ASR_HOTWORDS_MODE=%r; using %s",
+            raw, DEFAULT_HOTWORDS_MODE,
+        )
+        return DEFAULT_HOTWORDS_MODE
+    return raw
+
+
 def aliases(meeting_id: Optional[str] = None) -> Dict[str, str]:
     """KB query-side map {spoken variant: canonical term} (replace semantics)."""
     out: Dict[str, str] = {}

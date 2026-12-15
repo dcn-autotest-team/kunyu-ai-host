@@ -11,6 +11,7 @@ Run from repo root:
 import asyncio
 import io
 import json
+import os
 import tempfile
 import unittest
 import wave
@@ -78,6 +79,9 @@ class AsrHotwordsTest(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="asr-hotwords-")
         self.patch = mock.patch.object(vocab, "VOCAB_DIR", Path(self.tmp.name))
         self.patch.start()
+        self.env_patch = mock.patch.dict(os.environ)
+        self.env_patch.start()
+        os.environ.pop("HOST_ASR_HOTWORDS_MODE", None)
         vocab.set_active_meeting(None)
 
         self.backend = RecordingBackend()
@@ -103,6 +107,7 @@ class AsrHotwordsTest(unittest.IsolatedAsyncioTestCase):
             redirect.stop()
         vocab.set_active_meeting(None)
         self.patch.stop()
+        self.env_patch.stop()
         await self.client.close()
         self.tmp.cleanup()
 
@@ -143,17 +148,76 @@ class AsrHotwordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(form.get("hotwords"), "鲲泰")
 
     async def test_empty_glossary_keeps_the_request_byte_identical(self):
-        text = await asyncio.to_thread(QwenASR(on_final=lambda t: None)._transcribe,
-                                       _wav_bytes())
+        # 空词表：三种模式都不加字段，请求体与改动前一致。
+        for mode in ("field", "prompt", "off"):
+            with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": mode}):
+                text = await asyncio.to_thread(
+                    QwenASR(on_final=lambda t: None)._transcribe, _wav_bytes())
+            self.assertEqual(text, "测试文本")
+            _, form, _ = self.backend.calls[-1]
+            self.assertNotIn("hotwords", form)
+            self.assertNotIn("prompt", form)
+            self.assertEqual(set(form),
+                             {"model", "language", "response_format", "file"}, mode)
+
+            with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": mode}):
+                await asyncio.to_thread(
+                    KuntaiASR(on_final=lambda t: None)._transcribe, _wav_bytes())
+            _, form, _ = self.backend.calls[-1]
+            self.assertNotIn("hotwords", form)
+            self.assertEqual(set(form), {"file"}, mode)
+
+    # ── 注入方式（#417）：field 默认 / prompt / off ─────────────────────
+    async def test_qwen_prompt_mode_puts_the_glossary_into_prompt(self):
+        self._glossary([{"term": "鲲泰", "synonyms": ["KunTai"]}],
+                       [{"term": "鲲台"}])
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "prompt"}):
+            text = await asyncio.to_thread(QwenASR(on_final=lambda t: None)._transcribe,
+                                           _wav_bytes())
+        self.assertEqual(text, "测试文本")
+        _, form, _ = self.backend.calls[-1]
+        self.assertEqual(form.get("prompt"), "鲲泰,KunTai,鲲台")
+        self.assertNotIn("hotwords", form)
+        self.assertEqual(set(form),
+                         {"model", "language", "response_format", "file", "prompt"})
+
+    async def test_qwen_off_mode_sends_no_glossary_fields(self):
+        self._glossary([{"term": "鲲泰"}])
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "off"}):
+            text = await asyncio.to_thread(QwenASR(on_final=lambda t: None)._transcribe,
+                                           _wav_bytes())
         self.assertEqual(text, "测试文本")
         _, form, _ = self.backend.calls[-1]
         self.assertNotIn("hotwords", form)
+        self.assertNotIn("prompt", form)
         self.assertEqual(set(form), {"model", "language", "response_format", "file"})
 
-        await asyncio.to_thread(KuntaiASR(on_final=lambda t: None)._transcribe,
-                                _wav_bytes())
+    async def test_qwen_unknown_mode_keeps_the_field_body(self):
+        self._glossary([{"term": "鲲泰"}])
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "hotwordz"}):
+            await asyncio.to_thread(QwenASR(on_final=lambda t: None)._transcribe,
+                                    _wav_bytes())
         _, form, _ = self.backend.calls[-1]
-        self.assertNotIn("hotwords", form)
+        self.assertEqual(form.get("hotwords"), "鲲泰")
+        self.assertNotIn("prompt", form)
+
+    async def test_kuntai_prompt_and_off_modes_send_nothing(self):
+        # 18800 /asr 只声明 file：没有 prompt/热词通道，不发送引擎会忽略的字段。
+        self._glossary([{"term": "鲲泰"}])
+        for mode in ("prompt", "off"):
+            with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": mode}):
+                await asyncio.to_thread(KuntaiASR(on_final=lambda t: None)._transcribe,
+                                        _wav_bytes())
+            _, form, _ = self.backend.calls[-1]
+            self.assertEqual(set(form), {"file"}, mode)
+
+    async def test_sensevoice_retry_prompt_mode_sends_nothing(self):
+        self._glossary([{"term": "鲲泰"}])
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "prompt"}):
+            text = await asyncio.to_thread(
+                QwenASR(on_final=lambda t: None)._retry_sensevoice, _wav_bytes())
+        self.assertEqual(text, "鲲语")
+        _, form, _ = self.backend.calls[-1]
         self.assertEqual(set(form), {"file"})
 
     # ── 本机 /api/asr：local_asr 客户端带词表 ────────────────────────
@@ -225,6 +289,54 @@ class AsrHotwordsTest(unittest.IsolatedAsyncioTestCase):
             await ws.receive_json(timeout=2)
         self.assertNotIn("hotwords", self.backend.calls[-1][1])
         self.assertEqual(set(self.backend.calls[-1][1]), {"model", "language", "file"})
+
+    async def test_server_prompt_mode_forwards_the_prompt_field(self):
+        self._glossary([{"term": "鲲泰"}])
+        module = load_asr_server()
+        module.ASR_URL = str(self.server.make_url("")).rstrip("/")
+        app = web.Application()
+        app.router.add_get("/asr", module.asr_websocket_handler)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "prompt"}):
+            async with client.ws_connect("/asr") as ws:
+                await ws.send_json({"is_speaking": True})
+                await ws.send_bytes(bytes(641))
+                await ws.send_json({"is_speaking": False})
+                await ws.receive_json(timeout=2)
+        form = self.backend.calls[-1][1]
+        self.assertEqual(form.get("prompt"), "鲲泰")
+        self.assertNotIn("hotwords", form)
+
+    async def test_server_off_mode_sends_no_glossary_fields(self):
+        self._glossary([{"term": "鲲泰"}])
+        module = load_asr_server()
+        module.ASR_URL = str(self.server.make_url("")).rstrip("/")
+        app = web.Application()
+        app.router.add_get("/asr", module.asr_websocket_handler)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "off"}):
+            async with client.ws_connect("/asr") as ws:
+                await ws.send_json({"is_speaking": True})
+                await ws.send_bytes(bytes(641))
+                await ws.send_json({"is_speaking": False})
+                await ws.receive_json(timeout=2)
+        form = self.backend.calls[-1][1]
+        self.assertNotIn("hotwords", form)
+        self.assertNotIn("prompt", form)
+
+
+class HotwordsModeTest(unittest.TestCase):
+    def test_mode_defaults_and_unknown_values(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("HOST_ASR_HOTWORDS_MODE", None)
+            self.assertEqual(vocab.hotwords_mode(), "field")
+            for value, expected in (("PROMPT ", "prompt"), ("off", "off")):
+                os.environ["HOST_ASR_HOTWORDS_MODE"] = value
+                self.assertEqual(vocab.hotwords_mode(), expected)
 
 
 if __name__ == "__main__":
