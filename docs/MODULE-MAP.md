@@ -96,6 +96,7 @@ minutes/extractor.py         从转写抽摘要与待办
 minutes/prompts.py           纪要提示词
 minutes/schema.py            纪要结构校验
 minutes/store.py             纪要落盘与检索（meeting_host/minutes）
+minutes/meeting_titles.py    只读读取会议注册表标题（#380：目录/分享按 meeting_id 合成）
 minutes/actions.py           纪要待办的人工负责人/截止/状态覆写 + CSV 导出（#326）
 minutes/summarizer.py        摘要器
 ```
