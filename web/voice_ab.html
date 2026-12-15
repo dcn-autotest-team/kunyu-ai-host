@@ -117,6 +117,12 @@
             .page-header-inner { padding: 12px 14px; }
             .shell { padding: 18px 14px 56px; }
         }
+        /* 601–820px: use real layout space, not overlapping negative margins. */
+        @media (min-width: 601px) and (max-width: 820px) {
+            .page-header-inner { flex-wrap: wrap; }
+            .page-links { gap: 8px; flex-wrap: wrap; }
+            .page-links a { margin: 0; white-space: nowrap; }
+        }
         @media (max-width: 600px) {
             /* Keep brand/title together; navigation and the injected theme button share row two. */
             .page-header-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; }
