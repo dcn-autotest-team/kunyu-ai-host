@@ -104,7 +104,8 @@ class StageDisplayLifecycle(unittest.IsolatedAsyncioTestCase):
         await self.command('lease_release')
         async with ClientSession() as client:
             primary = await client.ws_connect(self.server.make_url(
-                '/api/show/ws?role=stage&page=index&owner=primary&visible=1'))
+                '/api/show/ws?role=stage&page=index&owner=primary&visible=1'),
+                headers={"X-Kunyu-Stage": "1"})
             self.assertEqual((await primary.receive_json())['type'], 'hello')
             await self.open_home(old_sid=False)
             await self.page.wait_for_function("ShowAgent.isDisplay()")

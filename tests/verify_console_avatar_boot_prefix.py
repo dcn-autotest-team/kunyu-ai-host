@@ -20,7 +20,7 @@ async def run(pw, flavor):
         app.router.add_static('/',ROOT/'web')
         async with TestServer(app) as up, ClientSession() as cs:
             endpoint=f'http://127.0.0.1:{up.port}'
-            ws=await cs.ws_connect(endpoint+'/api/show/ws?role=stage&owner=synthetic&page=index.html&visible=1')
+            ws=await cs.ws_connect(endpoint+'/api/show/ws?role=stage&owner=synthetic&page=index.html&visible=1',headers={"X-Kunyu-Stage": "1"})
             await ws.send_json({'type':'hello','data':{'viewport':{'width':1280,'height':720,'visible':True}}})
             received=[]
             async def readstage():

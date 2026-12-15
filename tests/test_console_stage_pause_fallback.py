@@ -99,7 +99,8 @@ class StagePauseFallback(unittest.IsolatedAsyncioTestCase):
 
     async def test_hidden_status_falls_back_and_visible_status_recovers(self):
         self.ws = await self.http.ws_connect(
-            self.server.base + "/api/show/ws?role=stage&page=index&owner=pause-fallback")
+            self.server.base + "/api/show/ws?role=stage&page=index&owner=pause-fallback",
+            headers={"X-Kunyu-Stage": "1"})
         await self.ws.receive_json(timeout=3)          # server hello
         await self._stage(True)
         await self.ws.send_json({"type": "frame", "data": {

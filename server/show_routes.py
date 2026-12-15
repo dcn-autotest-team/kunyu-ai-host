@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from server import meeting_session, director_resume_routes
+from server import meeting_session, director_resume_routes, stage_client_header
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
 from server.show_materials import MaterialReader, index_blocks, index_check, probe_index
@@ -150,11 +150,15 @@ def _forwarded_origin_matches(origin: str, forwarded_host: str) -> bool:
 
 
 def _same_origin(request: web.Request) -> bool:
-    """浏览器舞台页的 Origin 必须与请求 Host 同源；非浏览器客户端无 Origin。
+    """舞台角色的来源判据：浏览器带 Origin，脚本客户端须显式声明身份。
 
     无令牌的内网演示部署（#177 尚未切换默认鉴权）不能靠 token 区分匿名连接，
     但浏览器跨站脚本一定会带 Origin，这条挡掉"任意网页借访客浏览器点亮舞台"。
     带 token 的合法跨源控制不在此限制内。
+
+    没有 Origin 的请求不再无条件放行（#428）：脚本/运维客户端须带
+    ``X-Kunyu-Stage: 1``，否则拒绝。Origin 优先——带了 Origin 但不同源时，
+    声明头也救不回来。
 
     公网 ``/kunyu`` 路径中继把 Host 改写成回环上游，舞台页的 document origin
     是中继的公网地址。中继只在 WS 握手写入自己的 ``X-Forwarded-Host``（来源
@@ -163,7 +167,8 @@ def _same_origin(request: web.Request) -> bool:
     """
     origin = (request.headers.get("Origin") or "").strip()
     if not origin:
-        return True
+        return stage_client_header.declared(
+            request.headers.getall(stage_client_header.HEADER, []))
     if origin.lower() == "null":
         return False
     try:
@@ -1311,7 +1316,9 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
     if role == "stage" and not _env_token() and not _same_origin(request):
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
-        await ws.send_json({"type": "error", "message": "stage role requires same-origin"})
+        await ws.send_json({"type": "error",
+                            "message": "stage role requires a same-origin Origin"
+                                       " or X-Kunyu-Stage: 1"})
         await ws.close(code=4403, message=b"origin rejected")
         return ws
 
