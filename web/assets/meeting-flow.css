@@ -92,7 +92,7 @@
     .kt-flow-prev, .kt-flow-details { padding: 0 4px; }
     .kt-flow-next { padding: 0 8px; font-size: 13px; }
     .kt-flow-actions { gap: 2px; }
-    .kt-flow.is-expanded .kt-flow-chip:not([hidden]) { font-size: 11px; text-align: center; }
+    .kt-flow.is-expanded .kt-flow-chip:not([hidden]) { font-size: 12px; text-align: center; }
 }
 @media print { .kt-flow, .kt-flow-wrap { display: none !important; } }
 

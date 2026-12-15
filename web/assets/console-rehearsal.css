@@ -118,3 +118,7 @@
 @media (max-width: 820px) {
     .btn.quiet, .source { min-height: 44px !important; }
 }
+
+/* #459：彩排页「回切」键的下一画面说明是状态文案，9.5px 提到 12px；
+ * 只作用于 .rehearsal 页，旧版编导台（console-legacy）保持原样。 */
+body.console.studio-demo.rehearsal .deck-key small { font-size: 12px; }

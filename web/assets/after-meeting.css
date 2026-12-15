@@ -93,7 +93,7 @@ body.am-page {
 
 .am-brand-sub {
     margin-top: 1px;
-    font-size: 10.5px;
+    font-size: 12px;
     letter-spacing: .08em;
     color: var(--am-ink-4);
     white-space: nowrap;
@@ -111,7 +111,7 @@ body.am-page {
     border: 1px solid var(--am-line);
     background: var(--am-surface-2);
     color: var(--am-ink-2);
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: .01em;
     white-space: nowrap;
 }
@@ -166,7 +166,7 @@ html[data-theme="light"] .am-card::before {
 
 .am-eyebrow {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.4;
     color: var(--am-ink-4);
     letter-spacing: .02em;
@@ -258,7 +258,7 @@ html[data-theme="light"] .am-card::before {
 }
 
 .am-lang-label {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--am-ink-4);
     letter-spacing: .02em;
     white-space: nowrap;
@@ -292,7 +292,7 @@ html[data-theme="light"] .am-card::before {
     gap: 6px;
     margin: 0;
     min-width: 0;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--am-ink-3);
 }
 
@@ -483,7 +483,7 @@ html[data-theme="light"] .am-tab.is-active {
 }
 
 .am-md-translated .am-md-date {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--am-ink-4);
     font-variant-numeric: tabular-nums;
 }
@@ -572,7 +572,7 @@ html[data-theme="light"] .am-tab.is-active {
 
 .am-media-meta {
     margin: 0;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--am-ink-4);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
@@ -586,7 +586,7 @@ html[data-theme="light"] .am-tab.is-active {
 
 .am-media-hint {
     margin: 4px 0 0;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--am-ink-4);
     max-width: 56ch;
 }
@@ -654,7 +654,7 @@ html[data-theme="light"] .am-deck-item img { background: #E4E4E7; }
     gap: 8px 18px;
     padding: 14px 30px 18px;
     border-top: 1px solid var(--am-line-soft);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--am-ink-4);
 }
 
@@ -670,7 +670,7 @@ html[data-theme="light"] .am-deck-item img { background: #E4E4E7; }
     }
 
     .am-title { font-size: 21px; }
-    .am-meta { font-size: 11.5px; }
+    .am-meta { font-size: 12px; }
 
     .am-actions { width: 100%; }
     .am-btn { flex: 1 1 auto; height: 36px; }
@@ -790,7 +790,7 @@ html[data-theme="light"] .am-deck-item img { background: #E4E4E7; }
     .am-media-print-note:not([hidden]) {
         display: block !important;
         margin: 10px 0 0;
-        font-size: 11.5px;
+        font-size: 12px;
         color: #18181B !important;
     }
 }

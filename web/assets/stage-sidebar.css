@@ -584,6 +584,13 @@ html[data-theme] .ss-table tbody tr:hover td {
 .bigscreen-sidebar .ss-pre,
 .host-sidebar .ss-pre { font-size: clamp(12px, .9vw, 16px); }
 
+/* #459：主持页资料侧栏的状态/表头/引用 12px 下限；大屏侧栏（观众投影）
+ * 仍按视口自适应，不在本页范围。 */
+.host-sidebar .ss-kind { font-size: max(12px, clamp(11px, .85vw, 15px)); }
+.host-sidebar .ss-auto { font-size: max(12px, clamp(10px, .7vw, 13px)); }
+.host-sidebar .ss-table thead th { font-size: max(12px, clamp(11px, .8vw, 15px)); }
+.host-sidebar .ss-cites { font-size: max(12px, clamp(11px, .8vw, 14px)); }
+
 /* ── 动画：只有两处 ─────────────────────────────────────── */
 /* 资料更新：头部下沿发丝线亮一次红再淡回去。 */
 @keyframes ss-head-update {
