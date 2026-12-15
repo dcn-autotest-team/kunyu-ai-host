@@ -8,9 +8,9 @@
 .director-agenda .ma-grid{grid-template-columns:minmax(12.5rem,.9fr) minmax(0,1.7fr);gap:.8rem}
 .director-agenda .ma-listbox,.director-agenda .ma-main{background:var(--tile)}
 .director-agenda [data-v=list] button{gap:.55rem;padding:.5em .55em}
-.director-agenda .da-idx{flex:none;font:11px/1 ui-monospace,monospace;color:var(--soft)}
+.director-agenda .da-idx{flex:none;font:12px/1 ui-monospace,monospace;color:var(--soft)}
 .director-agenda .da-name{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
-.director-agenda .da-state{flex:none;font:11px/1.45 system-ui,sans-serif;font-style:normal;color:var(--soft);white-space:nowrap}
+.director-agenda .da-state{flex:none;font:12px/1.45 system-ui,sans-serif;font-style:normal;color:var(--soft);white-space:nowrap}
 .director-agenda .da-state[data-tone=current]{color:var(--kt-red-ink);font-weight:700}
 .director-agenda .da-state[data-tone=done]{color:var(--soft);opacity:.7}
 .director-agenda .da-state[data-tone=next]{color:var(--ink);font-weight:650}
@@ -54,7 +54,7 @@
 @media(max-width:880px){.director-agenda.da-editing .ma-grid{grid-template-columns:1fr}}
 
 .director-agenda .ma-next{display:grid;gap:.15rem;min-width:0}
-.director-agenda [data-v=nextDeck],.director-agenda [data-v=nextScript]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:.85em}
+.director-agenda [data-v=nextDeck],.director-agenda [data-v=nextScript]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:12px}
 .director-agenda .ma-next span:empty{display:none}
 
 /* 会前准备只在议程顶栏显示，环节下方仅突出当前可执行的操作。 */
