@@ -95,7 +95,8 @@ class ControlRoutesTest(unittest.IsolatedAsyncioTestCase):
         body = await resp.json()
         data = body["data"]
         self.assertTrue(data["stage"]["online"])
-        self.assertEqual(data["stage"]["state"]["sessionid"], "sid-test")
+        # 未配令牌时状态脱敏（#232）：sessionid 不再回显，其余业务字段保留。
+        self.assertNotIn("sessionid", data["stage"]["state"])
         self.assertEqual(data["stage"]["state"]["avatar"], "a36")
         await ws.close()
 
