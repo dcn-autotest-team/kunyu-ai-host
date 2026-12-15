@@ -39,7 +39,7 @@ from host.minutes.timebase import (
 from server import deck_routes
 from server.archive_ids import ArchiveIdError, archive_meeting_id
 from utils.logger import logger
-from utils.recording import find_recording, recording_name
+from utils.recording import find_recording, recording_name, recording_problem
 
 ARCHIVE_DB = web.AppKey("archive_db", object)
 ARCHIVE_DECKS = web.AppKey("archive_decks", str)
@@ -279,6 +279,13 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
             path = None
     if path is None:
         return None, "录屏未完成、失败或已被清理"
+    # #478：文件存在不等于「录到了」。0 秒/无流/只有容器头的壳文件不是交付物。
+    problem = recording_problem(path)
+    if problem is not None:
+        code, detail = problem
+        logger.warning("[ARCHIVE] archive_recording_invalid meeting_id=%s code=%s detail=%s",
+                       meeting_id[:8], code, detail)
+        return None, "本场录屏未正常生成"
     return path, ""
 
 

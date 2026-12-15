@@ -33,7 +33,7 @@
 | `minutes.pdf` | 由 minutes.md 渲染；需服务端同时具备 pandoc 与 PDF 引擎（pdflatex / xelatex / wkhtmltopdf / weasyprint / chromium 之一）。每次归档请求探测：引擎缺失时本包不列此项、不算缺失；引擎存在但渲染失败时进缺件，客户向文案，内部报错只进日志 |
 | `todos.csv` | #326 `actions_json` 的有效待办，RFC4180；0 条待办只有表头 |
 | `materials/*.jpg` | 本场 `meeting_director` 绑定的 deck 页图（服务端只留存渲染页图） |
-| `recording.mp4` | 注册表 `program_session_id` 对应的录屏文件 |
+| `recording.mp4` | 注册表 `program_session_id` 对应的录屏文件；打包前校验有效性（#478），无效文件按缺件处理 |
 | `README.txt` | 逐项「存在/缺失 + 客户向原因」，缺件不阻断下载；不含工具链内部信息 |
 
 ## 录屏内容核验（#478）
@@ -62,12 +62,30 @@
   `xelatex`、`wkhtmltopdf`、`weasyprint`、`/usr/share`、`plan_json`、
   `program_json` 等内部字样；`tests/test_meeting_archive.py` 逐条断言（计数为 0）。
 - `meta.json.manifest` 结构不变：仍是 `path/status/bytes/reason`；只是
-  `minutes.pdf` 在能力缺失时不再占一条。
+  `minutes.pdf` 在能力缺失时不再占一条；`recording.mp4` 无效时与 README 同一条缺件。
 
 会议只有记录、没有纪要时仍返回 200；`minutes.md`、`todos.csv` 进缺件
 （没有纪要就不列 `minutes.pdf`）。
 会议只在注册表里（库里没有行）也算存在：meta 取注册表的标题/状态/起止时间，
 其余进缺件。数据库与注册表都没有才 404。
+
+## 录屏有效性（#478）
+
+- 文件存在不等于「录到了」：线上曾有 262 B、0 秒、无音视频流的 MP4 壳文件被
+  标成 `[存在] recording.mp4`。打包前按可用性组合判据检查：
+  1. **字节下限** 64 KiB（始终可判）。线上正常样例 31 秒约 5.5 MB（≈1.4 Mbps），
+     64 KiB 只相当于其 0.04 秒；MP4 容器头（ftyp/moov）通常 <10 KB，因此该下限
+     能拦住壳文件，又不会误伤真实会议录制。
+  2. **容器时长 > 0s 且有音/视频流**：`utils.recording.probe_mp4` 用纯 stdlib 读
+     box 树（`ftyp` → `moov` → `mvhd` 时长 + `trak/mdia/hdlr` handler），不依赖
+     外部工具。fragmented MP4 的 `mvhd` 时长可为 0，按流存在 + 字节下限放行。
+  3. **ffprobe 仅作可选补充**：非 BMFF 或头部不确定时，若环境有 `ffprobe` 才调用；
+     缺失、超时、非零退出都不报错，回退到「字节下限 + 容器头探测」，不会因此崩溃。
+- 不合格 → 按缺件处理：不进 manifest 的「存在」列表、不写进 zip；README 与
+  `meta.json` 写客户向原因「本场录屏未正常生成」（不计入能力限制，计入
+  `X-Archive-Missing-Items`）。内部原因码与探测细节只写服务端日志
+  `[ARCHIVE] archive_recording_invalid`（带 `meeting_id` 前缀），不进包、不进响应头。
+- 正常录屏照旧进包；manifest 的 `bytes` 取打包时的实际文件大小，README 同步显示。
 
 ## 文件名与安全
 
