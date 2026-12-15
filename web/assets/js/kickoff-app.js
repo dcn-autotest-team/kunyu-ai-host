@@ -110,6 +110,37 @@
     const canEdit = () => editing && state.mode !== 'program';
     const locked = cue => cue.minutes === 0 ? '已跳过' : state.interruptedIds.includes(cue.id) ? '已中断' : '';
     const dirty = id => edits.has(id);
+    /* 本机未保存的环节修改只存在这个标签页：离开前拦一次（#371）。
+       beforeunload 负责关页/刷新等浏览器原生路径；页面内换页先用应用内确认，
+       确认离开后放行，避免同一个离开动作弹两次。 */
+    let leaving = false;
+    const unsavedLeaveText = '编排模式还有未保存的环节修改，离开后会丢失。请先点「保存环节修改」，或导出节目单备份。';
+    window.addEventListener('beforeunload', event => {
+      if (leaving || !edits.size) return;
+      event.preventDefault();
+      event.returnValue = unsavedLeaveText;
+    });
+    document.addEventListener('click', event => {
+      if (leaving || !edits.size || event.defaultPrevented || event.button !== 0
+          || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+          || typeof globalThis.KunyuDialog?.ask !== 'function') return;
+      const link = event.target.closest?.('a[href]');
+      if (!link || (link.target && link.target !== '_self')) return;
+      let url;
+      try { url = new URL(link.href, location.href); } catch (_) { return; }
+      // 同页锚点不离开；指向其他页面的链接才需要确认。
+      if (url.origin !== location.origin
+          || (url.pathname === location.pathname && url.search === location.search)) return;
+      // 「带去议程彩排」走交接：会校验并确认整份节目单，不算丢弃修改。
+      if (link.matches('.kt-flow-next,[data-next-key]')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      globalThis.KunyuDialog.ask('离开当前页面？', unsavedLeaveText, '仍要离开').then(ok => {
+        if (!ok) return;
+        leaving = true;
+        location.assign(url.href);
+      });
+    }, true);
     const cueWord = window.KunyuCueWord?.({get:el,script:inputs.content,notify:say}) ||
       {sync(){},remove(){},clear(){},firstPending(){return null;}};
     function materialStatus(cue) {
@@ -757,6 +788,7 @@
         sessionStorage.setItem('kunyu.meeting-agenda.incoming', plan);
         if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
         // 交接跳转前把挂起的保存发出去；服务端不可达时最多等 700ms，不阻塞进入议程页。
+        leaving = true;
         flushThen(() => location.assign('./meeting-agenda.html#handoff'));
         return true;
       } catch (error) {
@@ -808,6 +840,7 @@
       try {
         const plan = outgoingPlan();
         if (!await confirmHandoff(plan,embeddedDesk ? '' : '将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
+        leaving = true;
         if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, filePlan, selected:editorId}, location.origin);
         else {
           const id = saveRehearsalPlan(plan);
