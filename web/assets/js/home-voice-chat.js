@@ -204,12 +204,59 @@
     syncControls();
     if (deadline) s.timer = setTimeout(() => fail(s, timeoutText), deadline);
   }
+  const BAD_REPLY = '（回复格式异常）';
+  // Provider relays can hand us a JSON envelope instead of its text. Unwrap a
+  // bounded chain only; raw JSON must never reach the transcript or the TTS.
+  function plainReply(value) {
+    let text = typeof value === 'string' ? value.trim() : '';
+    for (let depth = 0; depth < 4; depth++) {
+      if (text.startsWith('"')) {
+        let once;
+        try { once = JSON.parse(text); } catch (_) { return text; }
+        if (typeof once !== 'string') return text;
+        text = once.trim();
+        continue;
+      }
+      if (!text.startsWith('{')) return text;
+      let item;
+      try { item = JSON.parse(text); } catch (_) { return BAD_REPLY; }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return text;
+      const inner = typeof item.text === 'string' ? item.text
+        : typeof item.content === 'string' ? item.content : null;
+      if (inner === null) return text;
+      text = inner.trim();
+    }
+    return text.startsWith('{') ? BAD_REPLY : text;
+  }
+  function statusBadge(label) {
+    const tag = document.createElement('small');
+    tag.className = 'home-voice-status';
+    tag.dataset.status = label;
+    tag.textContent = `（${label}）`;
+    return tag;
+  }
   function line(who, text) {
-    const item = document.createElement('p'), speaker = document.createElement('b');
-    speaker.textContent = who; item.append(speaker, document.createTextNode(text)); log.append(item);
+    const item = document.createElement('p'), speaker = document.createElement('b'), body = document.createElement('span');
+    item.className = 'home-voice-line';
+    speaker.className = 'home-voice-speaker'; speaker.textContent = who;
+    body.className = 'home-voice-text'; body.textContent = text;
+    item.append(speaker, body);
+    log.append(item);
     while (log.children.length > 16) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
-    return item.lastChild;
+    return {item, body};
+  }
+  function say(turn, text) {
+    if (!turn.line) turn.line = line('鲲语', '');
+    turn.line.body.append(text);
+    log.scrollTop = log.scrollHeight;
+  }
+  function mark(turn, label) {
+    if (!turn.line) turn.line = line('鲲语', '');
+    if (turn.line.mark === label) return;
+    turn.line.mark = label;
+    turn.line.item.append(statusBadge(label));
+    log.scrollTop = log.scrollHeight;
   }
   function listen(s) {
     if (s.room) { s.room.votes.length = 0; s.room.linked = undefined; }
@@ -724,7 +771,7 @@
     turn.abort.abort();
     if (continuing) {
       const marker = '（已打断）';
-      if (turn.line) turn.line.appendData(marker);
+      if (turn.line) mark(turn, '已打断');
       // Never teach the next turn that an unheard, queued sentence was spoken.
       s.history = [...turn.history, {role:'assistant', content:(turn.heard + marker).slice(0, 1000)}];
       handoff(s, '已打断，麦克风已暂停');
@@ -854,11 +901,53 @@
     if (!response.ok) throw Error(await requestError(path, response));
     return response;
   }
+  function streamError(item) {
+    return Error(item?.stage === 'voice' ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
+  }
+  // One frame parser for live SSE and for a proxy that rewrites the content
+  // type. Unknown events, heartbeats and partial data are skipped, never shown.
+  function sseFrame(block, allowOpening) {
+    const event = /^event: *(\S+)/m.exec(block)?.[1];
+    if (!event) return null;
+    if (event === 'done') return {event};
+    if (event !== 'sentence' && event !== 'error'
+        && !(allowOpening && ['synthesizing','opening','audio','audio-end'].includes(event)))
+      return null;
+    const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
+      .map(x => x.slice(5)).join('\n');
+    let item;
+    try { item = data.trim() ? JSON.parse(data) : null; }
+    catch (_) { throw Error('回复格式异常，请重试。'); }
+    if (event === 'error') return {event, item};
+    if (!item || typeof item !== 'object') throw Error('没有收到有效回复。');
+    return {event, item};
+  }
   async function* sentences(response, allowOpening) {
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
       // Keep the old JSON service operational during a staggered rollout.
-      const {text} = await response.json();
-      yield {text};
+      const body = await response.text();
+      let legacy = null;
+      try { legacy = JSON.parse(body); } catch (_) { legacy = null; }
+      if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+        const text = typeof legacy.text === 'string' ? legacy.text
+          : typeof legacy.content === 'string' ? legacy.content : '';
+        if (!text.trim()) throw Error('没有收到有效回复。');
+        yield {event:'sentence', text};
+        return;
+      }
+      // A proxy may still deliver SSE text after rewriting Content-Type.
+      let count = 0;
+      for (const block of body.split(/\r?\n\r?\n/)) {
+        if (!block.trim()) continue;
+        const packet = sseFrame(block, allowOpening);
+        if (!packet) continue;
+        if (packet.event === 'done') return;
+        if (packet.event === 'error') throw streamError(packet.item);
+        if (packet.event !== 'sentence' && packet.event !== 'opening') continue;
+        if (++count > 128) throw Error('回答内容过长，请重试。');
+        yield {...packet.item, event:packet.event};
+      }
+      if (!count) throw Error('没有收到有效回复。');
       return;
     }
     const reader = response.body.getReader();
@@ -876,20 +965,16 @@
         pending = blocks.pop();
         if (pending.length > 65536) throw Error('回答内容过长，请重试。');
         for (const block of blocks) {
-          const event = /^event: *(\S+)/m.exec(block)?.[1];
-          if (event === 'audio' && allowOpening) {
+          const name = /^event: *(\S+)/m.exec(block)?.[1];
+          if (name === 'audio' && allowOpening) {
             if (++packets > 268 || block.length > 13000) throw Error('语音数据无效。');
           } else if ((bytes += new TextEncoder().encode(block).length + 2) > 65536)
             throw Error('回答内容过长，请重试。');
-          if (event === 'done') return;
-          if (event !== 'sentence' && event !== 'error' &&
-              !(allowOpening && ['synthesizing','opening','audio','audio-end'].includes(event))) continue;
-          const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
-            .map(x => x.slice(5)).join('\n');
-          const item = JSON.parse(data);
-          if (event === 'error') throw Error(item?.stage === 'voice'
-            ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
-          yield {...item, event};
+          const packet = sseFrame(block, allowOpening);
+          if (!packet) continue;
+          if (packet.event === 'done') return;
+          if (packet.event === 'error') throw streamError(packet.item);
+          yield {...packet.item, event:packet.event};
         }
       }
     } finally {
@@ -904,9 +989,7 @@
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
     phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续' : s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
-    if (!turn.line) turn.line = line('鲲语', '');
-    turn.line.appendData(text);
-    log.scrollTop = log.scrollHeight;
+    say(turn, text);
     s.reference = {audio, start:s.ctx.currentTime, offset:0, rms:0};
     const ended = new Promise(resolve => {
       turn.finish = resolve;
@@ -974,9 +1057,7 @@
           if (!active() || s.play !== player) return;
           phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话',
             35000, '音频未能播放，麦克风已关闭。');
-          if (!turn.line) turn.line = line('鲲语', '');
-          turn.line.appendData(text);
-          log.scrollTop = log.scrollHeight;
+          say(turn, text);
         });
       }
       const audio = s.ctx.createBuffer(channels, queued, rate);
@@ -1053,15 +1134,21 @@
           throw Error('语音数据无效。');
         if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
           throw Error('没有收到有效回复。');
+        const reply = plainReply(text);
+        if (!reply) throw Error('没有收到有效回复。');
+        if (reply === BAD_REPLY) {
+          mark(turn, '回复格式异常');
+          throw Error('回复格式异常，请重试。');
+        }
         if (!s.play && s.phase !== 'prepare') phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
         if (event === 'opening') {
           inline--;
-          opening = openingPlayer(s, turn, text, channels, seconds, playing);
+          opening = openingPlayer(s, turn, reply, channels, seconds, playing);
           continue;
         }
         inline = 0;
         // Synthesize at most one complete WAV ahead; never decode partial WAV data.
-        const tts = await post(turn, 'api/tts/preview', {text});
+        const tts = await post(turn, 'api/tts/preview', {text:reply});
         if (!active()) return;
         const wav = await tts.arrayBuffer();
         if (!active()) return;
@@ -1069,7 +1156,7 @@
         if (!active()) return;
         await playing;
         if (!active()) return;
-        playing = playSentence(s, turn, audio, text);
+        playing = playSentence(s, turn, audio, reply);
       }
       if (opening) throw Error('语音中途断开，请重试。');
       await playing;
