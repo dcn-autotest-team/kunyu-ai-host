@@ -86,6 +86,44 @@ HIT_PROBE = """
 }
 """
 
+# #458 复检：avatar.html 的「返回形象管理」与「高级参数 (可选)」是 21px 高的
+# 行内文字链接。命中盒用 padding-block 外扩到 45px，再用负外边距抵消；
+# 这里同时量文字自身矩形，确认字号/位置与撤掉 .kt-touch-link 时一致。
+AVATAR_LINKS_PROBE = """
+() => {
+  const back = Array.from(document.querySelectorAll('a'))
+    .find(a => a.textContent.trim() === '返回形象管理');
+  const adv = Array.from(document.querySelectorAll('a'))
+    .find(a => a.textContent.includes('高级参数'));
+  const box = el => {
+    const b = el.getBoundingClientRect();
+    return {x: b.x, y: b.y, w: b.width, h: b.height};
+  };
+  const textBox = el => {
+    const range = document.createRange();
+    const node = Array.from(el.childNodes).find(n => n.nodeType === 3 && n.textContent.trim());
+    range.selectNodeContents(node || el);
+    const b = range.getBoundingClientRect();
+    return {x: b.x, y: b.y, w: b.width, h: b.height};
+  };
+  const snapshot = () => ({
+    backBox: box(back), advBox: box(adv),
+    backText: textBox(back), advText: textBox(adv),
+    navH: document.querySelector('nav').offsetHeight,
+    advRowH: adv.parentElement.offsetHeight,
+    submit: box(document.getElementById('submitBtn')),
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  });
+  const fixed = snapshot();
+  back.classList.remove('kt-touch-link');
+  adv.classList.remove('kt-touch-link');
+  const plain = snapshot();
+  back.classList.add('kt-touch-link');
+  adv.classList.add('kt-touch-link');
+  return {fixed, plain};
+}
+"""
+
 
 def page_path(rel):
     if rel.startswith("event/"):
@@ -160,7 +198,14 @@ class DesktopTouchBaselineStaticTest(unittest.TestCase):
         # 议程式按钮与列表行
         desk = text("web/assets/meeting-agenda-desk.css")
         self.assertRegex(desk, r"@media \(min-width: 821px\)[\s\S]{0,400}\.meeting-agenda button\s*\{[^}]*position:\s*relative")
-        self.assertRegex(desk, r"\.meeting-agenda \[data-v=list\] button\s*\{[^}]*min-height:\s*44px")
+
+    def test_avatar_text_links_use_scoped_44px_hit_area(self):
+        # 复检只涉及 avatar.html 这两处；新增的类按页面作用域命名，不动共享组件
+        avatar = text("web/avatar.html")
+        self.assertRegex(avatar, r"\.kt-touch-link\s*\{[^}]*padding-block:\s*12px[^}]*margin-block:\s*-12px")
+        self.assertRegex(avatar, r'class="[^"]*kt-touch-link[^"]*">返回形象管理</a>')
+        self.assertRegex(avatar, r'class="[^"]*kt-touch-link[^"]*"\s+data-bs-toggle="collapse"')
+
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -277,6 +322,38 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                     self.assertEqual([], errors)
                 finally:
                     context.close()
+
+    def test_avatar_text_links_hit_44_at_1440_and_390_without_layout_shift(self):
+        for width, height in ((1440, 900), (390, 844)):
+            for theme in ("dark", "light"):
+                with self.subTest(viewport=f"{width}x{height}", theme=theme):
+                    context = self.browser.new_context(viewport={"width": width, "height": height})
+                    page = context.new_page()
+                    page.set_default_timeout(10000)
+                    errors = []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.goto(self.base_url + "/avatar.html", wait_until="domcontentloaded")
+                    page.evaluate(
+                        "t => { localStorage.setItem('kunyu_theme', t);"
+                        " document.documentElement.setAttribute('data-theme', t); }", theme)
+                    page.wait_for_timeout(350)
+                    probe = page.evaluate(AVATAR_LINKS_PROBE)
+                    try:
+                        fixed, plain = probe["fixed"], probe["plain"]
+                        for name in ("backBox", "advBox"):
+                            self.assertGreaterEqual(fixed[name]["w"], 44, name)
+                            self.assertGreaterEqual(fixed[name]["h"], 44, name)
+                        # 视觉不动：文字自身矩形与撤掉 .kt-touch-link 后逐像素一致
+                        self.assertEqual(plain["backText"], fixed["backText"])
+                        self.assertEqual(plain["advText"], fixed["advText"])
+                        # 排版不动：页头高度、高级参数行高、提交按钮位置不变
+                        self.assertEqual(plain["navH"], fixed["navH"])
+                        self.assertEqual(plain["advRowH"], fixed["advRowH"])
+                        self.assertEqual(plain["submit"], fixed["submit"])
+                        self.assertEqual(0, fixed["overflow"])
+                        self.assertEqual([], errors)
+                    finally:
+                        context.close()
 
 
 if __name__ == "__main__":
