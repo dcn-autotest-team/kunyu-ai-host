@@ -16,6 +16,11 @@
 装一层最小的 `utils.storage.data_root` 适配：**注入的根只作用于隐式默认（`"data"`/`"./data"`/
 仓库 `data/`），显式传入的 default 原样返回**；外层自己设置的 `KUNYU_DATA_ROOT` 仍按原语义生效。
 
+同类隔离（#439）：测试产物根（`HOST_TRACE_DIR` / `EVENT_PACK_DIR`，默认分别是
+`meeting_host/traces`、`<仓库>/meeting_host/events`）也指向本次运行临时目录，
+由 `KUNYU_TEST_ARTIFACT_ROOT` 统辖；外层显式给值时守卫校验后沿用。运行时代码的
+默认值不动，生产路径行为不变。
+
 不改测试断言、不重写基类；只用标准库。
 """
 from __future__ import annotations
@@ -27,11 +32,15 @@ import tempfile
 from pathlib import Path
 from typing import Dict, Optional
 
-from scripts.db_path_guard import assert_test_db
+from scripts.db_path_guard import assert_test_artifact_root, assert_test_db
 
 DB_ENV = "MEETING_DB"
 METRICS_ENV = "HOST_METRICS_DB"
 DATA_ROOT_ENV = "KUNYU_DATA_ROOT"
+ARTIFACT_ROOT_ENV = "KUNYU_TEST_ARTIFACT_ROOT"
+TRACE_ENV = "HOST_TRACE_DIR"
+EVENTS_ENV = "EVENT_PACK_DIR"
+ARTIFACT_DIRS = (("traces", TRACE_ENV), ("events", EVENTS_ENV))
 
 MEETINGS_NAME = "meetings.db"
 ADMIN_NAME = "admin.db"
@@ -44,6 +53,7 @@ _IMPLICIT_DATA_DEFAULTS = ("data", "./data")
 _paths: Dict[str, Path] = {}
 _tmp_dir: Optional[Path] = None
 _injected_data_root: Optional[Path] = None
+_artifact_paths: Dict[str, Path] = {}
 
 
 def _run_dir() -> Path:
@@ -59,6 +69,28 @@ def _resolve_file(env: str, name: str, note: str) -> tuple[Path, str]:
     resolved = assert_test_db(explicit) if explicit else assert_test_db(_run_dir() / name)
     os.environ[env] = str(resolved)
     return resolved, ("沿用外层显式路径" if explicit else note)
+
+
+def _artifact_root() -> tuple[Path, str]:
+    explicit = os.environ.get(ARTIFACT_ROOT_ENV, "").strip()
+    if explicit:
+        return Path(assert_test_artifact_root(explicit)), "沿用外层显式路径"
+    root = Path(assert_test_artifact_root(_run_dir() / "artifacts"))
+    root.mkdir(parents=True, exist_ok=True)
+    os.environ[ARTIFACT_ROOT_ENV] = str(root)
+    return root, "本次运行独立临时目录"
+
+
+def _resolve_artifact(env: str, name: str, root: Path) -> Path:
+    explicit = os.environ.get(env, "").strip()
+    if explicit:
+        resolved = Path(assert_test_artifact_root(explicit))
+    else:
+        resolved = Path(assert_test_artifact_root(root / name))
+        resolved.mkdir(parents=True, exist_ok=True)
+        os.environ[env] = str(resolved)
+    _artifact_paths[name] = resolved
+    return resolved
 
 
 def _install_data_root_shim(injected_root: Path) -> None:
@@ -85,7 +117,7 @@ def _is_implicit(default) -> bool:
 
 
 def apply() -> Path:
-    """隔离三个测试库；幂等（重复调用返回 meetings 路径）。"""
+    """隔离三个测试库与测试产物根；幂等（重复调用返回 meetings 路径）。"""
     global _injected_data_root
     if _paths:
         return _paths[MEETINGS_NAME]
@@ -106,13 +138,19 @@ def apply() -> Path:
         _install_data_root_shim(data_root)
     assert_test_db(data_root / ADMIN_NAME)
 
+    artifact_root, artifact_note = _artifact_root()
+    for name, env in ARTIFACT_DIRS:
+        _resolve_artifact(env, name, artifact_root)
+
     _paths[MEETINGS_NAME] = meetings
     _paths[ADMIN_NAME] = data_root / ADMIN_NAME
     _paths[METRICS_NAME] = metrics
     print(
         f"[#408] 测试库隔离：{DB_ENV}={meetings}（{meetings_note}）；"
         f"{METRICS_ENV}={metrics}（{metrics_note}）；"
-        f"{DATA_ROOT_ENV}={data_root}（{data_root_note}）",
+        f"{DATA_ROOT_ENV}={data_root}（{data_root_note}）；"
+        f"[#439] 测试产物隔离：{ARTIFACT_ROOT_ENV}={artifact_root}（{artifact_note}）；"
+        f"{TRACE_ENV}={_artifact_paths['traces']}；{EVENTS_ENV}={_artifact_paths['events']}",
         flush=True,
     )
     return meetings
@@ -126,3 +164,8 @@ def db_path() -> Optional[Path]:
 def applied_paths() -> Dict[str, Path]:
     """本次运行已生效的三个库路径（未调用 apply 时为空）。"""
     return dict(_paths)
+
+
+def artifact_paths() -> Dict[str, Path]:
+    """本次运行已生效的测试产物路径（traces/events；未调用 apply 时为空）。"""
+    return dict(_artifact_paths)
