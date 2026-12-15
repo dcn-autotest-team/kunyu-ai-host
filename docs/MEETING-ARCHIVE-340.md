@@ -73,14 +73,18 @@
 
 - 文件存在不等于「录到了」：线上曾有 262 B、0 秒、无音视频流的 MP4 壳文件被
   标成 `[存在] recording.mp4`。打包前按可用性组合判据检查：
-  1. **字节下限** 64 KiB（始终可判）。线上正常样例 31 秒约 5.5 MB（≈1.4 Mbps），
-     64 KiB 只相当于其 0.04 秒；MP4 容器头（ftyp/moov）通常 <10 KB，因此该下限
-     能拦住壳文件，又不会误伤真实会议录制。
-  2. **容器时长 > 0s 且有音/视频流**：`utils.recording.probe_mp4` 用纯 stdlib 读
-     box 树（`ftyp` → `moov` → `mvhd` 时长 + `trak/mdia/hdlr` handler），不依赖
-     外部工具。fragmented MP4 的 `mvhd` 时长可为 0，按流存在 + 字节下限放行。
-  3. **ffprobe 仅作可选补充**：非 BMFF 或头部不确定时，若环境有 `ffprobe` 才调用；
-     缺失、超时、非零退出都不报错，回退到「字节下限 + 容器头探测」，不会因此崩溃。
+  1. **容器结构可解析时以时长与流为准**：`utils.recording.probe_mp4` 用纯 stdlib
+     读 box 树（`ftyp` → `moov` → `mvhd` 时长 + `trak/mdia/hdlr` handler），
+     判据是「时长 > 0s 且有音/视频流」，不依赖外部工具。有效但短的录制
+     （1–2 s、单流、30–60 KiB 甚至更小）照常交付，不因文件小而误伤。
+     fragmented MP4 的 `mvhd` 时长可为 0，按「有流」放行。
+  2. **字节下限 64 KiB 只作结构无法解析时的兜底**：非 BMFF、缺 `moov` 或头部
+     损坏且 <64 KiB → 按缺件。线上正常样例 31 秒约 5.5 MB（≈1.4 Mbps），
+     64 KiB 只相当于其 0.04 秒；MP4 容器头（ftyp/moov）通常 <10 KB，兜底不会
+     误伤可解析的真实录制。
+  3. **ffprobe 仅作可选补充**：结构无法解析且 ≥64 KiB 时，若环境有 `ffprobe`
+     才调用；缺失、超时、非零退出都不报错，回退到「字节下限 + 容器头探测」，
+     不会因此崩溃。
 - 不合格 → 按缺件处理：不进 manifest 的「存在」列表、不写进 zip；README 与
   `meta.json` 写客户向原因「本场录屏未正常生成」（不计入能力限制，计入
   `X-Archive-Missing-Items`）。内部原因码与探测细节只写服务端日志

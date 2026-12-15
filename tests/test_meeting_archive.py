@@ -774,10 +774,29 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
                                                       "no_stream")
         self.assertIn("no video/audio", detail)
 
-    async def test_too_small_recording_is_missing(self):
-        payload = _mp4(pad=1024)
+    async def test_unparseable_small_recording_is_missing(self):
+        payload = b"\x89PNG\r\n\x1a\n" + b"\0" * 1024  # 结构不可解析且 < 64 KiB
+        self.assertLess(len(payload), RECORDING_MIN_BYTES)
         detail = await self._broken_recording_archive(payload, "too_small")
         self.assertIn(str(len(payload)), detail)
+
+    async def test_short_valid_recording_is_packaged(self):
+        # 1.5s、单流、约 1 KiB：结构能解析时字节下限不参与，照常进包。
+        payload = _mp4(duration=1.5, streams=("video",), pad=1024)
+        self.assertLess(len(payload), RECORDING_MIN_BYTES)
+        self._seed_full()
+        self._record(payload=payload)
+        response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        self.assertIn("recording.mp4", zf.namelist())
+        self.assertEqual(zf.read("recording.mp4"), payload)
+        entry = next(item for item in json.loads(zf.read("meta.json"))["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "present")
+        self.assertEqual(entry["bytes"], len(payload))
 
     async def test_absent_recording_file_is_missing(self):
         self._seed_full()
@@ -836,20 +855,33 @@ class RecordingValidityTest(unittest.TestCase):
 
     def test_zero_duration_is_invalid(self):
         self.assertEqual(self._problem(_mp4(duration=0))[0], "zero_duration")
-        # 线上 262B 壳文件先被字节下限拦下，同样是缺件。
-        self.assertEqual(self._problem(_empty_shell())[0], "too_small")
+        # 线上 262B 壳文件结构可解析但没有任何 trak：no_stream，同样是缺件。
+        self.assertEqual(self._problem(_empty_shell())[0], "no_stream")
 
     def test_no_streams_is_invalid(self):
         (code, detail) = self._problem(_mp4(streams=()))
         self.assertEqual(code, "no_stream")
         self.assertIn("no video/audio", detail)
 
-    def test_under_byte_floor_is_invalid(self):
-        payload = _mp4(pad=1024)  # 容器和流都正常，但太小
+    def test_short_valid_recording_passes_without_byte_floor(self):
+        payload = _mp4(duration=1.5, streams=("video",), pad=1024)
+        self.assertLess(len(payload), RECORDING_MIN_BYTES)
+        self.assertIsNone(self._problem(payload))
+
+    def test_unparseable_small_file_is_invalid(self):
+        payload = b"\x89PNG\r\n\x1a\n" + b"\0" * 1024
         (code, detail) = self._problem(payload)
         self.assertEqual(code, "too_small")
         self.assertIn(str(len(payload)), detail)
         self.assertIn(str(RECORDING_MIN_BYTES), detail)
+        # 结构不可解析时字节下限先于 ffprobe：即便 ffprobe 说有效也判缺件。
+        out = json.dumps({"format": {"duration": "1.5"},
+                          "streams": [{"codec_type": "video"}]})
+        proc = subprocess.CompletedProcess([], 0, out, "")
+        with mock.patch("utils.recording.shutil.which",
+                        return_value="/usr/bin/ffprobe"), \
+                mock.patch("utils.recording.subprocess.run", return_value=proc):
+            self.assertEqual(self._problem(payload)[0], "too_small")
 
     def test_good_recording_passes(self):
         self.assertIsNone(self._problem(_mp4()))

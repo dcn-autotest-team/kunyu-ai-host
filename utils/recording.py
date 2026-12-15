@@ -219,10 +219,9 @@ def recording_problem(path):
         size = os.stat(path).st_size
     except OSError as exc:
         return "unreadable", f"stat failed: {type(exc).__name__}: {exc}"
-    if size < RECORDING_MIN_BYTES:
-        return "too_small", f"size={size}B < {RECORDING_MIN_BYTES}B"
     probe = probe_mp4(path)
     if probe is not None and probe["moov"]:
+        # 结构可解析：时长与流是权威判据，字节下限不参与（有效但短的录屏照常交付）。
         if not probe["streams"]:
             return "no_stream", f"moov has no video/audio trak (size={size}B)"
         duration = probe["duration"]
@@ -233,6 +232,9 @@ def recording_problem(path):
             # 非 fragmented 的正常 MP4 一定有 mvhd 时长；读不到就是容器损坏。
             return "no_duration", f"mvhd duration unreadable (size={size}B)"
         return None
+    # 结构无法解析（非 BMFF / 缺 moov）才用字节下限兜底，ffprobe 仍是可选补充。
+    if size < RECORDING_MIN_BYTES:
+        return "too_small", f"size={size}B < {RECORDING_MIN_BYTES}B"
     fallback = _ffprobe_probe(path)
     if (fallback is not None and fallback[0] is not None
             and fallback[0] > 0 and fallback[1]):
