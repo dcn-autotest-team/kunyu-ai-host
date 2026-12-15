@@ -20,6 +20,7 @@ import warnings
 from urllib3.exceptions import InsecureRequestWarning
 
 from host import llm_pool
+from host.closing_lines import closing_line
 from host import vocab
 from utils.logger import logger
 from utils import trace
@@ -1969,8 +1970,6 @@ class MeetingHost:
             answer = "这个问题我先记下来，会后确认。"
         return answer, []
 
-    CLOSING_HEAD = "今天的会议到这里，我是鲲语，"
-
     def _minutes_item_counts(self):
         """本次纪要账本里按类型统计的条数（#251）。引擎缺失或被替身时返回空。"""
         engine = getattr(self, "minutes_engine", None)
@@ -1989,33 +1988,17 @@ class MeetingHost:
                 counts[kind] = counts.get(kind, 0) + 1
         return counts
 
+    # 收尾话术的唯一模板源在 host/closing_lines.py（#425）：固定台词缓存种子
+    # 由静态门钉住逐字一致，避免文案改了、种子没跟上时只剩 E2E-A 才发现漏配。
     def _closing_line(self):
         """收尾话术按本次实际产出分支，不空口宣称「已整理结论和待办」（#251）。
 
         条数与纪要共用一个账本（`minutes_engine.items`），所以「说几条」和
         「纪要里写几条」不会脱钩；空会与「有发言但没抽到结论」也分开说，
-        避免听众以为纪要里有内容。
+        避免听众以为纪要里有内容。模板本体在 host/closing_lines.py（#425）。
         """
-        counts = self._minutes_item_counts()
-        decisions = counts.get("decision", 0)
-        actions = counts.get("action", 0)
-        others = sum(v for k, v in counts.items()
-                     if k not in ("decision", "action"))
-        head = self.CLOSING_HEAD
-        if decisions or actions:
-            parts = []
-            if decisions:
-                parts.append(f"{decisions}条结论")
-            if actions:
-                parts.append(f"{actions}条待办")
-            return head + "纪要里已经整理了" + "、".join(parts) + "。散会。"
-        if others:
-            return (head + f"纪要里记录了 {others}条风险或问题，"
-                    "没有识别到结论或待办。散会。")
-        if getattr(self, "transcript", None):
-            return (head + "纪要里已记录讨论过程，"
-                    "没有识别到明确的结论或待办。散会。")
-        return head + "这一场没有发言记录，纪要里没有识别到结论或待办。散会。"
+        return closing_line(self._minutes_item_counts(),
+                            bool(getattr(self, "transcript", None)))
 
     def close_meeting(self, wait=True, timeout=CLOSE_SETTLE_TIMEOUT):
         return self._close_meeting_guarded(wait, timeout)

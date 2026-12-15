@@ -64,6 +64,7 @@ llm.py                       LLM 客户端（OpenAI 兼容）
 ```
 runner.py                    会话生命周期：收音→ASR→brain→avatar，WAV/回环两种源
 brain.py                     议程驱动主持大脑：转写进、主持话术出（最大单文件 89KB）
+closing_lines.py             收尾话术模板唯一源（#425）：分支口径 + 固定台词种子覆盖
 hybrid_asr.py                Qwen3-ASR 主 + 既有降级链的包装，含主恢复探测
 failover_asr.py              150 SenseVoice → 商汤 VAD → 本地 funasr 三层降级
 qwen_asr.py                  Qwen3-ASR 后端：与 KuntaiASR 同切句，OpenAI 式 HTTP
