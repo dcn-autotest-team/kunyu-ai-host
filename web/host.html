@@ -376,6 +376,22 @@
         .stage-caption .caption-partial {
             margin-top: 2px; color: rgba(255, 255, 255, .72); font-size: .82em;
         }
+        /* #328 双语字幕：原文下方第二行译文。译文缺失或后端不可用时退化成一行
+           轻提示「译文暂不可用」，原文照出，不弹错误、不阻塞播放。 */
+        .stage-caption .caption-translation {
+            margin-top: 5px; color: rgba(255, 255, 255, .82);
+            font-size: .84em; line-height: 1.4; font-weight: 500;
+            white-space: pre-line; word-break: break-word;
+        }
+        .stage-caption .caption-translation[hidden] { display: none; }
+        .stage-caption .caption-translation.is-unavailable {
+            color: rgba(255, 255, 255, .58); font-size: .76em; font-weight: 400;
+        }
+        /* 常态最多 2 行译文，避免双语句把人物盖住；大屏不受限制 */
+        #stage:not(:fullscreen) .stage-caption .caption-translation:not([hidden]) {
+            display: -webkit-box; -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2; overflow: hidden;
+        }
         .stage-eyebrow { font-size: clamp(9px, .9vw, 13px); letter-spacing: .18em; color: var(--zinc-400); margin-bottom: 4px; }
         .stage-now { letter-spacing: .02em; font-size: clamp(11px, 1vw, 15px); color: rgba(255, 255, 255, .78); }
         .stage-title { color: #FFFFFF; font-size: clamp(18px, 2.2vw, 32px); font-weight: 700; letter-spacing: -.02em; }
@@ -1637,6 +1653,7 @@
                     <div class="stage-caption-dock">
                         <div class="stage-caption is-empty" id="stageCaption">
                             <div class="caption-final" id="captionFinal"></div>
+                            <div class="caption-translation" id="captionTranslation" hidden></div>
                             <div class="caption-partial" id="captionPartial" aria-hidden="true"></div>
                         </div>
                     </div>
@@ -2125,6 +2142,124 @@ function stageCaptionEl() { return document.getElementById('stageCaption'); }
 function captionFinalEl() { return document.getElementById('captionFinal'); }
 function captionPartialEl() { return document.getElementById('captionPartial'); }
 
+// ── #328 双语字幕：只对定稿句请求翻译，译文作为原文下方第二行 ──
+// partial/interim 不翻译；失败、超时、400/500 或 translation_unavailable
+// 都退化成「译文暂不可用」轻提示，原文照出，不弹错误、不阻塞播放。
+const CAPTION_TRANSLATE_API = '/api/host/caption/translate';
+const CAPTION_LANG_DEFAULT = 'en';
+const CAPTION_TRANSLATION_NOTICE = '译文暂不可用';
+const CAPTION_TRANSLATE_TIMEOUT_MS = 5000;
+let _capTrSeq = 0, _capTrAbort = null, _capTrSource = '', _capTrDone = false;
+
+function captionTranslationEl() { return document.getElementById('captionTranslation'); }
+
+// 目标语言：页面没有独立语言设置时按合同默认 en；预留 URL/localStorage 覆盖。
+function captionTargetLang() {
+    try {
+        const forced = String(window.KUNYU_CAPTION_LANG || '').trim();
+        if (forced) return forced;
+        const fromQuery = String(new URLSearchParams(location.search).get('caption_lang') || '').trim();
+        if (fromQuery) return fromQuery;
+        const saved = String(localStorage.getItem('kunyu_caption_lang_v1') || '').trim();
+        if (saved) return saved;
+    } catch (e) { /* 隐私模式 / 无 location */ }
+    return CAPTION_LANG_DEFAULT;
+}
+
+function clearStageCaptionTranslation() {
+    _capTrSeq += 1;
+    if (_capTrAbort) {
+        try { _capTrAbort.abort(); } catch (e) { /* 已结束 */ }
+        _capTrAbort = null;
+    }
+    _capTrSource = '';
+    _capTrDone = false;
+    const el = captionTranslationEl();
+    if (!el) return;
+    el.textContent = '';
+    el.removeAttribute('lang');
+    el.classList.remove('is-unavailable');
+    el.hidden = true;
+}
+
+function showStageCaptionTranslation(text, lang) {
+    const el = captionTranslationEl();
+    if (!el || !text) return;
+    el.textContent = text;
+    el.classList.remove('is-unavailable');
+    el.lang = String(lang || captionTargetLang());
+    el.hidden = false;
+    stageCaptionEl()?.classList.remove('is-empty');
+}
+
+function showStageCaptionTranslationNotice() {
+    const el = captionTranslationEl();
+    if (!el) return;
+    el.textContent = CAPTION_TRANSLATION_NOTICE;
+    el.removeAttribute('lang');
+    el.classList.add('is-unavailable');
+    el.hidden = false;
+    stageCaptionEl()?.classList.remove('is-empty');
+}
+
+function requestStageCaptionTranslation(text) {
+    const el = captionTranslationEl();
+    const source = captionPlain(text).trim();
+    if (!el || !source) return;
+    if (_capTrDone && source === _capTrSource) return;   // 同一句已译好，不重复请求
+    const seq = ++_capTrSeq;
+    _capTrSource = source;
+    _capTrDone = false;
+    if (_capTrAbort) {
+        try { _capTrAbort.abort(); } catch (e) { /* 已结束 */ }
+        _capTrAbort = null;
+    }
+    let ctrl = null;
+    try { ctrl = new AbortController(); _capTrAbort = ctrl; } catch (e) { ctrl = null; }
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(function () {
+        timedOut = true;
+        try { ctrl.abort(); } catch (e) { /* 已结束 */ }
+    }, CAPTION_TRANSLATE_TIMEOUT_MS) : null;
+    const lang = captionTargetLang();
+    const body = {text: source, lang: lang, final: true};
+    if (meetingInstance) body.meeting_id = meetingInstance;
+    const finish = function (translation, targetLang) {
+        clearTimeout(timer);
+        if (_capTrAbort === ctrl) _capTrAbort = null;
+        if (seq !== _capTrSeq) return;   // 已关闭、换句或更新请求：旧响应直接丢弃
+        if (translation) {
+            _capTrDone = true;
+            showStageCaptionTranslation(translation, targetLang || lang);
+        } else {
+            showStageCaptionTranslationNotice();
+        }
+    };
+    fetch(CAPTION_TRANSLATE_API, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+    }).then(function (resp) {
+        if (!resp || !resp.ok) return null;
+        return resp.json().catch(function () { return null; });
+    }).then(function (payload) {
+        const data = payload && payload.code === 0 && payload.data ? payload.data : null;
+        const translation = data && !data.translation_unavailable
+            ? String(data.translation || '').trim() : '';
+        finish(translation, data && data.lang);
+    }).catch(function (err) {
+        if (seq !== _capTrSeq) { clearTimeout(timer); return; }
+        if (timedOut || (err && err.name !== 'AbortError')) {
+            finish('');
+        } else {
+            clearTimeout(timer);
+            if (_capTrAbort === ctrl) _capTrAbort = null;
+        }
+    });
+}
+
 function setStageCaptionEmpty() {
     const cap = stageCaptionEl();
     if (!cap) return;
@@ -2132,6 +2267,7 @@ function setStageCaptionEmpty() {
     const par = captionPartialEl();
     if (fin) fin.textContent = '';
     if (par) par.textContent = '';
+    clearStageCaptionTranslation();
     cap.classList.add('is-empty');
 }
 
@@ -2205,6 +2341,7 @@ function resetStageCaptionBuffer() {
     _capPlayed = null;
     _capChunkStart = 0;
     _capVisible = 0;
+    clearStageCaptionTranslation();
 }
 
 function renderStageCaption() {
@@ -2319,6 +2456,8 @@ function showStageCaption(text, speaker, fromUser = speaker === '会场') {
     clearTimeout(_capTimer);
     _capTimer = null;
     renderStageCaption();
+    // 定稿整句才翻译；partial 走 showStagePartial，不触发请求。
+    requestStageCaptionTranslation(_capBuf);
 }
 
 function showStagePartial(text) {
@@ -2367,6 +2506,8 @@ function handleCaptionEvent(d) {
             retireHostCue(_hostCue.id);
             _hostCue = null;
             finishCaptionReveal();
+            // 定稿句才翻译；译文随字幕显示，不阻塞后续播放/收尾。
+            requestStageCaptionTranslation(_capBuf);
             _capAt = Date.now();
             _ttsSpeaking = false;
             if (_aiData && _aiData.running && _aiBrain && _aiBrain.state === 'discussing') {

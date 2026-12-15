@@ -81,7 +81,9 @@ class HostVideoPath(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
-        self.assertFalse(set(self.posts) - {"/offer", "/api/host/webrtc-stats"})
+        self.assertFalse(set(self.posts) - {
+            "/offer", "/api/host/webrtc-stats", "/api/host/caption/translate",
+        })
 
     def test_ice_packets_and_decoder_are_distinct_from_first_frame(self):
         sub = self.page.locator("#videoStatusSub")
