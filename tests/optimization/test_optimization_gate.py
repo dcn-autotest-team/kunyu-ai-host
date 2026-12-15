@@ -528,6 +528,20 @@ class E2EEvidenceClockTests(unittest.TestCase):
         self.assertFalse(gate._is_injected_test_error(
             "OmniTTS 服务不可达 http://127.0.0.1:8002"))
 
+    def test_iso_8601_app_log_feeds_the_feeder_line(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from scripts import bench_baseline as bench
+        line = ("2026-12-14T17:33:03.261+00:00 INFO utils.logger: "
+                "WAV feeder completed: /tmp/a.wav (1665 frames)\n")
+        with patch.object(bench, "_LOG_TZ", timezone(timedelta(hours=8))):
+            events = bench.parse_server_log(line)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["level"], "INFO")
+        self.assertIn("WAV feeder completed", events[0]["msg"])
+        expected = datetime(2026, 12, 14, 17, 33, 3, 261000, tzinfo=timezone.utc)
+        self.assertAlmostEqual(events[0]["t"], expected.timestamp(), places=3)
+
 
 if __name__ == "__main__":
     unittest.main()
