@@ -4,15 +4,17 @@
 - 静态断言：页面只依赖本地资源、不引 control-token / 流程条 / 历史目录 / 返回编导台、
   fetch 走 /api/public/minutes/<token>、错误态与打印/下载入口存在、
   会议资料（PPT）/ 录屏区只走同源 token 路由且无假链接；
-  会后语言切换只精确调用 /api/host/minutes?meeting_id=&lang=、简繁禁用。
+  会后语言切换优先公开 token 路由 ?lang=（#466），仅公开路由没处理 lang 时兜底
+  /api/host/minutes?meeting_id=&lang=；简繁禁用。
 - Playwright：aiohttp 静态 web + 假 /api/public/minutes/<token>（端口 18320，不连 8010），
   验证正常渲染、失效 token、缺 token、缺纪要、空 markdown、网络错误重试、
   打印媒体、移动窄屏、下载与复制链接、无外部请求/无存储写入；
   D3：错误/空态与加载中「复制本页链接」停用，只有正文就绪才可复制；
   B2b 增量：deck/recording 200/404/网络错、页图 token 作用域、打印隐藏视频/页图。
-- #328 语言切片：默认中文、EN 首译 loading 不阻塞、部分未译/不可用混排、
-  400 回退、快速切换丢弃过期响应、390/1440 44px 无重叠；真实路由证据类需
-  `KUNYU_REAL_MINUTES_LANG=1`（本机 Magpie），默认跳过。
+- #328 语言切片：默认中文（无 lang）、公开路由 EN/JA/KO 首译 loading 不阻塞、
+  部分未译/不可用混排、400 回退、429 秒数提示、token 410/503 不兜底、
+  公开路由忽略 lang 时才兜底 host、快速切换丢弃过期响应、390/1440 44px 无重叠；
+  真实路由证据类需 `KUNYU_REAL_MINUTES_LANG=1`（本机 Magpie），默认跳过。
 """
 import asyncio
 import os
@@ -244,24 +246,60 @@ MARKDOWN_KO = """# 회의록 2026-12-11 13:07
 
 TRANSLATED = {"en": MARKDOWN_EN, "ja": MARKDOWN_JA, "ko": MARKDOWN_KO}
 
-# 语言切片 fixture：token → (内部 meeting id, 公开中文 Markdown)。
+# 语言切片 fixture：token / 内部 meeting id / 中文原文；PUBLIC_LANG 驱动 #466 公开 lang 路由。
 LANG_SLOW_TOKEN = "lang-slow-20261215"
 LANG_PARTIAL_TOKEN = "lang-partial-20261215"
 LANG_UNAVAILABLE_TOKEN = "lang-unavailable-20261215"
 LANG_REJECT_TOKEN = "lang-reject-20261215"
 LANG_EVIDENCE_TOKEN = "lang-evidence-20261215"
-LANG_PUBLIC = {
-    LANG_SLOW_TOKEN: ("slow-meeting-328", MARKDOWN),
-    LANG_PARTIAL_TOKEN: ("partial-meeting-328", MARKDOWN),
-    LANG_UNAVAILABLE_TOKEN: ("unavailable-meeting-328", MARKDOWN),
-    LANG_REJECT_TOKEN: ("reject-meeting-328", MARKDOWN),
-    LANG_EVIDENCE_TOKEN: ("evidence-meeting-328", MARKDOWN_EVIDENCE),
-}
+LANG_EXPIRED_TOKEN = "lang-expired-20261215"
+LANG_RATE_TOKEN = "lang-rate-20261215"
+LANG_503_TOKEN = "lang-503-20261215"
+FALLBACK_TOKEN = "lang-fallback-20261215"
+FALLBACK_UNAUTH_TOKEN = "lang-fallback-unauth-20261215"
+FALLBACK_404_TOKEN = "lang-fallback-404-20261215"
 MEETING_PARTIAL = "partial-meeting-328"
 MEETING_UNAVAILABLE = "unavailable-meeting-328"
 MEETING_REJECT = "reject-meeting-328"
 MEETING_SLOW = "slow-meeting-328"
 MEETING_EVIDENCE = "evidence-meeting-328"
+MEETING_EXPIRED = "expired-meeting-328"
+MEETING_RATE = "rate-meeting-328"
+MEETING_DOWN = "down-meeting-328"
+MEETING_FALLBACK = "fallback-meeting-328"
+MEETING_FALLBACK_UNAUTH = "fallback-unauth-meeting-328"
+MEETING_FALLBACK_404 = "fallback-404-meeting-328"
+# 默认（不带 lang）公开响应：token → (meeting id, 中文 Markdown)。
+LANG_PUBLIC = {
+    LANG_SLOW_TOKEN: (MEETING_SLOW, MARKDOWN),
+    LANG_PARTIAL_TOKEN: (MEETING_PARTIAL, MARKDOWN),
+    LANG_UNAVAILABLE_TOKEN: (MEETING_UNAVAILABLE, MARKDOWN),
+    LANG_REJECT_TOKEN: (MEETING_REJECT, MARKDOWN),
+    LANG_EVIDENCE_TOKEN: (MEETING_EVIDENCE, MARKDOWN_EVIDENCE),
+    LANG_EXPIRED_TOKEN: (MEETING_EXPIRED, MARKDOWN),
+    LANG_RATE_TOKEN: (MEETING_RATE, MARKDOWN),
+    LANG_503_TOKEN: (MEETING_DOWN, MARKDOWN),
+    FALLBACK_TOKEN: (MEETING_FALLBACK, MARKDOWN),
+    FALLBACK_UNAUTH_TOKEN: (MEETING_FALLBACK_UNAUTH, MARKDOWN),
+    FALLBACK_404_TOKEN: (MEETING_FALLBACK_404, MARKDOWN),
+}
+# #466 公开 token 路由 ?lang= 的 fixture：token → (meeting id, 模式, 中文原文)。
+# 公开 lang 路由本身不存在（404 且无 JSON 体）同样兜底控制面。
+# ignore_lang = 老部署忽略 lang 仍返回中文且无 data.lang，页面据此兜底控制面。
+PUBLIC_LANG = {
+    GOOD_TOKEN: (MEETING["id"], "normal", MARKDOWN),
+    LANG_SLOW_TOKEN: (MEETING_SLOW, "slow", MARKDOWN),
+    LANG_PARTIAL_TOKEN: (MEETING_PARTIAL, "partial", MARKDOWN),
+    LANG_UNAVAILABLE_TOKEN: (MEETING_UNAVAILABLE, "unavailable", MARKDOWN),
+    LANG_REJECT_TOKEN: (MEETING_REJECT, "reject", MARKDOWN),
+    LANG_EVIDENCE_TOKEN: (MEETING_EVIDENCE, "normal", MARKDOWN_EVIDENCE),
+    LANG_EXPIRED_TOKEN: (MEETING_EXPIRED, "expired", MARKDOWN),
+    LANG_RATE_TOKEN: (MEETING_RATE, "rate", MARKDOWN),
+    LANG_503_TOKEN: (MEETING_DOWN, "down", MARKDOWN),
+    FALLBACK_TOKEN: (MEETING_FALLBACK, "ignore_lang", MARKDOWN),
+    FALLBACK_UNAUTH_TOKEN: (MEETING_FALLBACK_UNAUTH, "ignore_lang", MARKDOWN),
+    FALLBACK_404_TOKEN: (MEETING_FALLBACK_404, "route404", MARKDOWN),
+}
 
 
 def _page_text(*parts):
@@ -302,7 +340,11 @@ class AfterMeetingStaticTest(unittest.TestCase):
         js = (WEB / "assets/js/after-meeting.js").read_text(encoding="utf-8")
         self.assertIn("'/api/public/minutes/'", js)
         self.assertIn("encodeURIComponent(TOKEN)", js)
-        # #328：默认中文仍走公开 token 路由；只有切译文才调用 host minutes 契约。
+        # #328/#466：默认中文走不带 lang 的公开 token 路由；切译文优先同一公开路由
+        # ?lang=，只有公开路由没处理 lang 时才兜底 host minutes 契约。
+        self.assertIn("encodeURIComponent(TOKEN) + '?lang='", js)
+        self.assertIn("function publicLangOutcome", js)
+        self.assertIn("function hostLangOutcome", js)
         self.assertIn("'/api/host/minutes'", js)
         self.assertEqual(js.count("'/api/host/minutes'"), 1, "只允许一个精确的译文端点")
         host_paths = set(re.findall(r"/api/host/[A-Za-z0-9/_-]+", js))
@@ -334,7 +376,7 @@ class AfterMeetingStaticTest(unittest.TestCase):
             self.assertIn("disabled", tag.group(0))
             self.assertIn("暂不支持简繁转换", tag.group(0))
 
-        # 切语言：带 meeting_id + lang；AbortController/seq 丢弃过期响应；降级不冒充全译。
+        # 切语言：公开路由带 lang，host 只做兜底；AbortController/seq 丢弃过期响应。
         self.assertIn("AbortController", js)
         self.assertIn("seq !== langReq.seq", js)
         self.assertIn("'?meeting_id='", js)
@@ -347,6 +389,12 @@ class AfterMeetingStaticTest(unittest.TestCase):
         self.assertIn("部分段落未译", js)
         self.assertIn("暂不支持简繁转换", js)
         self.assertIn("COPY_TRANSLATE_UNAVAILABLE", js)
+        self.assertIn("rate_limited", js)
+        self.assertIn("retry_after_seconds", js)
+        self.assertIn("COPY_RATE_LIMIT", js)
+        self.assertIn("{ kind: 'fallback' }", js, "公开路由没处理 lang 才兜底 host")
+        self.assertIn("fail(outcome.payload, outcome.status)", js,
+                      "token 404/410/503 必须走既有公开错误，不得兜底")
         # 语言切换不得写存储、不得拼 HTML。
         for token in ("localStorage", "sessionStorage", "innerHTML", "console."):
             self.assertNotIn(token, js)
@@ -534,8 +582,68 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
     def _build_app(self):
         app = web.Application()
 
+        async def public_lang(token, lang):
+            """#466 公开 token 路由 ?lang=：形状照真实中间件（data.md/markdown/lang）。"""
+            meeting_id, mode, source = PUBLIC_LANG[token]
+            if mode == "reject":
+                # 合成 400：页面不允许发出 zh-Hans/Hant，这里用于覆盖 400 回退分支。
+                return web.json_response(
+                    {"code": "unsupported_lang", "message": "lang 只支持 en/ja/ko/zh",
+                     "allowed": ["en", "ja", "ko", "zh"]},
+                    status=400,
+                )
+            if lang not in ("zh", "en", "ja", "ko"):
+                return web.json_response(
+                    {"code": "unsupported_lang", "message": "lang 只支持 en/ja/ko/zh",
+                     "allowed": ["en", "ja", "ko", "zh"]},
+                    status=400,
+                )
+            if mode == "route404":
+                # 公开 lang 路由本身不存在：404 且无 JSON 体（aiohttp 默认文本）。
+                return web.Response(status=404, text="404: Not Found")
+            if mode == "ignore_lang":
+                # 老部署/中间件未启用：忽略 lang，仍返回中文且没有 data.lang。
+                return web.json_response({"code": 0, "data": {
+                    "meeting": dict(MEETING, id=meeting_id), "markdown": source}})
+            if mode == "expired":
+                return web.json_response({"ok": False, "code": "share_revoked",
+                                          "error": {"code": "share_revoked"}}, status=410)
+            if mode == "rate":
+                return web.json_response({"ok": False, "code": "rate_limited",
+                                          "message": "请求过于频繁，请稍后再试",
+                                          "retry_after_seconds": 30,
+                                          "error": {"code": "rate_limited",
+                                                    "retry_after_seconds": 30}},
+                                         status=429, headers={"Retry-After": "30"})
+            if mode == "down":
+                return web.json_response({"ok": False, "code": "unavailable",
+                                          "error": {"code": "unavailable"}}, status=503)
+            if mode == "slow":
+                await asyncio.sleep(1.2 if lang == "en" else 0.12)
+            if lang == "zh":
+                return web.json_response({"code": 0, "data": {
+                    "meeting": dict(MEETING, id=meeting_id), "markdown": source,
+                    "md": source, "lang": "zh", "translation_unavailable": False,
+                    "translated": 0, "total": 0, "truncated": False}})
+            md = TRANSLATED.get(lang, MARKDOWN_EN)
+            data = {
+                "meeting": dict(MEETING, id=meeting_id), "markdown": md, "md": md,
+                "lang": lang, "translation_unavailable": False,
+                "translated": 9, "total": 9, "truncated": False,
+            }
+            if mode == "partial":
+                data.update(markdown=MARKDOWN_EN_PARTIAL, md=MARKDOWN_EN_PARTIAL,
+                            translated=8, total=33)
+            elif mode == "unavailable":
+                data.update(markdown=source, md=source, translation_unavailable=True,
+                            translated=0, total=33)
+            return web.json_response({"code": 0, "data": data})
+
         async def public_minutes(request):
             token = request.match_info["token"]
+            lang = request.query.get("lang")
+            if lang is not None and token in PUBLIC_LANG:
+                return await public_lang(token, lang)
             if token in LANG_PUBLIC:
                 meeting_id, markdown = LANG_PUBLIC[token]
                 return web.json_response({
@@ -609,6 +717,9 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
                      "allowed": ["en", "ja", "ko", "zh"]},
                     status=400,
                 )
+            if meeting_id == MEETING_FALLBACK_UNAUTH:
+                # 控制面兜底最典型的“安全但不可用”：没配令牌 → 401。
+                return web.json_response({"ok": False, "code": "unauthorized"}, status=401)
             if meeting_id == MEETING_SLOW:
                 await asyncio.sleep(1.2 if lang == "en" else 0.12)
             if lang == "zh":
@@ -1287,6 +1398,8 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(height, 44, "语言选择器点击高度必须 ≥44")
         host_requests = [u for u in self.requests if "/api/host/minutes" in u]
         self.assertEqual(host_requests, [], "默认中文不得调用译文接口")
+        public_lang = [u for u in self.requests if "/api/public/minutes/" in u and "lang=" in u]
+        self.assertEqual(public_lang, [], "默认中文请求不得带 lang 参数（与旧报文一致）")
         await self.page.screenshot(path=str(SHOTS / "328-01-lang-zh.png"), full_page=True)
 
     async def test_language_switch_to_english_and_back(self):
@@ -1316,8 +1429,14 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(summary).to_contain_text("会议摘要")
         await expect(summary).to_contain_text("本次会议确认")
         await expect(summary).not_to_contain_text("This meeting confirms")
+        # #466：切译文优先公开 token 路由，不再调用控制面 host 端点。
+        public_lang = [u for u in self.requests if "lang=en" in u]
+        self.assertEqual(len(public_lang), 1, "切换英文只发一次公开 lang 请求")
+        self.assertIn("/api/public/minutes/%s?lang=en" % GOOD_TOKEN, public_lang[0])
         host_requests = [u for u in self.requests if "/api/host/minutes" in u]
-        self.assertEqual(len(host_requests), 1, "切回中文复用原文，不再请求译文")
+        self.assertEqual(host_requests, [], "公开路由可用时不得兜底控制面")
+        self.assertEqual(len([u for u in self.requests if "lang=" in u]), 1,
+                         "切回中文复用原文，不再请求译文")
         self.assertEqual(self.errors, [])
         await self.page.screenshot(path=str(SHOTS / "328-02-lang-en.png"), full_page=True)
 
@@ -1400,6 +1519,84 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
         await self.page.screenshot(path=str(SHOTS / "328-07-lang-rapid-ja.png"), full_page=True)
 
+    async def test_language_falls_back_to_host_only_when_public_ignores_lang(self):
+        # 老部署的公开路由忽略 ?lang（200 中文且无 data.lang）：只有这种“没处理”才兜底
+        # 控制面 host 端点，并与 #461 的既有行为一致。
+        await self.open("?t=" + FALLBACK_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.select_option("#amLang", "en")
+        await expect(self.page.locator("#amViewSummary")).to_contain_text("This meeting confirms")
+        public_lang = [u for u in self.requests if "?lang=en" in u and "/api/public/minutes/" in u]
+        host = [u for u in self.requests if "/api/host/minutes" in u]
+        self.assertEqual(len(public_lang), 1, "先请求公开 token 路由")
+        self.assertEqual(len(host), 1, "公开路由没处理 lang 才兜底 host 一次")
+        self.assertIn("meeting_id=" + MEETING_FALLBACK, host[0])
+        self.assertEqual(self.errors, [])
+        await self.page.screenshot(path=str(SHOTS / "328-10-lang-fallback-host.png"), full_page=True)
+
+    async def test_language_falls_back_when_public_lang_route_is_missing(self):
+        # 老部署没有 lang 中间件、路径也不存在（404 文本体）：仍兜底一次 host。
+        await self.open("?t=" + FALLBACK_404_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.select_option("#amLang", "en")
+        await expect(self.page.locator("#amViewSummary")).to_contain_text("This meeting confirms")
+        host = [u for u in self.requests if "/api/host/minutes" in u]
+        self.assertEqual(len(host), 1, "公开 lang 路由缺失时兜底 host 一次")
+        self.assertIn("meeting_id=" + MEETING_FALLBACK_404, host[0])
+        self.assertEqual(self.errors, [])
+        await self.page.screenshot(path=str(SHOTS / "328-15-lang-fallback-404.png"), full_page=True)
+
+    async def test_language_public_token_error_shows_public_error_not_fallback(self):
+        # 切语言时 token 已撤销（410）：必须展示既有公开错误态，不得兜底控制面。
+        await self.open("?t=" + LANG_EXPIRED_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.select_option("#amLang", "en")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
+        await expect(self.page.locator("#amStateTitle")).to_have_text("这个查看链接已过期")
+        host = [u for u in self.requests if "/api/host/minutes" in u]
+        self.assertEqual(host, [], "token 410 不得兜底控制面")
+        page_text = await self.page.locator("body").inner_text()
+        self.assertNotIn("share_revoked", page_text)
+        await self.page.screenshot(path=str(SHOTS / "328-11-lang-expired.png"), full_page=True)
+
+    async def test_language_public_503_is_public_error_not_fallback(self):
+        # 服务端 503：沿用既有“暂时无法查看”错误态，不发控制面请求。
+        await self.open("?t=" + LANG_503_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.select_option("#amLang", "en")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
+        await expect(self.page.locator("#amStateTitle")).to_have_text(
+            "暂时无法查看这场会议的纪要，请稍后再试。")
+        host = [u for u in self.requests if "/api/host/minutes" in u]
+        self.assertEqual(host, [], "503 不得兜底控制面")
+        await self.page.screenshot(path=str(SHOTS / "328-12-lang-503.png"), full_page=True)
+
+    async def test_language_rate_limit_notice_reverts_without_raw_json(self):
+        # 429 rate_limited：回退到中文并给出秒数，页面不得出现 JSON/错误码。
+        await self.open("?t=" + LANG_RATE_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.select_option("#amLang", "en")
+        status = self.page.locator("#amLangStatus")
+        await expect(status).to_have_text("请求过于频繁，请稍后再试（30 秒）")
+        await expect(self.page.locator("#amLang")).to_have_value("zh")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await expect(self.page.locator("#amViewSummary")).to_contain_text("会议摘要")
+        page_text = await self.page.locator("body").inner_text()
+        for raw in ("rate_limited", "retry_after_seconds", "429", "{"):
+            self.assertNotIn(raw, page_text)
+        await self.page.screenshot(path=str(SHOTS / "328-13-lang-429.png"), full_page=True)
+
+    async def test_language_host_fallback_unauthorized_is_unavailable_not_error(self):
+        # 兜底到控制面但没配令牌（401）：既有“译文暂不可用”，正文仍是可读中文。
+        await self.open("?t=" + FALLBACK_UNAUTH_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.select_option("#amLang", "en")
+        await expect(self.page.locator("#amLangStatus")).to_have_text("译文暂不可用")
+        await expect(self.page.locator("#amLang")).to_have_value("zh")
+        await expect(self.page.locator("#amViewSummary")).to_contain_text("会议摘要")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await self.page.screenshot(path=str(SHOTS / "328-14-lang-fallback-401.png"), full_page=True)
+
     async def test_language_translated_view_keeps_internal_evidence_hidden(self):
         await self.open("?t=" + LANG_EVIDENCE_TOKEN)
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
@@ -1476,21 +1673,23 @@ REAL_MEETING_FAIL = "real328-fail"
 
 @unittest.skipUnless(
     REAL_LANG_API,
-    "set KUNYU_REAL_MINUTES_LANG=1 to run against the real GET /api/host/minutes?lang= route + local Magpie",
+    "set KUNYU_REAL_MINUTES_LANG=1 to run against the real GET /api/public/minutes/{token}?lang= route + local Magpie",
 )
 @unittest.skipIf(async_playwright is None, "Playwright is required for after-meeting page checks")
 class AfterMeetingLangRealApiTest(unittest.IsolatedAsyncioTestCase):
-    """真实 #457 路由 + 真实翻译引擎（本机 Magpie）的端到端证据。
+    """真实 #466 公开 token lang 路由 + 真实翻译引擎（本机 Magpie）的端到端证据。
 
-    public token 也走真实 `/api/public/minutes/<token>`（临时 DB + 临时分享 key）；
-    只有 partial/unavailable 由测试引擎按 meeting_id 触发，其他语言都真正调用
+    页面与 `_fetch_minutes` 都走真实 `/api/public/minutes/<token>?lang=`（中间件取自本仓
+    `server/public_minutes_lang_routes.py`，临时 DB + 临时分享 key）；控制面 host 端点
+    不参与。只有 partial/unavailable 由测试引擎按 meeting_id 触发，其他语言都真正调用
     `host.translate.Translator`。本类需显式环境变量，避免无 LLM 的 CI 误红。
     """
 
     async def asyncSetUp(self):
         from host import translate
         from host.minutes.store import connect, init_db
-        from server import host_routes, minutes_lang_routes, share_token
+        from server import (
+            host_routes, minutes_lang_routes, public_minutes_lang_routes, share_token)
 
         SHOTS.mkdir(parents=True, exist_ok=True)
         self.tmp = tempfile.TemporaryDirectory(prefix="after-lang-real-")
@@ -1547,6 +1746,9 @@ class AfterMeetingLangRealApiTest(unittest.IsolatedAsyncioTestCase):
         self.app = web.Application()
         host_routes.setup_host_routes(self.app)
         minutes_lang_routes.setup_minutes_lang_routes(self.app, engine=self.engine)
+        # #466 真实公开 token 路由：页面切语言优先走这里，host 端点不再参与。
+        public_minutes_lang_routes.setup_public_minutes_lang_routes(
+            self.app, engine=self.engine)
 
         async def static(request):
             rel = request.match_info["path"]
@@ -1612,8 +1814,9 @@ class AfterMeetingLangRealApiTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
 
     async def _fetch_minutes(self, meeting_id, lang):
-        url = "%s/api/host/minutes?meeting_id=%s&lang=%s" % (
-            self.base, meeting_id, lang)
+        # #466：公开 token 路由 ?lang= 与默认中文同一路径，不读控制面令牌。
+        url = "%s/api/public/minutes/%s?lang=%s" % (
+            self.base, self.tokens[meeting_id], lang)
         return await self.page.evaluate(
             """async (url) => {
                 const resp = await fetch(url, {cache: 'no-store'});
@@ -1629,10 +1832,15 @@ class AfterMeetingLangRealApiTest(unittest.IsolatedAsyncioTestCase):
         await self._open(REAL_MEETING_NORMAL)
         await self.page.select_option("#amLang", "en")
         await expect(self.page.locator("#amLangStatus")).to_have_text("正在翻译…")
-        await expect(self.page.locator("#amLangStatus")).to_be_hidden(timeout=60000)
+        # 真引擎偶发单段失败属契约允许的降级（partial 提示），结束态只有这两种。
+        await self.page.wait_for_function(
+            """() => {
+                const s = document.getElementById('amLangStatus');
+                return s.hidden || /^部分段落未译/.test(s.textContent);
+            }""", timeout=60000)
         summary = self.page.locator("#amViewSummary")
         await expect(summary).to_contain_text(re.compile(r"[A-Za-z]{3,}"))
-        await expect(summary).not_to_contain_text("本次会议确认")
+
         await self.page.screenshot(path=str(SHOTS / "328-real-390-en.png"), full_page=True)
 
         # 同一端点再取一次（缓存命中），核对真实 JSON 形状与 translated/total。
@@ -1648,9 +1856,13 @@ class AfterMeetingLangRealApiTest(unittest.IsolatedAsyncioTestCase):
         await self._open(REAL_MEETING_NORMAL)
         await self.page.select_option("#amLang", "ja")
         await expect(self.page.locator("#amLangStatus")).to_have_text("正在翻译…")
-        await expect(self.page.locator("#amLangStatus")).to_be_hidden(timeout=60000)
+        await self.page.wait_for_function(
+            """() => {
+                const s = document.getElementById('amLangStatus');
+                return s.hidden || /^部分段落未译/.test(s.textContent);
+            }""", timeout=60000)
         await expect(summary).to_contain_text("権限")
-        await expect(summary).not_to_contain_text("本次会议确认")
+
         await self.page.screenshot(path=str(SHOTS / "328-real-1440-ja.png"), full_page=True)
 
         ko = await self._fetch_minutes(REAL_MEETING_NORMAL, "ko")
@@ -1661,6 +1873,12 @@ class AfterMeetingLangRealApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
         external = [u for u in self.requests if not u.startswith(self.base)]
         self.assertEqual(external, [])
+        # 真实 #466 路由证据：页面切语言全部打到公开 token 路径，控制面 host 零调用。
+        public_lang = [u for u in self.requests
+                       if "/api/public/minutes/" in u and "?lang=" in u]
+        self.assertGreaterEqual(len(public_lang), 2, "EN/JA 各一次公开 lang 请求")
+        self.assertEqual([u for u in self.requests if "/api/host/minutes" in u], [],
+                         "公开路由可用时页面不得兜底控制面")
 
     async def test_real_endpoint_partial_and_unavailable_degrade_in_page(self):
         for width, height in ((390, 844), (1440, 900)):
