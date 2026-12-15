@@ -83,6 +83,22 @@ def write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def baseline_voice(cfg: dict) -> str:
+    """Voice used by every TTS baseline call (same fallback as the request body)."""
+    return str(cfg.get("REF_FILE") or "zh_female_ref1").strip()
+
+
+def write_baseline_meta(report_dir: Path, voice: str | None) -> dict:
+    """Write the baseline voice sidecar next to the component JSONs."""
+    meta = {
+        "schema": "kunyu.baseline_meta.v1",
+        "voice": str(voice).strip() if voice else None,
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    write_json(Path(report_dir) / "meta.json", meta)
+    return meta
+
+
 def stats(values) -> dict:
     vals = [float(v) for v in values if v is not None and np.isfinite(v)]
     if not vals:
@@ -432,9 +448,10 @@ def parse_wav_stream(header: bytes, fallback_rate: int):
 
 
 def tts_stream(text: str, cfg: dict, save_24k: Path | None = None) -> dict:
+    voice = baseline_voice(cfg)
     body = {
         "input": text,
-        "voice": cfg.get("REF_FILE") or "zh_female_ref1",
+        "voice": voice,
         "response_format": cfg.get("omni_tts_format", "wav"),
         "speed": 1.0,
         "language": cfg.get("omni_tts_language", "Chinese"),
@@ -514,6 +531,7 @@ def tts_stream(text: str, cfg: dict, save_24k: Path | None = None) -> dict:
 
 def run_tts(reps: int = 3) -> dict:
     cfg = read_config()
+    voice = baseline_voice(cfg)
     media = MEDIA / "tts"
     # warmup, not measured
     warm = tts_stream("预热。", cfg)
@@ -556,7 +574,8 @@ def run_tts(reps: int = 3) -> dict:
     return {
         "endpoint": f"{TTS_URL}/v1/audio/speech",
         "model_health": current_env().get("health", {}).get("tts_8002"),
-        "request": {"voice": cfg.get("REF_FILE"), "task_type": cfg.get("omni_tts_task_type"),
+        "voice": voice,
+        "request": {"voice": voice, "task_type": cfg.get("omni_tts_task_type"),
                     "language": cfg.get("omni_tts_language"),
                     "initial_codec_chunk_frames": cfg.get("omni_tts_initial_codec_chunk_frames"),
                     "prebuffer_sec": cfg.get("omni_tts_prebuffer_sec")},
@@ -1298,6 +1317,15 @@ def main() -> int:
 
     aggregate = {"run": args.run, "env": env, "results": results}
     write_json(REPORT / "baseline.json", aggregate)
+    tts_result = results.get("tts") if isinstance(results.get("tts"), dict) else None
+    recorded_voice = (tts_result or {}).get("request", {}).get("voice")
+    if not recorded_voice:
+        try:
+            recorded_voice = baseline_voice(read_config())
+        except Exception:
+            recorded_voice = None
+    meta = write_baseline_meta(REPORT, recorded_voice)
+    print(f"[bench] baseline voice: {meta.get('voice') or 'unknown'}")
     (REPORT / "summary.md").write_text(build_summary(env, results), encoding="utf-8")
     print(f"[bench] summary: {REPORT/'summary.md'}")
     return 0 if not any(v.get("error") for v in results.values() if isinstance(v, dict)) else 1
