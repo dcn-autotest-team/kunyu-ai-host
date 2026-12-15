@@ -69,7 +69,7 @@ class PageContractTest(unittest.TestCase):
         for text in ('id="showBody"', "全部重试", "复制诊断清单", "pf-row-act",
                      "is-changed", "还差 ", "项必需"):
             self.assertIn(text, html)
-        self.assertIn("min-width: 32px; min-height: 32px", html)
+        self.assertIn("min-width: 44px; min-height: 44px", html)
         self.assertIn("level === 'pass' ? null : check.action", html)
         # 原有的 #238 结论仍由 /api/show/preflight 决定。
         self.assertIn("serverStatus !== 'GO'", html)

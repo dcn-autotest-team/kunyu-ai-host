@@ -42,7 +42,7 @@
         .docs-header img { height: 32px; width: auto; display: block; }
         .docs-header .title { font-size: 13px; font-weight: 650; }
         .docs-header .links { margin-left: auto; display: flex; gap: 14px; flex-wrap: wrap; }
-        .docs-header .links a { font-size: 12px; color: var(--zinc-500); text-decoration: none; }
+        .docs-header .links a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -11.5px; font-size: 12px; color: var(--zinc-500); text-decoration: none; }
         .docs-header .links a:hover { color: var(--red); }
         .docs-shell { max-width: 980px; margin: 0 auto; padding: 26px 24px 64px; }
         h1 { font-size: 22px; font-weight: 700; margin: 0 0 6px; letter-spacing: -.02em; }
@@ -64,12 +64,12 @@
         }
         .docs-hero { animation: docs-hero-pan 30s ease-in-out infinite alternate; }
         .docs-hero-eyebrow {
-            margin: 0; font: 650 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+            margin: 0; font: 650 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
             letter-spacing: .16em; color: rgba(255, 255, 255, .56);
         }
         .docs-hero h1 { color: #FFFFFF; font-size: clamp(22px, 2.6vw, 27px); margin: 0; }
         .docs-hero .lead { color: rgba(255, 255, 255, .76); margin: 0; max-width: 60ch; }
-        .docs-hero .lead a { color: inherit; text-underline-offset: 3px; }
+        .docs-hero .lead a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; color: inherit; text-underline-offset: 3px; }
         .docs-hero .lead a:hover { color: #FFFFFF; }
         /* theme.css 在页尾加载且带 !important，这里同权加 !important，保证浮层文字始终为白色。 */
         html[data-theme] .docs-hero h1 { color: #FFFFFF !important; }
@@ -107,18 +107,20 @@
         .docs-steps th:nth-child(3), .docs-steps td:nth-child(3) { width: 26%; }
         .docs-step-no { margin-right: 5px; color: var(--zinc-500); font-weight: 700; }
         .docs-steps a {
+            display: inline-flex; align-items: center; min-height: 44px; margin-block: -13px;
             color: var(--red-dark); font-weight: 600; text-decoration: none;
             text-underline-offset: 3px;
         }
         .docs-steps a:hover, .docs-steps a:focus-visible { color: var(--red); text-decoration: underline; }
         .docs-step-path {
-            display: block; margin-top: 2px; font-size: 11px;
+            display: block; margin-top: 2px; font-size: 12px;
             overflow-wrap: anywhere;
         }
         table { width: 100%; border-collapse: collapse; font-size: 12px; }
         th, td { padding: 9px 10px; border-bottom: 1px solid #F4F4F5; text-align: left; vertical-align: top; }
         th { color: var(--zinc-700); font-weight: 600; background: #FAFAFA; white-space: nowrap; }
         td code { color: var(--red-dark); background: #FAFAFA; padding: 1px 5px; border-radius: 4px; }
+        code { font-size: 12px; }
         .table-wrap { overflow-x: auto; }
         .note {
             border-left: 3px solid var(--red); background: #FAFAFA;
@@ -129,7 +131,7 @@
         li { margin: 4px 0; }
         li::marker { color: var(--red); }
         @media (max-width: 767.98px) {
-            .docs-header-inner { flex-wrap: wrap; }
+            .docs-header-inner { flex-wrap: wrap; row-gap: 20px; }
             .docs-header .links { margin-left: 0; width: 100%; }
             .docs-shell { padding: 20px 16px 48px; }
             table { font-size: 12px; }
@@ -139,7 +141,7 @@
             .docs-steps th:nth-child(1), .docs-steps td:nth-child(1) { width: 34%; }
             .docs-steps th:nth-child(2), .docs-steps td:nth-child(2) { width: 36%; }
             .docs-steps th:nth-child(3), .docs-steps td:nth-child(3) { width: 30%; }
-            .docs-step-path { font-size: 10px; }
+            .docs-step-path { font-size: 12px; }
         }
 
         /* 统一主题：深色覆盖（浅色保留原观感） */
@@ -166,8 +168,12 @@
         @media (prefers-reduced-motion: reduce) {
             .docs-hero, .docs-card { animation: none; }
         }
+
+        /* #436：顶栏注入的命令面板/主题开关也补到 44×44（仅本页生效）。 */
+        .kunyu-cmd-trigger, .kunyu-theme-toggle { min-width: 44px; min-height: 44px; }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/touch-baseline.css">
 </head>
 
 <body>
@@ -177,9 +183,9 @@
             <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
             <span class="title">接口与运维速查</span>
             <nav class="links">
-                <a href="/manage.html#settings">返回设置</a>
-                <a href="/host.html">会议主持</a>
-                <a href="/index.html" aria-label="返回主页" title="返回主页"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#home"/></svg></a>
+                <a class="tap-compact" href="/manage.html#settings">返回设置</a>
+                <a class="tap-compact" href="/host.html">会议主持</a>
+                <a class="tap-icon tap-tight" href="/index.html" aria-label="返回主页" title="返回主页"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#home"/></svg></a>
             </nav>
         </div>
     </header>
@@ -188,7 +194,7 @@
         <section class="docs-hero">
             <p class="docs-hero-eyebrow">KUNVOICE · API &amp; OPS FIELD MANUAL</p>
             <h1>接口与运维速查</h1>
-            <p class="lead">本页是接口与运维速查；会议怎么开见下方「开一场会 · 主线五步」（<a href="#meeting-mainline">① → ⑤</a>）。其余卡片只列只读接口、声纹库写入接口与安全边界，不含重启、停止服务或修改配置文件的操作。</p>
+            <p class="lead">本页是接口与运维速查；会议怎么开见下方「开一场会 · 主线五步」（<a class="tap-compact" href="#meeting-mainline">① → ⑤</a>）。其余卡片只列只读接口、声纹库写入接口与安全边界，不含重启、停止服务或修改配置文件的操作。</p>
         </section>
 
         <section class="docs-card" id="meeting-mainline">
@@ -199,27 +205,27 @@
                     <thead><tr><th>步骤</th><th>用途</th><th>下一步</th></tr></thead>
                     <tbody>
                         <tr>
-                            <td><span class="docs-step-no">①</span><a href="/kickoff.html">编排节目单</a><code class="docs-step-path">/kickoff.html</code></td>
+                            <td><span class="docs-step-no">①</span><a class="tap-compact" href="/kickoff.html">编排节目单</a><code class="docs-step-path">/kickoff.html</code></td>
                             <td>准备文稿、模板、时长</td>
                             <td>② 议程彩排</td>
                         </tr>
                         <tr>
-                            <td><span class="docs-step-no">②</span><a href="/meeting-agenda.html">议程彩排</a><code class="docs-step-path">/meeting-agenda.html</code></td>
+                            <td><span class="docs-step-no">②</span><a class="tap-compact" href="/meeting-agenda.html">议程彩排</a><code class="docs-step-path">/meeting-agenda.html</code></td>
                             <td>逐项走台，确认串词、音色</td>
                             <td>③ 接管播控</td>
                         </tr>
                         <tr>
-                            <td><span class="docs-step-no">③</span><a href="/console.html">接管播控</a><code class="docs-step-path">/console.html</code></td>
+                            <td><span class="docs-step-no">③</span><a class="tap-compact" href="/console.html">接管播控</a><code class="docs-step-path">/console.html</code></td>
                             <td>接管 Show Control、上屏、播报、推进/结束</td>
                             <td>④ 开会大屏</td>
                         </tr>
                         <tr>
-                            <td><span class="docs-step-no">④</span><a href="/index.html">开会大屏</a><code class="docs-step-path">/index.html</code></td>
+                            <td><span class="docs-step-no">④</span><a class="tap-compact" href="/index.html">开会大屏</a><code class="docs-step-path">/index.html</code></td>
                             <td>观众端数字人、字幕、投屏</td>
                             <td>⑤ 会议纪要</td>
                         </tr>
                         <tr>
-                            <td><span class="docs-step-no">⑤</span><a href="/minutes.html">会议纪要</a><code class="docs-step-path">/minutes.html</code></td>
+                            <td><span class="docs-step-no">⑤</span><a class="tap-compact" href="/minutes.html">会议纪要</a><code class="docs-step-path">/minutes.html</code></td>
                             <td>阅读、复制、导出</td>
                             <td>主线结束</td>
                         </tr>
