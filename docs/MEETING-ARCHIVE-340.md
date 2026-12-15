@@ -33,7 +33,7 @@
 | `minutes.pdf` | 由 minutes.md 渲染；需服务端同时具备 pandoc 与 PDF 引擎（pdflatex / xelatex / wkhtmltopdf / weasyprint / chromium 之一）。每次归档请求探测：引擎缺失时本包不列此项、不算缺失；引擎存在但渲染失败时进缺件，客户向文案，内部报错只进日志 |
 | `todos.csv` | #326 `actions_json` 的有效待办，RFC4180；0 条待办只有表头 |
 | `materials/*.jpg` | 本场 `meeting_director` 绑定的 deck 页图（服务端只留存渲染页图） |
-| `recording.mp4` | 注册表 `program_session_id` 对应的录屏文件 |
+| `recording.mp4` | 注册表 `program_session_id` 对应的录屏文件；打包前校验有效性（#478），无效文件按缺件处理 |
 | `README.txt` | 逐项「存在/缺失 + 客户向原因」，缺件不阻断下载；不含工具链内部信息 |
 
 ## 录屏内容核验（#478）
@@ -62,12 +62,35 @@
   `xelatex`、`wkhtmltopdf`、`weasyprint`、`/usr/share`、`plan_json`、
   `program_json` 等内部字样；`tests/test_meeting_archive.py` 逐条断言（计数为 0）。
 - `meta.json.manifest` 结构不变：仍是 `path/status/bytes/reason`；只是
-  `minutes.pdf` 在能力缺失时不再占一条。
+  `minutes.pdf` 在能力缺失时不再占一条；`recording.mp4` 无效时与 README 同一条缺件。
 
 会议只有记录、没有纪要时仍返回 200；`minutes.md`、`todos.csv` 进缺件
 （没有纪要就不列 `minutes.pdf`）。
 会议只在注册表里（库里没有行）也算存在：meta 取注册表的标题/状态/起止时间，
 其余进缺件。数据库与注册表都没有才 404。
+
+## 录屏有效性（#478，主闸无法核验时的结构兜底）
+
+- 主闸是上面的可解码帧核验（#482）：`ffprobe` / `ffmpeg` 能解出展示帧即视为有效，
+  **`mvhd` 时长=0 但可解码的剪辑也照常进包**；主闸通过就直接按 `present` 交付，
+  结构闸不再加码。
+- 只有主闸无法核验（工具缺失、超时、输出异常）时，才用纯 stdlib 结构核验兜底：
+  1. **容器结构可解析时以时长与流为准**：`utils.recording.probe_mp4` 读 box 树
+     （`ftyp` → `moov` → `mvhd` 时长 + `trak/mdia/hdlr` handler），判据是
+     「时长 > 0s 且有音/视频流」。有效但短的录制（1–2 s、单流、30–60 KiB 甚至更小）
+     照常交付，不因文件小而误伤。fragmented MP4 的 `mvhd` 时长可为 0，按「有流」放行。
+  2. **字节下限 64 KiB 只作结构无法解析时的兜底**：非 BMFF、缺 `moov` 或头部损坏
+     且 <64 KiB → 结构不合格。线上正常样例 31 秒约 5.5 MB（≈1.4 Mbps），64 KiB
+     只相当于其 0.04 秒；MP4 容器头（ftyp/moov）通常 <10 KB，兜底不会误伤可解析录制。
+  3. **ffprobe 仅作可选补充**：结构无法解析且 ≥64 KiB 时，若环境有 `ffprobe`
+     才调用；缺失、超时、非零退出都不报错，回退到「字节下限 + 容器头探测」。
+- 兜底时结构明确不合格（含 0 秒无流、262 B 壳、结构坏且过小）→ 按缺件处理：
+  不进 manifest 的「存在」列表、不写进 zip；README 与 `meta.json` 写客户向原因
+  「本场录屏未正常生成」，并计入 `X-Archive-Missing-Items`。内部原因码与探测细节
+  只写服务端日志 `[ARCHIVE] archive_recording_invalid`（带 `meeting_id` 前缀），
+  不进包、不进响应头。结构正常但工具不可用时保留主闸原因，不把「无法核验」写成录制失败。
+- 正常录屏照旧进包；manifest 的 `bytes` 取打包时的实际文件大小，README 同步显示
+  主闸给出的已知时长。
 
 ## 文件名与安全
 

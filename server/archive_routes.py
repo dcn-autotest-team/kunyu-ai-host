@@ -39,7 +39,7 @@ from host.minutes.timebase import (
 from server import deck_routes
 from server.archive_ids import ArchiveIdError, archive_meeting_id
 from utils.logger import logger
-from utils.recording import find_recording, recording_name
+from utils.recording import find_recording, recording_name, recording_problem
 
 ARCHIVE_DB = web.AppKey("archive_db", object)
 ARCHIVE_DECKS = web.AppKey("archive_decks", str)
@@ -56,6 +56,9 @@ _RECORDING_TIMEOUT = 5
 _FRAME_MD5 = re.compile(
     rb"0,\s*-?\d+,\s*-?\d+,\s*\d+,\s*[1-9]\d*,\s*[0-9a-f]{32}(?=\s*(?:,|$))", re.I,
 )
+
+# 主闸（#482）无法核验/超时时的客户向原因；结构闸（#478）只在这种情况下兜底。
+_RECORDING_UNAVAILABLE = "本次无法核验录屏，已跳过，请稍后重试"
 # 由 minutes.md 产 PDF：pandoc + 至少一个引擎，缺一不可（#426）。
 _PDF_ENGINES = ("pdflatex", "xelatex", "wkhtmltopdf", "weasyprint")
 _CHROMIUM_ENGINES = ("chromium", "chromium-browser", "google-chrome",
@@ -284,7 +287,7 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
 
 def _probe_recording(path: Path) -> tuple[float | None, str]:
     """按 MP4 首个可解码展示帧核验；没有时长元数据不等于空录制。"""
-    unavailable = "本次无法核验录屏，已跳过，请稍后重试"
+    unavailable = _RECORDING_UNAVAILABLE
     no_frame = "录屏未能读取有效画面"
     deadline = time.monotonic() + _RECORDING_TIMEOUT
     local_mp4 = ["-protocol_whitelist", "file", "-f", "mov"]
@@ -608,6 +611,17 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
     duration = None
     if recording is not None:
         duration, reason = _probe_recording(recording)
+        if reason == _RECORDING_UNAVAILABLE:
+            # 主闸通过即放行（#482：可解码帧即有效，含 mvhd 时长=0 的剪辑）。
+            # 只有工具缺失/超时导致无法核验时，才用纯 stdlib 结构闸兜底：
+            # 结构明确不合格 → 本场录屏未正常生成；结构正常 → 保留主闸原因。
+            problem = recording_problem(recording)
+            if problem is not None:
+                code, detail = problem
+                logger.warning(
+                    "[ARCHIVE] archive_recording_invalid meeting_id=%s code=%s detail=%s",
+                    served_id[:8], code, detail)
+                duration, reason = None, "本场录屏未正常生成"
     if reason:
         add_text("recording.mp4", "", status="missing", reason=reason)
     else:

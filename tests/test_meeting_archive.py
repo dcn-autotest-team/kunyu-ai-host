@@ -42,6 +42,51 @@ MINIMAL_PDF = (b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
                b"trailer\n<< /Root 1 0 R >>\n%%EOF\n")
 CAPABILITY = ("/usr/bin/pandoc", "pdflatex", "/usr/bin/pdflatex")
 
+from utils.recording import (
+    RECORDING_MIN_BYTES, probe_mp4, recording_problem,
+)
+
+
+def _box(kind, payload):
+    return (8 + len(payload)).to_bytes(4, "big") + kind + payload
+
+
+def _full_box(kind, version, body, pad=0):
+    return _box(kind, bytes([version, 0, 0, 0]) + body + b"\0" * pad)
+
+
+def _mp4(duration=30.0, streams=("video", "audio"), pad=64 * 1024,
+         fragmented=False):
+    """合成 MP4：ftyp + moov(mvhd + trak/hdlr) + [moof] + mdat(pad)。
+
+    默认时长 30s、音视频流各一、65 KiB 数据，超过字节下限（#478）。
+    """
+    ftyp = _box(b"ftyp", b"mp42\x00\x00\x00\x00mp42isom")
+    mvhd = _full_box(
+        b"mvhd", 0,
+        (0).to_bytes(4, "big") * 2 + (1000).to_bytes(4, "big")
+        + int(round(duration * 1000)).to_bytes(4, "big"), pad=12)
+    handler = {"video": b"vide", "audio": b"soun"}
+    traks = b"".join(
+        _box(b"trak", _box(b"mdia", _full_box(
+            b"hdlr", 0, b"\0\0\0\0" + handler[stream] + b"\0" * 12, pad=8)))
+        for stream in streams)
+    moov = _box(b"moov", mvhd + traks)
+    moof = _box(b"moof", b"\0" * 8) if fragmented else b""
+    return ftyp + moov + moof + _box(b"mdat", b"\0" * pad)
+
+
+def _empty_shell():
+    """线上 262B 样例的等价物：ftyp/free/mdat/moov 头，0 秒、无流。"""
+    ftyp = _box(b"ftyp", b"mp42\x00\x00\x00\x00mp42isom")
+    free = _box(b"free", b"")
+    mdat = _box(b"mdat", b"")
+    mvhd = _full_box(b"mvhd", 0, (0).to_bytes(4, "big") * 2
+                     + (1000).to_bytes(4, "big") + (0).to_bytes(4, "big"), pad=186)
+    raw = ftyp + free + mdat + _box(b"moov", mvhd)
+    assert len(raw) == 262, len(raw)
+    return raw
+
 
 def _video_probe(cmd):
     data = {"streams": [{"nb_read_frames": "4"}], "format": {"duration": "30.97"}}
@@ -181,8 +226,9 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         for number in range(1, pages + 1):
             (folder / f"{number}.jpg").write_bytes(b"\xff\xd8fake-jpeg-" + str(number).encode())
 
-    def _record(self, pid=PID, payload=b"fake-mp4"):
-        (self.records / f"{pid}.mp4").write_bytes(payload)
+    def _record(self, pid=PID, payload=None):
+        (self.records / f"{pid}.mp4").write_bytes(
+            _mp4() if payload is None else payload)
 
     def _fake_run(self, record=None, returncode=0, stderr=""):
         """subprocess.run 桩：成功时把最小合法 PDF 写进 `-o` 目标。"""
@@ -242,8 +288,10 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0], ["序号", "待办", "负责人", "截止", "状态"])
         self.assertEqual(rows[1][:2], ["1", "联调排期"])
         self.assertEqual(rows[2][2], "李四")
-        self.assertEqual(zf.read("recording.mp4"), b"fake-mp4")
-        self.assertIn("30.97 秒 · 8 bytes", zf.read("README.txt").decode())
+        source = self.records / f"{PID}.mp4"
+        self.assertEqual(zf.read("recording.mp4"), source.read_bytes())
+        self.assertIn(f"30.97 秒 · {source.stat().st_size:,} bytes",
+                      zf.read("README.txt").decode())
         meta = json.loads(zf.read("meta.json").decode("utf-8"))
         self.assertEqual(meta["meeting_id"], MID)
         self.assertEqual(meta["title"], "年度启动会")
@@ -669,7 +717,7 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_large_recording_streams_through(self):
         self._seed_full()
-        big = b"R" * (2 * 1024 * 1024)
+        big = _mp4(pad=2 * 1024 * 1024)
         (self.records / f"{PID}.mp4").write_bytes(big)
         with mock.patch.object(archive_routes, "pdf_capability",
                                return_value=CAPABILITY), \
@@ -681,6 +729,242 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(int(response.headers["Content-Length"]), len(body))
         with zipfile.ZipFile(io.BytesIO(body)) as zf:
             self.assertEqual(zf.read("recording.mp4"), big)
+
+    async def _broken_recording_archive(self, payload, code):
+        """种子齐全 + 指定坏录屏 → 断言「缺件 + 客户向原因 + 细节只进日志」。
+
+        主闸（#482）无法核验时结构闸（#478）才兜底；这里模拟工具缺失/超时。
+        """
+        self._seed_full()
+        self._record(payload=payload)
+        with mock.patch.object(
+                archive_routes, "_probe_recording",
+                return_value=(None, archive_routes._RECORDING_UNAVAILABLE)), \
+                mock.patch.object(archive_routes, "logger") as log:
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "1")
+        names = _zip_names(body)
+        self.assertNotIn("recording.mp4", names)
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        readme = zf.read("README.txt").decode("utf-8")
+        meta_raw = zf.read("meta.json").decode("utf-8")
+        entry = next(item for item in json.loads(meta_raw)["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "missing")
+        self.assertIsNone(entry["bytes"])
+        self.assertEqual(entry["reason"], "本场录屏未正常生成")
+        line = next(text for text in readme.splitlines()
+                    if text.startswith("[缺失] recording.mp4"))
+        self.assertIn(entry["reason"], line)
+        self.assertEqual(readme.count("[缺失]"),
+                         int(response.headers["X-Archive-Missing-Items"]))
+        self._forbid(readme, meta_raw, str(dict(response.headers)))
+        self.assertTrue(log.warning.called)
+        args = log.warning.call_args.args
+        self.assertEqual(
+            args[0],
+            "[ARCHIVE] archive_recording_invalid meeting_id=%s code=%s detail=%s")
+        self.assertEqual(args[1], MID[:8])
+        self.assertEqual(args[2], code)
+        return args[3]
+
+    async def test_zero_duration_recording_is_missing(self):
+        detail = await self._broken_recording_archive(_mp4(duration=0),
+                                                      "zero_duration")
+        self.assertIn("duration=0.000000s", detail)
+
+    async def test_no_stream_recording_is_missing(self):
+        detail = await self._broken_recording_archive(_mp4(streams=()),
+                                                      "no_stream")
+        self.assertIn("no video/audio", detail)
+
+    async def test_unparseable_small_recording_is_missing(self):
+        payload = b"\x89PNG\r\n\x1a\n" + b"\0" * 1024  # 结构不可解析且 < 64 KiB
+        self.assertLess(len(payload), RECORDING_MIN_BYTES)
+        detail = await self._broken_recording_archive(payload, "too_small")
+        self.assertIn(str(len(payload)), detail)
+
+    async def test_short_valid_recording_is_packaged(self):
+        # 1.5s、单流、约 1 KiB：结构能解析时字节下限不参与，照常进包。
+        payload = _mp4(duration=1.5, streams=("video",), pad=1024)
+        self.assertLess(len(payload), RECORDING_MIN_BYTES)
+        self._seed_full()
+        self._record(payload=payload)
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(1.5, "")):
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        self.assertIn("recording.mp4", zf.namelist())
+        self.assertEqual(zf.read("recording.mp4"), payload)
+        entry = next(item for item in json.loads(zf.read("meta.json"))["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "present")
+        self.assertEqual(entry["bytes"], len(payload))
+
+    async def test_decodable_zero_duration_passes_main_gate(self):
+        # #482 口径：mvhd 时长=0 但能解出帧的剪辑仍是有效录制，主闸通过即放行，
+        # 结构闸不得把它改成缺件。
+        payload = _mp4(duration=0, streams=("video",), pad=RECORDING_MIN_BYTES)
+        self._seed_full()
+        self._record(payload=payload)
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(0.0, "")):
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        self.assertIn("recording.mp4", zf.namelist())
+        self.assertEqual(zf.read("recording.mp4"), payload)
+        entry = next(item for item in json.loads(zf.read("meta.json"))["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "present")
+        self.assertEqual(entry["bytes"], len(payload))
+        self.assertIn("0 秒 ·", zf.read("README.txt").decode("utf-8"))
+
+    async def test_absent_recording_file_is_missing(self):
+        self._seed_full()
+        (self.records / f"{PID}.mp4").unlink()
+        response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "1")
+        self.assertNotIn("recording.mp4", _zip_names(body))
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        readme = zf.read("README.txt").decode("utf-8")
+        meta_raw = zf.read("meta.json").decode("utf-8")
+        self.assertIn("[缺失] recording.mp4", readme)
+        self.assertIn("录屏未完成、失败或已被清理", readme)
+        entry = next(item for item in json.loads(meta_raw)["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "missing")
+        self.assertEqual(readme.count("[缺失]"),
+                         int(response.headers["X-Archive-Missing-Items"]))
+        self._forbid(readme, meta_raw)
+
+    async def test_valid_recording_is_packaged_with_size(self):
+        self._seed_full()
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(30.0, "")):
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        self.assertIn("recording.mp4", zf.namelist())
+        size = (self.records / f"{PID}.mp4").stat().st_size
+        self.assertEqual(len(zf.read("recording.mp4")), size)
+        entry = next(item for item in json.loads(zf.read("meta.json"))["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "present")
+        self.assertEqual(entry["bytes"], size)
+        line = next(text for text in zf.read("README.txt").decode("utf-8").splitlines()
+                    if text.startswith("[存在] recording.mp4"))
+        self.assertIn(f"{size:,} bytes", line)
+
+
+class RecordingValidityTest(unittest.TestCase):
+    """#478：打包前的录屏有效性判据（纯 stdlib，ffprobe 只是可选补充）。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="archive-478-")
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _write(self, name, payload):
+        path = self.dir / name
+        path.write_bytes(payload)
+        return path
+
+    def _problem(self, payload):
+        return recording_problem(self._write("rec.mp4", payload))
+
+    def test_zero_duration_is_invalid(self):
+        self.assertEqual(self._problem(_mp4(duration=0))[0], "zero_duration")
+        # 线上 262B 壳文件结构可解析但没有任何 trak：no_stream，同样是缺件。
+        self.assertEqual(self._problem(_empty_shell())[0], "no_stream")
+
+    def test_no_streams_is_invalid(self):
+        (code, detail) = self._problem(_mp4(streams=()))
+        self.assertEqual(code, "no_stream")
+        self.assertIn("no video/audio", detail)
+
+    def test_short_valid_recording_passes_without_byte_floor(self):
+        payload = _mp4(duration=1.5, streams=("video",), pad=1024)
+        self.assertLess(len(payload), RECORDING_MIN_BYTES)
+        self.assertIsNone(self._problem(payload))
+
+    def test_unparseable_small_file_is_invalid(self):
+        payload = b"\x89PNG\r\n\x1a\n" + b"\0" * 1024
+        (code, detail) = self._problem(payload)
+        self.assertEqual(code, "too_small")
+        self.assertIn(str(len(payload)), detail)
+        self.assertIn(str(RECORDING_MIN_BYTES), detail)
+        # 结构不可解析时字节下限先于 ffprobe：即便 ffprobe 说有效也判缺件。
+        out = json.dumps({"format": {"duration": "1.5"},
+                          "streams": [{"codec_type": "video"}]})
+        proc = subprocess.CompletedProcess([], 0, out, "")
+        with mock.patch("utils.recording.shutil.which",
+                        return_value="/usr/bin/ffprobe"), \
+                mock.patch("utils.recording.subprocess.run", return_value=proc):
+            self.assertEqual(self._problem(payload)[0], "too_small")
+
+    def test_good_recording_passes(self):
+        self.assertIsNone(self._problem(_mp4()))
+        self.assertIsNone(self._problem(_mp4(streams=("video",))))
+
+    def test_missing_file_is_unreadable(self):
+        self.assertEqual(recording_problem(self.dir / "nope.mp4")[0], "unreadable")
+
+    def test_truncated_without_moov_is_invalid(self):
+        raw = _box(b"ftyp", b"mp42\x00\x00\x00\x00mp42isom")
+        raw += _box(b"mdat", b"\0" * (RECORDING_MIN_BYTES + 1024))
+        self.assertEqual(self._problem(raw)[0], "no_moov")
+
+    def test_fragmented_zero_mvhd_is_not_rejected_on_duration(self):
+        self.assertIsNone(self._problem(
+            _mp4(duration=0, fragmented=True)))
+
+    def test_unknown_container_falls_back_without_ffprobe(self):
+        raw = b"\x89PNG\r\n\x1a\n" + b"\0" * (RECORDING_MIN_BYTES + 1024)
+        with mock.patch("utils.recording.shutil.which", return_value=None):
+            self.assertEqual(self._problem(raw)[0], "unknown_container")
+
+    def test_unknown_container_uses_ffprobe_when_available(self):
+        raw = b"\x89PNG\r\n\x1a\n" + b"\0" * (RECORDING_MIN_BYTES + 1024)
+        out = json.dumps({"format": {"duration": "3.2"},
+                          "streams": [{"codec_type": "video"}]})
+        proc = subprocess.CompletedProcess([], 0, out, "")
+        with mock.patch("utils.recording.shutil.which",
+                        return_value="/usr/bin/ffprobe"), \
+                mock.patch("utils.recording.subprocess.run", return_value=proc):
+            self.assertIsNone(self._problem(raw))
+        proc = subprocess.CompletedProcess([], 1, "", "ffprobe: invalid data")
+        with mock.patch("utils.recording.shutil.which",
+                        return_value="/usr/bin/ffprobe"), \
+                mock.patch("utils.recording.subprocess.run",
+                           return_value=proc):
+            self.assertEqual(self._problem(raw)[0], "unknown_container")
+
+    def test_ffprobe_crash_does_not_raise(self):
+        raw = b"\x89PNG\r\n\x1a\n" + b"\0" * (RECORDING_MIN_BYTES + 1024)
+        with mock.patch("utils.recording.shutil.which",
+                        return_value="/usr/bin/ffprobe"), \
+                mock.patch("utils.recording.subprocess.run",
+                           side_effect=OSError("missing")):
+            self.assertEqual(self._problem(raw)[0], "unknown_container")
+
+    def test_probe_reports_duration_and_streams(self):
+        info = probe_mp4(self._write("probe.mp4", _mp4(duration=30.97)))
+        self.assertEqual(info["duration"], 30.97)
+        self.assertEqual(info["streams"], {"video", "audio"})
+        self.assertFalse(info["fragmented"])
+        self.assertIsNone(probe_mp4(self._write("x.bin", b"not an mp4")))
 
 
 class RecordingProbeTest(unittest.TestCase):
