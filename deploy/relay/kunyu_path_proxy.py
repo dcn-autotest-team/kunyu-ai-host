@@ -277,6 +277,29 @@ def websocket_handshake_headers(upstream_path, upstream_host_header, client_head
     return lines
 
 
+# 公网分享只读路径：中继唯一允许跳过 Basic Auth 的两类 GET/HEAD 请求（#253）。
+# token 仍由应用验签；中继只决定外层口令是否让路，不加任何身份头。
+_SHARE_API_SEGMENTS = ("api", "public", "minutes")
+
+
+def is_public_share_path(path, prefix):
+    """仅匹配 ``<prefix>/after-meeting.html`` 与 ``<prefix>/api/public/minutes/<token>[/...]``。
+
+    调用方负责限定 GET/HEAD。点段、空段（``//``）、百分号编码和反斜杠一律
+    不命中，避免 ``..``/``%2e``/大小写变体借用放行；其余路径仍走 Basic Auth。
+    """
+    if not path or "%" in path or "\\" in path:
+        return False
+    if not path.startswith(prefix + "/"):
+        return False
+    segments = path[len(prefix) + 1:].split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
+        return False
+    if segments == ["after-meeting.html"]:
+        return True
+    return len(segments) >= 4 and tuple(segments[:3]) == _SHARE_API_SEGMENTS
+
+
 def rewrite_origins(body, public_base):
     return ORIGIN_RE.sub(public_base.encode(), body)
 
@@ -605,11 +628,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _proxy(self):
         cfg = self.config
-        if not self._authorized():
-            self._unauthorized()
-            return
         split = urlsplit(self.path)
         path = split.path
+        upgrade = self.headers.get("Upgrade", "").lower() == "websocket"
+        public_read = (self.command in ("GET", "HEAD") and not upgrade
+                       and is_public_share_path(path, cfg.prefix))
+        if not public_read and not self._authorized():
+            self._unauthorized()
+            return
         if "\x00" in path or ".." in path or "%2e%2e" in path.lower():
             self.send_response(400)
             self.send_header("Content-Type", "text/plain; charset=utf-8")

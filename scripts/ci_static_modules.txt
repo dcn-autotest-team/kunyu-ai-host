@@ -54,3 +54,4 @@ tests.test_archive_meeting_id
 tests.test_kb_provider_names
 tests.test_minutes_doc_ref
 tests.test_db_path_isolation
+tests.test_relay_share_whitelist
