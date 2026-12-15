@@ -12,17 +12,20 @@ import threading
 import unittest
 from contextlib import redirect_stderr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from deploy.relay.kunyu_path_proxy import Handler, ProxyConfig
 from deploy.relay.kunyu_path_proxy import ThreadingHTTPServer as RelayHTTPServer
-from deploy.relay.kunyu_path_proxy import is_public_share_path
+from deploy.relay.kunyu_path_proxy import is_public_share_path, rewrite_text
 
 USER = "kunyu"
 PASSWORD = "relay-pass"
 SHARE_TOKEN = "v1.c2VjcmV0LXRva2Vu.abcdefghijklmnopqrstuv"
 DENIED = b"Kunyu: authentication required\n"
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeUpstream(BaseHTTPRequestHandler):
@@ -183,6 +186,19 @@ class RelayShareWhitelistTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"upstream GET /index.html", body)
 
+    def test_meetings_page_requires_auth_and_is_forwarded(self):
+        self.assert_denied("/kunyu/meetings.html")
+        auth = base64.b64encode(("%s:%s" % (USER, PASSWORD)).encode()).decode()
+        status, body, _ = self.fetch("/kunyu/meetings.html", auth=auth)
+        self.assertEqual(status, 200)
+        self.assertIn(b"upstream GET /meetings.html", body)
+
+    def test_manage_page_still_authorized(self):
+        auth = base64.b64encode(("%s:%s" % (USER, PASSWORD)).encode()).decode()
+        status, body, _ = self.fetch("/kunyu/manage.html", auth=auth)
+        self.assertEqual(status, 200)
+        self.assertIn(b"upstream GET /manage.html", body)
+
     def test_access_log_does_not_contain_the_token(self):
         log = io.StringIO()
         with redirect_stderr(log):
@@ -236,6 +252,27 @@ class PublicSharePathTests(unittest.TestCase):
         for path in denied:
             with self.subTest(path=path):
                 self.assertFalse(is_public_share_path(path, "/kunyu"))
+
+
+class MeetingsPageRewriteTests(unittest.TestCase):
+    """#406 relay 侧：meetings.html 补进改写表，根绝对链接不再漏前缀。"""
+
+    def rewrite(self, body):
+        return rewrite_text(body, "/kunyu", "text/html",
+                            "https://relay.test/kunyu")
+
+    def test_root_absolute_link_gets_one_prefix(self):
+        self.assertEqual(self.rewrite(b'<a href="/meetings.html">'),
+                         b'<a href="/kunyu/meetings.html">')
+
+    def test_already_prefixed_link_is_not_doubled(self):
+        page = b'<a href="/kunyu/meetings.html">'
+        self.assertEqual(self.rewrite(page), page)
+
+    def test_manage_page_has_no_unprefixed_meetings_link(self):
+        out = self.rewrite((ROOT / "web" / "manage.html").read_bytes())
+        self.assertNotIn(b'href="/meetings.html"', out)
+        self.assertNotIn(b"/kunyu/kunyu/meetings.html", out)
 
 
 if __name__ == "__main__":

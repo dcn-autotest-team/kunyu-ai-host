@@ -105,6 +105,7 @@ _PATH_TOKENS = (
     b"/avatars.html",
     b"/admin.html",
     b"/minutes.html",
+    b"/meetings.html",
     b"/data/",
     b"/favicon",
     b"/logo.png",
