@@ -29,7 +29,7 @@ from host.minutes.timebase import (
 )
 from host.minutes.meeting_titles import read_title, read_titles
 from server import deck_routes, share_registry, share_token
-from server import meeting_reconcile
+from server import meeting_reconcile, wav_rehearsal_routes
 from server.minutes_actions_routes import setup_minutes_actions_routes
 from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
 from server.session_manager import session_manager
@@ -641,8 +641,18 @@ async def last_chat(request):
                              headers={"Cache-Control": "no-store"})
 
 
-@_serialize_lifecycle
 async def feed(request):
+    if request.query.get("mode") == wav_rehearsal_routes.MODE:
+        # Upload/inference has its own lock. Never hold the shared meeting
+        # lifecycle lock while waiting for the optional offline worker.
+        return await wav_rehearsal_routes.upload(request, meeting_live=lambda: bool(
+            runner.brain and runner.brain.state in LIVE_STATES
+        ))
+    return await _feed_legacy(request)
+
+
+@_serialize_lifecycle
+async def _feed_legacy(request):
     """Upload a WAV and start a WAV-mode host run (requires sessionid)."""
     try:
         form = await request.post()
@@ -1823,6 +1833,7 @@ async def cache_coverage(request):
 
 
 def setup_host_routes(app):
+    wav_rehearsal_routes.setup(app)
     app.setdefault(_lifecycle_lock, asyncio.Lock())
     app.router.add_get("/api/host/voices", voices)
     app.router.add_get("/api/host/tts-probe", tts_probe)
@@ -1845,6 +1856,7 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/agenda", agenda_update)
     app.router.add_get("/api/host/devices", list_devices)
     app.router.add_get("/api/host/audio", audio_ws)
+    app.router.add_get("/api/host/feed", wav_rehearsal_routes.availability)
     app.router.add_post("/api/host/feed", feed)
     app.router.add_get("/api/host/minutes/list", minutes_list)
     app.router.add_get("/api/host/minutes/share", minutes_share)

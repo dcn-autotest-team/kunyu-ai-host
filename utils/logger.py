@@ -38,11 +38,15 @@ LOG_FILE = LOG_DIR / LOG_NAME
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
 formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-try:
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    fhandler = RotatingFileHandler(LOG_FILE, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
-except OSError:
+if os.environ.get("KUNYU_LOG_STDERR_ONLY") == "1":
+    # Isolated workers must not create files; their caller owns diagnostics.
     fhandler = logging.StreamHandler()
+else:
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        fhandler = RotatingFileHandler(LOG_FILE, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+    except OSError:
+        fhandler = logging.StreamHandler()
 fhandler.setFormatter(formatter)
 fhandler.setLevel(logging.INFO)
 logger.addHandler(fhandler)
