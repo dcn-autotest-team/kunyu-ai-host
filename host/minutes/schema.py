@@ -206,20 +206,23 @@ _LEAD = rf"\s*(?:老师)?(?:在?(?:{_WHEN})前?)?(?:将|会)?(?:来|继续|先|�
 _ACTION = r"(?:负责(?!人(?!员|事|力|才|数))|跟进|推进|对接|牵头)"
 _OTHER_ACTION = r"(?:确认|完成|提交|处理|落实|安排)"
 _OWNER_PATTERNS = (
-    re.compile(rf"(?:由|请|让|叫|安排)\s*{_NAME}{_LEAD}(?:{_ACTION}|{_OTHER_ACTION})"),
+    re.compile(rf"(?:由|(?:请|麻烦)(?:安排|让|由)?|让|叫|安排)\s*{_NAME}{_LEAD}(?:{_ACTION}|{_OTHER_ACTION})"),
     re.compile(rf"^(?:改为|是)?{_NAME}{_LEAD}{_ACTION}"),
     re.compile(rf"^{_NAME}老师确认"),
-    re.compile(rf"负责人\s*(?:是|为|:)?\s*{_NAME}$"),
+    # "负责人" can be a job title ("由部门负责人审核"), not a name field.
+    re.compile(rf"负责人\s*(?:是|为|:)\s*{_NAME}$"),
 )
 # A direct request ("张三明天提交") can support a proposed model owner;
 # avoid guessing owners for generic fallback text such as "方案完成".
 _MODEL_PATTERNS = _OWNER_PATTERNS + (re.compile(rf"^{_NAME}{_LEAD}{_OTHER_ACTION}"),)
+_OWNER_QUESTION = re.compile(rf"\?|还是|或.{{0,12}}{_ACTION}|(?:吗|呢|吧|么)\s*(?:[,。!;]|$)")
 _UNCERTAIN_OWNER = re.compile(
-    r"并非|无需|避免|禁止|严禁|拒绝|撤回|建议|可能|考虑|能否|是否|还是|假如|如果|或|谁|待定|待确认|待分配|尚无"
+    r"并非|无需|避免|禁止|严禁|拒绝|撤回|建议|可能|考虑|能否|是否|假如|如果|或|谁|待定|待确认|待分配|尚无|暂无|空缺|没定|没选"
 )
 _NON_NAME = re.compile(
     r"我|你|您|他|她|咱|自己|大家|各位|某人|这项|这件|这次|说|^请|..[和与及]..|"
-    r"会后|之后|后续|稍后|下次|需要|必须|决定|继续|尽快|及时|抓紧|有人|相关人员|负责人"
+    r"会后|之后|后续|稍后|下次|需要|必须|决定|继续|尽快|及时|抓紧|有人|专人|相关人员|负责人|"
+    r"配合|协助|协调|通知|指定|安排|认真|悉心|密切|直接|统一"
 )
 
 
@@ -232,8 +235,10 @@ def _owner_context(text, quote):
         return ""  # A repeated fragment may refer to opposite assignments.
     end = start + len(quote)
     boundaries = ",，。!?！？;；\n"
-    if quote[-1] not in "。!?！？;；\n" and re.match(r"[^。!?！？;；\n]*[?？]", text[end:]):
-        return ""  # "小王负责，还是小林负责？" clipped before the comma.
+    if quote[-1] not in "。!?！？;；\n":
+        tail = re.split(r"[。!！;；\n]", text[end:], maxsplit=1)[0]
+        if _OWNER_QUESTION.search(norm_text(tail)):
+            return ""  # "小王负责，还是小林负责" clipped before the comma.
     if quote[0] not in boundaries:
         while start and text[start - 1] not in boundaries:
             start -= 1
@@ -263,7 +268,7 @@ def _named_owners(text, patterns=_OWNER_PATTERNS):
     value = norm_text(str(text or "").replace("\n", "。"))
     for sentence in re.split(r"(?<=[。!?;])", value):
         sentence = sentence.strip().rstrip("。!;")
-        if sentence.endswith(("?", "吗", "呢", "吧")):
+        if _OWNER_QUESTION.search(sentence):
             continue
         for clause in sentence.split(","):
             name = _owner_in_clause(clause.strip(), patterns)
