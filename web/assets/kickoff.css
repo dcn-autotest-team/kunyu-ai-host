@@ -200,3 +200,16 @@ footer{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)
   .is-preparing .script .hint{margin-top:4px}
   .is-preparing #edit-form{margin-top:8px}
 }
+
+/* #352 次要文字 12px 下限：11px 的说明/时间/状态与工具栏副文案统一提到 12px，
+   纯装饰 eyebrow（EVENT CONTROL ROOM / PREVIEW / PLAN TOOLS 等）保持原字号。 */
+.cue-time,
+.cue-status,
+.drop-copy small,
+.source-lines-label span,
+.nav-trigger { font-size: 12px; }
+@media (max-width: 490px) {
+  .brand,
+  .local,
+  .nav-trigger { font-size: 12px; }
+}
