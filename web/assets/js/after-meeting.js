@@ -7,9 +7,11 @@
 
     var TOKEN = new URLSearchParams(window.location.search).get('t') || '';
     var API_PATH = '/api/public/minutes/';
-    // #328 后端契约：GET /api/host/minutes?meeting_id=&lang= 返回 {data:{md,lang,...}}。
-    // 默认中文走公开 token 路由；切译文才走 host 端点。若部署配置了控制令牌，
-    // 该端点会 401，页面按“译文暂不可用”回退，绝不把原文冒充成译文。
+    // #328 后端契约：GET /api/public/minutes/{token}?lang=en|ja|ko|zh 返回公开信封
+    // {data:{md,markdown,lang,translation_unavailable,translated,total,...}}。
+    // 默认中文仍是不带 lang 的公开 token 请求；切译文优先走本次公开路由，只有公开路由
+    // 没处理 lang（老部署忽略该参数）或网络/路由缺失时，才兜底到控制面
+    // /api/host/minutes（该端点没配令牌会 401，页面按“译文暂不可用”回退）。
     var HOST_MINUTES_PATH = '/api/host/minutes';
     var TRANSLATE_LANGS = { en: true, ja: true, ko: true };
     var LANG_ZH = 'zh';
@@ -28,6 +30,7 @@
     var COPY_NOT_FOUND = '这场会议没有可查看的纪要';
     var COPY_NETWORK = '网络异常，纪要没能加载。请检查网络后重试。';
     var COPY_UNKNOWN = '暂时无法查看这场会议的纪要，请稍后再试。';
+    var COPY_RATE_LIMIT = '请求过于频繁，请稍后再试';
     // 会议时间头部：错误/空态换成中性文案，避免看起来仍在加载。
     var WHEN_UNAVAILABLE = '会议时间不可用';
 
@@ -142,8 +145,124 @@
         setLangSelect(lang);
     }
 
+    // 公开路由与 host 路由都是 {data:{md,markdown,...}}；data.md 优先，兼容旧字段。
+    function langBody(data) {
+        if (data && typeof data.md === 'string' && data.md.trim()) return data.md;
+        if (data && typeof data.markdown === 'string') return data.markdown;
+        return '';
+    }
+
+    function retrySeconds(payload) {
+        var raw = payload ? payload.retry_after_seconds : undefined;
+        if (raw === undefined && payload && payload.error) {
+            raw = payload.error.retry_after_seconds;
+        }
+        var seconds = parseInt(raw, 10);
+        return seconds > 0 ? seconds : 0;
+    }
+
+    function rateNotice(retry) {
+        return retry > 0 ? COPY_RATE_LIMIT + '（' + retry + ' 秒）' : COPY_RATE_LIMIT;
+    }
+
+    // 统一取一次 GET JSON；网络/abort 不抛出，交给调用方按 seq 丢弃或兜底。
+    async function fetchLang(url, signal) {
+        try {
+            var resp = await fetch(url, {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                cache: 'no-store',
+                signal: signal
+            });
+            var payload = null;
+            try { payload = await resp.json(); } catch (err) { payload = null; }
+            return { status: resp.status, ok: resp.ok, payload: payload };
+        } catch (err) {
+            return { status: 0, ok: false, payload: null };
+        }
+    }
+
+    // 公开 token 路由的结果分类：
+    // ok = 拿到本次语言正文；unavailable = 语言对不上/正文为空；
+    // error = token 404/410/503 等既有公开错误，必须原样展示、不兜底；
+    // fallback = 本次部署没处理 lang（200 仍返回中文 / 404 无错误体 / 网络失败）；
+    // unsupported/rate 分别对应 400 unsupported_lang 与 429。
+    function publicLangOutcome(res, lang) {
+        var payload = res.payload;
+        var accepted = !!payload && (payload.ok === true || payload.code === 0);
+        var data = accepted && payload.data ? payload.data : null;
+        var code = codeOf(payload);
+        if (res.ok && accepted && data) {
+            if (typeof data.lang === 'string') {
+                return data.lang === lang && langBody(data).trim()
+                    ? { kind: 'ok', data: data }
+                    : { kind: 'unavailable' };
+            }
+            return { kind: 'fallback' };
+        }
+        if (res.status === 400 && code === 'unsupported_lang') {
+            return { kind: 'unsupported' };
+        }
+        if (res.status === 429 || code === 'rate_limited') {
+            return { kind: 'rate', retry: retrySeconds(payload) };
+        }
+        if (res.status === 404 && !code) return { kind: 'fallback' };
+        if (res.status >= 400) return { kind: 'error', payload: payload, status: res.status };
+        return res.ok ? { kind: 'unavailable' } : { kind: 'fallback' };
+    }
+
+    // 控制面兜底：只在公开路由明确没处理 lang 时使用；该端点错误（含 401 未配令牌）
+    // 一律按“译文暂不可用”回退，不套用公开 token 的错误态。
+    function hostLangOutcome(res, lang) {
+        var payload = res.payload;
+        var accepted = !!payload && (payload.ok === true || payload.code === 0);
+        if (res.ok && accepted && payload.data) {
+            var data = payload.data;
+            var returned = typeof data.lang === 'string' ? data.lang : '';
+            return returned === lang && langBody(data).trim()
+                ? { kind: 'ok', data: data }
+                : { kind: 'unavailable' };
+        }
+        var code = codeOf(payload);
+        if (res.status === 400 && code === 'unsupported_lang') {
+            return { kind: 'unsupported' };
+        }
+        if (res.status === 429 || code === 'rate_limited') {
+            return { kind: 'rate', retry: retrySeconds(payload) };
+        }
+        return { kind: 'unavailable' };
+    }
+
+    function applyLangOutcome(outcome, lang, previous) {
+        if (outcome.kind === 'ok') {
+            var data = outcome.data;
+            applyLanguage(langBody(data), lang);
+            // 后端只在“尝试的全部单元都失败”时置 translation_unavailable；部分失败是
+            // false + translated<total。两者都不能当成全译文，统一出一条部分未译提示。
+            var partial = data.translation_unavailable === true || data.truncated === true
+                || (typeof data.translated === 'number' && typeof data.total === 'number'
+                    && data.total > 0 && data.translated < data.total);
+            setLangStatus(partial ? partialNotice(data) : '');
+            return;
+        }
+        if (outcome.kind === 'unsupported') {
+            setLangSelect(previous);
+            setLangStatus(LANG_UNSUPPORTED);
+            return;
+        }
+        if (outcome.kind === 'rate') {
+            setLangSelect(previous);
+            setLangStatus(rateNotice(outcome.retry));
+            return;
+        }
+        setLangSelect(previous);
+        setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
+    }
+
     async function translateMinutes(lang) {
-        if (!live.meetingId || !live.loaded) {
+        if (!live.loaded || !TOKEN) {
             setLangSelect(live.lang);
             setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
             return;
@@ -157,45 +276,35 @@
         langReq.controller = controller;
         setLangBusy(true);
         setLangStatus(COPY_TRANSLATING, 'busy');
-        var url = HOST_MINUTES_PATH
-            + '?meeting_id=' + encodeURIComponent(live.meetingId)
-            + '&lang=' + encodeURIComponent(lang);
         try {
-            var resp = await fetch(url, {
-                method: 'GET',
-                headers: { 'Accept': 'application/json' },
-                credentials: 'omit',
-                referrerPolicy: 'no-referrer',
-                cache: 'no-store',
-                signal: controller.signal
-            });
-            var payload = null;
-            try { payload = await resp.json(); } catch (err) { payload = null; }
+            // 1) 优先公开 token 路由：与默认中文同一个资源，只多一个 lang 参数。
+            var pub = await fetchLang(
+                API_PATH + encodeURIComponent(TOKEN) + '?lang=' + encodeURIComponent(lang),
+                controller.signal);
             if (seq !== langReq.seq) return;            // 已被更新的一次切换取代
-            if (!resp.ok) {
-                setLangSelect(previous);
-                setLangStatus(codeOf(payload) === 'unsupported_lang'
-                    ? LANG_UNSUPPORTED
-                    : COPY_TRANSLATE_UNAVAILABLE);
+            var outcome = publicLangOutcome(pub, lang);
+            if (outcome.kind === 'error') {
+                // token 失效/过期/分享关闭/服务不可用：沿用既有公开错误，绝不兜底。
+                fail(outcome.payload, outcome.status);
                 return;
             }
-            var accepted = !!payload && (payload.ok === true || payload.code === 0);
-            var data = accepted && payload.data ? payload.data : null;
-            var returned = data && typeof data.lang === 'string' ? data.lang : '';
-            var markdown = data && typeof data.md === 'string' ? data.md : '';
-            if (!data || !markdown.trim() || returned !== lang) {
-                // 没拿到对应语言的正文就不要装作已翻译，回退到上一版并保留提示。
-                setLangSelect(previous);
-                setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
-                return;
+            if (outcome.kind === 'fallback') {
+                // 公开路由没处理 lang（老部署）或请求根本没到服务端：走控制面兜底，
+                // 与 #461 的既有行为一致（没配令牌时 401 → 译文暂不可用）。
+                if (!live.meetingId) {
+                    setLangSelect(previous);
+                    setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
+                    return;
+                }
+                var host = await fetchLang(
+                    HOST_MINUTES_PATH
+                        + '?meeting_id=' + encodeURIComponent(live.meetingId)
+                        + '&lang=' + encodeURIComponent(lang),
+                    controller.signal);
+                if (seq !== langReq.seq) return;
+                outcome = hostLangOutcome(host, lang);
             }
-            applyLanguage(markdown, lang);
-            // 后端只在“尝试的全部单元都失败”时置 translation_unavailable；部分失败是
-            // false + translated<total。两者都不能当成全译文，统一出一条部分未译提示。
-            var partial = data.translation_unavailable || data.truncated
-                || (typeof data.translated === 'number' && typeof data.total === 'number'
-                    && data.total > 0 && data.translated < data.total);
-            setLangStatus(partial ? partialNotice(data) : '');
+            applyLangOutcome(outcome, lang, previous);
         } catch (err) {
             if (seq !== langReq.seq) return;            // abort 或已被新请求取代
             setLangSelect(previous);
@@ -269,8 +378,9 @@
         langBar.hidden = false;
         setLangSelect(live.lang);
         setLangStatus('');
-        langSelect.disabled = !live.meetingId;
-        langSelect.title = live.meetingId ? '' : '本场暂无可用语言切换';
+        // 译文走公开 token 路由，不再依赖内部 meeting id；有 token 即可切换。
+        langSelect.disabled = !TOKEN;
+        langSelect.title = TOKEN ? '' : '本场暂无可用语言切换';
         activate(live.view);
         startMedia();
     }
