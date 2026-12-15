@@ -228,10 +228,33 @@ class MinutesListFilterTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["total"], 0, query)
             self.assertEqual(payload["items"], [], query)
 
-    async def test_q_scope_is_title_date_id_only(self):
-        for query in ("?q=机密议程", "?q=18%3A00", "?q=%E6%AD%A3%E6%96%87"):
+    async def test_q_scope_is_title_agenda_date_id_without_markdown_body(self):
+        # 议程参与匹配（与 /api/history/meetings 的 q 同口径）；正文/时间不参与。
+        payload = (await (await self._get("?q=机密议程")).json())["data"]
+        self.assertEqual(payload["total"], 1)
+        for query in ("?q=18%3A00", "?q=%E6%AD%A3%E6%96%87"):
             payload = (await (await self._get(query)).json())["data"]
             self.assertEqual(payload["total"], 0, query)
+
+    async def test_q_date_digit_and_dashed_forms_are_equivalent(self):
+        dashed = (await (await self._get("?q=2026-11-20")).json())["data"]
+        digits = (await (await self._get("?q=20261120")).json())["data"]
+        self.assertEqual([item["file"] for item in dashed["items"]], [self.files[25]])
+        self.assertEqual([item["file"] for item in digits["items"]], [self.files[25]])
+        self.assertEqual(dashed["total"], digits["total"])
+
+    async def test_q_hits_agenda_only_row(self):
+        payload = (await (await self._get("?q=机密议程")).json())["data"]
+        self.assertEqual(payload["total"], 1)
+        item = payload["items"][0]
+        self.assertEqual(item["file"], self.files[AGENDA_ONLY])
+        self.assertEqual(item["agenda"], ["机密议程 复核"])
+
+    async def test_q_counterexamples_hit_nothing(self):
+        for query in ("?q=zzz-not-a-meeting", "?q=没有这个词儿"):
+            payload = (await (await self._get(query)).json())["data"]
+            self.assertEqual(payload["total"], 0, query)
+            self.assertEqual(payload["items"], [], query)
 
     async def test_total_only_when_a_parameter_is_given(self):
         bare = (await (await self._get()).json())["data"]

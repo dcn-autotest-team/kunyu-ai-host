@@ -381,12 +381,19 @@ _MINUTES_DOC_ORDER = f"ORDER BY {_MINUTES_DOC_EPOCH} DESC, m.meeting_key DESC"
 _MINUTES_DOC_SOURCE = f"{_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} {_MINUTES_DOC_ORDER}"
 # q 的日期口径与 _minutes_item 的 date 字段相同（CST 墙钟日期）。
 _MINUTES_DOC_DATE = sql_cst_date(_MINUTES_DOC_EPOCH)
-# q 只认「标题 / 展示日期 / meeting_id」三类字段。用 instr(lower(col), ?) 做字面
-# 子串匹配：不用 LIKE，用户输入的 %/_ 不是通配符；值仍全部走参数绑定。
+# 同一日期的两种写法（2026-12-08 / 20261208）互为等价：只把日期里的「-」去掉做
+# 字面子串比较，不做日期解析，因此 q 中的其它片段仍按原样匹配。
+_MINUTES_DOC_DATE_DIGITS = f"REPLACE({_MINUTES_DOC_DATE}, '-', '')"
+# q 认四类字段：标题、meeting_id、展示日期（含无「-」写法）、议程 JSON。议程与
+# /api/history/meetings 的 q 口径一致（标题补全来自议程，不搜会“看得见搜不到”）。
+# 纪要正文 d.markdown 不参与：列表里不读大文本。全部 instr(lower(col), ?) 做字面
+# 子串匹配，用户输入的 %/_ 不是通配符；值一律参数绑定。
 _MINUTES_Q_FILTER = (
     "AND (instr(lower(m.title), ?) > 0"
     " OR instr(lower(m.meeting_id), ?) > 0"
-    f" OR instr({_MINUTES_DOC_DATE}, ?) > 0)"
+    f" OR instr({_MINUTES_DOC_DATE}, ?) > 0"
+    f" OR instr({_MINUTES_DOC_DATE_DIGITS}, ?) > 0"
+    " OR instr(lower(m.agenda_json), ?) > 0)"
 )
 
 
@@ -408,7 +415,7 @@ def list_minutes_docs(limit=30, db_path=None):
 
 
 def find_minutes_docs(query, db_path=None):
-    """q 命中的全部纪要行（SQL 侧筛标题/日期/meeting_id，时间倒序，不截断）。
+    """q 命中的全部纪要行（SQL 侧筛标题/议程/日期/meeting_id，时间倒序，不截断）。
 
     不带 LIMIT：调用方要先合并“注册表标题命中”的旧行再按 limit 切片，提前
     只取 limit 条会把第 31 条之后的旧纪要永久挤出去（#214）。
@@ -421,7 +428,7 @@ def find_minutes_docs(query, db_path=None):
         rows = conn.execute(
             f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} "
             f"{_MINUTES_Q_FILTER} {_MINUTES_DOC_ORDER}",
-            (needle, needle, needle),
+            (needle,) * 5,
         ).fetchall()
         return [dict(r) for r in rows]
     finally:
