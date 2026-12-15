@@ -20,6 +20,7 @@ import warnings
 from urllib3.exceptions import InsecureRequestWarning
 
 from host import llm_pool
+from host import vocab
 from utils.logger import logger
 from utils import trace
 from utils.llm_compat import qa_context_limit, thinking_off_extra_body, truncate_context
@@ -519,6 +520,9 @@ class MeetingHost:
     def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
         self.sessionid = sessionid
         self.meeting_id = str(meeting_id or os.getenv("KB_DEFAULT_MEETING", "default"))
+        # ASR 客户端在每次转写时读本进程术语表（全局 + 本会）；brain 构造是
+        # "这一场会是谁"唯一确定的地方，所以在这里登记当前会议（#324）。
+        vocab.set_active_meeting(self.meeting_id)
         # Conference pack (optional). Empty dict means the legacy behavior.
         self.event = dict(event) if isinstance(event, dict) else {}
         # Explicit agenda wins; event.agenda is only a fallback for API

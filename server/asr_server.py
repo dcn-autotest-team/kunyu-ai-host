@@ -20,11 +20,13 @@ import json
 import os
 import time
 import asyncio
+import unicodedata
 import wave
 
 import numpy as np
 from aiohttp import web
 
+from host.vocab import MAX_TERM_CHARS, MAX_TERMS, current_hotwords
 from utils.logger import logger
 
 
@@ -54,7 +56,38 @@ def _pcm_to_wav_bytes(audio_float32: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
-def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
+def _split_hotwords(value) -> list:
+    """ASR WebSocket 配置 -> 热词列表（逗号串或数组）。
+
+    客户端值不可信：沿用术语表同一组不变量（逗号分隔、无控制字符、
+    单词 ≤ MAX_TERM_CHARS、总数 ≤ MAX_TERMS）。空/缺省表示“客户端没带
+    词表”，由 handler 回落到本进程术语表（全局 + 正在开的会）。
+    """
+    if isinstance(value, str):
+        items = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        items = []
+    out, seen = [], set()
+    for item in items:
+        word = unicodedata.normalize("NFKC", str(item)).strip()
+        if not word or len(word) > MAX_TERM_CHARS:
+            continue
+        if "," in word or any(unicodedata.category(ch) in ("Cc", "Cf") for ch in word):
+            continue
+        key = word.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(word)
+        if len(out) >= MAX_TERMS:
+            break
+    return out
+
+
+def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool,
+                   hotwords: str = ""):
     """
     调远端 Qwen3-ASR 转写。**阻塞式**——必须从 run_in_executor 调用。
 
@@ -80,10 +113,15 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
         read_timeout = max(0.5, min(ASR_TIMEOUT, remaining - connect_timeout))
         t0 = time.perf_counter()
         try:
+            # 热词走既有表单字段 hotwords（与 WebSocket 配置同名）；
+            # 空词表时不加字段，请求体与改动前一致。
+            form = {"model": ASR_MODEL, "language": ASR_LANGUAGE}
+            if hotwords:
+                form["hotwords"] = hotwords
             resp = requests.post(
                 f"{ASR_URL}/v1/audio/transcriptions",
                 files={"file": ("speech.wav", wav_bytes, "audio/wav")},
-                data={"model": ASR_MODEL, "language": ASR_LANGUAGE},
+                data=form,
                 timeout=(connect_timeout, read_timeout),
             )
             inference_ms = (time.perf_counter() - t0) * 1000
@@ -141,6 +179,7 @@ async def asr_websocket_handler(request):
 
     audio_buffer = None
     config: dict = {}
+    hotwords: list = []
     session_start = time.perf_counter()
     chunks_received = 0
     # 首页语音对话的每段话带 wav_name="home-chat"；会议主持侧（"live"）
@@ -163,6 +202,9 @@ async def asr_websocket_handler(request):
                 if data.get("is_speaking") is True:
                     config = data
                     home_chat = data.get("wav_name") == "home-chat"
+                    # 客户端带词表就用客户端的，没带就用本进程术语表（全局 +
+                    # 正在开的会）。空表时不多传字段，请求体与改动前一致。
+                    hotwords = _split_hotwords(data.get("hotwords")) or current_hotwords()
                     audio_buffer = bytearray()
                     chunks_received = 0
                     session_start = time.perf_counter()
@@ -170,7 +212,7 @@ async def asr_websocket_handler(request):
                         f"[ASR] 🎙️  Recording started | "
                         f"mode={config.get('mode', 'offline')} | "
                         f"itn={config.get('itn', False)} | "
-                        f"hotwords={bool(config.get('hotwords'))}"
+                        f"hotwords={len(hotwords)}"
                     )
 
                 elif data.get("is_speaking") is False:
@@ -214,6 +256,7 @@ async def asr_websocket_handler(request):
                             audio_float32,
                             SAMPLE_RATE,
                             use_itn,
+                            ",".join(hotwords),
                         )
                     except Exception as e:
                         logger.exception(f"[ASR] ❌ Inference failed: {e}")
