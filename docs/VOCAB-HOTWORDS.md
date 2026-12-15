@@ -59,6 +59,21 @@ ASR 客户端在每次转写时读取——进程内只跑一场会（8010 单�
 KB 缓存键仍是 `normalize_query`，所以 `PUT/DELETE /api/vocab` 写完会调用
 `local_pack.invalidate_query_cache()` 立即让旧别名下的缓存答案失效，不必等 300s TTL。
 
+## 注入方式（#417，默认不变）
+
+`HOST_ASR_HOTWORDS_MODE` 决定词表放进哪个请求字段：
+
+| 值 | 8001 qwen3（`/v1/audio/transcriptions`） | 18800 SenseVoice（`/asr`） |
+|---|---|---|
+| `field`（默认） | `hotwords=<逗号串>`（#324 现状；实测引擎忽略） | `hotwords=<逗号串>`（引擎忽略） |
+| `prompt` | `prompt=<逗号串>`（OpenAI 字段；vLLM 映射为 `stt_params.request_prompt` 的 system turn，实测生效） | 不带（18800 只声明 `file`，没有 prompt 通道） |
+| `off` | 两个字段都不带 | 不带 |
+
+- 空词表时三种模式的请求体都与改动前逐字节一致。
+- `prompt` 的值就是原来的 `hotwords_param()`（逗号连接；术语表已禁止词条含逗号/控制字符）。
+- 未配置或拼错按 `field` 处理并打警告。
+- 默认值的取舍与 A/B 数字见 `docs/ASR-HOTWORDS-MODE-417.md`；改默认值需产品/部署决策。
+
 ## API
 
 | 方法 | 路径 | 说明 |
@@ -86,12 +101,13 @@ CSV 导入由页面解析成 `terms` 再 `PUT`（100 条写入实测 <1s，见�
 双语字幕侧（#328）另有 `tests/test_caption_translate.py` 与 `tests/test_caption_translate_routes.py`：
 术语命中时断言译文**文本**包含 `translations[lang]`，词表内容变化后同一句必定缓存未命中。
 
-**没验证的**：转写准确率提升。本机没有 8001/18800 ASR 引擎，只能证明"热词确实进了请求体"；
-"同一段音频修前听错、修后命中"必须在 150 上用真实音频 A/B，且需要确认
-8001（Qwen3-ASR vLLM）与 18800（SenseVoice）是否真的消费 `hotwords` 表单字段——
-若后端忽略未知字段，本特性对准确率无效，只能先在 150 上抓一次请求体/日志确认。
+**已验证（#417，2026-12-15）**：8001 的 vLLM `qwen3-asr` 忽略 `hotwords`（四种形状逐字一致；
+容器内 `qwen3_asr.py` 零引用），但消费 OpenAI `prompt` 字段；18800 `/asr` 只收 `file`。
+真实 TTS 音频 A/B 的数字见 `docs/ASR-HOTWORDS-MODE-417.md`。默认值仍是 `field`，
+是否切 `prompt` 由协调方/老板按数字决定。
 
 已知边界：
 - `host/sensetime_asr.py`（商汤云端 VAD）没有热词参数，未注入；
+- 18800 `/asr` 没有 prompt 通道：`prompt` 模式在最底层 fallback 上等同 `off`；
 - `KB_PROVIDER=openviking` 时检索走远端 `find`，同义词映射只覆盖默认的 `local` provider；
 - 热词只影响解码，不做转写文本二次替换（后者会把正常词也改掉）。

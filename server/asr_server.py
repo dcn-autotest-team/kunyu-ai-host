@@ -26,7 +26,7 @@ import wave
 import numpy as np
 from aiohttp import web
 
-from host.vocab import MAX_TERM_CHARS, MAX_TERMS, current_hotwords
+from host.vocab import MAX_TERM_CHARS, MAX_TERMS, current_hotwords, hotwords_mode
 from utils.logger import logger
 
 
@@ -113,11 +113,15 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool,
         read_timeout = max(0.5, min(ASR_TIMEOUT, remaining - connect_timeout))
         t0 = time.perf_counter()
         try:
-            # 热词走既有表单字段 hotwords（与 WebSocket 配置同名）；
+            # #417：field 走既有 hotwords 字段；prompt 改走 OpenAI 转写
+            # prompt（8001 映射为 request_prompt）；off 什么都不带。
             # 空词表时不加字段，请求体与改动前一致。
             form = {"model": ASR_MODEL, "language": ASR_LANGUAGE}
-            if hotwords:
+            mode = hotwords_mode()
+            if hotwords and mode == "field":
                 form["hotwords"] = hotwords
+            elif hotwords and mode == "prompt":
+                form["prompt"] = hotwords
             resp = requests.post(
                 f"{ASR_URL}/v1/audio/transcriptions",
                 files={"file": ("speech.wav", wav_bytes, "audio/wav")},
