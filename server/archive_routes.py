@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unicodedata
 import zipfile
 from datetime import datetime
@@ -51,6 +52,10 @@ COMPONENT_MAX = 72          # 单个路径段字符上限（再按 UTF-8 字节�
 COMPONENT_BYTES = 180
 CHUNK = 64 * 1024
 _PDF_TIMEOUT = 45
+_RECORDING_TIMEOUT = 5
+_FRAME_MD5 = re.compile(
+    rb"0,\s*-?\d+,\s*-?\d+,\s*\d+,\s*[1-9]\d*,\s*[0-9a-f]{32}(?=\s*(?:,|$))", re.I,
+)
 # 由 minutes.md 产 PDF：pandoc + 至少一个引擎，缺一不可（#426）。
 _PDF_ENGINES = ("pdflatex", "xelatex", "wkhtmltopdf", "weasyprint")
 _CHROMIUM_ENGINES = ("chromium", "chromium-browser", "google-chrome",
@@ -278,44 +283,69 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
 
 
 def _probe_recording(path: Path) -> tuple[float | None, str]:
-    """只探本地 MP4 的首段可解码画面；无时长元数据不等于空录制。"""
+    """按 MP4 首个可解码展示帧核验；没有时长元数据不等于空录制。"""
     unavailable = "本次无法核验录屏，已跳过，请稍后重试"
+    no_frame = "录屏未能读取有效画面"
+    deadline = time.monotonic() + _RECORDING_TIMEOUT
+    local_mp4 = ["-protocol_whitelist", "file", "-f", "mov"]
+    source = str(path.absolute())
+
+    def run(args):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(args[0], _RECORDING_TIMEOUT)
+        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=remaining)
+
     try:
-        # 在归档工作线程内运行；限定本地容器、排除封面图，只读首段而非全片计帧。
-        result = subprocess.run(
-            ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
-             "-threads", "1", "-select_streams", "V:0", "-read_intervals", "%+#4",
-             "-count_frames", "-show_entries", "stream=nb_read_frames,duration:format=duration",
-             "-of", "json", str(path.absolute())],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=5,
-        )
-        if result.returncode:
+        # 常规录屏只读开头；V 不计封面。无帧时，前几个包可能是剪辑的预卷，
+        # 不能用固定包数断定没有可展示视频。
+        result = run([
+            "ffprobe", "-v", "error", *local_mp4, "-threads", "1",
+            "-select_streams", "V:0", "-read_intervals", "%+#4", "-count_frames",
+            "-show_entries", "stream=nb_read_frames,duration:format=duration",
+            "-of", "json", source,
+        ])
+        if result.returncode < 0:
+            return None, unavailable
+        if result.returncode > 0:
             return None, "录屏文件本次未能读取，已跳过"
         info = json.loads(result.stdout)
         streams = info["streams"]
         if not isinstance(streams, list):
             return None, unavailable
         stream = streams[0] if streams else {}
-        frames = int(stream.get("nb_read_frames", 0))
-        duration = None
+        durations = []
         for section in (info.get("format", {}), stream):
             try:
                 seconds = float(section.get("duration"))
             except (TypeError, ValueError):
                 continue
-            if math.isfinite(seconds) and seconds > 0:
-                duration = seconds
-                break
+            if math.isfinite(seconds) and seconds >= 0:
+                durations.append(seconds)
+        duration = next((seconds for seconds in durations if seconds > 0), None)
+        if not streams:
+            if durations == [0]:
+                return None, "录制未产生有效内容（0 秒）"
+            return None, "录屏没有视频画面"
+        frames = stream.get("nb_read_frames")
+        if frames in (None, "N/A") or int(frames) <= 0:
+            result = run([
+                "ffmpeg", "-v", "error", "-nostdin", *local_mp4, "-threads", "1",
+                "-i", source, "-map", "0:V:0", "-frames:v", "1",
+                "-filter_threads", "1", "-threads", "1", "-an",
+                "-f", "framemd5", "-hash", "md5", "pipe:1",
+            ])
+            if result.returncode < 0:
+                return None, unavailable
+            rows = [line for line in map(bytes.strip, result.stdout.splitlines())
+                    if line and not line.startswith(b"#")]
+            if result.returncode or not rows:
+                return None, no_frame
+            if not _FRAME_MD5.match(rows[0]):
+                return None, unavailable
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
         return None, unavailable
-
-    if not streams and duration is None:
-        return None, "录制未产生有效内容（0 秒）"
-    if not streams:
-        return None, "录屏没有视频画面"
-    if frames <= 0:
-        return None, "录屏未能读取有效画面"
     return duration, ""
 
 
