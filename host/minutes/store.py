@@ -333,6 +333,21 @@ def list_meetings(limit=30, db_path=None):
         conn.close()
 
 
+_MINUTES_DOC_COLUMNS = (
+    "m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
+    "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
+    "d.generated_at"
+)
+# 一份“真纪要”必须有文件名和正文。排序键必须与 host_routes._minutes_stamp 一致：
+# 结束时间 → 纪要生成时间 → 开始时间 → 更新时间；否则目录的 latest 与正文接口会各说各话。
+_MINUTES_DOC_SOURCE = (
+    "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
+    "WHERE d.md_name IS NOT NULL AND d.md_name <> '' AND TRIM(d.markdown) <> '' "
+    "ORDER BY COALESCE(m.ended_at, d.generated_at, m.started_at, m.updated_at) DESC, "
+    "m.meeting_key DESC"
+)
+
+
 def list_minutes_docs(limit=30, db_path=None):
     """只有真正生成了纪要的会议，按会议时间倒序。
 
@@ -342,15 +357,26 @@ def list_minutes_docs(limit=30, db_path=None):
     conn = connect(_db(db_path))
     try:
         rows = conn.execute(
-            "SELECT m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
-            "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
-            "d.generated_at FROM meetings m "
-            "JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
-            "WHERE d.md_name IS NOT NULL AND d.md_name <> '' "
-            "ORDER BY COALESCE(m.ended_at, d.generated_at, m.updated_at) DESC LIMIT ?",
+            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_SOURCE} LIMIT ?",
             (int(limit),),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def latest_minutes_doc(db_path=None):
+    """最新一份真纪要：与 list_minutes_docs 的首项同一查询、同一排序。
+
+    GET /api/host/minutes 不带 file、或 meeting_id 为共享键 default 时只认这份；
+    查不到就由调用方 404，绝不按 meeting_id 退回任意旧纪要。
+    """
+    conn = connect(_db(db_path))
+    try:
+        row = conn.execute(
+            f"SELECT {_MINUTES_DOC_COLUMNS}, d.markdown {_MINUTES_DOC_SOURCE} LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
     finally:
         conn.close()
 
@@ -728,8 +754,9 @@ def lookup_markdown(md_name=None, meeting_id=None, db_path=None):
                 "ORDER BY d.generated_at DESC LIMIT 1", (meeting_id,)
             ).fetchone()
         else:
+            # 与 list_minutes_docs / latest_minutes_doc 同源；缺省也不能退回任意旧纪要。
             row = conn.execute(
-                "SELECT markdown FROM minutes_docs ORDER BY generated_at DESC LIMIT 1"
+                f"SELECT d.markdown {_MINUTES_DOC_SOURCE} LIMIT 1"
             ).fetchone()
         return row["markdown"] if row else ""
     finally:

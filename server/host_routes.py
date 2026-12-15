@@ -16,11 +16,11 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
-from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
+from host.runner import devices, runner, MINUTES_DIR, LIVE_STATES
 from host.tts_probe import probe_tts
 from host.last_chat import read_last_chat
 from host.minutes.store import (
-    connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
+    connect, latest_minutes_doc, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
 from server import deck_routes, share_registry, share_token
 from server import meeting_reconcile
@@ -709,8 +709,12 @@ def _minutes_when(text):
 
 
 def _minutes_stamp(row):
-    """纪要排序时间：优先结束时间，其次开始/更新时间。"""
-    for key in ("ended_at", "started_at", "updated_at"):
+    """纪要排序时间：结束时间 → 生成时间 → 开始时间 → 更新时间。
+
+    与 store._MINUTES_DOC_SOURCE 的 ORDER BY 逐键一致，保证目录 latest
+    与 /api/host/minutes 解析到同一份纪要。
+    """
+    for key in ("ended_at", "generated_at", "started_at", "updated_at"):
         when = _minutes_when(row.get(key))
         if when:
             return when.timestamp()
@@ -804,13 +808,20 @@ def _minutes_error(status, message, code="invalid"):
     )
 
 
+def _minutes_markdown(text, *, meeting_id="", file="", generated_at=""):
+    """纪要正文响应；带来源头，调用方不必再猜正文属于哪一场会。"""
+    headers = {"Cache-Control": "no-store"}
+    if file or meeting_id or generated_at:
+        headers["X-Minutes-Meeting-Id"] = str(meeting_id or "")
+        headers["X-Minutes-File"] = str(file or "")
+        headers["X-Minutes-Generated-At"] = str(generated_at or "")
+    return web.Response(text=text, content_type="text/markdown", headers=headers)
+
+
 async def minutes(request):
     # 指定文件优先：页面从纪要列表点进来时不再只拿“最新一份”
     file_name = request.query.get("file")
-    meeting_id = request.query.get("meeting_id")
-    # 调用方是否显式提供了 meeting_id：显式提供但查不到时必须 404，
-    # 绝不能回退到“最新一份”，否则会跨会议泄漏纪要。
-    explicit_meeting_id = bool(str(meeting_id or "").strip())
+    meeting_id = str(request.query.get("meeting_id") or "").strip()
     if file_name is not None:
         # 显式空值不能回退到最新一场。上限按含扩展名的 UTF-8 字节数计算。
         if (not file_name or any(unicodedata.category(ch) in {"Cc", "Cs"} for ch in file_name)
@@ -819,42 +830,46 @@ async def minutes(request):
             return _minutes_error(400, "invalid file")
         if len(file_name.encode("utf-8")) > _MINUTES_FILENAME_BYTES:
             return _minutes_error(400, f"纪要文件名不能超过 {_MINUTES_FILENAME_BYTES} 字节")
-    else:
-        if not explicit_meeting_id and runner.brain and runner.brain.meeting_id:
-            meeting_id = runner.brain.meeting_id
-        if not explicit_meeting_id and not meeting_id:
-            # 服务重启后 brain 已清空：用库里最新一场会
-            rows = await asyncio.to_thread(list_meetings, 1)
-            if rows:
-                meeting_id = rows[0]["meeting_id"]
+    # default 是历史遗留的共享键（线上实测一个键下 8170 场会），不能当会话标识：
+    # 它与缺省一样，只能解析目录里 latest 的那份“真纪要”。其它显式 meeting_id 语义不变。
+    latest_only = file_name is None and meeting_id in ("", "default")
+    if latest_only:
+        try:
+            doc = await asyncio.to_thread(latest_minutes_doc)
+        except Exception as exc:
+            logger.warning("[HOST] minutes latest read failed: %s", exc)
+            return _minutes_error(503, "纪要暂时不可用", "unavailable")
+        if doc:
+            return _minutes_markdown(
+                str(doc.get("markdown") or ""),
+                meeting_id=doc.get("meeting_id") or "",
+                file=doc.get("md_name") or "",
+                generated_at=doc.get("generated_at") or "",
+            )
+        # 没有任何纪要：明确 404，绝不退回磁盘上的历史 Markdown。
+        return _minutes_error(404, "还没有已生成纪要的会议", "minutes_not_found")
+    if file_name is None:
+        # 显式非 default 的 meeting_id：只认这一场，查不到必须 404。
+        try:
+            text = await asyncio.to_thread(lookup_markdown, meeting_id=meeting_id)
+        except Exception as exc:
+            logger.warning("[HOST] minutes db read failed: %s", exc)
+            text = ""
+        if text:
+            return _minutes_markdown(text)
+        return _minutes_error(404, "minutes not found", "not_found")
+    # 显式 file：先查库，再兼容改造前留下的 Markdown 文件。
     try:
-        text = await asyncio.to_thread(
-            lookup_markdown,
-            md_name=file_name or None,
-            meeting_id=None if file_name else meeting_id,
-        )
+        text = await asyncio.to_thread(lookup_markdown, md_name=file_name)
     except Exception as exc:
         logger.warning("[HOST] minutes db read failed: %s", exc)
         text = ""
     if text:
-        return web.Response(
-            text=text, content_type="text/markdown",
-            headers={"Cache-Control": "no-store"},
-        )
-    # 显式指定了 meeting_id 却查不到纪要：直接 404，不回退最新一份。
-    if explicit_meeting_id and not file_name:
-        return _minutes_error(404, "minutes not found", "not_found")
-    # 兼容改造前留下的 Markdown 文件。直接读，避免先检查存在性再读取。
+        return _minutes_markdown(text)
     try:
-        if file_name:
-            path = MINUTES_DIR / file_name
-            if path.resolve().parent != MINUTES_DIR.resolve():
-                return _minutes_error(400, "invalid file")
-        else:
-            latest = latest_minutes_path()
-            if not latest:
-                return _minutes_error(404, "minutes not ready")
-            path = Path(latest)
+        path = MINUTES_DIR / file_name
+        if path.resolve().parent != MINUTES_DIR.resolve():
+            return _minutes_error(400, "invalid file")
         text = await asyncio.to_thread(path.read_text, encoding="utf-8")
     except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
         return _minutes_error(404, "minutes not ready")
@@ -863,10 +878,7 @@ async def minutes(request):
             return _minutes_error(400, "纪要文件名过长")
         logger.warning("[HOST] minutes file read failed: %s", type(exc).__name__)
         return _minutes_error(503, "纪要暂时不可用", "unavailable")
-    return web.Response(
-        text=text, content_type="text/markdown",
-        headers={"Cache-Control": "no-store"},
-    )
+    return _minutes_markdown(text)
 
 
 # ── 会后客户查看：单场只读分享 ───────────────────────────────────
