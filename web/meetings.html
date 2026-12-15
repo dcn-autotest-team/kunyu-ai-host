@@ -1,22 +1,26 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
     <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
-    <meta name="theme-color" content="#FAFAFA">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
+    <script src="/assets/theme.js?v=20261210-t1"></script>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>会议主页 · 鲲语</title>
-    <link rel="stylesheet" href="/assets/meetings-home.css?v=20261215-1">
-    <script defer src="/assets/meetings-home.js?v=20261215-1"></script>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/meetings-home.css?v=20261215-2">
+    <script defer src="/assets/meetings-home.js?v=20261215-2"></script>
 </head>
 <body>
     <div class="topline"></div>
 
     <header class="bar">
+        <a class="back" href="./manage.html">← 管理工作台</a>
         <div class="brand">
             <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
             <div class="brand-copy">
@@ -24,10 +28,10 @@
                 <div class="brand-sub">今天 · 本周 · 待办 · 最近结论</div>
             </div>
         </div>
+        <span class="bar-break" aria-hidden="true"></span>
         <div class="actions">
-            <a class="btn" href="/host.html" target="_blank" rel="noopener">会议主持</a>
-            <a class="btn" href="/minutes.html" target="_blank" rel="noopener">会议纪要</a>
-            <a class="btn btn-ghost" href="/manage.html" target="_blank" rel="noopener">管理工作台</a>
+            <a class="btn" href="./host.html" target="_blank" rel="noopener">会议主持</a>
+            <a class="btn" href="./minutes.html" target="_blank" rel="noopener">会议纪要</a>
         </div>
     </header>
 
@@ -39,7 +43,7 @@
                     <h2 id="scheduleTitle">今天与本周</h2>
                     <p class="card-sub" id="scheduleSub">按预约时间排序，最多 6 场</p>
                 </div>
-                <span class="count is-zero" id="scheduleCount" aria-live="polite">0</span>
+                <span class="count is-zero" id="scheduleCount" aria-live="polite">0 场</span>
             </div>
             <div class="card-body" id="scheduleBody" data-state="loading">
                 <div class="skeleton" aria-hidden="true">
@@ -58,7 +62,7 @@
                     <h2 id="actionsTitle">未完成待办</h2>
                     <p class="card-sub" id="actionsSub">跨会议聚合 · 勾完成会写回原纪要</p>
                 </div>
-                <span class="count is-zero" id="actionsCount" aria-live="polite">0</span>
+                <span class="count is-zero" id="actionsCount" aria-live="polite">0 条</span>
             </div>
             <div class="card-body" id="actionsBody" data-state="loading">
                 <div class="skeleton" aria-hidden="true">
@@ -75,9 +79,9 @@
             <div class="card-head">
                 <div class="card-titles">
                     <h2 id="recentTitle">最近三场</h2>
-                    <p class="card-sub" id="recentSub">每场 3 条结论首句</p>
+                    <p class="card-sub" id="recentSub">按结束时间倒序 · 结论取首句</p>
                 </div>
-                <span class="count is-zero" id="recentCount" aria-live="polite">0</span>
+                <span class="count is-zero" id="recentCount" aria-live="polite">0 场</span>
             </div>
             <div class="card-body" id="recentBody" data-state="loading">
                 <div class="skeleton" aria-hidden="true">
