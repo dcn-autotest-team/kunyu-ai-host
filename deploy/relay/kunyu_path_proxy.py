@@ -278,13 +278,28 @@ def websocket_handshake_headers(upstream_path, upstream_host_header, client_head
     return lines
 
 
-# 公网分享只读路径：中继唯一允许跳过 Basic Auth 的两类 GET/HEAD 请求（#253）。
-# token 仍由应用验签；中继只决定外层口令是否让路，不加任何身份头。
+# 公网分享只读路径：中继唯一允许跳过 Basic Auth 的 GET/HEAD 请求（#253）。
+# token 仍由应用验签；静态资产表由 tests/test_relay_share_whitelist.py 解析
+# web/after-meeting.html 的实际 /assets 引用逐条比对，页面新增资源而这里没
+# 跟上时用例直接红。
 _SHARE_API_SEGMENTS = ("api", "public", "minutes")
+_SHARE_ASSET_PATHS = frozenset({
+    "/assets/favicon.svg",
+    "/assets/favicon-32.png",
+    "/assets/favicon-16.png",
+    "/assets/apple-touch-icon.png",
+    "/assets/theme.js",
+    "/assets/theme.css",
+    "/assets/minutes-doc.css",
+    "/assets/after-meeting.css",
+    "/assets/minutes-doc.js",
+    "/assets/js/after-meeting.js",
+})
 
 
 def is_public_share_path(path, prefix):
-    """仅匹配 ``<prefix>/after-meeting.html`` 与 ``<prefix>/api/public/minutes/<token>[/...]``。
+    """仅匹配 ``<prefix>/after-meeting.html``、其实际引用的静态资产，以及
+    ``<prefix>/api/public/minutes/<token>[/...]``。
 
     调用方负责限定 GET/HEAD。点段、空段（``//``）、百分号编码和反斜杠一律
     不命中，避免 ``..``/``%2e``/大小写变体借用放行；其余路径仍走 Basic Auth。
@@ -293,10 +308,13 @@ def is_public_share_path(path, prefix):
         return False
     if not path.startswith(prefix + "/"):
         return False
-    segments = path[len(prefix) + 1:].split("/")
+    rest = path[len(prefix) + 1:]
+    segments = rest.split("/")
     if any(segment in ("", ".", "..") for segment in segments):
         return False
-    if segments == ["after-meeting.html"]:
+    if rest == "after-meeting.html":
+        return True
+    if "/" + rest in _SHARE_ASSET_PATHS:
         return True
     return len(segments) >= 4 and tuple(segments[:3]) == _SHARE_API_SEGMENTS
 

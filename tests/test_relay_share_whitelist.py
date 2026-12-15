@@ -1,9 +1,9 @@
-"""#253：公网 relay 只放行分享页两类 GET/HEAD，其余仍由 Basic Auth 拦截。
+"""#253：公网 relay 只放行分享页 GET/HEAD 与它实际引用的静态只读资产。
 
-真实中继 + 假上游（只 import 标准库）验证：命中的请求是否原样转发（含 t=
-查询串、不带 Authorization/X-Kunyu-User）、未命中/非 GET 是否 401、归一化
-变体能否借用放行，以及访问日志是否漏出 token。纯路径判定另见
-PublicSharePathTests。
+真实中继 + 假上游（只 import 标准库）验证：分享页/资产/minutes 是否无凭据
+200 且原样转发（含 t= 查询串、不带 Authorization/X-Kunyu-User）、未命中或
+非 GET/HEAD 是否 401、归一化变体能否借用放行、日志是否漏出 token，以及
+白名单是否与 web/after-meeting.html 的实际 /assets 引用一致（防漂移）。
 """
 import base64
 import io
@@ -11,6 +11,7 @@ import socket
 import threading
 import unittest
 from contextlib import redirect_stderr
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -18,7 +19,8 @@ from urllib.request import Request, urlopen
 
 from deploy.relay.kunyu_path_proxy import Handler, ProxyConfig
 from deploy.relay.kunyu_path_proxy import ThreadingHTTPServer as RelayHTTPServer
-from deploy.relay.kunyu_path_proxy import is_public_share_path, rewrite_text
+from deploy.relay.kunyu_path_proxy import _SHARE_ASSET_PATHS, is_public_share_path
+from deploy.relay.kunyu_path_proxy import rewrite_text
 
 USER = "kunyu"
 PASSWORD = "relay-pass"
@@ -26,6 +28,24 @@ SHARE_TOKEN = "v1.c2VjcmV0LXRva2Vu.abcdefghijklmnopqrstuv"
 DENIED = b"Kunyu: authentication required\n"
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class _AssetRefParser(HTMLParser):
+    def __init__(self, base):
+        super().__init__(convert_charrefs=True)
+        self.base = base
+        self.refs = []
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if value and value.startswith(self.base):
+                self.refs.append(value)
+
+
+def asset_refs(body, base="/assets/"):
+    parser = _AssetRefParser(base)
+    parser.feed(body.decode("utf-8", "replace") if isinstance(body, bytes) else body)
+    return parser.refs
 
 
 class FakeUpstream(BaseHTTPRequestHandler):
@@ -38,12 +58,17 @@ class FakeUpstream(BaseHTTPRequestHandler):
         type(self).seen.append((self.command, self.path,
                                 self.headers.get("Authorization"),
                                 self.headers.get("X-Kunyu-User")))
-        body = ("upstream %s %s\nauthorization: %s\nx-kunyu-user: %s\n" % (
-            self.command, self.path,
-            self.headers.get("Authorization") or "<none>",
-            self.headers.get("X-Kunyu-User") or "<none>")).encode("utf-8")
+        if self.path == "/after-meeting.html":
+            body = (ROOT / "web" / "after-meeting.html").read_bytes()
+            content_type = "text/html; charset=utf-8"
+        else:
+            body = ("upstream %s %s\nauthorization: %s\nx-kunyu-user: %s\n" % (
+                self.command, self.path,
+                self.headers.get("Authorization") or "<none>",
+                self.headers.get("X-Kunyu-User") or "<none>")).encode("utf-8")
+            content_type = "text/plain; charset=utf-8"
         self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
@@ -138,6 +163,35 @@ class RelayShareWhitelistTests(unittest.TestCase):
                 self.assertIn(b"upstream GET /api/public/minutes/" + SHARE_TOKEN.encode()
                               + suffix.encode(), body)
 
+    def test_share_page_assets_are_anonymous(self):
+        for ref in asset_refs((ROOT / "web" / "after-meeting.html").read_bytes()):
+            path = "/kunyu" + ref
+            with self.subTest(path=path):
+                status, body, _ = self.fetch(path)
+                self.assertEqual(status, 200)
+                self.assertIn(b"upstream GET " + ref.encode(), body)
+
+    def test_whole_share_page_and_all_its_assets_load(self):
+        status, body, _ = self.fetch("/kunyu/after-meeting.html")
+        self.assertEqual(status, 200)
+        refs = asset_refs(body, base="/kunyu/assets/")
+        self.assertTrue(refs)
+        for ref in refs:
+            with self.subTest(path=ref):
+                status, asset_body, _ = self.fetch(ref)
+                self.assertEqual(status, 200)
+                self.assertIn(b"upstream GET /assets/", asset_body)
+        self.assertEqual(set(refs), {"/kunyu" + ref for ref in asset_refs(
+            (ROOT / "web" / "after-meeting.html").read_bytes())})
+
+    def test_unlisted_assets_and_asset_apis_are_denied(self):
+        for path in ("/kunyu/assets/host.html",
+                     "/kunyu/assets/js/console-next.js",
+                     "/kunyu/assets/api/host/status",
+                     "/kunyu/assets/js/after-meeting.js/../host.html"):
+            with self.subTest(path=path):
+                self.assert_denied(path)
+
     def test_head_is_anonymous(self):
         for path in ("/kunyu/after-meeting.html?t=" + SHARE_TOKEN,
                      "/kunyu/api/public/minutes/" + SHARE_TOKEN):
@@ -162,7 +216,11 @@ class RelayShareWhitelistTests(unittest.TestCase):
                      "/kunyu//after-meeting.html",
                      "/kunyu/After-Meeting.html",
                      "/kunyu/api/public/minutes//" + SHARE_TOKEN,
-                     "/kunyu/api/public/minutes/%2e%2e/%2e%2e/api/host/status"):
+                     "/kunyu/api/public/minutes/%2e%2e/%2e%2e/api/host/status",
+                     "/kunyu//assets/theme.css",
+                     "/kunyu/Assets/theme.css",
+                     "/kunyu/assets/../host.html",
+                     "/kunyu/assets/%2e%2e/host.html"):
             with self.subTest(path=path):
                 self.assert_denied(path)
 
@@ -174,7 +232,7 @@ class RelayShareWhitelistTests(unittest.TestCase):
         # list); tokens cannot contain '/'.
         response = self.raw_fetch("//kunyu/after-meeting.html")
         self.assertTrue(response.startswith(b"HTTP/1.1 200"), response)
-        self.assertIn(b"upstream GET /after-meeting.html", response)
+        self.assertEqual(FakeUpstream.seen[-1][:2], ("GET", "/after-meeting.html"))
 
     def test_websocket_upgrade_does_not_borrow_exemption(self):
         self.assert_denied("/kunyu/after-meeting.html",
@@ -214,10 +272,34 @@ class RelayShareWhitelistTests(unittest.TestCase):
         self.assertIn("/kunyu/api/public/minutes/<token>/recording", text)
 
 
+class ShareAssetManifestTests(unittest.TestCase):
+    """白名单必须与 web/after-meeting.html 的实际 /assets 引用一致（防漂移）。"""
+
+    def test_whitelist_matches_the_page_references(self):
+        refs = set(asset_refs((ROOT / "web" / "after-meeting.html").read_bytes()))
+        self.assertEqual(refs, set(_SHARE_ASSET_PATHS))
+        for ref in refs:
+            with self.subTest(ref=ref):
+                self.assertTrue(is_public_share_path("/kunyu" + ref, "/kunyu"))
+
+    def test_unlisted_assets_never_match(self):
+        for path in ("/kunyu/assets/host.html",
+                     "/kunyu/assets/js/console-next.js",
+                     "/kunyu/assets/api/host/status",
+                     "/kunyu/assets/../host.html",
+                     "/kunyu/assets/%2e%2e/host.html",
+                     "/kunyu//assets/theme.css",
+                     "/kunyu/Assets/theme.css"):
+            with self.subTest(path=path):
+                self.assertFalse(is_public_share_path(path, "/kunyu"))
+
+
 class PublicSharePathTests(unittest.TestCase):
-    def test_matches_only_the_two_families(self):
+    def test_matches_only_the_whitelisted_families(self):
         allowed = (
             "/kunyu/after-meeting.html",
+            "/kunyu/assets/theme.css",
+            "/kunyu/assets/js/after-meeting.js",
             "/kunyu/api/public/minutes/" + SHARE_TOKEN,
             "/kunyu/api/public/minutes/%s/recording" % SHARE_TOKEN,
             "/kunyu/api/public/minutes/%s/deck/1.jpg" % SHARE_TOKEN,
@@ -238,6 +320,13 @@ class PublicSharePathTests(unittest.TestCase):
             "/kunyu/after-meeting.html/../index.html",
             "/kunyu/after-meeting.html\\x",
             "/kunyu/After-Meeting.html",
+            "/kunyu/assets/host.html",
+            "/kunyu/assets/js/console-next.js",
+            "/kunyu/assets/api/host/status",
+            "/kunyu/assets/../host.html",
+            "/kunyu/assets/%2e%2e/host.html",
+            "/kunyu//assets/theme.css",
+            "/kunyu/Assets/theme.css",
             "/kunyu/api/public/minutes//" + SHARE_TOKEN,
             "/kunyu/api/public/minutes/../host/status",
             "/kunyu/api/public/minutes/../../api/host/status",
