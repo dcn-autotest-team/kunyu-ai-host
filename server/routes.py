@@ -906,6 +906,15 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[TRANSLATE] failed to register caption translation route: %s", e)
 
+    # #328 后半：会后双语纪要 GET /api/host/minutes?lang=；只追加最内层中间件，
+    # 无 lang 的请求原样放行，路由仍由 host_routes 注册。
+    try:
+        from server.minutes_lang_routes import setup_minutes_lang_routes
+        setup_minutes_lang_routes(app)
+        logger.info("[MINUTES] bilingual minutes enabled at GET /api/host/minutes?lang=")
+    except Exception as e:
+        logger.warning("[MINUTES] failed to register bilingual minutes: %s", e)
+
     # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
     try:
         from server.kb_brief_routes import setup_kb_brief_routes
