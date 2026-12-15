@@ -185,6 +185,38 @@ class CoverEntryBrowser(unittest.TestCase):
         p.locator("#coverExperience").tap()
         self.assert_menu()
 
+    def test_pending_builtin_first_uses_the_only_decoded_image(self):
+        p = self.page
+        pending = []
+        p.route(BASE + FIRST, lambda r: pending.append(r))
+        p.route(BASE + FIRST.replace("-1.webp", "-2.webp"), lambda r: r.fulfill(status=404))
+        p.goto(BASE + "/index.html", wait_until="domcontentloaded")
+        p.locator("#videoEmpty .is-active .cover-printed").wait_for()
+        self.assertIn("cover-3.webp", p.locator("#bigscreenEmpty .is-active").evaluate(
+            "e => e.style.backgroundImage"))
+        self.assertTrue(pending)
+        self.assertFalse(p.evaluate("!!stageCover.timer"))
+        for route in pending:
+            route.fulfill(path=WEB / FIRST.lstrip("/"))
+        p.locator("#coverDots button").first.tap()
+        self.assertIn("cover-1.webp", p.locator("#videoEmpty .is-active").evaluate(
+            "e => e.style.backgroundImage"))
+        self.assertEqual(self.errors, [])
+
+    def test_all_broken_shows_a_local_brand_placeholder_not_an_empty_slide(self):
+        p = self.page
+        self.covers = [CUSTOM]
+        p.route(BASE + CUSTOM, lambda r: r.fulfill(status=404))
+        p.route(BASE + "/assets/templates/stage-covers/*.webp", lambda r: r.fulfill(status=404))
+        p.goto(BASE + "/index.html")
+        p.locator("#videoEmpty .cover-fallback").wait_for()
+        self.assertIn("鲲语", p.locator("#videoEmpty .cover-fallback").inner_text())
+        self.assertEqual(p.locator("[data-cover-host] .is-active").count(), 0)
+        self.assertTrue(p.locator("#coverDots").is_hidden())
+        self.assertTrue(p.locator("#showBlackout").is_hidden())
+        p.locator("#coverExperience").tap()
+        self.assert_menu()
+
     def test_late_config_does_not_resume_rotation_during_connection(self):
         p = self.page
         p.emulate_media(reduced_motion="no-preference")

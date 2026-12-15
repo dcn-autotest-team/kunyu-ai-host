@@ -517,6 +517,12 @@
         html[data-theme="light"] .cover-slide::after {
             background: radial-gradient(115% 115% at 50% 44%, transparent 64%, rgba(24, 24, 27, .05) 100%);
         }
+        .cover-fallback:not([hidden]) {
+            position: absolute; inset: 0; z-index: 2; display: grid; place-items: center;
+            color: var(--kt-text-1); font: 600 clamp(18px, 3vw, 44px)/1.25 var(--stage-font);
+            background: radial-gradient(ellipse at center, rgb(215 0 27 / 9%), transparent 70%) var(--kt-surface-solid);
+        }
+        #videoEmpty .cover-fallback { bottom: var(--cover-controls-h, 56px); }
         .cover-slide.is-active { opacity: 1; z-index: 1; transform: none; }
         .cover-slide.is-leaving { opacity: 1; z-index: 0; }
         /* 观众屏只看已选待机图，不需要操作说明或翻图控件。 */
@@ -1778,6 +1784,7 @@
                         <div class="cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                         <div class="cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                         <div class="cover-slide" data-printed-entry style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                        <span class="cover-fallback" hidden>鲲语 · AI 会议主持</span>
                         <p class="empty-text" id="videoEmptyText"></p>
                         <div class="cover-controls">
                             <button type="button" class="stage-btn" id="btnStart" hidden onclick="start()" aria-label="开始连接" title="开始连接">
@@ -2031,6 +2038,7 @@
                 <div class="bs-cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                <span class="cover-fallback" hidden>鲲语 · AI 会议主持</span>
                 <span class="be-label">画面准备中，马上开始</span>
                 <div class="cover-dots" role="tablist" aria-label="大屏待机画面切换">
                     <button type="button" class="cover-dot" role="tab" aria-selected="true" aria-label="第 1 张待机画面" data-cover="0"></button>
@@ -2656,13 +2664,18 @@ function prepareStageCovers(list, custom = false) {
             stageCoverRender(list);
             stageCoverShow(first);
         }
+        const available = list.some(item => item.ready);
+        const single = list.filter(item => item.ready !== false).length < 2;
         for (const surface of stageCover.surfaces) {
+            surface.host.querySelector('.cover-fallback').hidden = available;
+            surface.host.querySelector('.cover-dots').hidden = single;
             surface.dots.forEach((dot, i) => {
                 dot.disabled = !list[i]?.ready;
                 dot.hidden = list[i]?.ready === false;
             });
         }
-        if (list[stageCover.index]?.ready === false) stageCoverShow(stageCover.index + 1);
+        // 首图可能一直不返回。其余只剩一张时也要立即出图，不依赖轮播计时器。
+        if (!list[stageCover.index]?.ready) stageCoverShow(0);
         if (!stageCover.timer) stageCoverRestart();
     }
     list.forEach(item => {
@@ -2711,7 +2724,8 @@ function stageCoverShow(next, opts) {
     if (!stageCover.surfaces.length) return;
     let index = stageCover.items.findIndex((item, i) => i >= next && item.ready);
     if (index < 0) index = stageCover.items.findIndex(item => item.ready);
-    if (index < 0) return;
+    // 首次加载期间保留原图位置；全部失败才清空选中态，由本地品牌字兜底。
+    if (index < 0 && stageCover.items.some(item => item.ready !== false)) return;
     stageCover.index = index;
     stageCover.surfaces.forEach((surface) => {
         surface.slides.forEach((el, i) => el.classList.toggle('is-active', i === index));
