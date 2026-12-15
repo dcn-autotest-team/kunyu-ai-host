@@ -78,15 +78,22 @@ class EvidenceQuery:
         return len(matched)
 
 
-def retrieve_evidence(provider, meeting_id, question, *, top_k=0, max_chars=0):
-    """Use the same bounded candidate set for the director and host Q&A."""
+def retrieve_evidence(provider, meeting_id, question, *, top_k=0, max_chars=0,
+                      aliases=None):
+    """Use the same bounded candidate set for the director and host Q&A.
+
+    ``aliases`` may carry the meeting glossary map the caller already read
+    (#419); ``None`` reads it here so one request cannot fetch it twice.
+    """
     hits = provider.retrieve(meeting_id, question, top_k=top_k or default_top_k(),
                              max_chars=max_chars or default_evidence_chars())
     # Semantic adapters have their own score calibration; lexical overlap
     # would reject legitimate paraphrases. Never compare BM25 with that score.
     if getattr(provider, "name", None) != "local" or not hits:
         return hits
-    query = EvidenceQuery(question, vocab.aliases(meeting_id))
+    if aliases is None:
+        aliases = vocab.aliases(meeting_id)
+    query = EvidenceQuery(question, aliases)
     # e.g. a schedule names 联调验收 and a separate line names the person
     # responsible for 验收记录. Don't infer that person for *every* 验收.
     anchored = {h.doc_id for h in hits if h.doc_id and query.field is _OWNER
