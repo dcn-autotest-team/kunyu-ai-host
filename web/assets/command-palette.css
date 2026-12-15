@@ -59,11 +59,13 @@ html[data-theme="light"] .kunyu-cmd-trigger {
 .kunyu-cmd-trigger__label { font-size: 13px; line-height: 1; }
 .kunyu-cmd-trigger__kbd {
     font: inherit;
-    font-size: 10px;
-    line-height: 1;
-    padding: 3px 4px;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 3px 5px;
     border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
     border-radius: 5px;
+    /* 管理工作台加载 Bootstrap，kbd 默认 #212529 深底；这里交还原生背景，只留描边。 */
+    background: transparent;
     color: var(--kt-text-3, #9AA0AA);
 }
 .kunyu-cmd-trigger.is-floating {
@@ -311,7 +313,7 @@ html #kunyuCmdInput:focus-visible {
 }
 .kunyu-cmd__enter {
     flex: none;
-    color: var(--kt-text-4, #6E7480);
+    color: var(--kt-text-4, #9AA0AC);
     font-size: 13px;
 }
 .kunyu-cmd__empty {
@@ -335,7 +337,7 @@ html #kunyuCmdInput:focus-visible {
     flex: none;
     padding: 8px 14px;
     border-top: 1px solid var(--kt-border-2, rgba(255, 255, 255, .07));
-    color: var(--kt-text-4, #6E7480);
+    color: var(--kt-text-4, #9AA0AC);
     font-size: 11px;
 }
 .kunyu-cmd__kbd { border-color: var(--kt-border-2, rgba(255, 255, 255, .07)); }
