@@ -300,6 +300,38 @@ class TranslationTest(_MinutesLangCase):
         self.assertIn("## [en] 议程", data["md"])
         self.assertIn("- [en] 本次会议确认权限与审计接口在周三前完成联调。", data["md"])
 
+    async def test_unit_cap_never_replaces_a_line_with_only_its_first_chunk(self):
+        body = "很长。" * 410 + "应保留这段结尾"
+        self.seed("# 标题\n- " + body)
+        engine = FakeEngine()
+        await self.start(engine)
+        with mock.patch.object(minutes_lang_routes, "MAX_UNITS", 2):
+            resp = await self.get("/api/host/minutes?file=lang.md&lang=en")
+        data = (await resp.json())["data"]
+        self.assertTrue(data["truncated"])
+        self.assertEqual(engine.calls, ["标题"])
+        self.assertEqual(data["md"], "# [en] 标题\n- " + body)
+
+    async def test_locked_terms_use_this_meeting_and_never_export_a_bad_retry(self):
+        terms = [{"term": "品牌" + str(i), "translations": {"en": f"Brand{i}"}} for i in range(5)]
+        line = "、".join(term["term"] for term in terms)
+        self.seed("# 大会\n- " + line)
+        names = " ".join(term["translations"]["en"] for term in terms)
+        engine = translate.Translator(
+            llm=lambda messages, timeout: names,
+            vocab_terms=lambda meeting: terms if meeting == "m1" else [])
+        await self.start(engine)
+        path = "/api/host/minutes?file=lang.md&meeting_id=m1&lang=en"
+        data = (await (await self.get(path)).json())["data"]
+        self.assertIn("- " + names, data["md"])
+        self.assertEqual(data["translated"], data["total"])
+        # 切换术语表内容让缓存失效，模拟模型在严格重试后仍只给出旧译法。
+        terms[0]["translations"]["en"] = "CorrectedBrand"
+        data = (await (await self.get(path)).json())["data"]
+        self.assertIn("- " + line, data["md"])
+        self.assertNotIn("- " + names, data["md"])
+        self.assertLess(data["translated"], data["total"])
+
     async def test_unit_cap_truncates_even_inside_the_paragraph_budget(self):
         self.seed()
         engine = FakeEngine()
