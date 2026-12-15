@@ -8,6 +8,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>
+    <script src="assets/js/home-nav-links.js?v=20261215-nav1"></script>
     <script src="/assets/theme.js?v=20261210-t1"></script>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <!-- 2026-12-11 用户要求：大屏页不再挂会议主线流程条；仍占窗口名，供编导台/纪要页「打开或聚焦舞台页」复用已有标签页。 -->
@@ -132,6 +133,8 @@
             background: var(--kt-red-soft); color: var(--kt-red-ink); outline: none;
         }
         .nav-dropdown a small { font-size: 12px; }
+        /* #353：内部工具只给显式内部信号；hidden 必须压过上面的 display:flex。 */
+        #manageDropdown [data-internal][hidden] { display: none; }
 
         .session-badge {
             display: inline-flex; align-items: center; gap: 6px;
@@ -1563,15 +1566,15 @@
                 <div class="nav-dropdown" id="manageDropdown" role="menu" aria-labelledby="manageTrigger" hidden>
                     <a role="menuitem" href="./kickoff.html?edit=1" target="_blank" rel="noopener noreferrer" data-kon="kickoff">编排节目单<small>第 1 步 · 准备文稿与台词</small></a>
                     <a role="menuitem" href="./meeting-agenda.html" target="_blank" rel="noopener" data-kon="agenda">会议议程<small>第 2 步 · 议程串讲彩排</small></a>
-                    <a role="menuitem" href="/console.html" target="_blank" rel="noopener" data-console-link data-kon="console">远程编导台<small>第 3 步 · 接管播控</small></a>
-                    <a role="menuitem" href="/host.html" target="_blank">会议主持<small>主持控制 · 听会、答疑与结束（辅助）</small></a>
-                    <a role="menuitem" href="/minutes.html" target="_blank" rel="noopener" data-kon="minutes">会议纪要<small>第 5 步 · 阅读与导出</small></a>
-                    <a role="menuitem" href="/event/preflight.html" target="_blank" rel="noopener">会前预检<small>现场工具（内部）· 开播前检查</small></a>
-                    <a role="menuitem" href="/event/rundown.html" target="_blank" rel="noopener">运行单<small>现场工具（内部）· 执行流程</small></a>
-                    <a role="menuitem" href="/event/recap.html" target="_blank" rel="noopener">会后复盘<small>现场工具（内部）· 数据与行动项</small></a>
-                    <a role="menuitem" href="/manage.html" target="_blank">管理工作台<small>形象 · 音色 · 运行监控</small></a>
+                    <a role="menuitem" href="./console.html" target="_blank" rel="noopener" data-console-link data-kon="console">远程编导台<small>第 3 步 · 接管播控</small></a>
+                    <a role="menuitem" href="./host.html" target="_blank">会议主持<small>辅助入口 · 听会、答疑与结束（不计入主线五步）</small></a>
+                    <a role="menuitem" href="./minutes.html" target="_blank" rel="noopener" data-kon="minutes">会议纪要<small>第 5 步 · 阅读与导出</small></a>
+                    <a role="menuitem" href="./event/preflight.html" target="_blank" rel="noopener" data-internal="1" hidden>会前预检<small>现场工具（内部）· 开播前检查</small></a>
+                    <a role="menuitem" href="./event/rundown.html" target="_blank" rel="noopener" data-internal="1" hidden>运行单<small>现场工具（内部）· 执行流程</small></a>
+                    <a role="menuitem" href="./event/recap.html" target="_blank" rel="noopener" data-internal="1" hidden>会后复盘<small>现场工具（内部）· 数据与行动项</small></a>
+                    <a role="menuitem" href="./manage.html" target="_blank">管理工作台<small>形象 · 音色 · 运行监控</small></a>
                     <a role="menuitem" href="./templates.html" target="_blank" rel="noopener">数字人模板<small>形象模板库与启用</small></a>
-                    <a role="menuitem" href="/docs.html" target="_blank" rel="noopener">使用文档<small>接口与运维速查</small></a>
+                    <a role="menuitem" href="./docs.html" target="_blank" rel="noopener" data-internal="1" hidden>使用文档<small>接口与运维速查（内部）</small></a>
                 </div>
             </div>
         </nav>
@@ -5834,6 +5837,32 @@ setInterval(() => {
     }
 }, 2000);
 initCaptionUi();
+// #353：菜单 href 一律相对路径；公网 /kunyu/ 反代注入 base path 后再改成站点根路径。
+// 内部工具（会前预检/运行单/会后复盘/运维速查）只在 ?internal=1 或控制令牌下出现。
+(function applyHomeNav() {
+    const nav = window.KunyuHomeNav;
+    if (!nav) return;
+    const baseMeta = document.querySelector('meta[name="kunyu-base-path"]');
+    const base = nav.basePath(baseMeta && baseMeta.content);
+    document.querySelectorAll('#manageDropdown a[role="menuitem"]').forEach((link) => {
+        const href = link.getAttribute('href');
+        if (href) link.setAttribute('href', nav.resolveHref(href, base));
+    });
+    let stored = false;
+    try { stored = sessionStorage.getItem(nav.STORAGE_KEY) === '1'; } catch (e) { /* 隐私模式 */ }
+    let token = '';
+    try { token = localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* 隐私模式 */ }
+    const q = new URLSearchParams(location.search);
+    const internal = nav.internalEnabled({search: location.search, stored, tokens: [
+        q.get('token'), q.get('control_token'), q.get('show_token'), token,
+    ]});
+    if (internal && !stored) {
+        try { sessionStorage.setItem(nav.STORAGE_KEY, '1'); } catch (e) { /* 隐私模式 */ }
+    }
+    document.querySelectorAll('#manageDropdown [data-internal]').forEach((entry) => {
+        entry.hidden = !internal;
+    });
+})();
 // 舞台页 URL 带了 control_token 时，把令牌带到编导台入口，免得再手动粘贴
 (function syncConsoleLinks() {
     const q = new URLSearchParams(location.search);

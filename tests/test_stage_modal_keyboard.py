@@ -127,14 +127,16 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
                 self.assertGreaterEqual(box["x"],-0.5)
                 self.assertLessEqual(box["x"]+box["width"],width+0.5)
                 self.assertEqual(await p.evaluate("document.documentElement.scrollWidth"),width)
-                self.assertEqual(await menu.get_by_role("menuitem").count(),8)
+                # #353：访客（无控制令牌）只看得到 7 个对外入口，内部工具默认隐藏。
+                self.assertEqual(await menu.get_by_role("menuitem").count(),7)
+                self.assertEqual(await menu.locator('[data-internal][hidden]').count(),4)
                 # Compare resolved same-origin destinations, not whether the
                 # HTML used "./" or "/". Keep the direct-to-editor query.
                 links = await menu.get_by_role("menuitem").evaluate_all("els => els.map(a => a.href)")
                 self.assertCountEqual(links, [
                     "http://keyboard.test/" + target for target in (
                         "console.html", "kickoff.html?edit=1", "host.html", "manage.html",
-                        "meeting-agenda.html", "templates.html", "minutes.html", "docs.html",
+                        "meeting-agenda.html", "templates.html", "minutes.html",
                     )
                 ])
                 await p.keyboard.press("Escape")
