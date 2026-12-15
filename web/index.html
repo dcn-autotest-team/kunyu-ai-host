@@ -161,9 +161,35 @@
             font-size: 11px; line-height: 1.5; letter-spacing: .03em;
             color: var(--kt-text-3);
         }
+
+        /* 浅色主题的页脚次要字：theme.css 给 footer 设了 --kt-text-4(#A1A1AA) 且带 !important，
+           压在页面浅底只有 2.46:1（#382）。这里用同样重要的声明换成 #5F6673（≥5.2:1）。 */
+        html[data-theme="light"] .stage-foot,
+        html[data-theme="light"] .stage-foot-brand,
+        html[data-theme="light"] .stage-foot-hint { color: #5F6673 !important; }
         .stage-foot-brand { color: var(--kt-text-4); letter-spacing: .08em; }
         .stage-foot-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
         .stage-foot-hint .icon { width: 12px; height: 12px; opacity: .8; }
+
+        /* 手机竖屏的会议主线入口（≤640 才显示）：把待机页下半屏的空白换成真入口（#356）。 */
+        .home-steps { display: none; }
+        .home-step {
+            display: flex; align-items: center; gap: 11px;
+            min-height: 56px; padding: 10px 14px;
+            border: 1px solid var(--kt-border); border-radius: 12px;
+            background: var(--kt-surface-solid); color: var(--kt-text-1);
+            transition: border-color .15s ease, background .15s ease;
+        }
+        .home-step:hover { border-color: var(--kt-red-line); background: var(--kt-red-soft); }
+        .home-step:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; }
+        .home-step-no {
+            flex: none; font-size: 11px; font-weight: 650; letter-spacing: .08em;
+            color: var(--kt-red-ink); font-variant-numeric: tabular-nums;
+        }
+        .home-step-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+        .home-step-copy b { font-size: 14px; font-weight: 600; line-height: 1.3; }
+        .home-step-copy small { font-size: 12px; line-height: 1.35; color: var(--kt-text-3); }
+        .home-step::after { content: "→"; flex: none; color: var(--kt-text-3); }
         /* ── 通用按钮：尺寸 + 共享配色 ───────────────────────── */
         .stage-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -226,6 +252,53 @@
         .stage-layout > #stageSidebar .ss-title { overflow: hidden; text-overflow: ellipsis; }
         .stage-layout > #stageSidebar .ss-close { width: 44px; height: 44px; }
         .stage-layout > #stageSidebar .ss-cites { max-height: 10vh; padding: 6px 16px; overflow-y: auto; }
+
+        /* 浅色主题：盖在画面上的「会议资料」仍是深色玻璃（#382）。
+           舞台监视器在两种主题下都固定近黑，浅色玻璃透上画面会变成一块灰面板，
+           而 stage-sidebar.css 的浅色档把正文/标题设成近黑字（实测 1.02:1）。
+           这里只把“浮在画面上”这一种状态换回深色玻璃的令牌，实体面板
+           （is-full / 已连画面的 is-docked）仍是页面卡片色，深色主题完全不动。 */
+        html[data-theme="light"] #videoFrame .stage-sidebar.is-over,
+        html[data-theme="light"] #videoFrame:has(.video-empty:not(.hide)) .stage-sidebar.is-docked {
+            --ss-o-surface: linear-gradient(180deg, rgba(255, 255, 255, .17) 0%,
+                                            rgba(255, 255, 255, .06) 20%,
+                                            rgba(255, 255, 255, 0) 44%,
+                                            rgba(6, 7, 10, .20) 76%,
+                                            rgba(6, 7, 10, .38) 100%);
+            --ss-o-panel: rgba(13, 14, 18, .65);
+            --ss-o-border: rgba(255, 255, 255, .20);
+            --ss-o-th: rgba(17, 18, 23, .78);
+            --ss-o-zebra: rgba(255, 255, 255, 0);
+            --ss-o-sunken: rgba(255, 255, 255, .07);
+            --ss-o-shadow: 0 1px 0 rgba(255, 255, 255, .30) inset,
+                           0 0 0 1px rgba(0, 0, 0, .24) inset,
+                           0 44px 96px -42px rgba(0, 0, 0, .82),
+                           0 18px 40px -26px rgba(0, 0, 0, .58);
+            --ss-o-ts: 0 1px 2px rgba(0, 0, 0, .26);
+            --ss-head-sheen: linear-gradient(180deg, rgba(255, 255, 255, .03),
+                                             rgba(255, 255, 255, 0) 100%);
+            --ss-hair: rgba(255, 255, 255, .26);
+            --ss-focus-ring: #FF8A99;
+            --ss-rule: rgba(255, 255, 255, .16);
+            --ss-fg: #E9EAEE;
+            --ss-fg-strong: #FFFFFF;
+            --ss-fg-2: #C7CAD1;
+            --ss-o-fg-3: rgba(255, 255, 255, .72);
+            --ss-fg-3: var(--ss-o-fg-3);
+            --ss-fg-4: rgba(255, 255, 255, .42);
+            --ss-border-soft: rgba(255, 255, 255, .09);
+            --ss-sunken-2: rgba(255, 255, 255, .09);
+            --ss-accent: #D7001B;
+            --ss-accent-ink: #FF8A99;
+            --ss-accent-soft: rgba(215, 0, 27, .14);
+            --ss-accent-line: rgba(215, 0, 27, .42);
+            --ss-scrollbar: rgba(255, 255, 255, .26);
+            --ss-scrollbar-track: rgba(255, 255, 255, .04);
+            --ss-blur-val: blur(16px) saturate(1.15) brightness(.94);
+            --ss-cites-fg: rgba(255, 255, 255, .82);
+            --ss-cites-bg: linear-gradient(180deg, rgba(8, 9, 12, .04), rgba(8, 9, 12, .24));
+            --ss-noise-opacity: .50;
+        }
         @media (max-height: 500px) {
             .stage-layout > #stageSidebar .ss-scroll-hint { display: none; }
         }
@@ -233,6 +306,8 @@
             #btnStageSidebar { padding-inline: 4px; }
             .stage-layout > #stageSidebar .ss-auto { display: none; }
             .header-inner:has(#btnStageSidebar:not([hidden])) { padding-inline: 10px; }
+            /* 会议资料按钮出现时（会议中/有人看大屏），把引导位让出来，顶部才排得下一行。 */
+            .header-inner:has(#btnStageSidebar:not([hidden])) .kon-launcher { display: none; }
         }
         @media (max-width: 385px) {
             .header-inner:has(#btnStageSidebar:not([hidden])) #homeVoiceStart { padding-inline: 6px; }
@@ -395,6 +470,12 @@
             overflow: hidden;
             background: #050506;
         }
+        /* 待机卡片里没有控制条和提示行，把那一截高度还给封面：
+           1440 的封面才能顶到屏宽 88%，而不是被 220px 的预留压到 680 高（#383）。 */
+        .stage-card[data-connection="idle"] .kt-video-frame {
+            max-height: calc(100vh - 180px);
+            max-height: calc(100svh - 180px);
+        }
         #video {
             position: absolute; inset: 0;
             width: 100%; height: 100%; object-fit: contain;
@@ -418,15 +499,16 @@
         }
         .video-empty.hide { display: none; }
         .cover-slide {
-            position: absolute; inset: clamp(12px, 1.2vw, 18px) clamp(12px, 1.2vw, 18px) var(--cover-controls-h, 56px); opacity: 0;
-            background: center / contain no-repeat;
-            border-radius: clamp(6px, .7vw, 10px);
-            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+            /* 封面铺满画面上沿，控件条留在下方：素材 2.16:1，用 cover 只裁右侧装饰，
+               左侧标题始终完整。contain 会在画面上下/左右留纯色带（#383），
+               旧版 2.5:1 的压扁感也来自那个 1.23:1 的 contain 框（#356）。 */
+            position: absolute; inset: 0 0 var(--cover-controls-h, 56px); opacity: 0;
+            background: left center / cover no-repeat var(--kt-surface-solid);
             overflow: hidden;
             transform: scale(.98) translateX(-.25%);
             transition: opacity 1.4s ease-in-out, transform 9.4s linear;
         }
-        /* 极轻的暗角：让 contain 的黑边和画面边缘融在一起，不像贴上去的图。 */
+        /* 极轻的暗角：让裁切边缘和画面边缘融在一起，不像贴上去的图。 */
         .cover-slide::after {
             content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
             background: radial-gradient(115% 115% at 50% 44%, transparent 60%, rgba(0, 0, 0, .16) 100%);
@@ -441,7 +523,7 @@
         body.audience-standby #videoEmpty .cover-controls,
         body.audience-standby #bigscreenEmpty .cover-dots,
         body.audience-standby #bigscreenEmpty .be-label { display: none; }
-        body.audience-standby #videoEmpty .cover-slide { inset: 0; border-radius: inherit; }
+        /* 观众屏沿用同一张满幅待机封面，只是收起操作说明与翻图控件。 */
         .cover-slide.is-active, .cover-slide.is-leaving { background-color: var(--kt-surface-solid); }
         .cover-controls {
             position: absolute; inset: auto 0 0; z-index: 3;
@@ -484,9 +566,9 @@
         .cover-slide:has(.cover-printed) { container-type: size; }
         .cover-printed { display: none; }
         #videoEmpty:has(#coverExperience:not([hidden])) .cover-slide.is-active .cover-printed {
-            --scale: min(100cqw / 1852, 100cqh / 849);
+            --scale: max(100cqw / 1852, 100cqh / 849);
             position: absolute; display: block; cursor: pointer; pointer-events: auto;
-            left: calc(50% - 717 * var(--scale)); top: calc(50% + 246.5 * var(--scale));
+            left: calc(209 * var(--scale)); top: calc(50% + 246.5 * var(--scale));
             transform: translate(-50%, -50%); border-radius: 10px;
             width: max(44px, 224 * var(--scale)); height: max(44px, 64 * var(--scale));
         }
@@ -1128,6 +1210,12 @@
         .cd-link.is-danger:hover { color: var(--kt-red-ink); }
         .cd-foot-note { font-size: 10.5px; color: var(--kt-text-4); white-space: nowrap; }
 
+        /* 浅色主题的发言记录次要字：#A1A1AA 压在白底 2.46:1，同样换成 #5F6673（#382）。
+           .cd-sub 原本 4.57，在抽屉顶部的红色渐层上只剩 4.5 边缘，一起提上来。 */
+        html[data-theme="light"] :is(.cd-eyebrow, .cd-sub, .cd-time, .cd-copy, .cd-foot-note, .cd-empty-hint) {
+            color: #5F6673;
+        }
+
         @keyframes cd-dot-pulse {
             0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 46, .30); }
             50% { box-shadow: 0 0 0 4px rgba(225, 29, 46, 0); }
@@ -1229,6 +1317,68 @@
             .kt-video-frame { min-height: 180px; }
             .stage-foot { flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 14px; }
             .stage-foot-hint { white-space: normal; }
+            /* 手机竖屏（#356）：页面拉满一屏——封面 → 主线入口 → 页脚贴底，
+               不再出现“上面 40% 内容、下面 60% 黑屏”。 */
+            body { display: flex; flex-direction: column; min-height: 100svh; }
+            .page { flex: 1 1 auto; width: 100%; min-height: 0; justify-content: space-between; }
+            .stage-layout { flex: 1 1 auto; align-content: center; row-gap: 14px; }
+            /* 竖屏封面改成长竖版海报（1:1.15）：16:9 的横图放进 356 宽只剩 180 高，
+               图内标题只剩 21px。按 cover + 左对齐裁到素材左 40%（标题 + 四个卖点），
+               标题 51px、副标题 17px、卖点 14px，100% 缩放都读得出来。
+               只在待机态生效，连上画面后仍是 16:9 视频框。 */
+            .stage-card[data-connection="idle"] .kt-video-frame { aspect-ratio: 1 / 1.15; }
+            .header-inner { flex-wrap: nowrap; gap: 6px; padding: 8px 14px; }
+            .site-header .brand img[data-brand-theme] { max-width: 88px; }
+            #homeVoiceStart { font-size: 12px; padding-inline: 10px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            /* 触摸屏没有键盘快捷键，把这一格让给主题切换与新手引导，顶部才排得下一行。 */
+            #kunyuCmdTrigger { display: none; }
+            .home-steps { display: grid; gap: 8px; }
+        }
+        @media (max-width: 430px) {
+            .header-inner { gap: 4px; padding: 8px 10px; }
+            .site-header .brand img[data-brand-theme] { max-width: 64px; }
+            #homeVoiceStart { font-size: 11px; padding-inline: 8px; }
+            /* 顶部控件排成一行后，管理工作台菜单不能再按触发器右缘对齐（320 会顶出屏幕左边），
+               手机上改成贴着顶栏的全宽浮层。 */
+            #manageDropdown {
+                position: fixed; left: 10px; right: 10px; top: 62px;
+                width: auto; min-width: 0; max-height: calc(100svh - 74px);
+            }
+            /* 新手引导收成一个 44×44 图标位（#351 命中区）；长文案仍由 aria-live 读出。 */
+            html[data-theme] .kon-launcher {
+                width: 44px; min-width: 44px; min-height: 44px; padding: 0;
+                font-size: 0; line-height: 1; border-radius: 12px;
+            }
+            html[data-theme] .kon-launcher::after { content: "引导"; font-size: 12px; line-height: 1; }
+            /* 轮播圆点补到 44×44 命中区（#351）；自定义封面很多时允许按需收窄，
+               不吃掉主按钮的宽度（3 张内置封面时仍是 44×44）。 */
+            .cover-dots { min-width: 0; flex: 0 1 auto; }
+            .cover-dot { width: 44px; height: 44px; flex: 0 1 44px; min-width: 20px; }
+        }
+        /* 320 档（iPhone SE）：五个入口 + 一行字标仍要排在一行，语音入口按需截断。 */
+        @media (max-width: 370px) {
+            .header-inner { padding: 8px 8px; }
+            .site-header .brand img[data-brand-theme] { max-width: 48px; }
+            .nav { min-width: 0; }
+            #homeVoiceStart { flex: 0 1 auto; max-width: 100px; }
+        }
+        /* 大屏待机页：封面跟着屏幕放大，不再锁在 1320 的阅读宽度里（#383）。
+           1440 下不加（版式保持），1600 起按屏宽 92%；封面铺满后，封面上的按钮、
+           说明和页脚也跟着字号放大，否则 4K 投影上等于没有。 */
+        @media (min-width: 1600px) {
+            :root { --stage-max: 92vw; }
+            /* 控件条按画面高度取 7%（1440 时是 56/654），4K 才不会被压成一条细缝。 */
+            .stage-card[data-connection="idle"] { --cover-controls-h: clamp(56px, 7vh, 160px); }
+            #coverExperience {
+                font-size: clamp(14px, .95vw, 38px);
+                padding-inline: clamp(16px, 1.1vw, 44px);
+                min-height: clamp(44px, 2.4vh, 84px);
+            }
+            .cover-meta { font-size: clamp(11px, .6vw, 24px); }
+            .cover-dot { width: clamp(26px, 1.7vw, 68px); height: clamp(42px, 2.6vh, 96px); }
+            .cover-dot::before { width: clamp(6px, .45vw, 18px); height: clamp(6px, .45vw, 18px); }
+            .cover-dot[aria-selected="true"]::before { width: clamp(20px, 1.4vw, 56px); }
+            .stage-foot { font-size: clamp(11px, .6vw, 20px); }
         }
 
         /* ── 会议大屏投屏模式 ─────────────────────────────── */
@@ -1718,6 +1868,23 @@
             <audio id="audio"></audio>
             <div id="offerError" class="error-box" style="display:none;"></div>
         </article>
+
+        <!-- 手机竖屏的会议主线入口（≤640 才显示）：主菜单在 390 宽里要两步才展开，
+            这里把待机页下半屏的空白换成三步直达入口（#356）。 -->
+        <nav class="home-steps" aria-label="会议主线直达">
+            <a class="home-step" href="./kickoff.html?edit=1" target="_blank" rel="noopener noreferrer">
+                <span class="home-step-no">01</span>
+                <span class="home-step-copy"><b>编排节目单</b><small>准备文稿与台词</small></span>
+            </a>
+            <a class="home-step" href="./meeting-agenda.html" target="_blank" rel="noopener">
+                <span class="home-step-no">02</span>
+                <span class="home-step-copy"><b>会议议程</b><small>议程串讲彩排</small></span>
+            </a>
+            <a class="home-step" href="./minutes.html" target="_blank" rel="noopener">
+                <span class="home-step-no">05</span>
+                <span class="home-step-copy"><b>会议纪要</b><small>阅读与导出</small></span>
+            </a>
+        </nav>
     </section>
 
     <footer class="stage-foot">

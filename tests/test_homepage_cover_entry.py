@@ -67,9 +67,11 @@ class CoverEntryBrowser(unittest.TestCase):
 
     def tap_print(self, width):
         # Hit the printed word's original coordinates, not a selector from the fix.
+        # 封面按 background-size:cover + 左对齐铺满（#383），所以缩放比取大的那个，
+        # 横向锚在左边缘；纵向仍按居中留白 + 原图按钮的相对位置。
         x, y = self.page.locator("#videoEmpty .cover-slide.is-active").evaluate("""el => {
-            const r = el.getBoundingClientRect(), k = Math.min(r.width/1852, r.height/849);
-            return [r.x + r.width/2 + (209-926)*k, r.y + r.height/2 + (671-424.5)*k];
+            const r = el.getBoundingClientRect(), k = Math.max(r.width/1852, r.height/849);
+            return [r.x + 209*k, r.y + r.height/2 + (671-424.5)*k];
         }""")
         if width < 900:
             self.page.touchscreen.tap(x, y)
