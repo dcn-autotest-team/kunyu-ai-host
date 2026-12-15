@@ -88,6 +88,7 @@ kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
 kb/pack_db.py                知识包索引库（kb_chunks 的 pack/memory 两分区）
 kb/memory.py                 会议记忆（#332）：会后沉淀、两路召回、软删/恢复
+kb/refusals.py               拒答问题台账（#344）：按 meeting_id 去重落库与只读查询
 kb/relevance.py              编导查资料与主持问答共用的证据筛选
 minutes/engine.py            纪要生成编排
 minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
@@ -139,6 +140,7 @@ probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
 kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资料简报 + 文档清单，不写盘）
 kb_memory_routes.py          会议记忆管理 API（#332）：GET /api/kb/memory、软删/恢复、结构化写入
+kb_open_question_routes.py   拒答问题清单只读 API（#344）：GET /api/kb/open-questions
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）
