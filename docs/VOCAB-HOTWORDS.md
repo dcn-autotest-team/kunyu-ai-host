@@ -26,7 +26,8 @@ meeting_host/vocab/meetings/<id>.json   # 会级覆盖（meeting_id 与 KB 同�
 
 ```json
 {"version": 1, "terms": [
-  {"term": "鲲泰", "type": "公司", "reading": "kun tai", "synonyms": ["KunTai", "昆泰"]}
+  {"term": "鲲泰", "type": "公司", "reading": "kun tai",
+   "synonyms": ["KunTai", "昆泰"], "translations": {"en": "KunTai"}}
 ]}
 ```
 
@@ -37,9 +38,10 @@ meeting_host/vocab/meetings/<id>.json   # 会级覆盖（meeting_id 与 KB 同�
 
 ## 合并规则（会级为准）
 
-1. 按规范化词条（NFKC + 小写 + 标点转空格）合并：**同名词条整条替换**（type/reading/synonyms 都取会级）。
+1. 按规范化词条（NFKC + 小写 + 标点转空格）合并：**同名词条整条替换**（type/reading/synonyms/translations 都取会级）。
 2. 会级条目的 synonyms 命中某个全局词条名时，那个全局词条整体让位——这样"同一实体两套写法（鲲泰 / 鲲台）"不会两个词条同时进 boosting，规范写法由会级决定。
 3. 送 ASR 的词 = 生效词条的 `term` + `synonyms`，全局去重、上限 200 条。
+4. `translations`（#328，可选）按目标语言给固定译法，双语字幕翻译必须原样使用；最多 5 种语言、每条 ≤64 字，语言标签为 `en`/`ja`/`ko`/`zh-Hans`/`zh-Hant` 等 BCP-47 短标签。
 
 ## 注入点（真实请求体）
 
@@ -67,7 +69,7 @@ KB 缓存键仍是 `normalize_query`，所以 `PUT/DELETE /api/vocab` 写完会�
 | DELETE | `/api/vocab?scope=global` | 清全局表（回滚/重置用） |
 
 - 鉴权沿用 `server/auth_middleware.py`：`/api/vocab` 落在 `/api/` 保护前缀内；未配 `KUNYU_CONTROL_TOKEN` 时与其它接口一样放行（150 演示现状），配了则要求 `X-Control-Token` / `?token=` / 同源 cookie。
-- 校验（400，报文点名第几条/哪个字段）：`terms` 必须是数组、≤200 条；词条 ≤32 字、非空、不得含逗号/控制字符、层内不得重复；`synonyms` ≤8 个、≤32 字、不得等于词条；`meeting_id` 走 KB 同一套正则。
+- 校验（400，报文点名第几条/哪个字段）：`terms` 必须是数组、≤200 条；词条 ≤32 字、非空、不得含逗号/控制字符、层内不得重复；`synonyms` ≤8 个、≤32 字、不得等于词条；`translations` ≤5 种语言、每种 ≤64 字、标签必须是字母/数字/连字符短标签；`meeting_id` 走 KB 同一套正则。
 
 ### 页面需要的字段（前端另开）
 
@@ -80,6 +82,9 @@ CSV 导入由页面解析成 `terms` 再 `PUT`（100 条写入实测 <1s，见�
 
 已在本机跑通（`python -m unittest`）：`tests/test_vocab_store.py`、`tests/test_vocab_routes.py`、
 `tests/test_asr_hotwords.py`（真 HTTP/WS 请求 + 记录表单的假后端）、`tests/kb/test_vocab_aliases.py`。
+
+双语字幕侧（#328）另有 `tests/test_caption_translate.py` 与 `tests/test_caption_translate_routes.py`：
+术语命中时断言译文**文本**包含 `translations[lang]`，词表内容变化后同一句必定缓存未命中。
 
 **没验证的**：转写准确率提升。本机没有 8001/18800 ASR 引擎，只能证明"热词确实进了请求体"；
 "同一段音频修前听错、修后命中"必须在 150 上用真实音频 A/B，且需要确认

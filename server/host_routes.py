@@ -19,6 +19,7 @@ from aiohttp import web
 from host.runner import devices, runner, MINUTES_DIR, LIVE_STATES
 from host.tts_probe import probe_tts
 from host.last_chat import read_last_chat
+from host import translate as caption_translate
 from host.minutes.store import (
     connect, latest_minutes_doc, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
@@ -368,6 +369,11 @@ async def status(request):
     data["tts_voice_switch"] = get_voice_switch_gate().snapshot()
     # #378：管理面可见性——公网入口没配时整条客户分享链路不可用，页面不必猜。
     data["share_base_configured"] = share_token.public_base_url() is not None
+    # #328 双语字幕：熔断/限额/缓存状态必须在控制面可见，不能只写日志。
+    try:
+        data["translation_circuit"] = caption_translate.get_engine().circuit_status()
+    except Exception:
+        logger.exception("[HOST] translation status unavailable")
     return web.json_response(
         {"code": 0, "data": data},
         headers={"Cache-Control": "no-store"},
