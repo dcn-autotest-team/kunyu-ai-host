@@ -114,7 +114,7 @@
             .ab-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
             .ab-tools label { min-width: 0; }
             #generateBtn, .ab-tools .ab-status { grid-column: 1 / -1; }
-            #generateBtn { min-height: 44px; }
+            .ab-tools select, #generateBtn { min-height: 44px; }
         }
 
         /* 统一主题：深色覆盖（浅色保留原观感） */
@@ -187,14 +187,14 @@
 <main class="shell">
     <div class="hero">
         <h1>音色 A/B 试听</h1>
-        <p>同一句、同一参数（WAV / 语速 1.0 / Base），只换音色。默认盲听，点「显示音色名」可揭晓。试听只在本页播放，不会切换会场音色；样本过期时可在下方选择音色重新生成。</p>
+        <p>同一句、同一参数（WAV / 语速 1.0 / Base），只换音色。默认盲听，点「显示音色名」可揭晓。生成后将替换共享试听样本，刷新后仍可播放，不会切换会场音色。</p>
     </div>
     <div class="intro-card">
         <div class="meta" id="meta"><span>加载中…</span></div>
         <div class="ab-tools" id="abTools">
             <label for="voiceA">音色 A<select id="voiceA" disabled></select></label>
             <label for="voiceB">音色 B<select id="voiceB" disabled></select></label>
-            <button id="generateBtn" type="button" disabled>生成样本</button>
+            <button id="generateBtn" type="button" aria-describedby="generateStatus" disabled>生成样本</button>
             <span class="ab-status" id="generateStatus" role="status" aria-atomic="true"></span>
         </div>
         <div style="margin-top:12px"><button class="toggle-names" id="toggleNames" type="button">显示音色名</button></div>
@@ -208,17 +208,9 @@
     let sequence = null;
     let currentVoiceIds = null;
     let staleVoices = [];
-    let generatedUrls = [];
-    let generating = null;              // AbortController while a sample set is being synthesized
-    let voicesLoaded = false;
-    const DEFAULT_SENTENCES = [
-        {label: '开场', text: '各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。'},
-        {label: '议程推进', text: '项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。'},
-        {label: '追问补充', text: '谢谢。关于项目进展，哪位还有补充？'},
-        {label: '回答引用', text: '联调验收定在周三，张伟负责权限和审计，李娜负责验收记录。'},
-        {label: '时间提醒', text: '本项刚开始，预计需要1分钟。'},
-        {label: '收尾', text: '今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。'},
-    ];
+    const SAMPLES = '/api/tts/ab';
+    let generating = null; // 只取消本页等待，后台任务不会随连接断开而取消。
+    let pending = null;    // 有回执时「继续查看」只读，不再 POST。
 
     function voiceRetired(side) {
         const name = String((manifest && manifest.voices && manifest.voices[side]) || '').trim();
@@ -242,55 +234,40 @@
         });
         document.getElementById('toggleNames').textContent = showNames ? '隐藏音色名' : '显示音色名';
     }
-    function ttsBase() {
-        const meta = document.querySelector('meta[name="kunyu-tts-base"]');
-        return meta && meta.content ? meta.content.trim().replace(/\/+$/, '') : '';
-    }
 
     function audioSource(name) {
-        const value = String(name || '');
-        return /^(blob:|data:)/.test(value) ? value : '/api/tts/ab/' + encodeURIComponent(value);
+        return SAMPLES + '/' + encodeURIComponent(name);
     }
 
-    function stampNow() {
-        const d = new Date(), pad = n => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
-            + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    async function requestData(path, options = {}) {
+        // control-token.js 只自动注入 host/admin；其它控制 API 也必须用同源凭据。
+        const headers = {...options.headers};
+        const token = window.KunyuControlToken?.get();
+        if (token) headers['X-Control-Token'] = token;
+        const response = await fetch(path, {
+            ...options, headers, cache: 'no-store', mode: 'same-origin', redirect: 'error',
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || payload?.code !== 0 || !payload.data) {
+            throw Object.assign(new Error(), {status: response.status, apiCode: payload?.code});
+        }
+        return payload.data;
     }
 
-    function revokeGenerated() {
-        generatedUrls.forEach(url => URL.revokeObjectURL(url));
-        generatedUrls = [];
-    }
-
-    function setGenerateStatus(text, reason) {
-        const el = document.getElementById('generateStatus');
-        el.textContent = text || '';
-        if (reason) el.dataset.reason = '1';
-        else delete el.dataset.reason;
+    function setGenerateStatus(text) {
+        document.getElementById('generateStatus').textContent = text;
     }
 
     function updateGenerateState() {
         const btn = document.getElementById('generateBtn');
-        const ids = currentVoiceIds || [];
-        const ready = !!ttsBase() && ids.length >= 2;
-        btn.disabled = generating ? false : !ready;
+        const a = document.getElementById('voiceA');
+        const b = document.getElementById('voiceB');
+        const ready = currentVoiceIds?.length >= 2;
+        a.disabled = b.disabled = !!generating || !ready;
+        btn.disabled = !generating && (!ready || !a.value || !b.value || a.value === b.value);
         btn.setAttribute('aria-busy', generating ? 'true' : 'false');
-        const statusEl = document.getElementById('generateStatus');
-        if (ready) {
-            if (statusEl.dataset.reason) setGenerateStatus('');
-            return;
-        }
-        if (generating || statusEl.textContent) return;
-        if (!ttsBase()) {
-            setGenerateStatus('当前入口没有同源 TTS 服务（缺少 kunyu-tts-base），无法在页内生成；请用 /kunyu/ 公网入口打开本页。', true);
-        } else if (!voicesLoaded) {
-            setGenerateStatus('音色列表加载中…', true);
-        } else if (!currentVoiceIds) {
-            setGenerateStatus('音色列表加载失败（/api/host/voices 无返回），无法生成；请刷新页面重试。', true);
-        } else {
-            setGenerateStatus('音色库不足两个可用音色，无法做 A/B 对比。', true);
-        }
+        btn.textContent = generating ? '停止等待' : pending ? '继续查看' : '生成样本';
+        if (ready && a.value === b.value) setGenerateStatus('请选择两个不同音色。');
     }
 
     function fillVoiceSelects(currentVoice) {
@@ -299,141 +276,115 @@
         const selB = document.getElementById('voiceB');
         if (!ids.length) return;
         const prior = (manifest && manifest.voices) || {};
-        const keep = (sel, fallback) => ids.includes(sel.value) ? sel.value : fallback;
-        const defaultA = ids.includes(currentVoice) ? currentVoice
-            : (ids.includes(prior.A) ? prior.A : ids[0]);
-        const a = keep(selA, defaultA);
-        const defaultB = ids.includes(prior.B) && prior.B !== a ? prior.B
+        const a = ids.includes(prior.A) ? prior.A : ids.includes(currentVoice) ? currentVoice : ids[0];
+        const b = ids.includes(prior.B) && prior.B !== a ? prior.B
             : (ids.find(id => id !== a && /^zh_meet_/.test(id)) || ids.find(id => id !== a) || a);
-        const b = keep(selB, defaultB);
         const options = ids.map(id => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`).join('');
         selA.innerHTML = options;
         selB.innerHTML = options;
         selA.value = a;
         selB.value = b;
-        selA.disabled = selB.disabled = ids.length < 2;
     }
 
-    function sampleSentences() {
-        const items = manifest && Array.isArray(manifest.sentences) ? manifest.sentences : [];
-        if (items.length) {
-            return items.map(item => ({
-                label: String((item && item.label) || ''),
-                text: String((item && item.text) || ''),
-            })).filter(item => item.text);
-        }
-        return DEFAULT_SENTENCES.map(item => ({label: item.label, text: item.text}));
-    }
-    function abortableDelay(ms, signal) {
+    function pollDelay(signal) {
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(resolve, ms);
-            signal.addEventListener('abort', () => {
+            const timer = setTimeout(() => {
+                signal.removeEventListener('abort', stop);
+                resolve();
+            }, 1000);
+            function stop() {
                 clearTimeout(timer);
-                const err = new Error('aborted');
-                err.name = 'AbortError';
-                reject(err);
-            }, {once: true});
+                reject(new Error());
+            }
+            if (signal.aborted) stop();
+            else signal.addEventListener('abort', stop, {once: true});
         });
     }
 
-    async function synthSample(base, voice, text, signal) {
-        const send = () => fetch(`${base}/v1/audio/speech`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            cache: 'no-store',
-            signal,
-            body: JSON.stringify({
-                input: text, voice, response_format: 'wav', speed: 1.0,
-                language: 'Chinese', task_type: 'Base',
-            }),
-        });
-        // 路径中转在空闲后首个合成请求偶发 502（上游连接被关），一次重试即可恢复。
-        let resp = await send();
-        if ([502, 503, 504].includes(resp.status)) {
-            await abortableDelay(1200, signal);
-            resp = await send();
+    function unauthorized(err) {
+        return err.status === 401 || err.status === 403;
+    }
+
+    function generationError(err) {
+        if (unauthorized(err)) return '请从已授权的管理工作台重新进入试听。';
+        if (pending?.status === 'completed') return '未能确认最新样本，请继续查看。';
+        if (err.status === 404 && !pending) return '当前服务不支持保存样本，请联系管理员更新。';
+        if (err.apiCode === 'not_found') {
+            pending = null;
+            return '任务已过期，请刷新页面查看最新样本。';
         }
-        if (!resp.ok) {
-            let detail = '';
-            try {
-                const raw = await resp.text();
-                let parsed = null;
-                try { parsed = JSON.parse(raw); } catch (e) { /* 非 JSON 错误体 */ }
-                detail = parsed && (parsed.message || parsed.error)
-                    ? String(parsed.message || parsed.error) : raw;
-            } catch (e) { /* 读取错误体失败 */ }
-            detail = detail.replace(/\s+/g, ' ').trim().slice(0, 180);
-            throw new Error(`HTTP ${resp.status}` + (detail ? `：${detail}` : ''));
+        if (['unknown_voice', 'invalid_voice', 'same_voice'].includes(err.apiCode))
+            return '音色不可用，请刷新音色库后重新选择。';
+        if (['tts_error', 'tts_unavailable', 'unavailable', 'refresh_failed',
+                'voice_library_unavailable'].includes(err.apiCode)) {
+            pending = null;
+            return '生成失败，原样本未更改。请稍后重试。';
         }
-        const blob = await resp.blob();
-        if (!/audio/.test(blob.type) || blob.size < 1000) {
-            throw new Error(`返回的不是有效音频（${blob.type || '空类型'}，${blob.size} 字节）`);
-        }
-        return blob;
+        return pending ? '未能确认生成进度，请继续查看。' : '未能确认提交结果，请先刷新页面查看。';
     }
 
     async function generateSamples() {
-        const base = ttsBase();
-        const voiceA = document.getElementById('voiceA').value;
-        const voiceB = document.getElementById('voiceB').value;
-        if (!base) { updateGenerateState(); return; }
-        if (!voiceA || !voiceB) { setGenerateStatus('请选择音色 A 与 B 后再生成。'); return; }
-        if (voiceA === voiceB) { setGenerateStatus('音色 A 与 B 相同，无法对比；请选择两个不同音色。'); return; }
-        const sentences = sampleSentences();
-        if (!sentences.length) { setGenerateStatus('没有可合成的句子。'); return; }
+        const voice_a = document.getElementById('voiceA').value;
+        const voice_b = document.getElementById('voiceB').value;
+        if (generating || !voice_a || !voice_b || voice_a === voice_b) return;
         if (sequence) endSequence(sequence, '顺播已停止');
         pauseOthers(null);
         generating = new AbortController();
-        const btn = document.getElementById('generateBtn');
-        btn.textContent = '停止生成';
-        setGenerateStatus(`准备生成 ${sentences.length} 句 × 2 音色：${voiceA} / ${voiceB}…`);
+        const {signal} = generating;
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            generating.abort();
+        }, 120000);
         updateGenerateState();
-        const created = [];
-        let done = 0;
-        const total = sentences.length * 2;
         try {
-            const built = [];
-            for (const item of sentences) {
-                const files = {};
-                for (const side of ['A', 'B']) {
-                    const voice = side === 'A' ? voiceA : voiceB;
-                    setGenerateStatus(`正在生成 ${done + 1}/${total}：${item.label || '样本'} · 音色 ${side}（${voice}）`);
-                    let blob;
-                    try {
-                        blob = await synthSample(base, voice, item.text, generating.signal);
-                    } catch (err) {
-                        if (err && err.name === 'AbortError') throw err;
-                        throw new Error(`${item.label || '样本'} · 音色 ${side}（${voice}）合成失败 ${err.message}`);
-                    }
-                    const url = URL.createObjectURL(blob);
-                    created.push(url);
-                    files[side] = url;
-                    done += 1;
-                }
-                built.push({label: item.label, text: item.text, files});
+            if (!pending) {
+                setGenerateStatus('正在提交试听样本…');
+                // 省略 sentences：由服务端复用已保存的自定义句子和标签，或提供默认六句。
+                const task = await requestData(SAMPLES + '/refresh', {
+                    method: 'POST', signal, headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({voice_a, voice_b}),
+                });
+                if (!/^[a-f0-9]{32}$/.test(task.task_id) || !['running', 'completed'].includes(task.status))
+                    throw new Error();
+                pending = task;
             }
-            revokeGenerated();
-            manifest = {
-                generated_at: stampNow(),
-                generated_session: true,
-                config: {format: 'wav', speed: 1.0, language: 'Chinese', task_type: 'Base'},
-                voices: {A: voiceA, B: voiceB},
-                sentences: built,
-            };
-            generatedUrls = created;
+            if (pending.status === 'running') setGenerateStatus('正在后台生成，两组音色完成后自动更新。');
+            while (pending.status === 'running') {
+                await pollDelay(signal);
+                const task = await requestData(SAMPLES + '/refresh/' + encodeURIComponent(pending.task_id), {signal});
+                if (task.task_id !== pending.task_id || !['running', 'completed'].includes(task.status))
+                    throw new Error();
+                pending = task;
+            }
+            // 共享样本以后一次落盘为准，避免把已被替换的任务结果当作可播放样本。
+            setGenerateStatus('正在确认保存结果…');
+            const result = pending.result;
+            const saved = await requestData(SAMPLES, {signal});
+            if (!saved.generated_at || !saved.voices?.A || !saved.voices?.B ||
+                    !Array.isArray(saved.sentences) || !saved.sentences.length ||
+                    !saved.sentences.every(s => s?.files?.A && s.files.B)) throw new Error();
+            const matches = result?.generated_at === saved.generated_at &&
+                saved.voices.A === voice_a && saved.voices.B === voice_b &&
+                result.manifest?.sentences?.length === saved.sentences.length &&
+                saved.sentences.every((s, i) => ['A', 'B'].every(side =>
+                    s.files[side] === result.manifest.sentences[i]?.files?.[side]));
+            pending = null;
+            manifest = saved;
             staleVoices = ['A', 'B'].filter(voiceRetired);
+            fillVoiceSelects();
             render();
-            setGenerateStatus(`已生成 ${built.length} 句 × 2 音色（${voiceA} / ${voiceB}）。本次样本只在本页有效，刷新后需重新生成。`);
+            setGenerateStatus(matches ? '已保存，刷新后仍可试听。' : '与本次生成结果不一致，已显示当前保存的样本。');
         } catch (err) {
-            created.forEach(url => URL.revokeObjectURL(url));
-            if (err && err.name === 'AbortError') {
-                setGenerateStatus('已停止生成，已保留原样本。');
+            if (signal.aborted) {
+                setGenerateStatus((timedOut ? '等待超时。' : '已停止等待。') +
+                    (pending ? '可继续查看，无需重新生成。' : '后台可能仍在生成，请稍后刷新查看。'));
             } else {
-                setGenerateStatus('生成失败：' + String((err && err.message) || err) + '。已保留原样本，可重试或换音色后再生成。');
+                setGenerateStatus(generationError(err));
             }
         } finally {
+            clearTimeout(timer);
             generating = null;
-            btn.textContent = '生成样本';
             updateGenerateState();
         }
     }
@@ -512,12 +463,15 @@
     }
 
     window.addEventListener('pagehide', () => {
-        revokeGenerated();
+        generating?.abort();
         if (sequence) endSequence(sequence, '顺播已停止');
         pauseOthers(null);
     });
 
     function render() {
+        if (sequence) endSequence(sequence, '顺播已停止');
+        pauseOthers(null);
+        Object.keys(pairAudio).forEach(id => delete pairAudio[id]);
         const rows = document.getElementById('rows');
         const meta = document.getElementById('meta');
         if (!manifest || !Array.isArray(manifest.sentences) || manifest.sentences.length === 0) {
@@ -531,15 +485,12 @@
                 + staleVoices.map(side => side + '=' + escapeHtml(voiceName(side))).join('、')
                 + ' 已退役，请重新生成样本。</span>'
             : '';
-        const sessionNote = manifest.generated_session
-            ? '<span>本次生成：仅本页有效，刷新后需重新生成</span>' : '';
         meta.innerHTML = [
             `<span>样本：<b>${manifest.sentences.length}</b> 句</span>`,
             `<span>音色：<b>A / B</b></span>`,
             `<span>格式：<b>${escapeHtml(cfg.format || 'wav')}</b></span>`,
             `<span>语速：<b>${escapeHtml(cfg.speed || 1.0)}</b></span>`,
             `<span>生成：<b>${escapeHtml(manifest.generated_at || '—')}</b></span>`,
-            sessionNote,
             stale,
         ].filter(Boolean).join('');
         rows.innerHTML = manifest.sentences.map((item, idx) => {
@@ -595,6 +546,7 @@
     ['voiceA', 'voiceB'].forEach(id => {
         document.getElementById(id).addEventListener('change', () => {
             if (generating) return;
+            pending = null;
             setGenerateStatus('');
             updateGenerateState();
         });
@@ -605,43 +557,39 @@
         generateSamples();
     });
 
-    function loadVoices() {
-        Promise.all([
-            fetch('/api/host/voices', { cache: 'no-store' })
-                .then(r => r.json()).catch(() => null),
-            fetch('/api/programme', { cache: 'no-store' })
-                .then(r => r.json()).catch(() => null),
-        ]).then(([voicesPayload, programmePayload]) => {
-            voicesLoaded = true;
-            const data = (voicesPayload && voicesPayload.data) || {};
-            const list = data.voices || data.items || [];
-            const ids = list.map(v => typeof v === 'string'
-                ? v : (v && (v.name || v.id || v.voice_id))).filter(Boolean);
-            if (ids.length) currentVoiceIds = ids;
-            const programme = (programmePayload && programmePayload.data) || {};
-            fillVoiceSelects(programme.voice || '');
+    async function loadSamples() {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        const read = path => requestData(path, {signal: controller.signal});
+        setGenerateStatus('正在加载音色…');
+        const [samples, voices, programme] = await Promise.allSettled([
+            read(SAMPLES), read('/api/host/voices'), read('/api/programme'),
+        ]);
+        clearTimeout(timer);
+        const list = voices.value?.voices || voices.value?.items;
+        if (Array.isArray(list) && list.length) {
+            currentVoiceIds = [...new Set(list.map(v => typeof v === 'string'
+                ? v : (v?.name || v?.id || v?.voice_id)).filter(Boolean))];
+        }
+        if (samples.status === 'fulfilled') {
+            manifest = samples.value;
             staleVoices = ['A', 'B'].filter(voiceRetired);
-            if (manifest) render();
-            updateGenerateState();
-        });
+            render();
+        } else {
+            document.getElementById('meta').textContent = '未能加载已保存的样本';
+        }
+        if ([samples, voices].some(r => r.status === 'rejected' && unauthorized(r.reason))) {
+            setGenerateStatus('请从已授权的管理工作台重新进入试听。');
+            return;
+        }
+        fillVoiceSelects(programme.value?.voice);
+        updateGenerateState();
+        if (!currentVoiceIds) setGenerateStatus('未能加载音色，请刷新页面重试。');
+        else if (currentVoiceIds.length < 2) setGenerateStatus('至少需要两个可用音色才能对比。');
+        else setGenerateStatus('');
     }
 
-    fetch('/api/tts/ab', { cache: 'no-store' })
-        .then(r => r.json())
-        .then(payload => {
-            if (!payload || payload.code !== 0) throw new Error((payload && payload.message) || '接口错误');
-            manifest = payload.data || {};
-            render();
-            fillVoiceSelects();
-            updateGenerateState();
-        })
-        .catch(err => {
-            document.getElementById('meta').innerHTML = '<span>加载失败：' + escapeHtml(err.message) + '</span>';
-            document.getElementById('rows').innerHTML = '<div class="empty">加载 A/B 样本失败，请检查 8010 服务；仍可在上方选择音色生成新样本。</div>';
-            updateGenerateState();
-        });
-
-    loadVoices();
+    loadSamples();
 </script>
 </body>
 </html>

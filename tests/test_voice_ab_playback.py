@@ -20,7 +20,8 @@ const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].at(-1
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
-    constructor() { this.listeners = {}; this.textContent = ''; }
+    constructor() { this.listeners = {}; this.textContent = ''; this.value = ''; }
+    setAttribute(key, value) { this[key] = value; }
     addEventListener(name, cb) { (this.listeners[name] ||= []).push(cb); }
     emit(name) {
         this['on' + name]?.({target: this});
@@ -40,7 +41,7 @@ class Media extends Element {
 async function open(files = [{A:'a.wav', B:'b.wav'}, {A:'c.wav', B:'d.wav'}]) {
     const elements = {}, names = [], win = new Element();
     const get = id => elements[id] || null;
-    for (const id of ['meta','rows','toggleNames']) elements[id] = new Element();
+    for (const id of ['meta','rows','toggleNames','voiceA','voiceB','generateBtn','generateStatus']) elements[id] = new Element();
     let markup = '';
     Object.defineProperty(elements.rows, 'innerHTML', {
         get: () => markup,
@@ -56,7 +57,9 @@ async function open(files = [{A:'a.wav', B:'b.wav'}, {A:'c.wav', B:'d.wav'}]) {
     const data = {voices:{A:'PRIVATE_VOICE_ONE', B:'PRIVATE_VOICE_TWO'},
         sentences:files.map((f,i)=>({label:'场景'+i,text:'测试文本',files:f}))};
     const document = {getElementById:get, querySelectorAll:s=>s==='.ab-name'? names : []};
-    const env = vm.createContext({document, window:win, fetch:async()=>({json:async()=>({code:0,data})})});
+    const env = vm.createContext({document, window:win, AbortController, setTimeout, clearTimeout,
+        fetch:async path=>({ok:true,json:async()=>({code:0, data:path==='/api/tts/ab' ? data :
+            {voices:Object.values(data.voices)}})})});
     vm.runInContext(script, env); await tick();
     return {get, win, names, pair:i=>env.playPair('s'+i), markup:()=>markup};
 }
