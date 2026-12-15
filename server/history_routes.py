@@ -58,6 +58,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from aiohttp import web
 
+from host.minutes.meeting_titles import first_agenda_title
 from host.minutes.store import connect, init_db, meeting_db_path
 from host.minutes.timebase import (
     display_cst, normalize_window, seconds_between, sql_cst_date, sql_start_epoch,
@@ -144,24 +145,6 @@ def _doc_ref(md_name: Any) -> Optional[str]:
         return None
     name = PurePosixPath(text).name
     return name[:200] or None
-
-
-def _first_agenda_title(agenda_json: Any) -> str:
-    """称号补全：``meetings.title`` 为空时用议程第一项标题（不是另造标题）。"""
-    import json  # noqa: PLC0415 - 仅此一处用到
-
-    try:
-        data = json.loads(str(agenda_json or ""))
-    except (TypeError, ValueError):
-        return ""
-    if not isinstance(data, list):
-        return ""
-    for item in data:
-        title = item.get("title") if isinstance(item, dict) else item
-        text = str(title or "").strip()
-        if text:
-            return text[:120]
-    return ""
 
 
 _HOST_KEYS = ("host", "host_name", "presenter", "主持人")
@@ -262,7 +245,7 @@ def _meeting_item(row: Dict[str, Any],
     ended_at = display_cst(end_utc) if end_utc else str(row.get("ended_at") or "")
     md_size = int(row.get("md_size") or 0)
     has_minutes = md_size > 0
-    title = str(row.get("title") or "").strip() or _first_agenda_title(row.get("agenda_json"))
+    title = str(row.get("title") or "").strip() or first_agenda_title(row.get("agenda_json"))
     minute_ref = _doc_ref(row.get("md_name"))
     if has_minutes and minute_ref is None:
         minute_ref = instance_id

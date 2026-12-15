@@ -5,7 +5,7 @@
 之后的旧纪要不可达。修后约束（本文件逐条钉住）：
 
 - 不带 q/limit：响应与旧版逐字节一致（不能用新增字段改变现有调用）；
-- q 在 SQL 侧匹配 标题 / 展示日期 / meeting_id；库标题为空的历史行再按
+- q 在 SQL 侧匹配标题 / 议程标题 / 展示日期 / meeting_id；库标题为空的历史行再按
   注册表标题补查，命中可以落在 30 条之外；
 - limit 默认 30、上限 500；0/负数/非数字/超上限 → 400，message 带字段名；
 - 空 q（含全空白）等价无参；q 是字面值，注入形状与 %/_ 都不当通配符。
@@ -54,7 +54,11 @@ def _seed(root):
             title = f"Roadmap Review {i}" if i < DB_TITLE_EDGE or i == DB_TITLE_OLD else ""
             agenda = json.dumps([{"title": f"议题 {i}"}], ensure_ascii=False)
             if i == AGENDA_ONLY:
-                agenda = json.dumps([{"title": "机密议程 复核"}], ensure_ascii=False)
+                meeting_id = ""
+                agenda = json.dumps([
+                    {"title": ""}, "同步测试",
+                    {"title": "机密议程 复核", "speaker": "私有嘉宾", "note": "安全私注"},
+                ])
             body = f"# 会议纪要 {cst:%Y-%m-%d}\n\n- 场次 {i}\n" + "正文 " * 30
             conn.execute(
                 "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at,"
@@ -72,7 +76,7 @@ def _seed(root):
                 (key, "{}", body, key.replace("-structured", ".md"),
                  (ended + timedelta(seconds=30)).isoformat(timespec="seconds")),
             )
-            if i >= DB_TITLE_EDGE and meeting_id != "default":
+            if i >= DB_TITLE_EDGE and meeting_id and meeting_id != "default":
                 reg_title = "旧会议 Alpha 预算复盘" if i == ALPHA_OLD else f"历史会议 {i}"
                 (registry / f"{meeting_id}.json").write_text(
                     json.dumps({"instance_id": meeting_id, "title": reg_title},
@@ -228,8 +232,32 @@ class MinutesListFilterTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["total"], 0, query)
             self.assertEqual(payload["items"], [], query)
 
-    async def test_q_scope_is_title_date_id_only(self):
-        for query in ("?q=机密议程", "?q=18%3A00", "?q=%E6%AD%A3%E6%96%87"):
+    async def test_old_agenda_without_id_is_reachable_and_uses_history_title(self):
+        for q in ("同步测试", "机密议程"):
+            payload = (await (await self._get("?q=" + q)).json())["data"]
+            self.assertEqual(payload["total"], 1)
+            item, = payload["items"]
+            self.assertEqual(item["file"], self.files[AGENDA_ONLY])
+            self.assertEqual(item["meeting_id"], "")
+            self.assertEqual(item["title"], "同步测试")
+            self.assertEqual(item["agenda"], ["同步测试", "机密议程 复核"])
+
+    async def test_date_spellings_and_partial_date_keep_the_same_old_doc(self):
+        for q in ("20261110", "2026-11-10", "2026/11/10", "11-10"):
+            payload = (await (await self._get("?q=" + q)).json())["data"]
+            self.assertEqual(payload["total"], 1, q)
+            self.assertEqual(payload["items"][0]["file"], self.files[AGENDA_ONLY], q)
+
+    async def test_agenda_matches_keep_explicit_and_registry_titles_and_limit(self):
+        hits = (await (await self._get("?q=议题&limit=2")).json())["data"]
+        self.assertEqual(hits["total"], DOCS - 1)
+        self.assertEqual([i["title"] for i in hits["items"]],
+                         ["Roadmap Review 0", "Roadmap Review 1"])
+        result = (await (await self._get("?q=议题%2040")).json())["data"]
+        self.assertEqual(result["items"][0]["title"], "旧会议 Alpha 预算复盘")
+
+    async def test_q_excludes_clock_body_non_title_fields_and_missing_registry(self):
+        for query in ("?q=私有嘉宾", "?q=安全私注", "?q=18%3A00", "?q=正文", "?q=none"):
             payload = (await (await self._get(query)).json())["data"]
             self.assertEqual(payload["total"], 0, query)
 
