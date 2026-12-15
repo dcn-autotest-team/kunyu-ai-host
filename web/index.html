@@ -1503,7 +1503,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261213-turn3">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261215-entry-gate">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 <style>
@@ -1575,6 +1575,7 @@
                 </div>
             </div>
         </nav>
+    <span id="homeVoiceNotice" class="home-voice-notice" role="status" aria-live="polite" hidden></span>
     </div>
 </header>
 
@@ -1734,7 +1735,12 @@
     <script src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
     <header class="home-voice-header">
         <h2 id="homeVoiceTitle">和 AI 对话</h2>
-        <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>仅本机播放</span>
+        <div class="home-voice-header-actions">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>声音只在本机播放</span>
+            <button type="button" class="home-voice-close" data-close aria-label="关闭对话" title="关闭对话">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </div>
     </header>
     <div class="home-voice-stage">
         <div class="home-voice-avatar">
@@ -1765,25 +1771,25 @@
                 </svg>
             </div>
             <script src="assets/js/home-voice-wings.js?v=20261213-a924-shot2" async fetchpriority="low"></script>
-            <button type="button" data-next-turn hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>点双翼说话</span></button>
-            <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按双翼打断</span></button>
+            <button type="button" data-next-turn hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>点一下开始说话</span></button>
+            <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点一下即可打断</span></button>
             <p class="home-voice-brand">神州鲲泰</p>
         </div>
         <p role="status"></p>
     </div>
     <details class="home-voice-transcript">
-        <summary>对话记录</summary>
+        <summary>本次对话</summary>
         <div role="log" aria-label="本次对话"></div>
     </details>
     <footer>
-        <button type="button" data-retry hidden>重新开始</button>
-        <button type="button" data-stop>
+        <button type="button" data-retry hidden disabled>重新开始</button>
+        <button type="button" data-stop disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c4.5-5.5 15.5-5.5 20 0v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-2c-3-1.3-7-1.3-10 0v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z"/></svg>
             结束对话
         </button>
     </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261214-voice-opening-turn-gain&amp;outloud=1&amp;idle_home=1&amp;feedback=1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261215-entry-gate&amp;outloud=1&amp;idle_home=1&amp;feedback=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
     <div class="meeting-phase-card">
