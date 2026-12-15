@@ -219,7 +219,7 @@
             if (!document.querySelector('link[data-kon-css]')) {
                 var css = document.createElement('link');
                 css.rel = 'stylesheet';
-                css.href = '/assets/onboarding.css?v=20261214e';
+                css.href = '/assets/onboarding.css?v=20261215-351';
                 css.setAttribute('data-kon-css', '1');
                 css.onload = loadOnboarding;
                 (document.head || document.documentElement).appendChild(css);

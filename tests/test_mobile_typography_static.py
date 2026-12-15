@@ -1,6 +1,8 @@
-"""#234/#347 回归：手机档表单控件 16px（iOS 聚焦不放大）与触控目标 ≥40。
+"""#234/#347/#351 回归：手机档表单控件 16px（iOS 聚焦不放大）与触控目标 ≥44。
 
-#234 给 host/history/manage 三个页面各写了一条 ≤820 的 16px/40px 兜底；
+#234 给 host/history/manage 三个页面各写了一条 ≤820 的 16px 兜底；#351 把它们
+和编导台/彩排台/引导入口的触控目标从 40/32 提到 44（按基线放大命中区与间距，
+不重排页面结构）；
 #347 把字号下限提到共享样式表（theme.css / console.css），并加一条无白名单的
 静态扫描：任何页面在手机档（max-width ≤ 980px）里把 input/textarea/select 写到
 16px 以下都会失败，带表单控件的页面也必须真的解析到一条 ≥16px 的兜底规则。
@@ -122,6 +124,16 @@ def page_css(rel_html):
     return "\n".join(chunks)
 
 
+def min_heights(decls):
+    """产出 (px_value, has_!important) 的 min-height 声明，供 #351 触控基线断言。"""
+    for part in decls.split(";"):
+        if not re.search(r"min-height\s*:", part):
+            continue
+        m = re.search(r"([0-9.]+)px", part)
+        if m:
+            yield float(m.group(1)), "!important" in part
+
+
 def mobile_pages():
     for p in sorted(WEB.glob("*.html")):
         html = p.read_text(encoding="utf-8")
@@ -136,11 +148,50 @@ class MobileTypographyTest(unittest.TestCase):
             with self.subTest(page=rel):
                 self.assertIn("@media (max-width: 820px)", html)
                 self.assertIn("font-size: 16px !important", html)
-                self.assertIn("min-height: 40px !important", html)
+                self.assertIn("min-height: 44px !important", html)
 
     def test_manage_tabs_override_zero_min_width(self):
         html = text("web/manage.html")
         self.assertIn("html[data-theme] .kt-tab { min-width: 40px !important; }", html)
+
+    def test_mobile_touch_targets_reach_44(self):
+        """#351：手机档按钮/链接/输入框命中区 ≥44×44；桌面媒体查询不生效。"""
+        pages = ("web/host.html", "web/history.html", "web/manage.html",
+                 "web/console-next.html", "web/kickoff.html")
+        for rel in pages:
+            css = strip_comments(page_css(rel))
+            hits, form_hits = [], []
+            for prelude, body in media_blocks(css):
+                if not is_mobile(prelude):
+                    continue
+                for sel, decls in rules(body):
+                    if not re.search(r"button|a\[role", sel, re.I):
+                        continue
+                    for value, important in min_heights(decls):
+                        if value >= 44 and important:
+                            hits.append(sel)
+            with self.subTest(page=rel):
+                self.assertTrue(hits, f"{rel} 手机档缺少控件 min-height ≥44px !important 兜底")
+        # 纪要/首页只漏「新手引导」：在共享 onboarding.css 里补，不碰页面布局。
+        onboarding = strip_comments(text("web/assets/onboarding.css"))
+        launcher = [sel for prelude, body in media_blocks(onboarding) if is_mobile(prelude)
+                    for sel, decls in rules(body)
+                    if "kon-launcher" in sel and any(v >= 44 for v, _imp in min_heights(decls))]
+        self.assertTrue(launcher, "onboarding.css 手机档 .kon-launcher 命中区不足 44px")
+
+    def test_key_components_get_width_or_gap(self):
+        """#351 点名的几处：管理台页头直达入口、历史返回、编导台四开关、彩排跳过链接。"""
+        manage = text("web/manage.html")
+        self.assertIn("a.kt-page-link, a.ms-auto", manage)
+        self.assertIn("min-width: 44px !important", manage)
+        history = text("web/history.html")
+        self.assertIn(".hist-back", history)
+        self.assertIn(".hist-kinds { gap: 8px; }", history)
+        console = text("web/console-next.html")
+        self.assertIn(".output-strip { gap: 8px !important; }", console)
+        self.assertIn(".rail button { width: 44px !important; height: 44px !important; }", console)
+        kickoff = text("web/kickoff.html")
+        self.assertIn(".skip { display: inline-flex", kickoff)
 
     def test_tts_index_is_a_redirect_to_manage(self):
         html = text("web/tts/index.html")
