@@ -25,6 +25,7 @@ tests.test_engine_health
 tests.test_engines_reconcile
 tests.test_branch_watch
 tests.test_preflight_kb
+tests.kb.test_vocab_aliases
 tests.test_logging_config
 tests.test_public_entry_probe
 tests.test_admin_metrics

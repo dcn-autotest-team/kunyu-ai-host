@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from host import vocab
+from host.kb.answer import answer_with_kb
 from host.kb.local_pack import LocalPackProvider, invalidate_query_cache
 
 
@@ -73,6 +74,38 @@ class VocabAliasTest(unittest.TestCase):
     def test_empty_query_after_aliasing_still_returns_nothing(self):
         self._build("m1")
         self.assertEqual(self.p.retrieve("m1", "是什么", top_k=2), [])
+
+    def test_ask_gate_expands_the_synonym_before_citing(self):
+        """#416: /api/kb/ask went through the gate with the unexpanded variant."""
+        self._build("m1")
+        before = answer_with_kb(self.p, "m1", "昆泰是谁", llm=False)
+        self.assertTrue(before.refused)
+        self.assertEqual(before.error, "no_evidence")
+
+        vocab.save_meeting("m1", [{"term": "鲲泰", "synonyms": ["昆泰"]}])
+        invalidate_query_cache("m1")
+        after = answer_with_kb(self.p, "m1", "昆泰是谁", llm=False)
+        self.assertFalse(after.refused)
+        self.assertTrue(after.citations)
+        self.assertIn("鲲泰", after.text)
+
+    def test_ask_without_glossary_still_refuses_the_spoken_variant(self):
+        """An empty glossary must keep the pre-#324 behaviour: no alias, no hit."""
+        self._build("m1")
+        result = answer_with_kb(self.p, "m1", "昆泰是谁", llm=False)
+        self.assertTrue(result.refused)
+        self.assertEqual(result.error, "no_evidence")
+        self.assertEqual(result.citations, [])
+
+    def test_another_terms_alias_does_not_rescue_an_unrelated_question(self):
+        """The expansion must feed the gate, not blanket-match every sentence."""
+        self._build("m1")
+        vocab.save_meeting("m1", [{"term": "鲲泰", "synonyms": ["昆泰"]}])
+        invalidate_query_cache("m1")
+        self.assertIn("鲲泰", answer_with_kb(self.p, "m1", "昆泰是谁", llm=False).text)
+        unrelated = answer_with_kb(self.p, "m1", "预算总额是多少", llm=False)
+        self.assertTrue(unrelated.refused)
+        self.assertEqual(unrelated.error, "no_evidence")
 
 
 if __name__ == "__main__":
