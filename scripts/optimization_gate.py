@@ -76,6 +76,15 @@ QUALITY_VIDEO_GLOB = "results/video_paired_*.json"
 LLM_PROD_RESULT_FILE = ROOT / "optimization/llm/results/prod_qwen35b.json"
 DEFAULT_REPS = {"asr": 2, "tts": 3, "llm": 2, "render": 3, "e2e": 1}
 
+# TTS duration is comparable only when both sides were synthesized with the
+# same voice.  The measurement's request.voice is authoritative; the baseline
+# records it in meta.json (new runs), tts.json voice (new runs) or
+# tts.json request.voice (historical baselines).
+BASELINE_VOICE_UNKNOWN = "unknown"
+VOICE_REBUILD_COMMAND = (
+    "venv/bin/python scripts/bench_baseline.py all --run <run-id> && "
+    "KUNYU_CI_BASELINE=tests/baseline/<run-id> bash scripts/ci.sh gates")
+
 # ── voice-change A/B ──────────────────────────────────────────────
 # Product decision: matcha_zh_baker may replace the Qwen production voice only
 # with a signed A/B approval.  The old-voice speaker-similarity check is waived
@@ -356,6 +365,79 @@ def load_baseline(path: Path) -> tuple[dict, dict]:
             baseline[name] = _load_json(file)
     env = _load_json(path / "env.json") if (path / "env.json").exists() else {}
     return baseline, env
+
+
+def _voice_text(value) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def resolve_baseline_voice(baseline: dict, baseline_dir: Path | None = None) -> tuple[str | None, str]:
+    """Baseline TTS voice and where it came from; (None, 'unknown') if absent."""
+    if baseline_dir is not None:
+        meta_path = Path(baseline_dir) / "meta.json"
+        if meta_path.exists():
+            try:
+                voice = _voice_text(_load_json(meta_path).get("voice"))
+            except Exception:
+                voice = None
+            if voice:
+                return voice, f"{meta_path} voice"
+    tts = baseline.get("tts") or {}
+    voice = _voice_text(tts.get("voice"))
+    if voice:
+        return voice, "tts.json voice"
+    voice = _voice_text(_dig(tts, "request", "voice"))
+    if voice:
+        return voice, "tts.json request.voice"
+    return None, "unknown"
+
+
+def resolve_current_voice(meas: dict | None, cfg: dict | None = None) -> tuple[str | None, str]:
+    """Voice actually sent by the TTS benchmark; falls back to config REF_FILE."""
+    voice = _voice_text(_dig(meas or {}, "request", "voice"))
+    if voice:
+        return voice, "measurement request.voice"
+    voice = _voice_text((cfg or {}).get("REF_FILE"))
+    if voice:
+        return voice, "config REF_FILE"
+    return None, "unknown"
+
+
+def resolve_programme_voice() -> str | None:
+    """Informational: the live /api/programme voice is not what the gate measures."""
+    try:
+        from server.programme_state import programme_voice
+        return _voice_text(programme_voice())
+    except Exception:
+        return None
+
+
+def tts_voice_status(meas: dict | None, baseline: dict, *,
+                     baseline_dir: Path | None = None, cfg: dict | None = None,
+                     programme: str | None = None) -> dict:
+    """Voice evidence for the tts.duration comparison.
+
+    voice_match is "match" only when both voices are known and equal; a missing
+    baseline/current voice is "unknown" and must not fail the duration check.
+    """
+    baseline_voice, baseline_source = resolve_baseline_voice(baseline, baseline_dir)
+    current_voice, current_source = resolve_current_voice(meas, cfg)
+    if current_voice and baseline_voice:
+        match = "match" if current_voice.casefold() == baseline_voice.casefold() else "mismatch"
+    else:
+        match = "unknown"
+    if programme is None:
+        programme = resolve_programme_voice()
+    return {
+        "current_voice": current_voice or BASELINE_VOICE_UNKNOWN,
+        "baseline_voice": baseline_voice or BASELINE_VOICE_UNKNOWN,
+        "voice_match": match,
+        "current_voice_source": current_source,
+        "baseline_voice_source": baseline_source,
+        "programme_voice": programme,
+        "rebuild_command": VOICE_REBUILD_COMMAND,
+    }
 
 
 def baseline_version(env: dict) -> str:
@@ -833,7 +915,8 @@ def evaluate_llm(meas, baseline, probe, targets, *, allow_missing_probe=False) -
 
 
 def evaluate_tts(meas, baseline, targets, *, roundtrip=None,
-                 allow_missing_roundtrip=False, thresholds=None) -> list[dict]:
+                 allow_missing_roundtrip=False, thresholds=None,
+                 voice: dict | None = None) -> list[dict]:
     checks: list[dict] = []
     comp = "tts"
     if not meas or meas.get("error"):
@@ -841,6 +924,11 @@ def evaluate_tts(meas, baseline, targets, *, roundtrip=None,
              status="FAIL", detail=(meas or {}).get("error", "no measurement"))
         return checks
 
+    voice = voice or tts_voice_status(meas, baseline)
+    voice_ok = voice.get("voice_match") == "match"
+    voice_detail = (f"baseline_voice={voice.get('baseline_voice')} "
+                    f"current_voice={voice.get('current_voice')} "
+                    f"voice_match={voice.get('voice_match')}")
     agg = _dig(meas, "aggregate") or {}
     bagg = _dig(baseline, "tts", "aggregate") or {}
     qthr = (thresholds or {}).get("tts", {})
@@ -918,7 +1006,7 @@ def evaluate_tts(meas, baseline, targets, *, roundtrip=None,
         worst = max(worst, delta)
         details.append(f"{label}: {meas_p50:.3f}s vs {base_p50:.3f}s ({delta * 100:+.1f}%)")
     duration_pct = f"{duration_frac_max * 100:.1f}" if duration_frac_max is not None else "invalid"
-    metric_name = f"audio duration within ±{duration_pct}% (soft WARN)"
+    metric_name = f"audio duration within ±{duration_pct}% (soft WARN; voice-aware)"
     if missing:
         _add(checks, "tts.duration", comp, metric_name, f"missing {missing}",
              duration_frac_max, "<=", status="FAIL",
@@ -933,10 +1021,10 @@ def evaluate_tts(meas, baseline, targets, *, roundtrip=None,
              detail="invalid/missing thresholds.json duration_delta_pct_max; "
                     "fail-closed (use 0.15 for 15% or 15 for 15%)")
     else:
-        # Duration is advisory: green <=5%, WARN <=15%, FAIL >15%. The TTS
-        # model's own same-text c1 variance is 13-16% CV, so a 13.1% gate delta
-        # must not be a hard failure.  When a stricter limit is configured, the
-        # green band shrinks with it instead of masking the limit.
+        # Duration is advisory: green <=5%, WARN <=15%, FAIL >15% — but only
+        # when both sides used the same voice.  A voice mismatch or a baseline
+        # without voice metadata is not evidence about code quality, so it is
+        # WARN with the rebuild command instead of FAIL.
         pass_frac = min(0.05, duration_frac_max)
         if worst <= pass_frac:
             status = "PASS"
@@ -944,15 +1032,23 @@ def evaluate_tts(meas, baseline, targets, *, roundtrip=None,
             status = "WARN"
         else:
             status = "FAIL"
+        if not voice_ok:
+            status = "WARN"
+            detail = (
+                f"{voice_detail}; 基线音色与当前音色不一致或基线音色未知，"
+                "本项不参与判定（不按跨音色偏差判 FAIL）；"
+                f"重建命令: {VOICE_REBUILD_COMMAND}; " + "; ".join(details))
+        else:
+            detail = (
+                f"{voice_detail}; thresholds.json duration_delta_pct_max="
+                f"{duration_frac_max:g} ({duration_frac_max * 100:.1f}%, PROPOSED); "
+                f"green <={pass_frac * 100:.1f}%, "
+                f"WARN <={duration_frac_max * 100:.1f}%, "
+                f"FAIL >{duration_frac_max * 100:.1f}%; "
+                "same-text c1 CV evidence: s02 15.5%, s01 14.1%, s05 13.4%; "
+                + "; ".join(details))
         _add(checks, "tts.duration", comp, metric_name, worst, duration_frac_max, "<=",
-             status=status,
-             detail=f"thresholds.json duration_delta_pct_max={duration_frac_max:g} "
-                    f"({duration_frac_max * 100:.1f}%, PROPOSED); "
-                    f"green <={min(0.05, duration_frac_max) * 100:.1f}%, "
-                    f"WARN <={duration_frac_max * 100:.1f}%, "
-                    f"FAIL >{duration_frac_max * 100:.1f}%; "
-                    "same-text c1 CV evidence: s02 15.5%, s01 14.1%, s05 13.4%; " +
-                    "; ".join(details))
+             status=status, detail=detail)
     return checks
 
 
@@ -2254,9 +2350,14 @@ def dry_run(args, components: list[str], targets: dict) -> int:
         checks += evaluate_asr(baseline.get("asr"), baseline, {}, thresholds=thresholds)
     if "tts" in components:
         rt = _baseline_roundtrip(baseline)
+        tts_voice = tts_voice_status(baseline.get("tts"), baseline,
+                                     baseline_dir=Path(args.baseline))
+        print(f"  tts voice: current_voice={tts_voice['current_voice']} "
+              f"baseline_voice={tts_voice['baseline_voice']} "
+              f"voice_match={tts_voice['voice_match']}")
         checks += evaluate_tts(baseline.get("tts"), baseline, {},
                                roundtrip=rt, allow_missing_roundtrip=rt is None,
-                               thresholds=thresholds)
+                               thresholds=thresholds, voice=tts_voice)
         if profile != BASELINE_TTS_PROFILE:
             # Dry-run self-check validates signoff + threshold integrity only.
             # The committed baseline is prod_qwen, so matcha performance limits
@@ -2357,8 +2458,22 @@ def render_gate_md(gate: dict) -> str:
         subset = [c for c in gate["checks"] if c["component"] == comp]
         if not subset:
             continue
-        lines += [f"### {comp.upper()}", "",
-                  "| Check | Measured | Threshold | Status | Notes |", "|---|---|---|---|---|"]
+        lines += [f"### {comp.upper()}", ""]
+        if comp == "tts":
+            voice = gate.get("tts_voice") or {}
+            if voice:
+                lines.append(f"- current_voice: `{voice.get('current_voice')}` "
+                             f"(source: {voice.get('current_voice_source')})")
+                lines.append(f"- baseline_voice: `{voice.get('baseline_voice')}` "
+                             f"(source: {voice.get('baseline_voice_source')})")
+                lines.append(f"- voice_match: **{voice.get('voice_match')}**")
+                if voice.get("programme_voice"):
+                    lines.append(f"- programme_voice (informational): "
+                                 f"`{voice['programme_voice']}`")
+                if voice.get("voice_match") != "match":
+                    lines.append(f"- 重建命令: `{voice.get('rebuild_command')}`")
+                lines.append("")
+        lines += ["| Check | Measured | Threshold | Status | Notes |", "|---|---|---|---|---|"]
         for c in subset:
             lines.append(f"| {c['metric']} (`{c['id']}`) | {_md(c['measured'])} | "
                          f"{_md(c['threshold'])} | {c['status']} | {_md(c['detail'])} |")
@@ -2441,6 +2556,7 @@ def execute(args, components: list[str], targets: dict) -> int:
 
     checks: list[dict] = []
     measurements: dict = {}
+    voice_info = None
     unit_tests = None
     profile = getattr(args, "tts_profile", None) or BASELINE_TTS_PROFILE
     voice_change = profile != BASELINE_TTS_PROFILE
@@ -2468,7 +2584,7 @@ def execute(args, components: list[str], targets: dict) -> int:
         cfg = bench.read_config()
 
         def run_component(name: str):
-            nonlocal measurements
+            nonlocal measurements, voice_info
             t0 = time.perf_counter()
             try:
                 if name == "asr":
@@ -2482,8 +2598,18 @@ def execute(args, components: list[str], targets: dict) -> int:
                     measurements["tts_roundtrip"] = rt
                     if rt.get("error"):
                         warnings.append(f"TTS round-trip probe error: {rt['error']}")
+                    voice_info = tts_voice_status(
+                        meas, baseline, baseline_dir=Path(args.baseline), cfg=cfg)
                     checks.extend(evaluate_tts(meas, baseline, targets, roundtrip=rt,
-                                               thresholds=thresholds))
+                                               thresholds=thresholds, voice=voice_info))
+                    programme = (voice_info.get("programme_voice") or "").strip()
+                    measured = voice_info.get("current_voice")
+                    if (programme and measured not in (None, BASELINE_VOICE_UNKNOWN)
+                            and programme.casefold() != measured.casefold()):
+                        warnings.append(
+                            f"节目音色 {programme} 与本次 TTS 测量音色 {measured} 不同；"
+                            "tts.duration 比较的是测量音色（config.yaml REF_FILE），"
+                            "不是节目音色")
                     if voice_change:
                         checks.extend(evaluate_voice_change(
                             meas, baseline, rt, thresholds, profile=profile,
@@ -2578,6 +2704,7 @@ def execute(args, components: list[str], targets: dict) -> int:
         "reps": {name: DEFAULT_REPS[name] for name in components},
         "targets": targets,
         "tts_profile": profile,
+        "tts_voice": voice_info,
         "voice_change": {
             "enabled": voice_change,
             "profile": profile,
