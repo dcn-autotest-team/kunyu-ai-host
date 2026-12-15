@@ -245,6 +245,13 @@ class MinutesArchivePageTest(unittest.IsolatedAsyncioTestCase):
                          "空态不得冒错误 toast")
         self.assertEqual(self.errors, [])
 
+    async def test_other_minutes_404_stays_an_error_not_empty_state(self):
+        self.mode = "normal"
+        await self.page.goto(self.base + "/minutes.html?file=missing.md")
+        await expect(self.page.locator("#paperBody .empty h3")).to_have_text("这份纪要读取失败")
+        self.assertNotIn("本场还没有纪要", await self.page.locator("#paperBody").inner_text())
+        self.assertEqual(self.errors, [])
+
     async def test_minutes_200_keeps_normal_document_and_enables_archive(self):
         self.mode = "normal"
         await self.open_file(GOOD_FILE)
