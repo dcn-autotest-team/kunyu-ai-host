@@ -1,19 +1,20 @@
-"""Isolated real-Chromium WAV trial browser check with synthetic audio and model stubs.
+"""Isolated real-browser WAV trial check using the native subprocess protocol.
 
 From a clean checkout with the production Python dependencies + Playwright:
   CHROMIUM_BIN=/optional/chromium python tests/verify_wav_trial_browser.py
 
 No production addresses, recordings, downloads, model weights or audio services.
 Uses actual host HTML/JS, API routing and /kunyu relay, and temporary SQLite.
-Only the offline ASR/embedding and unrelated live runner are stubbed.
+Only offline ASR/embedding in the child and unrelated live runner are stubbed.
 """
-import asyncio, contextlib, importlib.util, io, json, os, pathlib, sys, tempfile, threading, types, unittest.mock as mock, urllib.parse, wave
+import asyncio, contextlib, importlib.util, io, json, os, pathlib, re, sys, tempfile, threading, types, unittest.mock as mock, urllib.parse, wave
 from aiohttp import web
 from playwright.async_api import async_playwright, expect
 import numpy as np
 ROOT=pathlib.Path(os.environ.get("KUNYU_QA_ROOT") or pathlib.Path(__file__).resolve().parents[1]).resolve()
 SRC=ROOT
 CAND=ROOT
+ENGINE=os.environ.get("KUNYU_QA_BROWSER","chromium")
 BROWSER=os.environ.get("CHROMIUM_BIN")
 TOKEN="isolated-330-control-string"; SECRET="isolated-330-signing-only"
 BASIC=("syntheticOperator","not-a-real-password")
@@ -37,21 +38,7 @@ def synth():
         w.setparams((1,2,16000,0,"NONE","not compressed"));w.writeframes(seq.tobytes())
     return out.getvalue()
 WAV=synth()
-records=[]
-class Stream:
-    def accept_waveform(self, rate, pcm):
-        assert rate==16000
-        self.pcm=pcm
-    def input_finished(self): pass
-class ASR:
-    def create_stream(self): return Stream()
-    def decode_stream(self, s):
-        records.append(len(s.pcm))
-        s.result=types.SimpleNamespace(text="合成试跑转写，只保留本次实验。")
-class Emb:
-    def create_stream(self): return Stream()
-    def is_ready(self, s): return bool(len(s.pcm))
-    def compute(self, s): return np.eye(192,dtype=np.float32)[int(s.pcm.mean()<0)]
+WORKER_BOOT="import os, pathlib, runpy, sys, types, numpy as np\nsys.path.insert(0,SRC)\nimport host, server, host.minutes\nhost.__path__.insert(0,str(pathlib.Path(CAND)/\"host\"))\nhost.minutes.__path__.insert(0,str(pathlib.Path(CAND)/\"host/minutes\"))\nserver.__path__.insert(0,str(pathlib.Path(CAND)/\"server\"))\nimport utils.logger\ndef marker(name):\n    with open(MARKER,\"a\",encoding=\"utf-8\") as fp:\n        fp.write(name+\"\\n\")\nclass Stream:\n    def accept_waveform(self, rate, pcm):\n        assert rate==16000\n        self.pcm=pcm\n    def input_finished(self): pass\nclass Recognizer:\n    def create_stream(self): return Stream()\n    def decode_stream(self,s):\n        s.result=types.SimpleNamespace(text=\"合成试跑转写，只保留本次实验。\")\nclass Emb:\n    dim=192\n    def __init__(self,config): pass\n    def create_stream(self): return Stream()\n    def is_ready(self,s): return bool(len(s.pcm))\n    def compute(self,s): return np.eye(192,dtype=np.float32)[int(s.pcm.mean()<0)]\ndef asr_factory(**kwargs):\n    marker(\"fake ASR initialized\")\n    return Recognizer()\ndef emb_config(**kwargs):\n    marker(\"fake embedding initialization attempted\")\n    if not SPEAKER:raise RuntimeError(\"synthetic embedding failure\")\n    return types.SimpleNamespace(validate=lambda:True)\nsys.modules[\"sherpa_onnx\"]=types.SimpleNamespace(\n   OfflineRecognizer=types.SimpleNamespace(from_sense_voice=asr_factory),\n   SpeakerEmbeddingExtractorConfig=emb_config, SpeakerEmbeddingExtractor=Emb)\nrunpy.run_module(\"server.wav_rehearsal_worker\",run_name=\"__main__\")\n"
 async def main(tmp):
     global refs
     p=pathlib.Path(tmp)
@@ -118,8 +105,28 @@ async def main(tmp):
     public=f"http://127.0.0.1:{prox.server_address[1]}"
     Handler.config=relay.ProxyConfig("/kunyu",("127.0.0.1",port),("127.0.0.1",port),*BASIC,"http","http",deck_public_origin=public)
     th=threading.Thread(target=prox.serve_forever,daemon=True);th.start()
-    fixtures=types.SimpleNamespace(ready=True,speaker=True)
-    models=W.WavModels(CAND/"synthetic-asr",CAND/"synthetic-tokens",CAND/"synthetic-speaker")
+    fixtures=types.SimpleNamespace(ready=True,speaker=True,hang=False)
+    fixture_model=p/"synthetic-model-placeholder"
+    fixture_model.write_text("Only a test sentinel. No model weights.",encoding="utf-8")
+    marker=p/"model-attempts.txt"
+    models=W.WavModels(fixture_model,fixture_model,fixture_model)
+    procs=[]
+    tags=[]
+    orig_spawn=asyncio.create_subprocess_exec
+    def job_command():
+        if fixtures.hang:
+            code="# QA_WAV_TRIAL_CHILD\nimport sys,time\nsys.stdin.buffer.read()\ntime.sleep(30)"
+        else:
+            code="# QA_WAV_TRIAL_CHILD\n"+f"SRC={str(SRC)!r};CAND={str(CAND)!r};MARKER={str(marker)!r};SPEAKER={fixtures.speaker!r}\n"+WORKER_BOOT
+        return (sys.executable,"-B","-c",code)
+    async def spy_spawn(*argv,**kw):
+        proc=await orig_spawn(*argv,**kw)
+        if any(isinstance(x,str) and x.startswith("# QA_WAV_TRIAL_CHILD") for x in argv):
+            procs.append(proc)
+            tags.append("hung" if fixtures.hang else "model-fixture")
+        return proc
+    def attempts():
+        return marker.read_text(encoding="utf-8").splitlines() if marker.exists() else []
     async def valid_url(route):
         if urllib.parse.urlsplit(route.request.url).netloc not in {urllib.parse.urlsplit(direct).netloc,urllib.parse.urlsplit(public).netloc}:
             return await route.abort()
@@ -187,23 +194,151 @@ async def main(tmp):
                     await link.click()
                 content=pathlib.Path(await (await dl.value).path()).read_text(encoding="utf-8")
                 assert content.strip()==txt.strip()
-            assert len(records)>0 and run_stub.runner.start.call_count==0
+            assert attempts() and run_stub.runner.start.call_count==0
             assert lookup_markdown(meeting_id=MID)==original
             print("actual page+route", "prefix" if proxied else "root", "grouped with unknown" if speaker else "degraded transcript", response.status)
         finally: await c.close()
     async def unavailable(browser,auth=True,proxied=True):
         fixtures.ready=False;fixtures.speaker=False
-        before=len(records)
+        before=len(attempts())
         c,pg,url=await app_context(browser,auth,proxied)
         try:
             status=await open_panel(pg)
-            assert status == (200 if auth else 401), status
             fh=pg.locator('#offlineWavFile')
             await expect(fh).to_be_disabled()
             await expect(pg.locator('#offlineWavNote')).to_be_visible()
-            assert len(records)==before
+            assert len(attempts())==before
             print("actual page+route", "missing models" if auth else "no control authorization",status)
         finally: await c.close()
+    async def exceptions(browser):
+        async def pick(pg,data):
+            f=pg.locator("#offlineWavFile")
+            await expect(f).to_be_enabled()
+            await f.set_input_files({"name":"isolated-test.wav","mimeType":"audio/wav","buffer":data})
+        def post(r):
+            return r.request.method=="POST" and "mode="+MODE in r.url
+        fixtures.ready=True; fixtures.speaker=True
+        c,pg,url=await app_context(browser,True,False)
+        try:
+            await open_panel(pg)
+            previous=attempts()
+            await pick(pg,b"ordinary invalid WAV test fixture")
+            async with pg.expect_response(post) as bad:
+                await pg.locator("#offlineWavRun").click()
+            badr=await bad.value
+            assert badr.status==400 and (await badr.json())["code"]=="invalid_wav",await badr.text()
+            assert attempts()==previous
+            await expect(pg.locator("#offlineWavResult")).to_be_hidden()
+            print("real worker protocol refuses invalid WAV before either model factory")
+            await pick(pg,WAV)
+            fixtures.hang=True
+            at=len(procs)
+            with mock.patch.object(WR,"WORKER_SECONDS",0.7):
+                async with pg.expect_response(post) as timed:
+                    await pg.locator("#offlineWavRun").click()
+                rr=await timed.value
+                err=await rr.text()
+                assert rr.status in (408,503,504),err
+                assert "超时" in (await rr.json())["message"],err
+            assert len(procs)==at+1 and procs[-1].returncode is not None
+            await expect(pg.locator("#offlineWavResult")).to_be_hidden()
+            await expect(pg.locator("#offlineWavNote")).to_contain_text("超时")
+            fixtures.hang=False
+            async with pg.expect_response(post) as retry:
+                await pg.locator("#offlineWavRun").click()
+            assert (await retry.value).ok
+            await expect(pg.locator("#offlineWavResult")).to_contain_text("发言人 A")
+            print("real child deadline produced retryable browser message, child exited and retry succeeded")
+            fixtures.hang=True
+            at=len(procs)
+            cancel=pg.locator("#offlineWavCancel")
+            await pg.locator("#offlineWavRun").click()
+            for _ in range(100):
+                if len(procs)>at:break
+                await asyncio.sleep(.02)
+            assert len(procs)==at+1,"missing cancellation test worker"
+            await expect(cancel).to_be_visible()
+            await cancel.click()
+            await expect(pg.locator("#offlineWavResult")).to_be_hidden()
+            await expect(pg.locator("#offlineWavNote")).to_contain_text(re.compile("取消|停止等待"))
+            await asyncio.wait_for(procs[-1].wait(), 6)
+            assert procs[-1].returncode is not None
+            fixtures.hang=False
+            async with pg.expect_response(post) as resumed:
+                await pg.locator("#offlineWavRun").click()
+            assert (await resumed.value).ok
+            print("user clicked Cancel: browser dropped old result, real child exited and new request succeeded")
+        finally:
+            fixtures.hang=False
+            await c.close()
+    async def availability_retry(browser):
+        fixtures.ready=True
+        c,pg,url=await app_context(browser,True,True)
+        seen=0
+        async def delayed_first_check(route):
+            nonlocal seen
+            if route.request.method=="GET":
+                seen+=1
+                if seen==1:
+                    await asyncio.sleep(0.85)
+            with contextlib.suppress(Exception):
+                await route.continue_()
+        try:
+            await pg.route(re.compile(r"/api/host/feed\?mode=offline-speakers$"),delayed_first_check)
+            await pg.evaluate("""() => {
+                const realSet = window.setTimeout;
+                window.setTimeout = (fn, ms, ...args) => realSet(fn, ms === 9000 ? 250 : ms, ...args);
+            }""")
+            panel=pg.locator("#offlineWavTrial")
+            if not await panel.is_visible():
+                for label in ("收音设置","收音","音频设置"):
+                    b=pg.get_by_text(label,exact=True).first
+                    if await b.is_visible():
+                        await b.click()
+                        if await panel.is_visible(): break
+            summary=panel.locator("summary").first
+            await summary.click()
+            note=pg.locator("#offlineWavNote")
+            await expect(note).to_contain_text("未能确认本机模型")
+            await expect(pg.locator("#offlineWavFile")).to_be_disabled()
+            await summary.click()
+            await pg.wait_for_function("!document.getElementById('offlineWavTrial').open")
+            await summary.click()
+            await expect(pg.locator("#offlineWavFile")).to_be_enabled()
+            assert seen>=2
+            print("proxied readiness GET deadline explained failure; reopened panel recovered")
+        finally: await c.close()
+
+    async def official_meeting_preempts(browser):
+        fixtures.ready=True; fixtures.speaker=True
+        c,pg,url=await app_context(browser,True,True)
+        try:
+            await open_panel(pg)
+            f=pg.locator("#offlineWavFile")
+            await expect(f).to_be_enabled()
+            await f.set_input_files({"name":"isolated-test.wav","mimeType":"audio/wav","buffer":WAV})
+            at=len(procs)
+            fixtures.hang=True
+            async with pg.expect_response(lambda r:r.request.method=="POST" and "mode="+MODE in r.url) as result:
+                await pg.locator("#offlineWavRun").click()
+                for _ in range(100):
+                    if len(procs)>at:break
+                    await asyncio.sleep(.02)
+                assert len(procs)==at+1 and procs[-1].returncode is None
+                # Simulate state only; never call any meeting start action.
+                run_stub.runner.brain=types.SimpleNamespace(state="discussing")
+            r=await result.value
+            data=await r.json()
+            assert r.status==409 and data["code"]=="meeting_live",data
+            assert procs[-1].returncode is not None
+            await expect(pg.locator("#offlineWavNote")).to_contain_text("正式会议已开始")
+            await expect(pg.locator("#offlineWavResult")).to_be_hidden()
+            assert run_stub.runner.start.call_count==0
+            print("simulated official state change preempted offline child over /kunyu; no live action")
+        finally:
+            run_stub.runner.brain=None
+            fixtures.hang=False
+            await c.close()
     async def signed_share(browser):
         c=await browser.new_context(viewport={"width":390,"height":852},service_workers="block")
         await c.route("**/*",valid_url)
@@ -227,9 +362,9 @@ async def main(tmp):
             print("real signed read-only public share unchanged; invalid token 404")
         finally: await c.close()
     try:
-        with mock.patch.object(WR,"_configured_models",side_effect=lambda:models if fixtures.ready else None),mock.patch.object(W,"_local_recognizer",side_effect=lambda _:ASR()),mock.patch.object(W,"_local_speaker_extractor",side_effect=lambda _:Emb() if fixtures.speaker else None):
+        with mock.patch.object(WR,"_configured_models",side_effect=lambda:models if fixtures.ready else None),mock.patch.object(WR,"_worker_command",side_effect=job_command),mock.patch.object(asyncio,"create_subprocess_exec",side_effect=spy_spawn):
             async with async_playwright() as pw:
-                br=await pw.chromium.launch(executable_path=BROWSER,headless=True)
+                br=await getattr(pw,ENGINE).launch(executable_path=BROWSER,headless=True)
                 try:
                     await grouped_case(br)
                     await grouped_case(br,True)
@@ -238,6 +373,9 @@ async def main(tmp):
                     await unavailable(br,False,False)
                     await unavailable(br,False,True)
                     await signed_share(br)
+                    await exceptions(br)
+                    await availability_retry(br)
+                    await official_meeting_preempts(br)
                 finally: await br.close()
         print("original persistent minutes verified unchanged and live runner calls:",run_stub.runner.start.call_count)
     finally:

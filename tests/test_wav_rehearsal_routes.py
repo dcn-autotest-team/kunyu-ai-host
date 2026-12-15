@@ -94,15 +94,16 @@ class WavRehearsalRouteTest(unittest.IsolatedAsyncioTestCase):
     async def test_valid_private_upload_keeps_ephemeral_stream_only(self):
         from host.minutes.wav_rehearsal import TrialMinutes, TimedTurn
         seen = []
-        def run(source, *, authorized, models):
+        async def run(source, models, *, disconnected, meeting_live):
             seen.append(source)
-            self.assertTrue(authorized)
+            self.assertFalse(disconnected())
             self.assertEqual(models, self.models)
             self.assertEqual(source.read(), b"TEST_ONLY_SYNTHETIC_BYTES")
-            return TrialMinutes("example", "grouped", (TimedTurn(1, 0, 16000, "测试", "发言人 A"),))
+            trial = TrialMinutes("example", "grouped", (TimedTurn(1, 0, 16000, "测试", "发言人 A"),))
+            return {"status": trial.status, "markdown": trial.markdown(), "total": 1, "labeled": 1}
 
         with mock.patch.object(routes, "_configured_models", return_value=self.models), \
-                mock.patch.object(routes, "run_wav_trial", side_effect=run):
+                mock.patch.object(routes, "_run_worker", side_effect=run):
             response = await self.client.get(PATH, headers=self.headers)
             self.assertTrue((await response.json())["data"]["available"])
             response = await self.client.post(PATH, headers=self.headers,
@@ -117,7 +118,7 @@ class WavRehearsalRouteTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_live_and_busy_short_circuit_and_live_rechecked_after_upload(self):
         with mock.patch.object(routes, "_configured_models", return_value=self.models), \
-                mock.patch.object(routes, "run_wav_trial") as run:
+                mock.patch.object(routes, "_run_worker") as run:
             self.live.return_value = True
             response = await self.client.post(PATH, headers=self.headers,
                                               data=self.wave_upload())
@@ -137,7 +138,7 @@ class WavRehearsalRouteTest(unittest.IsolatedAsyncioTestCase):
     async def test_upload_bound_checked_without_fallback(self):
         with mock.patch.object(routes, "_configured_models", return_value=self.models), \
                 mock.patch.object(routes, "MAX_BYTES", 32), \
-                mock.patch.object(routes, "run_wav_trial") as run:
+                mock.patch.object(routes, "_run_worker") as run:
             response = await self.client.post(PATH, headers=self.headers,
                                               data=self.wave_upload(b"x" * 33))
             self.assertEqual(response.status, 413)

@@ -105,16 +105,34 @@ def _local_speaker_extractor(path: Path | None):
     return extractor
 
 
+def _frame_count(wav: wave.Wave_read) -> int:
+    expected = wav.getnframes()
+    if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getcomptype()) != (
+            RATE, 1, 2, "NONE") or not 0 < expected <= MAX_AUDIO:
+        raise ValueError("requires 16 kHz mono 16-bit PCM WAV, no more than 60 minutes")
+    return expected
+
+
+def validate_wav_source(source: BinaryIO) -> None:
+    """Validate PCM header and referenced sample length before loading models."""
+    if not hasattr(source, "read") or not hasattr(source, "seek"):
+        raise ValueError("requires an open local file")
+    source.seek(0)
+    with wave.open(source, "rb") as wav:
+        frames = _frame_count(wav)
+        wav.setpos(frames - 1)
+        if len(wav.readframes(1)) != 2:
+            raise ValueError("truncated WAV")
+    source.seek(0)
+
+
 def _voiced_segments(wav: wave.Wave_read):
     """Read exact PCM sample ranges, excluding final quiet frames.
 
     Quiet gaps delimit a turn. A forced cut or incomplete tail still gets a
     transcript, but is not eligible for a speaker label. This is not word timing.
     """
-    expected = wav.getnframes()
-    if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getcomptype()) != (
-            RATE, 1, 2, "NONE") or not 0 < expected <= MAX_AUDIO:
-        raise ValueError("requires 16 kHz mono 16-bit PCM WAV, no more than 60 minutes")
+    expected = _frame_count(wav)
     start = None
     offset = trailing = spoken = 0
     forced = False
@@ -202,6 +220,15 @@ def run_wav_trial(source: BinaryIO, *, authorized: bool = False,
     if authorized is not True or models is None:
         return TrialMinutes(new_id, "disabled")
     try:
+        _model_file(models.asr_model)
+        _model_file(models.asr_tokens)
+    except (AttributeError, OSError, ValueError):
+        return TrialMinutes(new_id, "asr_unavailable")
+    try:
+        validate_wav_source(source)
+    except (wave.Error, EOFError, OSError, ValueError):
+        return TrialMinutes(new_id, "invalid_wav")
+    try:
         recognizer = _local_recognizer(models)
     except Exception:
         return TrialMinutes(new_id, "asr_unavailable")
@@ -218,9 +245,6 @@ def run_wav_trial(source: BinaryIO, *, authorized: bool = False,
     transcribed = []
     speaker_failed = extractor is None
     try:
-        if not hasattr(source, "read") or not hasattr(source, "seek"):
-            return TrialMinutes(new_id, "invalid_wav")
-        source.seek(0)
         with wave.open(source, "rb") as wav:
             for start, end, pcm16, eligible in _voiced_segments(wav):
                 pcm = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768

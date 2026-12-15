@@ -112,6 +112,7 @@ minutes/wav_rehearsal.py     显式授权的本机 WAV 试跑：同一音频按�
 ```
 host_routes.py               主持控制 API：start/stop/status/speak/interrupt/audio WS/feed/minutes/voices
 wav_rehearsal_routes.py      默认关闭的私有 WAV 试跑分支：现有控制授权、使用声明、文件/并发限制
+wav_rehearsal_worker.py      本机 WAV 试跑独立子进程：有界协议、模型预检、父进程控制超时与回收
                              以及换音色确认 POST /api/host/tts-voice-switch
 routes.py                    基础路由：/offer、/whep、/sse、/human、/record、/is_speaking 等 + 静态
 static_artifacts.py          静态文件保护：主站/活动页/彩排不发布备份和临时文件（盘点：python scripts/rules_gate.py --only static_artifacts）

@@ -9,6 +9,15 @@
     const result = document.getElementById('offlineWavResult');
     const download = document.getElementById('offlineWavDownload');
     const path = '/api/host/feed?mode=offline-speakers';
+    const cancel = document.createElement('button');
+    cancel.id = 'offlineWavCancel';
+    cancel.type = 'button';
+    cancel.className = 'kt-btn kt-btn-secondary';
+    cancel.textContent = '停止等待';
+    cancel.hidden = true;
+    run.after(cancel);
+    let active = null;
+    cancel.addEventListener('click', () => { if (active) active.abort(); });
     let pending = false, allowed = false, busy = false, max = 0, reportUrl;
 
     function message(text) { note.textContent = text; }
@@ -22,6 +31,7 @@
     }
     function sync() {
         const picked = file.files[0];
+        cancel.hidden = !busy;
         file.disabled = !allowed || busy;
         run.disabled = !allowed || busy || !picked || picked.size > max;
     }
@@ -36,15 +46,22 @@
         if (!details.open || pending || allowed) return;
         pending = true;
         message('正在检查本机离线模型…');
+        const check = new AbortController();
+        const deadline = setTimeout(() => check.abort(), 9000);
         try {
-            const data = await reply(await fetch(path, { cache: 'no-store', credentials: 'same-origin' }));
+            const data = await reply(await fetch(path, {
+                cache: 'no-store', credentials: 'same-origin', signal: check.signal,
+            }));
             allowed = data.data.available === true;
             max = Number(data.data.max_bytes) || 0;
             options.hidden = !allowed;
             message(data.message || '');
         } catch (err) {
-            message(err.message || '本机试跑暂不可用，普通试跑不受影响。');
+            message(err.name === 'AbortError' ?
+                '未能确认本机模型。可收起后重试，普通试跑不受影响。' :
+                (err.message || '本机试跑暂不可用，普通试跑不受影响。'));
         } finally {
+            clearTimeout(deadline);
             pending = false;
             sync();
         }
@@ -65,12 +82,17 @@
         message('正在本机转写并区分发言人，不会开始会议…');
         const body = new FormData();
         body.append('file', picked, 'offline-trial.wav');
+        const request = new AbortController();
+        active = request;
+        let timedOut = false;
+        const deadline = setTimeout(() => { timedOut = true; request.abort(); }, 180000);
         try {
             const response = await reply(await fetch(path, {
                 method: 'POST',
                 credentials: 'same-origin',
                 cache: 'no-store',
                 headers: { 'X-Kunyu-Wav-Trial': 'consent-v1' },
+                signal: request.signal,
                 body,
             }));
             const markdown = response.data.markdown;
@@ -84,12 +106,18 @@
             download.hidden = false;
             message(response.message || '试跑记录已生成。');
         } catch (err) {
-            message(err.message || '本机试跑没有完成，仍可用普通试跑。');
+            if (err.name === 'AbortError') {
+                message(timedOut ? '连接等待超时；原会议未改动。' : '已停止等待。若请求未能立即取消，后台会在试跑时限内结束。');
+            } else {
+                message(err.message || '本机试跑没有完成，仍可用普通试跑。');
+            }
         } finally {
+            clearTimeout(deadline);
+            active = null;
             busy = false;
             sync();
         }
     });
-    window.addEventListener('pagehide', clearReport);
+    window.addEventListener('pagehide', () => { if (active) active.abort(); clearReport(); });
     sync();
 })();

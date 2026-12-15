@@ -16,9 +16,9 @@
 - `KUNYU_WAV_TRIAL_ASR_ONNX`：本机 SenseVoice ONNX 文件的绝对路径。
 - `KUNYU_WAV_TRIAL_ASR_TOKENS`：同一模型本机词表文件的绝对路径。
 - `KUNYU_WAV_TRIAL_CAMPPLUS_ONNX`：已获准使用的 192 维 CAMP++ ONNX 本机文件的绝对路径。
-- 已安装能够加载这些文件的 `sherpa_onnx` CPU 运行时。目录和模型文件只由部署方管理，不接受从本页上传模型。
+- 在运行鲲语服务的同一 Python/虚拟环境中已安装能够加载这些文件的 `sherpa_onnx` CPU 运行时。子进程不继承 PYTHONPATH、代理地址、控制令牌或签名密钥。目录和模型文件只由部署方管理，不接受从本页上传模型。
 
-缺少任一启动条件时不读文件；此阶段不提供远程识别。可用性检查不等同成功加载模型。本入口单并发，不占用普通试跑或开会的生命周期锁。已有会议时禁止启新试跑；上传结束后还会再次检查会议状态。管理员应在没有正式会的环境先验真模型，避免 CPU 资源争用。
+缺少任一启动条件时不读文件；此阶段不提供远程识别。可用性检查不等同成功加载模型。本入口单并发，不占用普通试跑或开会的生命周期锁。已有会议时禁止启新试跑；上传结束后还会再次检查。处理过程中正式会议一旦开始，守护进程会回收试跑任务，不会阻止开会。先检查 WAV 的编码和样本完整性，再载入本机模型。模型在独立子进程内运行，父进程最多等 75 秒，届时终止并回收；Linux 另有 3 GiB 虚拟内存及 CPU 时间限制。浏览器可停止等待，直连断开时提前回收。如中继未传来断开事件，服务仍在处理时限内清退，不承诺代理立即传递。管理员应在没有正式会的环境先验真模型，避免 CPU 资源争用。
 
 ### 时间与绑定
 
@@ -27,7 +27,7 @@
 ### 验证与剩余
 
 ```sh
-python -m unittest tests.test_wav_rehearsal tests.test_wav_rehearsal_routes
+python -m unittest tests.test_wav_rehearsal tests.test_wav_rehearsal_routes tests.test_wav_rehearsal_worker
 python tests/verify_wav_trial_browser.py  # 已安装 Playwright 和 Chromium
 ```
 

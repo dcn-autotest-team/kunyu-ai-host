@@ -192,6 +192,15 @@ class LocalWavRehearsalTest(unittest.TestCase):
                 self.assertEqual(result.turns, ())
                 self.assertIsNone(result.markdown())
 
+    def test_invalid_wav_rejected_before_native_models_start(self):
+        damaged = io.BytesIO(_wav([_tone(1), _tone(-1)])[0].getvalue()[:-3])
+        with mock.patch.object(trial, "_local_recognizer") as recognition, \
+                mock.patch.object(trial, "_local_speaker_extractor") as grouping:
+            result = trial.run_wav_trial(damaged, authorized=True, models=self.models)
+        self.assertEqual(result.status, "invalid_wav")
+        recognition.assert_not_called()
+        grouping.assert_not_called()
+
     def test_failed_asr_does_not_present_partial_rehearsal_as_final(self):
         result, _ = self._run(_wav([_tone(1), _tone(-1)])[0],
                               _Recognizer(["有效", RuntimeError("not a real model")]),
