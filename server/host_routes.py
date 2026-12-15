@@ -22,6 +22,7 @@ from host.last_chat import read_last_chat
 from host.minutes.store import (
     connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
+from host.minutes.meeting_titles import read_title, read_titles
 from server import deck_routes, share_registry, share_token
 from server import meeting_reconcile
 from server.minutes_actions_routes import setup_minutes_actions_routes
@@ -786,6 +787,16 @@ async def minutes_list(request):
     try:
         rows = await asyncio.to_thread(list_minutes_docs, MINUTES_LIST_LIMIT)
         items = _minutes_items(rows)
+        # 历史纪要行的 title 是空串：按 meeting_id 批量读注册表合成（只读，不改库）。
+        missing = [item["meeting_id"] for item in items
+                   if not item["title"] and item["meeting_id"]]
+        if missing:
+            registry = _meeting_registry(request.app)
+            root = getattr(registry, "root", None) if registry is not None else None
+            titles = await asyncio.to_thread(read_titles, missing, root)
+            for item in items:
+                if not item["title"]:
+                    item["title"] = titles.get(item["meeting_id"]) or ""
         return web.json_response({"code": 0, "data": {
             "dir": str(meeting_db_path()), "items": items,
         }}, headers={"Cache-Control": "no-store"})
@@ -973,7 +984,7 @@ async def _share_token_access(request):
     return parsed, None
 
 
-def _share_meeting(meeting_id: str):
+def _share_meeting(meeting_id: str, registry_root=None):
     """读单场：Markdown + 该场元信息（同一 meeting_id 只取最新一次运行）。"""
     text = lookup_markdown(meeting_id=meeting_id)
     meta = {}
@@ -992,10 +1003,13 @@ def _share_meeting(meeting_id: str):
             meta = dict(row)
     except Exception:  # noqa: BLE001 - 元信息缺失不影响正文分享
         logger.warning("[HOST] share minutes meta read failed", exc_info=True)
+    if meta and not meta.get("title"):
+        # 历史行 title 为空串：只读合成注册表标题，不改库、不编造。
+        meta["title"] = read_title(meeting_id, registry_root)
     return meta, text
 
 
-def _share_meeting_echo(meeting_id: str):
+def _share_meeting_echo(meeting_id: str, registry_root=None):
     """minutes_not_found 的只读回显：meetings 表最近一次运行的 title/起止时间。
 
     只查 meetings 元数据（不碰 minutes_docs/turns/items/markdown、不拼路径）；
@@ -1012,7 +1026,12 @@ def _share_meeting_echo(meeting_id: str):
             ).fetchone()
         finally:
             conn.close()
-        return dict(row) if row else None
+        if not row:
+            return None
+        meta = dict(row)
+        if not meta.get("title"):
+            meta["title"] = read_title(meeting_id, registry_root)
+        return meta
     except Exception:  # noqa: BLE001 - 回显元信息失败不影响错误码与隐私边界
         logger.warning("[HOST] share minutes 404 meta read failed", exc_info=True)
         return None
@@ -1036,14 +1055,16 @@ async def public_minutes(request):
     if err is not None:
         return err
     try:
-        meta, text = await asyncio.to_thread(_share_meeting, parsed["meeting_id"])
+        meta, text = await asyncio.to_thread(
+            _share_meeting, parsed["meeting_id"], _share_meetings_root(request.app))
     except Exception:  # noqa: BLE001 - DB 暂不可用时给受控 503，不回显异常
         logger.exception("[HOST] public minutes read failed")
         return _share_error("unavailable", "纪要暂时不可用", 503)
     if not text:
         # 只回显会议元信息；没有 meetings 行时保持原 404 体（不伪造标题/时间）。
         echo_meta = await asyncio.to_thread(
-            _share_meeting_echo, parsed["meeting_id"])
+            _share_meeting_echo, parsed["meeting_id"],
+            _share_meetings_root(request.app))
         echo = None
         if echo_meta:
             try:
