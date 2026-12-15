@@ -197,6 +197,15 @@
 - 证据：`tests.test_capture_app_ws_reject` 2/2、`tests.test_capture_app_server` 28/28（含 oneclick/autostart 静态断言）、`tests.test_manage_settings_ui` 8/8；host.html/manage.html 内联 JS `node --check` 通过；当前 zip sha256 `8280ee952650bd1877ddeca8930c992b9d73d6a6a0522941068277d460255566`。
 - 极限说明：浏览器自动播放策略是代码侧最后一道硬边界，已用专用浏览器配置绕过；再往下是登录自启/自动登录，已提供可选安装脚本。首次仍需装 Python 依赖；无麦克风仍只能“仅系统回放”。
 
+## P20. 公网 `/kunyu` 下舞台 WS 4403：relay 写受信 `X-Forwarded-Host`（2026-12-15，#358）
+
+- 现象：公网 `https://<域名>/kunyu/index.html` 的舞台页连 `/kunyu/api/show/ws?role=operator` 被 4403 关闭；内网直连 150:8010 正常。
+- 根因：路径中继把上游 `Host` 改写成 `127.0.0.1:8010`；`server/show_routes.py::_same_origin` 用浏览器 Origin 的 netloc 对比改写后的 Host，必然不等。
+- 修复：relay 只在 WS 握手先剥离客户端 `X-Forwarded-Host/Proto/For`，再写自己的（来源 `KUNYU_DECK_PUBLIC_ORIGIN`，不从客户端头推导）；应用只在「直连 peer ∈ {127.0.0.1, ::1}」且「恰好一条格式合法 XFH」时改用它，否则退回原判据。受信分支忽略大小写、默认端口 80/443 等价；`Origin: null`/不可解析仍 4403。
+- 部署前提：relay 进程必须设 `KUNYU_DECK_PUBLIC_ORIGIN=https://kunyu.yanwh.ggff.net`（不带 `/kunyu`）并重启 relay；未设置时不上受信头，行为与修复前一致（仍 4403）。
+- 拒绝面：内网/公网客户端直连 8010 自带的 `X-Forwarded-Host` 一律不采信；不要用“回环 peer 就放行 stage”替代 Origin 检查（8010 监听 `0.0.0.0`，内网机器可直连）。
+- 回归：`tests/test_stage_ws_origin_trust.py`（16 用例判据矩阵）、`tests/test_kunyu_path_proxy.py::KunyuPathProxyWebSocketHeadersTests`（剥离/写入握手头）。
+
 ## 当前证据/回滚点
 
 | 文件 | 内容 |
