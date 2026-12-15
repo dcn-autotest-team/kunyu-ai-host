@@ -80,8 +80,20 @@ GET /api/host/minutes/share?meeting_id=<8..64 位 [A-Za-z0-9_-]>&expires_days=1|
   ```
   `id` 是新增字段，只用于列表/撤销；token 仍是唯一凭证。
 - 原有错误保持：`meeting_id` 非法 400；未配置分享密钥 503
-  `share_unavailable`；无纪要 404 `minutes_not_found`；缺
-  `KUNYU_PUBLIC_BASE_URL` 503 且不签发（#253）。
+  `share_unavailable`；无纪要 404 `minutes_not_found`。
+- **缺 `KUNYU_PUBLIC_BASE_URL` / 配置非法 → 503 `share_base_unconfigured`
+  且不签发**（#253 的 fail-closed + #378 的错误语义）：错误体固定为
+  ```json
+  {"ok": false, "code": "share_base_unconfigured",
+   "message": "分享链接未开通：管理员需先配置公网入口",
+   "error": {"code": "share_base_unconfigured",
+             "message": "分享链接未开通：管理员需先配置公网入口"},
+   "share_base_configured": false}
+  ```
+  面向用户的响应**不出现任何环境变量名**；`KUNYU_PUBLIC_BASE_URL`
+  只在服务端 WARNING 日志里（按 missing/invalid 各告警一次）。
+  “配置非法”指：非 `http(s)` 绝对地址、带用户信息/查询串/片段。带路径前缀
+  （如 `https://<host>/kunyu/`）是合法的，会原样保留。
 - 登记失败 → `503 share_registry_unavailable`，**不交付链接**（避免发出
   一张撤销不了的链接）。
 
@@ -153,6 +165,18 @@ Content-Type: application/json
   成功访问精确 +20；撤销与访问并发只有两种线性化结果：先访问（200、+1、
   随后撤销）或先撤销（410、不计数）。
 
+### 4.5 管理面状态（#378）
+
+`GET /api/host/status` 的 `data` 新增只读布尔位：
+
+```json
+{"share_base_configured": true}
+```
+
+`false` 表示整条客户分享链路当前不可用（签发必然 503
+`share_base_unconfigured`），页面/管理员不必靠猜或读错误文案。该位只看
+公网前缀是否存在且合法，不校验“是否真的公网可达”，也不暴露配置值。
+
 ## 5. 页面 owner 需要的改动（`web/`，本 PR 未改）
 
 1. `web/host.html`：
@@ -169,8 +193,11 @@ Content-Type: application/json
    - `:409-412` 的 `status === 410` 分支已能显示可读错误；建议在
      `codeOf(payload) === 'share_revoked'` 时用“主办方已关闭这条分享链接，
      请联系主办方重新获取”，避免复用“已过期”文案；
-   - `:12-13` 的 `COPY_EXPIRED_TEXT` 把有效期写死，且与当前 24 小时默认
-     不符，建议改成“链接已失效或已过期，请联系会议主办方重新获取”。
+  - `:12-13` 的 `COPY_EXPIRED_TEXT` 把有效期写死，且与当前 24 小时默认
+    不符，建议改成“链接已失效或已过期，请联系会议主办方重新获取”。
+  - `web/host.html` 生成链接失败时（#378）：`code ===
+    'share_base_unconfigured'` 映射成“当前环境未开通客户分享，请联系
+    管理员”，不再原样显示服务端 `message` 里的内部配置名。
 3. relay Basic Auth 放行、`/api/public/*` 公网可达性仍属 #253，不在本 PR。
 
 ## 6. 本机验证命令
@@ -183,3 +210,20 @@ python scripts/rules_gate.py
 
 真实链路（本机独立进程/临时库）：签发 → 列表 → 公开访问一次（visits=1）
 → 撤销 → 再访问 410；注册表落盘只含 `token_hash`。
+
+## 7. 部署前置：客户分享公网入口（#378）
+
+**一行文档**：部署必须配置 `KUNYU_PUBLIC_BASE_URL=<对外可访问前缀>`（例
+`https://<公网域名>/kunyu/`，反代挂载路径要一起写），否则会后「生成客户
+链接」一律 503 `share_base_unconfigured`，整条客户分享链路不可用。
+
+- 只认这一个变量：不回退请求 Host，也不借用
+  `KUNYU_HOME_CHAT_ENTRY_ORIGINS` 的 origin（用途不同，混用会造成隐性
+  耦合；入口校验见 `docs/home-voice-chat.md`）。
+- 代码只校验“http(s) 绝对地址且不含用户信息/查询/片段”，不判断是否真的
+  公网可达：填内网地址或 `http://` 也会照原样签发，能否被客户打开由部署/
+  网络保证。
+- 线上核对：`GET /api/host/status` 看 `share_base_configured`；主机上看
+  `systemctl show kunyu-app -p Environment` 与 `.env` 是否含该键。
+- `.env.example:84-89` 的旧注释（“TTL 默认 30 天；基址不填用签发请求
+  origin”）已与实现不符：当前默认 TTL **24 小时**，且基址不填**不签发**。
