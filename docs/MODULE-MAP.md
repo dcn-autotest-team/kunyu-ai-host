@@ -70,6 +70,7 @@ qwen_asr.py                  Qwen3-ASR 后端：与 KuntaiASR 同切句，OpenAI
 kuntai_asr.py                150 ASR 客户端：本地能量 VAD + /asr（sensevoice-int8）
 local_asr.py                 进程内 funasr，走 /api/asr WebSocket
 vocab.py                     会议术语表（#324）：全局 + 会级 JSON，ASR 请求字段 hotwords 与 KB 查询同义词
+translate.py                 双语字幕增量翻译（#328）：复用 3425 LLM、术语表锁定译法、词表版本缓存、200 句/场、3 次失败熔断 60s
 sensetime_asr.py             商汤 VAD 分段识别 WebSocket（seed-asr-2.0）
 recovery_probe.py            单向降级后的周期性恢复探测（主链路回切用）
 engine_health.py             引擎可达性：按 HOST_ASR_BACKEND 探生效后端（#233 共用实现）
@@ -145,6 +146,7 @@ kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资�
 kb_memory_routes.py          会议记忆管理 API（#332）：GET /api/kb/memory、软删/恢复、结构化写入
 kb_open_question_routes.py   拒答问题清单只读 API（#344）：GET /api/kb/open-questions
 vocab_routes.py              术语表 API（#324）：GET/PUT/DELETE /api/vocab（全局 + 会级覆盖）
+translate_routes.py          双语字幕翻译 API：POST /api/host/caption/translate（#328）
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）

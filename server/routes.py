@@ -891,6 +891,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[VOCAB] failed to register vocab routes: %s", e)
 
+    # #328 双语字幕：final 字幕 → LLM 增量翻译（术语表锁定译法，失败降级）
+    try:
+        from server.translate_routes import setup_translate_routes
+        setup_translate_routes(app)
+        logger.info("[TRANSLATE] caption translation enabled at /api/host/caption/translate")
+    except Exception as e:
+        logger.warning("[TRANSLATE] failed to register caption translation route: %s", e)
+
     # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
     try:
         from server.kb_brief_routes import setup_kb_brief_routes

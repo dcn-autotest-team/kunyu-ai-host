@@ -43,6 +43,9 @@ MAX_TERM_CHARS = 32
 MAX_SYNONYMS = 8
 MAX_TYPE_CHARS = 16
 MAX_READING_CHARS = 32
+# #328 双语字幕的锁定译法：每个词条可按目标语言给一条固定译法。
+MAX_TRANSLATION_LANGS = 5
+MAX_TRANSLATION_CHARS = 64
 
 LIMITS = {
     "max_terms": MAX_TERMS,
@@ -50,10 +53,14 @@ LIMITS = {
     "max_synonyms": MAX_SYNONYMS,
     "max_type_chars": MAX_TYPE_CHARS,
     "max_reading_chars": MAX_READING_CHARS,
+    "max_translation_langs": MAX_TRANSLATION_LANGS,
+    "max_translation_chars": MAX_TRANSLATION_CHARS,
 }
 
 # 逗号用于把热词拼进一个表单字段，换行/控制字符会破坏日志与 multipart。
 _FORBIDDEN = (",",)
+# 译法键是 BCP-47 风格的短标签（en / ja / ko / zh-Hans / zh-Hant ...）。
+_LANG_KEY = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,15}")
 
 _LOCK = threading.RLock()
 # (mtime_ns, size) -> terms；写入后 os.replace 会换掉 mtime，缓存自然失效。
@@ -116,8 +123,28 @@ def validate_terms(raw) -> List[Dict]:
                 continue
             seen_syn.add(syn_key)
             synonyms.append(value)
-        cleaned.append({"term": term, "type": kind, "reading": reading,
-                        "synonyms": synonyms})
+        raw_trans = item.get("translations")
+        translations: Dict[str, str] = {}
+        if raw_trans is not None:
+            if not isinstance(raw_trans, dict):
+                raise ValueError(f"terms[{i}].translations 必须是对象")
+            if len(raw_trans) > MAX_TRANSLATION_LANGS:
+                raise ValueError(
+                    f"terms[{i}].translations 最多 {MAX_TRANSLATION_LANGS} 种语言")
+            for lang, value in raw_trans.items():
+                if not isinstance(lang, str) or not _LANG_KEY.fullmatch(lang):
+                    raise ValueError(
+                        f"terms[{i}].translations 语言标签非法：{lang!r}")
+                text = _clean_text(value, f"terms[{i}].translations.{lang}",
+                                   MAX_TRANSLATION_CHARS)
+                if not text:
+                    raise ValueError(f"terms[{i}].translations.{lang} 不能为空")
+                translations[lang] = text
+        entry = {"term": term, "type": kind, "reading": reading,
+                 "synonyms": synonyms}
+        if translations:
+            entry["translations"] = translations
+        cleaned.append(entry)
     return cleaned
 
 
@@ -133,6 +160,11 @@ def _fold(text: str) -> str:
     chars = [ch if not unicodedata.category(ch).startswith(("P", "Z")) else " "
              for ch in value]
     return re.sub(r"\s+", " ", "".join(chars)).strip()
+
+
+def fold_term(text: str) -> str:
+    """Public key shape: same normalization used for term/synonym matching."""
+    return _fold(text)
 
 
 # ─── 读写 ────────────────────────────────────────────────────────────

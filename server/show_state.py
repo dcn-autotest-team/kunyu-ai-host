@@ -1171,13 +1171,33 @@ class ShowState:
             "text": text,
             "final": bool(data.get("final", True)),
         }
+        # #328 双语字幕：页面翻译后回传的字段原样进状态快照，旧消息无这些键。
+        extra = {}
+        translation = _text(data.get("translation"), 1200)
+        if translation:
+            extra["translation"] = translation
+        lang = _text(data.get("lang"), 20)
+        if lang:
+            extra["lang"] = lang
+        if "translation_unavailable" in data:
+            extra["translation_unavailable"] = bool(data.get("translation_unavailable"))
+        terms = data.get("terms")
+        if isinstance(terms, list):
+            extra["terms"] = [
+                {"source": _text(row.get("source"), 64) or "",
+                 "term": _text(row.get("term"), 64) or "",
+                 "translation": _text(row.get("translation"), 64) or ""}
+                for row in terms[:16] if isinstance(row, dict)
+            ]
         last = self._recent_captions[-1] if self._recent_captions else None
         if (last and last.get("text") == item["text"]
                 and last.get("speaker") == item["speaker"]
                 and abs(int(last.get("t") or 0) - stamp) < 5000):
             last["t"] = stamp
             last["final"] = item["final"]
+            last.update(extra)
         else:
+            item.update(extra)
             self._recent_captions.append(item)
             if len(self._recent_captions) > MAX_CAPTIONS:
                 del self._recent_captions[:len(self._recent_captions) - MAX_CAPTIONS]
