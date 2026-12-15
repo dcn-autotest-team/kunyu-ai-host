@@ -5,6 +5,7 @@ Shares the meetings database (`meeting_db_path`) but owns its tables.
 kb_packs        # one row per meeting_id: status, docs metadata, raw file map, brief
 kb_chunks       # BM25 corpus, ordered by idx; source='pack' or 'memory' (#332)
 kb_memories     # 会议记忆条目（与资料包分区隔离，deleted_at 软删）
+kb_open_questions  # 拒答问题台账（#344）：按 meeting_id + 归一化问题去重
 kb_memory_ingests  # 每场会一次写入的状态/计数（避免重复沉淀）
 
 Raw uploads and the rendered brief.md stay on disk as source/export artifacts.
@@ -68,6 +69,19 @@ CREATE INDEX IF NOT EXISTS idx_kb_memories_scope
     ON kb_memories (meeting_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_kb_memories_key
     ON kb_memories (meeting_key);
+CREATE TABLE IF NOT EXISTS kb_open_questions (
+    id              TEXT PRIMARY KEY,
+    meeting_id      TEXT NOT NULL,
+    question        TEXT NOT NULL,
+    norm_question   TEXT NOT NULL,
+    refused_reason  TEXT NOT NULL,
+    citations_json  TEXT,
+    created_at      TEXT NOT NULL,
+    last_refused_at TEXT NOT NULL,
+    hit_count       INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_kb_open_questions_scope
+    ON kb_open_questions (meeting_id, created_at);
 CREATE TABLE IF NOT EXISTS kb_memory_ingests (
     meeting_key       TEXT PRIMARY KEY,
     meeting_id        TEXT NOT NULL DEFAULT '',

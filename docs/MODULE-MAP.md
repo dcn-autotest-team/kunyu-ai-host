@@ -69,6 +69,8 @@ failover_asr.py              150 SenseVoice → 商汤 VAD → 本地 funasr 三
 qwen_asr.py                  Qwen3-ASR 后端：与 KuntaiASR 同切句，OpenAI 式 HTTP
 kuntai_asr.py                150 ASR 客户端：本地能量 VAD + /asr（sensevoice-int8）
 local_asr.py                 进程内 funasr，走 /api/asr WebSocket
+vocab.py                     会议术语表（#324）：全局 + 会级 JSON，ASR 请求字段 hotwords 与 KB 查询同义词
+translate.py                 双语字幕增量翻译（#328）：复用 3425 LLM、术语表锁定译法、词表版本缓存、200 句/场、3 次失败熔断 60s
 sensetime_asr.py             商汤 VAD 分段识别 WebSocket（seed-asr-2.0）
 recovery_probe.py            单向降级后的周期性恢复探测（主链路回切用）
 engine_health.py             引擎可达性：按 HOST_ASR_BACKEND 探生效后端（#233 共用实现）
@@ -88,6 +90,7 @@ kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
 kb/pack_db.py                知识包索引库（kb_chunks 的 pack/memory 两分区）
 kb/memory.py                 会议记忆（#332）：会后沉淀、两路召回、软删/恢复
+kb/refusals.py               拒答问题台账（#344）：按 meeting_id 去重落库与只读查询
 kb/relevance.py              编导查资料与主持问答共用的证据筛选
 minutes/engine.py            纪要生成编排
 minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
@@ -95,6 +98,7 @@ minutes/extractor.py         从转写抽摘要与待办
 minutes/prompts.py           纪要提示词
 minutes/schema.py            纪要结构校验
 minutes/store.py             纪要落盘与检索（meeting_host/minutes）
+minutes/meeting_titles.py    只读读取会议注册表标题（#380：目录/分享按 meeting_id 合成）
 minutes/actions.py           纪要待办的人工负责人/截止/状态覆写 + CSV 导出（#326）
 minutes/summarizer.py        摘要器
 ```
@@ -126,6 +130,7 @@ template_store.py            会议模板持久化（#338）：data/templates/<u
 template_routes.py           会议模板 API（#338）：GET/POST /api/templates、GET /api/templates/{id}
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
 minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
+archive_routes.py             会议归档包（#340）：GET /api/host/minutes/archive，zip 流式下载 + README 缺件说明
 programme_routes.py          节目设置 API
 voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
 fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
@@ -140,6 +145,9 @@ probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
 kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资料简报 + 文档清单，不写盘）
 kb_memory_routes.py          会议记忆管理 API（#332）：GET /api/kb/memory、软删/恢复、结构化写入
+kb_open_question_routes.py   拒答问题清单只读 API（#344）：GET /api/kb/open-questions
+vocab_routes.py              术语表 API（#324）：GET/PUT/DELETE /api/vocab（全局 + 会级覆盖）
+translate_routes.py          双语字幕翻译 API：POST /api/host/caption/translate（#328）
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）

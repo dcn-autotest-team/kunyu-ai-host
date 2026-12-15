@@ -4,7 +4,8 @@
   const entry = document.getElementById('homeVoiceStart'), dlg = document.getElementById('homeVoiceChat');
   if (!entry || !dlg) return;
   const status = dlg.querySelector('[role=status]'), log = dlg.querySelector('[role=log]');
-  const retry = dlg.querySelector('[data-retry]'), home = entry.parentElement;
+  const retry = dlg.querySelector('[data-retry]'), stopBtn = dlg.querySelector('[data-stop]');
+  const closeBtn = dlg.querySelector('[data-close]'), home = entry.parentElement;
   const interrupt = dlg.querySelector('[data-interrupt]');
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
   // Explicit comparison only. Starting a private call authorizes the
@@ -12,6 +13,9 @@
   const turnDemo = q.get('voice_turn_demo') === '1';
   const nextTurn = dlg.querySelector('[data-next-turn]');
   let session = null, viewer = false, granted = false, meetingRunning = false;
+  // 入口只在确认可用后才允许打开弹窗：未配置的设备显示禁用态，不弹死白框。
+  let availability = 'checking', accessProbe = null, entryBusy = false, restoreFocus = false, noticeTimer = 0;
+  const notice = document.getElementById('homeVoiceNotice');
   function privatePage() {
     // 入口只看“是不是普通可交互页面”：投放/观众/全屏/大屏态排除；普通首页与舞台控制页都显示。
     // 2026-12-11 起不再用 show_control / granted / mediaAvailable 作为额外门槛。
@@ -20,6 +24,84 @@
       && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1';
   }
   function eligible() { return !document.hidden && privatePage() && !meetingRunning; }
+  function accessHeaders() {
+    const headers = {'X-Kunyu-Voice-Chat':'1'};
+    const token = window.KunyuControlToken?.get?.();
+    if (token) headers['X-Control-Token'] = token;
+    return headers;
+  }
+  function accessDenied(data) {
+    return data?.reason === 'device_not_enabled'
+      || (data && typeof data === 'object' && !('reason' in data)
+        && data.message === '管理员尚未为这台设备开放语音对话。');
+  }
+  // A 403 from a relay or gateway is not proof that this device is disabled.
+  // Only the documented home-chat denial may turn the entry into a disabled state.
+  async function accessRequest() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(localUrl('api/home-chat/access'), {
+        method:'GET', mode:'same-origin', credentials:'same-origin', redirect:'error',
+        cache:'no-store', headers:accessHeaders(), signal:controller.signal,
+      });
+      const data = await response.json().catch(() => null);
+      if (response.ok) return data?.available === true ? 'yes' : 'no';
+      if (response.status === 403 && accessDenied(data)) return 'no';
+      return 'unknown';
+    } catch (_) {
+      return 'unknown';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function probeAccess() {
+    if (!accessProbe) accessProbe = accessRequest().finally(() => { accessProbe = null; });
+    return accessProbe;
+  }
+  function renderEntry() {
+    const denied = availability === 'no';
+    entry.disabled = denied || entryBusy;
+    entry.textContent = entryBusy ? '正在连接…' : denied ? '语音对话暂未开通' : '和 AI 对话';
+    entry.title = denied ? '这台设备暂时没有开通语音对话' : entryBusy ? '正在确认语音对话是否可用' : '';
+  }
+  function notify(message) {
+    if (!notice) return;
+    notice.textContent = message;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 4200);
+  }
+  async function probeAvailability() {
+    if (document.hidden || !privatePage() || meetingRunning) return;
+    entryBusy = true; renderEntry();
+    try {
+      const state = await probeAccess();
+      if (state === 'no') availability = 'no';
+      else if (availability !== 'no') availability = state;
+    } finally {
+      entryBusy = false; renderEntry();
+    }
+  }
+  async function ensureAvailable() {
+    if (availability === 'yes') return true;
+    entryBusy = true; renderEntry();
+    try {
+      const state = await accessRequest();
+      if (state === 'no') { availability = 'no'; notify('语音对话暂未开通。'); return false; }
+      if (state !== 'yes') { notify('语音对话暂时不可用，请稍后再试。'); return false; }
+      availability = 'yes';
+      return true;
+    } finally {
+      entryBusy = false; renderEntry();
+    }
+  }
+  function syncControls() {
+    const active = session !== null;
+    if (stopBtn) stopBtn.disabled = !active;
+    // Restart only exists as the recovery action after a failed attempt.
+    if (retry) retry.disabled = !active && retry.hidden;
+  }
   // 会议进行中首页不提供私有对话入口：事实源 /api/host/status.running。
   // 只在带会议阶段浮层的真实首页/舞台页轮询；抽出的纯对话页没有会议上下文，
   // 不向 host/show 发请求，避免把私有对话页接进控制面。
@@ -75,13 +157,25 @@
     if (s.ws) { s.ws.onclose = s.ws.onerror = s.ws.onmessage = null; s.ws.close(); }
     if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(() => {});
     s.history.length = 0;
+    syncControls();
   }
-  function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); delete dlg.dataset?.callPhase; }
+  function focusEntry() {
+    if (eligible() && !entry.hidden && !entry.disabled) entry.focus({preventScroll:true});
+  }
+  function close(returnFocus = false) {
+    stop();
+    log.replaceChildren();
+    delete dlg.dataset?.callPhase;
+    if (dlg.open) { restoreFocus = returnFocus; dlg.close(); }
+    else if (returnFocus) focusEntry();
+    syncControls();
+  }
   function sync() {
     const privateHere = privatePage();
     const allowed = privateHere && !meetingRunning;
     entry.hidden = !allowed || document.hidden;
-    if (!allowed) { close(); return; }
+    if (!allowed) { close(false); return; }
+    if (privateHere && availability === 'checking') probeAvailability();
     if (document.hidden) {
       // An Android permission sheet may briefly hide this document. Keep the dialog,
       // not a recording: after setup, backgrounding always releases the microphone.
@@ -99,6 +193,7 @@
     if (dlg.dataset) dlg.dataset.callPhase = 'error';
     status.textContent = reason;
     retry.hidden = false;
+    syncControls();
   }
   function phase(s, key, label, deadline = 0, timeoutText = '') {
     clearTimeout(s.timer); s.phase = key; status.textContent = label;
@@ -106,14 +201,62 @@
     if (interrupt) interrupt.hidden = !s.turn;
     if (nextTurn) nextTurn.hidden = !turnDemo || key !== 'ready';
     if (key !== 'reply') wings(0);
+    syncControls();
     if (deadline) s.timer = setTimeout(() => fail(s, timeoutText), deadline);
   }
+  const BAD_REPLY = '（回复格式异常）';
+  // Provider relays can hand us a JSON envelope instead of its text. Unwrap a
+  // bounded chain only; raw JSON must never reach the transcript or the TTS.
+  function plainReply(value) {
+    let text = typeof value === 'string' ? value.trim() : '';
+    for (let depth = 0; depth < 4; depth++) {
+      if (text.startsWith('"')) {
+        let once;
+        try { once = JSON.parse(text); } catch (_) { return text; }
+        if (typeof once !== 'string') return text;
+        text = once.trim();
+        continue;
+      }
+      if (!text.startsWith('{')) return text;
+      let item;
+      try { item = JSON.parse(text); } catch (_) { return BAD_REPLY; }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return text;
+      const inner = typeof item.text === 'string' ? item.text
+        : typeof item.content === 'string' ? item.content : null;
+      if (inner === null) return text;
+      text = inner.trim();
+    }
+    return text.startsWith('{') ? BAD_REPLY : text;
+  }
+  function statusBadge(label) {
+    const tag = document.createElement('small');
+    tag.className = 'home-voice-status';
+    tag.dataset.status = label;
+    tag.textContent = `（${label}）`;
+    return tag;
+  }
   function line(who, text) {
-    const item = document.createElement('p'), speaker = document.createElement('b');
-    speaker.textContent = who; item.append(speaker, document.createTextNode(text)); log.append(item);
+    const item = document.createElement('p'), speaker = document.createElement('b'), body = document.createElement('span');
+    item.className = 'home-voice-line';
+    speaker.className = 'home-voice-speaker'; speaker.textContent = who;
+    body.className = 'home-voice-text'; body.textContent = text;
+    item.append(speaker, body);
+    log.append(item);
     while (log.children.length > 16) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
-    return item.lastChild;
+    return {item, body};
+  }
+  function say(turn, text) {
+    if (!turn.line) turn.line = line('鲲语', '');
+    turn.line.body.append(text);
+    log.scrollTop = log.scrollHeight;
+  }
+  function mark(turn, label) {
+    if (!turn.line) turn.line = line('鲲语', '');
+    if (turn.line.mark === label) return;
+    turn.line.mark = label;
+    turn.line.item.append(statusBadge(label));
+    log.scrollTop = log.scrollHeight;
   }
   function listen(s) {
     if (s.room) { s.room.votes.length = 0; s.room.linked = undefined; }
@@ -628,7 +771,7 @@
     turn.abort.abort();
     if (continuing) {
       const marker = '（已打断）';
-      if (turn.line) turn.line.appendData(marker);
+      if (turn.line) mark(turn, '已打断');
       // Never teach the next turn that an unheard, queued sentence was spoken.
       s.history = [...turn.history, {role:'assistant', content:(turn.heard + marker).slice(0, 1000)}];
       handoff(s, '已打断，麦克风已暂停');
@@ -725,10 +868,10 @@
     const tts = path === 'api/tts/preview';
     const access = path === 'api/home-chat/access';
     const service = tts ? '语音合成' : access ? '对话权限验证' : 'AI 回复';
-    if (response.status === 401) return '登录状态未确认，请重新登录后再试。';
+    if (response.status === 401) return '登录状态未确认，请刷新页面后重试。';
     if (response.status === 429) return service + '繁忙，请稍后再试。';
     if (response.status === 403) {
-      if (tts) return '本次语音合成未获授权，请联系管理员。';
+      if (tts) return '本次语音合成未获授权，请稍后再试。';
       // Only match known codes (or exact replies from older servers).
       // Never surface raw gateway HTML, error details or arbitrary messages.
       const type = response.headers?.get('Content-Type') || '';
@@ -737,12 +880,12 @@
         const legacy = data && typeof data === 'object' && !('reason' in data);
         if (data?.reason === 'home_entry_required' ||
             (legacy && data.message === '请从本站首页开始对话。'))
-          return '入口验证失败，请从本站首页重新进入对话。';
+          return '请从本站首页重新进入对话。';
         if (data?.reason === 'device_not_enabled' ||
             (legacy && data.message === '管理员尚未为这台设备开放语音对话。'))
-          return '本机未开通语音对话，请联系管理员。';
+          return '语音对话暂未开通。';
       }
-      return access ? '无法确认对话权限，请联系管理员。' : '本次对话请求未获授权，请联系管理员。';
+      return access ? '暂时无法确认对话权限，请稍后再试。' : '本次对话请求未获授权，请稍后再试。';
     }
     return service + '暂时不可用，请稍后再试。';
   }
@@ -758,11 +901,53 @@
     if (!response.ok) throw Error(await requestError(path, response));
     return response;
   }
+  function streamError(item) {
+    return Error(item?.stage === 'voice' ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
+  }
+  // One frame parser for live SSE and for a proxy that rewrites the content
+  // type. Unknown events, heartbeats and partial data are skipped, never shown.
+  function sseFrame(block, allowOpening) {
+    const event = /^event: *(\S+)/m.exec(block)?.[1];
+    if (!event) return null;
+    if (event === 'done') return {event};
+    if (event !== 'sentence' && event !== 'error'
+        && !(allowOpening && ['synthesizing','opening','audio','audio-end'].includes(event)))
+      return null;
+    const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
+      .map(x => x.slice(5)).join('\n');
+    let item;
+    try { item = data.trim() ? JSON.parse(data) : null; }
+    catch (_) { throw Error('回复格式异常，请重试。'); }
+    if (event === 'error') return {event, item};
+    if (!item || typeof item !== 'object') throw Error('没有收到有效回复。');
+    return {event, item};
+  }
   async function* sentences(response, allowOpening) {
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
       // Keep the old JSON service operational during a staggered rollout.
-      const {text} = await response.json();
-      yield {text};
+      const body = await response.text();
+      let legacy = null;
+      try { legacy = JSON.parse(body); } catch (_) { legacy = null; }
+      if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+        const text = typeof legacy.text === 'string' ? legacy.text
+          : typeof legacy.content === 'string' ? legacy.content : '';
+        if (!text.trim()) throw Error('没有收到有效回复。');
+        yield {event:'sentence', text};
+        return;
+      }
+      // A proxy may still deliver SSE text after rewriting Content-Type.
+      let count = 0;
+      for (const block of body.split(/\r?\n\r?\n/)) {
+        if (!block.trim()) continue;
+        const packet = sseFrame(block, allowOpening);
+        if (!packet) continue;
+        if (packet.event === 'done') return;
+        if (packet.event === 'error') throw streamError(packet.item);
+        if (packet.event !== 'sentence' && packet.event !== 'opening') continue;
+        if (++count > 128) throw Error('回答内容过长，请重试。');
+        yield {...packet.item, event:packet.event};
+      }
+      if (!count) throw Error('没有收到有效回复。');
       return;
     }
     const reader = response.body.getReader();
@@ -780,20 +965,16 @@
         pending = blocks.pop();
         if (pending.length > 65536) throw Error('回答内容过长，请重试。');
         for (const block of blocks) {
-          const event = /^event: *(\S+)/m.exec(block)?.[1];
-          if (event === 'audio' && allowOpening) {
+          const name = /^event: *(\S+)/m.exec(block)?.[1];
+          if (name === 'audio' && allowOpening) {
             if (++packets > 268 || block.length > 13000) throw Error('语音数据无效。');
           } else if ((bytes += new TextEncoder().encode(block).length + 2) > 65536)
             throw Error('回答内容过长，请重试。');
-          if (event === 'done') return;
-          if (event !== 'sentence' && event !== 'error' &&
-              !(allowOpening && ['synthesizing','opening','audio','audio-end'].includes(event))) continue;
-          const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
-            .map(x => x.slice(5)).join('\n');
-          const item = JSON.parse(data);
-          if (event === 'error') throw Error(item?.stage === 'voice'
-            ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
-          yield {...item, event};
+          const packet = sseFrame(block, allowOpening);
+          if (!packet) continue;
+          if (packet.event === 'done') return;
+          if (packet.event === 'error') throw streamError(packet.item);
+          yield {...packet.item, event:packet.event};
         }
       }
     } finally {
@@ -807,10 +988,8 @@
     out.connect(s.input, 0, 1);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
-    phase(s, 'reply', turnDemo ? '正在回答，结束后点双翼说话' : s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
-    if (!turn.line) turn.line = line('鲲语', '');
-    turn.line.appendData(text);
-    log.scrollTop = log.scrollHeight;
+    phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续' : s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
+    say(turn, text);
     s.reference = {audio, start:s.ctx.currentTime, offset:0, rms:0};
     const ended = new Promise(resolve => {
       turn.finish = resolve;
@@ -878,9 +1057,7 @@
           if (!active() || s.play !== player) return;
           phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话',
             35000, '音频未能播放，麦克风已关闭。');
-          if (!turn.line) turn.line = line('鲲语', '');
-          turn.line.appendData(text);
-          log.scrollTop = log.scrollHeight;
+          say(turn, text);
         });
       }
       const audio = s.ctx.createBuffer(channels, queued, rate);
@@ -957,15 +1134,21 @@
           throw Error('语音数据无效。');
         if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
           throw Error('没有收到有效回复。');
+        const reply = plainReply(text);
+        if (!reply) throw Error('没有收到有效回复。');
+        if (reply === BAD_REPLY) {
+          mark(turn, '回复格式异常');
+          throw Error('回复格式异常，请重试。');
+        }
         if (!s.play && s.phase !== 'prepare') phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
         if (event === 'opening') {
           inline--;
-          opening = openingPlayer(s, turn, text, channels, seconds, playing);
+          opening = openingPlayer(s, turn, reply, channels, seconds, playing);
           continue;
         }
         inline = 0;
         // Synthesize at most one complete WAV ahead; never decode partial WAV data.
-        const tts = await post(turn, 'api/tts/preview', {text});
+        const tts = await post(turn, 'api/tts/preview', {text:reply});
         if (!active()) return;
         const wav = await tts.arrayBuffer();
         if (!active()) return;
@@ -973,7 +1156,7 @@
         if (!active()) return;
         await playing;
         if (!active()) return;
-        playing = playSentence(s, turn, audio, text);
+        playing = playSentence(s, turn, audio, reply);
       }
       if (opening) throw Error('语音中途断开，请重试。');
       await playing;
@@ -1011,15 +1194,18 @@
   }
   async function start(event) {
     if (turnDemo && !event?.isTrusted) return;
-    if (session || !eligible()) return;
+    if (session || !eligible() || entry.disabled || entryBusy) return;
     retry.hidden = true;
     // Restart keeps the visible transcript only. Never re-submit the failed
     // question, or carry over its model history into the new session.
     if (!dlg.open) {
+      if (!await ensureAvailable() || session || !eligible()) return;
       log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
       dlg.showModal();
+      syncControls();
     }
     const s = {abort:new AbortController(),history:[],rendered:[]}; session = s;
+    syncControls();
     // A second tap or a fast close/reopen cannot skip output isolation.
     if (turnDemo && performance.now() < demoReadyAt) {
       afterPlayout(s, () => {
@@ -1102,16 +1288,24 @@
       };
     } catch (e) {
       const errors = {NotAllowedError:'未获得麦克风权限，可在地址栏允许后重试。',NotFoundError:'未找到麦克风。',NotReadableError:'麦克风正被占用。'};
-      fail(s, errors[e.name] || (e.name === 'Error' ? e.message : '未能开启语音对话。'));
+      const reason = errors[e.name] || (e.name === 'Error' ? e.message : '未能开启语音对话。');
+      if (reason === '语音对话暂未开通。') { availability = 'no'; renderEntry(); }
+      fail(s, reason);
     }
   }
   entry.addEventListener('click', start); retry.addEventListener('click', start);
   interrupt?.addEventListener('click', () => {
     if (session?.turn && eligible()) cancelAnswer(session, true);
   });
-  dlg.querySelector('[data-stop]').addEventListener('click', close);
-  dlg.addEventListener('cancel', close); dlg.addEventListener('close', () => {if (!dlg.open) stop();});
-  window.addEventListener('pagehide', close);
+  stopBtn?.addEventListener('click', () => close(true));
+  closeBtn?.addEventListener('click', () => close(true));
+  dlg.addEventListener('cancel', event => { event.preventDefault(); close(true); });
+  dlg.addEventListener('close', () => {
+    if (!dlg.open) stop();
+    if (restoreFocus) { restoreFocus = false; focusEntry(); }
+    syncControls();
+  });
+  window.addEventListener('pagehide', () => close(false));
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshMeeting();
     sync();
@@ -1131,6 +1325,7 @@
   observer.observe(document.body, {attributes:true,attributeFilter:['class']});
   const overlay = document.getElementById('meetingPhaseOverlay');
   if (overlay) observer.observe(overlay, {attributes:true,attributeFilter:['hidden']});
+  syncControls();
   sync();
   pollMeeting();
 })();

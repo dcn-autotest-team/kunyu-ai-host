@@ -20,11 +20,13 @@ import json
 import os
 import time
 import asyncio
+import unicodedata
 import wave
 
 import numpy as np
 from aiohttp import web
 
+from host.vocab import MAX_TERM_CHARS, MAX_TERMS, current_hotwords, hotwords_mode
 from utils.logger import logger
 
 
@@ -54,7 +56,38 @@ def _pcm_to_wav_bytes(audio_float32: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
-def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
+def _split_hotwords(value) -> list:
+    """ASR WebSocket 配置 -> 热词列表（逗号串或数组）。
+
+    客户端值不可信：沿用术语表同一组不变量（逗号分隔、无控制字符、
+    单词 ≤ MAX_TERM_CHARS、总数 ≤ MAX_TERMS）。空/缺省表示“客户端没带
+    词表”，由 handler 回落到本进程术语表（全局 + 正在开的会）。
+    """
+    if isinstance(value, str):
+        items = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        items = []
+    out, seen = [], set()
+    for item in items:
+        word = unicodedata.normalize("NFKC", str(item)).strip()
+        if not word or len(word) > MAX_TERM_CHARS:
+            continue
+        if "," in word or any(unicodedata.category(ch) in ("Cc", "Cf") for ch in word):
+            continue
+        key = word.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(word)
+        if len(out) >= MAX_TERMS:
+            break
+    return out
+
+
+def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool,
+                   hotwords: str = ""):
     """
     调远端 Qwen3-ASR 转写。**阻塞式**——必须从 run_in_executor 调用。
 
@@ -80,10 +113,19 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
         read_timeout = max(0.5, min(ASR_TIMEOUT, remaining - connect_timeout))
         t0 = time.perf_counter()
         try:
+            # #417：field 走既有 hotwords 字段；prompt 改走 OpenAI 转写
+            # prompt（8001 映射为 request_prompt）；off 什么都不带。
+            # 空词表时不加字段，请求体与改动前一致。
+            form = {"model": ASR_MODEL, "language": ASR_LANGUAGE}
+            mode = hotwords_mode()
+            if hotwords and mode == "field":
+                form["hotwords"] = hotwords
+            elif hotwords and mode == "prompt":
+                form["prompt"] = hotwords
             resp = requests.post(
                 f"{ASR_URL}/v1/audio/transcriptions",
                 files={"file": ("speech.wav", wav_bytes, "audio/wav")},
-                data={"model": ASR_MODEL, "language": ASR_LANGUAGE},
+                data=form,
                 timeout=(connect_timeout, read_timeout),
             )
             inference_ms = (time.perf_counter() - t0) * 1000
@@ -141,8 +183,14 @@ async def asr_websocket_handler(request):
 
     audio_buffer = None
     config: dict = {}
+    hotwords: list = []
     session_start = time.perf_counter()
     chunks_received = 0
+    # 首页语音对话的每段话带 wav_name="home-chat"；会议主持侧（"live"）
+    # 不读这个门控。门控对象由 server/home_voice_chat.py 注册（#395）。
+    gate = request.app.get("home_chat_gate")
+    gate_key = str(client_ip or "")
+    home_chat = False
 
     try:
         async for msg in ws:
@@ -157,6 +205,10 @@ async def asr_websocket_handler(request):
 
                 if data.get("is_speaking") is True:
                     config = data
+                    home_chat = data.get("wav_name") == "home-chat"
+                    # 客户端带词表就用客户端的，没带就用本进程术语表（全局 +
+                    # 正在开的会）。空表时不多传字段，请求体与改动前一致。
+                    hotwords = _split_hotwords(data.get("hotwords")) or current_hotwords()
                     audio_buffer = bytearray()
                     chunks_received = 0
                     session_start = time.perf_counter()
@@ -164,7 +216,7 @@ async def asr_websocket_handler(request):
                         f"[ASR] 🎙️  Recording started | "
                         f"mode={config.get('mode', 'offline')} | "
                         f"itn={config.get('itn', False)} | "
-                        f"hotwords={bool(config.get('hotwords'))}"
+                        f"hotwords={len(hotwords)}"
                     )
 
                 elif data.get("is_speaking") is False:
@@ -208,11 +260,16 @@ async def asr_websocket_handler(request):
                             audio_float32,
                             SAMPLE_RATE,
                             use_itn,
+                            ",".join(hotwords),
                         )
                     except Exception as e:
                         logger.exception(f"[ASR] ❌ Inference failed: {e}")
                         text = ""
                         error = "ASR inference failed"
+
+                    action = None
+                    if gate is not None and home_chat and not error:
+                        action, text = gate.decide(gate_key, text)
 
                     mode = config.get("mode", "offline")
                     response_mode = "2pass-offline" if mode == "2pass" else mode
@@ -225,6 +282,9 @@ async def asr_websocket_handler(request):
                     }
                     if error:
                         response["error"] = error
+                    if action == "self_playback":
+                        response["suppressed"] = "self_playback"
+                        logger.info("[ASR] 🔊 dropped self playback transcript (self_playback)")
                     await ws.send_json(response)
                     logger.info(f"[ASR] 📤 Result sent to client (mode={response_mode})")
 
@@ -244,6 +304,9 @@ async def asr_websocket_handler(request):
         raise
     except Exception as e:
         logger.exception(f"[ASR] ❌ WebSocket handler error: {e}")
+
+    if gate is not None and home_chat:
+        gate.clear(gate_key)
 
     logger.info(f"[ASR] 🔌 WebSocket disconnected ({client_ip})")
     return ws

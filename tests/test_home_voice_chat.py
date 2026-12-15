@@ -126,3 +126,50 @@ class VoiceTurn(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(res.status, expected, (name, fallback_off))
                         if expected == 403:
                             self.assertEqual((await res.json())["reason"], "home_entry_required", name)
+
+    async def test_document_cookie_is_third_entry_proof(self):
+        public = "https://entry.example"
+        base = {"X-Kunyu-Voice-Chat": "1", "X-Control-Token": "test-local"}
+        with_cookie = {**base, "Cookie": "kunyu_entry=1"}
+        with patch.dict(os.environ, {ENTRY_ORIGINS_ENV: public}):
+            app = web.Application()
+            setup_home_voice_chat(app, lambda r: r.headers.get("X-Control-Token") == "test-local",
+                                  lambda: "test-local")
+            async with TestClient(TestServer(app)) as client:
+                self.assertEqual((await client.get(
+                    "/api/home-chat/access", headers=with_cookie)).status, 200)
+                self.assertEqual((await client.get(
+                    "/api/home-chat/access", headers=base)).status, 403)
+                for extra, expected in (({"Sec-Fetch-Site": "cross-site"}, 403),
+                                        ({"Origin": "null"}, 403),
+                                        ({"Origin": "https://evil.example"}, 403),
+                                        ({"Origin": public}, 200)):
+                    res = await client.get("/api/home-chat/access",
+                                           headers={**with_cookie, **extra})
+                    self.assertEqual(res.status, expected, extra)
+        # Whitelist unconfigured: the cookie fallback stays fail-closed.
+        with patch.dict(os.environ, {ENTRY_ORIGINS_ENV: "", PUBLIC_BASE_ENV: ""}):
+            app = web.Application()
+            setup_home_voice_chat(app, lambda r: r.headers.get("X-Control-Token") == "test-local",
+                                  lambda: "test-local")
+            async with TestClient(TestServer(app)) as client:
+                self.assertEqual((await client.get(
+                    "/api/home-chat/access", headers=with_cookie)).status, 403)
+
+    async def test_entry_debug_log_is_opt_in_and_redacted(self):
+        headers = {**self.headers, "Referer": "https://entry.example/index.html?token=secret-token-value"}
+        with patch.dict(os.environ, {"KUNYU_ENTRY_DEBUG": "0"}):
+            with self.assertNoLogs("utils.logger", level="WARNING"):
+                self.assertEqual((await self.client.get(
+                    "/api/home-chat/access", headers=headers)).status, 200)
+        with patch.dict(os.environ, {"KUNYU_ENTRY_DEBUG": "1"}):
+            with self.assertLogs("utils.logger", level="WARNING") as logs:
+                self.assertEqual((await self.client.get(
+                    "/api/home-chat/access", headers=headers)).status, 200)
+        self.assertEqual(len(logs.records), 1)
+        line = logs.records[0].getMessage()
+        for field in ("voice=1", "site=same-origin", "origin=https://external.invalid",
+                      "referer=https://entry.example", "cookie=0", "allowed=1"):
+            self.assertIn(field, line)
+        self.assertNotIn("secret-token-value", line)
+        self.assertNotIn("/index.html", line)

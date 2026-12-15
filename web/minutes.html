@@ -33,7 +33,7 @@
         .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .brand img { height: 32px; max-width: 100%; object-fit: contain; }
         .brand-title { font-size: 16px; font-weight: 700; }
-        .brand-sub { color: var(--zinc-500); font-size: 11px; }
+        .brand-sub { color: var(--zinc-500); font-size: 12px; }
         .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
         .btn {
             display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
@@ -44,6 +44,7 @@
         .btn svg { display: block; flex: 0 0 auto; }
         .btn:hover { border-color: #D4D4D8; }
         #downloadPdf:disabled, .tab:disabled { opacity: .5; cursor: not-allowed; }
+        #downloadArchive:disabled { opacity: .5; cursor: not-allowed; }
         .btn-icon { width: 32px; padding: 0; justify-content: center; }
         .btn-icon svg { display: block; }
 
@@ -82,13 +83,13 @@
             font-size: 13px; font-weight: 750; letter-spacing: .01em;
         }
         .rail-count {
-            display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+            display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
             border-radius: 999px; background: #FEF2F2; color: var(--red);
-            font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+            font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
             margin-left: auto;
         }
         .rail-count.is-zero { background: var(--bg); color: var(--zinc-400); }
-        .rail-sub { margin-top: 4px; color: var(--zinc-500); font-size: 11px; }
+        .rail-sub { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
         .rail-search { padding: 10px 14px 8px; }
         .rail-search input {
             width: 100%; height: 30px; padding: 0 10px;
@@ -107,7 +108,7 @@
         .rail-group {
             position: sticky; top: 0; z-index: 1; padding: 9px 8px 4px;
             background: var(--surface); color: var(--zinc-400);
-            font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+            font-size: 12px; font-weight: 700; letter-spacing: .03em;
         }
         .rail-item {
             display: block; width: 100%; margin-top: 2px; padding: 8px 10px 9px;
@@ -123,23 +124,23 @@
             font-variant-numeric: tabular-nums;
         }
         .rail-item.is-active .rail-time { color: var(--red); }
-        .rail-dur { color: var(--zinc-500); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+        .rail-dur { color: var(--zinc-500); font-size: 12px; font-variant-numeric: tabular-nums; }
         .rail-badge {
-            display: inline-flex; align-items: center; height: 16px; padding: 0 6px; margin-left: auto;
+            display: inline-flex; align-items: center; height: 20px; padding: 0 7px; margin-left: auto;
             border-radius: 999px; background: var(--red); color: #FFFFFF;
-            font-size: 9.5px; font-weight: 700; letter-spacing: .02em;
+            font-size: 12px; font-weight: 700; letter-spacing: .02em;
         }
         .rail-agenda {
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
             overflow: hidden; margin-top: 3px;
-            color: var(--zinc-500); font-size: 11px; line-height: 1.5; word-break: break-word;
+            color: var(--zinc-500); font-size: 12px; line-height: 1.6; word-break: break-word;
         }
         .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; }
         .rail-empty a { color: var(--red); }
         .rail-foot {
             display: flex; align-items: center; justify-content: space-between; gap: 10px;
             padding: 9px 15px; border-top: 1px solid var(--line);
-            color: var(--zinc-400); font-size: 10.5px;
+            color: var(--zinc-400); font-size: 12px;
         }
 
         .doc { min-width: 0; }
@@ -181,6 +182,14 @@
         .empty-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
         .empty-art { width: 100%; max-width: 360px; justify-self: end; color: var(--ink); }
         .empty-art svg { display: block; width: 100%; height: auto; }
+        /* #340 归档包：404 是“本场没有可下载的归档”的空态，不覆盖正文。 */
+        .archive-state {
+            width: min(920px, 100%); margin: 12px auto 0; padding: 12px 16px;
+            border: 1px dashed var(--line); border-radius: 10px; background: var(--surface);
+        }
+        .archive-state[hidden] { display: none; }
+        .archive-state-title { color: var(--zinc-700); font-size: 13px; font-weight: 750; }
+        .archive-state-note { margin-top: 3px; color: var(--zinc-500); font-size: 12px; line-height: 1.7; }
         /* 空态插画轻浮动 + 纸面淡入；打印与降级环境保持静止。 */
         @keyframes minutes-art-float {
             from { transform: translateY(0); }
@@ -205,7 +214,7 @@
         .act-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
         .act-head-main { min-width: 0; }
         .act-title { margin: 0; font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
-        .act-sub { margin: 4px 0 0; color: var(--zinc-500); font-size: 11.5px; }
+        .act-sub { margin: 4px 0 0; color: var(--zinc-500); font-size: 12px; }
         .act-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         #actionsCsv[aria-disabled="true"], #actionsCopy:disabled { opacity: .5; pointer-events: none; }
         .act-body { margin-top: 14px; }
@@ -214,7 +223,7 @@
         .act-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .act-table th {
             padding: 0 8px 8px; border-bottom: 1px solid var(--line); text-align: left;
-            color: var(--zinc-400); font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+            color: var(--zinc-400); font-size: 12px; font-weight: 700; letter-spacing: .03em;
             white-space: nowrap;
         }
         .act-table th:first-child { width: 42px; }
@@ -224,11 +233,11 @@
         .act-row td { padding: 10px 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
         .act-row:last-child td { border-bottom: 0; }
         .act-row.is-saving td { opacity: .6; }
-        .act-idx { color: var(--zinc-500); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .act-idx { color: var(--zinc-500); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
         .act-text { color: var(--ink); font-size: 12.5px; font-weight: 650; line-height: 1.6; word-break: break-word; }
-        .act-meta { margin-top: 4px; color: var(--zinc-500); font-size: 10.5px; }
+        .act-meta { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
         .act-meta span + span::before { content: " · "; }
-        .act-cell-label { display: none; margin-bottom: 4px; color: var(--zinc-400); font-size: 10.5px; font-weight: 700; }
+        .act-cell-label { display: none; margin-bottom: 4px; color: var(--zinc-400); font-size: 12px; font-weight: 700; }
         .act-select, .act-date, .act-custom {
             width: 100%; min-width: 0; height: 32px; padding: 0 8px;
             border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
@@ -239,7 +248,7 @@
         }
         .act-custom { margin-top: 6px; }
         .act-custom[hidden] { display: none; }
-        .act-due-note { display: block; margin-top: 4px; color: var(--zinc-500); font-size: 10.5px; }
+        .act-due-note { display: block; margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
         .act-status { display: flex; flex-direction: column; gap: 6px; }
         .act-check {
             display: inline-flex; align-items: center; gap: 7px; height: 32px;
@@ -248,12 +257,12 @@
         .act-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
         .act-block {
             height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
-            background: var(--surface); color: var(--zinc-700); font: inherit; font-size: 11.5px; font-weight: 600;
+            background: var(--surface); color: var(--zinc-700); font: inherit; font-size: 12px; font-weight: 600;
             cursor: pointer;
         }
         .act-block[aria-pressed="true"] { background: #FEF2F2; border-color: #F3C4C8; color: var(--red); }
         .act-block:disabled, .act-check input:disabled, .act-select:disabled, .act-date:disabled { cursor: not-allowed; opacity: .55; }
-        .act-save { display: block; margin-top: 5px; min-height: 14px; color: var(--zinc-500); font-size: 10.5px; }
+        .act-save { display: block; margin-top: 5px; min-height: 16px; color: var(--zinc-500); font-size: 12px; }
         .act-save.is-bad { color: var(--red); }
         .act-row.is-done .act-text { color: var(--zinc-500); }
 
@@ -324,7 +333,7 @@
             /* 顶栏多了一个「复制全文」，窄屏下换行排列，避免横向溢出。 */
             .actions { width: 100%; flex-wrap: wrap; }
             .actions .btn { flex: 1 1 auto; justify-content: center; }
-            .toast { bottom: 16px; font-size: 11.5px; }
+            .toast { bottom: 16px; font-size: 12px; }
         }
         @media print {
             .topline, .bar, .rail, .tabs, .toast, .act-card { display: none; }
@@ -375,6 +384,9 @@
             html[data-theme="dark"] .empty-actions .btn-primary { background: var(--red); border-color: var(--red); color: #FFF; }
             html[data-theme="dark"] .empty-copy h3 { color: var(--kt-text-1); }
             html[data-theme="dark"] .empty-art { color: var(--kt-text-2); }
+            html[data-theme="dark"] .archive-state { background: var(--kt-surface-solid); border-color: var(--kt-border); }
+            html[data-theme="dark"] .archive-state-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .archive-state-note { color: var(--kt-text-3); }
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
@@ -398,6 +410,10 @@
         <button class="btn" id="downloadPdf" type="button" disabled onclick="window.print()" aria-label="打印 / 另存为 PDF" title="打印 / 另存为 PDF（在打印对话框中选择“另存为 PDF”）">
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             打印 / 另存为 PDF
+        </button>
+        <button class="btn" id="downloadArchive" type="button" aria-label="下载归档包" title="把本场纪要、待办与素材打包成 zip 下载" disabled>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
+            <span id="downloadArchiveLabel">下载归档包</span>
         </button>
         <a class="btn" href="/history.html">全部会议历史 →</a>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>
@@ -424,6 +440,10 @@
             <button type="button" class="tab is-active" data-view="summary" role="tab" disabled aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
             <button type="button" class="tab" data-view="transcript" role="tab" disabled aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
             <button type="button" class="tab" data-view="actions" role="tab" disabled aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
+        </div>
+        <div class="archive-state" id="archiveState" role="status" aria-live="polite" hidden>
+            <div class="archive-state-title" id="archiveStateTitle"></div>
+            <div class="archive-state-note" id="archiveStateNote"></div>
         </div>
         <div class="paper-wrap">
             <article class="paper" id="paper" aria-live="polite">
@@ -459,6 +479,7 @@
     const railSub = document.getElementById('railSub');
     const railFoot = document.getElementById('railFoot');
     const railSearch = document.getElementById('railSearch');
+    const archiveButton = document.getElementById('downloadArchive');
     const VIEW_TITLES = { summary: '会议纪要', transcript: '文字记录', actions: '主持过程' };
     const initialFile = new URLSearchParams(location.search).get('file') || '';
 
@@ -475,9 +496,146 @@
     let actionError = '';
     let actionMeetingId = '';
     let actionToken = 0;
+    // #340 归档包：当前这场会的 meeting_id（列表没有时取自纪要响应头）。
+    let archiveMeetingId = '';
+    let archiveBusy = false;
 
     function docUrl(file) {
         return '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
+    }
+
+    // ── #340 归档包：404/缺件语义见 docs/MEETING-ARCHIVE-340.md ─────
+    function archiveFallbackName(meetingId) {
+        const safe = String(meetingId || '').replace(/[^0-9A-Za-z._-]+/g, '-')
+            .replace(/^[-.]+|[-.]+$/g, '').slice(0, 80);
+        return 'kunyu-archive-' + (safe || 'meeting') + '.zip';
+    }
+
+    function archiveNameFromHeader(header, meetingId) {
+        const fallback = archiveFallbackName(meetingId);
+        const raw = String(header || '');
+        const star = raw.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+        if (star) {
+            try {
+                const decoded = decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+                const name = decoded.split(/[\\/]/).pop();
+                if (name) return name;
+            } catch (err) { /* 编码异常时退回 filename */ }
+        }
+        const plain = raw.match(/filename\s*=\s*"([^"]+)"/i) || raw.match(/filename\s*=\s*([^;]+)/i);
+        if (plain) {
+            const name = plain[1].trim().replace(/^"|"$/g, '').split(/[\\/]/).pop();
+            if (name) return name;
+        }
+        return fallback;
+    }
+
+    function syncArchiveButton() {
+        if (!archiveButton) return;
+        const label = document.getElementById('downloadArchiveLabel');
+        archiveButton.disabled = archiveBusy || !archiveMeetingId;
+        archiveButton.title = archiveBusy
+            ? '正在打包本场归档…'
+            : (archiveMeetingId
+                ? '把本场纪要、待办与素材打包成 zip 下载'
+                : '这场纪要没有关联会议编号，暂时不能下载归档包');
+        if (label) label.textContent = archiveBusy ? '正在打包…' : '下载归档包';
+        if (archiveBusy) archiveButton.setAttribute('aria-busy', 'true');
+        else archiveButton.removeAttribute('aria-busy');
+    }
+
+    function setArchiveMeeting(meetingId) {
+        archiveMeetingId = String(meetingId || '').trim();
+        syncArchiveButton();
+    }
+
+    function hideArchiveState() {
+        const box = document.getElementById('archiveState');
+        if (box) box.hidden = true;
+    }
+
+    function showArchiveState(title, note) {
+        const box = document.getElementById('archiveState');
+        const titleEl = document.getElementById('archiveStateTitle');
+        const noteEl = document.getElementById('archiveStateNote');
+        if (!box || !titleEl || !noteEl) return;
+        titleEl.textContent = title;
+        noteEl.textContent = note;
+        box.hidden = false;
+    }
+
+    function triggerArchiveDownload(blob, name) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    async function startArchiveDownload() {
+        if (archiveBusy || !archiveMeetingId) return;
+        const meetingId = archiveMeetingId;
+        archiveBusy = true;
+        syncArchiveButton();
+        hideArchiveState();
+        try {
+            const response = await fetch(
+                '/api/host/minutes/archive?meeting_id=' + encodeURIComponent(meetingId),
+                { cache: 'no-store' });
+            if (meetingId !== archiveMeetingId) return;
+            if (response.status === 404) {
+                showArchiveState(
+                    '本场没有可下载的归档',
+                    '这场会议没有可打包的纪要或记录；纪要正文仍可正常阅读。');
+                return;
+            }
+            if (!response.ok) {
+                let detail = '';
+                try {
+                    const payload = await response.json();
+                    detail = String((payload && payload.message) || '');
+                } catch (err) { /* 非 JSON 错误体：只用状态码 */ }
+                const tips = {
+                    400: '这场会议的编号不合法，无法打包。',
+                    429: '另一个归档包正在生成，请稍后重试。',
+                };
+                const base = tips[response.status]
+                    || ('生成归档包失败（HTTP ' + response.status + '）。');
+                throw new Error(detail ? base + ' ' + detail : base + ' 请稍后重试。');
+            }
+            const blob = await response.blob();
+            if (meetingId !== archiveMeetingId) return;
+            const missing = Number(response.headers.get('X-Archive-Missing-Items') || 0);
+            triggerArchiveDownload(blob, archiveNameFromHeader(
+                response.headers.get('Content-Disposition'), meetingId));
+            showToast('归档包已开始下载'
+                + (missing > 0 ? '；缺件项已写在包内 README.txt' : '。'));
+        } catch (err) {
+            if (meetingId !== archiveMeetingId) return;
+            const message = err && err.message;
+            showToast(
+                /Failed to fetch|NetworkError|Load failed/i.test(message || '')
+                    ? '连接中断，归档包没有下载成功，请检查网络后重试。'
+                    : (message || '归档包下载失败，请稍后重试。'),
+                'bad');
+        } finally {
+            archiveBusy = false;
+            syncArchiveButton();
+        }
+    }
+
+    // #345：404 错误体的 code 决定它是“本场还没有纪要”还是读取失败。
+    async function minutesErrorCode(response) {
+        try {
+            const payload = await response.json();
+            return String((payload && payload.code) || '');
+        } catch (err) {
+            return '';
+        }
     }
 
     function pad(n) { return String(n).padStart(2, '0'); }
@@ -1153,6 +1311,9 @@
         });
     });
 
+    if (archiveButton) archiveButton.addEventListener('click', startArchiveDownload);
+    syncArchiveButton();
+
     function renderView(next) {
         if (next && next !== view) clearCopyFeedback();
         view = next || view;
@@ -1248,6 +1409,8 @@
         markdown = '';
         setDocReady(false);
         resetActions(meetingIdOf(requested));
+        setArchiveMeeting(meetingIdOf(requested));
+        hideArchiveState();
         document.title = '会议纪要 · 鲲语';
         paper.classList.add('is-busy');
         paper.setAttribute('aria-busy', 'true');
@@ -1259,6 +1422,22 @@
             syncUrl(requested);
             const response = await fetch(docUrl(requested), { cache: 'no-store' });
             if (!response.ok) {
+                // #345：无参/缺省纪要的 404 minutes_not_found 是空态，不是错误；
+                // 显式 file 的 404 与其它状态仍然按读取失败处理。
+                if (response.status === 404
+                        && await minutesErrorCode(response) === 'minutes_not_found') {
+                    if (token !== seq) return;
+                    markdown = '';
+                    resetActions('');
+                    setArchiveMeeting('');
+                    showEmpty(
+                        '本场还没有纪要',
+                        '结束会议后，鲲语会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
+                        '纪要生成后，这里会显示摘要、待办与文字记录。',
+                        requested);
+                    document.title = '会议纪要 · 鲲语';
+                    return;
+                }
                 throw new Error(response.status === 404
                     ? '这份纪要还没有生成，或已经被移除。'
                     : '读取纪要失败（HTTP ' + response.status + '）。');
@@ -1269,6 +1448,9 @@
             const text = await response.text();
             if (token !== seq) return;
             if (!text.trim()) throw new Error('这份纪要暂无正文，请稍后重试。');
+            // 列表缺 meeting_id 时（无参纪要），响应头标明正文属于哪一场会。
+            const headerMeetingId = (response.headers.get('X-Minutes-Meeting-Id') || '').trim();
+            if (headerMeetingId) setArchiveMeeting(headerMeetingId);
             markdown = text;
             renderView(view);
             setDocReady(true);

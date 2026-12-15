@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 from utils.logger import logger
 from utils.llm_compat import thinking_off_extra_body
 
+from host import vocab
 from host.kb.base import (
     Evidence,
     KBProvider,
@@ -512,7 +513,9 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
     facts = _numbers(speech, include_years=True)
     query = None
     if getattr(provider, "name", None) == "local" and any(re.search(r"\d{2}:\d{2}", t) for t in facts):
-        query = EvidenceQuery(question)
+        # Expand the glossary's synonyms too (#416): the gate compares the
+        # subject with the cited passage's spelling, not the spoken variant.
+        query = EvidenceQuery(question, vocab.aliases(meeting_id))
 
     if not CITE_RE.search(raw) and facts:
         # 小模型常给出正确数字但漏标 [资料n]；数字能唯一匹配到一段资料就补引用，

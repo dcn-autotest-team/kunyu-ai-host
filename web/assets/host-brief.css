@@ -55,7 +55,7 @@
 
 #hostBrief .kt-brief-sub {
     margin-top: 2px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--zinc-500, #71717A);
     white-space: nowrap;
     overflow: hidden;
@@ -71,7 +71,7 @@
 
 #hostBrief .kt-brief-status {
     max-width: 180px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--zinc-500, #71717A);
     white-space: nowrap;
     overflow: hidden;
@@ -139,7 +139,7 @@
     background: none;
     padding: 0 2px;
     font: inherit;
-    font-size: 10.5px;
+    font-size: 12px;
     color: var(--zinc-500, #71717A);
     text-decoration: underline;
     text-decoration-color: rgba(113,113,122,.35);
@@ -208,8 +208,8 @@
 
 #hostBrief .kt-brief-meta {
     margin-top: 1px;
-    font-size: 10.5px;
-    line-height: 1.35;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--zinc-500, #71717A);
     overflow-wrap: anywhere;
 }
@@ -223,7 +223,7 @@
 
 #hostBrief .kt-brief-subhead {
     margin: 5px 0 1px;
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 650;
     color: var(--zinc-500, #71717A);
     letter-spacing: .02em;
@@ -235,13 +235,13 @@
     flex-wrap: wrap;
     gap: 4px 8px;
     padding: 6px 0 2px;
-    font-size: 11.5px;
-    line-height: 1.45;
+    font-size: 12px;
+    line-height: 1.55;
     color: var(--zinc-500, #71717A);
 }
 
 #hostBrief .kt-brief-empty .kt-link-btn {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--red-dark, #B00016);
 }
 
@@ -261,7 +261,7 @@
 
 #hostBrief .kt-brief-agenda-no {
     flex: 0 0 18px;
-    font-size: 10px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--zinc-400, #A1A1AA);
     line-height: 1.6;
@@ -289,15 +289,15 @@
 
 #hostBrief .kt-brief-agenda-time {
     flex: 0 0 auto;
-    font-size: 10.5px;
+    font-size: 12px;
     color: var(--zinc-500, #71717A);
     font-variant-numeric: tabular-nums;
 }
 
 #hostBrief .kt-brief-agenda-points {
     margin-top: 1px;
-    font-size: 11px;
-    line-height: 1.4;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--zinc-500, #71717A);
     display: -webkit-box;
     -webkit-line-clamp: 1;
@@ -308,7 +308,7 @@
 #hostBrief .kt-brief-agenda-state {
     flex: 0 0 auto;
     margin-left: auto;
-    font-size: 10px;
+    font-size: 12px;
     color: var(--zinc-400, #A1A1AA);
 }
 
@@ -318,7 +318,7 @@
     background: none;
     padding: 2px 0;
     font: inherit;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--red-dark, #B00016);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -350,7 +350,7 @@
 }
 
 #hostBrief .kt-brief-opening-source {
-    font-size: 10.5px;
+    font-size: 12px;
     color: var(--zinc-500, #71717A);
 }
 
@@ -362,7 +362,7 @@
     border-radius: 6px;
     padding: 4px 10px;
     font: inherit;
-    font-size: 11.5px;
+    font-size: 12px;
     cursor: pointer;
     min-height: 30px;
 }
@@ -372,9 +372,9 @@
 
 #hostBrief .kt-brief-copy-note {
     display: block;
-    min-height: 14px;
+    min-height: 16px;
     margin-top: 3px;
-    font-size: 10.5px;
+    font-size: 12px;
     color: var(--red-dark, #B00016);
 }
 
@@ -417,19 +417,19 @@
     #hostBrief .kt-brief-mark { width: 24px; height: 24px; font-size: 9px; }
     #hostBrief .kt-brief-title { font-size: 14px; }
     #hostBrief .kt-brief-tools { gap: 6px; }
-    #hostBrief .kt-brief-status { max-width: 105px; font-size: 10.5px; }
+    #hostBrief .kt-brief-status { max-width: 105px; font-size: 12px; }
     #hostBrief .kt-brief-collapse { min-height: 34px; }
     #hostBrief .kt-brief-body { padding: 9px 10px 11px; }
     #hostBrief .kt-brief-grid { grid-template-columns: 1fr; gap: 8px; }
     #hostBrief .kt-brief-block { padding: 8px 9px 9px; border-radius: 8px; }
     #hostBrief .kt-brief-block-head { margin-bottom: 3px; }
-    #hostBrief .kt-brief-block-head h3 { font-size: 11.5px; }
+    #hostBrief .kt-brief-block-head h3 { font-size: 12px; }
     #hostBrief .kt-brief-item { padding: 3px 0; }
-    #hostBrief .kt-brief-text { font-size: 11.5px; line-height: 1.4; -webkit-line-clamp: 2; }
-    #hostBrief .kt-brief-meta { font-size: 10px; }
+    #hostBrief .kt-brief-text { font-size: 12px; line-height: 1.5; -webkit-line-clamp: 2; }
+    #hostBrief .kt-brief-meta { font-size: 12px; }
     #hostBrief .kt-brief-agenda-row { padding: 3px 0; gap: 6px; }
-    #hostBrief .kt-brief-agenda-title { font-size: 11.5px; }
-    #hostBrief .kt-brief-agenda-points { font-size: 10.5px; -webkit-line-clamp: 1; }
+    #hostBrief .kt-brief-agenda-title { font-size: 12px; }
+    #hostBrief .kt-brief-agenda-points { font-size: 12px; -webkit-line-clamp: 1; }
     #hostBrief .kt-brief-opening { padding: 7px 9px; }
     #hostBrief .kt-brief-opening-text { font-size: 12px; line-height: 1.45; }
     #hostBrief .kt-brief-opening-foot { margin-top: 4px; }
@@ -438,6 +438,6 @@
 }
 
 @media (max-width: 379px) {
-    #hostBrief .kt-brief-source { max-width: 50%; font-size: 10px; }
+    #hostBrief .kt-brief-source { max-width: 50%; font-size: 12px; }
     #hostBrief .kt-brief-status { display: none; }
 }

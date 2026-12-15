@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from server.home_chat_entry import ENTRY_COOKIE, ENTRY_COOKIE_PROOF
 from utils.logger import logger
 from utils.recording import RecordingError
 
@@ -52,6 +53,14 @@ _SECURITY_STATIC_HEADERS = (
     # 页面里大量 inline script；只上不依赖 script-src 的两条指令，避免把整站打死。
     ("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
 )
+# HTML 文档改用 origin-only Referer：同源请求带 origin、跨站只带 origin 不带路径，
+# 既是老浏览器/WebView 入口回退（Referer 白名单）成立的前提，也不泄露文档路径。
+# API 与静态资源继续 no-referrer。
+_DOCUMENT_REFERRER_POLICY = "strict-origin-when-cross-origin"
+# 同站来过的证明：只写在 HTML 文档响应上；HttpOnly 防脚本读取，
+# SameSite=Lax 保证跨站 iframe/子请求不带，第三方页面也无法为本域设置。
+_ENTRY_COOKIE_HEADER = (f"{ENTRY_COOKIE}={ENTRY_COOKIE_PROOF}; Path=/; Max-Age=1800; "
+                        "HttpOnly; SameSite=Lax")
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 _FORM_CONTENT_TYPES = frozenset({"multipart/form-data", "application/x-www-form-urlencoded"})
 # 明确读表单/文件的接口：其余写接口一律要求 application/json。
@@ -169,10 +178,27 @@ def configure_cors(app):
     return cors
 
 
+def _is_html_document(request: web.Request, response: web.StreamResponse) -> bool:
+    """Document response, including FileResponse before its Content-Type is prepared."""
+    if (response.content_type or "").lower() == "text/html":
+        return True
+    return (isinstance(response, web.FileResponse)
+            and Path(request.path).suffix.lower() in {".html", ".htm"})
+
+
 def _apply_security_headers(request: web.Request, response: web.StreamResponse) -> None:
     headers = response.headers
+    is_document = _is_html_document(request, response)
     for key, value in _SECURITY_STATIC_HEADERS:
+        if is_document and key == "Referrer-Policy":
+            continue  # 文档默认值在下面按 is_document 选，避免覆盖处理器显式设置
         headers.setdefault(key, value)
+    if is_document:
+        # 处理器显式给的 no-referrer（如带 token 的分享页）保持权威。
+        headers.setdefault("Referrer-Policy", _DOCUMENT_REFERRER_POLICY)
+        if not any(f"{ENTRY_COOKIE}=" in value
+                   for value in headers.getall("Set-Cookie", ())):
+            headers.add("Set-Cookie", _ENTRY_COOKIE_HEADER)
     raw_hsts = (os.getenv("KUNYU_HSTS_MAX_AGE") or "").strip()
     try:
         hsts = max(0, int(raw_hsts))
@@ -825,6 +851,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register host routes: %s", e)
 
+    # 会议归档包（#340）：一场会的纪要/待办/资料/录屏打包下载
+    try:
+        from server.archive_routes import setup_archive_routes
+        setup_archive_routes(app)
+        logger.info("[ARCHIVE] meeting archive package enabled at /api/host/minutes/archive")
+    except Exception as e:
+        logger.warning("[ARCHIVE] failed to register archive routes: %s", e)
+
     # 会议声纹与说话人标签（复用 meeting_host/minutes/meetings.db）
     try:
         from server.voiceprint_routes import setup_voiceprint_routes
@@ -849,6 +883,22 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[KB] failed to register kb routes: %s", e)
 
+    # 会议术语表/热词（#324）：全局 + 会级覆盖，供 ASR 热词与 KB 同义词召回
+    try:
+        from server.vocab_routes import setup_vocab_routes
+        setup_vocab_routes(app)
+        logger.info("[VOCAB] glossary routes enabled at /api/vocab")
+    except Exception as e:
+        logger.warning("[VOCAB] failed to register vocab routes: %s", e)
+
+    # #328 双语字幕：final 字幕 → LLM 增量翻译（术语表锁定译法，失败降级）
+    try:
+        from server.translate_routes import setup_translate_routes
+        setup_translate_routes(app)
+        logger.info("[TRANSLATE] caption translation enabled at /api/host/caption/translate")
+    except Exception as e:
+        logger.warning("[TRANSLATE] failed to register caption translation route: %s", e)
+
     # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
     try:
         from server.kb_brief_routes import setup_kb_brief_routes
@@ -864,6 +914,14 @@ def setup_routes(app):
         logger.info("[KB] meeting memory enabled at /api/kb/memory")
     except Exception as e:
         logger.warning("[KB] failed to register memory routes: %s", e)
+
+    # 拒答问题清单只读接口（#344）：/api/kb/open-questions
+    try:
+        from server.kb_open_question_routes import setup_kb_open_question_routes
+        setup_kb_open_question_routes(app)
+        logger.info("[KB] refused-question list enabled at /api/kb/open-questions")
+    except Exception as e:
+        logger.warning("[KB] failed to register open-question route: %s", e)
 
     # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
     try:

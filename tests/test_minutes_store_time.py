@@ -87,8 +87,8 @@ class StoreTimeTest(unittest.TestCase):
                 "'2026-12-09T10:02:00', '2026-12-09T10:02:00')"
             )
             conn.execute(
-                "INSERT INTO minutes_docs (meeting_key, md_name, generated_at) "
-                "VALUES ('old-doc', 'old.md', '2026-12-09T10:02:00')"
+                "INSERT INTO minutes_docs (meeting_key, md_name, markdown, generated_at) "
+                "VALUES ('old-doc', 'old.md', '# old minutes', '2026-12-09T10:02:00')"
             )
             # 新得多、但没有纪要的空场次（测试/空会议）不能把旧纪要挤出窗口
             for i in range(3):

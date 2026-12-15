@@ -52,10 +52,15 @@ class BackendGuards(unittest.IsolatedAsyncioTestCase):
         async def boom(request):
             raise RuntimeError('secret "traceback 内部细节"')
 
+        async def share_page(request):
+            # Tokenized share pages keep their explicit no-referrer.
+            return web.Response(text="<p>share</p>", content_type="text/html",
+                                headers={"Referrer-Policy": "no-referrer"})
         app.router.add_post("/api/fixture/save", ok)
         app.router.add_post("/api/kb/upload", ok)
         app.router.add_post("/api/avatar", ok)
         app.router.add_post("/offer", ok)
+        app.router.add_get("/share/fixture", share_page)
         app.router.add_get("/api/fixture/boom", boom)
         app.router.add_post("/human", routes_module.human)
         app.router.add_post("/is_speaking", routes_module.is_speaking)
@@ -76,9 +81,26 @@ class BackendGuards(unittest.IsolatedAsyncioTestCase):
             for res in (page, api, boom):
                 self.assertEqual(res.headers.get("X-Frame-Options"), "SAMEORIGIN")
                 self.assertEqual(res.headers.get("X-Content-Type-Options"), "nosniff")
-                self.assertEqual(res.headers.get("Referrer-Policy"), "no-referrer")
                 self.assertIn("frame-ancestors 'self'", res.headers["Content-Security-Policy"])
                 self.assertIsNone(res.headers.get("Strict-Transport-Security"))
+            # HTML documents allow origin-only Referer + plant the entry proof cookie.
+            self.assertEqual(page.headers.get("Referrer-Policy"),
+                             "strict-origin-when-cross-origin")
+            cookie = page.headers.get("Set-Cookie")
+            for part in ("kunyu_entry=1", "Path=/", "Max-Age=1800",
+                         "HttpOnly", "SameSite=Lax"):
+                self.assertIn(part, cookie)
+            # APIs, errors and non-documents keep no-referrer and no entry cookie.
+            for res in (api, boom):
+                self.assertEqual(res.headers.get("Referrer-Policy"), "no-referrer")
+                self.assertNotIn("kunyu_entry", res.headers.get("Set-Cookie", ""))
+
+    async def test_explicit_document_referrer_policy_is_preserved(self):
+        with mock.patch.dict(os.environ, _no_token_env(), clear=True):
+            c = await self.make_client()
+            res = await c.get("/share/fixture")
+            self.assertEqual(res.headers.get("Referrer-Policy"), "no-referrer")
+            self.assertIn("kunyu_entry=1", res.headers.get("Set-Cookie"))
 
     async def test_401_carries_security_headers(self):
         with mock.patch.dict(os.environ,

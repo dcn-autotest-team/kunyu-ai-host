@@ -11,6 +11,13 @@ VOICE_AB = {
     "sentences": [{"label": "测试句", "text": "请对比 A、B 两种声音。", "files": {"A": "a.wav", "B": "b.wav"}}],
     "voices": {"A": "测试音色A", "B": "测试音色B"},
 }
+STALE_AB = {
+    "generated_at": "2026-12-05 15:20:38",
+    "config": {"format": "wav", "speed": 1.0},
+    "voices": {"A": "zh_meet_f03", "B": "zh_meet_m02"},
+    "sentences": [{"label": "开场", "text": "请对比 A、B 两种声音。", "files": {"A": "a.wav", "B": "b.wav"}}],
+}
+WAV_STUB = b"RIFF" + b"\x00" * 2000
 
 class AdminAccessibilityTest(unittest.TestCase):
     @classmethod
@@ -50,9 +57,12 @@ class AdminAccessibilityTest(unittest.TestCase):
             elif req.path == "/api/avatar":
                 data = {"avatars": [{"avatar_id": "local-demo", "name": "本地形象", "status": "completed"}]}
             return route.fulfill(json={"code": 0, "data": data})
+        return self.serve_static(route, req)
+
+    def serve_static(self, route, req):
         path = WEB / unquote(req.path.lstrip("/"))
         if ".." in path.relative_to(WEB).parts or not path.is_file():
-            return route.fulfill(status=404,body="")
+            return route.fulfill(status=404, body="")
         return route.fulfill(content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
                              body=path.read_bytes())
 
@@ -94,6 +104,69 @@ class AdminAccessibilityTest(unittest.TestCase):
         self.assertEqual(p.locator("html").get_attribute("data-theme"),"light")
         p.get_by_role("button", name="显示音色名").click()
         self.assertEqual(p.locator(".ab-name").first.inner_text(),"测试音色A")
+
+    def _voice_ab_route(self, route, tts_status=200):
+        req = urlsplit(route.request.url)
+        if req.netloc != "127.0.0.1:8080":
+            return route.abort()
+        if req.path == "/voice_ab.html":
+            html = (WEB / "voice_ab.html").read_bytes().replace(
+                b"<head>", b'<head>\n<meta name="kunyu-tts-base" content="/tts">', 1)
+            return route.fulfill(content_type="text/html; charset=utf-8", body=html)
+        if req.path == "/tts/v1/audio/speech":
+            if tts_status != 200:
+                return route.fulfill(status=tts_status,
+                                     json={"code": "invalid", "message": "音色引擎临时不可用"})
+            return route.fulfill(content_type="audio/wav", body=WAV_STUB)
+        if req.path == "/api/tts/ab":
+            return route.fulfill(json={"code": 0, "data": STALE_AB})
+        if req.path == "/api/host/voices":
+            return route.fulfill(json={"code": 0, "data": {"voices": ["zh_meet_m01", "zh_meet_f01"]}})
+        if req.path == "/api/programme":
+            return route.fulfill(json={"code": 0, "data": {"voice": "zh_meet_m01"}})
+        return self.serve_static(route, req)
+
+    def test_voice_ab_generates_fresh_samples(self):
+        p = self.page
+        p.unroute("**/*")
+        posted = []
+
+        def handle(route):
+            if urlsplit(route.request.url).path == "/tts/v1/audio/speech":
+                posted.append(route.request.post_data)
+            self._voice_ab_route(route)
+
+        p.route("**/*", handle)
+        p.goto(ORIGIN + "/voice_ab.html")
+        p.wait_for_function("document.querySelectorAll('.ab-retired').length > 0")
+        self.assertEqual(p.locator("#voiceA").input_value(), "zh_meet_m01")
+        self.assertEqual(p.locator("#voiceB").input_value(), "zh_meet_f01")
+        p.locator("#generateBtn").click()
+        p.wait_for_function(
+            "document.getElementById('generateStatus').textContent.includes('已生成')", timeout=10000)
+        self.assertEqual(len(posted), 2)
+        self.assertEqual(p.locator(".ab-retired").count(), 0)
+        self.assertIn("本次生成", p.locator("#meta").inner_text())
+        self.assertTrue((p.locator("#s0A").get_attribute("src") or "").startswith("blob:"))
+        self.assertFalse(p.locator("#generateBtn").is_disabled())
+        self.assertIn('"voice":"zh_meet_m01"', posted[0])
+        self.assertIn('"voice":"zh_meet_f01"', posted[1])
+
+    def test_voice_ab_generation_failure_is_actionable(self):
+        p = self.page
+        p.unroute("**/*")
+        p.route("**/*", lambda route: self._voice_ab_route(route, tts_status=400))
+        p.goto(ORIGIN + "/voice_ab.html")
+        p.wait_for_function("document.querySelectorAll('.ab-retired').length > 0")
+        p.locator("#generateBtn").click()
+        p.wait_for_function(
+            "document.getElementById('generateStatus').textContent.includes('生成失败')", timeout=10000)
+        status = p.locator("#generateStatus").inner_text()
+        self.assertIn("HTTP 400", status)
+        self.assertIn("可重试", status)
+        self.assertGreater(p.locator(".ab-retired").count(), 0)
+        self.assertEqual(p.locator("#s0A").get_attribute("src"), "/api/tts/ab/a.wav")
+        self.assertFalse(p.locator("#generateBtn").is_disabled())
 
     def test_avatar_dialogs_have_names_and_operable_labels(self):
         p = self.page

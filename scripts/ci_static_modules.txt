@@ -25,6 +25,7 @@ tests.test_engine_health
 tests.test_engines_reconcile
 tests.test_branch_watch
 tests.test_preflight_kb
+tests.kb.test_vocab_aliases
 tests.test_logging_config
 tests.test_public_entry_probe
 tests.test_admin_metrics
@@ -46,3 +47,6 @@ tests.test_public_topology_static
 tests.test_tts_params
 tests.test_home_voice_entry_static
 tests.test_template_store
+tests.test_home_chat_entry
+tests.test_gate_log_parse
+tests.test_show_materials_relevance

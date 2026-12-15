@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from utils.logger import logger
+from host.minutes.meeting_titles import read_title
 
 DB_NAME = "meetings.db"
 
@@ -223,28 +224,39 @@ def _json_load(value, default):
 # ── meeting registry ─────────────────────────────────────────────
 
 def touch_meeting(meeting_key, meeting_id="", agenda=None, status="live",
-                  started_at=None, db_path=None, session_dir=None):
+                  started_at=None, db_path=None, session_dir=None,
+                  title=None, registry_root=None):
     """Create the run's row on first use; never reopens or rewrites a finished run."""
     conn = connect(_db(db_path))
     try:
         conn.execute(
             "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
-            "agenda_json, session_dir, created_at, updated_at) VALUES (?,?, '', ?, ?, ?, ?, ?, ?) "
+            "agenda_json, session_dir, created_at, updated_at) VALUES (?,?,?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(meeting_key) DO UPDATE SET "
             "status=CASE WHEN meetings.status='closed' THEN meetings.status ELSE excluded.status END, "
             "started_at=COALESCE(meetings.started_at, excluded.started_at), "
             "meeting_id=CASE WHEN excluded.meeting_id<>'' THEN excluded.meeting_id "
             "ELSE meetings.meeting_id END, "
             "agenda_json=excluded.agenda_json, "
+            "title=CASE WHEN meetings.title<>'' THEN meetings.title ELSE excluded.title END, "
             "session_dir=CASE WHEN excluded.session_dir<>'' THEN excluded.session_dir "
             "ELSE meetings.session_dir END, "
             "updated_at=excluded.updated_at",
-            (meeting_key, meeting_id or "", status or "live", started_at or now_iso(),
+            (meeting_key, meeting_id or "", _meeting_title(title, meeting_id, registry_root),
+             status or "live", started_at or now_iso(),
              json.dumps(agenda or [], ensure_ascii=False), session_dir or "",
              now_iso(), now_iso()),
         )
     finally:
         conn.close()
+
+
+def _meeting_title(title, meeting_id, registry_root=None):
+    """会议标题：显式入参优先，缺省按 meeting_id 只读查注册表；都没有就空串。"""
+    text = str(title or "").strip()
+    if text:
+        return text
+    return read_title(meeting_id, registry_root)
 
 
 def close_meeting(meeting_key, ended_at=None, title=None, db_path=None):
@@ -333,6 +345,21 @@ def list_meetings(limit=30, db_path=None):
         conn.close()
 
 
+_MINUTES_DOC_COLUMNS = (
+    "m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
+    "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
+    "d.generated_at"
+)
+# 一份“真纪要”必须有文件名和正文。排序键必须与 host_routes._minutes_stamp 一致：
+# 结束时间 → 纪要生成时间 → 开始时间 → 更新时间；否则目录的 latest 与正文接口会各说各话。
+_MINUTES_DOC_SOURCE = (
+    "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
+    "WHERE d.md_name IS NOT NULL AND d.md_name <> '' AND TRIM(d.markdown) <> '' "
+    "ORDER BY COALESCE(m.ended_at, d.generated_at, m.started_at, m.updated_at) DESC, "
+    "m.meeting_key DESC"
+)
+
+
 def list_minutes_docs(limit=30, db_path=None):
     """只有真正生成了纪要的会议，按会议时间倒序。
 
@@ -342,15 +369,26 @@ def list_minutes_docs(limit=30, db_path=None):
     conn = connect(_db(db_path))
     try:
         rows = conn.execute(
-            "SELECT m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
-            "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
-            "d.generated_at FROM meetings m "
-            "JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
-            "WHERE d.md_name IS NOT NULL AND d.md_name <> '' "
-            "ORDER BY COALESCE(m.ended_at, d.generated_at, m.updated_at) DESC LIMIT ?",
+            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_SOURCE} LIMIT ?",
             (int(limit),),
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def latest_minutes_doc(db_path=None):
+    """最新一份真纪要：与 list_minutes_docs 的首项同一查询、同一排序。
+
+    GET /api/host/minutes 不带 file、或 meeting_id 为共享键 default 时只认这份；
+    查不到就由调用方 404，绝不按 meeting_id 退回任意旧纪要。
+    """
+    conn = connect(_db(db_path))
+    try:
+        row = conn.execute(
+            f"SELECT {_MINUTES_DOC_COLUMNS}, d.markdown {_MINUTES_DOC_SOURCE} LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
     finally:
         conn.close()
 
@@ -390,9 +428,12 @@ def read_kb_queries(meeting_id, limit=200, db_path=None):
 
 
 class MinutesStore:
-    def __init__(self, root, session_dir=None, meeting_id="default", db_path=None):
+    def __init__(self, root, session_dir=None, meeting_id="default", db_path=None,
+                 registry_root=None):
         self.root = Path(root)
         self.meeting_id = str(meeting_id or "default")
+        # Meeting titles live in the instance registry, not in this db (read-only there).
+        self.registry_root = registry_root
         self.session_dir = Path(session_dir) if session_dir else self.root / (
             datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-structured"
         )
@@ -411,10 +452,11 @@ class MinutesStore:
                 _INITED.add(str(self.db_path))
                 self._inited = True
 
-    def touch_meeting(self, agenda=None, status="live", started_at=None):
+    def touch_meeting(self, agenda=None, status="live", started_at=None, title=None):
         self.ensure()
         touch_meeting(self.meeting_key, self.meeting_id, agenda, status,
-                      started_at, str(self.db_path), str(self.session_dir))
+                      started_at, str(self.db_path), str(self.session_dir),
+                      title=title, registry_root=self.registry_root)
 
     def key_for_meeting_id(self):
         """Latest run of this client's meeting_id (KB bridge helper)."""
@@ -638,6 +680,9 @@ class MinutesStore:
         agenda = (doc or {}).get("agenda") or []
         ended = iso_time(meeting.get("closed_at") or meeting.get("ended_at")
                          or (doc or {}).get("generated_at"))
+        # 标题来源：doc 自带 > 注册表（只读）；注册表只填空，不覆盖库里已有的非空值。
+        doc_title = str(meeting.get("title") or "").strip()
+        derived_title = "" if doc_title else read_title(self.meeting_id, self.registry_root)
         with self._lock:
             conn = connect(self.db_path)
             try:
@@ -662,10 +707,11 @@ class MinutesStore:
                 )
                 conn.execute(
                     "UPDATE meetings SET status='closed', ended_at=?, "
-                    "title=CASE WHEN ?<>'' THEN ? ELSE title END, agenda_json=?, "
+                    "title=CASE WHEN ?<>'' THEN ? "
+                    "WHEN title<>'' THEN title ELSE ? END, agenda_json=?, "
                     "meeting_id=CASE WHEN ?<>'' THEN ? ELSE meeting_id END, updated_at=? "
                     "WHERE meeting_key=?",
-                    (ended, str(meeting.get("title") or ""), str(meeting.get("title") or ""),
+                    (ended, doc_title, doc_title, derived_title,
                      json.dumps(agenda, ensure_ascii=False),
                      self.meeting_id, self.meeting_id, now_iso(), self.meeting_key),
                 )
@@ -728,8 +774,9 @@ def lookup_markdown(md_name=None, meeting_id=None, db_path=None):
                 "ORDER BY d.generated_at DESC LIMIT 1", (meeting_id,)
             ).fetchone()
         else:
+            # 与 list_minutes_docs / latest_minutes_doc 同源；缺省也不能退回任意旧纪要。
             row = conn.execute(
-                "SELECT markdown FROM minutes_docs ORDER BY generated_at DESC LIMIT 1"
+                f"SELECT d.markdown {_MINUTES_DOC_SOURCE} LIMIT 1"
             ).fetchone()
         return row["markdown"] if row else ""
     finally:

@@ -111,3 +111,13 @@
     }
     .kon-foot { flex-wrap: wrap; }
 }
+
+/* #351：手机档把引导入口与弹层按钮的命中区补到 44×44；桌面保持原尺寸。 */
+@media (max-width: 820px) {
+    .kon-launcher {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; min-width: 44px;
+    }
+    .kon-btn, .kon-skip { min-height: 44px; }
+    .kon-prompt .kon-btn { min-height: 44px; }
+}

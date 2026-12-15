@@ -236,6 +236,47 @@ def _header_lookup(headers, name):
     return ""
 
 
+# WS 握手转发给上游时丢弃的逐跳/客户端头。X-Forwarded-* 必须由中继自己写：
+# 客户端自带的值既不能透传，也不能拿来推导公网 origin（#358）。
+_WS_DROPPED_REQUEST_HEADERS = frozenset({
+    "host", "authorization", "connection", "upgrade", "content-length",
+    "x-kunyu-voice-proof", "sec-websocket-extensions",
+    "x-forwarded-host", "x-forwarded-proto", "x-forwarded-for",
+})
+
+
+def public_forward_headers(public_origin):
+    """中继写给上游的受信转发头；来源只能是 ProxyConfig 的公网 origin。
+
+    未配置或格式不合法时返回空：应用侧保持原判据（公网舞台 WS 仍被 4403
+    拒绝），不会因为中继配置缺失而放宽。
+    """
+    if not public_origin:
+        return []
+    parsed = urlsplit(public_origin)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.path or parsed.query or parsed.fragment
+            or public_origin != "%s://%s" % (parsed.scheme, parsed.netloc)):
+        return []
+    return [("X-Forwarded-Host", parsed.netloc),
+            ("X-Forwarded-Proto", parsed.scheme)]
+
+
+def websocket_handshake_headers(upstream_path, upstream_host_header, client_headers,
+                                public_origin):
+    """上游 WS 握手头：剥离客户端 Host/X-Forwarded-*，再写中继自己的。"""
+    lines = ["GET %s HTTP/1.1" % upstream_path, "Host: %s" % upstream_host_header]
+    for key, value in client_headers:
+        if key.lower() in _WS_DROPPED_REQUEST_HEADERS:
+            continue
+        lines.append("%s: %s" % (key, value))
+    for name, value in public_forward_headers(public_origin):
+        lines.append("%s: %s" % (name, value))
+    lines.extend(["Upgrade: websocket", "Connection: Upgrade", "", ""])
+    return lines
+
+
 def rewrite_origins(body, public_base):
     return ORIGIN_RE.sub(public_base.encode(), body)
 
@@ -406,15 +447,9 @@ class Handler(BaseHTTPRequestHandler):
         cfg = self.config
         host, port = upstream
         scheme = cfg.tts_scheme if upstream == cfg.tts else cfg.app_scheme
-        host_header = "%s:%d" % (host, port)
-        lines = ["GET %s HTTP/1.1" % upstream_path, "Host: %s" % host_header]
-        for key, value in self.headers.items():
-            lower = key.lower()
-            if lower in ("host", "authorization", "connection", "upgrade", "content-length",
-                         "x-kunyu-voice-proof", "sec-websocket-extensions"):
-                continue
-            lines.append("%s: %s" % (key, value))
-        lines.extend(["Upgrade: websocket", "Connection: Upgrade", "", ""])
+        lines = websocket_handshake_headers(
+            upstream_path, "%s:%d" % (host, port), self.headers.items(),
+            cfg.deck_public_origin)
         request_bytes = "\r\n".join(lines).encode("latin-1", "replace")
 
         raw = None

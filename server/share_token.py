@@ -70,21 +70,57 @@ def configured() -> bool:
     return bool(_key())
 
 
-def public_base_url(env=None) -> str | None:
-    """会后分享链接的公网前缀；未配置或不是 http(s) 绝对地址返回 None（#253）。
+def public_base(env=None) -> tuple[str | None, str | None]:
+    """(公网前缀, 问题)；问题为 ``None`` / ``"missing"`` / ``"invalid"``。
 
-    只认显式配置的 ``KUNYU_PUBLIC_BASE_URL``，绝不回退到请求 Host：从内网/
-    回环签发时 ``request.scheme://request.host`` 会把 127.0.0.1 发给客户，
-    链接必然打不开。调用方拿到 None 时必须拒绝签发，而不是签一条坏链接。
+    只认显式配置的 ``KUNYU_PUBLIC_BASE_URL``：绝不回退到请求 Host，也不借用
+    ``KUNYU_HOME_CHAT_ENTRY_ORIGINS``（那是入口校验的配置，混用会造成隐性
+    耦合）。从内网/回环签发时 ``request.scheme://request.host`` 会把
+    127.0.0.1 发给客户，链接必然打不开；调用方拿到 None 时必须拒绝签发，
+    而不是签一条坏链接（#253）。问题分类只给服务端日志与状态出口，不进
+    终端用户错误体（#378）。
     """
     environ = os.environ if env is None else env
     raw = str(environ.get(PUBLIC_BASE_ENV) or "").strip()
     if not raw:
-        return None
+        return None, "missing"
     parts = urlsplit(raw)
     if parts.scheme not in ("http", "https") or not parts.netloc:
-        return None
-    return raw.rstrip("/")
+        return None, "invalid"
+    # 只接受裸前缀：用户信息/查询/片段会原样拼进每条客户链接。
+    if parts.username or parts.password or parts.query or parts.fragment:
+        return None, "invalid"
+    return raw.rstrip("/"), None
+
+
+def public_base_url(env=None) -> str | None:
+    """兼容入口：合法的公网前缀，或 None（未配置/非法，见 ``public_base``）。"""
+    return public_base(env)[0]
+
+
+_warned_base_problems: set[str] = set()
+
+
+def warn_public_base_once(problem: str) -> None:
+    """公网入口不可用的服务端告警（按问题类型去重；变量名只留在日志）。
+
+    #378：面向用户的错误体不再带 ``KUNYU_PUBLIC_BASE_URL``，管理员从这条
+    WARNING 看缺什么/配错什么。
+    """
+    tag = problem if problem in ("missing", "invalid") else "invalid"
+    if tag in _warned_base_problems:
+        return
+    _warned_base_problems.add(tag)
+    if tag == "missing":
+        logger.warning(
+            "%s 未配置：会后客户分享链接拒绝签发（不回退请求 Host/入口来源）",
+            PUBLIC_BASE_ENV,
+        )
+    else:
+        logger.warning(
+            "%s 不是可用的公网前缀（需 http(s) 绝对地址，且不含用户信息/"
+            "查询/片段）：拒绝签发分享链接", PUBLIC_BASE_ENV,
+        )
 
 
 def _ttl_sec(ttl_sec=None) -> int:

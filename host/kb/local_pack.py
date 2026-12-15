@@ -37,6 +37,7 @@ from typing import Dict, List, Optional, Tuple, Union
 from utils.logger import logger
 from utils.llm_compat import thinking_off_extra_body
 
+from host import vocab
 from host.kb.base import (
     Evidence,
     default_evidence_chars,
@@ -155,16 +156,20 @@ _QUESTION_NOISE = tuple(sorted(set((
 )), key=len, reverse=True))
 
 
-def content_query(text: str) -> str:
+def content_query(text: str, aliases: Optional[Dict[str, str]] = None) -> str:
     """normalize_query + drop question scaffolding, for BM25 scoring only.
 
-    Cache keys still use ``normalize_query`` so prefetch and retrieve keep
-    sharing one entry for the same spoken question.
+    ``aliases`` is the meeting glossary's synonym map (#324): a spoken variant
+    becomes its canonical term *before* tokenization, so BM25 looks for the
+    spelling the documents use. Cache keys still use ``normalize_query`` so
+    prefetch and retrieve keep sharing one entry for the same spoken question.
     """
     value = normalize_query(text)
     for word in _QUESTION_NOISE:
         value = value.replace(word, " ")
     cleaned = re.sub(r"\s+", " ", value).strip()
+    if aliases:
+        return vocab.apply_aliases(cleaned or normalize_query(text), aliases)
     return cleaned or normalize_query(text)
 
 
@@ -218,6 +223,27 @@ def _invalidate(root: Union[str, _CacheScope], meeting_id: str) -> int:
             removed += 1
     return removed
 
+
+def invalidate_query_cache(meeting_id: Optional[str] = None) -> int:
+    """Drop cached query results after a glossary write (#324).
+
+    Alias expansion happens inside ``_score``/``content_query``; a cached
+    answer from before the edit would keep the old spelling for its TTL.
+    ``meeting_id=None`` means the global layer changed and every meeting's
+    cached answers may be stale, so the whole query cache goes.
+    """
+    removed = 0
+    with _CACHE_LOCK:
+        keys = [k for k in _QUERY_CACHE if meeting_id is None or k[1] == meeting_id]
+        for key in keys:
+            _QUERY_CACHE.pop(key, None)
+            removed += 1
+        if meeting_id is None:
+            _QUERY_GENERATIONS.clear()
+        else:
+            for scope in {k[0] for k in _QUERY_GENERATIONS if k[1] == meeting_id}:
+                _QUERY_GENERATIONS.pop((scope, meeting_id), None)
+    return removed
 
 
 def _lock_for(root: str, meeting_id: str) -> threading.Lock:
@@ -990,7 +1016,9 @@ class LocalPackProvider:
         index = self._load_index(meeting_id)
         if not index or not index["chunks"]:
             return []
-        qtokens = set(tokens(content_query(query)))
+        # 会议术语表把口语变体换成规范写法后再分词（#324）；缓存键仍用
+        # normalize_query，同一句问法在 prefetch/retrieve 间共享。
+        qtokens = set(tokens(content_query(query, vocab.aliases(meeting_id))))
         if not qtokens:
             return []
         n = len(index["chunks"])

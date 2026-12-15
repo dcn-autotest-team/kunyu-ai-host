@@ -28,10 +28,12 @@ import asyncio
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 import uuid
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -81,18 +83,93 @@ def _authorized(request: web.Request, ws: bool = False) -> bool:
         provided = request.headers.get("X-Control-Token", "")
     return hmac.compare_digest(str(provided), token)
 
+
+_LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})
+# 受信分支只接受 http(s)/ws(s) Origin；默认端口按 scheme 对齐。
+_DEFAULT_ORIGIN_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
+_AUTHORITY_RE = re.compile(r"^(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::([0-9]{1,5}))?$")
+
+
+def _loopback_peer(request: web.Request) -> bool:
+    """直连 TCP 对端是否为回环地址（公网路径中继到 8010 的唯一受信连接）。"""
+    transport = request.transport
+    if transport is None:
+        return False
+    try:
+        peer = transport.get_extra_info("peername")
+    except Exception:  # noqa: BLE001 - 已关闭/不可读的传输一律不采信
+        return False
+    if isinstance(peer, (tuple, list)):
+        peer = peer[0] if peer else None
+    return isinstance(peer, str) and peer in _LOOPBACK_PEERS
+
+
+def _parse_authority(value: str):
+    """``host[:port]`` → ``(小写 host, port|None)``；userinfo/空值/坏端口返回 None。"""
+    match = _AUTHORITY_RE.fullmatch((value or "").strip())
+    if match is None:
+        return None
+    host = (match.group(1) or match.group(2) or "").lower()
+    if not host:
+        return None
+    raw_port = match.group(3)
+    if raw_port is None:
+        return host, None
+    port = int(raw_port)
+    return (host, port) if 0 < port <= 65535 else None
+
+
+def _trusted_forwarded_host(request: web.Request) -> Optional[str]:
+    """仅当 peer 是回环、且恰好一条格式合法的 X-Forwarded-Host 时采信它。
+
+    8010 同时监听内网网卡；内网客户端直连时 peer 不是回环，带的同名头一律
+    忽略，退回原判据。
+    """
+    if not _loopback_peer(request):
+        return None
+    values = request.headers.getall("X-Forwarded-Host", [])
+    if len(values) != 1 or _parse_authority(values[0]) is None:
+        return None
+    return values[0].strip()
+
+
+def _forwarded_origin_matches(origin: str, forwarded_host: str) -> bool:
+    """Origin 与受信 X-Forwarded-Host 同源；忽略大小写，默认端口 80/443 等价。"""
+    parsed = urlsplit(origin)
+    if parsed.username is not None or parsed.password is not None or not parsed.netloc:
+        return False
+    scheme = parsed.scheme.lower()
+    default_port = _DEFAULT_ORIGIN_PORTS.get(scheme)
+    expected = _parse_authority(forwarded_host)
+    actual = _parse_authority(parsed.netloc)
+    if default_port is None or expected is None or actual is None:
+        return False
+    expected_port = expected[1] if expected[1] is not None else default_port
+    actual_port = actual[1] if actual[1] is not None else default_port
+    return actual[0] == expected[0] and actual_port == expected_port
+
+
 def _same_origin(request: web.Request) -> bool:
     """浏览器舞台页的 Origin 必须与请求 Host 同源；非浏览器客户端无 Origin。
 
     无令牌的内网演示部署（#177 尚未切换默认鉴权）不能靠 token 区分匿名连接，
     但浏览器跨站脚本一定会带 Origin，这条挡掉"任意网页借访客浏览器点亮舞台"。
     带 token 的合法跨源控制不在此限制内。
+
+    公网 ``/kunyu`` 路径中继把 Host 改写成回环上游，舞台页的 document origin
+    是中继的公网地址。中继只在 WS 握手写入自己的 ``X-Forwarded-Host``（来源
+    是它配置的公网 origin）；这里只在 peer 是回环、且该头格式合法时改用它，
+    其余情况退回「Origin netloc == request.host」原判据（#358）。
     """
     origin = (request.headers.get("Origin") or "").strip()
     if not origin:
         return True
+    if origin.lower() == "null":
+        return False
     try:
-        from urllib.parse import urlsplit
+        forwarded = _trusted_forwarded_host(request)
+        if forwarded is not None:
+            return _forwarded_origin_matches(origin, forwarded)
         return (urlsplit(origin).netloc or "").lower() == request.host.lower()
     except ValueError:
         return False

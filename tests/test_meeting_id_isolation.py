@@ -156,7 +156,7 @@ class MinutesIsolationTest(_TmpDbMixin, unittest.IsolatedAsyncioTestCase):
         body = await resp.text()
         self.assertIn("meeting A minutes", body)
 
-    async def test_no_meeting_id_legacy_falls_back_to_latest(self):
+    async def test_no_meeting_id_returns_latest_minutes(self):
         resp = await self.client.get("/api/host/minutes")
         self.assertEqual(resp.status, 200)
         body = await resp.text()

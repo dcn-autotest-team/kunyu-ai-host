@@ -7,6 +7,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -46,6 +47,37 @@ class PublicBaseUrlTest(unittest.TestCase):
                     "ftp://kunyu.example.com", "//kunyu.example.com"):
             self.assertIsNone(share_token.public_base_url(
                 {share_token.PUBLIC_BASE_ENV: bad}), bad)
+
+    def test_userinfo_query_fragment_are_rejected(self):
+        # 这些值会原样拼进每条客户链接：用户信息会泄露凭据，查询/片段会断链。
+        for bad in ("https://user:pass@kunyu.example.com",
+                    "https://kunyu.example.com/kunyu?x=1",
+                    "https://kunyu.example.com/kunyu#top"):
+            self.assertIsNone(share_token.public_base_url(
+                {share_token.PUBLIC_BASE_ENV: bad}), bad)
+
+    def test_problem_classification_is_internal_only(self):
+        # #378：missing/invalid 只给服务端日志与状态出口，不进用户错误体。
+        self.assertEqual(share_token.public_base({}), (None, "missing"))
+        self.assertEqual(share_token.public_base(
+            {share_token.PUBLIC_BASE_ENV: "  "}), (None, "missing"))
+        self.assertEqual(share_token.public_base(
+            {share_token.PUBLIC_BASE_ENV: "ftp://kunyu.example.com"}),
+            (None, "invalid"))
+        self.assertEqual(share_token.public_base(
+            {share_token.PUBLIC_BASE_ENV: "https://kunyu.example.com/"}),
+            ("https://kunyu.example.com", None))
+
+    def test_warn_public_base_once_dedupes_by_problem(self):
+        with mock.patch.object(share_token, "_warned_base_problems", set()), \
+                self.assertLogs("kunyu.share_token", level="WARNING") as logs:
+            share_token.warn_public_base_once("missing")
+            share_token.warn_public_base_once("missing")
+            share_token.warn_public_base_once("invalid")
+            share_token.warn_public_base_once("invalid")
+        self.assertEqual(len(logs.output), 2, logs.output)
+        for line in logs.output:
+            self.assertIn("KUNYU_PUBLIC_BASE_URL", line)
 
     def test_reads_process_environment_when_env_omitted(self):
         old = os.environ.pop(share_token.PUBLIC_BASE_ENV, None)

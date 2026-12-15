@@ -17,7 +17,7 @@ body.motion-demo {
     --c-text: var(--s-text, #F5F7FA);
     --c-text-2: var(--s-muted, #BAC2CC);
     --c-text-3: var(--s-dim, #8A929E);
-    --c-text-4: #6E7480;
+    --c-text-4: #9AA0AC;
     --c-mono: var(--s-mono, Consolas, monospace);
     --c-pgm: var(--s-red, #E11D2E);
 }
