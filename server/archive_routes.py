@@ -32,6 +32,7 @@ from host.minutes import actions as minute_actions
 from host.minutes.meeting_titles import ID_RE as REGISTRY_ID_RE, read_title
 from host.minutes.store import connect, resolve_db
 from server import deck_routes
+from server.archive_ids import ArchiveIdError, archive_meeting_id
 from utils.logger import logger
 from utils.recording import find_recording, recording_name
 
@@ -41,7 +42,6 @@ ARCHIVE_RECORDS = web.AppKey("archive_records", object)
 ARCHIVE_REGISTRY = web.AppKey("archive_registry", object)
 ARCHIVE_SLOT = web.AppKey("archive_slot", asyncio.Semaphore)
 
-MEETING_ID_MAX = 200
 TITLE_MAX = 300
 COMPONENT_MAX = 72          # 单个路径段字符上限（再按 UTF-8 字节兜底）
 COMPONENT_BYTES = 180
@@ -57,20 +57,6 @@ _SAFE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff
 
 # ── 参数与文件名 ────────────────────────────────────────────────
 
-def normalize_meeting_id(raw) -> str:
-    """会议 id：非空、≤200 字符、不含路径分隔符/控制字符/`..`。"""
-    if not isinstance(raw, str):
-        raise ValueError("meeting_id 需为字符串")
-    mid = raw.strip()
-    if not mid:
-        raise ValueError("meeting_id 不能为空")
-    if len(mid) > MEETING_ID_MAX:
-        raise ValueError(f"meeting_id 不能超过 {MEETING_ID_MAX} 字符")
-    if "/" in mid or "\\" in mid or ".." in mid:
-        raise ValueError("meeting_id 含非法路径字符")
-    if any(unicodedata.category(ch) in {"Cc", "Cf", "Cs"} for ch in mid):
-        raise ValueError("meeting_id 含控制字符")
-    return mid
 
 
 def _truncate_bytes(text: str, limit: int) -> str:
@@ -382,10 +368,15 @@ def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note
 
 def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
                   records_root, registry_root: Path, workdir: Path) -> dict:
-    """把一场会写进 workdir/archive.zip，返回清单与下载名。同步函数，供线程池调用。"""
+    """把一场会写进 workdir/archive.zip，返回清单与下载名。同步函数，供线程池调用。
+
+    包内所有身份字段（meta/README/响应头）回填 **row 的实际 meeting_id**，
+    不回声请求参数：调用方据此核对「拿到的是不是自己要的那场会」（#427）。
+    """
+    served_id = str(row.get("meeting_id") or meeting_id)
     title = str(row.get("title") or "").strip()[:TITLE_MAX]
     if not title:
-        title = read_title(meeting_id, registry_root)
+        title = read_title(served_id, registry_root)
     meeting_key = str(row.get("meeting_key") or "")
     exported_at = datetime.now().isoformat(timespec="seconds")
     manifest = []
@@ -465,7 +456,7 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
                   if not decks else "文稿目录里没有可读的页图")
         add_text("materials/", "", status="missing", reason=reason)
 
-    recording, reason = _recording(meeting_id, registry_root, records_root)
+    recording, reason = _recording(served_id, registry_root, records_root)
     if recording is not None:
         add_file("recording.mp4", recording)
     else:
@@ -475,9 +466,9 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
                      "reason": None})
     material_note = (f"{len(decks)} 个文稿 / {len(pages)} 页"
                      "（原始 PPT/PDF 未留存，包内为已渲染页图）") if decks else ""
-    readme = _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note)
+    readme = _readme(title, served_id, meeting_key, exported_at, manifest, material_note)
     meta = {
-        "meeting_id": meeting_id,
+        "meeting_id": served_id,
         "meeting_key": meeting_key,
         "title": title,
         "status": row.get("status") or "",
@@ -507,7 +498,7 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
     missing = sum(1 for item in manifest if item["status"] == "missing")
     return {"path": zip_path, "size": zip_path.stat().st_size, "filename": filename,
             "ascii_name": ascii_name, "manifest": manifest, "missing": missing,
-            "readme": readme}
+            "readme": readme, "meeting_id": served_id}
 
 
 # ── HTTP ────────────────────────────────────────────────────────
@@ -519,9 +510,9 @@ def _error(status, code, message):
 
 async def meeting_archive(request: web.Request) -> web.StreamResponse:
     try:
-        meeting_id = normalize_meeting_id(request.query.get("meeting_id"))
-    except ValueError as exc:
-        return _error(400, "invalid", str(exc))
+        meeting_id = archive_meeting_id(request.query.get("meeting_id"))
+    except ArchiveIdError as exc:
+        return _error(400, exc.code, str(exc))
     db_path = request.app.get(ARCHIVE_DB)
     decks_root = Path(request.app[ARCHIVE_DECKS])
     records_root = request.app.get(ARCHIVE_RECORDS)
@@ -557,6 +548,7 @@ async def meeting_archive(request: web.Request) -> web.StreamResponse:
                 f'attachment; filename="{result["ascii_name"]}"; '
                 f"filename*=UTF-8''{quote(result['filename'], safe='')}"
             ),
+            "X-Archive-Meeting-Id": result["meeting_id"],
             "X-Archive-Missing-Items": str(result["missing"]),
         }
         response = web.StreamResponse(status=200, headers=headers)
