@@ -215,7 +215,13 @@ _OWNER_PATTERNS = (
 # A direct request ("张三明天提交") can support a proposed model owner;
 # avoid guessing owners for generic fallback text such as "方案完成".
 _MODEL_PATTERNS = _OWNER_PATTERNS + (re.compile(rf"^{_NAME}{_LEAD}{_OTHER_ACTION}"),)
-_OWNER_QUESTION = re.compile(rf"\?|还是|或.{{0,12}}{_ACTION}|(?:吗|呢|吧|么)\s*(?:[,。!;]|$)")
+# A name before the verb is not enough if the sentence leaves the assignment
+# open or withdraws it. Choices between objects ("设备表或纪要") are fine.
+_UNRESOLVED_ASSIGNMENT = re.compile(
+    rf"\?|还是|或.{{0,12}}(?:负责人|{_ACTION})|(?:吗|呢|吧|么)\s*(?:[,。!;]|$)|"
+    r"(?:负责人|人选)\s*(?:是|为|:)?\s*(?:还|尚)?[暂未没待另](?:定|确定|确认|指定|安排|分配)|"
+    r"(?:已|被)(?:撤回|撤销|取消|作废)了?\s*(?:[,。!;]|$)"
+)
 _UNCERTAIN_OWNER = re.compile(
     r"并非|无需|避免|禁止|严禁|拒绝|撤回|建议|可能|考虑|能否|是否|假如|如果|或|谁|待定|待确认|待分配|尚无|暂无|空缺|没定|没选"
 )
@@ -237,7 +243,7 @@ def _owner_context(text, quote):
     boundaries = ",，。!?！？;；\n"
     if quote[-1] not in "。!?！？;；\n":
         tail = re.split(r"[。!！;；\n]", text[end:], maxsplit=1)[0]
-        if _OWNER_QUESTION.search(norm_text(tail)):
+        if _UNRESOLVED_ASSIGNMENT.search(norm_text(tail)):
             return ""  # "小王负责，还是小林负责" clipped before the comma.
     if quote[0] not in boundaries:
         while start and text[start - 1] not in boundaries:
@@ -268,7 +274,7 @@ def _named_owners(text, patterns=_OWNER_PATTERNS):
     value = norm_text(str(text or "").replace("\n", "。"))
     for sentence in re.split(r"(?<=[。!?;])", value):
         sentence = sentence.strip().rstrip("。!;")
-        if _OWNER_QUESTION.search(sentence):
+        if _UNRESOLVED_ASSIGNMENT.search(sentence):
             continue
         for clause in sentence.split(","):
             name = _owner_in_clause(clause.strip(), patterns)

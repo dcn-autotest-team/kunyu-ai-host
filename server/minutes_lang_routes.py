@@ -183,9 +183,14 @@ def _split_units(markdown: str):
 
 def _translate_one(engine, unit, lang, meeting_id):
     try:
-        return engine.translate(
+        result = engine.translate(
             unit.body, lang, meeting_id=meeting_id or None,
             context=list(unit.context), final=True)
+        # 引擎严格重试仍未命中指定译法时，不把不合规译文交给导出。
+        if result.get("terms") and result.get("terms_enforced") is False:
+            return {**result, "translation": "", "translation_unavailable": True,
+                    "reason": "term_not_enforced"}
+        return result
     except Exception as exc:  # containment: a minutes GET must never 500
         return {"original": unit.body, "translation": "", "lang": lang,
                 "translation_unavailable": True, "cached": False,
@@ -207,19 +212,21 @@ def _join_translations(parts, lang):
 
 
 def _apply(markdown, units, results, lang):
-    """Replace whole lines whose every chunk translated; otherwise keep original."""
+    """Return the rendered Markdown and count only chunks in fully replaced lines."""
+    translated = 0
     lines = str(markdown or "").split("\n")
     by_line = {}
     for unit, result in zip(units, results):
         by_line.setdefault(unit.line, []).append((unit, result))
     for line_index, pairs in by_line.items():
-        if not all(not result.get("translation_unavailable") and result.get("translation")
+        if not all(not result.get("translation_unavailable") and str(result.get("translation") or "").strip()
                    for _, result in pairs):
             continue
         text = _join_translations([result["translation"] for _, result in pairs], lang)
         if text:
             lines[line_index] = pairs[0][0].prefix + text
-    return "\n".join(lines)
+            translated += len(pairs)
+    return "\n".join(lines), translated
 
 
 async def _translate_markdown(markdown, lang, meeting_id, engine):
@@ -227,15 +234,18 @@ async def _translate_markdown(markdown, lang, meeting_id, engine):
     units, paragraphs = _split_units(markdown)
     allowed = [unit for unit in units
                if unit.paragraph <= MAX_PARAGRAPHS and unit.order < MAX_UNITS]
+    # 单元上限可能切在长行中间。不能用前半句的译文替换整行、丢掉后半句。
+    if len(allowed) < len(units):
+        cutoff_line = units[len(allowed)].line
+        while allowed and allowed[-1].line == cutoff_line:
+            allowed.pop()
     started = time.perf_counter()
     results = []
     if allowed and lang in _TRANSLATE_LANGS:
         loop = asyncio.get_running_loop()
         future = _JOB_POOL.submit(_run_batch, engine, allowed, lang, meeting_id)
         results = await asyncio.wrap_future(future)
-    translated = sum(1 for result in results
-                     if not result.get("translation_unavailable")
-                     and result.get("translation"))
+    md, translated = _apply(markdown, allowed, results, lang) if results else (markdown, 0)
     cached = sum(1 for result in results if result.get("cached"))
     failures = len(results) - translated
     if failures:
@@ -244,16 +254,13 @@ async def _translate_markdown(markdown, lang, meeting_id, engine):
         logger.warning(
             "[MINUTES-LANG] %d/%d 段翻译失败（lang=%s meeting=%s 首位原因=%s）",
             failures, len(results), lang, meeting_id or "-", reason or "unknown")
-    md = markdown
-    if translated:
-        md = _apply(markdown, allowed, results, lang)
     return {
         "md": md,
         "translated": translated,
         "total": len(units),
         "attempted": len(results),
         "truncated": len(allowed) < len(units),
-        "translation_unavailable": bool(allowed) and translated == 0,
+        "translation_unavailable": bool(units) and translated == 0,
         "cached": cached,
         "paragraphs": paragraphs,
         "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),

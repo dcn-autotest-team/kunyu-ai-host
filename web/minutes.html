@@ -151,6 +151,19 @@
             cursor: pointer; text-decoration: none; font-family: inherit;
         }
         .tab.is-active { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+        .translation-tools {
+            width: min(920px, 100%); margin: 12px auto 0; display: flex; align-items: center;
+            flex-wrap: wrap; gap: 8px; font-weight: 600;
+        }
+        .translation-tools[hidden], .translation-tools [hidden], #bilingualTab[hidden] { display: none; }
+        .translation-tools .btn { min-height: 44px; font-size: 13px; }
+        .translation-tools select.btn { font-size: 16px; }
+        #translationStatus { color: var(--kt-text-2, var(--zinc-700)); font-weight: 400; }
+        #translationBody { font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+        #translationBody section + section { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 24px; }
+        #translationBody h2 { margin: 0 0 12px; color: var(--kt-red-ink, var(--red)); font-size: 16px; }
+        #translationBody h3 { margin: 18px 0 6px; font-size: 17px; }
+        #translationBody p { margin: 6px 0; white-space: pre-wrap; }
         .paper-wrap { padding: 16px 0 0; }
         .paper {
             position: relative; width: min(920px, 100%); margin: 0 auto; padding: 38px 46px 32px;
@@ -329,14 +342,15 @@
             .empty-actions .btn { min-height: 44px; }
             .empty-art { justify-self: center; max-width: 220px; }
             .tabs { padding: 0 4px; overflow-x: auto; }
-            .tab { flex: 0 0 auto; }
+            .tab { flex: 1 0 auto; height: 44px; padding: 0 6px; }
             /* 顶栏多了一个「复制全文」，窄屏下换行排列，避免横向溢出。 */
             .actions { width: 100%; flex-wrap: wrap; }
             .actions .btn { flex: 1 1 auto; justify-content: center; }
             .toast { bottom: 16px; font-size: 12px; }
         }
         @media print {
-            .topline, .bar, .rail, .tabs, .toast, .act-card { display: none; }
+            .topline, .bar, .rail, .tabs, .toast, .act-card, .translation-tools { display: none; }
+            #translationBody section + section { break-before: page; border: 0; margin: 0; padding: 0; }
             body { background: #FFFFFF; }
             .shell { display: block; padding: 0; }
             .paper-wrap { padding: 0; }
@@ -440,6 +454,19 @@
             <button type="button" class="tab is-active" data-view="summary" role="tab" disabled aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
             <button type="button" class="tab" data-view="transcript" role="tab" disabled aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
             <button type="button" class="tab" data-view="actions" role="tab" disabled aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
+            <button type="button" class="tab" data-view="bilingual" role="tab" id="bilingualTab" hidden disabled aria-selected="false" onclick="showMinutesView('bilingual')">双语全文</button>
+        </div>
+        <div id="translationTools" class="translation-tools" hidden>
+            <label for="minutesLanguage">译文语言</label>
+            <select id="minutesLanguage" class="btn">
+                <option value="">仅看原文</option>
+                <option value="en">英语 · English</option>
+                <option value="ja">日语 · 日本語</option>
+                <option value="ko">韩语 · 한국어</option>
+            </select>
+            <button type="button" class="btn" id="saveTranslation" hidden>导出双语 TXT</button>
+            <button type="button" class="btn" id="retryTranslation" hidden>重试翻译</button>
+            <span id="translationStatus" role="status"></span>
         </div>
         <div class="archive-state" id="archiveState" role="status" aria-live="polite" hidden>
             <div class="archive-state-title" id="archiveStateTitle"></div>
@@ -448,6 +475,7 @@
         <div class="paper-wrap">
             <article class="paper" id="paper" aria-live="polite">
                 <div id="paperBody"><div class="empty">正在读取纪要…</div></div>
+                <div id="translationBody" hidden></div>
             </article>
             <section class="act-card" id="actionsPanel" aria-labelledby="actionsTitle" hidden>
                 <div class="act-head">
@@ -469,6 +497,7 @@
 <div class="toast" id="copyToast" role="status" aria-live="polite"></div>
 
 <script src="/assets/minutes-doc.js"></script>
+<script src="/assets/minutes-translation.js"></script>
 <script>
 (function () {
     'use strict';
@@ -480,7 +509,10 @@
     const railFoot = document.getElementById('railFoot');
     const railSearch = document.getElementById('railSearch');
     const archiveButton = document.getElementById('downloadArchive');
-    const VIEW_TITLES = { summary: '会议纪要', transcript: '文字记录', actions: '主持过程' };
+    const VIEW_TITLES = { summary: '会议纪要', transcript: '文字记录', actions: '主持过程', bilingual: '双语全文' };
+    const translation = window.createMinutesTranslation?.({
+        download: triggerArchiveDownload, clearFeedback: clearCopyFeedback
+    });
     const initialFile = new URLSearchParams(location.search).get('file') || '';
 
     let items = [];
@@ -1298,10 +1330,10 @@
     document.getElementById('copyMinutes').addEventListener('click', () => {
         const token = ++copySeq;
         let text = (paper.innerText || '').trim();
-        if (actionState === 'ready' && actionRows.length && window.minutesActionMarkdown) {
+        if (view !== 'bilingual' && actionState === 'ready' && actionRows.length && window.minutesActionMarkdown) {
             text += '\n\n## 待办（action）\n' + window.minutesActionMarkdown(actionRows);
         }
-        const label = VIEW_TITLES[view];
+        const label = view === 'bilingual' ? translation.copyLabel() : VIEW_TITLES[view];
         if (!text) return showToast('还没有可复制的内容', 'bad');
         showToast('正在复制' + label + '…', 'pending');
         copyMinutesText(text, token).then(() => {
@@ -1318,10 +1350,15 @@
         if (next && next !== view) clearCopyFeedback();
         view = next || view;
         if (!markdown) return;
-        paperBody.replaceChildren(renderMinutesMarkdown(markdown, {
-            view: view,
-            hideTodos: actionState === 'ready',
-        }));
+        const bilingual = view === 'bilingual' && Boolean(translation);
+        translation?.show(bilingual);
+        paperBody.hidden = bilingual;
+        if (!bilingual) {
+            paperBody.replaceChildren(renderMinutesMarkdown(markdown, {
+                view: view,
+                hideTodos: actionState === 'ready',
+            }));
+        }
         renderActionsPanel();
         document.querySelectorAll('.tab').forEach(tab => {
             const active = tab.dataset.view === view;
@@ -1404,6 +1441,8 @@
         const token = ++seq;
         clearCopyFeedback();
         currentFile = requested;
+        translation?.reset();
+        paperBody.hidden = false;
         highlightRail();
         // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
         markdown = '';
@@ -1452,6 +1491,12 @@
             const headerMeetingId = (response.headers.get('X-Minutes-Meeting-Id') || '').trim();
             if (headerMeetingId) setArchiveMeeting(headerMeetingId);
             markdown = text;
+            // 缺省入口也固定到本次正文的文件名，不在翻译时重取“最新一场”。
+            const sourceFile = requested || response.headers.get('X-Minutes-File') || '';
+            translation?.setSource({
+                markdown, file: sourceFile, url: docUrl(sourceFile),
+                meetingId: headerMeetingId || meetingIdOf(sourceFile)
+            });
             renderView(view);
             setDocReady(true);
             if (actionMeetingId) loadActions(actionMeetingId);

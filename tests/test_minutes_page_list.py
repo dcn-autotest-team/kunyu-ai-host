@@ -196,7 +196,7 @@ class MinutesPageTest(unittest.TestCase):
         page.wait_for_function("() => document.querySelectorAll('#railList .rail-item').length === 1")
         self.assertEqual(page.get_attribute("#railList .rail-item", "data-file"),
                          "20261210-191304-322744.md")
-        self.assertIn("筛选出 1 / 4 份", page.inner_text("#railSub"))
+        self.assertEqual(page.inner_text("#railSub").strip(), "最近 4 份中筛出 1 份")
         page.fill("#railSearch", "")
         page.wait_for_function("() => document.querySelectorAll('#railList .rail-item').length === 4")
         self.assertEqual(errors, [])
@@ -207,7 +207,7 @@ class MinutesPageTest(unittest.TestCase):
         page.wait_for_selector("#railList .rail-item", timeout=10000)
         page.fill("#railSearch", "不存在的议程")
         page.wait_for_selector("#railList .rail-empty", timeout=5000)
-        self.assertEqual(page.inner_text("#railSub").strip(), "没有匹配的纪要")
+        self.assertEqual(page.inner_text("#railSub").strip(), "最近 4 份里没有匹配")
         self.assertEqual(page.inner_text("#railCount").strip(), "0")
         self.assertEqual(errors, [])
         context.close()

@@ -1,5 +1,19 @@
 # 会后双语纪要接口（`GET /api/host/minutes?lang=`，#328 后半）
 
+## 主持人的「双语全文」
+
+1. 在 `minutes.html` 打开一场纪要，点「双语全文」。此时只显示原文，不请求模型。
+2. 选择英语、日语或韩语。使用现有受保护的纪要接口，按已打开的文件请求；
+   有本场 ID 时一并带上供术语表使用。首译等待时原文仍可读。切换会议不沿用上场译文；
+   切回「仅看原文」或切走视图会取消未完成的页面请求并忽略迟到的结果。
+3. 译文、原文分两节显示。可复制、打印或下载含两节的 UTF-8 TXT。部分译文会在
+   页面、正文标题与 TXT 文件名中标识；失败时不提供假双语下载，可以重试。
+   这是一份**完整纪要**，可包含逐字记录，不是公开分享稿；不会修改原文、归档包或分享链接。
+
+本次不改公开分享范围。现有签名允许读取指定场次的公开纪要，不等同于主持人翻译授权。
+若后续支持将主持人选定的双语稿分享给外宾，应先预览、明确勾选本次分享的译文版本，且可撤销。
+不能让访客代为请求主持人接口，也不能默认扩大既有链接可读的内容。
+
 ## 契约
 
 `GET /api/host/minutes` 新增可选查询参数 `lang`；路由、鉴权与解析逻辑仍由
@@ -73,7 +87,10 @@
 - 翻译服务不可达/超时/熔断：HTTP **200**，`data.md` 保持原文，
   `data.translation_unavailable=true`；失败原因（`timeout`、`circuit_open`、
   `llm_error` 等）只写日志 `[MINUTES-LANG] … 首位原因=…`，**不写响应**，绝不 500。
-- 同一行有多块时，任一块失败就整行保留原文，避免半句混排。
+- 同一行有多块时，任一块失败就整行保留原文，避免半句混排。`attempted` 统计实际请求的单元，
+  `translated` 只统计整行实际替换的单元。若只有原文，不提供双语下载。上限切在长行中间时，
+  整行留原文，不消耗前半句的额度。术语表的指定译法经引擎严格重试后仍未被采用时，
+  同样保留这一行的原文，不把错误术语当成完整译文导出。
 - 部分失败（例如只有几行超时）：成功的行照常替换，失败的行保留原文；
   只有**本次尝试的单元全部失败**才标 `translation_unavailable=true`，不把部分
   成功说成整体不可用。
@@ -84,11 +101,9 @@
   **19.121s**（真实 Magpie，单次 3s、并发 2）；命中缓存再请求 **0.009s**。
   这只在传 `lang` 时发生，不传 `lang` 的请求不受影响（中间件原样放行）；
   页面切语言时应显示加载态，不要按普通 GET 的超时处理。
-- **`data.md` 是混合语义**：`translation_unavailable=true` 只表示“有段落未译”，
-  `data.md` 可能是「**部分译文 + 原文**」，**不是全译文**；`truncated=true`
-  同样表示部分译文（超段落/单元上限）。页面只有在 `translation_unavailable=false`
-  **且** `truncated=false` 时才可当全译文展示/导出，否则应标“部分译文”
-  （表格/代码围栏按设计保持原文；当前实现里全部尝试失败时 `md` 就是原文）。
+- **不要只看 `translation_unavailable`**：没有译出任何单元时只显示原文并提示不可用。
+  有译文但 `translated < total`、`truncated=true` 或 `translation_unavailable=true`
+  任一成立时，标记“部分译文”。表格和代码围栏按设计保留原文。
 - **简繁**：`zh-Hans` / `zh-Hant` 返回 **400 `unsupported_lang`**，
   `allowed=["en","ja","ko","zh"]`；仓库没有可信简繁字表，也**没有**用翻译模型
   冒充字形转换；待字表落地后再支持（见 issue `#328` 评论）。
@@ -97,6 +112,6 @@
 
 - 会中字幕：`docs/BILINGUAL-CAPTIONS.md`、`server/translate_routes.py`。
 - 纪要存储与解析：`host/minutes/store.py`、`server/host_routes.py`。
-- 回归：`tests/test_minutes_lang_routes.py`。
+- 回归：`tests/test_minutes_lang_routes.py`、`tests/test_minutes_translation_browser.py`。
 - 公开分享同款参数：`GET /api/public/minutes/{token}?lang=`（复用本模块的
   语言/翻译实现，另有限次与缓存命中口径）见 `docs/PUBLIC-MINUTES-LANG.md`。
