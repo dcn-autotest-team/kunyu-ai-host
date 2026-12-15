@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unicodedata
 import zipfile
 from datetime import datetime
@@ -50,6 +52,10 @@ COMPONENT_MAX = 72          # 单个路径段字符上限（再按 UTF-8 字节�
 COMPONENT_BYTES = 180
 CHUNK = 64 * 1024
 _PDF_TIMEOUT = 45
+_RECORDING_TIMEOUT = 5
+_FRAME_MD5 = re.compile(
+    rb"0,\s*-?\d+,\s*-?\d+,\s*\d+,\s*[1-9]\d*,\s*[0-9a-f]{32}(?=\s*(?:,|$))", re.I,
+)
 # 由 minutes.md 产 PDF：pandoc + 至少一个引擎，缺一不可（#426）。
 _PDF_ENGINES = ("pdflatex", "xelatex", "wkhtmltopdf", "weasyprint")
 _CHROMIUM_ENGINES = ("chromium", "chromium-browser", "google-chrome",
@@ -276,6 +282,73 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
     return path, ""
 
 
+def _probe_recording(path: Path) -> tuple[float | None, str]:
+    """按 MP4 首个可解码展示帧核验；没有时长元数据不等于空录制。"""
+    unavailable = "本次无法核验录屏，已跳过，请稍后重试"
+    no_frame = "录屏未能读取有效画面"
+    deadline = time.monotonic() + _RECORDING_TIMEOUT
+    local_mp4 = ["-protocol_whitelist", "file", "-f", "mov"]
+    source = str(path.absolute())
+
+    def run(args):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(args[0], _RECORDING_TIMEOUT)
+        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=remaining)
+
+    try:
+        # 常规录屏只读开头；V 不计封面。无帧时，前几个包可能是剪辑的预卷，
+        # 不能用固定包数断定没有可展示视频。
+        result = run([
+            "ffprobe", "-v", "error", *local_mp4, "-threads", "1",
+            "-select_streams", "V:0", "-read_intervals", "%+#4", "-count_frames",
+            "-show_entries", "stream=nb_read_frames,duration:format=duration",
+            "-of", "json", source,
+        ])
+        if result.returncode < 0:
+            return None, unavailable
+        if result.returncode > 0:
+            return None, "录屏文件本次未能读取，已跳过"
+        info = json.loads(result.stdout)
+        streams = info["streams"]
+        if not isinstance(streams, list):
+            return None, unavailable
+        stream = streams[0] if streams else {}
+        durations = []
+        for section in (info.get("format", {}), stream):
+            try:
+                seconds = float(section.get("duration"))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(seconds) and seconds >= 0:
+                durations.append(seconds)
+        duration = next((seconds for seconds in durations if seconds > 0), None)
+        if not streams:
+            if durations == [0]:
+                return None, "录制未产生有效内容（0 秒）"
+            return None, "录屏没有视频画面"
+        frames = stream.get("nb_read_frames")
+        if frames in (None, "N/A") or int(frames) <= 0:
+            result = run([
+                "ffmpeg", "-v", "error", "-nostdin", *local_mp4, "-threads", "1",
+                "-i", source, "-map", "0:V:0", "-frames:v", "1",
+                "-filter_threads", "1", "-threads", "1", "-an",
+                "-f", "framemd5", "-hash", "md5", "pipe:1",
+            ])
+            if result.returncode < 0:
+                return None, unavailable
+            rows = [line for line in map(bytes.strip, result.stdout.splitlines())
+                    if line and not line.startswith(b"#")]
+            if result.returncode or not rows:
+                return None, no_frame
+            if not _FRAME_MD5.match(rows[0]):
+                return None, unavailable
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        return None, unavailable
+    return duration, ""
+
+
 def _meeting_decks(meeting_key: str, db_path, decks_root: Path) -> list:
     """本场编导记录绑定的文稿：plan cue.deck.id 优先，再回退 program.deck_id。"""
     conn = connect(resolve_db(db_path))
@@ -406,7 +479,7 @@ def _render_pdf(md_path: Path, out_path: Path, capability) -> tuple:
 # ── 打包 ────────────────────────────────────────────────────────
 
 def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note="",
-            pdf_note="") -> str:
+            pdf_note="", recording_duration=None) -> str:
     present = sum(1 for item in manifest if item["status"] == "present")
     lines = [
         f"会议归档包 — {title or '（未命名会议）'}",
@@ -419,6 +492,8 @@ def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note
     for item in manifest:
         if item["status"] == "present":
             size = f"{item['bytes']:,} bytes" if item.get("bytes") is not None else "本文件"
+            if item["path"] == "recording.mp4" and recording_duration is not None:
+                size = f"{recording_duration:g} 秒 · {size}"
             lines.append(f"[存在] {item['path']:<20} {size}")
         else:
             lines.append(f"[缺失] {item['path']:<20} — 原因：{item['reason']}")
@@ -530,17 +605,20 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
         add_text("materials/", "", status="missing", reason=reason)
 
     recording, reason = _recording(served_id, registry_root, records_root)
+    duration = None
     if recording is not None:
-        add_file("recording.mp4", recording)
-    else:
+        duration, reason = _probe_recording(recording)
+    if reason:
         add_text("recording.mp4", "", status="missing", reason=reason)
+    else:
+        add_file("recording.mp4", recording)
 
     manifest.append({"path": "README.txt", "status": "present", "bytes": None,
                      "reason": None})
     material_note = (f"{len(decks)} 个文稿 / {len(pages)} 页"
                      "（原始 PPT/PDF 未留存，包内为已渲染页图）") if decks else ""
     readme = _readme(title, served_id, meeting_key, exported_at, manifest,
-                     material_note, pdf_note)
+                     material_note, pdf_note, duration)
     pre_start, pre_end = normalize_window(
         row.get("started_at"), row.get("ended_at"), row.get("created_at"))
     meta = {
