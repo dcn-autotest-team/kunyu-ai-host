@@ -3,10 +3,12 @@
 全部用临时 SQLite / 临时文稿/录屏目录与 aiohttp TestServer；不连 150、
 不读生产库。真实库拷贝的验收在报告里单独给出。
 """
+import asyncio
 import csv
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -34,11 +36,16 @@ PID = "abcdef01-2345-6789-abcd-ef0123456789"
 DECK2 = "fedcba9876543210fedcba9876543210"
 
 # #426：客户可见文本（README.txt / meta.json）不得出现的内部字样。
-FORBIDDEN_INTERNAL = ("pandoc", "pdflatex", "xelatex", "wkhtmltopdf",
+FORBIDDEN_INTERNAL = ("ffprobe", "pandoc", "pdflatex", "xelatex", "wkhtmltopdf",
                       "weasyprint", "/usr/share", "plan_json", "program_json")
 MINIMAL_PDF = (b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
                b"trailer\n<< /Root 1 0 R >>\n%%EOF\n")
 CAPABILITY = ("/usr/bin/pandoc", "pdflatex", "/usr/bin/pdflatex")
+
+
+def _video_probe(cmd):
+    data = {"streams": [{"nb_read_frames": "4"}], "format": {"duration": "30.97"}}
+    return subprocess.CompletedProcess(cmd, 0, json.dumps(data))
 
 
 def _item(item_id, text, owner="待确认", due="周三", status="open", kind="action"):
@@ -180,6 +187,8 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
     def _fake_run(self, record=None, returncode=0, stderr=""):
         """subprocess.run 桩：成功时把最小合法 PDF 写进 `-o` 目标。"""
         def run(cmd, **kwargs):
+            if cmd[0] == "ffprobe":
+                return _video_probe(cmd)
             if record is not None:
                 record.append(list(cmd))
             out = cmd[cmd.index("-o") + 1] if "-o" in cmd else None
@@ -234,6 +243,7 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[1][:2], ["1", "联调排期"])
         self.assertEqual(rows[2][2], "李四")
         self.assertEqual(zf.read("recording.mp4"), b"fake-mp4")
+        self.assertIn("30.97 秒 · 8 bytes", zf.read("README.txt").decode())
         meta = json.loads(zf.read("meta.json").decode("utf-8"))
         self.assertEqual(meta["meeting_id"], MID)
         self.assertEqual(meta["title"], "年度启动会")
@@ -353,6 +363,8 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         calls = []
 
         def run(cmd, **kwargs):
+            if cmd[0] == "ffprobe":
+                return _video_probe(cmd)
             calls.append(list(cmd))
             if "html5" in cmd:
                 Path(cmd[cmd.index("-o") + 1]).write_text("<html></html>",
@@ -545,6 +557,83 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         material = next(name for name in names if name.startswith("materials/"))
         self.assertIn("-p01.jpg", material)
         self.assertLessEqual(len(material.encode("utf-8")), 200)
+
+    async def _check_recording(self, present, note):
+        source = self.records / f"{PID}.mp4"
+        original = source.read_bytes()
+        response = await self._get(MID)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0" if present else "1")
+        with zipfile.ZipFile(io.BytesIO(await response.read())) as zf:
+            self.assertIsNone(zf.testzip())
+            self.assertTrue({"minutes.md", "todos.csv", "materials/方案 _ 介绍-p01.jpg"}
+                            .issubset(zf.namelist()))
+            self.assertEqual("recording.mp4" in zf.namelist(), present)
+            readme = zf.read("README.txt").decode()
+            meta = zf.read("meta.json").decode()
+            self._forbid(readme, meta, str(dict(response.headers)))
+            line = next(s for s in readme.splitlines() if "recording.mp4" in s)
+            entry = next(i for i in json.loads(meta)["manifest"] if i["path"] == "recording.mp4")
+            self.assertIn(note, line)
+            self.assertEqual(entry["status"], "present" if present else "missing")
+            if present:
+                self.assertIn("[存在]", line)
+                self.assertIn(f"{len(original):,} bytes", line)
+                self.assertEqual(entry["bytes"], len(original))
+                self.assertEqual(zf.read("recording.mp4"), original)
+            else:
+                self.assertIn("[缺失]", line)
+                self.assertIn(entry["reason"], line)
+                self.assertIsNone(entry["bytes"])
+        self.assertEqual(source.read_bytes(), original)
+
+    async def test_recording_probe_is_bounded_and_failure_does_not_mean_zero_seconds(self):
+        self._seed_full()
+        for outcome in (FileNotFoundError("/usr/share/ffprobe"), subprocess.TimeoutExpired("ffprobe", 5),
+                        subprocess.CompletedProcess([], 0, b"bad-json"),
+                        subprocess.CompletedProcess([], 0, b"{}")):
+            with self.subTest(outcome=outcome), mock.patch.object(
+                    archive_routes.subprocess, "run", side_effect=[outcome]) as run:
+                await self._check_recording(False, "本次无法核验录屏")
+                run.assert_called_once()
+                cmd = run.call_args.args[0]
+                self.assertIsInstance(cmd, list)
+                self.assertEqual(cmd[cmd.index("-protocol_whitelist") + 1], "file")
+                self.assertIn("-read_intervals", cmd)
+                self.assertFalse(run.call_args.kwargs.get("shell"))
+                self.assertLessEqual(run.call_args.kwargs["timeout"], 5)
+
+    async def test_decoded_frame_not_duration_or_file_size_decides(self):
+        self._seed_full()
+        for stream, duration, present, note in (
+            (None, "0", False, "录制未产生有效内容（0 秒）"),
+            (None, "8", False, "没有视频画面"),
+            ({"duration": "12"}, "12", False, "未能读取有效画面"),
+            ({"nb_read_frames": "1"}, "0", True, "8 bytes"),
+            ({"nb_read_frames": "1", "duration": "0.04"}, "N/A", True, "0.04 秒"),
+        ):
+            data = {"streams": [stream] if stream else [], "format": {"duration": duration}}
+            with self.subTest(data=data), mock.patch.object(
+                    archive_routes.subprocess, "run",
+                    return_value=subprocess.CompletedProcess([], 0, json.dumps(data))):
+                await self._check_recording(present, note)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "需要本地媒体工具")
+    async def test_real_mp4_shell_audio_only_corrupt_and_one_frame(self):
+        self._seed_full()
+        await self._check_recording(False, "未能读取")  # 未伪造探测结果的 fake-mp4
+        for source, duration, expected, message in (
+            ("color=s=32x32:r=25", "0", False, "录制未产生有效内容（0 秒）"),
+            ("anullsrc=r=8000:cl=mono", "1", False, "没有视频画面"),
+            ("color=s=32x32:r=25", "0.04", True, "0.04 秒"),
+        ):
+            with self.subTest(source=source, duration=duration):
+                await asyncio.to_thread(
+                    subprocess.run, ["ffmpeg", "-nostdin", "-v", "error", "-y",
+                                     "-f", "lavfi", "-i", source, "-t", duration,
+                                     "-c:v", "mpeg4", "-c:a", "aac", str(self.records / f"{PID}.mp4")],
+                    check=True, timeout=10)
+                await self._check_recording(expected, message)
 
     async def test_large_recording_streams_through(self):
         self._seed_full()

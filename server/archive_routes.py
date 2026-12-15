@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import shutil
@@ -276,6 +277,48 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
     return path, ""
 
 
+def _probe_recording(path: Path) -> tuple[float | None, str]:
+    """只探本地 MP4 的首段可解码画面；无时长元数据不等于空录制。"""
+    unavailable = "本次无法核验录屏，已跳过，请稍后重试"
+    try:
+        # 在归档工作线程内运行；限定本地容器、排除封面图，只读首段而非全片计帧。
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
+             "-threads", "1", "-select_streams", "V:0", "-read_intervals", "%+#4",
+             "-count_frames", "-show_entries", "stream=nb_read_frames,duration:format=duration",
+             "-of", "json", str(path.absolute())],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        if result.returncode:
+            return None, "录屏文件本次未能读取，已跳过"
+        info = json.loads(result.stdout)
+        streams = info["streams"]
+        if not isinstance(streams, list):
+            return None, unavailable
+        stream = streams[0] if streams else {}
+        frames = int(stream.get("nb_read_frames", 0))
+        duration = None
+        for section in (info.get("format", {}), stream):
+            try:
+                seconds = float(section.get("duration"))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(seconds) and seconds > 0:
+                duration = seconds
+                break
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        return None, unavailable
+
+    if not streams and duration is None:
+        return None, "录制未产生有效内容（0 秒）"
+    if not streams:
+        return None, "录屏没有视频画面"
+    if frames <= 0:
+        return None, "录屏未能读取有效画面"
+    return duration, ""
+
+
 def _meeting_decks(meeting_key: str, db_path, decks_root: Path) -> list:
     """本场编导记录绑定的文稿：plan cue.deck.id 优先，再回退 program.deck_id。"""
     conn = connect(resolve_db(db_path))
@@ -406,7 +449,7 @@ def _render_pdf(md_path: Path, out_path: Path, capability) -> tuple:
 # ── 打包 ────────────────────────────────────────────────────────
 
 def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note="",
-            pdf_note="") -> str:
+            pdf_note="", recording_duration=None) -> str:
     present = sum(1 for item in manifest if item["status"] == "present")
     lines = [
         f"会议归档包 — {title or '（未命名会议）'}",
@@ -419,6 +462,8 @@ def _readme(title, meeting_id, meeting_key, exported_at, manifest, material_note
     for item in manifest:
         if item["status"] == "present":
             size = f"{item['bytes']:,} bytes" if item.get("bytes") is not None else "本文件"
+            if item["path"] == "recording.mp4" and recording_duration is not None:
+                size = f"{recording_duration:g} 秒 · {size}"
             lines.append(f"[存在] {item['path']:<20} {size}")
         else:
             lines.append(f"[缺失] {item['path']:<20} — 原因：{item['reason']}")
@@ -530,17 +575,20 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
         add_text("materials/", "", status="missing", reason=reason)
 
     recording, reason = _recording(served_id, registry_root, records_root)
+    duration = None
     if recording is not None:
-        add_file("recording.mp4", recording)
-    else:
+        duration, reason = _probe_recording(recording)
+    if reason:
         add_text("recording.mp4", "", status="missing", reason=reason)
+    else:
+        add_file("recording.mp4", recording)
 
     manifest.append({"path": "README.txt", "status": "present", "bytes": None,
                      "reason": None})
     material_note = (f"{len(decks)} 个文稿 / {len(pages)} 页"
                      "（原始 PPT/PDF 未留存，包内为已渲染页图）") if decks else ""
     readme = _readme(title, served_id, meeting_key, exported_at, manifest,
-                     material_note, pdf_note)
+                     material_note, pdf_note, duration)
     pre_start, pre_end = normalize_window(
         row.get("started_at"), row.get("ended_at"), row.get("created_at"))
     meta = {
