@@ -15,6 +15,7 @@ import wave
 import numpy as np
 import requests
 
+from host import vocab
 from utils.logger import logger
 
 ASR_URL = os.getenv("HOST_ASR_URL", "http://127.0.0.1:18800").rstrip("/")
@@ -250,9 +251,12 @@ class KuntaiASR:
         )
 
     def _transcribe(self, wav: bytes) -> str:
+        hotwords = vocab.hotwords_param()
         resp = requests.post(
             f"{ASR_URL}/asr",
             files={"file": ("utterance.wav", wav, "audio/wav")},
+            # 只有词表非空才带 data：空词表时请求体与改动前一致。
+            data={"hotwords": hotwords} if hotwords else None,
             timeout=(2, 10),
         )
         data = resp.json()

@@ -21,6 +21,7 @@ import time
 
 import requests
 
+from host import vocab
 from host.kuntai_asr import ASR_URL, KuntaiASR, _fix_name, _trim_overlap
 from utils.logger import logger
 
@@ -72,14 +73,19 @@ class QwenASR(KuntaiASR):
 
     def _transcribe(self, wav: bytes) -> str:
         started = time.perf_counter()
+        hotwords = vocab.hotwords_param()
+        payload = {
+            "model": QWEN_ASR_MODEL,
+            "language": QWEN_ASR_LANGUAGE,
+            "response_format": "json",
+        }
+        if hotwords:
+            # 只有词表非空才加字段：空词表时请求体与改动前逐字节一致。
+            payload["hotwords"] = hotwords
         resp = requests.post(
             f"{QWEN_ASR_URL}/v1/audio/transcriptions",
             files={"file": ("utterance.wav", wav, "audio/wav")},
-            data={
-                "model": QWEN_ASR_MODEL,
-                "language": QWEN_ASR_LANGUAGE,
-                "response_format": "json",
-            },
+            data=payload,
             timeout=(2, QWEN_ASR_TIMEOUT),
         )
         if resp.status_code >= 500:
@@ -105,9 +111,12 @@ class QwenASR(KuntaiASR):
         returned. HTTP/JSON/shape failures raise so the caller can report the
         original Qwen failure without pretending the retry worked.
         """
+        hotwords = vocab.hotwords_param()
         resp = requests.post(
             f"{ASR_URL}/asr",
             files={"file": ("utterance.wav", wav, "audio/wav")},
+            # 只有词表非空才带 data：空词表时请求体与改动前一致。
+            data={"hotwords": hotwords} if hotwords else None,
             timeout=(2, float(SENSEVOICE_RETRY_TIMEOUT)),
         )
         if resp.status_code != 200:

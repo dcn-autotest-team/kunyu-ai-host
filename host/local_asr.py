@@ -11,6 +11,7 @@ import wave
 
 from websockets.sync.client import connect
 
+from host import vocab
 from host.kuntai_asr import KuntaiASR, _fix_name
 from utils.logger import logger
 
@@ -47,14 +48,19 @@ class LocalASR(KuntaiASR):
                 self._ws = connect(LOCAL_ASR_WS, open_timeout=5, close_timeout=1)
             with wave.open(io.BytesIO(wav), "rb") as w:
                 pcm = w.readframes(w.getnframes())
+            hotwords = vocab.hotwords_param()
+            start = {
+                "chunk_size": [5, 10, 5],
+                "wav_name": "live",
+                "is_speaking": True,
+                "mode": "2pass",
+                "itn": False,
+            }
+            # 只有词表非空才加字段：空词表时配置与改动前一致。
+            if hotwords:
+                start["hotwords"] = hotwords
             try:
-                self._ws.send(json.dumps({
-                    "chunk_size": [5, 10, 5],
-                    "wav_name": "live",
-                    "is_speaking": True,
-                    "mode": "2pass",
-                    "itn": False,
-                }))
+                self._ws.send(json.dumps(start))
                 for off in range(0, len(pcm), CHUNK_BYTES):
                     self._ws.send(pcm[off:off + CHUNK_BYTES])
                 self._ws.send(json.dumps({"is_speaking": False, "mode": "2pass"}))

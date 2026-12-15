@@ -875,6 +875,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[KB] failed to register kb routes: %s", e)
 
+    # 会议术语表/热词（#324）：全局 + 会级覆盖，供 ASR 热词与 KB 同义词召回
+    try:
+        from server.vocab_routes import setup_vocab_routes
+        setup_vocab_routes(app)
+        logger.info("[VOCAB] glossary routes enabled at /api/vocab")
+    except Exception as e:
+        logger.warning("[VOCAB] failed to register vocab routes: %s", e)
+
     # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
     try:
         from server.kb_brief_routes import setup_kb_brief_routes
