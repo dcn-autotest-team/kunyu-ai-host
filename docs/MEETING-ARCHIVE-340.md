@@ -1,0 +1,65 @@
+# 会议归档包（#340）
+
+一场会一个 zip：`GET /api/host/minutes/archive?meeting_id=<id>`。服务端在临时
+目录生成包，再分块写回 `StreamResponse`；临时目录在响应结束（含客户端断开）
+后删除。
+
+## 请求与响应
+
+- 鉴权：走 `server/auth_middleware.py` 的统一中间件（`/api/host/*` 受保护）；
+  未配置控制令牌的内网演示保持 no-op。
+- `meeting_id`：非空、≤200 字符，不含 `/`、`\`、`..`、控制字符；非法 400。
+- 会议不存在：404 `{"code":"not_found"}`。
+- 正在生成另一个包：429 `{"code":"busy"}`（单实例串行打包）。
+- 正常：200，`Content-Type: application/zip`，
+  `Content-Length`、`Content-Disposition`（`filename` ASCII 兜底 +
+  `filename*=UTF-8''…`）。
+- `X-Archive-Missing-Items`：缺失项个数，方便页面提示。
+
+## 包内清单
+
+| 路径 | 来源 |
+| --- | --- |
+| `meta.json` | meeting_id、标题（#380：库标题优先，注册表补空）、started_at/ended_at、状态、导出时间、manifest |
+| `minutes.md` | `minutes_docs.markdown` |
+| `minutes.pdf` | 服务端有 `pandoc` 时由 minutes.md 渲染；没有则进缺件 |
+| `todos.csv` | #326 `actions_json` 的有效待办，RFC4180；0 条待办只有表头 |
+| `materials/*.jpg` | 本场 `meeting_director` 绑定的 deck 页图（服务端只留存渲染页图） |
+| `recording.mp4` | 注册表 `program_session_id` 对应的录屏文件 |
+| `README.txt` | 逐项「存在/缺失 + 原因」，缺件不阻断下载 |
+
+会议只有记录、没有纪要时仍返回 200；`minutes.md/pdf`、`todos.csv` 进缺件。
+会议只在注册表里（库里没有行）也算存在：meta 取注册表的标题/状态/起止时间，
+其余进缺件。数据库与注册表都没有才 404。
+
+## 文件名与安全
+
+- 下载名：`YYYY-MM-DD_<会议名>.zip`；标题为空用 `会议归档`。
+- zip 内路径：相对路径、`/` 分隔；去掉 `../`、绝对路径、Windows 非法字符
+  `<>:"/\\|?*`、控制字符；保留中文（UTF-8 flag）；Windows 保留设备名
+  （CON/PRN/AUX/NUL/COM1–9/LPT1–9）前缀 `_`；路径段限长；重名在扩展名前
+  加 `-2/-3…`。
+- 只接受普通文件；符号链接、空文件不进入包。
+
+## 页面调用清单（页面 owner 接入）
+
+```js
+const resp = await fetch(
+  `/api/host/minutes/archive?meeting_id=${encodeURIComponent(meetingId)}`,
+  { headers: { "X-Control-Token": token } }   // 配置令牌的部署
+);
+if (!resp.ok) {
+  const err = await resp.json();              // 400/404/429/500 都是 JSON
+  // err.code: invalid | not_found | busy | internal
+} else {
+  const blob = await resp.blob();
+  const name = (resp.headers.get("Content-Disposition") || "")
+    .match(/filename="([^"]+)"/)?.[1] || "meeting-archive.zip";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  URL.revokeObjectURL(a.href);
+}
+const missing = Number(resp.headers.get("X-Archive-Missing-Items") || 0);
+```
+
+入口按钮由页面 owner 放置（本任务不改 `web/`）。
