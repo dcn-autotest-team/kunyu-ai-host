@@ -1748,6 +1748,88 @@
             || String(speaker || '').indexOf('你') === 0;
     }
 
+    // ─── #328 双语字幕 ────────────────────────────────────────
+    // 只翻译定稿句：首条 caption 仍按原节奏立即上报（不阻塞播放/监看），
+    // 译文返回后再补一条同 speaker+text 的 caption；服务端 add_caption 在
+    // 5s 内按同文合并，把 translation/lang/terms/translation_unavailable
+    // 留在 /api/show/state 的 captions.recent。降级/失败同样回写空译文标记。
+    const CAPTION_TRANSLATE_API = '/api/host/caption/translate';
+    const CAPTION_LANG_DEFAULT = 'en';
+    const CAPTION_TRANSLATE_TIMEOUT_MS = 5000;
+    let captionTrSeq = 0;
+
+    function captionTargetLang() {
+        try {
+            const fromQuery = String(new URLSearchParams(location.search).get('caption_lang') || '').trim();
+            if (fromQuery) return fromQuery;
+            const saved = String(localStorage.getItem('kunyu_caption_lang_v1') || '').trim();
+            if (saved) return saved;
+        } catch (e) { /* 隐私模式 / 无 location */ }
+        return CAPTION_LANG_DEFAULT;
+    }
+
+    function patchCaptionTranslation(base) {
+        const text = String((base && base.text) || '').trim();
+        if (!text) return;
+        const lang = captionTargetLang();
+        const seq = ++captionTrSeq;
+        const post = function (fields) {
+            // 新定稿已出：旧句译文不再回写，避免在 recent 里追加一条错位旧字幕。
+            if (seq !== captionTrSeq) return;
+            send({
+                type: 'caption',
+                data: Object.assign({
+                    speaker: base.speaker,
+                    text: text,
+                    t: base.t,
+                    final: true,
+                    lang: lang,
+                }, fields),
+            });
+        };
+        // 没有 fetch（离线/测试夹具）就没有翻译结果，不要额外造一条 caption。
+        if (typeof fetch !== 'function') return;
+        // 超过接口 1200 字上限的句子不请求，但仍把降级事实写回状态。
+        if (text.length > 1200) {
+            post({translation_unavailable: true});
+            return;
+        }
+        let ctrl = null;
+        try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
+        let timedOut = false;
+        const timer = ctrl ? setTimeout(function () {
+            timedOut = true;
+            try { ctrl.abort(); } catch (e) { /* 已结束 */ }
+        }, CAPTION_TRANSLATE_TIMEOUT_MS) : null;
+        fetch(CAPTION_TRANSLATE_API, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({text: text, lang: lang, final: true}),
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined,
+        }).then(function (resp) {
+            if (!resp || !resp.ok) return null;
+            return resp.json().catch(function () { return null; });
+        }).then(function (payload) {
+            clearTimeout(timer);
+            if (seq !== captionTrSeq) return;
+            const data = payload && payload.code === 0 && payload.data ? payload.data : null;
+            const translation = data && !data.translation_unavailable
+                ? String(data.translation || '').trim() : '';
+            post(translation
+                ? {
+                    translation: translation,
+                    lang: String(data.lang || lang),
+                    terms: Array.isArray(data.terms) ? data.terms : [],
+                    translation_unavailable: false,
+                }
+                : {translation_unavailable: true});
+        }).catch(function (err) {
+            clearTimeout(timer);
+            if (timedOut || (err && err.name !== 'AbortError')) post({translation_unavailable: true});
+        });
+    }
+
     function clearUserCaptionVisibility() {
         const body = document.body;
         if (!body) return;
@@ -1779,15 +1861,14 @@
         st.lastCaptionText = content;
         st.lastCaptionAt = stamp;
         updateUserCaptionVisibility(!!fromUser, fromUser && window.kunyuCaptionPlayoutEvents && st.speaking);
-        send({
-            type: 'caption',
-            data: {
-                speaker: String(speaker || '鲲语').slice(0, 40) || '鲲语',
-                text: content.slice(0, 2000),
-                t: stamp,
-                final: true,
-            },
-        });
+        const payload = {
+            speaker: String(speaker || '鲲语').slice(0, 40) || '鲲语',
+            text: content.slice(0, 2000),
+            t: stamp,
+            final: true,
+        };
+        send({type: 'caption', data: payload});
+        patchCaptionTranslation(payload);
     }
 
     function trackSubtitle(data, speaker, fullText) {

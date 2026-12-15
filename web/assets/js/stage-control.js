@@ -321,6 +321,82 @@
         return {shown: false};
     }
 
+    // ─── #328 双语字幕 ────────────────────────────────────────
+    // 定稿句先按原时机发给编导台，译文返回后补一条同 speaker+text 的 caption，
+    // 携带 translation/lang/terms/translation_unavailable；服务端按同文合并。
+    const CAPTION_TRANSLATE_API = '/api/host/caption/translate';
+    const CAPTION_LANG_DEFAULT = 'en';
+    const CAPTION_TRANSLATE_TIMEOUT_MS = 5000;
+    let captionTrSeq = 0;
+
+    function captionTargetLang() {
+        try {
+            const fromQuery = String(new URLSearchParams(location.search).get('caption_lang') || '').trim();
+            if (fromQuery) return fromQuery;
+            const saved = String(localStorage.getItem('kunyu_caption_lang_v1') || '').trim();
+            if (saved) return saved;
+        } catch (e) { /* 隐私模式 / 无 location */ }
+        return CAPTION_LANG_DEFAULT;
+    }
+
+    function patchCaptionTranslation(base) {
+        const text = String((base && base.text) || '').trim();
+        if (!text) return;
+        const lang = captionTargetLang();
+        const seq = ++captionTrSeq;
+        const post = function (fields) {
+            if (seq !== captionTrSeq) return;   // 新定稿已出：旧句译文不再回写
+            send({
+                type: 'caption',
+                data: Object.assign({
+                    speaker: base.speaker,
+                    text: text,
+                    t: base.t,
+                    final: true,
+                    lang: lang,
+                }, fields),
+            });
+        };
+        if (typeof fetch !== 'function' || text.length > 1200) {
+            post({translation_unavailable: true});
+            return;
+        }
+        let ctrl = null;
+        try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
+        let timedOut = false;
+        const timer = ctrl ? setTimeout(function () {
+            timedOut = true;
+            try { ctrl.abort(); } catch (e) { /* 已结束 */ }
+        }, CAPTION_TRANSLATE_TIMEOUT_MS) : null;
+        fetch(CAPTION_TRANSLATE_API, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({text: text, lang: lang, final: true}),
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined,
+        }).then(function (resp) {
+            if (!resp || !resp.ok) return null;
+            return resp.json().catch(function () { return null; });
+        }).then(function (payload) {
+            clearTimeout(timer);
+            if (seq !== captionTrSeq) return;
+            const data = payload && payload.code === 0 && payload.data ? payload.data : null;
+            const translation = data && !data.translation_unavailable
+                ? String(data.translation || '').trim() : '';
+            post(translation
+                ? {
+                    translation: translation,
+                    lang: String(data.lang || lang),
+                    terms: Array.isArray(data.terms) ? data.terms : [],
+                    translation_unavailable: false,
+                }
+                : {translation_unavailable: true});
+        }).catch(function (err) {
+            clearTimeout(timer);
+            if (timedOut || (err && err.name !== 'AbortError')) post({translation_unavailable: true});
+        });
+    }
+
     function flushCaption(force) {
         if (st.captionTimer) {
             clearTimeout(st.captionTimer);
@@ -334,10 +410,9 @@
         if (!force && text === st.lastCaptionText && Date.now() - st.lastCaptionAt < 5000) return;
         st.lastCaptionText = text;
         st.lastCaptionAt = Date.now();
-        send({
-            type: 'caption',
-            data: {speaker: item.speaker || '鲲语', text: text, t: Date.now(), final: true},
-        });
+        const payload = {speaker: item.speaker || '鲲语', text: text, t: Date.now(), final: true};
+        send({type: 'caption', data: payload});
+        patchCaptionTranslation(payload);
     }
 
     function onSubtitle(data, speaker, fullText) {
