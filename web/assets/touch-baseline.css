@@ -1,0 +1,32 @@
+/* #436 触控与字号基线（只被 #436 的 5 个页面引用）
+ *
+ * - .tap          实际命中区不小于 44×44，视觉尺寸随盒模型一起放大
+ * - .tap-compact  不改变排版与视觉，用 44×44 的伪元素把命中区撑到 44（宽度 ≥44 时保持原宽）
+ * - .tap-icon     图标保持 18px 视觉，外层 44×44 命中盒；.tap-tight 用负外边距抵消行高增长
+ */
+.tap {
+    min-width: 44px;
+    min-height: 44px;
+}
+
+.tap-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+}
+
+.tap-icon.tap-tight { margin-block: -11.5px; }
+
+.tap-compact { position: relative; }
+
+.tap-compact::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(44px, 100%);
+    height: max(44px, 100%);
+    transform: translate(-50%, -50%);
+}
