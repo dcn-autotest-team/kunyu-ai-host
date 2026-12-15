@@ -32,6 +32,11 @@
         }
 
         * { box-sizing: border-box; }
+        #offlineWavTrial { margin-block-start: 6px; }
+        #offlineWavTrial [hidden] { display: none !important; }
+        #offlineWavFile { display: block; max-width: 100%; margin-block: 5px 8px; }
+        #offlineWavResult { max-height: 15rem; overflow: auto; white-space: pre-wrap;
+            overflow-wrap: anywhere; font: inherit; font-size: 14px; }
         html, body { min-width: 0; }
         body {
             margin: 0;
@@ -1812,6 +1817,19 @@
                         </button>
                     </div>
                     <div class="kt-hint">现场用麦克风，线上选电脑声音。也可<button type="button" class="kt-link kt-link-btn" onclick="document.getElementById('testFile').click()">用一段录音试一遍</button>。</div>
+                    <details class="kt-host-fold" id="offlineWavTrial">
+                        <summary>试跑录音并区分发言人</summary>
+                        <p class="kt-hint">由部署服务器本地处理，不保存原音。只显示匿名编号；短句或连说可能只转写。</p>
+                        <p id="offlineWavNote" class="kt-hint" role="status" aria-live="polite"></p>
+                        <div id="offlineWavOptions" hidden>
+                            <label class="kt-hint" for="offlineWavFile">选择 WAV（16 kHz、单声道、16 位 PCM，最多 10 MB，约 5 分钟）</label>
+                            <input id="offlineWavFile" type="file" accept=".wav,audio/wav,audio/x-wav">
+                            <p class="kt-hint">只选有权处理的录音。授权后上传到本系统服务器离线处理，不外发、不写入会议纪要。</p>
+                            <button id="offlineWavRun" class="kt-btn kt-btn-secondary" type="button" disabled>授权并试跑</button>
+                        </div>
+                        <pre id="offlineWavResult" aria-label="本次试跑文字记录" hidden></pre>
+                        <a id="offlineWavDownload" class="kt-btn kt-btn-secondary" download="本机试跑纪要.md" hidden>下载试跑纪要</a>
+                    </details>
                 </div>
                 <div class="kt-hint" id="appCaptureStatus" style="display:none">外挂采集：未开始</div>
                 <div class="kt-hint" id="startHint">连接画面不会收音或开会。</div>
@@ -2119,6 +2137,7 @@
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
 <script src="/assets/js/host-brief.js?v=20261215-333"></script>
+<script src="/assets/js/wav-rehearsal.js?v=20261215-330"></script>
 <script src="assets/js/kickoff-core.js"></script>
 <script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script>
 <script>
