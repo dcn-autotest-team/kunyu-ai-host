@@ -226,6 +226,44 @@ class OnboardingClicks(unittest.TestCase):
                 p.locator(LAUNCHER, has_text=label).wait_for()
                 self.assertQuiet()
 
+    def test_home_own_stage_viewport_opens_guide(self):
+        # 首页自己就是舞台页：stage.page=index.html 时 viewport.visible=true 只是
+        # “这个窗口没被最小化”，不能当成“在别处投屏”而把引导锁死（#355）。
+        for width in (390, 1366):
+            with self.subTest(width=width):
+                p = self.start(width=width)
+                self.show["stage"]["viewport"]["visible"] = True
+                p.goto(self.entry + PAGES[0])
+                p.locator(".kon-prompt").wait_for()
+                self.click(".kon-prompt .kon-btn-primary")
+                self.step(1)
+                self.assertTrue(p.evaluate("""() => {
+                    const h = document.querySelector('.site-header').getBoundingClientRect();
+                    const hole = document.querySelector('.kon-hole').getBoundingClientRect();
+                    // 挖孔必须落在首页页头上（全宽页头左右会被夹到窗口内）。
+                    return Math.abs(hole.top - Math.max(6, h.top - 6)) < 1.5 &&
+                        Math.abs(hole.left - Math.max(6, h.left - 6)) < 1.5;
+                }"""))
+                p.keyboard.press("Escape")
+                self.assertQuiet()
+                self.click(LAUNCHER)
+                self.step(1)
+                p.keyboard.press("Tab")
+                self.assertTrue(p.locator(".kon-skip").evaluate("el=>el===document.activeElement"))
+                self.click(".kon-skip")
+                self.assertQuiet()
+                # 编导台确实开了大屏：仍然拦。
+                self.show["display"]["bigscreen"] = True
+                self.click(LAUNCHER)
+                p.locator(LAUNCHER, has_text="大屏已开启").wait_for()
+                self.assertQuiet()
+                # 带基线/彩排参数的首页不算普通首页。
+                p.goto(self.entry + PAGES[0] + "?baseline=1")
+                self.click(LAUNCHER)
+                p.locator(LAUNCHER, has_text="当前页不适用").wait_for()
+                self.assertQuiet()
+                p.context.close()
+
     def test_status_changes_during_navigation_do_not_resume_or_replay(self):
         p = self.start()
         dest = self.entry + PAGES[2]

@@ -270,18 +270,24 @@
                 if (show.program.scene !== 'avatar_live' || show.graphic.program !== null ||
                     show.avatar.speaking || show.avatar.recording) return disableAuto('正在播出');
                 var stage = show.stage, vp = stage && stage.viewport;
-                var stageVisible = vp?.visible === true || show.display?.bigscreen === true;
+                // 本页自己就是舞台页（stage.page 为 index.html）时，viewport.visible 只说明
+                // 这个首页窗口没被最小化，不代表“在别处投屏”。本页真正的大屏/全屏由
+                // localSafe() 的 #bigscreen、body.bigscreen-on、fullscreenElement 拦住；
+                // 编导台的期望值由 display.bigscreen 拦住；舞台位被别的页面占着仍按投屏处理。
+                var selfStage = pageName() === 'index.html' && !!stage &&
+                    ['index.html', 'index'].includes(stage.page);
+                var projecting = show.display?.bigscreen === true || (vp?.visible === true && !selfStage);
                 var viewportKnown = !!(vp && typeof vp.visible === 'boolean' && stage.stale === false &&
                     stage.online === true && stage.connected === true && show.display?.bigscreen === false &&
                     ['index.html', 'index'].includes(stage.page) && Number.isFinite(stage.last_seen_age_sec) &&
                     stage.last_seen_age_sec >= 0);
-                if (!viewportKnown || stageVisible) {
+                if (!viewportKnown || projecting) {
                     // 首次打开、从未登记大屏：只允许主动导览，不主动提示。
                     // 控制面掉线后仍可能在播，不能仅凭 online=false 放行。
                     if (stage && stage.online === false && stage.connected === false && stage.stale === false &&
                         stage.page === null && stage.last_seen_age_sec === null && vp === null && show.display?.bigscreen === false &&
                         show.avatar.conn === 'idle') return 'manual';
-                    return disableAuto(stageVisible ? '大屏已开启' : '大屏未确认');
+                    return disableAuto(projecting ? '大屏已开启' : '大屏未确认');
                 }
                 return true;
             })
