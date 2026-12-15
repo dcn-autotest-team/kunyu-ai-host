@@ -68,6 +68,6 @@ def assert_test_db(path, stream: Optional[TextIO] = None) -> Path:
         return resolved
     raise ProdDbPathError(
         f"测试禁止连生产库：{resolved} 落在生产数据目录（标记 {marker}）。"
-        "请用临时库（tests/__init__.py 已把 MEETING_DB 指向每次运行独立的临时目录），"
+        "请用临时库（tests/__init__.py 已把 MEETING_DB / HOST_METRICS_DB / KUNYU_DATA_ROOT 指向本次运行独立临时目录），"
         f"或显式 {ALLOW_ENV}=1（仅限受控演练）。"
     )
