@@ -106,7 +106,8 @@
             transition: color .16s ease;
         }
         .kt-link:hover { color: var(--red); }
-        .kt-link-btn { background: none; border: 0; padding: 0; cursor: pointer; font-size: 12px; }
+        /* #458：文字按钮用上下内边距 + 等量负外边距把命中区补到 44×44，字号与行高不变。 */
+        .kt-link-btn { background: none; border: 0; padding: 13px 10px; margin: -13px -10px; cursor: pointer; font-size: 12px; }
 
         .kt-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -1463,9 +1464,16 @@
             }
             button, a[role="button"], [role="button"], .kt-btn { min-height: 44px; min-width: 44px; }
         }
+        /* #458：桌面档把三个文本输入框补到 44 命中高度。议程标题是透明内联输入框，
+           加高后用等量负外边距抵消，行高与面板高度不变；另外两个只加 min-height。 */
+        @media (min-width: 821px) {
+            #agendaList .kt-agenda-title { height: 44px; margin-block: -6px; }
+            .kt-schedule-input, .kt-input { min-height: 44px; }
+        }
     </style>
 <link rel="stylesheet" href="assets/host-mobile-bar.css?v=20261215-issue343">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 <div id="ttsVoiceSwitchBar" role="status" aria-live="polite" style="display:none;position:sticky;top:0;z-index:99;background:#fdf6ec;border-bottom:1px solid #f0e2c8;color:#37352f;padding:10px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;align-items:center;gap:12px;flex-wrap:wrap">

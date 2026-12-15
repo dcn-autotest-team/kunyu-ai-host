@@ -1,8 +1,12 @@
-/* #436 触控与字号基线（只被 #436 的 5 个页面引用）
+/* 触控与字号基线：#436 起共用，引用本文件的页面自动获得下面的命中区规则。
  *
+ * 手机档：各页已有 @media (max-width) 的 44px 规则；桌面档统一在这里补（#458）：
  * - .tap          实际命中区不小于 44×44，视觉尺寸随盒模型一起放大
  * - .tap-compact  不改变排版与视觉，用 44×44 的伪元素把命中区撑到 44（宽度 ≥44 时保持原宽）
  * - .tap-icon     图标保持 18px 视觉，外层 44×44 命中盒；.tap-tight 用负外边距抵消行高增长
+ * - 桌面档（≥821px）给页头和工具条上重复出现的小控件补一层 44×44 透明命中区：
+ *   视觉尺寸、行高和排版都不动。表单控件（input/select/audio）不能用伪元素外扩，
+ *   由各页按需要给 min-height，剩余缺口在 issue #458 里登记为例外。
  */
 .tap {
     min-width: 44px;
@@ -29,4 +33,53 @@
     width: max(44px, 100%);
     height: max(44px, 100%);
     transform: translate(-50%, -50%);
+}
+
+@media (min-width: 821px) {
+    :where(
+        /* 共享顶栏：theme.js / command-palette.js 注入 */
+        #kunyuCmdTrigger, #kunyuThemeToggle,
+        /* 页头、页脚与列表里的通用入口 */
+        .kt-page-link, .kt-page-header-inner > a, .kt-btn, .kt-link,
+        .kt-log-tab, .kt-schedule-chip, .kt-sound-toggle,
+        .kt-brief-collapse, .kt-brief-copy,
+        .btn, .hist-btn, .hist-kind, .hist-back,
+        .kon-launcher, .nav-trigger, .kt-tab, .tab,
+        /* 首页顶栏与发言记录抽屉 */
+        .brand, #homeVoiceStart, .cd-close,
+        /* 会议议程页 */
+        .agenda-page-top a, .agenda-live-btn, #agendaVoiceAudition,
+        /* 编导台 / 演播室工具条 */
+        .quiet, .desk-open, #saveTemplate, #copyLastMeeting,
+        .plain, .kt-flow-next, .skip, .source,
+        .signal-toggle, .strip-play, .concept-btn,
+        .rail button, .output-strip button, .rehearsal-bar a,
+        .take, .takeover, #take, #back, #black, #panic, #stageAudioNotice
+    ) {
+        position: relative;
+    }
+
+    :where(
+        #kunyuCmdTrigger, #kunyuThemeToggle,
+        .kt-page-link, .kt-page-header-inner > a, .kt-btn, .kt-link,
+        .kt-log-tab, .kt-schedule-chip, .kt-sound-toggle,
+        .kt-brief-collapse, .kt-brief-copy,
+        .btn, .hist-btn, .hist-kind, .hist-back,
+        .kon-launcher, .nav-trigger, .kt-tab, .tab,
+        .brand, #homeVoiceStart, .cd-close,
+        .agenda-page-top a, .agenda-live-btn, #agendaVoiceAudition,
+        .quiet, .desk-open, #saveTemplate, #copyLastMeeting,
+        .plain, .kt-flow-next, .skip, .source,
+        .signal-toggle, .strip-play, .concept-btn,
+        .rail button, .output-strip button, .rehearsal-bar a,
+        .take, .takeover, #take, #back, #black, #panic, #stageAudioNotice
+    )::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: max(44px, 100%);
+        height: max(44px, 100%);
+        transform: translate(-50%, -50%);
+    }
 }

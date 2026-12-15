@@ -3043,6 +3043,7 @@
         .voice-workshop [hidden] {display:none!important}
         .voice-workshop .clone-chip {background:transparent;border:1px solid var(--border,#ccc);border-radius:18px;padding:6px 12px;color:var(--text-1,#18181b)}
     </style>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 
 <body>
@@ -4135,6 +4136,10 @@
             .kt-page-header-inner > a { min-height: 44px !important; }
             a.kt-page-link, a.ms-auto { display: inline-flex; align-items: center; min-height: 44px !important; min-width: 44px !important; }
             html[data-theme] .kt-page-links { gap: 8px !important; }
+        }
+        /* #458：桌面档页脚「打开编导台」补到 44 命中区；卡片里有 72px 海报，行高不变。 */
+        @media (min-width: 821px) {
+            a.ms-auto { display: inline-flex; align-items: center; min-height: 44px; }
         }
         </style>
 

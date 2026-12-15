@@ -113,6 +113,15 @@
     min-width: 0;
 }
 
+@media (min-width: 821px) {
+    /* #458：来源按钮（「会议资料简报 · N 条」「上一场纪要」等）命中区补到 44px；
+       内边距与等量负外边距抵消，行高与面板高度不变。 */
+    #hostBrief .kt-brief-block-head .kt-brief-source {
+        padding-block: 13px;
+        margin-block: -13px;
+    }
+}
+
 #hostBrief .kt-brief-block-head h3 {
     margin: 0;
     font-size: 12px;

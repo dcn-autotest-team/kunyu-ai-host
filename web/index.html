@@ -1669,6 +1669,17 @@
 </style>
 <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
 <script defer src="assets/js/title-card.js?v=20261213-1"></script>
+<style>
+/* #458 桌面档：发言记录抽屉的搜索框补到 44 命中高度（关闭按钮由共享基线外扩）。 */
+@media (min-width: 821px) {
+    #captionSearch { height: 44px; }
+    /* 待机画面轮播圆点：真正的命中盒涨到 44×44，可见圆点仍是 6px（::before），
+       间距补到 8px，相邻命中区不重叠。 */
+    .cover-dots { gap: 8px; }
+    .cover-dot { width: 44px; height: 44px; }
+}
+</style>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
