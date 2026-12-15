@@ -14,6 +14,7 @@
              白名单探针必须真实注册
   entry      §3：console.html 仍跳 console-next（rehearsal=1&remote=1）、
              旧页回滚入口存在、data-tab="materials" 不变、回滚用例保留
+  static_artifacts #474：主站和活动页的静态根不能残留编辑器备份/临时文件
   module_map docs/MODULE-MAP.md：每个运行时模块都有一行（架构图不再手写漂移）
   ci_manifest §4.2：ci_static_modules/node 清单里的文件存在，静态模块只 import
              标准库/本仓模块；GitHub workflow 真的读取这两份清单
@@ -27,11 +28,16 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from server.static_artifacts import is_static_artifact  # noqa: E402
 
 # 与 AGENTS.md §1/§3/§8 一致的批准值。改这些值属于基线/生产变更，必须走
 # deploy/docs/BASELINE-CHANGE-<date>.md 或发布说明，不能只改代码。
@@ -340,6 +346,24 @@ def check_entry(root: Path = ROOT):
     return {"ok": not errs, "errors": errs, "detail": detail}
 
 
+def check_static_artifacts(root: Path = ROOT):
+    """盘点磁盘目录项（包括未跟踪文件）；不跟随目录链接、不读文件、不删除。"""
+    errors = []
+
+    def unreadable(exc):
+        errors.append(f"无法盘点静态目录：{exc.strerror}")
+
+    for base in (root / "web", root / "event_host/web"):
+        if base != root / "web" and not base.exists():
+            continue  # 活动页是可选组件。
+        for folder, dirs, files in os.walk(base, onerror=unreadable):
+            for name in dirs + files:
+                if is_static_artifact(name):
+                    rel = (Path(folder) / name).relative_to(root)
+                    errors.append(f"静态目录含备份或临时文件：{rel.as_posix()}")
+    return {"ok": not errors, "errors": sorted(errors), "detail": {"violations": len(errors)}}
+
+
 def module_files(root: Path = ROOT):
     out = []
     for d in RUNTIME_DIRS:
@@ -504,6 +528,7 @@ CHECKS = {
     "baseline": check_baseline,
     "auth": check_auth,
     "entry": check_entry,
+    "static_artifacts": check_static_artifacts,
     "module_map": check_module_map,
     "ci_manifest": check_ci_manifest,
     "doc_budget": check_doc_budget,

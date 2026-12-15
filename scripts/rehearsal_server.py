@@ -36,6 +36,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from server.show_routes import setup_show_routes  # noqa: E402
+from server.static_artifacts import mount_web_root  # noqa: E402
 
 
 def build_app(state_dir: Path) -> web.Application:
@@ -44,7 +45,7 @@ def build_app(state_dir: Path) -> web.Application:
     # 必须先于根静态目录挂载，否则 /api/show/* 会被 web/ 吞掉。
     setup_show_routes(app, state_path=str(state_dir / "state.json"),
                       audit_path=str(state_dir / "audit.jsonl"))
-    app.router.add_static("/", path=str(ROOT / "web"))
+    mount_web_root(app, ROOT / "web")
     return app
 
 

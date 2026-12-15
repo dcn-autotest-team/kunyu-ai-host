@@ -58,6 +58,25 @@ class EntryTest(unittest.TestCase):
             self.assertTrue(GATE.check_entry(root)["ok"])
 
 
+class StaticArtifactsTest(unittest.TestCase):
+    def test_checks_both_static_roots_without_deleting_or_scanning_state(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.assertFalse(GATE.check_static_artifacts(root)["ok"])  # web 缺失不能报绿
+            (root / "web/assets").mkdir(parents=True)
+            (root / "web/assets/brand.bakery.svg").touch()
+            (root / "state.bak").touch()
+            self.assertTrue(GATE.check_static_artifacts(root)["ok"])
+            (root / "event_host/web").mkdir(parents=True)
+            backup = root / "web/assets/demo.js.BAK-20260101"
+            backup.touch()
+            (root / "event_host/web/notes.tmp").touch()
+            report = GATE.build_report(["static_artifacts"], root)["static_artifacts"]
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["detail"]["violations"], 2)
+            self.assertTrue(backup.exists())
+
+
 class ModuleMapTest(unittest.TestCase):
     def test_missing_module_is_reported(self):
         with tempfile.TemporaryDirectory() as td:

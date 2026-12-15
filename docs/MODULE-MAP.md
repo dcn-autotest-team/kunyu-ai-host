@@ -112,6 +112,7 @@ minutes/summarizer.py        摘要器
 host_routes.py               主持控制 API：start/stop/status/speak/interrupt/audio WS/feed/minutes/voices
                              以及换音色确认 POST /api/host/tts-voice-switch
 routes.py                    基础路由：/offer、/whep、/sse、/human、/record、/is_speaking 等 + 静态
+static_artifacts.py          静态文件保护：主站/活动页/彩排不发布备份和临时文件（盘点：python scripts/rules_gate.py --only static_artifacts）
 static_dir_routes.py         目录入口：有 index 的目录（/tts、/tts/）301 到 index.html，否则仍 403
 webrtc.py                    PeerConnection 与轨道收发
 rtc_manager.py               RTC 实例管理
