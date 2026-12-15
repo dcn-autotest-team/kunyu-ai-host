@@ -279,13 +279,6 @@ def _recording(meeting_id: str, registry_root: Path, records_root) -> tuple:
             path = None
     if path is None:
         return None, "录屏未完成、失败或已被清理"
-    # #478：文件存在不等于「录到了」。0 秒/无流/只有容器头的壳文件不是交付物。
-    problem = recording_problem(path)
-    if problem is not None:
-        code, detail = problem
-        logger.warning("[ARCHIVE] archive_recording_invalid meeting_id=%s code=%s detail=%s",
-                       meeting_id[:8], code, detail)
-        return None, "本场录屏未正常生成"
     return path, ""
 
 
@@ -615,6 +608,16 @@ def build_archive(meeting_id: str, row, *, db_path, decks_root: Path,
     duration = None
     if recording is not None:
         duration, reason = _probe_recording(recording)
+        if not reason:
+            # #478 第二道闸：可解码帧核验通过后，再做纯 stdlib 结构核验
+            # （0 秒/无流/字节下限）；任一闸不合格都按缺件处理。
+            problem = recording_problem(recording)
+            if problem is not None:
+                code, detail = problem
+                logger.warning(
+                    "[ARCHIVE] archive_recording_invalid meeting_id=%s code=%s detail=%s",
+                    served_id[:8], code, detail)
+                duration, reason = None, "本场录屏未正常生成"
     if reason:
         add_text("recording.mp4", "", status="missing", reason=reason)
     else:

@@ -731,10 +731,15 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(zf.read("recording.mp4"), big)
 
     async def _broken_recording_archive(self, payload, code):
-        """种子齐全 + 指定坏录屏 → 断言「缺件 + 客户向原因 + 细节只进日志」。"""
+        """种子齐全 + 指定坏录屏 → 断言「缺件 + 客户向原因 + 细节只进日志」。
+
+        可解码帧核验（#482）是主闸；这里让它返回通过，专门验证结构闸（#478）。
+        """
         self._seed_full()
         self._record(payload=payload)
-        with mock.patch.object(archive_routes, "logger") as log:
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(1.0, "")), \
+                mock.patch.object(archive_routes, "logger") as log:
             response = await self._get(MID)
         body = await response.read()
         self.assertEqual(response.status, 200)
@@ -786,7 +791,9 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(payload), RECORDING_MIN_BYTES)
         self._seed_full()
         self._record(payload=payload)
-        response = await self._get(MID)
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(1.5, "")):
+            response = await self._get(MID)
         body = await response.read()
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
@@ -820,7 +827,9 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_valid_recording_is_packaged_with_size(self):
         self._seed_full()
-        response = await self._get(MID)
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(30.0, "")):
+            response = await self._get(MID)
         body = await response.read()
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
