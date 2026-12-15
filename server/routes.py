@@ -12,6 +12,7 @@ from pathlib import Path
 from aiohttp import web
 
 from server.home_chat_entry import ENTRY_COOKIE, ENTRY_COOKIE_PROOF
+from server.static_artifacts import mount_web_root
 from server.static_dir_routes import setup_static_dir_routes
 from utils.logger import logger
 from utils.recording import RecordingError
@@ -772,7 +773,7 @@ def _setup_web(app, path):
     if dir_entries:
         logger.info("[STATIC] dir index redirects enabled: %s", ", ".join(dir_entries))
 
-    root = app.router.add_static('/', path=path)
+    root = mount_web_root(app, path)
     directory = root.get_info()["directory"]
 
     @web.middleware
