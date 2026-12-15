@@ -143,6 +143,11 @@ async def asr_websocket_handler(request):
     config: dict = {}
     session_start = time.perf_counter()
     chunks_received = 0
+    # 首页语音对话的每段话带 wav_name="home-chat"；会议主持侧（"live"）
+    # 不读这个门控。门控对象由 server/home_voice_chat.py 注册（#395）。
+    gate = request.app.get("home_chat_gate")
+    gate_key = str(client_ip or "")
+    home_chat = False
 
     try:
         async for msg in ws:
@@ -157,6 +162,7 @@ async def asr_websocket_handler(request):
 
                 if data.get("is_speaking") is True:
                     config = data
+                    home_chat = data.get("wav_name") == "home-chat"
                     audio_buffer = bytearray()
                     chunks_received = 0
                     session_start = time.perf_counter()
@@ -214,6 +220,10 @@ async def asr_websocket_handler(request):
                         text = ""
                         error = "ASR inference failed"
 
+                    action = None
+                    if gate is not None and home_chat and not error:
+                        action, text = gate.decide(gate_key, text)
+
                     mode = config.get("mode", "offline")
                     response_mode = "2pass-offline" if mode == "2pass" else mode
 
@@ -225,6 +235,9 @@ async def asr_websocket_handler(request):
                     }
                     if error:
                         response["error"] = error
+                    if action == "self_playback":
+                        response["suppressed"] = "self_playback"
+                        logger.info("[ASR] 🔊 dropped self playback transcript (self_playback)")
                     await ws.send_json(response)
                     logger.info(f"[ASR] 📤 Result sent to client (mode={response_mode})")
 
@@ -244,6 +257,9 @@ async def asr_websocket_handler(request):
         raise
     except Exception as e:
         logger.exception(f"[ASR] ❌ WebSocket handler error: {e}")
+
+    if gate is not None and home_chat:
+        gate.clear(gate_key)
 
     logger.info(f"[ASR] 🔌 WebSocket disconnected ({client_ip})")
     return ws
