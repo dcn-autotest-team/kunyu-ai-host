@@ -20,14 +20,16 @@ artifact; it is a projection of minutes_docs, not the source of truth.
 """
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import threading
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from utils.logger import logger
-from host.minutes.meeting_titles import read_title
+from host.minutes.meeting_titles import agenda_titles, first_agenda_title, read_title
 from host.minutes.timebase import (
     CST, UTC, meeting_now_iso, parse_stamp, sql_cst_date, sql_start_epoch,
     sql_stamp_epoch, utc_epoch,
@@ -374,20 +376,28 @@ _MINUTES_DOC_EPOCH = (
     f" {sql_stamp_epoch('m.updated_at')})"
 )
 _MINUTES_DOC_FROM = "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key"
-_MINUTES_DOC_WHERE = (
-    "WHERE d.md_name IS NOT NULL AND d.md_name <> '' AND TRIM(d.markdown) <> ''"
-)
+_MINUTES_DOC_NAMED = "d.md_name IS NOT NULL AND d.md_name <> ''"
+_MINUTES_DOC_BODY = "TRIM(d.markdown) <> ''"
+_MINUTES_DOC_WHERE = f"WHERE {_MINUTES_DOC_NAMED} AND {_MINUTES_DOC_BODY}"
 _MINUTES_DOC_ORDER = f"ORDER BY {_MINUTES_DOC_EPOCH} DESC, m.meeting_key DESC"
 _MINUTES_DOC_SOURCE = f"{_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} {_MINUTES_DOC_ORDER}"
 # q 的日期口径与 _minutes_item 的 date 字段相同（CST 墙钟日期）。
 _MINUTES_DOC_DATE = sql_cst_date(_MINUTES_DOC_EPOCH)
-# q 只认「标题 / 展示日期 / meeting_id」三类字段。用 instr(lower(col), ?) 做字面
-# 子串匹配：不用 LIKE，用户输入的 %/_ 不是通配符；值仍全部走参数绑定。
+# 只查目录字段：%/_ 是字面值，不对正文或整段议程 JSON 做模糊匹配。
 _MINUTES_Q_FILTER = (
-    "AND (instr(lower(m.title), ?) > 0"
+    "instr(lower(m.title), ?) > 0"
     " OR instr(lower(m.meeting_id), ?) > 0"
-    f" OR instr({_MINUTES_DOC_DATE}, ?) > 0)"
+    f" OR instr({_MINUTES_DOC_DATE}, ?) > 0"
+    " OR minutes_title_match(m.title, m.meeting_id, m.agenda_json)"
 )
+
+
+def _minutes_date_needle(needle):
+    """仅日期列把 YYYYMMDD / YYYY/MM/DD 转为展示格式，其余列保留字面值。"""
+    if re.fullmatch(r"[0-9]{8}|[0-9]{4}/[0-9]{2}/[0-9]{2}", needle):
+        digits = needle.replace("/", "")
+        return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+    return needle
 
 
 def list_minutes_docs(limit=30, db_path=None):
@@ -407,40 +417,40 @@ def list_minutes_docs(limit=30, db_path=None):
         conn.close()
 
 
-def find_minutes_docs(query, db_path=None):
-    """q 命中的全部纪要行（SQL 侧筛标题/日期/meeting_id，时间倒序，不截断）。
-
-    不带 LIMIT：调用方要先合并“注册表标题命中”的旧行再按 limit 切片，提前
-    只取 limit 条会把第 31 条之后的旧纪要永久挤出去（#214）。
-    """
+def find_minutes_docs(query, db_path=None, *, registry_root=None):
+    """先匹配整份目录，再由调用方按文件去重、截取；不预先限制为最近 30 份。"""
     needle = str(query or "").strip().lower()
     if not needle:
         return []
+
+    @lru_cache(maxsize=4096)
+    def registry_title(mid):
+        # 沿用 #380 的 ID 校验和只读缓存；不按会议名或相邻场次猜测缺失的 ID。
+        return read_title(mid, registry_root)
+
+    def title_match(title, mid, raw):
+        if not (title or "").strip() and needle in registry_title(mid).lower():
+            return True
+        return any(needle in t.lower() for t in agenda_titles(raw))
+
     conn = connect(_db(db_path))
     try:
+        conn.create_function("minutes_title_match", 3, title_match)
+        # CASE 短路：只有目录命中才检查正文非空，避免搜不到词也扫描所有正文。
         rows = conn.execute(
-            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} "
-            f"{_MINUTES_Q_FILTER} {_MINUTES_DOC_ORDER}",
-            (needle, needle, needle),
-        ).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def untitled_minutes_docs(db_path=None):
-    """库标题为空的历史纪要行（标题只在会议注册表里，见 meeting_titles）。
-
-    这些行的 m.title 永远匹配不到 q，只能由调用方按 meeting_id 读注册表标题
-    再比对；SQL 侧仍按同一排序返回，保证合并后顺序与目录一致。
-    """
-    conn = connect(_db(db_path))
-    try:
-        rows = conn.execute(
-            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_FROM} {_MINUTES_DOC_WHERE} "
-            f"AND m.title = '' {_MINUTES_DOC_ORDER}"
-        ).fetchall()
-        return [dict(r) for r in rows]
+            f"SELECT {_MINUTES_DOC_COLUMNS} {_MINUTES_DOC_FROM} "
+            f"WHERE {_MINUTES_DOC_NAMED} AND CASE WHEN {_MINUTES_Q_FILTER} "
+            f"THEN {_MINUTES_DOC_BODY} ELSE 0 END {_MINUTES_DOC_ORDER}",
+            (needle, needle, _minutes_date_needle(needle)),
+        )
+        result = []
+        for record in rows:
+            row = dict(record)
+            if not (row["title"] or "").strip():
+                row["title"] = (registry_title(row["meeting_id"])
+                                or first_agenda_title(row["agenda_json"]))
+            result.append(row)
+        return result
     finally:
         conn.close()
 

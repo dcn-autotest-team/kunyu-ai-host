@@ -6,6 +6,7 @@ tests.test_home_voice_reconnect_browser
 tests.test_homepage_cover_entry
 tests.test_voice_ab_refresh_browser
 tests.test_minutes_translation_browser
+tests.test_minutes_page_list
 tests.test_voice_ab_header_hit_browser
 tests.test_static_artifacts_browser
 tests.test_wav_rehearsal

@@ -22,12 +22,12 @@ from host.last_chat import read_last_chat
 from host import translate as caption_translate
 from host.minutes.store import (
     connect, count_minutes_docs, find_minutes_docs, latest_minutes_doc,
-    list_minutes_docs, lookup_markdown, meeting_db_path, untitled_minutes_docs,
+    list_minutes_docs, lookup_markdown, meeting_db_path,
 )
 from host.minutes.timebase import (
     CST, normalize_window, seconds_between, sql_stamp_epoch, utc_epoch,
 )
-from host.minutes.meeting_titles import read_title, read_titles
+from host.minutes.meeting_titles import agenda_titles, read_title, read_titles
 from server import deck_routes, share_registry, share_token
 from server import meeting_reconcile, wav_rehearsal_routes
 from server.minutes_actions_routes import setup_minutes_actions_routes
@@ -737,20 +737,8 @@ def _minutes_stamp(row):
 
 
 def _minutes_agenda(raw):
-    """议程标题（来自 meetings.agenda_json），给目录做副标题。"""
-    try:
-        data = json.loads(raw or "[]")
-    except (TypeError, ValueError):
-        return []
-    if not isinstance(data, list):
-        return []
-    titles = []
-    for item in data:
-        title = item.get("title") if isinstance(item, dict) else item
-        text = str(title or "").strip()
-        if text:
-            titles.append(text[:80])
-    return titles
+    """目录副标题单项最多 80 字；搜索始终匹配完整标题。"""
+    return [title[:80] for title in agenda_titles(raw)]
 
 
 def _minutes_item(row):
@@ -816,40 +804,6 @@ def _minutes_query_param(raw):
     return text or None
 
 
-def _minutes_row_key(row):
-    return str(row.get("meeting_key") or row.get("md_name") or "")
-
-
-def _merge_minutes_rows(rows, extra):
-    """合并 SQL 命中与注册表标题命中，按 meeting_key 去重、目录同口径倒序。"""
-    seen, merged = set(), []
-    for group in (rows, extra):
-        for row in group:
-            key = _minutes_row_key(row)
-            if key in seen:
-                continue
-            seen.add(key)
-            merged.append(row)
-    merged.sort(
-        key=lambda row: (_minutes_stamp(row), str(row.get("meeting_key") or "")),
-        reverse=True,
-    )
-    return merged
-
-
-async def _minutes_registry_title_rows(request, needle):
-    """库标题为空的历史行：按注册表标题匹配 q（标题不在 SQLite，见 #380）。"""
-    rows = await asyncio.to_thread(untitled_minutes_docs)
-    if not rows:
-        return []
-    registry = _meeting_registry(request.app)
-    root = getattr(registry, "root", None) if registry is not None else None
-    titles = await asyncio.to_thread(
-        read_titles, [row.get("meeting_id") for row in rows], root)
-    return [row for row in rows
-            if needle in str(titles.get(row.get("meeting_id") or "")).lower()]
-
-
 async def minutes_list(request):
     """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。
 
@@ -863,11 +817,10 @@ async def minutes_list(request):
     needle = _minutes_query_param(request.query.get("q"))
     try:
         if needle is not None:
-            rows = await asyncio.to_thread(find_minutes_docs, needle)
-            rows = _merge_minutes_rows(
-                rows, await _minutes_registry_title_rows(request, needle))
+            registry = _meeting_registry(request.app)
+            rows = await asyncio.to_thread(
+                find_minutes_docs, needle, registry_root=getattr(registry, "root", None))
             total = len({str(row.get("md_name") or "") for row in rows})
-            rows = rows[:limit]
         else:
             rows = await asyncio.to_thread(
                 list_minutes_docs, limit if limit_given else MINUTES_LIST_LIMIT)
@@ -877,7 +830,7 @@ async def minutes_list(request):
         # 历史纪要行的 title 是空串：按 meeting_id 批量读注册表合成（只读，不改库）。
         missing = [item["meeting_id"] for item in items
                    if not item["title"] and item["meeting_id"]]
-        if missing:
+        if needle is None and missing:
             registry = _meeting_registry(request.app)
             root = getattr(registry, "root", None) if registry is not None else None
             titles = await asyncio.to_thread(read_titles, missing, root)

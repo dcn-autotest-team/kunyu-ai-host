@@ -1,4 +1,4 @@
-"""只读读取会议注册表里的会议标题（#380）。
+"""只读会议注册表标题（#380）和本场议程标题（#486）。
 
 会议注册表（``server/meeting_registry.py``）一场会一个
 ``<root>/<instance_id>.json``；纪要库 ``meetings.meeting_id`` 存的就是这个
@@ -27,6 +27,25 @@ ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 # 只缓存纯文本结果，不缓存目录/对象；上限一到整体清空，不做淘汰算法。
 _TITLE_CACHE: Dict[str, tuple] = {}
 _TITLE_CACHE_MAX = 4096
+
+
+def agenda_titles(raw: Any) -> Iterable[str]:
+    """历史页与纪要目录共用本场议程的标题，不把嘉宾、备注等字段当成标题。"""
+    try:
+        agenda = json.loads(raw or "[]")
+    except (ValueError, TypeError, RecursionError):
+        return
+    if not isinstance(agenda, list):
+        return
+    for item in agenda:
+        title = item.get("title") if isinstance(item, dict) else item
+        if isinstance(title, str) and title.strip():
+            yield title.strip()
+
+
+def first_agenda_title(raw: Any) -> str:
+    """历史场次没有标题时，用第一项非空的议程标题。"""
+    return next(agenda_titles(raw), "")[:120]
 
 
 def registry_root(root: Any = None) -> Path:
