@@ -7,6 +7,16 @@
 
     var TOKEN = new URLSearchParams(window.location.search).get('t') || '';
     var API_PATH = '/api/public/minutes/';
+    // #328 后端契约：GET /api/host/minutes?meeting_id=&lang= 返回 {data:{md,lang,...}}。
+    // 默认中文走公开 token 路由；切译文才走 host 端点。若部署配置了控制令牌，
+    // 该端点会 401，页面按“译文暂不可用”回退，绝不把原文冒充成译文。
+    var HOST_MINUTES_PATH = '/api/host/minutes';
+    var TRANSLATE_LANGS = { en: true, ja: true, ko: true };
+    var LANG_ZH = 'zh';
+    var LANG_UNSUPPORTED = '暂不支持简繁转换';
+    var COPY_TRANSLATING = '正在翻译…';
+    var COPY_PARTIAL = '部分段落未译';
+    var COPY_TRANSLATE_UNAVAILABLE = '译文暂不可用';
     var COPY_INCOMPLETE = '这个链接不完整';
     var COPY_INCOMPLETE_TEXT = '这个链接不完整，请向会议主办方（发送链接的人）索取完整链接。';
     var COPY_EXPIRED = '这个查看链接已过期';
@@ -43,13 +53,22 @@
     var printBtn = document.getElementById('amPrint');
     var downloadBtn = document.getElementById('amDownload');
     var copyBtn = document.getElementById('amCopy');
+    var langBar = document.getElementById('amLangBar');
+    var langSelect = document.getElementById('amLang');
+    var langStatus = document.getElementById('amLangStatus');
     var views = {
         summary: document.getElementById('amViewSummary'),
         transcript: document.getElementById('amViewTranscript')
     };
     var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.am-tab'));
     // whenRange：applyMeeting 已算出的真实日期范围；空态时保留它，客户仍能看到会议何时开的。
-    var live = { markdown: '', view: 'summary', busy: false, loaded: false, recName: '', whenRange: '' };
+    // markdown = 当前视图正文；original = 公开 token 拿到的中文原文（切回中文不再请求）。
+    var live = {
+        markdown: '', original: '', view: 'summary', busy: false, loaded: false,
+        recName: '', whenRange: '', meetingId: '', lang: LANG_ZH, layout: null
+    };
+    // 只认最后一次语言请求：seq 变化或 abort 后的响应一律丢弃，避免快速切换串台。
+    var langReq = { seq: 0, controller: null };
 
     var deckSection = document.getElementById('amDeckSection');
     var deckMeta = document.getElementById('amDeckMeta');
@@ -72,6 +91,141 @@
         copyBtn.disabled = !enabled;
     }
 
+    // ── 纪要语言切换（#328 后半）──────────────────────────────
+    function setLangStatus(text, tone) {
+        langStatus.textContent = text || '';
+        langStatus.hidden = !text;
+        langStatus.dataset.tone = tone || '';
+    }
+
+    function setLangSelect(value) {
+        langSelect.value = value;
+        if (langSelect.value !== value) langSelect.value = LANG_ZH;
+    }
+
+    function setLangBusy(busy) {
+        langBar.classList.toggle('is-busy', busy);
+        langSelect.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+
+    function abortLangRequest() {
+        if (langReq.controller) {
+            try { langReq.controller.abort(); } catch (err) { /* ignore */ }
+            langReq.controller = null;
+        }
+        langReq.seq += 1;
+    }
+
+    function resetLanguage() {
+        abortLangRequest();
+        live.lang = LANG_ZH;
+        live.markdown = live.original || live.markdown;
+        setLangBusy(false);
+        setLangSelect(LANG_ZH);
+        setLangStatus('');
+        if (langBar) langBar.hidden = true;
+    }
+
+    function partialNotice(data) {
+        var translated = data && typeof data.translated === 'number' ? data.translated : null;
+        var total = data && typeof data.total === 'number' ? data.total : null;
+        if (translated !== null && total !== null && total > 0) {
+            return COPY_PARTIAL + '（' + translated + '/' + total + ' 段）';
+        }
+        return COPY_PARTIAL;
+    }
+
+    function applyLanguage(markdown, lang) {
+        live.lang = lang;
+        live.markdown = markdown;
+        renderViews(markdown);
+        setLangSelect(lang);
+    }
+
+    async function translateMinutes(lang) {
+        if (!live.meetingId || !live.loaded) {
+            setLangSelect(live.lang);
+            setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
+            return;
+        }
+        var previous = live.lang;
+        var seq = ++langReq.seq;
+        if (langReq.controller) {
+            try { langReq.controller.abort(); } catch (err) { /* ignore */ }
+        }
+        var controller = new AbortController();
+        langReq.controller = controller;
+        setLangBusy(true);
+        setLangStatus(COPY_TRANSLATING, 'busy');
+        var url = HOST_MINUTES_PATH
+            + '?meeting_id=' + encodeURIComponent(live.meetingId)
+            + '&lang=' + encodeURIComponent(lang);
+        try {
+            var resp = await fetch(url, {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                cache: 'no-store',
+                signal: controller.signal
+            });
+            var payload = null;
+            try { payload = await resp.json(); } catch (err) { payload = null; }
+            if (seq !== langReq.seq) return;            // 已被更新的一次切换取代
+            if (!resp.ok) {
+                setLangSelect(previous);
+                setLangStatus(codeOf(payload) === 'unsupported_lang'
+                    ? LANG_UNSUPPORTED
+                    : COPY_TRANSLATE_UNAVAILABLE);
+                return;
+            }
+            var accepted = !!payload && (payload.ok === true || payload.code === 0);
+            var data = accepted && payload.data ? payload.data : null;
+            var returned = data && typeof data.lang === 'string' ? data.lang : '';
+            var markdown = data && typeof data.md === 'string' ? data.md : '';
+            if (!data || !markdown.trim() || returned !== lang) {
+                // 没拿到对应语言的正文就不要装作已翻译，回退到上一版并保留提示。
+                setLangSelect(previous);
+                setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
+                return;
+            }
+            applyLanguage(markdown, lang);
+            // 后端只在“尝试的全部单元都失败”时置 translation_unavailable；部分失败是
+            // false + translated<total。两者都不能当成全译文，统一出一条部分未译提示。
+            var partial = data.translation_unavailable || data.truncated
+                || (typeof data.translated === 'number' && typeof data.total === 'number'
+                    && data.total > 0 && data.translated < data.total);
+            setLangStatus(partial ? partialNotice(data) : '');
+        } catch (err) {
+            if (seq !== langReq.seq) return;            // abort 或已被新请求取代
+            setLangSelect(previous);
+            setLangStatus(COPY_TRANSLATE_UNAVAILABLE);
+        } finally {
+            if (seq === langReq.seq) {
+                langReq.controller = null;
+                setLangBusy(false);
+            }
+        }
+    }
+
+    function requestLanguage(lang) {
+        if (lang === live.lang) { setLangStatus(''); return; }
+        if (lang !== LANG_ZH && !TRANSLATE_LANGS[lang]) {
+            // 简繁等未落地取值：禁用项之外若仍被程序化设值，不请求、只解释并回退。
+            setLangSelect(live.lang);
+            setLangStatus(LANG_UNSUPPORTED);
+            return;
+        }
+        if (lang === LANG_ZH) {
+            abortLangRequest();
+            setLangBusy(false);
+            applyLanguage(live.original, LANG_ZH);
+            setLangStatus('');
+            return;
+        }
+        translateMinutes(lang);
+    }
+
     function showState(kind, title, text, retry) {
         body.dataset.state = kind;               // error | empty
         body.setAttribute('aria-busy', 'false');
@@ -83,6 +237,7 @@
         retryBtn.hidden = !retry;
         stateBox.hidden = false;
         setCopyEnabled(false);
+        resetLanguage();
     }
 
     function showLoading() {
@@ -99,6 +254,7 @@
         printBtn.disabled = true;
         downloadBtn.disabled = true;
         setCopyEnabled(false);
+        resetLanguage();
     }
 
     function showReady() {
@@ -110,6 +266,11 @@
         printBtn.disabled = false;
         downloadBtn.disabled = false;
         setCopyEnabled(true);
+        langBar.hidden = false;
+        setLangSelect(live.lang);
+        setLangStatus('');
+        langSelect.disabled = !live.meetingId;
+        langSelect.title = live.meetingId ? '' : '本场暂无可用语言切换';
         activate(live.view);
         startMedia();
     }
@@ -335,6 +496,159 @@
         return '会议纪要';
     }
 
+    // 译文 Markdown 的结构和中文不同（标题/章节名都翻了），不能再用按中文小节名解析的
+    // minutes-doc.js，否则摘要/文字记录会大面积落空。这里只按 #/##/- /数字前缀做一层
+    // 安全的块级渲染，并用原文的小节顺序继续隐藏内部「资料依据/缺口」。
+    function splitSections(markdown) {
+        var lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
+        var preamble = [];
+        var sections = [];
+        var current = null;
+        lines.forEach(function (raw) {
+            var heading = raw.match(/^(#{1,6})\s+(.*)$/);
+            if (heading && heading[1].length === 2) {
+                current = { title: heading[2].trim(), lines: [] };
+                sections.push(current);
+                return;
+            }
+            if (heading && heading[1].length === 1) {
+                preamble.push(raw);
+                return;
+            }
+            if (current) current.lines.push(raw);
+            else preamble.push(raw);
+        });
+        return { preamble: preamble, sections: sections };
+    }
+
+    function translationLayout(markdown) {
+        var parsed = splitSections(markdown);
+        var layout = { evidence: {}, transcript: {} };
+        parsed.sections.forEach(function (section, index) {
+            if (/^资料依据/.test(section.title) || /^资料缺口/.test(section.title)) {
+                layout.evidence[index] = true;
+            }
+            if (/^对话记录/.test(section.title) || /^主持人动作/.test(section.title)) {
+                layout.transcript[index] = true;
+            }
+        });
+        return layout;
+    }
+
+    function blockNode(tag, cls, text) {
+        var node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    function renderBlocks(parent, lines) {
+        var list = null;
+        var code = null;
+        var codeLines = [];
+        function closeList() {
+            if (!list) return;
+            parent.appendChild(list);
+            list = null;
+        }
+        function closeCode() {
+            if (!code) return;
+            code.textContent = codeLines.join('\n');
+            parent.appendChild(code);
+            code = null;
+            codeLines = [];
+        }
+        lines.forEach(function (raw) {
+            var line = raw.replace(/\s+$/, '');
+            var trimmed = line.trim();
+            if (code) {
+                if (trimmed.indexOf('```') === 0) closeCode();
+                else codeLines.push(raw);
+                return;
+            }
+            if (trimmed.indexOf('```') === 0) {
+                closeList();
+                code = blockNode('pre', 'am-md-code');
+                return;
+            }
+            if (!trimmed) { closeList(); return; }
+            var heading = line.match(/^(#{1,6})\s+(.*)$/);
+            if (heading) {
+                closeList();
+                var level = Math.min(4, heading[1].length);
+                parent.appendChild(blockNode('h' + level, 'am-md-heading', heading[2].trim()));
+                return;
+            }
+            if (trimmed.indexOf('>') === 0) {
+                closeList();
+                parent.appendChild(blockNode('blockquote', 'am-md-quote', trimmed.slice(1).trim()));
+                return;
+            }
+            if (trimmed.indexOf('- ') === 0 || trimmed.indexOf('* ') === 0) {
+                if (!list || list.tagName !== 'UL') {
+                    closeList();
+                    list = blockNode('ul', 'am-md-list');
+                }
+                list.appendChild(blockNode('li', '', trimmed.slice(2).trim()));
+                return;
+            }
+            if (/^\d{1,3}\.\s+/.test(trimmed)) {
+                if (!list || list.tagName !== 'OL') {
+                    closeList();
+                    list = blockNode('ol', 'am-md-list');
+                }
+                list.appendChild(blockNode('li', '', trimmed.replace(/^\d{1,3}\.\s+/, '')));
+                return;
+            }
+            closeList();
+            parent.appendChild(blockNode('p', 'am-md-line', trimmed));
+        });
+        closeList();
+        closeCode();
+    }
+
+    function renderTranslatedView(markdown, view) {
+        var parsed = splitSections(markdown);
+        var layout = live.layout || { evidence: {}, transcript: {} };
+        var root = blockNode('article', 'md-doc am-md-translated');
+        root.dataset.lang = live.lang;
+        var transcriptView = view === 'transcript';
+        var rendered = 0;
+
+        if (!transcriptView && parsed.preamble.length) {
+            parsed.preamble.forEach(function (raw) {
+                var title = raw.match(/^#\s+(.*)$/);
+                if (title) {
+                    var hero = blockNode('header', 'am-md-hero');
+                    var text = title[1].trim();
+                    var date = text.match(/^(.*?)\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})$/);
+                    hero.appendChild(blockNode('h1', '', (date ? date[1] : text) || '会议纪要'));
+                    if (date) hero.appendChild(blockNode('span', 'am-md-date', date[2]));
+                    root.appendChild(hero);
+                    rendered += 1;
+                } else if (raw.trim()) {
+                    root.appendChild(blockNode('p', 'am-md-line', raw.trim()));
+                    rendered += 1;
+                }
+            });
+        }
+
+        parsed.sections.forEach(function (section, index) {
+            if (layout.evidence[index]) return;                 // 内部依据/缺口不面向客户
+            if (!!layout.transcript[index] !== transcriptView) return;
+            root.appendChild(blockNode('h2', 'am-md-section-title', section.title));
+            renderBlocks(root, section.lines);
+            rendered += 1;
+        });
+
+        if (!rendered) {
+            root.appendChild(blockNode(
+                'p', 'md-empty', transcriptView ? '本场没有记录到发言。' : '这场会议没有可查看的纪要内容。'
+            ));
+        }
+        return root;
+    }
+
     function renderViews(markdown) {
         Object.keys(views).forEach(function (view) {
             var panel = views[view];
@@ -343,7 +657,9 @@
                 panel.removeChild(child);
             });
             var node = null;
-            if (typeof window.renderMinutesMarkdown === 'function') {
+            if (live.lang !== LANG_ZH) {
+                node = renderTranslatedView(markdown, view);
+            } else if (typeof window.renderMinutesMarkdown === 'function') {
                 try {
                     node = window.renderMinutesMarkdown(markdown, { view: view });
                 } catch (err) {
@@ -467,7 +783,14 @@
                 showState('empty', COPY_NOT_FOUND, '这场会议没有可查看的纪要内容，请联系会议主办方。', false);
                 return;
             }
+            live.original = markdown;
             live.markdown = markdown;
+            live.lang = LANG_ZH;
+            live.layout = translationLayout(markdown);
+            // 会议 id 只在内存里用于译文请求，不写进 DOM/URL/存储（客户页仍然只暴露 token）。
+            var meetingData = data.meeting || null;
+            live.meetingId = meetingData && typeof meetingData.id === 'string'
+                ? meetingData.id : '';
             applyMeeting(data.meeting || null, markdown);
             renderViews(markdown);
             live.loaded = true;
@@ -496,7 +819,9 @@
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
-        a.download = live.fileName || '会议纪要.md';
+        var name = live.fileName || '会议纪要.md';
+        if (live.lang !== LANG_ZH) name = name.replace(/\.md$/i, '') + '-' + live.lang + '.md';
+        a.download = name;
         a.rel = 'noopener';
         document.body.appendChild(a);
         a.click();
@@ -547,6 +872,8 @@
             next.focus();
         });
     });
+
+    langSelect.addEventListener('change', function () { requestLanguage(langSelect.value); });
 
     printBtn.addEventListener('click', function () { window.print(); });
     downloadBtn.addEventListener('click', downloadMarkdown);
