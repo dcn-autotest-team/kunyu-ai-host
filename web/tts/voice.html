@@ -500,6 +500,7 @@
             <a class="navbar-brand d-flex align-items-center gap-2" href="/index.html">
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="kt-nav-title">TTS 语音管理</span>
+                <a href="../manage.html#tts">声音设计与配音</a>
             </a>
             <div class="kt-header-actions d-flex align-items-center gap-3">
                 <a href="/tts/index-en.html" class="text-white-50 small text-decoration-none">English</a>
@@ -678,7 +679,6 @@
                             <label class="form-label">任务类型</label>
                             <select class="form-select form-select-sm" id="synthTaskType">
                                 <option value="CustomVoice">CustomVoice</option>
-                                <option value="VoiceDesign">VoiceDesign</option>
                                 <option value="Base" selected>Base（需克隆语音）</option>
                             </select>
                         </div>
@@ -754,6 +754,7 @@
             let audioUrl = null;
             const {loadConfig, saveConfig, getBaseUrl, checkServerOnInit, checkServer,
                 refreshVoices, ttsFetch} = voiceEngine;
+            Object.assign(window, {checkServer, saveConfig, refreshVoices});
 
             function showSpinner(text = '处理中...') {
                 document.getElementById('spinnerText').textContent = text;

@@ -3029,6 +3029,20 @@
     </style>
 <link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
+<style>
+        .voice-workshop {width:min(94vw,580px);max-height:90dvh;border:1px solid #8884;border-radius:26px;color:var(--text-1,#18181b);background:var(--surface-solid,#fff);box-shadow:0 24px 80px #0003;padding:clamp(18px,4vw,32px)}
+        .voice-workshop::backdrop {background:#11203355;backdrop-filter:blur(12px)}
+        .voice-workshop form,.voice-workshop section {display:grid;gap:14px}
+        .voice-workshop header {display:flex;align-items:center;justify-content:space-between;font-size:1.2rem}
+        .voice-workshop [data-close] {background:none;border:0;color:inherit;font-size:24px}
+        .voice-workshop label {display:grid;gap:6px;font-size:.9rem}
+        .voice-workshop section {padding:16px 0;border-top:1px solid #8884}
+        .voice-workshop audio {width:100%}
+        .voice-workshop small {color:var(--text-2,#43434a)}
+        .voice-workshop .btn-link,.voice-workshop a {color:var(--text-1,#18181b);text-decoration:underline}
+        .voice-workshop [hidden] {display:none!important}
+        .voice-workshop .clone-chip {background:transparent;border:1px solid var(--border,#ccc);border-radius:18px;padding:6px 12px;color:var(--text-1,#18181b)}
+    </style>
 </head>
 
 <body>
@@ -3217,7 +3231,9 @@
                         <span id="serverStatusText" class="status-text">未连接</span>
                     </span>
                     <button class="tts-link-action" type="button" onclick="toggleConnSettings()">连接设置</button>
-                    <button class="btn btn-primary-custom" onclick="openCloneDialog()" title="新建克隆音色">
+                    <button class="btn btn-primary-custom" id="openVoiceDesign">声音设计</button>
+                    <button class="btn btn-outline-custom" id="openNarration">配音与有声书</button>
+                    <button class="btn btn-outline-custom" onclick="openCloneDialog()" title="新建克隆音色">
                         <i class="bi bi-plus-lg"></i> 新建克隆音色
                     </button>
                 </div>
@@ -3498,7 +3514,7 @@
                                             <span class="clone-consent-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
                                             <span class="clone-consent-copy">
                                                 <strong>我确认拥有该声音的合法使用权 <span class="text-danger">*</span></strong>
-                                                <small>声音为本人录制，或已取得说话人明确授权；不会用于冒充他人、诈骗或其他违法用途。授权记录会随音色保存。</small>
+                                                <small>声音为本人录制、本人有权使用的合成音色，或已取得说话人明确授权；不会用于冒充他人、诈骗或其他违法用途。授权记录会随音色保存。</small>
                                             </span>
                                         </label>
                                         <div class="clone-policy-note-inline">
@@ -3667,7 +3683,6 @@
                                             <label class="form-label" for="synthTaskType">任务类型</label>
                                             <select class="form-select form-select-sm" id="synthTaskType">
                                                 <option value="CustomVoice">CustomVoice</option>
-                                                <option value="VoiceDesign">VoiceDesign</option>
                                                 <option value="Base" selected>Base（需克隆语音）</option>
                                             </select>
                                             <div class="param-hint mt-1">连接 8002 时请保持 Base；商汤适配器忽略此项。</div>
@@ -3711,6 +3726,41 @@
                 </aside>
             </div>
 
+            <dialog class="voice-workshop" id="designDialog" aria-labelledby="designHeading">
+                <form id="designForm">
+                    <header><strong id="designHeading">声音设计</strong><button type="button" data-close aria-label="关闭">×</button></header>
+                    <label id="designSavedLabel" hidden>从音色库复用描述和原文
+                        <select id="designSaved" class="form-select"></select>
+                    </label>
+                    <label>声音描述
+                        <textarea class="form-control" id="designPrompt" rows="3" required maxlength="80">三十五岁左右的女声，标准普通话，音色温暖，语气从容，带着欢迎来宾的喜悦。</textarea>
+                    </label>
+                    <div class="d-flex gap-2 flex-wrap" id="designPresets">
+                        <button type="button" class="clone-chip" data-description="四十岁左右的男声，标准普通话，低沉清晰，语速平稳，正式而亲切。">会议主持</button>
+                        <button type="button" class="clone-chip" data-description="六十岁左右的女声，略带四川口音，语速舒缓，带着怀旧和笑意。">故事旁白</button>
+                        <button type="button" class="clone-chip" data-description="二十五岁左右的青年男声，普通话，声音明亮，语调轻快，兴奋但不喊叫。">活动开场</button>
+                    </div>
+                    <label>试读语言<select class="form-select" id="designLanguage"></select></label>
+                    <label>试读文字 · 建议 3–8 秒
+                        <textarea class="form-control" id="designText" required maxlength="140" rows="2">各位来宾，大家好。欢迎来到今天的分享会。</textarea>
+                    </label>
+                    <button class="btn btn-primary-custom" type="submit">生成样音</button>
+                    <small role="status">无需录音。可对比最近三次样音，确定后再验收保存。</small>
+                    <div id="designResults"></div>
+                </form>
+            </dialog>
+            <dialog class="voice-workshop" id="narrationDialog" aria-labelledby="narrationHeading">
+                <form id="narrationForm">
+                    <header><strong id="narrationHeading">配音与有声书</strong><button type="button" data-close aria-label="关闭">×</button></header>
+                    <label>音色<select class="form-select" id="narrator" required></select></label>
+                    <label>导入章节或字幕<input class="form-control" id="narrationFile" type="file" accept=".txt,.srt"></label>
+                    <label>正文或 SRT 字幕<textarea class="form-control" rows="7" required maxlength="6000" id="narrationText" placeholder="粘贴正文，按段落停顿。粘贴 SRT 时按字幕起始时间配音。"></textarea></label>
+                    <small role="status">单次最多 6000 字、10 分钟。仅生成音轨，不修改会议音色。</small>
+                    <button class="btn btn-primary-custom" type="submit">生成音轨</button>
+                    <audio hidden controls></audio>
+                    <a hidden download="鲲语配音.wav">下载 WAV 音轨</a>
+                </form>
+            </dialog>
             <dialog id="cloneDialog" class="tts-clone-dialog" aria-label="新建克隆音色">
                 <div class="tts-clone-dialog-head">
                     <div>
@@ -5292,7 +5342,13 @@
                 return document.getElementById('serverUrl').value.replace(/\/+$/, '');
             }
 
+            function studioOptions(url, opts) {
+                if (!url.startsWith('/api/tts/engine/')) return opts;
+                return {...opts, headers: {...opts.headers, ...stageCoverHeaders(false), 'X-Kunyu-Studio':'1'}};
+            }
+
             function ttsFetch(url, opts = {}) {
+                opts = studioOptions(url, opts);
                 if (!opts.signal && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
                     opts = Object.assign({}, opts, { signal: AbortSignal.timeout(30000) });
                 }
@@ -5318,7 +5374,7 @@
                 }
                 const controller = new AbortController();
                 const timer = setTimeout(() => { try { controller.abort(); } catch (e) { /* ignore */ } }, timeoutMs);
-                const promise = fetch(url, Object.assign({}, opts, { signal: controller.signal }))
+                const promise = fetch(url, Object.assign({}, studioOptions(url, opts), { signal: controller.signal }))
                     .then(resp => ttsPreview.readAudio(resp, minBytes))
                     .catch(err => {
                         if (controller.__superseded) {
@@ -5525,7 +5581,9 @@
                     }
                 } catch (e) { /* ignore */ }
                 const input = document.getElementById('serverUrl');
-                if (!input.value || input.value.includes('8091')) {
+                if (location.protocol === 'https:' && (!input.value || input.value === 'http://' + location.hostname + ':8002')) {
+                    input.value = '/api/tts/engine';
+                } else if (!input.value || input.value.includes('8091')) {
                     // 默认指向本机 8002；换机器/隧道时仍可在输入框改
                     const host = window.location.hostname;
                     input.value = host ? `http://${host}:8002` : '';
@@ -6564,7 +6622,7 @@
                 }
             }
 
-            function setCloneSampleFile(file, source) {
+            function setCloneSampleFile(file, source, designText) {
                 setCloneSampleError('');
                 if (!isCloneAudioFile(file)) {
                     setCloneSampleError('不支持该文件格式，请上传 wav、mp3、m4a、flac、webm 等音频文件。');
@@ -6644,7 +6702,11 @@
                         if (recordTime) recordTime.innerHTML = `${(cloneState.effectiveDuration || result.duration).toFixed(1)}s <span>/ 已录制</span>`;
                         if (recordStatus) recordStatus.textContent = '录音已就绪，可试听后继续；不满意可重新录制。';
                     }
-                    if (getBaseUrl() && !isSenseTimeServer(getBaseUrl())) {
+                    if (source === 'design') {
+                        document.getElementById('cloneRefText').value = designText;
+                        onCloneTextInput();
+                        setCloneAsrState('', '已填入设计试读原文，请核对实际读音');
+                    } else if (getBaseUrl() && !isSenseTimeServer(getBaseUrl())) {
                         transcribeAudio({ auto: true });
                     } else {
                         setCloneAsrState('', '请手动填写参考文本');
@@ -6899,6 +6961,31 @@
                 updateCloneSubmitState();
             }
 
+            function monoWavHeader(sampleRate, length) {
+                const bytesPerSample = 2;
+                const dataSize = length * bytesPerSample;
+                const arrayBuffer = new ArrayBuffer(44);
+                const view = new DataView(arrayBuffer);
+                const writeString = (offset, value) => {
+                    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
+                };
+                writeString(0, 'RIFF');
+                view.setUint32(4, 36 + dataSize, true);
+                writeString(8, 'WAVE');
+                writeString(12, 'fmt ');
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);
+                view.setUint16(22, 1, true);
+                view.setUint32(24, sampleRate, true);
+                view.setUint32(28, sampleRate * bytesPerSample, true);
+                view.setUint16(32, bytesPerSample, true);
+                view.setUint16(34, 16, true);
+                writeString(36, 'data');
+                view.setUint32(40, dataSize, true);
+
+                return arrayBuffer;
+            }
+
             function exportCloneWav(buffer, startSec, endSec, sourceName) {
                 const sampleRate = buffer.sampleRate;
                 const startSample = Math.max(0, Math.floor(startSec * sampleRate));
@@ -6930,35 +7017,16 @@
                     mono[length - 1 - i] *= gain;
                 }
 
-                const bytesPerSample = 2;
-                const dataSize = length * bytesPerSample;
-                const arrayBuffer = new ArrayBuffer(44 + dataSize);
+                const arrayBuffer = new ArrayBuffer(length * 2);
                 const view = new DataView(arrayBuffer);
-                const writeString = (offset, value) => {
-                    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
-                };
-                writeString(0, 'RIFF');
-                view.setUint32(4, 36 + dataSize, true);
-                writeString(8, 'WAVE');
-                writeString(12, 'fmt ');
-                view.setUint32(16, 16, true);
-                view.setUint16(20, 1, true);
-                view.setUint16(22, 1, true);
-                view.setUint32(24, sampleRate, true);
-                view.setUint32(28, sampleRate * bytesPerSample, true);
-                view.setUint16(32, bytesPerSample, true);
-                view.setUint16(34, 16, true);
-                writeString(36, 'data');
-                view.setUint32(40, dataSize, true);
-
-                let offset = 44;
+                let offset = 0;
                 for (let i = 0; i < length; i += 1) {
                     const value = Math.max(-1, Math.min(1, mono[i]));
                     view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7FFF, true);
                     offset += 2;
                 }
                 const base = String(sourceName || 'sample').replace(/\.[^.]+$/, '') || 'sample';
-                return new File([arrayBuffer], `${base}-clone.wav`, { type: 'audio/wav' });
+                return new File([monoWavHeader(sampleRate, length), arrayBuffer], `${base}-clone.wav`, { type: 'audio/wav' });
             }
 
             function drawCloneWaveform(progress) {
@@ -7488,7 +7556,7 @@
                     gate.url = URL.createObjectURL(blob);
                     if (!gateDurationUsable(duration)) {
                         const expected = estimateSpeechSec(CLONE_GATE_TEXT, 1.0);
-                        gate.message = `输出 ${duration.toFixed(1)} 秒，与预期约 ${expected.toFixed(1)} 秒明显不符；请重录 3–5 秒或核对参考文本`;
+                        gate.message = `验收失败，输出 ${duration.toFixed(1)} 秒，与预期约 ${expected.toFixed(1)} 秒明显不符；请重录 3–5 秒或核对参考文本`;
                         gate.kind = 'error';
                         return;
                     }
@@ -10769,6 +10837,7 @@
         })();
     </script>
 
+<script src="assets/js/voice-workshop.js"></script>
 </body>
 
 </html>

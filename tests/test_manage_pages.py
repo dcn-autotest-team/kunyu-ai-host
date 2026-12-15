@@ -205,6 +205,8 @@ class ManagePageTest(unittest.TestCase):
             ("**/api/admin/metrics*", json_route(METRICS)),
             ("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}})),
             ("**/api/host/status", json_route(HOST_STATUS)),
+            ("**/api/host/speaker-labels?*", json_route({"code": 0, "data": {"labels": {}}})),
+            ("**/api/host/minutes/actions?*", json_route({"code": 0, "data": {"items": []}})),
             ("**/api/show/state", json_route({"code": 0, "data": {
                 "revision": 0, "meeting": {"running": False}, "lease": None}})),
             ("**/v1/audio/voices", json_route(voices or VOICES)),
@@ -679,6 +681,73 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(page_errors, [])
         self.assertEqual(console_errors, [])
         context.close()
+
+    def test_design_to_clone_and_narration(self):
+        wav = clone_sample_wav()
+        calls, uploads = [], []
+
+        def speech(route):
+            calls.append(route.request.post_data_json)
+            route.fulfill(content_type="audio/wav", body=wav)
+
+        def voices(route):
+            if route.request.method == "POST":
+                uploads.append(route.request.post_data_buffer)
+                route.fulfill(json={"voice": {"name": "designed"}})
+            else:
+                route.fulfill(json={"voices": ["voice_a"], "uploaded_voices": []})
+
+        routes = self.manage_routes() + [
+            ("**/v1/audio/voices", voices), ("**/api/tts/design", speech),
+            ("**/v1/audio/speech", speech), ("**/api/host/status", json_route(HOST_STATUS_IDLE)),
+            ("**/api/tts/transcribe", json_route({"code": 0, "data": {"text": "你好，欢迎使用鲲语 AI 会议主持。"}})),
+        ]
+        ctx, page, errors, _ = self.open_page("/manage.html#tts", routes, width=390)
+        self.addCleanup(ctx.close)
+        page.set_default_timeout(8000)
+        page.wait_for_selector(".voice-row")
+        page.click("#openVoiceDesign")
+        page.click("#designPresets button:first-child")
+        prompt = page.input_value("#designPrompt")
+        ref = "大家好，欢迎参加今天的会议。"
+        page.fill("#designText", ref)
+        page.click("#designForm [type=submit]")
+        page.wait_for_selector("#designResults audio")
+        self.assertEqual(calls, [{"description": prompt, "language": "Chinese", "text": ref}])
+        page.fill("#designPrompt", "改动")
+        page.click("#designResults .btn-link")
+        self.assertEqual(page.input_value("#designPrompt"), prompt)
+        page.locator("#designResults button").first.click()
+        page.fill("#cloneName", "designed")
+        page.wait_for_selector("#btnCloneGate:enabled")
+        self.assertEqual(page.input_value("#cloneRefText"), ref)
+        self.assertEqual(page.input_value("#cloneDescription"), prompt)
+        page.click("#btnCloneGate")
+        page.wait_for_function("document.getElementById('cloneGateStatus').innerText.includes('验收通过')")
+        self.assertTrue(page.is_disabled("#btnUpload"))
+        self.assertEqual(uploads, [])
+        page.check("#cloneConsentCheck")
+        page.click("#btnUpload")
+        page.wait_for_selector("#cloneResult:not([hidden])")
+        self.assertEqual(len(uploads), 1)
+        self.assertIn(b"consent_v1_", uploads[0])
+        self.assertIn(prompt.encode(), uploads[0])
+        page.keyboard.press("Escape")
+        page.click("#openNarration")
+        page.select_option("#narrator", "voice_a")
+        for script, seconds in [("第一段。\n第二段。", 8.45),
+                                ("1\n00:00:01,000 --> 00:00:06,000\n第一句。", 6)]:
+            page.fill("#narrationText", script)
+            page.click("#narrationForm [type=submit]")
+            with page.expect_download() as result:
+                page.click("#narrationForm a:visible")
+            with wave.open(str(result.value.path())) as audio:
+                self.assertAlmostEqual(audio.getnframes()/audio.getframerate(), seconds, places=2)
+        page.fill("#narrationText", "1\n00:00:00,000 --> 00:00:01,000\n太长。")
+        page.click("#narrationForm [type=submit]")
+        page.wait_for_function("document.querySelector('#narrationForm small').innerText.includes('超出字幕时间')")
+        self.assertFalse(page.is_visible("#narrationForm a"))
+        self.assertEqual(errors, [])
 
     def test_voice_clone_studio_upload_flow(self):
         wav = clone_sample_wav()
