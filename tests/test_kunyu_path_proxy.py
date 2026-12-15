@@ -127,5 +127,66 @@ class KunyuPathProxyRewriteTests(unittest.TestCase):
                 self.assertNotIn(b"demo/kunyu/api/", out)
 
 
+class KunyuPathProxyWebSocketHeadersTests(unittest.TestCase):
+    """#358：WS 握手先剥离客户端转发头，再写中继自己的受信头。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.proxy = load_proxy()
+
+    def headers(self, public_origin="https://kunyu.yanwh.ggff.net", extra=None):
+        client = [
+            ("Host", "kunyu.yanwh.ggff.net"),
+            ("Origin", "https://kunyu.yanwh.ggff.net"),
+            ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+            ("Sec-WebSocket-Version", "13"),
+        ]
+        client.extend(extra or [])
+        return self.proxy.websocket_handshake_headers(
+            "/api/show/ws?role=operator", "127.0.0.1:8010", client, public_origin)
+
+    def test_client_forwarding_headers_are_stripped_and_relay_headers_added(self):
+        lines = self.headers(extra=[
+            ("X-Forwarded-Host", "evil.example"),
+            ("X-Forwarded-Proto", "http"),
+            ("X-Forwarded-For", "10.0.0.9"),
+        ])
+        text = "\r\n".join(lines)
+        self.assertIn("Host: 127.0.0.1:8010", lines)
+        self.assertIn("Origin: https://kunyu.yanwh.ggff.net", lines)
+        self.assertEqual(
+            [line for line in lines if line.lower().startswith("x-forwarded-host:")],
+            ["X-Forwarded-Host: kunyu.yanwh.ggff.net"])
+        self.assertEqual(
+            [line for line in lines if line.lower().startswith("x-forwarded-proto:")],
+            ["X-Forwarded-Proto: https"])
+        self.assertNotIn("evil.example", text)
+        self.assertNotIn("10.0.0.9", text)
+
+    def test_public_origin_with_port_keeps_the_port(self):
+        lines = self.headers(public_origin="https://meeting.example.org:8443")
+        self.assertIn("X-Forwarded-Host: meeting.example.org:8443", lines)
+        self.assertIn("X-Forwarded-Proto: https", lines)
+
+    def test_no_configured_public_origin_adds_no_trusted_headers(self):
+        # 未配置时不上受信头：应用侧保持原判据，公网舞台 WS 仍然 4403（fail closed）。
+        lines = self.headers(public_origin="", extra=[("X-Forwarded-Host", "evil.example")])
+        self.assertFalse([line for line in lines
+                          if line.lower().startswith("x-forwarded-")])
+
+    def test_invalid_public_origin_adds_no_trusted_headers(self):
+        for origin in ("https://user:pass@host.example", "https://host.example/",
+                       "https://host.example/kunyu", "ftp://host.example"):
+            with self.subTest(origin=origin):
+                lines = self.headers(public_origin=origin)
+                self.assertFalse([line for line in lines
+                                  if line.lower().startswith("x-forwarded-")])
+
+    def test_handshake_still_ends_with_upgrade_and_blank_line(self):
+        lines = self.headers()
+        self.assertEqual(lines[-4:], ["Upgrade: websocket", "Connection: Upgrade", "", ""])
+        self.assertEqual("\r\n".join(lines).count("Upgrade: websocket"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
