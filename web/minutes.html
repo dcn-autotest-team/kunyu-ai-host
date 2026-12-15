@@ -577,12 +577,8 @@
     }
 
     async function startArchiveDownload() {
-        if (archiveBusy) return;
+        if (archiveBusy || !archiveMeetingId) return;
         const meetingId = archiveMeetingId;
-        if (!meetingId) {
-            showArchiveState('本场没有可下载的归档', '这场纪要没有关联会议编号，暂时无法打包下载。');
-            return;
-        }
         archiveBusy = true;
         syncArchiveButton();
         hideArchiveState();
