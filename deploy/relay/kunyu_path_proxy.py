@@ -105,6 +105,7 @@ _PATH_TOKENS = (
     b"/avatars.html",
     b"/admin.html",
     b"/minutes.html",
+    b"/meetings.html",
     b"/data/",
     b"/favicon",
     b"/logo.png",
@@ -277,6 +278,47 @@ def websocket_handshake_headers(upstream_path, upstream_host_header, client_head
     return lines
 
 
+# 公网分享只读路径：中继唯一允许跳过 Basic Auth 的 GET/HEAD 请求（#253）。
+# token 仍由应用验签；静态资产表由 tests/test_relay_share_whitelist.py 解析
+# web/after-meeting.html 的实际 /assets 引用逐条比对，页面新增资源而这里没
+# 跟上时用例直接红。
+_SHARE_API_SEGMENTS = ("api", "public", "minutes")
+_SHARE_ASSET_PATHS = frozenset({
+    "/assets/favicon.svg",
+    "/assets/favicon-32.png",
+    "/assets/favicon-16.png",
+    "/assets/apple-touch-icon.png",
+    "/assets/theme.js",
+    "/assets/theme.css",
+    "/assets/minutes-doc.css",
+    "/assets/after-meeting.css",
+    "/assets/minutes-doc.js",
+    "/assets/js/after-meeting.js",
+})
+
+
+def is_public_share_path(path, prefix):
+    """仅匹配 ``<prefix>/after-meeting.html``、其实际引用的静态资产，以及
+    ``<prefix>/api/public/minutes/<token>[/...]``。
+
+    调用方负责限定 GET/HEAD。点段、空段（``//``）、百分号编码和反斜杠一律
+    不命中，避免 ``..``/``%2e``/大小写变体借用放行；其余路径仍走 Basic Auth。
+    """
+    if not path or "%" in path or "\\" in path:
+        return False
+    if not path.startswith(prefix + "/"):
+        return False
+    rest = path[len(prefix) + 1:]
+    segments = rest.split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
+        return False
+    if rest == "after-meeting.html":
+        return True
+    if "/" + rest in _SHARE_ASSET_PATHS:
+        return True
+    return len(segments) >= 4 and tuple(segments[:3]) == _SHARE_API_SEGMENTS
+
+
 def rewrite_origins(body, public_base):
     return ORIGIN_RE.sub(public_base.encode(), body)
 
@@ -354,8 +396,13 @@ class Handler(BaseHTTPRequestHandler):
     config = None
 
     def log_message(self, fmt, *args):
-        # Keep a short access log; no Authorization header, query tokens, or credentials.
+        # Keep a short access log: no Authorization header, no query tokens, and
+        # no share token even though the bearer credential travels in the path.
         path = urlsplit(self.path).path
+        share_api = self.config.prefix + "/api/public/minutes/"
+        if path.startswith(share_api):
+            token, sep, tail = path[len(share_api):].partition("/")
+            path = share_api + ("<token>" + sep + tail if token else "")
         sys.stderr.write("[%s] %s %s\n" % (time.strftime("%H:%M:%S"), self.command, path))
 
     def _authorized(self):
@@ -605,11 +652,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _proxy(self):
         cfg = self.config
-        if not self._authorized():
-            self._unauthorized()
-            return
         split = urlsplit(self.path)
         path = split.path
+        upgrade = self.headers.get("Upgrade", "").lower() == "websocket"
+        public_read = (self.command in ("GET", "HEAD") and not upgrade
+                       and is_public_share_path(path, cfg.prefix))
+        if not public_read and not self._authorized():
+            self._unauthorized()
+            return
         if "\x00" in path or ".." in path or "%2e%2e" in path.lower():
             self.send_response(400)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
