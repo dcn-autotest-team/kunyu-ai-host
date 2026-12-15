@@ -733,12 +733,13 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
     async def _broken_recording_archive(self, payload, code):
         """种子齐全 + 指定坏录屏 → 断言「缺件 + 客户向原因 + 细节只进日志」。
 
-        可解码帧核验（#482）是主闸；这里让它返回通过，专门验证结构闸（#478）。
+        主闸（#482）无法核验时结构闸（#478）才兜底；这里模拟工具缺失/超时。
         """
         self._seed_full()
         self._record(payload=payload)
-        with mock.patch.object(archive_routes, "_probe_recording",
-                               return_value=(1.0, "")), \
+        with mock.patch.object(
+                archive_routes, "_probe_recording",
+                return_value=(None, archive_routes._RECORDING_UNAVAILABLE)), \
                 mock.patch.object(archive_routes, "logger") as log:
             response = await self._get(MID)
         body = await response.read()
@@ -804,6 +805,27 @@ class ArchiveApiTest(unittest.IsolatedAsyncioTestCase):
                      if item["path"] == "recording.mp4")
         self.assertEqual(entry["status"], "present")
         self.assertEqual(entry["bytes"], len(payload))
+
+    async def test_decodable_zero_duration_passes_main_gate(self):
+        # #482 口径：mvhd 时长=0 但能解出帧的剪辑仍是有效录制，主闸通过即放行，
+        # 结构闸不得把它改成缺件。
+        payload = _mp4(duration=0, streams=("video",), pad=RECORDING_MIN_BYTES)
+        self._seed_full()
+        self._record(payload=payload)
+        with mock.patch.object(archive_routes, "_probe_recording",
+                               return_value=(0.0, "")):
+            response = await self._get(MID)
+        body = await response.read()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["X-Archive-Missing-Items"], "0")
+        zf = zipfile.ZipFile(io.BytesIO(body))
+        self.assertIn("recording.mp4", zf.namelist())
+        self.assertEqual(zf.read("recording.mp4"), payload)
+        entry = next(item for item in json.loads(zf.read("meta.json"))["manifest"]
+                     if item["path"] == "recording.mp4")
+        self.assertEqual(entry["status"], "present")
+        self.assertEqual(entry["bytes"], len(payload))
+        self.assertIn("0 秒 ·", zf.read("README.txt").decode("utf-8"))
 
     async def test_absent_recording_file_is_missing(self):
         self._seed_full()
