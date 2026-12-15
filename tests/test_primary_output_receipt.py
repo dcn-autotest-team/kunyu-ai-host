@@ -121,7 +121,9 @@ class PrimaryOutputReceipt(unittest.IsolatedAsyncioTestCase):
         # A normal stage can send a previously valid receipt late after a newer take.
         self.http = ClientSession()
         self.addAsyncCleanup(self.http.close)
-        stage = await self.http.ws_connect(self.base + "/api/show/ws?role=stage&page=index")
+        stage = await self.http.ws_connect(
+            self.base + "/api/show/ws?role=stage&page=index",
+            headers={"X-Kunyu-Stage": "1"})
         self.addAsyncCleanup(stage.close)
         await stage.receive_json(timeout=2)
         self.lease, self.revision = "", 0

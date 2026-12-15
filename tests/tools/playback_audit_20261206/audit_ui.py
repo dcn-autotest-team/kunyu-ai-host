@@ -114,7 +114,8 @@ class FakeStage:
 
     async def connect(self, session: aiohttp.ClientSession):
         url = f"ws://{HOST}:{PORT}/api/show/ws?role=stage&page={self.page_name}"
-        self.ws = await session.ws_connect(url, timeout=5)
+        self.ws = await session.ws_connect(url, timeout=5,
+                                           headers={"X-Kunyu-Stage": "1"})
         await self.ws.receive_json(timeout=5)
         await self.ws.send_json({"type": "hello", "data": {
             "sessionid": SID, "conn": self.conn, "page": self.page_name,

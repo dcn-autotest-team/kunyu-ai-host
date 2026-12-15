@@ -131,7 +131,8 @@ class FakeDeliverStage:
         url = f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page={self.page}"
         if token:
             url += "&token=" + token
-        self.ws = await session.ws_connect(url, timeout=5, heartbeat=15)
+        self.ws = await session.ws_connect(
+            url, timeout=5, heartbeat=15, headers={"X-Kunyu-Stage": "1"})
         hello = await self.ws.receive_json(timeout=5)
         assert hello.get("type") == "hello", hello
         await self.ws.send_json({"type": "hello", "data": {
@@ -846,11 +847,13 @@ class Harness:
             await self.stage.close()
             await asyncio.sleep(0.2)
         raw1 = await self.session.ws_connect(
-            f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=audit-stage-1", timeout=5)
+            f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=audit-stage-1", timeout=5,
+            headers={"X-Kunyu-Stage": "1"})
         await raw1.receive_json(timeout=5)
         await raw1.send_json({"type": "hello", "data": {"sessionid": SID, "conn": "connected"}})
         raw2 = await self.session.ws_connect(
-            f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=audit-stage-2", timeout=5)
+            f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=audit-stage-2", timeout=5,
+            headers={"X-Kunyu-Stage": "1"})
         await raw2.receive_json(timeout=5)
         await raw2.send_json({"type": "hello", "data": {"sessionid": SID, "conn": "connected"}})
         msg = await raw1.receive(timeout=5)
@@ -989,7 +992,8 @@ class Harness:
 
         # oversized WS message -> closed 1009-ish
         raw_ws = await self.session.ws_connect(
-            f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=oversize", timeout=5)
+            f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=oversize", timeout=5,
+            headers={"X-Kunyu-Stage": "1"})
         await raw_ws.receive_json(timeout=5)
         await raw_ws.send_str("x" * (1536 * 1024 + 10))
         msg = await raw_ws.receive(timeout=5)
@@ -1080,7 +1084,8 @@ class Harness:
             self.r.add("GET state 不受 token 限制（只读）", status == 200, f"status={status}")
             # stage ws token
             ws = await self.session.ws_connect(
-                f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=no-token", timeout=5)
+                f"ws://{BASE_HOST}:{PORT}/api/show/ws?role=stage&page=no-token", timeout=5,
+                headers={"X-Kunyu-Stage": "1"})
             first = await ws.receive_json(timeout=5)
             msg = await ws.receive(timeout=5)
             self.r.add("舞台 WS 无 token -> error + 4401",

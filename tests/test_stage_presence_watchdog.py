@@ -87,7 +87,7 @@ class StagePresenceWatchdogTest(unittest.IsolatedAsyncioTestCase):
         url = "/api/show/ws?role=stage&page=index"
         if owner:
             url += "&owner=" + owner
-        ws = await self.client.ws_connect(url)
+        ws = await self.client.ws_connect(url, headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -222,7 +222,7 @@ class StagePresenceWatchdogTest(unittest.IsolatedAsyncioTestCase):
         await self._status(ws1, ZERO)
         await self._wait(lambda: self.bridge._unpresentable_since is not None)
         url = "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1"
-        ws2 = await self.client.ws_connect(url)
+        ws2 = await self.client.ws_connect(url, headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")

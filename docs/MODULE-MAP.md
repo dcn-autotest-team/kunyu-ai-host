@@ -117,6 +117,7 @@ session_manager.py           会话表：同一时间一个活跃页面
 show_state.py                演出控制面 v1 权威状态机：revision/租约/幂等/审计（55KB）
 rundown_advance.py           节目单单步串场：精确会议与环节、主舞台画面回执、主持推进防重播
 show_routes.py               控制面 HTTP 与 WS 路由
+stage_client_header.py       舞台脚本客户端的来源声明：X-Kunyu-Stage 判据（#428，纯 stdlib）
 auth_middleware.py           统一鉴权：/api/host/* 与 /api/admin/* 的令牌中间件
 director_resume_routes.py    编导台返回通道：与通用 show 命令缓存分开
 director_resume_store.py     运行级编导返回凭证（存 KUNYU minutes SQLite）

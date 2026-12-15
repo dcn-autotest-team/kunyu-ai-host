@@ -4,7 +4,7 @@
 判据矩阵：
 - peer 回环 + 合法 XFH → Origin 与 XFH 比较（忽略大小写、默认端口 80/443 等价）；
 - peer 非回环 → 带的 XFH 一律忽略，退回 Origin netloc == request.host；
-- Origin 缺失 → 放行（非浏览器客户端）；
+- Origin 缺失 → 只有显式声明 ``X-Kunyu-Stage: 1`` 的脚本客户端才放行（#428）；
 - Origin: null / 不可解析 → 拒绝。
 """
 import unittest
@@ -20,10 +20,13 @@ UPSTREAM_HOST = "127.0.0.1:8010"
 INTERNAL_ORIGIN = "http://" + UPSTREAM_HOST
 
 
-def make_request(origin=None, forwarded=None, peer="127.0.0.1", host=UPSTREAM_HOST):
+def make_request(origin=None, forwarded=None, peer="127.0.0.1", host=UPSTREAM_HOST,
+                 stage_header=None):
     headers = [("Host", host)]
     if origin is not None:
         headers.append(("Origin", origin))
+    if stage_header is not None:
+        headers.append(("X-Kunyu-Stage", stage_header))
     if forwarded is not None:
         if isinstance(forwarded, (list, tuple)):
             headers.extend(("X-Forwarded-Host", value) for value in forwarded)
@@ -65,8 +68,11 @@ class StageWsOriginTrust(unittest.TestCase):
                                            forwarded=PUBLIC_HOST,
                                            peer="192.168.41.44"))
 
-    def test_no_origin_is_allowed_for_non_browser_clients(self):
-        self.assertSameOrigin(make_request(origin=None, peer="192.168.41.44"))
+    def test_no_origin_requires_explicit_stage_header(self):
+        # #428：不带 Origin 的请求不再无条件放行；非浏览器客户端须显式声明。
+        self.assertRejected(make_request(origin=None, peer="192.168.41.44"))
+        self.assertSameOrigin(make_request(origin=None, peer="192.168.41.44",
+                                           stage_header="1"))
 
     def test_internal_direct_same_origin_without_forwarded_host_is_unchanged(self):
         self.assertSameOrigin(make_request(origin=INTERNAL_ORIGIN))
