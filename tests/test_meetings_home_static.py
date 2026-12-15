@@ -6,6 +6,7 @@
 import re
 import unittest
 from pathlib import Path
+from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,10 +42,24 @@ class MeetingsHomeShellTest(unittest.TestCase):
 
 class MeetingsHomeEntryTest(unittest.TestCase):
     def test_entry_only_in_manage_shell(self):
-        self.assertIn('href="/meetings.html"', text("web/manage.html"))
+        manage = text("web/manage.html")
+        self.assertIn('href="./meetings.html"', manage)
+        self.assertNotIn('href="/meetings.html"', manage)
         for frozen in ("index.html", "host.html", "minutes.html"):
             self.assertNotIn("/meetings.html", text("web/" + frozen),
                              frozen + " 在 #334 边界内不许改")
+
+    def test_entry_is_page_relative_so_public_prefix_resolves(self):
+        """#406：公网 /kunyu 前缀下根绝对 href 会落到站点根并 404，入口必须按页相对解析。"""
+        manage = text("web/manage.html")
+        link = re.search(
+            r'<a class="kt-page-link" href="([^"]+)"[^>]*aria-label="会议主页"', manage)
+        self.assertIsNotNone(link, "manage 顶部必须保留会议主页入口")
+        href = link.group(1)
+        self.assertFalse(href.startswith("/"), "会议主页入口不许写站点根绝对路径")
+        self.assertEqual(urljoin("/manage.html", href), "/meetings.html")
+        self.assertEqual(urljoin("/kunyu/manage.html", href), "/kunyu/meetings.html")
+        self.assertEqual(urljoin("/kunyu/", href), "/kunyu/meetings.html")
 
     def test_page_assets_are_page_local(self):
         html = text("web/meetings.html")
