@@ -78,6 +78,21 @@
   只有**本次尝试的单元全部失败**才标 `translation_unavailable=true`，不把部分
   成功说成整体不可用。
 
+## 调用方须知
+
+- **首次翻译耗时**：带 `lang` 且缓存未命中时，本次响应明显更慢——实测 33 段
+  **19.121s**（真实 Magpie，单次 3s、并发 2）；命中缓存再请求 **0.009s**。
+  这只在传 `lang` 时发生，不传 `lang` 的请求不受影响（中间件原样放行）；
+  页面切语言时应显示加载态，不要按普通 GET 的超时处理。
+- **`data.md` 是混合语义**：`translation_unavailable=true` 只表示“有段落未译”，
+  `data.md` 可能是「**部分译文 + 原文**」，**不是全译文**；`truncated=true`
+  同样表示部分译文（超段落/单元上限）。页面只有在 `translation_unavailable=false`
+  **且** `truncated=false` 时才可当全译文展示/导出，否则应标“部分译文”
+  （表格/代码围栏按设计保持原文；当前实现里全部尝试失败时 `md` 就是原文）。
+- **简繁**：`zh-Hans` / `zh-Hant` 返回 **400 `unsupported_lang`**，
+  `allowed=["en","ja","ko","zh"]`；仓库没有可信简繁字表，也**没有**用翻译模型
+  冒充字形转换；待字表落地后再支持（见 issue `#328` 评论）。
+
 ## 相关
 
 - 会中字幕：`docs/BILINGUAL-CAPTIONS.md`、`server/translate_routes.py`。
