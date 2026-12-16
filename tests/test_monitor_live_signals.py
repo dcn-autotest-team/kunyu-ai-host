@@ -1,11 +1,17 @@
 """Live-signal monitor: parsing, gate-session filtering and derived metrics."""
 import importlib.util
+import io
+import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, localcontext
+from fractions import Fraction
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location(
@@ -105,6 +111,170 @@ class MonitorSignalsTest(unittest.TestCase):
         self.assertIn("段间停顿", joined)
         self.assertIn("掉帧", joined)
         self.assertIn("追帧丢帧", joined)
+
+    def test_fps_mean_uses_samples_not_window_minima(self):
+        base = datetime(2026, 12, 15, 8)
+        lines = [
+            log_line(base - timedelta(seconds=1), "------actual avg final fps:2.1000"),
+            log_line(base, "------actual avg final fps:12.4000"),
+            log_line(base + timedelta(seconds=5), "------actual avg final fps:25.0000"),
+            log_line(base + timedelta(seconds=10), "------actual avg final fps:29.9000"),
+            log_line(base + timedelta(seconds=11), "video resync drops=37/55 lag>250ms"),
+            log_line(base + timedelta(seconds=12), "------actual avg final fps:1.5000"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, lines, mtime=base + timedelta(seconds=12))
+            stats = monitor.collect(base, base + timedelta(seconds=12),
+                                    Path(td), timedelta(0))
+        play = stats.summary()["playback"]
+        self.assertEqual((play["fps_min"], play["fps_avg"], play["fps_samples"]),
+                         (12.4, 19.4691, 3))
+        self.assertEqual(play["fps_sample_mean"], 22.4333)
+        self.assertEqual(play["resync_drops_max"], 37)
+        self.assertIn("渲染掉帧：最低 12.4fps", stats.alerts())
+        self.assertIn("画面追帧丢帧：单次最多 37 帧", stats.alerts())
+
+    def test_closed_window_keeps_exact_midnight_edges_not_neighboring_milliseconds(self):
+        start = datetime(2026, 12, 15, 23, 59, 59, 999000)
+        end = start + timedelta(milliseconds=2)
+        offset = timedelta(hours=8)
+        with tempfile.TemporaryDirectory() as td:
+            rows = []
+            for ms, rate in [(-1, 1), (0, 25), (1, 20), (2, 24), (3, 2)]:
+                stamp = (start + timedelta(milliseconds=ms)).isoformat(" ", "milliseconds")
+                rows.append(stamp.replace(".", ",") + f" - ------actual avg final fps:{rate}.0000\n")
+            self._write(td, rows, mtime=end - offset)
+            stats = monitor.collect(start, end, Path(td), offset)
+        play = stats.summary()["playback"]
+        self.assertEqual((play["fps_samples"], play["fps_min"], play["fps_invalid"]),
+                         (3, 20.0, 0))
+        self.assertEqual(play["fps_avg"], round(3 / (1/25 + 1/20 + 1/24), 4))
+
+    def test_no_fps_is_unknown_not_healthy_or_zero(self):
+        base = datetime(2026, 12, 15, 8)
+        stats = monitor.WindowStats(base, base + timedelta(seconds=120))
+        play = stats.summary()["playback"]
+        self.assertEqual((play["fps_min"], play["fps_avg"], play["fps_samples"]),
+                         (None, None, 0))
+        with redirect_stdout(io.StringIO()) as out:
+            monitor.print_report(stats)
+        self.assertIn("无发帧样本", out.getvalue())
+        stats.fps.append(0.0)
+        with redirect_stdout(io.StringIO()) as out:
+            monitor.print_report(stats)
+        self.assertIn("最低 0.0fps；按时长加权 0.0fps（1 个样本）", out.getvalue())
+        self.assertIn("渲染掉帧", out.getvalue())
+
+    def test_gate_scan_skips_ordinary_timestamps_without_losing_markers(self):
+        base = datetime(2026, 12, 15, 8)
+        with tempfile.TemporaryDirectory() as td:
+            old = self._write(td, [log_line(base - timedelta(seconds=10),
+                                            "[HOST] runner started session=before")],
+                              mtime=base - timedelta(seconds=10))
+            old.rename(old.with_name("livetalking.log.1"))
+            lines = [log_line(base, "[model] status ok")] * 500
+            lines.extend([
+                log_line(base + timedelta(seconds=1), "notify:{'id':'CONSOLE-test'}"),
+                log_line(base + timedelta(seconds=2), "------actual avg final fps:3.0000"),
+                log_line(base + timedelta(seconds=3), "[HOST] runner stopped"),
+                log_line(base + timedelta(seconds=4), "------actual avg final fps:23.9000"),
+            ])
+            self._write(td, lines, mtime=base + timedelta(seconds=5))
+            end = base + timedelta(seconds=5)
+            with mock.patch.object(monitor, "_parse_ts", wraps=monitor._parse_ts) as parse:
+                gates = monitor._gate_windows(Path(td), base, end, timedelta(0))
+            self.assertEqual(len(gates), 1)
+            self.assertLess(parse.call_count, 10)
+            stats = monitor.collect(base, end, Path(td), timedelta(0))
+            self.assertEqual((stats.fps.count, stats.fps.minimum), (1, 23.9))
+            self.assertIn("渲染掉帧：最低 23.9fps", stats.alerts())
+
+    def test_once_and_follow_report_the_same_fps_samples(self):
+        base = datetime(2026, 12, 15, 8)
+        now = base + timedelta(seconds=120)
+        with tempfile.TemporaryDirectory() as td:
+            output = Path(td) / "report"
+            self._write(td, [
+                log_line(base, "------actual avg final fps:12.4000"),
+                log_line(base + timedelta(seconds=4), "------actual avg final fps:25.0000"),
+            ], mtime=now)
+            args = ["--log-dir", td, "--log-offset-hours", "0"]
+            with mock.patch.object(monitor, "log_now", return_value=now), \
+                    redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(monitor.main(args + ["--once", "--minutes", "2"]), 0)
+            self.assertIn("最低 12.4fps；按时长加权 16.5775fps（2 个样本）", out.getvalue())
+            with mock.patch.object(monitor, "log_now", side_effect=[base, now]), \
+                    mock.patch.object(monitor.time, "sleep", side_effect=[None, KeyboardInterrupt]), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(monitor.main(args + ["--follow", "--out", str(output)]), 0)
+            report = json.loads((output / "live-signals.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(report["playback"]["fps_avg"], 16.5775)
+            self.assertEqual(report["playback"]["fps_samples"], 2)
+            human = (output / "live-signals.log").read_text(encoding="utf-8")
+            self.assertIn("fps_min 12.4，fps_avg 16.5775，fps_samples 2", human)
+
+    def test_malformed_frames_and_bad_datetimes_do_not_stop_scanning(self):
+        base = datetime(2026, 12, 15, 8)
+        lines = [
+            log_line(base, "------actual avg final fps:23.9000"),
+            "2026-02-30 12:12:12,123 - [HOST] runner started session=bad\n",
+            "------actual avg final fps:1.0000\n",  # 不能继承上一条有效时间
+        ]
+        for token in ("NaN", "inf", "-7.0", "2.0.1", "1" * 5000 + ".0", ""):
+            lines.append(log_line(base, "------actual avg final fps:" + token))
+        lines.append(log_line(base, "------actual avg final fps:25.0000"))
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, lines, mtime=base + timedelta(seconds=5))
+            monitor.clock_offset(Path(td))
+            stats = monitor.collect(base, base + timedelta(seconds=5),
+                                    Path(td), timedelta(0))
+        report = stats.summary()
+        json.dumps(report, allow_nan=False)
+        self.assertEqual(report["playback"]["fps_invalid"], 6)
+        self.assertEqual(report["playback"]["fps_samples"], 2)
+        self.assertEqual(report["playback"]["fps_min"], 23.9)
+        self.assertIn("渲染掉帧：最低 23.9fps", report["alerts"])
+        self.assertIn("帧率样本异常：6 条，不可据此验收", report["alerts"])
+
+    def test_long_window_fps_is_bounded_and_keeps_early_drops(self):
+        stats = monitor.FpsStats()
+        stats.append(12.5)
+        for _ in range(100_000):
+            stats.append(25.0)
+        self.assertEqual((stats.count, stats.minimum), (100_001, 12.5))
+        self.assertEqual(stats.average(), round(100_001 / (1/12.5 + 100_000/25), 4))
+        self.assertTrue(all(isinstance(x, (int, float, Decimal)) for x in vars(stats).values()))
+
+    def test_fps_mean_is_stable_at_ties(self):
+        rates = [29.9] * 6 + [12.3] * 5 + [24.0] * 5
+        for batch in (rates, reversed(rates)):
+            stats = monitor.FpsStats()
+            for rate in batch:
+                stats.append(rate)
+            self.assertEqual(stats.sample_mean(), 22.5562)
+
+    def test_weighted_ties_and_large_rates_keep_local_precision(self):
+        for rates in ((3.0002, 21.0014), (10.5007, 31.5021), (1e16, 1e16)):
+            exact = len(rates) / sum(1 / Fraction(str(rate)) for rate in rates)
+            with localcontext() as ctx:
+                ctx.prec = 6
+                stats = monitor.FpsStats()
+                for rate in rates:
+                    stats.append(rate)
+                self.assertEqual(stats.average(), float(round(exact, 4)))
+                self.assertIsNotNone(stats.sample_mean())
+                self.assertEqual(ctx.prec, 6)
+
+    def test_24fps_threshold_unchanged_and_tail_only_votes_400_rows(self):
+        base = datetime(2026, 12, 15, 8)
+        stats = monitor.WindowStats(base, base + timedelta(seconds=120))
+        stats.fps.append(24.0)
+        self.assertEqual(stats.alerts(), [])
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [log_line(base, "status")] * 1_000)
+            with mock.patch.object(monitor, "_parse_ts", wraps=monitor._parse_ts) as parse:
+                monitor.clock_offset(Path(td))
+            self.assertEqual(parse.call_count, 400)
 
     def test_long_gap_between_speeches_is_not_a_stutter(self):
         base = datetime(2026, 12, 8, 17, 0, 0)
