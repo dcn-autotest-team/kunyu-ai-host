@@ -197,7 +197,9 @@ class MeetingMemoryTest(unittest.TestCase):
         before = kb_memory.counts(MID, self.db)
         self.assertEqual(before["active"], 4, before)
         with mock.patch.dict(os.environ, {"KB_MEMORY_INGEST": "0"}):
-            seed_run(self.db, "run-2", items=[_item("it9", "decision", "第二场的新结论")])
+            # 同一 meeting_id 的第二场需要不同的 started_at（#511 按秒判重）。
+            seed_run(self.db, "run-2", started="2026-12-14T11:00:00",
+                     items=[_item("it9", "decision", "第二场的新结论")])
             result = self.p.build(MID, [], source="memory", meeting_key="run-2")
             self.assertEqual(result.get("skipped"), "disabled", result)
             self.assertEqual(kb_memory.counts(MID, self.db)["active"], 4)

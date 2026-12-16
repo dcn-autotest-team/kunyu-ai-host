@@ -229,32 +229,102 @@ def _json_load(value, default):
 
 # ── meeting registry ─────────────────────────────────────────────
 
+# #511: two engines/brains registering one meeting used to race into two rows
+# with the same (meeting_id, started_at second) but different meeting_keys
+# (measured 61-196 ms apart in production). `BEGIN IMMEDIATE` serialises the
+# check-then-write across threads and processes; this in-process lock only
+# avoids churn on the SQLite write lock.
+_TOUCH_LOCK = threading.Lock()
+_RUN_MATCH_TOLERANCE_SECONDS = 1.0
+
+
+def _find_run_row(conn, meeting_id, started_iso, own_key):
+    """A row already registered for this client meeting_id at the same start.
+
+    Empty meeting_id carries no client identity (scripts/tests may share it),
+    so it never matches. New rows store UTC offsets at second precision and
+    hit by string equality; legacy CST naive strings are compared by epoch.
+    Returns the earliest row (meeting_key sorts by start stamp).
+    """
+    if not meeting_id:
+        return None
+    rows = conn.execute(
+        "SELECT meeting_key, started_at FROM meetings "
+        "WHERE meeting_id=? AND started_at IS NOT NULL AND meeting_key<>? "
+        "ORDER BY meeting_key",
+        (meeting_id, own_key or ""),
+    ).fetchall()
+    for row in rows:
+        if str(row["started_at"] or "").strip() == started_iso:
+            return row
+    target = utc_epoch(started_iso)
+    if target is None:
+        return None
+    for row in rows:
+        epoch = utc_epoch(row["started_at"])
+        if epoch is not None and abs(epoch - target) < _RUN_MATCH_TOLERANCE_SECONDS:
+            return row
+    return None
+
+
 def touch_meeting(meeting_key, meeting_id="", agenda=None, status="live",
                   started_at=None, db_path=None, session_dir=None,
                   title=None, registry_root=None):
-    """Create the run's row on first use; never reopens or rewrites a finished run."""
-    conn = connect(_db(db_path))
-    try:
-        conn.execute(
-            "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
-            "agenda_json, session_dir, created_at, updated_at) VALUES (?,?,?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(meeting_key) DO UPDATE SET "
-            "status=CASE WHEN meetings.status='closed' THEN meetings.status ELSE excluded.status END, "
-            "started_at=COALESCE(meetings.started_at, excluded.started_at), "
-            "meeting_id=CASE WHEN excluded.meeting_id<>'' THEN excluded.meeting_id "
-            "ELSE meetings.meeting_id END, "
-            "agenda_json=excluded.agenda_json, "
-            "title=CASE WHEN meetings.title<>'' THEN meetings.title ELSE excluded.title END, "
-            "session_dir=CASE WHEN excluded.session_dir<>'' THEN excluded.session_dir "
-            "ELSE meetings.session_dir END, "
-            "updated_at=excluded.updated_at",
-            (meeting_key, meeting_id or "", _meeting_title(title, meeting_id, registry_root),
-             status or "live", iso_time(started_at),
-             json.dumps(agenda or [], ensure_ascii=False), session_dir or "",
-             meeting_now_iso(), meeting_now_iso()),
-        )
-    finally:
-        conn.close()
+    """Create the run's row on first use; never reopens or rewrites a finished run.
+
+    #511 idempotency: a second registration for the same client meeting_id whose
+    started_at lands in the same second (retry or brain rebuild) reuses the first
+    row instead of inserting another meeting_key. Returns the key of the row
+    that now represents the run; minutes must hang off that key. Existing
+    duplicate rows are left for the #408 phase-2 migration.
+    """
+    started = iso_time(started_at)
+    title_text = _meeting_title(title, meeting_id, registry_root)
+    agenda_json = json.dumps(agenda or [], ensure_ascii=False)
+    stamp = meeting_now_iso()
+    chosen_key = meeting_key
+    path = _db(db_path)
+    with _TOUCH_LOCK:
+        conn = connect(path)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = _find_run_row(conn, meeting_id or "", started, meeting_key)
+            if existing is not None:
+                chosen_key = existing["meeting_key"]
+                conn.execute(
+                    "UPDATE meetings SET "
+                    "status=CASE WHEN status='closed' THEN status ELSE ? END, "
+                    "started_at=COALESCE(started_at, ?), "
+                    "agenda_json=CASE WHEN ?<>'[]' THEN ? ELSE agenda_json END, "
+                    "title=CASE WHEN title<>'' THEN title ELSE ? END, "
+                    "updated_at=? WHERE meeting_key=?",
+                    (status or "live", started, agenda_json, agenda_json,
+                     title_text, stamp, chosen_key),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
+                    "agenda_json, session_dir, created_at, updated_at) VALUES (?,?,?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(meeting_key) DO UPDATE SET "
+                    "status=CASE WHEN meetings.status='closed' THEN meetings.status ELSE excluded.status END, "
+                    "started_at=COALESCE(meetings.started_at, excluded.started_at), "
+                    "meeting_id=CASE WHEN excluded.meeting_id<>'' THEN excluded.meeting_id "
+                    "ELSE meetings.meeting_id END, "
+                    "agenda_json=excluded.agenda_json, "
+                    "title=CASE WHEN meetings.title<>'' THEN meetings.title ELSE excluded.title END, "
+                    "session_dir=CASE WHEN excluded.session_dir<>'' THEN excluded.session_dir "
+                    "ELSE meetings.session_dir END, "
+                    "updated_at=excluded.updated_at",
+                    (meeting_key, meeting_id or "", title_text, status or "live", started,
+                     agenda_json, session_dir or "", stamp, stamp),
+                )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+    return chosen_key
 
 
 def _meeting_title(title, meeting_id, registry_root=None):
@@ -559,9 +629,15 @@ class MinutesStore:
 
     def touch_meeting(self, agenda=None, status="live", started_at=None, title=None):
         self.ensure()
-        touch_meeting(self.meeting_key, self.meeting_id, agenda, status,
-                      started_at, str(self.db_path), str(self.session_dir),
-                      title=title, registry_root=self.registry_root)
+        key = touch_meeting(
+            self.meeting_key, self.meeting_id, agenda, status,
+            started_at, str(self.db_path), str(self.session_dir),
+            title=title, registry_root=self.registry_root,
+        )
+        # #511: a duplicate registration inside the same second reuses the row
+        # that already exists; minutes must follow that key, not the fresh one.
+        if key and key != self.meeting_key:
+            self.meeting_key = key
 
     def key_for_meeting_id(self):
         """Latest run of this client's meeting_id (KB bridge helper)."""

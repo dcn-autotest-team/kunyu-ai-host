@@ -76,15 +76,27 @@ class FakeOpenAIChat:
         self.chat = mock.Mock(completions=_Completions())
 
 
+def _isolated_db(tmp):
+    """One meetings DB per test tmp dir (#511).
+
+    The suite-wide MEETING_DB made every engine in this module share one DB;
+    all engines use meeting_id "m1" and start in the same second, so #511
+    idempotency correctly treats them as one run. Tests instead get the real
+    per-test isolation they already assume.
+    """
+    return mock.patch.dict(os.environ, {"MEETING_DB": str(Path(tmp) / "meetings.db")})
+
+
 def _engine(tmp, llm=None, **kwargs):
-    return MinutesEngine(
-        meeting_id="m1",
-        agenda=[{"title": "项目进展", "minutes": 5}],
-        root=tmp,
-        llm=llm,
-        batch_size=kwargs.pop("batch_size", 4),
-        **kwargs,
-    )
+    with _isolated_db(tmp):
+        return MinutesEngine(
+            meeting_id="m1",
+            agenda=[{"title": "项目进展", "minutes": 5}],
+            root=tmp,
+            llm=llm,
+            batch_size=kwargs.pop("batch_size", 4),
+            **kwargs,
+        )
 
 
 def _ingest(engine, turns):
@@ -245,7 +257,9 @@ class FallbackTest(unittest.TestCase):
             first.flush_item("test", wait=True)
             session = first.store.session_dir
             first.close()
-            second = MinutesEngine(meeting_id="m1", root=tmp, session_dir=session, llm=llm)
+            with _isolated_db(tmp):
+                second = MinutesEngine(meeting_id="m1", root=tmp,
+                                       session_dir=session, llm=llm)
             self.assertEqual(len(second.turns), 1)
             self.assertEqual(len(second.items), 1)
             second.close()
@@ -318,7 +332,10 @@ class MinutesLifecycleTest(unittest.TestCase):
             _ingest(first, [(1, "我们决定周五上线")])
             first.close()
 
-            resumed = MinutesEngine(root=tmp, session_dir=first.store.session_dir, llm_enabled=False)
+            with _isolated_db(tmp):
+                resumed = MinutesEngine(root=tmp,
+                                        session_dir=first.store.session_dir,
+                                        llm_enabled=False)
             _ingest(resumed, [(2, "我们决定周六评审")])
             self.assertTrue(resumed.finalize())
             # turn_id 是标识符，库里按 TEXT 存，读回即字符串
@@ -330,7 +347,7 @@ class MinutesLifecycleTest(unittest.TestCase):
 class BrainIntegrationTest(unittest.TestCase):
     def test_host_init_mounts_engine(self):
         with tempfile.TemporaryDirectory(prefix="minutes-") as tmp:
-            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)):
+            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)), _isolated_db(tmp):
                 brain = MeetingHost("sid", [{"title": "项目进展", "minutes": 5}], meeting_id="m1")
                 self.assertIsNotNone(brain.minutes_engine)
                 self.assertTrue(brain.minutes_engine.status()["enabled"])
@@ -340,7 +357,7 @@ class BrainIntegrationTest(unittest.TestCase):
         fake = FakeLLM(['{"items":[]}'], delay=0.6)
         fake.release.clear()
         with tempfile.TemporaryDirectory(prefix="minutes-") as tmp:
-            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)):
+            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)), _isolated_db(tmp):
                 brain = MeetingHost("sid", [{"title": "项目进展", "minutes": 5}], meeting_id="m1")
                 brain.state = "discussing"
                 engine = MinutesEngine(
@@ -364,7 +381,7 @@ class BrainIntegrationTest(unittest.TestCase):
             "evidence": [{"turn_id": 1, "quote": "评审定在12月28日"}],
         }])])
         with tempfile.TemporaryDirectory(prefix="minutes-") as tmp:
-            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)):
+            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)), _isolated_db(tmp):
                 brain = MeetingHost("sid", [{"title": "排期", "minutes": 3}], meeting_id="m1")
                 brain.transcript = [{"t": time.time(), "text": "评审定在12月28日"}]
                 brain.host_log = [{
@@ -403,7 +420,7 @@ class BrainIntegrationTest(unittest.TestCase):
                 raise RuntimeError("structured write failed")
 
         with tempfile.TemporaryDirectory(prefix="minutes-") as tmp:
-            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)):
+            with mock.patch("host.brain.MINUTES_DIR", Path(tmp)), _isolated_db(tmp):
                 brain = MeetingHost("sid", [{"title": "a", "minutes": 2}], meeting_id="m1")
                 brain.state = "discussing"
                 brain.speak = lambda *args, **kwargs: None
@@ -422,7 +439,10 @@ class BrainIntegrationTest(unittest.TestCase):
     def test_stop_twice_is_idempotent_and_writes_one_minutes_file(self):
         with tempfile.TemporaryDirectory(prefix="minutes-") as tmp, \
                 mock.patch("host.brain.MINUTES_DIR", Path(tmp)), \
-                mock.patch.dict("os.environ", {"HOST_MINUTES_LLM": "0", "KB_ENABLED": "0"}):
+                mock.patch.dict("os.environ", {
+                    "HOST_MINUTES_LLM": "0", "KB_ENABLED": "0",
+                    "MEETING_DB": str(Path(tmp) / "meetings.db"),
+                }):
             brain = MeetingHost("sid", [{"title": "项目进展", "minutes": 5}], meeting_id="m1")
             brain._post = lambda *args, **kwargs: None
             brain._wait_speaking_done = lambda sid, timeout=60: None
