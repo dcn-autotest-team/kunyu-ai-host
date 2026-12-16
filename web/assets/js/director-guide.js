@@ -26,6 +26,15 @@
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
   let stageOpenUntil=0,stageOpenTimer=0;
+  const OPENING_CHECK_LIMIT=8000;
+  let openingCheck=null,openingCheckIssue='';
+  const checkingOpening=attempt=>openingCheck===attempt&&!attempt.abort.signal.aborted&&performance.now()<attempt.until;
+  const openingCheckCopy=attempt=>{
+    const state=attempt.part==='state';
+    return [state?'正在核对现场…':'正在检查开会服务…',attempt.slow?
+      (state?'仍在等大屏和本场会议状态。只核对，不会开会。':'仍在等开会服务回复。只核对，不会开会。'):
+      '只核对，不会开会。'];
+  };
   const focusAvailable=()=>!document.hidden&&!document.querySelector('dialog[open]')&&
     [document.body,$('guideNext')].includes(document.activeElement);
   document.addEventListener('focusin',()=>{if(openingFocus&&!focusAvailable())openingFocus=null;});
@@ -97,21 +106,26 @@
     return {rundown_id:rundownId,plan_sha256:hash,lease_id:st.leaseId,expected_revision:s.revision,actor};
   }
   function same(a,b){return !!a&&!!b&&Object.keys(a).every(k=>a[k]===b[k]);}
-  async function capability(force=false){
+  async function capability(force=false,attempt=null){
     const expected=proof(authority(),KunyuRehearsal.state||{});
-    if(!expected||loading||!force&&Date.now()-availabilityAt<12000)return;
+    const current=()=>!attempt||checkingOpening(attempt);
+    const sameProof=()=>same(expected,proof(authority(),KunyuRehearsal.state||{}));
+    if(!expected||!current()||loading||!force&&Date.now()-availabilityAt<12000)return;
     loading=true;availabilityAt=Date.now();
     availability=null;availabilityReason='';
     const token=window.KunyuControlToken?.get()||'';
     const headers=token?{'X-Control-Token':token}:{};
     const get=async (url,auth=headers)=>{
-      const response=await fetch(url,{headers:auth,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500)});
+      const timeout=AbortSignal.timeout(3500);
+      const signal=attempt&&AbortSignal.any?AbortSignal.any([attempt.abort.signal,timeout]):timeout;
+      const response=await fetch(url,{headers:auth,cache:'no-store',redirect:'error',signal});
       if(!response.ok)throw Error('接口未就绪');
       return response.json();
     };
     try{
       const wanted=new URLSearchParams({rundown_id:expected.rundown_id});
       const record=(await get('./api/show/rehearsal-plan?'+wanted))?.plan;
+      if(!current()||!sameProof())return;
       if(!record||record.rundown_id!==expected.rundown_id||record.meeting_key!==''||
          !Number.isSafeInteger(record.version)||record.version<1||!Array.isArray(record.plan?.cues)){
         availabilityReason='plan_changed';return;
@@ -120,18 +134,22 @@
       const normalized={...record.plan,cues:record.plan.cues.map(c=>({topic:'',question:'',backupQuestion:'',...c}))};
       // Old plans may omit only those three editor defaults. Verify their full
       // content after filling defaults, but retain the original stored digest.
-      if(await linkHash(normalized)!==expected.plan_sha256){availabilityReason='plan_changed';return;}
+      const normalHash=await linkHash(normalized);
+      if(!current()||!sameProof())return;
+      if(normalHash!==expected.plan_sha256){availabilityReason='plan_changed';return;}
       const storedHash=await linkHash(record.plan);
-      if(!same(expected,proof(authority(),KunyuRehearsal.state||{})))return;
+      if(!current()||!sameProof())return;
       const query=new URLSearchParams({rundown_id:expected.rundown_id,plan_sha256:storedHash,plan_version:String(record.version)});
       const data=(await get(api+'?'+query,{...headers,'X-Show-Lease':expected.lease_id,'X-Show-Actor':encodeURIComponent(expected.actor)}))?.data;
+      if(!current()||!sameProof())return;
       availabilityReason=data?.reason||'';
       if(data?.supported===true&&data.ready===true&&data.expected_revision===expected.expected_revision&&typeof data.start_token==='string'&&data.start_token&&
-        Array.isArray(data.capture)&&data.capture.includes('none')&&same(expected,proof(authority(),KunyuRehearsal.state||{})))
+        Array.isArray(data.capture)&&data.capture.includes('none'))
         availability={...expected,capture:data.capture,preferred:data.preferred_capture,
           start_token:data.start_token,attempt_id:data.attempt_id||'',plan_version:record.version,storedHash};
-    }catch(_){availability=null}
-    finally{loading=false;sync();}
+    }catch(error){
+      if(attempt&&current())throw error;
+    }finally{loading=false;sync();}
   }
   function gap(s,st){
     if(!st.connected||st.lastError||st.continuityPending||phase==='unknown'||
@@ -202,8 +220,9 @@
       if(availabilityReason==='voice_restricted')return ['hostSettings','更换主持音色','当前音色不能用于正式会议。请选会议或精选音色，再重连大屏。'];
       if(availabilityReason==='host_changed')return ['hostSettings','核对主持人和音色','大屏的主持人形象或音色与本场设置不一致。'];
       if(availabilityReason==='plan_changed')return ['edit','核对本场节目单','未确认本机稿已同步，暂不能开会。'];
-      if(!loading&&Date.now()-availabilityAt>=12000)void capability();
-      return ['availability','检查开会服务',loading?'正在核对…':'尚未确认开会服务，不会启动会议。'];
+      if(!loading&&!openingCheck&&!openingCheckIssue&&Date.now()-availabilityAt>=12000)void capability();
+      return ['availability',openingCheckIssue?'重试检查开会服务':'检查开会服务',
+        openingCheckIssue||(loading?'正在核对…':'尚未确认开会服务，不会启动会议。')];
     }
     return ['start','开始会议：'+title(cue),'确认后才开始会议。'];
   }
@@ -223,7 +242,7 @@
   function sync(current){
     if(current)phase=current;
     if(cues!==plan){
-      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||window.kunyuIncomingRun===true&&selected())?'ready':'preview';samplePlan=false;pending='';stopSample();
+      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||window.kunyuIncomingRun===true&&selected())?'ready':'preview';samplePlan=false;pending='';openingCheckIssue='';stopSample();
     }
     const st=authority(),s=KunyuRehearsal.state||{};
     const mode=phase==='ended'?'ended':onAir()?'live':step==='ready'?'ready':'local';
@@ -294,15 +313,16 @@
     active=nextAction;
     const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
       conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步。彩排不影响大屏。'}[localStatus];
-    text('guideStatus',busy?pending||'正在确认，请稍候…':recovery||pending||localHint||hint);
+    const checking=openingCheck?openingCheckCopy(openingCheck):null;
+    text('guideStatus',busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||hint);
     show('guideNext',active!=='minutes');
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
     const short=active==='preview'?'预览下一项':active==='board'&&next?'进入第 '+(list.indexOf(next)+1)+' 项':
       active==='start'?'开始会议':label;
-    text('guideNext',busy?'请稍候…':long?short:label);
-    $('guideNext').setAttribute('aria-label',busy?'请稍候…':label);
+    text('guideNext',busy?checking?.[0]||'请稍候…':long?short:label);
+    $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
     const forwarded=active.startsWith('rb')&&$(active);
     const settlingPreview=(active==='preview'||active==='ready')&&performance.now()<localUntil;
     $('guideNext').disabled=busy||settlingPreview||active==='wait'||active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
@@ -322,7 +342,7 @@
   }
   function local(value,index=0){
     if(onAir()||busy)return;
-    stopSample();step=value;cursor=index;pending='';recovery='';$('guideDetails').open=false;sync();focus();
+    stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
   }
   function fullMode(value){
     if(busy)return;
@@ -351,10 +371,43 @@
     const href=agendaBoard?.guideView?.().minutes;
     if(full||phase!=='ended'||!href||new URL(href,location.href).href!==$('guideMinutes').href)event.preventDefault();
   };
-  async function readOnly(){
+  async function readOnly(continueRead=()=>true){
     await Promise.all([KunyuRehearsal.freshState(),agendaBoard?.refresh()]);
+    if(!continueRead())return;
     await window.KunyuDirectorMeetingReturn?.refresh?.();
-    sync();
+    if(continueRead())sync();
+  }
+  async function checkOpeningService(){
+    if(busy||loading)return;
+    const attempt={part:'state',slow:false,abort:new AbortController(),until:performance.now()+OPENING_CHECK_LIMIT};
+    openingCheck=attempt;openingCheckIssue='';availability=null;availabilityReason='';
+    busy=true;pending='';sync();
+    const timedOut='本次检查未及时收到回应。可重试，不会启动会议。';
+    const fail='未能确认开会服务。请检查连接后重试。';
+    const finish=issue=>{
+      clearTimeout(slowTimer);clearTimeout(deadlineTimer);
+      if(openingCheck!==attempt)return;
+      openingCheck=null;openingCheckIssue=issue;busy=false;sync();
+    };
+    const slowTimer=setTimeout(()=>{
+      if(checkingOpening(attempt)){attempt.slow=true;sync();}
+    },1200);
+    const deadlineTimer=setTimeout(()=>{
+      if(openingCheck!==attempt)return;
+      attempt.abort.abort();finish(timedOut);
+    },OPENING_CHECK_LIMIT);
+    let issue='';
+    try{
+      // freshState can share an existing poll. A read-only deadline retires
+      // this attempt, never aborts state updates other controls depend on.
+      await readOnly(()=>checkingOpening(attempt));
+      if(!checkingOpening(attempt))return;
+      attempt.part='service';sync();
+      await capability(true,attempt);
+    }catch(_){issue=fail;}
+    finally{
+      if(openingCheck===attempt)finish(checkingOpening(attempt)?issue:timedOut);
+    }
   }
   async function inspectOpening(){
     if(!openGuard)return;
@@ -500,9 +553,10 @@
       return;
     }
     if(active.startsWith('rb')){$(active)?.click();return;}
-    if(active==='availability'||active==='check'||active==='review'){
+    if(active==='availability')return checkOpeningService();
+    if(active==='check'||active==='review'){
       busy=true;pending='';sync();
-      try{await readOnly();if(old==='availability')await capability(true);if(old==='review')await inspectOpening();}
+      try{await readOnly();if(old==='review')await inspectOpening();}
       catch(_){pending='暂时无法核对，请检查连接后重试。';}
       finally{busy=false;sync();}
     }

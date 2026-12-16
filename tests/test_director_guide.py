@@ -549,6 +549,110 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
         await self.matrix(double_activate, owner='me', saved=True, fault='healthy')
 
+    async def test_opening_check_explains_a_slow_read_before_recovering(self):
+        async def check(show, page):
+            reads=0
+            hold=False
+            state_seen,state_reply=asyncio.Event(),asyncio.Event()
+            async def intercept(route):
+                nonlocal reads
+                req=route.request
+                path=urlsplit(req.url).path
+                if req.method=='GET' and path.endswith('/'+START):
+                    reads+=1
+                    if reads==1:
+                        await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False}})
+                        return
+                if req.method=='GET' and path.endswith('/api/show/state') and hold and not state_reply.is_set():
+                    state_seen.set()
+                    await state_reply.wait()
+                await route.fallback()
+            await page.route('**/api/show/**',intercept)
+            primary, status=page.locator('#guideNext'),page.locator('#guideStatus')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_be_enabled()
+            hold=True
+            started=time.monotonic()
+            try:
+                await show.click('#guideNext','检查开会服务')
+                await asyncio.wait_for(state_seen.wait(),4)
+                await expect(primary).to_have_text('正在核对现场…')
+                await expect(primary).to_be_disabled()
+                await expect(status).to_contain_text('仍在等大屏和本场会议状态')
+                await asyncio.sleep(max(0,5.25-(time.monotonic()-started)))
+                await expect(primary).to_have_text('正在核对现场…')
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+                self.assertEqual(reads,1)
+                self.assertEqual(show.writes,[])
+            finally:
+                state_reply.set()
+            await expect(primary).to_have_text('开始会议：开场致辞',timeout=3500)
+            self.assertEqual(reads,2)
+            await show.click('#guideNext','开始会议：开场致辞')
+            await expect(page.locator('dialog[open]')).to_contain_text('本次仅播报，不收音')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes,[])
+        await self.matrix(check, owner='me', saved=True, fault='healthy', sizes=[(320,640),(1366,768)])
+
+    async def test_opening_check_deadline_disarms_only_the_old_readiness_attempt(self):
+        async def check(show,page):
+            reads,held=0,0
+            hold=False
+            seen=[asyncio.Event(),asyncio.Event()]
+            replies=[asyncio.Event(),asyncio.Event()]
+            async def intercept(route):
+                nonlocal reads,held
+                req=route.request
+                path=urlsplit(req.url).path
+                if req.method=='GET' and path.endswith('/'+START):
+                    reads+=1
+                    if reads==1:
+                        await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False}})
+                        return
+                if req.method=='GET' and path.endswith('/api/show/state') and hold and held<2:
+                    number=held;held+=1
+                    seen[number].set()
+                    await replies[number].wait()
+                await route.fallback()
+            await page.route('**/api/show/**',intercept)
+            primary,status=page.locator('#guideNext'),page.locator('#guideStatus')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_be_enabled()
+            hold=True
+            # An ordinary status poll is already pending when the operator checks.
+            await page.evaluate('()=>{void KunyuRehearsal.refresh().catch(()=>{});}')
+            await asyncio.wait_for(seen[0].wait(),4)
+            try:
+                started=time.monotonic()
+                await show.click('#guideNext','检查开会服务')
+                await expect(primary).to_have_text('正在核对现场…')
+                await asyncio.sleep(max(0,5.25-(time.monotonic()-started)))
+                replies[0].set()
+                await asyncio.wait_for(seen[1].wait(),3)
+                await expect(primary).to_have_text('重试检查开会服务',timeout=6000)
+                await expect(primary).to_be_enabled()
+                await expect(status).to_contain_text('本次检查未及时收到回应')
+                self.assertLess(time.monotonic()-started,10.5)
+                self.assertEqual(reads,1)
+                self.assertEqual(show.writes,[])
+
+                # The dropped UI attempt does not cancel shared state work or
+                # spend a fresh API ticket; only the new explicit retry may.
+                await show.click('#guideNext','重试检查开会服务')
+                show.rev+=1
+                replies[1].set()
+                await expect(primary).to_have_text('开始会议：开场致辞',timeout=4500)
+                self.assertEqual(reads,2)
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+                self.assertEqual(show.writes,[])
+            finally:
+                for reply in replies:reply.set()
+        await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(320,640),(1366,768)])
+
     async def test_stale_check_press_cannot_open_a_new_start_dialog(self):
         async def check(show, page):
             from datetime import datetime, timedelta
