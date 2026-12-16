@@ -5,6 +5,7 @@
   const entry = document.getElementById('homeVoiceStart'), dlg = document.getElementById('homeVoiceChat');
   if (!entry || !dlg) return;
   const status = dlg.querySelector('[role=status]'), log = dlg.querySelector('[role=log]');
+  const caption = dlg.querySelector('[data-caption]');
   const retry = dlg.querySelector('[data-retry]'), stopBtn = dlg.querySelector('[data-stop]');
   const closeBtn = dlg.querySelector('[data-close]'), home = entry.parentElement;
   const interrupt = dlg.querySelector('[data-interrupt]');
@@ -90,7 +91,7 @@
     try {
       const state = await accessRequest();
       if (state === 'no') { availability = 'no'; notify('语音对话暂未开通。'); return false; }
-      if (state !== 'yes') { notify('语音对话暂时不可用，请稍后再试。'); return false; }
+      if (state !== 'yes') { notify('暂时无法确认对话权限，语音对话暂时不可用。'); return false; }
       availability = 'yes';
       return true;
     } finally {
@@ -153,6 +154,8 @@
     if (nextTurn) nextTurn.hidden = true;
     wings(0);
     clearTimeout(s.timer);
+    clearTimeout(s.asrTimer);
+    clearTimeout(s.stableTimer);
     s.abort.abort();
     s.stream?.getTracks().forEach(t => t.stop());
     if (s.input) { s.input.port.onmessage = null; s.input.port.close(); s.input.disconnect(); }
@@ -168,6 +171,7 @@
   function close(returnFocus = false) {
     stop();
     log.replaceChildren();
+    if (caption) caption.textContent = '';
     delete dlg.dataset?.callPhase;
     if (dlg.open) { restoreFocus = returnFocus; dlg.close(); }
     else if (returnFocus) focusEntry();
@@ -199,7 +203,9 @@
     syncControls();
   }
   function phase(s, key, label, deadline = 0, timeoutText = '') {
-    clearTimeout(s.timer); s.phase = key; status.textContent = label;
+    clearTimeout(s.timer); s.phase = key; s.label = label;
+    status.textContent = s.asrFailed ? '语音识别已暂停，回答继续播放'
+      : s.recovering && s.turn ? '语音识别重连中，回答继续播放' : label;
     if (dlg.dataset) dlg.dataset.callPhase = key;
     if (interrupt) interrupt.hidden = !s.turn;
     if (nextTurn) nextTurn.hidden = !turnDemo || key !== 'ready';
@@ -244,16 +250,27 @@
     speaker.className = 'home-voice-speaker'; speaker.textContent = who;
     body.className = 'home-voice-text'; body.textContent = text;
     item.append(speaker, body);
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
     log.append(item);
     while (log.children.length > 16) log.firstChild.remove();
-    log.scrollTop = log.scrollHeight;
+    if (follow) log.scrollTop = log.scrollHeight;
     return {item, body};
   }
   function say(turn, text) {
     if (!turn.line) turn.line = line(presenterName, '');
+    showCaption(presenterName, text);
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
     turn.line.body.append(text);
-    log.scrollTop = log.scrollHeight;
+    if (follow) log.scrollTop = log.scrollHeight;
   }
+  function showCaption(who, text) {
+    if (!caption) return;
+    caption.dataset.speaker = who;
+    caption.toggleAttribute('data-long', [...text].length > 36);
+    caption.textContent = text;
+    caption.scrollTop = 0;
+  }
+  log.closest?.('details')?.addEventListener('toggle', () => { log.scrollTop = log.scrollHeight; });
   function mark(turn, label) {
     if (!turn.line) turn.line = line(presenterName, '');
     if (turn.line.mark === label) return;
@@ -268,6 +285,8 @@
   }
   function listen(s) {
     resetInput(s);
+    if (s.asrFailed) return fail(s, '语音识别未能恢复，请重新开始。');
+    if (s.recovering) return phase(s, 'reconnect', '正在重新连接语音识别…');
     phase(s, 'listen', '正在听，请说话…');
   }
   // Event-demo fallback, not an acoustic classifier. One second of late
@@ -909,7 +928,7 @@
       const marker = '（已打断）';
       if (turn.line) mark(turn, '已打断');
       // Never teach the next turn that an unheard, queued sentence was spoken.
-      s.history = [...turn.history, {role:'assistant', content:(turn.heard + marker).slice(0, 1000)}];
+      s.history = [...turn.history, {role:'assistant', content:[...turn.heard].slice(0, 2000-marker.length).join('') + marker}];
       handoff(s, '已打断，麦克风已暂停');
     }
   }
@@ -918,6 +937,10 @@
     if (!eligible()) return sync();
     // Keep both timelines aligned across recognition and sentence gaps.
     const playbackRms = output ? rememberOutput(s, output) : speaker(s);
+    if (s.recovering || s.asrFailed || s.ws?.readyState > 1) {
+      if (s.play) wings(playbackRms);
+      return;
+    }
     if ((!s.turn && !s.candidate && s.phase !== 'listen') || (Number.isFinite(at) && at+.064 <= s.listenAfter)) return;
     if (turnDemo) {
       if (s.turn) {
@@ -1000,7 +1023,9 @@
       return fail(s, '语音连接过慢，麦克风已关闭。');
     }
     s.frames += data.length; s.quiet = voiced ? 0 : s.quiet + data.length;
-    if (s.quiet >= 11200 || s.frames >= 16 * 16000) {
+    // Match the paired worklet's interruption endpoint (8 x 64 ms). Legacy
+    // inputs without an echo reference retain their longer silence window.
+    if (s.quiet >= (s.room && !turnDemo ? 8192 : 11200) || s.frames >= 16 * 16000) {
       if (turnDemo) s.stream.getAudioTracks().forEach(t => { t.enabled = false; });
       phase(s, 'recognize', '正在识别…', 30000, '语音识别超时，麦克风已关闭。');
       sendPcm(s, new Int16Array(0), true);
@@ -1185,7 +1210,8 @@
     function flush(pace) {
       if (!queued || !active()) return;
       if (!started) {
-        // Keep 600 ms for normal jitter. For slower sources, only start
+        // Use 450 ms only after sustained fast delivery, otherwise keep
+        // 600 ms for normal jitter. For slower sources, only start
         // early with a declared duration and a conservative delivery budget.
         // An unbounded WAV header is not a valid duration estimate.
         const elapsed = (performance.now() - first) / 1000;
@@ -1193,7 +1219,8 @@
         const supply = Number.isFinite(pace) ? Math.min(arrival, pace) : arrival;
         const enough = seconds && elapsed >= .45 &&
           queued / rate + seconds * supply * .8 >= seconds + .15;
-        if (!complete && (queued < .6 * rate || (supply < 1.08 && !enough))) return;
+        const cushion = elapsed >= .06 && supply >= 1.5 ? .45 : .6;
+        if (!complete && (queued < cushion * rate || (supply < 1.08 && !enough))) return;
       }
       const audio = s.ctx.createBuffer(channels, queued, rate);
       const samples = Array.from({length:channels}, (_, c) => audio.getChannelData(c));
@@ -1281,8 +1308,12 @@
     // Some recognizers return only punctuation for a noise burst.
     if (!/[^\s\p{P}]/u.test(transcript)) return handoff(s, '没听清，请再说一次');
     const user = {role:'user',content:transcript.slice(0,1000)};
+    showCaption('你', user.content);
     line('你', user.content);
     const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
+    // Retain complete pairs and stay within the relay's UTF-8 request limit.
+    while (turn.history.length > 1 && new TextEncoder().encode(JSON.stringify(turn.history)).length > 23700)
+      turn.history.splice(0, 2);
     s.turn = turn;
     s.playbackId = null;
     resetInput(s);  // fence out worklet blocks captured before this answer
@@ -1292,7 +1323,7 @@
     try {
       const link = navigator.connection;
       const stream = !!s.room && !link?.saveData;
-      const request = {messages:turn.history};
+      const request = {messages:turn.history, reply_mode:'continuous'};
       turn.pendingGate = !!s.room && !turnDemo;
       if (turn.pendingGate) request.playback_gate = 'v1';
       if (stream) request.opening_audio = 'wav-v1';
@@ -1317,7 +1348,7 @@
         }
         if (event && event !== 'sentence' && (event !== 'opening' || !inline))
           throw Error('语音数据无效。');
-        if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
+        if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 2000)
           throw Error('没有收到有效回复。');
         const reply = plainReply(text);
         if (!reply) throw Error('没有收到有效回复。');
@@ -1374,12 +1405,84 @@
         s.history = [...turn.history,{role:'assistant', content:turn.heard}];
         s.turn = null;
         handoff(s, '回答未说完，麦克风已暂停');
-        if (!turnDemo && !s.candidate) status.textContent = '回答未说完，可以说“继续”';
+        if (!turnDemo && !s.candidate && !s.recovering) status.textContent = '回答未说完，可以说“继续”';
         return;
       }
       if (turn.line && !turn.line.mark) mark(turn, '未播完');
       fail(s, error.name === 'Error' ? error.message : '这一轮对话未能完成。');
     }
+  }
+  function connectRecognition(s) {
+    if (session !== s || !eligible()) return sync();
+    const url = localUrl('api/asr?home_chat=1');
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = s.ws = new WebSocket(url);
+    const current = () => session === s && s.ws === ws;
+    function lost(event) {
+      if (!current()) return;
+      s.ws = null;
+      clearTimeout(s.asrTimer);
+      clearTimeout(s.stableTimer);
+      ws.onclose = ws.onerror = ws.onmessage = null;
+      ws.close();
+      if (!eligible()) return sync();
+      if (!s.connected || turnDemo || event?.code === 1008 || event?.code >= 4000)
+        return fail(s, '语音识别连接已断开。');
+      // Never replay an interrupted utterance. Keep the answer, audio clock,
+      // echo reference and conversation history independent of this socket.
+      s.repeat ||= s.talking || s.phase === 'recognize';
+      clearCandidate(s);
+      resetInput(s);
+      s.stream.getAudioTracks().forEach(t => { t.enabled = false; });
+      const delay = [400, 1000, 2200][s.attempts++];
+      if (!delay) {
+        s.asrFailed = true;
+        if (!s.turn) return fail(s, '语音识别未能恢复，请重新开始。');
+        status.textContent = '语音识别已暂停，回答继续播放';
+        return;
+      }
+      s.recovering = true;
+      if (s.turn) status.textContent = '语音识别重连中，回答继续播放';
+      else phase(s, 'reconnect', '正在重新连接语音识别…');
+      s.asrTimer = setTimeout(() => connectRecognition(s), delay);
+    }
+    if (s.recovering) s.asrTimer = setTimeout(lost, 4500);
+    ws.onclose = lost;
+    ws.onopen = () => {
+      if (!current()) return;
+      if (!eligible()) return sync();
+      clearTimeout(s.asrTimer);
+      if (s.recovering) {
+        s.recovering = false;
+        resetInput(s);
+        s.stream.getAudioTracks().forEach(t => { t.enabled = true; });
+        s.stableTimer = setTimeout(() => { s.attempts = 0; }, 10000);
+      }
+      s.connected = true;
+      if (s.turn) status.textContent = s.label;
+      else {
+        listen(s);
+        if (s.repeat) status.textContent = '已重新连接，请再说一次';
+      }
+      s.repeat = false;
+    };
+    ws.onmessage = async event => {
+      if (!current() || (!s.candidate && s.phase !== 'recognize')) return;
+      try {
+        let value;
+        try { value = JSON.parse(event.data); }
+        catch (error) {
+          if (!s.candidate) throw error;
+          return s.candidate.waiting && dismissCandidate(s);
+        }
+        if (!value?.is_final) return;
+        if (value.candidate_id !== undefined || value.playback_id !== undefined)
+          return await candidateResult(s, value);
+        if (s.candidate) return s.candidate.waiting && dismissCandidate(s);
+        if (value.error) throw Error('没有成功识别这段语音。');
+        await answer(s, String(value.text || '').trim());
+      } catch (_) { fail(s, '没有成功识别这段语音，请重新开始。'); }
+    };
   }
   function returnedFromPrompt(s) {
     // A grant may arrive just before the OS returns focus. Never park a live track
@@ -1412,7 +1515,8 @@
       dlg.showModal();
       syncControls();
     }
-    const s = {abort:new AbortController(),history:[],rendered:[]}; session = s;
+    const s = {abort:new AbortController(),history:[],rendered:[],attempts:0}; session = s;
+    if (caption) caption.textContent = '';
     syncControls();
     // A second tap or a fast close/reopen cannot skip output isolation.
     if (turnDemo && performance.now() < demoReadyAt) {
@@ -1481,28 +1585,8 @@
       s.source.connect(s.input); const sink = s.ctx.createGain(); sink.gain.value = 0;
       s.input.connect(sink).connect(s.ctx.destination);
       s.input.port.onmessage = event => {try {frame(s,event.data.samples || event.data,event.data.output,event.data.at);} catch (_) {fail(s,'语音连接已断开。');}};
-      const url = localUrl('api/asr'); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(url); s.ws = ws;
       phase(s, 'connect', '正在连接语音识别…', 10000, '语音识别未连接，麦克风已关闭。');
-      ws.onopen = () => { if (s === session) listen(s); };
-      ws.onerror = ws.onclose = () => fail(s,'语音识别连接已断开。');
-      ws.onmessage = async event => {
-        if (s !== session || (!s.candidate && s.phase !== 'recognize')) return;
-        try {
-          let value;
-          try { value = JSON.parse(event.data); }
-          catch (error) {
-            if (!s.candidate) throw error;
-            return s.candidate.waiting && dismissCandidate(s);
-          }
-          if (!value?.is_final) return;
-          if (value.candidate_id !== undefined || value.playback_id !== undefined)
-            return await candidateResult(s, value);
-          if (s.candidate) return s.candidate.waiting && dismissCandidate(s);
-          if (value.error) throw Error('没有成功识别这段语音。');
-          await answer(s, String(value.text || '').trim());
-        } catch (_) { fail(s, '没有成功识别这段语音，请重新开始。'); }
-      };
+      connectRecognition(s);
     } catch (e) {
       const errors = {NotAllowedError:'未获得麦克风权限，可在地址栏允许后重试。',NotFoundError:'未找到麦克风。',NotReadableError:'麦克风正被占用。'};
       const reason = errors[e.name] || (e.name === 'Error' ? e.message : '未能开启语音对话。');

@@ -93,6 +93,32 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
     async def turn(self):
         return await self.session.post(self.path, headers=self.headers, json=relay.MSG)
 
+    async def test_explicit_long_story_survives_stream_and_followup(self):
+        self.hold.set()
+        story = "苏轼在黄州留下了许多动人的故事。" * 80
+        self.chunks, self.tail = [story], []
+        messages = [{"role": "user", "content": "请讲一个不少于一千字的苏轼故事。"}]
+        async with self.session.post(self.path, headers=self.headers, json={
+                "messages": messages, "reply_mode": "continuous"}) as response:
+            pieces = []
+            while True:
+                name, item = await event(response)
+                if name == "done":
+                    break
+                self.assertEqual(name, "sentence")
+                pieces.append(item["text"])
+        self.assertEqual("".join(pieces), story)
+        self.assertLessEqual(len(pieces), 48)
+        self.assertGreaterEqual(self.calls[0]["max_tokens"], 2000)
+        messages.extend([{"role": "assistant", "content": story},
+                         {"role": "user", "content": "他后来去了哪里？"}])
+        self.chunks = ["杭州。"]
+        async with self.session.post(self.path, headers=self.headers, json={
+                "messages": messages, "reply_mode": "continuous"}) as response:
+            self.assertEqual(await event(response), ("sentence", {"text": "杭州。"}))
+            self.assertEqual(await event(response), ("done", {}))
+        self.assertEqual(self.calls[-1]["messages"][1:], messages)
+
     async def test_before_eof_private_relay_and_clean_thinking(self):
         async with await self.turn() as response:
             self.assertEqual(response.status, 200)

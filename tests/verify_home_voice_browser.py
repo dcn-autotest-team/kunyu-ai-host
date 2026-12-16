@@ -44,6 +44,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         # deliberately omits unrelated stage scripts, their devices and media sessions.
         html = (ROOT / "web/index.html").read_text()
         entry = re.search(r'<button id="homeVoiceStart".*?</button>', html, re.S)[0]
+        notice = re.search(r'<span id="homeVoiceNotice".*?</span>', html, re.S)[0]
         dlg = re.search(r'<dialog id="homeVoiceChat".*?</dialog>', html, re.S)[0]
         css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat\.css(?:\?[^"]*)?">', html)[0]
         js = re.search(r'<script src="assets/js/home-voice-chat\.js(?:\?[^"]*)?" defer></script>', html)[0]
@@ -51,7 +52,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         async def home(req):
             if req.query.get('full') == '1':
                 return web.Response(text=html, content_type='text/html')
-            return web.Response(text=f'<!doctype html>{css}<nav>{entry}</nav>{dlg}{js}',content_type="text/html")
+            return web.Response(text=f'<!doctype html>{css}<nav>{entry}</nav>{notice}{dlg}{js}',content_type="text/html")
         async def asr(req):
             ws = web.WebSocketResponse()
             await ws.prepare(req)
@@ -169,6 +170,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         await self.go()
         await self.entry.click()
         await self.status.filter(has_text="无法确认对话权限").wait_for()
+        self.assertFalse(await self.page.locator('#homeVoiceChat').is_visible())
         self.assertEqual(await self.page.evaluate("captureCalls"),0)
         self.assertFalse(self.calls)
 
