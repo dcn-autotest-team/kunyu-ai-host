@@ -73,10 +73,12 @@ def _markdown(doc):
         })
 
 
-def _seed_doc(db, doc, key=KEY, meeting_id=MID, md_name=None):
+def _seed_doc(db, doc, key=KEY, meeting_id=MID, md_name=None,
+              started="2026-12-15T09:00:00", ended="2026-12-15T10:00:00"):
+    # 同一 meeting_id 的两场必须有不同的 started_at（#511 按秒判重）。
     touch_meeting(key, meeting_id, [{"title": "项目进展"}], "live",
-                  "2026-12-15T09:00:00", str(db), f"/tmp/{key}")
-    close_meeting(key, "2026-12-15T10:00:00", title="周会", db_path=str(db))
+                  started, str(db), f"/tmp/{key}")
+    close_meeting(key, ended, title="周会", db_path=str(db))
     conn = connect(db)
     try:
         conn.execute(
@@ -454,7 +456,8 @@ class SessionScopedActionsApiTest(unittest.IsolatedAsyncioTestCase):
         _seed_doc(self.db, _doc(latest_items, generated="2026-12-15T10:00:05"),
                   key=LATEST_KEY, md_name=LATEST_FILE)
         _seed_doc(self.db, _doc(old_items, generated="2026-12-15T08:00:05"),
-                  key=OLD_KEY, md_name=OLD_FILE)
+                  key=OLD_KEY, md_name=OLD_FILE,
+                  started="2026-12-15T07:00:00", ended="2026-12-15T08:00:00")
         _seed_doc(self.db, _doc([_item(IT_A, "另一场待办", owner="王五")],
                                 generated="2026-12-15T11:00:05"),
                   key=OTHER_KEY, meeting_id=OTHER_MID, md_name=OTHER_FILE)

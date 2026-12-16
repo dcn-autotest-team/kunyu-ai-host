@@ -4,8 +4,11 @@ These tests are fully offline: a scripted fake LLM, a temporary SQLite DB,
 and no audio/WebRTC. They run against the patched host/minutes tree.
 """
 import json
+import os
 import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from host.minutes.engine import MinutesEngine
 
@@ -32,20 +35,22 @@ class ScriptedLLM:
 
 
 def _engine(tmp, llm, agenda, **kwargs):
-    return MinutesEngine(
-        meeting_id="m1",
-        agenda=agenda,
-        root=tmp,
-        llm=llm,
-        long_batch=True,
-        batch_seconds=0,
-        max_calls_per_minute=10,
-        max_failures=3,
-        max_items=kwargs.pop("max_items", 24),
-        max_tokens=kwargs.pop("max_tokens", 2000),
-        timeout=kwargs.pop("timeout", 30),
-        **kwargs,
-    )
+    # 套件级 MEETING_DB 会让各用例共享一行（#511 同 meeting_id+同秒判重）。
+    with mock.patch.dict(os.environ, {"MEETING_DB": str(Path(tmp) / "meetings.db")}):
+        return MinutesEngine(
+            meeting_id="m1",
+            agenda=agenda,
+            root=tmp,
+            llm=llm,
+            long_batch=True,
+            batch_seconds=0,
+            max_calls_per_minute=10,
+            max_failures=3,
+            max_items=kwargs.pop("max_items", 24),
+            max_tokens=kwargs.pop("max_tokens", 2000),
+            timeout=kwargs.pop("timeout", 30),
+            **kwargs,
+        )
 
 
 def _ingest(engine, rows):
