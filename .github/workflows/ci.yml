@@ -2,9 +2,19 @@ name: ci
 
 # GitHub 只跑“免服务”的静态门：不装 torch、不连 150 的 8010/8001/8002/18830。
 # 真门禁（单测门/组件门/E2E）在 150 上由 scripts/ci.sh 与 release_agent 跑。
+#
+# GitHub 配额有限（2026-12 已耗尽），因此：
+#   - push 到 main 只跑 static；node/browser 只在 pull_request 与 workflow_dispatch 跑。
+#     合入前 PR 已用三门覆盖，合入后再跑一遍纯属重复消耗。
+#   - push 里的纯文档提交（*.md、deploy/docs/**、docs/**）跳过整个 workflow。
+#     PR 不设路径过滤：任何 PR 仍然三门全跑，不是放宽检查。
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "deploy/docs/**"
+      - "docs/**"
   pull_request:
   workflow_dispatch:
 
@@ -28,6 +38,8 @@ jobs:
         run: python -m unittest $(grep -v '^#' scripts/ci_static_modules.txt | grep -v '^$')
 
   node:
+    # 非 PR 触发（即 push 到 main）只跑 static，避免与 PR 检查重复消耗配额。
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,11 +54,13 @@ jobs:
             node --test "$suite"
           done
 
-  # 首页真浏览器回归（入口点击/会议门禁 + 误报重连/真断线恢复）。
-  # 只起本机 aiohttp 假服务与真 Playwright Chromium，不连 150 的任何服务。
-  # 依赖/浏览器缺失、或有用例 skip 时这一步必须红：不许 || true，不许只靠
-  # 单测文本映射判绿（严格判定在 scripts/ci_browser_gate.py）。
   browser:
+    # 首页真浏览器回归（入口点击/会议门禁 + 误报重连/真断线恢复）。
+    # 只起本机 aiohttp 假服务与真 Playwright Chromium，不连 150 的任何服务。
+    # 依赖/浏览器缺失、或有用例 skip 时这一步必须红：不许 || true，不许只靠
+    # 单测文本映射判绿（严格判定在 scripts/ci_browser_gate.py）。
+    # 同上：浏览器回归耗时最长，只在 PR / 手动触发时跑。
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
