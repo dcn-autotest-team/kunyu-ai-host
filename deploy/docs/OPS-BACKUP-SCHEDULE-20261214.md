@@ -2,8 +2,7 @@
 
 代码侧已经在 main 上：bundle 校验改为 `git -C "$REPO"`、`--check` 增加 48h/
 损坏/两卷一致性判断、SQLite 在线快照 `backup_sqlite.py`（两库 + manifest +
-两卷）。但仍没有调度与告警：最新 bundle 停在 12-05、SQLite 从未备份过，而
-每天的失败只写进日志，没人被通知。
+两卷）。下述故障为 2026-12-14 记录，不是当前现场结论。先确认生效脚本与实际调度。
 
 ## 根因（2026-12-14 只读复核）
 
@@ -35,23 +34,19 @@ error: need a repository to verify a bundle
 | `kunyu-backup-check.service/.timer` | `check-backups.sh`：bundle 48h、SQLite 新鲜度/完整性 | 09:15 |
 
 `kunyu-backup-sqlite.service` 需要 `/etc/kunyu-backup/backup.env`（不存在时
-`install-ops-units.sh` 不会启用该 timer）。仓库内有模板
-`deploy/systemd/backup.env.example`（150 现网值）：
+安装器启动后又会停用该 timer，不可假定没有补跑）。仓库内有模板
+`deploy/systemd/backup.env.example`（示例，不能代替现场核对）。
 
-```bash
-install -d /etc/kunyu-backup
-install -m 600 /root/kunyu-app/deploy/systemd/backup.env.example /etc/kunyu-backup/backup.env
-install -d /mnt/data2/kunyu-sqlite-backup /root/kunyu-backups/sqlite
-```
-
-两个目录必须**已存在且在不同文件系统**上（`backup_sqlite.py` 用 `st_dev`
+仅在批准窗口按实际源库和卷配置，严禁覆盖已有文件。两个目录必须**已存在且在不同文件系统**上（`backup_sqlite.py` 用 `st_dev`
 校验）；脚本故意不替运维创建目录/挂盘，避免落到系统卷。
 
 模板里的 `KUNYU_PYTHON=/usr/bin/python3` 是新单元统一解释器（备份脚本只依赖
 标准库）；要换解释器只改这一处。
 
-`check-backups.sh` 退出码：2 bundle 失败、3 SQLite 失败、4 两者失败。把它接到
-告警的方式是**独立 timer + OnFailure**（不要在备份作业内部自检，否则备份一卡
+`check-backups.sh` 不带参数时保留旧 timer 行为：未配齐 SQLite 路径会跳过该项，
+即使返回 0 也不能认定两库已验收。`--strict` 强制校验 Git 和两库双卷，并要求两个 SQLite 目录为绝对路径。
+退出码 2 = Git 失败，3 = SQLite 失败，4 = 两者失败，64 = 无效参数。
+建议用**独立 timer + OnFailure** 接入告警，先核对现场告警服务（不要在备份作业内部自检，否则备份一卡
 检查也停）：
 
 ```bash
@@ -73,41 +68,18 @@ grep -n "backup-git-150" /etc/cron.d/kunyu-git-backup 2>/dev/null
 grep -n "bundle verify" /root/kunyu-backups/git/backup-git-150.sh 2>/dev/null
 bash /root/kunyu-app/deploy150/git-backup/backup-git-150.sh --check
 ls -l /root/kunyu-app/meeting_host/minutes/meetings.db /root/kunyu-app/data/admin.db
-findmnt -T /mnt/data2 2>/dev/null || echo "data2 未挂载：bundle 只在 root 卷"
-
-# 2) 配置与目录（先建目录再装 timer；不覆盖已有配置）
-install -d /etc/kunyu-backup
-install -m 600 /root/kunyu-app/deploy/systemd/backup.env.example /etc/kunyu-backup/backup.env
-install -d /mnt/data2/kunyu-sqlite-backup /root/kunyu-backups/sqlite
-ls -ld /mnt/data2/kunyu-sqlite-backup /root/kunyu-backups/sqlite
-
-# 3) 单元安装（不会立即跑备份）；--replace-cron 把旧 cron 改名为 .disabled
-bash /root/kunyu-app/scripts/install-ops-units.sh --dry-run
-bash /root/kunyu-app/scripts/install-ops-units.sh --replace-cron
-ls -l /etc/cron.d/kunyu-git-backup* 2>/dev/null
-
-# 4) 首轮手动跑一次（只读核对之后再执行；不重启服务）
-systemctl start kunyu-backup.service
-systemctl start kunyu-backup-sqlite.service
-bash /root/kunyu-app/deploy150/git-backup/check-backups.sh
-systemctl list-timers kunyu-backup.timer kunyu-backup-sqlite.timer kunyu-backup-check.timer
-
-首轮成功后，`ls -lt` 应出现当天 `kunyu-app-YYYYMMDD-*.bundle` 与
-`sqlite-*/`；`--check` 输出 `OK bundle=... age_s=...`。
-
-## 回滚
-
-```bash
-bash /root/kunyu-app/scripts/install-ops-units.sh --disable
-# 只停 SQLite timer
-systemctl disable --now kunyu-backup-sqlite.timer
+findmnt -T /mnt/data2   # 核实实际 TARGET 为 /mnt/data2；只返回 / 不算挂载
 ```
 
-已产出的 bundle/快照保留；不要用旧库覆盖新写入（见 RESTORE.md）。
+核对挂载、唯一调度和服务实际源库后，按 [#271 操作手册](OPS-INSTALL-271-20261214.md) 第 2–3 节处理：
+已有正确调度时不重装。安装器会立即启动 timer，可能补跑任务，只能在授权窗口执行。
+每次变更后按第 2.4 节将与服务一致的两个 SQLite 路径显式传给 `check-backups.sh --strict`；
+只出现 `OK bundle=...` 或缺少严格标记不算成功。完整验收和回退分别见第 5、2.5 节。
+已有 bundle/快照保留，不能以恢复件覆盖新写入。
 
 ## 未在本 PR 内
 
 - 「最近成功时间/体积/校验结论」进管理台需要 `server/monitor_routes.py` +
   `web/manage.html`，属于其他 lane；`check-backups.sh` 目前只有文本输出，
   接入时再补 JSON 包装（不在本 PR）。
-- 远端（跨机）副本与加密由运维定落点（另见 RESTORE.md 的“待拍板”条款）。
+- 远端（跨机）副本与加密由运维定落点（见 RESTORE.md 的上线前确认项）。
