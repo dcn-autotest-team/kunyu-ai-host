@@ -12,9 +12,12 @@ class HistoryFilterEmptyStateTest(unittest.TestCase):
         html = text("web/history.html")
         self.assertIn("没有匹配的会议", html)
         self.assertIn("当前筛选条件没有匹配的会议", html)
+        # #494：分类由服务端判定，空态要区分「该分类没有记录」与「筛选没命中」。
+        self.assertIn("还没有「' + kindName + '」分类的会议", html)
+        self.assertIn("「' + kindName + '」分类里没有匹配的会议", html)
         self.assertIn("共 ' + view.total + ' 场（筛选自 ", html)
         self.assertIn("listStateClear", html)
-        self.assertIn("view.baseTotal", html)
+        self.assertIn("view.baseTotals[view.kind]", html)
 
 
 class VoiceABRetiredTest(unittest.TestCase):
