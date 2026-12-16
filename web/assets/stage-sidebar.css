@@ -335,7 +335,7 @@ html[data-theme="light"] {
     flex: none; display: inline-flex; align-items: center; gap: 12px;
     padding: 0; border: 0; background: none;
     color: var(--ss-fg-3);
-    font-size: 11.5px; font-weight: 500; line-height: 1.2;
+    font-size: 12px; font-weight: 500; line-height: 1.2;
     letter-spacing: .04em; white-space: nowrap;
 }
 .ss-kind::before {
@@ -552,7 +552,7 @@ html[data-theme] .ss-table tbody tr:hover td {
 .host-sidebar .ss-title { font-size: clamp(17px, 1.3vw, 22px); }
 .bigscreen-sidebar .ss-kind,
 .host-sidebar .ss-kind {
-    font-size: clamp(11px, .85vw, 15px);
+    font-size: max(12px, clamp(11px, .85vw, 15px));
 }
 .bigscreen-sidebar .ss-auto,
 .host-sidebar .ss-auto { font-size: max(12px, clamp(10px, .7vw, 13px)); }

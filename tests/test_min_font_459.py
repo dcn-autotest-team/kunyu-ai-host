@@ -249,6 +249,7 @@ class MinFontStaticTest(unittest.TestCase):
             ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-top [data-v=summary]"),
             ("web/index.html", ".cd-eyebrow"),
             ("web/assets/stage-sidebar.css", ".ss-auto"),
+            ("web/assets/stage-sidebar.css", ".ss-kind"),
         )
         for rel, selector in cases:
             values = font_px_values(text(rel), selector)
