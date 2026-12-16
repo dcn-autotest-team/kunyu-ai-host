@@ -1788,8 +1788,13 @@ def evaluate_e2e(meas, baseline, evidence, targets, *, allow_missing_evidence=Fa
         _skip(checks, "e2e.live_final_to_audio", comp,
               "live miss final_to_audio (s)", "no live miss (all cache hits)")
     else:
+        # 开场/收场 live 合成是已知待办（#483 三步第 3 步：缓存种子仍写“鲲语”，
+        # 主持人已改“小泰”），不在此条修；附注让 verified_all_cache=False 有出处。
+        detail = "no live latency or positive all-cache evidence"
+        if evidence is not None:
+            detail += "; 小泰开场/收场缓存待重录（#483 三步第 3 步）"
         _add(checks, "e2e.live_final_to_audio", comp, "live miss final_to_audio (s)",
-             None, limit, "<=", detail="no live latency or positive all-cache evidence")
+             None, limit, "<=", detail=detail)
 
     target = targets.get("opening_audio")
     if target is not None:
