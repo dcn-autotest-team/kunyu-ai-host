@@ -809,7 +809,7 @@
       if (embeddedDesk) list.after(operations); else list.before(operations);
       el('tool-cue-title').closest('section').hidden = true;
     }
-    let receivedPlan = false;
+    let receivedPlan = false, deskBaseline = '';
     if (embeddedDesk) {
       handoff.textContent = '保存并返回编导台';
       handoff.className = 'take';
@@ -828,10 +828,16 @@
         try { incoming = core.create(core.importPlan(event.data.plan)); }
         catch (_) { say('本场节目单未载入。请关闭后重新打开。'); return; }
         window.removeEventListener('message', receive);
-        state = incoming; receivedPlan = true; grid.hidden = false; drawer.hidden = false;
+        state = incoming; receivedPlan = true; deskBaseline = core.exportPlan(state.cues); grid.hidden = false; drawer.hidden = false;
         identity.hidden = false; handoff.disabled = false;
         editorId = state.cues.find(c=>c.id===event.data.selected)?.id || state.cues[0].id; editing = true;
         render(); say('修改不会上屏。');
+      });
+      window.addEventListener('message', event => {
+        if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'agenda:query-dirty') return;
+        let dirty = true;
+        try { dirty = !receivedPlan || edits.size > 0 || core.exportPlan(state.cues) !== deskBaseline; } catch (_) { dirty = true; }
+        parent.postMessage({ type: 'agenda:dirty', id: event.data.id, dirty }, location.origin);
       });
       parent.postMessage({type:'agenda:ready'}, location.origin);
     }

@@ -2329,17 +2329,30 @@ $('panic').onclick=()=>{override=override==='安全画面 · 静音'?'':'安全�
 $('standby').onclick=()=>{standby=!standby;$('standby').textContent=standby?'交还自动主持':'人工待命';note(standby?'自动主持待命 · 不自动续播':'已交还 · 不补播旧句','stage')};$('say').onclick=()=>{const t=$('speech').value.trim();if(t){lastSpeech=t;note('手动播报示意：'+t,'stage');refreshDiag()}else note('请先填写口播草稿','error')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('diagView').hidden&&!dialog?.open)closeDiag()});
 const frame=$('deskFrame'),dialog=$('planDesk');
-function openDesk(){window.KunyuDirectorMeetingReturn?.edit();document.dispatchEvent(new Event('draft-context-change'));dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme}
-let deskVersion=0, reviewingDesk=false;
+function openDesk(){deskReady=false;window.KunyuDirectorMeetingReturn?.edit();document.dispatchEvent(new Event('draft-context-change'));dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme}
+let deskVersion=0, reviewingDesk=false, deskDirtySeq=0, deskReady=false;
 window.addEventListener('pagehide',()=>{deskVersion++});
+function queryDeskDirty(){
+ return new Promise(resolve=>{
+  if(!dialog.open||!frame.contentWindow||!deskReady)return resolve(false);
+  const id=++deskDirtySeq; let settled=false;
+  const finish=value=>{if(settled)return;settled=true;window.removeEventListener('message',on);clearTimeout(timer);resolve(value)};
+  const on=e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data?.type==='agenda:dirty'&&e.data.id===id)finish(!!e.data.dirty)};
+  const timer=setTimeout(()=>finish(true),600);
+  window.addEventListener('message',on);
+  frame.contentWindow.postMessage({type:'agenda:query-dirty',id},location.origin);
+ });
+}
 async function cancelDesk(){
+ if(reviewingDesk||!dialog.open)return;
  const version=deskVersion;
- if(!reviewingDesk&&dialog.open&&await KunyuDialog.ask('放弃未保存的节目单修改？','关闭后，未保存的修改将丢失。','放弃修改')
+ if(!(await queryDeskDirty())&&dialog.open&&version===deskVersion){dialog.close();return}
+ if(await KunyuDialog.ask('放弃未保存的节目单修改？','关闭后，未保存的修改将丢失。','放弃修改')
     &&dialog.open&&version===deskVersion)dialog.close();
 }
 $('leaveDesk').onclick=cancelDesk;
 dialog.oncancel=e=>{e.preventDefault();cancelDesk()};
-dialog.onclose=()=>{deskVersion++;frame.removeAttribute('src')};
+dialog.onclose=()=>{deskVersion++;deskReady=false;frame.removeAttribute('src')};
 function handoff(){return KunyuDialog.once('handoff',handoffOnce)}
 async function handoffOnce(){
  const original=cues, id=rundownId;
@@ -2421,7 +2434,7 @@ function receivePlan(text,{merged,selected,restore=false,accepted=true,identity=
 }
 window.addEventListener('message',async e=>{
  if(reviewingDesk||!dialog.open||e.origin!==location.origin||e.source!==frame.contentWindow)return;
- if(e.data?.type==='agenda:ready')frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin);
+ if(e.data?.type==='agenda:ready'){deskReady=true;frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin)}
  if(e.data?.type!=='agenda:done'||document.querySelector('dialog.ma-confirm[open]'))return;
  reviewingDesk=true;
  try{
