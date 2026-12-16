@@ -277,8 +277,10 @@ async def event_health(request):
     try:
         data = await control.health()
     except Exception as exc:
-        # 健康检查本身绝不能让接口 500
-        logger.exception("[EVENT] health failed:")
+        # 健康检查本身绝不能让接口 500；异常原文只进日志，页面只看中文原因。
+        logger.warning("[EVENT-HEALTH] probe session failed: error=%s: %s",
+                       type(exc).__name__,
+                       " ".join(str(exc).split())[:160] or "-")
         data = {
             "ok": False,
             "checks": [
@@ -286,7 +288,7 @@ async def event_health(request):
                     "name": name,
                     "ok": False,
                     "ms": 0,
-                    "detail": f"{type(exc).__name__}: {str(exc)[:160]}",
+                    "detail": control.health_reason(name),
                 }
                 for name, _env, _default in control.HEALTH_TARGETS
             ],
