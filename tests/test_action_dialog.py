@@ -179,10 +179,18 @@ class GlassDialog(unittest.TestCase):
             expect(p.locator("#source-lines")).to_have_value("text" if answer else "原稿")
         self.assertEqual(self.writes, [])
 
-    def test_editor_nested_close(self):
+    def test_editor_cancel_without_changes_closes_then_dirty_prompts(self):
         self.visit("console-next.html")
         p=self.p
         p.get_by_role("button", name="编辑节目单", exact=True).click()
+        # 无改动：取消返回直接关闭，不弹放弃确认（#533）
+        p.locator("#leaveDesk").click()
+        expect(p.locator("#planDesk")).to_be_hidden()
+        # 有未保存改动：仍弹确认；Esc 先关确认、保留编辑弹窗
+        p.get_by_role("button", name="编辑节目单", exact=True).click()
+        frame = p.frame_locator("#deskFrame")
+        frame.locator("#edit-title").wait_for()
+        frame.locator("#edit-title").fill("改")
         p.locator("#leaveDesk").click()
         self.verify_box()
         p.keyboard.press("Escape")
