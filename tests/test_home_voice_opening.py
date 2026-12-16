@@ -127,6 +127,16 @@ class Opening(unittest.IsolatedAsyncioTestCase):
                           ("audio-end", None), ("sentence", "第三句。"), ("done", None)])
         self.assertEqual([p["input"] for _, p in self.requests], ["你好。", "第二句。"])
 
+    async def test_long_second_sentence_uses_one_inline_clause_then_full_preview(self):
+        pause = "再核对每个会场的音频和网络，"
+        rest = "确保所有设备已连接并且可以播放" * 4 + "。"
+        self.tail = [pause, rest]
+        result = await self.collect()
+        self.assertEqual([p["input"] for _, p in self.requests], ["你好。", pause])
+        self.assertEqual([k for k, _ in result].count("audio-end"), 2)
+        self.assertEqual("".join(d["text"] for k, d in result if k == "sentence"), rest)
+        self.assertEqual(result[-1], ("done", {}))
+
     async def test_continuous_resampling_drops_padding_not_samples(self):
         self.tail = []
         for rate, channels in ((16000, 1), (24000, 1), (48000, 2)):
