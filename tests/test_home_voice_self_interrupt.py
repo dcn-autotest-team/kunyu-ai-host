@@ -143,6 +143,19 @@ class SelfPlayback(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.private_inference)
         self.assertEqual(len(self.calls), 1)
 
+    async def test_reconnecting_home_socket_keeps_reply_echo_and_barge_in(self):
+        self.reply = "苏轼在黄州写下赤壁赋。"
+        probe = await self.scoped()
+        await self.ws.close()
+        self.ws = await self.client.ws_connect("/api/asr?home_chat=1")
+        self.assertEqual((await self.utter(self.reply, **probe))["text"], "")
+        await self.ws.close()
+        self.ws = await self.client.ws_connect("/api/asr?home_chat=1")
+        self.assertEqual((await self.utter(self.reply, **probe))["suppressed"], "self_playback")
+        result = await self.utter("停一下", **probe)
+        self.assertEqual(result["action"], "barge_in")
+        self.assertEqual(result["playback_id"], self.reply_id)
+
     async def test_v1_no_echo_across_clause_boundaries_or_after_delay(self):
         self.reply = "这是语音识别常见的串扰问题。现在讲讲如何改善。"
         probe = await self.scoped()

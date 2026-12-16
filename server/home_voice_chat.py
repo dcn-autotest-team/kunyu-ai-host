@@ -22,8 +22,12 @@ from utils.logger import logger
 from utils.presenter_identity import PRESENTER_NAME
 
 
-_REPLY_LIMIT = 1000  # UI/history contract: Unicode code points per response
-_MAX_PIECES = 12  # cap speculative synthesis and keep PlaybackGate history bounded
+_REPLY_LIMIT = 1000
+_LONG_LIMIT = 2000
+_MAX_PIECES = 48
+_LONG_REQUEST = re.compile(
+    r"详细|展开|讲透|长篇|故事|不少于|至少|太短|继续|具体讲|完整.{0,6}(?:讲|说|介绍)|"
+    r"[零一二两三四五六七八九十百千万\d]+\s*(?:个)?字|in detail|\d+\s*words", re.I)
 _VOICE_PROMPT = (
     f"你是语音助手{PRESENTER_NAME}。自然口语，不用标题和表格。问候、简单问题或要求简答时一两句即可。"
     "解释、比较或建议先给结论，再讲清理由、做法或例子；多个问题逐项答全。"
@@ -68,7 +72,7 @@ async def _json_answer(res):
     return text
 
 
-async def _model_deltas(res):
+async def _model_deltas(res, *, byte_limit=512 * 1024):
     """OpenAI-compatible streaming chat; never read reasoning/tool deltas aloud."""
     if res.content_type == "application/json":  # provider ignored stream=True
         text, reason = await _json_choice(res)
@@ -81,7 +85,7 @@ async def _model_deltas(res):
     total = 0
     async for raw in res.content:
         total += len(raw)
-        if total > 512 * 1024 or len(raw) > 65536:
+        if total > byte_limit or len(raw) > 65536:
             raise ValueError
         if not raw.startswith(b"data:"):
             continue
@@ -124,17 +128,20 @@ _SENTENCE_END = re.compile(r"[。！？!?；;\n]|\.(?=\s)")
 _WORD_BREAK = re.compile(r"\s|[\u3400-\u9fff](?=[\u3400-\u9fff])")
 
 
-def _piece_end(text, sent, count, early_question):
+def _piece_end(text, sent, count, early_question, limit_chars, continuous):
     """Choose the next TTS boundary, regardless of the model's delta sizes."""
-    remaining = _MAX_PIECES - sent - 1
+    remaining = (_MAX_PIECES if continuous else 12) - sent - 1
     if not remaining:
         return None  # the last packet is flushed only on a confirmed end
     # Don't use up the entire request budget on tiny early list items, leaving
     # hundreds of characters in the last WAV. Reserve ~128 chars per packet.
-    floor = max(1, _REPLY_LIMIT - count - remaining * 128)
+    floor = max(1, limit_chars - count - remaining * (64 if continuous else 128))
+    if continuous and sent >= 2:
+        # Batch short list items so each new WAV has time to arrive.
+        floor = max(floor, 24)
     limit = 40 if sent < 2 else max(56, floor + 12)
     end = _SENTENCE_END.search(text, floor - 1)
-    if not sent:
+    if not sent or (continuous and sent == 1):
         pause = (_SHORT_OPENING.match(text) if early_question else None)
         pause = pause or _OPENING_PAUSE.search(text, 9)
         if pause and (not end or pause.end() < end.end()):
@@ -150,11 +157,12 @@ def _piece_end(text, sent, count, early_question):
     return end.end() if end else None
 
 
-async def _sentences(res, *, early_question=False):
+async def _sentences(res, *, early_question=False, limit_chars=_REPLY_LIMIT, continuous=False):
     """Prefer natural sentences, bounding long follow-ups as well as the opener."""
     pending, hidden, count, sent = "", False, 0, 0
     interrupted = None
-    deltas = _model_deltas(res)
+    # SSE repeats the provider's envelope for each token.
+    deltas = _model_deltas(res, byte_limit=1024 * 1024 if limit_chars > _REPLY_LIMIT else 512 * 1024)
     while True:
         try:
             delta = await anext(deltas)
@@ -184,12 +192,12 @@ async def _sentences(res, *, early_question=False):
                 pending = pending.lstrip()
             # Keep reading through the provider's terminal marker at exactly
             # the cap. Never treat a clipped response as a completed turn.
-            if count + len(pending) > _REPLY_LIMIT:
-                pending = pending[:_REPLY_LIMIT - count]
+            if count + len(pending) > limit_chars:
+                pending = pending[:limit_chars - count]
                 overflow = True
             if pending.rfind("<") > pending.rfind(">"):
                 break
-            n = _piece_end(pending, sent, count, early_question)
+            n = _piece_end(pending, sent, count, early_question, limit_chars, continuous)
             if not n:
                 break
             piece, pending = pending[:n], pending[n:]
@@ -429,7 +437,7 @@ class PlaybackGate:
         end = start + min(length, self.max_seconds) + self.tail
         self._cursor[key] = end
         self._until[key] = end
-        recent = self._recent.setdefault(key, deque(maxlen=12))
+        recent = self._recent.setdefault(key, deque(maxlen=_MAX_PIECES))
         recent.append((compact, end + self.echo_ttl))
         if key in self._turns:
             self._expire_later(key, max(75, min(450, end - now + 45)))
@@ -501,7 +509,7 @@ async def _opening_wav_header(reader):
     raise ValueError
 
 
-async def _opening_audio(request, client, text, event, *, speak=None):
+async def _opening_audio(request, client, text, event, *, speak=None, previous=None):
     """Stream a short opening clause on the existing authorized turn.
 
     No extra round trip or cross-request audio cache. The programme chooses the
@@ -534,9 +542,15 @@ async def _opening_audio(request, client, text, event, *, speak=None):
     # The public deployment can take >10 s before the first byte of a
     # 40-character answer. Stay within the UI budget, not an 8 s read cap.
     timeout = aiohttp.ClientTimeout(total=25, sock_connect=3)
-    await event("synthesizing")
+    if previous is None:
+        await event("synthesizing")
     async with client.post(base + "/v1/audio/speech", json=payload, timeout=timeout,
                            allow_redirects=False) as res:
+        if previous is not None:
+            # Let aiohttp apply backpressure to the next WAV. Only the current
+            # clause may write to SSE or register speech for echo suppression.
+            await previous
+            await event("synthesizing")
         if res.status in (400, 415, 422, 501):
             return False  # a non-streaming provider rejected the extra fields
         if res.status != 200:
@@ -612,7 +626,8 @@ async def _opening_audio(request, client, text, event, *, speak=None):
         return True
 
 
-async def _stream_turn(request, client, url, headers, payload, *, audio=False, gate=None, key=""):
+async def _stream_turn(request, client, url, headers, payload, *, audio=False, gate=None, key="",
+                       continuous=False, limit_chars=_REPLY_LIMIT):
     response = web.StreamResponse(headers={
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform",
         "X-Accel-Buffering": "no",
@@ -635,6 +650,43 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
             gate.note_sentence(key, text, seconds=seconds)
         return text
 
+    class VoiceFailure(Exception):
+        pass
+
+    async def synthesize(text, send, previous=None):
+        try:
+            return await _opening_audio(request, client, text, send, speak=speak, previous=previous)
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as exc:
+            raise VoiceFailure from exc
+
+    async def send_opening(pieces):
+        first = await anext(pieces)
+        started = asyncio.Event()
+
+        async def first_event(name, **data):
+            await event(name, **data)
+            if continuous and name == "audio":
+                started.set()
+
+        opening = asyncio.create_task(synthesize(first, first_event))
+        opening.add_done_callback(lambda _: started.set())
+        try:
+            await started.wait()
+            if opening.done() and not await opening:
+                await event("sentence", text=speak(first))
+                return
+            # Only one speculative request. Neither a model error nor an
+            # unavailable second WAV should truncate a healthy first WAV.
+            second = await anext(pieces, None)
+            if second and not await synthesize(second, event, previous=opening):
+                await opening
+                await event("sentence", text=speak(second))
+        except asyncio.CancelledError:
+            opening.cancel()
+            raise
+        finally:
+            await opening
+
     async def generate():
         async with client.post(url, json={**payload, "stream": True}, allow_redirects=False,
                                headers=headers) as res:
@@ -645,20 +697,14 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
             messages = payload["messages"]
             early = (res.content_type == "text/event-stream" and len(messages) == 2
                      and bool(_EXPLICIT_QUESTION.search(messages[-1]["content"])))
-            # Also pipeline the immediately following clause: otherwise a
-            # short opening followed by a longer sentence can create dead air.
-            # Sequential, at most one speculative synth, never a whole queue.
-            inline = 2 if audio else 0
-            async for text in _sentences(res, early_question=early):
-                if inline:
-                    try:
-                        if await _opening_audio(request, client, text, event, speak=speak):
-                            inline -= 1
-                            continue
-                    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
-                        await event("error", stage="voice", error="语音暂时不可用。")
-                        return
-                    inline = 0
+            pieces = _sentences(res, early_question=early, continuous=continuous, limit_chars=limit_chars)
+            if audio:
+                try:
+                    await send_opening(pieces)
+                except VoiceFailure:
+                    await event("error", stage="voice", error="语音暂时不可用。")
+                    return
+            async for text in pieces:
                 await event("sentence", text=speak(text))
         await event("done")
 
@@ -840,6 +886,8 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
         try:
             body = await request.json()
             msgs = body["messages"]
+            continuous = (body.get("reply_mode") == "continuous" and
+                          request.headers.get("Accept", "").strip().lower() == "text/event-stream")
             if not isinstance(msgs, list) or len(msgs) not in (1, 3, 5, 7):
                 raise ValueError
             clean = []
@@ -847,7 +895,8 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
                 role = ("user", "assistant")[i % 2]
                 if (not isinstance(msg, dict) or set(msg) != {"role", "content"}
                         or msg["role"] != role or not isinstance(msg["content"], str)
-                        or not 1 <= len(msg["content"].strip()) <= 1000):
+                        or not 1 <= len(msg["content"].strip()) <= (
+                            _LONG_LIMIT if continuous and role == "assistant" else _REPLY_LIMIT)):
                     raise ValueError
                 clean.append({"role": role, "content": msg["content"].strip()})
         except (ValueError, TypeError, KeyError, RecursionError):
@@ -869,9 +918,14 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
                 raise ValueError
         except ValueError:
             return result(503, message="本机对话模型尚未配置。")
-        payload = {"model": os.getenv("HOST_LLM_MODEL", "qwen4-35b"), "max_tokens": 450,
+        long_reply = continuous and _LONG_REQUEST.search(clean[-1]["content"])
+        prompt = _VOICE_PROMPT
+        if continuous:
+            prompt += "第一句直接切入主题。按用户要求的篇幅展开，故事要有情节和结尾，不用先承诺字数。"
+        payload = {"model": os.getenv("HOST_LLM_MODEL", "qwen4-35b"),
+                   "max_tokens": 2400 if long_reply else (900 if continuous else 450),
                    "chat_template_kwargs": {"enable_thinking": False},
-                   "messages": [{"role": "system", "content": _VOICE_PROMPT}] + clean}
+                   "messages": [{"role": "system", "content": prompt}] + clean}
         key = os.getenv("MAGPIE_API_KEY")
         playback_key = gate_key(request)
         if body.get("playback_gate") == "v1":
@@ -888,6 +942,7 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
                 if request.headers.get("Accept", "").strip().lower() == "text/event-stream":
                     return await _stream_turn(request, client, url, headers, payload,
                                               audio=body.get("opening_audio") == "wav-v1",
+                                              continuous=continuous, limit_chars=_LONG_LIMIT if long_reply else _REPLY_LIMIT,
                                               gate=playback, key=playback_key)
                 async with client.post(url, json=payload, allow_redirects=False, headers=headers) as res:
                     if res.status != 200:

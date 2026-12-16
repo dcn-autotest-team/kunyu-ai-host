@@ -180,7 +180,10 @@ async def asr_websocket_handler(request):
     5. 服务端回::
            {"text":"...", "mode":"2pass-offline", "is_final":true, "timestamp":null}
     """
-    ws = web.WebSocketResponse()
+    # Home replies can run for minutes without microphone traffic. Keep the
+    # idle tunnel alive with protocol pings, never synthetic microphone data.
+    home_socket = request.query.get("home_chat") == "1"
+    ws = web.WebSocketResponse(heartbeat=25 if home_socket else None)
     await ws.prepare(request)
 
     client_ip = request.remote
@@ -328,7 +331,9 @@ async def asr_websocket_handler(request):
     if gate is not None and home_chat:
         if "playback_id" not in config:
             gate.clear(gate_key)
-        else:
+        elif not home_socket:
+            # A reconnectable home reply outlives its microphone socket.
+            # Its random, peer-scoped ID already has a bounded expiry timer.
             scoped = gate.resolve_reply(gate_key, config.get("playback_id"))
             if scoped is not None:
                 gate.clear(scoped)
