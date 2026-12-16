@@ -248,38 +248,44 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
             'window.ShowAgent && ShowAgent.status().accepted && ShowAgent.status().applied_revision === null')
         await self._use_home()
 
-    async def test_blackout_preserved_for_real_stage_and_same_revision_takeover(self):
+    async def test_blackout_on_personal_home_ignores_stage_context_but_output_surfaces_keep_it(self):
         await self._retained_blackout()
         await self.open_home(self.server_url('/index.html'))
         await self.page.wait_for_function('ShowAgent.status().accepted')
         bridge = self.app[SHOW_STAGE]
         revision = self.state.snapshot()['revision']
-        # The real command must publish its own context, without a second
-        # display command, manual state injection or a running audio lane.
+        # A real lease command on a personal home is stage context, not a local
+        # output surface. It must not paint the retained blackout or ack it.
         await self._issue('lease_acquire', deliver=bridge)
         self.assertEqual(self.state.snapshot()['revision'], revision)
-        await self.page.locator('#showBlackout').wait_for()
-        self.assertTrue((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
-        await self._issue('lease_release', deliver=bridge)
         await self.page.locator('#showBlackout').wait_for(state='hidden')
+        self.assertFalse((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
         await self._use_home()
+        self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
 
-        # Incomplete context is not evidence of an empty venue.
+        # Incomplete or meeting-bound snapshots are no more evidence of a local
+        # output than the full one: repeated reconciliation must not repaint it.
         partial = self.state.snapshot()
         del partial['preflight']
         self.assertTrue(await bridge.push_state(partial))
-        await self.page.locator('#showBlackout').wait_for()
-        self.assertTrue(await bridge.push_state())
         await self.page.locator('#showBlackout').wait_for(state='hidden')
         self.state.update_meeting({'running': True, 'state': 'live'})
         self.assertTrue(await bridge.push_state())
-        await self.page.locator('#showBlackout').wait_for()
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
         self.state.update_meeting({'running': False, 'state': 'closed'})
         self.assertTrue(await bridge.push_state())
         await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+
+        # Safety surfaces keep covering the very same blackout state.
         await self.open_home(self.server_url('/index.html?show_control=1'))
         await self.page.locator('#showBlackout').wait_for()
+        self.assertTrue((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
+        await self.page.keyboard.press('Escape')
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
         await self.open_home(self.server_url('/index.html?role=viewer'))
+        await self.page.locator('#showBlackout').wait_for()
+        await self.open_home(self.server_url('/index.html?role=display'))
         await self.page.locator('#showBlackout').wait_for()
 
     async def test_unregistered_home_does_not_mirror_another_stage_blackout(self):
@@ -332,8 +338,17 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         await self.page.keyboard.press('Escape')
         await self._use_home()
         self.assertNotIn('PRIVATE-FIXTURE', await self.page.locator('body').inner_text())
+        # A real lease on a personal home must not repaint the blackout or
+        # reveal the retained material.
         await self._issue('lease_acquire', deliver=self.app[SHOW_STAGE])
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertNotIn('PRIVATE-FIXTURE', await self.page.locator('body').inner_text())
+        # The same retained material stays behind the safety black on an
+        # actual output surface.
+        await self.open_home(self.server_url('/index.html?show_control=1'))
         await self.page.locator('#showBlackout').wait_for()
+        self.assertNotIn('PRIVATE-FIXTURE', await self.page.locator('body').inner_text())
         self.assertEqual(self.state.snapshot()['graphic']['program'], retained['graphic']['program'])
 
     async def test_inherited_bigscreen_blackout_is_not_a_local_projection(self):
@@ -364,10 +379,17 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         await self._use_home()
         self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
 
-        # A real new takeover must still cover this very same revision.
+        # A real takeover on the personal home is still stage context, not a
+        # local projection; the retained blackout must not come back while the
+        # page stays unblocked.
         await self._issue('lease_acquire', deliver=bridge)
-        await self.page.locator('#showBlackout').wait_for()
         self.assertEqual(self.state.snapshot()['revision'], before['revision'])
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        # Output surfaces keep the safety black for the same revision and after
+        # their control socket reconnects.
+        await self.open_home(self.server_url('/index.html?show_control=1'))
+        await self.page.locator('#showBlackout').wait_for()
         await bridge.stage_ws.close(code=1001, message=b'restart')
         await self.page.wait_for_function('!ShowAgent.status().accepted')
         await self.page.wait_for_function('ShowAgent.status().accepted')
@@ -403,14 +425,16 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         await self.open_home(url + '?program_output=1')
         await self.page.locator('#showBlackout').wait_for()
 
-    async def test_blackout_resyncs_without_a_command_reload_or_viewer_change(self):
+    async def test_blackout_reconciliation_does_not_repaint_a_personal_home(self):
         now = self.state.snapshot()['updated_at']
         self.state._clock = lambda: now
         await self._issue('lease_acquire', ttl_sec=300)
         await self._issue('program_set', scene='blackout')
         await self.open_home(self.server_url('/index.html'), ws_log=True)
         await self.page.wait_for_function('ShowAgent.status().accepted')
-        await self.page.locator('#showBlackout').wait_for()
+        # A blackout programme on a personal home is not a local output.
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
         viewer = await self.browser.new_page()
         self.addAsyncCleanup(viewer.close)
         await viewer.goto(self.server_url('/index.html?role=viewer'))
@@ -419,35 +443,121 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         revision = self.state.snapshot()['revision']
 
         # No release command: the authoritative server clock crosses a real
-        # lease's expiry, not the client clock. Existing status ticks reconcile it.
+        # lease's expiry, not the client clock. Repeated same-revision
+        # reconciliations must not repaint the unblocked home.
         now += 300_001
+        self.assertTrue(await self.app[SHOW_STAGE].push_state())
         await self.page.locator('#showBlackout').wait_for(state='hidden')
+        self.assertFalse(await self.page.locator('#showBlackout').is_visible())
         await self._use_home()
         self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
         self.assertTrue(await viewer.locator('#showBlackout').is_visible())
 
         # Preparing or cancelling a meeting without a lease doesn't change the
-        # programme revision or send a primary command either.
+        # programme revision; it also must not repaint the home.
         self.state.update_meeting({'running': False, 'state': 'starting', 'phase': 'starting'})
-        await self.page.locator('#showBlackout').wait_for()
+        self.assertTrue(await self.app[SHOW_STAGE].push_state())
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
         self.state.update_meeting({'running': False, 'state': 'cancelled', 'phase': None})
+        self.assertTrue(await self.app[SHOW_STAGE].push_state())
         await self.page.locator('#showBlackout').wait_for(state='hidden')
         await self._use_home()
         self.assertEqual(self.state.snapshot()['revision'], revision)
         self.assertEqual(await self.page.evaluate("window.__wslog.filter(r=>r.url.includes('/api/show/ws')).length"), 1)
         self.assertTrue(await viewer.locator('#showBlackout').is_visible())
 
-    async def test_cancelled_meeting_is_idle_but_scheduled_is_not(self):
+    async def test_meeting_lifecycle_does_not_repaint_blackout_on_personal_home(self):
         await self._retained_blackout()
         self.state.update_meeting({'running': False, 'state': 'starting', 'phase': 'starting'})
         await self.open_home(self.server_url('/index.html'))
         await self.page.wait_for_function('ShowAgent.status().accepted')
-        await self.page.locator('#showBlackout').wait_for()
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
         self.state.update_meeting({'running': False, 'state': 'cancelled', 'phase': None})
         self.assertTrue(await self.app[SHOW_STAGE].push_state())
         await self.page.locator('#showBlackout').wait_for(state='hidden')
         await self._use_home()
         self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+
+        # An output surface still covers the same blackout state.
+        await self.open_home(self.server_url('/index.html?show_control=1'))
+        await self.page.locator('#showBlackout').wait_for()
+
+    def _residual_home_blackout(self, revision, *, bigscreen=False, note='遗留在首页的黑场'):
+        """A persisted blackout with leftover fields from the previous meeting."""
+        state = self.state.snapshot()
+        state['revision'] = revision
+        state['program']['scene'] = 'blackout'
+        state['program']['data'] = {'note': note}
+        state['display']['bigscreen'] = bigscreen
+        state['lease'] = {'id': 'old-lease-505', 'actor': 'director', 'acquired_at': 1,
+                          'expires_at': 1, 'control_run': 1}
+        state['avatar'].update({
+            'desired': 'disconnected', 'conn': 'connected', 'sessionid': 'old-home-session',
+            'speaking': False, 'recording': False, 'stalled': False})
+        state['avatar'].setdefault('video', {})['presented'] = True
+        state['meeting'].update({'running': True, 'state': 'live', 'phase': 'live'})
+        state['stage'].update({'online': True, 'connected': True, 'stale': False,
+                               'monitor_active': True})
+        state['stage']['frame'] = {'available': True, 'age_sec': 0.1}
+        state['preflight'] = {
+            'status': 'GO',
+            'checks': [{'id': cid, 'label': cid, 'ok': True, 'critical': False, 'detail': ''}
+                       for cid in ('stage', 'avatar', 'frame', 'lease', 'audio', 'captions', 'meeting')],
+        }
+        return state
+
+    async def _wait_blackout_note(self, note):
+        await self.page.wait_for_function(
+            "note => document.getElementById('showBlackoutNote').textContent === note", arg=note)
+
+    async def test_residual_blackout_state_never_covers_a_personal_home(self):
+        errors = []
+        self.page.on('pageerror', lambda err: errors.append(str(err)))
+        self.page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+        await self.open_home(self.server_url('/index.html'))
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        bridge = self.app[SHOW_STAGE]
+        revision = self.state.snapshot()['revision']
+        revision += 1
+        # Opening the home and then receiving the previous meeting's blackout
+        # (old lease, old session, monitor and preflight fields) must not cover it.
+        self.assertTrue(await bridge.push_state(
+            self._residual_home_blackout(revision, note='残留黑场-0')))
+        await self._wait_blackout_note('残留黑场-0')
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        # A second reconciliation at the same revision must not flip it either.
+        self.assertTrue(await bridge.push_state(
+            self._residual_home_blackout(revision, note='残留黑场-0b')))
+        await self.page.wait_for_timeout(100)
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        for index, delay in enumerate((2000, 3000, 5000), start=1):
+            await self.page.wait_for_timeout(delay)
+            revision += 1
+            note = '残留黑场-%d' % index
+            self.assertTrue(await bridge.push_state(
+                self._residual_home_blackout(revision, note=note)))
+            await self._wait_blackout_note(note)
+            await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
+
+        # A real bigscreen switch is an output surface and must show the black.
+        revision += 1
+        self.assertTrue(await bridge.push_state(
+            self._residual_home_blackout(revision, bigscreen=True, note='残留黑场-大屏')))
+        await self._wait_blackout_note('残留黑场-大屏')
+        await self.page.locator('#bigscreen').wait_for(state='visible')
+        await self.page.locator('#showBlackout').wait_for()
+        # Esc stays the local fallback and a stale snapshot can't re-show it.
+        await self.page.keyboard.press('Escape')
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        revision += 1
+        self.assertTrue(await bridge.push_state(
+            self._residual_home_blackout(revision, note='残留黑场-恢复')))
+        await self._wait_blackout_note('残留黑场-恢复')
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertEqual(errors, [])
 
 
 if __name__ == '__main__':
