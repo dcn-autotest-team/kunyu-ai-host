@@ -92,9 +92,9 @@ class WavRehearsalBrowserGate(unittest.IsolatedAsyncioTestCase):
         config.start()
         self.addCleanup(config.stop)
 
-    async def _page(self, browser):
+    async def _page(self, browser, *, token=TOKEN, probe=None, width=390):
         context = await browser.new_context(
-            viewport={"width": 390, "height": 820}, service_workers="block",
+            viewport={"width": width, "height": 844 if width == 390 else 900}, service_workers="block",
         )
         async def local_only(route):
             if route.request.url.startswith(self.base + "/"):
@@ -104,23 +104,79 @@ class WavRehearsalBrowserGate(unittest.IsolatedAsyncioTestCase):
         await context.route("**/*", local_only)
         page = await context.new_page()
         page.set_default_timeout(8_000)
-        await page.goto(self.base + "/host.html?token=" + TOKEN, wait_until="domcontentloaded")
+        self.requests = []
+
+        def record(request):
+            if "mode=offline-speakers" in request.url:
+                self.requests.append(request.method)
+
+        page.on("request", record)
+        if probe:
+            await page.route(self.base + "/api/host/feed?mode=offline-speakers", probe)
+        await page.goto(self.base + "/host.html?token=" + token, wait_until="domcontentloaded")
         panel = page.locator("#offlineWavTrial")
         if not await panel.is_visible():
             await page.locator("#soundToggle").click()
+        self.assertEqual(self.requests, [], "opening sound settings must not check or upload")
         await panel.locator("summary").click()
         return page
 
-    async def test_disabled_model_does_not_offer_upload_or_remove_normal_trial(self):
-        with mock.patch.object(trial_routes, "_configured_models", return_value=None):
+    async def test_disabled_or_restricted_trial_explains_next_step_without_upload(self):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(
+                executable_path=os.getenv("CHROMIUM_BIN"), headless=True,
+            )
+            for config, token, width in [("", "", 390), (TOKEN, "", 1440), (TOKEN, TOKEN, 390)]:
+                with self.subTest(width=width, configured=bool(config), signed_in=bool(token)), \
+                        mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": config, "EVENT_CONTROL_TOKEN": ""}), \
+                        mock.patch.object(trial_routes, "_configured_models", return_value=None):
+                    page = await self._page(browser, token=token, width=width)
+                    panel = page.locator("#offlineWavTrial")
+                    await expect(panel.locator("summary")).to_contain_text("暂不能区分发言人")
+                    hint = "访问权限" if config and not token else "用一段录音试一遍"
+                    await expect(page.locator("#offlineWavNote")).to_contain_text(hint)
+                    self.assertNotRegex(await panel.inner_text(), r"分节|主控|授权|令牌|[Tt]oken|模型")
+                    await expect(page.locator("#offlineWavOptions,#offlineWavFile,#offlineWavRun")).to_have_count(0)
+                    box = await panel.locator("summary").bounding_box()
+                    self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+                    self.assertLessEqual(await page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                    async with page.expect_file_chooser() as chooser:
+                        await page.get_by_role("button", name="用一段录音试一遍").click()
+                    self.assertEqual(await (await chooser.value).element.get_attribute("id"), "testFile")
+                    self.assertEqual(self.requests, ["GET"])
+                    await page.context.close()
+            await browser.close()
+
+    async def test_probe_retry_then_access_change_never_automatically_submits(self):
+        async def probe(route):
+            if len(self.requests) == 1:
+                return await route.fulfill(status=502, body="<html>HTTP 502</html>")
+            if len(self.requests) == 2:
+                return await route.fulfill(json={"code": 0, "data": {"available": True, "max_bytes": 0}})
+            await route.continue_()
+
+        fixture = Path(__file__)
+        models = trial_routes.WavModels(fixture, fixture, fixture)
+        with mock.patch.object(trial_routes, "_configured_models", return_value=models) as capability:
             async with async_playwright() as playwright:
                 browser = await playwright.chromium.launch(
                     executable_path=os.getenv("CHROMIUM_BIN"), headless=True,
                 )
-                page = await self._page(browser)
-                await expect(page.locator("#offlineWavNote")).to_contain_text("未启用或缺少离线模型")
-                await expect(page.locator("#offlineWavFile")).not_to_be_visible()
-                await expect(page.get_by_role("button", name="用一段录音试一遍")).to_be_visible()
+                page = await self._page(browser, probe=probe)
+                for _ in range(2):
+                    await expect(page.locator("#offlineWavNote")).to_contain_text("重试")
+                    await expect(page.locator("#offlineWavOptions")).to_have_count(0)
+                    await page.get_by_role("button", name="重新检查").click()
+                await expect(page.locator("#offlineWavFile")).to_be_enabled(timeout=3000)
+                await page.locator("#offlineWavFile").set_input_files({
+                    "name": "sample.wav", "mimeType": "audio/wav", "buffer": _wav([_tone(1)])[0].getvalue(),
+                })
+                self.assertEqual(self.requests, ["GET"] * 3)
+                capability.return_value = None
+                await page.get_by_role("button", name="同意上传并试跑").click()
+                await expect(page.locator("#offlineWavNote")).to_contain_text("管理员")
+                await expect(page.locator("#offlineWavOptions")).to_have_count(0)
+                self.assertEqual(self.requests, ["GET"] * 3 + ["POST"])
                 await browser.close()
 
     async def test_actual_child_timeout_browser_stop_and_subsequent_trial(self):

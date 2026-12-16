@@ -204,9 +204,8 @@ async def main(tmp):
         c,pg,url=await app_context(browser,auth,proxied)
         try:
             status=await open_panel(pg)
-            fh=pg.locator('#offlineWavFile')
-            await expect(fh).to_be_disabled()
-            await expect(pg.locator('#offlineWavNote')).to_be_visible()
+            await expect(pg.locator('#offlineWavNote')).to_contain_text("管理员")
+            await expect(pg.locator('#offlineWavOptions,#offlineWavFile,#offlineWavRun')).to_have_count(0)
             assert len(attempts())==before
             print("actual page+route", "missing models" if auth else "no control authorization",status)
         finally: await c.close()
@@ -275,20 +274,18 @@ async def main(tmp):
         fixtures.ready=True
         c,pg,url=await app_context(browser,True,True)
         seen=0
+        release = asyncio.Event()
         async def delayed_first_check(route):
             nonlocal seen
             if route.request.method=="GET":
                 seen+=1
                 if seen==1:
-                    await asyncio.sleep(0.85)
+                    await release.wait()
             with contextlib.suppress(Exception):
                 await route.continue_()
         try:
             await pg.route(re.compile(r"/api/host/feed\?mode=offline-speakers$"),delayed_first_check)
-            await pg.evaluate("""() => {
-                const realSet = window.setTimeout;
-                window.setTimeout = (fn, ms, ...args) => realSet(fn, ms === 9000 ? 250 : ms, ...args);
-            }""")
+            # Exercise the real 9 s deadline; do not also shorten the successful retry.
             panel=pg.locator("#offlineWavTrial")
             if not await panel.is_visible():
                 for label in ("收音设置","收音","音频设置"):
@@ -299,15 +296,18 @@ async def main(tmp):
             summary=panel.locator("summary").first
             await summary.click()
             note=pg.locator("#offlineWavNote")
-            await expect(note).to_contain_text("未能确认本机模型")
-            await expect(pg.locator("#offlineWavFile")).to_be_disabled()
+            await expect(note).to_contain_text("请检查网络后重试", timeout=13000)
+            release.set()
+            await expect(pg.locator("#offlineWavFile")).to_have_count(0)
             await summary.click()
             await pg.wait_for_function("!document.getElementById('offlineWavTrial').open")
             await summary.click()
             await expect(pg.locator("#offlineWavFile")).to_be_enabled()
             assert seen>=2
             print("proxied readiness GET deadline explained failure; reopened panel recovered")
-        finally: await c.close()
+        finally:
+            release.set()
+            await c.close()
 
     async def official_meeting_preempts(browser):
         fixtures.ready=True; fixtures.speaker=True
