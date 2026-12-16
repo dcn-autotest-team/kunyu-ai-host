@@ -1,11 +1,11 @@
 """会议历史页「全部 / 正式 / 测试」分类芯片：本地静态服务 + Playwright。
 
-口径（主控已批准）：按 instance_id / meeting_key / title 里的明确测试标记
-（host-baseline*、m-test*、冒烟、baseline、test 整词）判「测试」，其余「正式」；
-默认「全部」展示完整历史，芯片只筛当前已载列表（client-side），不动分页/详情/导出。
-标题为空或去空格只剩 1 个字（如「a」）的记录额外显示中性徽标「无标题记录」，
-但仍按现有规则归「正式」，不改变任何筛选结果。instance_id=default 但标题完整的
-真实会议不再显示任何徽标（R39 收窄：只描述标题状态，不推断来源）。
+口径（#494 起服务端判定）：分类随 ``kind=all|official|test`` 下发，和 q/date/host
+一样是服务端条件——页面点芯片就按新 kind 重新拉第一页（total/列表/分页/导出同源），
+不再本地筛已载的 50 条。这里的假路由按后端同一套规则分类：来源/编号/会议名里的
+明确测试痕迹（host-baseline、m-test、baseline、test 整词、冒烟、测试、qa、smoke、
+e2e、verify），或批量脚本默认标题（a、开场与议程说明）。标题为空或去空格只剩
+1 个字（如「a」）的记录额外显示中性徽标「无标题记录」，只描述标题状态，不改分类。
 """
 import json
 import re
@@ -47,10 +47,9 @@ TEST_2 = {
     "minutes_ref": "20261212-093000-333333", "host": "",
 }
 # 标题状态记录（3 条，用于徽标判定）：
-# - SHORT_TITLE：默认实例 + 单字标题「a」→ 有「无标题记录」徽标；
-# - DEFAULT_BLANK：默认实例 + 空标题 → 有徽标；
-# - DEFAULT_TITLED：默认实例 + 完整标题 → 无徽标（R39 收窄的关键用例）。
-# 分类仍按原有规则：这三条都归「正式」，徽标不改筛选结果。
+# - SHORT_TITLE：默认实例 + 单字标题「a」→ 有「无标题记录」徽标；批量默认标题 → 测试；
+# - DEFAULT_BLANK：默认实例 + 空标题 → 有徽标；无测试痕迹 → 正式；
+# - DEFAULT_TITLED：默认实例 + 批量脚本默认标题「开场与议程说明」→ 无徽标 → 测试。
 SHORT_TITLE = {
     "instance_id": "default",
     "meeting_key": "20261212-110000-555555",
@@ -74,7 +73,12 @@ DEFAULT_TITLED = {
 }
 ITEMS = [OFFICIAL_1, OFFICIAL_2, TEST_1, TEST_2, SHORT_TITLE, DEFAULT_TITLED, DEFAULT_BLANK]
 
-# 「测试」二字出现在真实会议名里不算测试标记（只认批准口径里的整词标记）。
+# 后端 #494 分类口径：明确测试痕迹，或批量脚本默认标题（且无注册表标题）。
+KIND_MARK = re.compile(
+    r"host-baseline|m-test|baseline|\btest\b|冒烟|测试|qa|smoke|e2e|verify", re.I)
+BATCH_TITLES = ("a", "开场与议程说明")
+
+# 「测试」二字出现在真实会议名里由服务端按上面口径归类；页面只显示服务端结果。
 QA_MEETING = {
     "instance_id": "7b8c9d0e1f2a4b3c4d5e6f7081920304",
     "meeting_key": "20261211-160000-444444",
@@ -84,6 +88,16 @@ QA_MEETING = {
 }
 
 CSV_BODY = "开始时间,会议名称,时长,状态,主持人,纪要,meeting_key,instance_id,纪要文件\n"
+
+
+def kind_of(item):
+    """与 server/history_routes.py 的 _is_test_row 同口径（无注册表标题）。"""
+    marks = " ".join([str(item.get("instance_id") or ""),
+                      str(item.get("meeting_key") or ""),
+                      str(item.get("title") or "")])
+    if KIND_MARK.search(marks):
+        return "test"
+    return "test" if str(item.get("title") or "").strip() in BATCH_TITLES else "official"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -133,11 +147,23 @@ class HistoryFiltersPageTest(unittest.TestCase):
             q = qs.get("q", [""])[0].strip()
             day = qs.get("date", [""])[0]
             host = qs.get("host", [""])[0]
+            raw_kind = qs.get("kind", [""])[0].strip().lower()
+            kind = raw_kind or "all"
+            if kind != "all" and raw_kind not in ("all", "official", "test"):
+                route.fulfill(status=400, content_type="application/json",
+                              body=json.dumps({"message": "kind 仅支持 all/official/test",
+                                               "code": "invalid"}, ensure_ascii=False))
+                return
             recorded = any(row["host"] for row in dataset)
             applied = bool(host and recorded)
             selected = [item for item in dataset if _matches_q(item, q)
                         and (not day or item["started_at"][:10] == day)
-                        and (not applied or host.casefold() in item["host"].casefold())]
+                        and (not applied or host.casefold() in item["host"].casefold())
+                        and (kind == "all" or kind_of(item) == kind)]
+            filters = {"q": q, "date": day, "host": host}
+            if raw_kind:
+                # 后端只在显式传 kind 时回显分类；页面据此确认条件已生效。
+                filters["kind"] = kind
             if qs.get("format", [""])[0].lower() == "csv":
                 route.fulfill(status=200, content_type="text/csv; charset=utf-8",
                               headers={"X-Kunyu-Export-Rows": str(len(selected)),
@@ -153,7 +179,44 @@ class HistoryFiltersPageTest(unittest.TestCase):
                               "total": len(selected),
                               "limit": limit, "offset": offset,
                               "host_recorded": recorded, "host_filter_applied": applied,
-                              "filters": {"q": q, "date": day, "host": host},
+                              "filters": filters,
+                          }, ensure_ascii=False))
+        return handler
+
+    def _echo_kind_route(self, dataset):
+        """分类已下发但响应没回显 kind：页面必须拒绝展示，不能静默退化成全量。"""
+        def handler(route):
+            qs = parse_qs(urlparse(route.request.url).query)
+            kind = qs.get("kind", [""])[0].strip().lower()
+            selected = [item for item in dataset
+                        if kind in ("", "all") or kind_of(item) == kind]
+            limit = int(qs.get("limit", ["50"])[0] or 50)
+            offset = int(qs.get("offset", ["0"])[0] or 0)
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({
+                              "meetings": selected[offset:offset + limit],
+                              "total": len(selected), "limit": limit, "offset": offset,
+                              "host_recorded": False, "host_filter_applied": False,
+                              "filters": {"q": "", "date": "", "host": ""},
+                          }, ensure_ascii=False))
+        return handler
+
+    def _wide_kind_route(self, dataset):
+        """忽略 kind、按服务端口径返回任意行：页面必须照单显示，不能本地重筛。"""
+        def handler(route):
+            qs = parse_qs(urlparse(route.request.url).query)
+            kind = qs.get("kind", [""])[0].strip().lower()
+            limit = int(qs.get("limit", ["50"])[0] or 50)
+            offset = int(qs.get("offset", ["0"])[0] or 0)
+            filters = {"q": "", "date": "", "host": ""}
+            if kind:
+                filters["kind"] = kind
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({
+                              "meetings": dataset[offset:offset + limit],
+                              "total": len(dataset), "limit": limit, "offset": offset,
+                              "host_recorded": False, "host_filter_applied": False,
+                              "filters": filters,
                           }, ensure_ascii=False))
         return handler
 
@@ -178,7 +241,8 @@ class HistoryFiltersPageTest(unittest.TestCase):
                           body=json.dumps(body, ensure_ascii=False))
         return handler
 
-    def open_page(self, path="/history.html", items=None, viewport=None, ready="#rows .hist-row"):
+    def open_page(self, path="/history.html", items=None, viewport=None,
+                  ready="#rows .hist-row", list_route=None):
         context = self.browser.new_context(viewport=viewport or {"width": 1440, "height": 900})
         page = context.new_page()
         errors, console_errors, requests = [], [], []
@@ -191,7 +255,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
         detail_re = re.compile(r".*/api/history/meetings/[^?]*$")
         list_re = re.compile(r".*/api/history/meetings(?:[?].*)?$")
         page.route(detail_re, self._detail_route(dataset))
-        page.route(list_re, self._list_route(dataset))
+        page.route(list_re, list_route or self._list_route(dataset))
         page.goto(self.base_url + path, wait_until="load", timeout=20000)
         page.wait_for_selector(ready, timeout=10000)
         return context, page, errors, console_errors, requests
@@ -200,6 +264,10 @@ class HistoryFiltersPageTest(unittest.TestCase):
     def rows(page):
         return page.locator("#rows .hist-row")
 
+    @staticmethod
+    def query(url):
+        return {key: value[0] for key, value in parse_qs(urlparse(url).query).items()}
+
     def wait_rows(self, page, count):
         page.wait_for_function(
             "count => document.querySelectorAll('#rows .hist-row').length === count",
@@ -207,7 +275,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
 
     # ── 用例 ───────────────────────────────────────────────
     def test_default_all_shows_every_meeting_and_all_chip_pressed(self):
-        context, page, errors, console_errors, _ = self.open_page()
+        context, page, errors, console_errors, requests = self.open_page()
         # 默认「全部」不隐藏任何历史（含无标题、测试、默认实例记录）。
         self.assertEqual(self.rows(page).count(), 7)
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "true")
@@ -219,49 +287,104 @@ class HistoryFiltersPageTest(unittest.TestCase):
         rows_text = page.inner_text("#rows")
         for title in ("产品评审会", "客户沟通会", "冒烟测试场次", "开场与议程说明", "未命名会议"):
             self.assertIn(title, rows_text)
+        # 默认「全部」不带 kind 参数，保持老链接与老请求形状。
+        self.assertEqual(len(requests), 1)
+        self.assertNotIn("kind=", requests[0])
         self.assertEqual(errors, [])
         self.assertEqual(console_errors, [])
         context.close()
 
-    def test_official_chip_shows_only_official_rows(self):
-        context, page, errors, _, _ = self.open_page()
+    def test_official_chip_requests_kind_and_shows_server_rows(self):
+        context, page, errors, _, requests = self.open_page()
         page.click("#kindOfficial")
-        self.wait_rows(page, 5)
+        self.wait_rows(page, 3)
         self.assertEqual(page.get_attribute("#kindOfficial", "aria-pressed"), "true")
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "false")
+        self.assertEqual(self.query(requests[-1]).get("kind"), "official")
+        self.assertEqual(self.query(requests[-1]).get("offset"), "0")
         rows_text = page.inner_text("#rows")
         self.assertIn("产品评审会", rows_text)
         self.assertIn("客户沟通会", rows_text)
-        self.assertIn("开场与议程说明", rows_text)
+        self.assertIn("未命名会议", rows_text)
         self.assertNotIn("冒烟测试场次", rows_text)
+        self.assertNotIn("开场与议程说明", rows_text)
         self.assertNotIn("host-baseline", rows_text)
-        self.assertEqual(page.inner_text("#footText").strip(), "已载 7 场 · 正式 5 场")
+        self.assertEqual(page.inner_text("#footText").strip(), "已显示 3 / 3 场")
         self.assertEqual(page.inner_text("#listTitle").strip(), "正式会议")
-        self.assertEqual(page.inner_text("#countText").strip(), "共 7 场会议")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 3 场会议")
+        self.assertEqual(self.query(page.url).get("kind"), "official")
         self.assertEqual(errors, [])
         context.close()
 
-    def test_test_chip_shows_only_test_rows(self):
-        context, page, errors, _, _ = self.open_page()
+    def test_test_chip_requests_kind_and_shows_server_rows(self):
+        context, page, errors, _, requests = self.open_page()
         page.click("#kindTest")
-        self.wait_rows(page, 2)
+        self.wait_rows(page, 4)
         self.assertEqual(page.get_attribute("#kindTest", "aria-pressed"), "true")
+        self.assertEqual(self.query(requests[-1]).get("kind"), "test")
         rows_text = page.inner_text("#rows")
         self.assertIn("冒烟测试场次", rows_text)
         self.assertIn("未命名会议", rows_text)
+        self.assertIn("开场与议程说明", rows_text)
         self.assertNotIn("产品评审会", rows_text)
         self.assertNotIn("客户沟通会", rows_text)
-        self.assertEqual(page.inner_text("#footText").strip(), "已载 7 场 · 测试 2 场")
+        self.assertEqual(page.inner_text("#footText").strip(), "已显示 4 / 4 场")
         self.assertEqual(page.inner_text("#listTitle").strip(), "测试会议")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 4 场会议")
         self.assertEqual(errors, [])
         context.close()
 
+    def test_chip_shows_server_payload_not_local_filter(self):
+        # 服务端按 kind 返回了什么，页面就显示什么（不本地按时长/标题重筛）。
+        data = [dict(OFFICIAL_1, title="产品评审会"), dict(TEST_2)]
+        context, page, errors, _, requests = self.open_page(
+            items=data, list_route=self._wide_kind_route(data))
+        self.addCleanup(context.close)
+        page.click("#kindTest")
+        self.wait_rows(page, 2)
+        rows_text = page.inner_text("#rows")
+        self.assertIn("产品评审会", rows_text)
+        self.assertIn("冒烟测试场次", rows_text)
+        self.assertEqual(self.query(requests[-1]).get("kind"), "test")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 2 场会议")
+        self.assertEqual(errors, [])
+
+    def test_kind_echo_missing_blocks_instead_of_showing_everything(self):
+        context, page, errors, _, _ = self.open_page(list_route=self._echo_kind_route(ITEMS))
+        self.addCleanup(context.close)
+        page.click("#kindTest")
+        page.wait_for_selector("#listState[data-kind='blocked']", timeout=10000)
+        self.assertEqual(self.rows(page).count(), 0)
+        self.assertIn("未能确认分类条件", page.inner_text("#listStateText"))
+        self.assertTrue(page.is_disabled("#exportBtn"))
+        self.assertEqual(errors, [])
+
+    def test_kind_pagination_stays_on_server_total(self):
+        data = [dict(TEST_2, meeting_key=f"m-test-{i:03d}", instance_id=f"m-test-{i:03d}",
+                     title=f"冒烟场次 {i}") for i in range(60)]
+        context, page, errors, _, requests = self.open_page(items=data)
+        self.addCleanup(context.close)
+        self.assertEqual(self.rows(page).count(), 50)
+        self.assertEqual(page.inner_text("#footText").strip(), "已显示 50 / 60 场")
+        page.click("#kindAll")
+        self.wait_rows(page, 50)
+        page.click("#kindTest")
+        self.wait_rows(page, 50)
+        self.assertEqual(self.query(requests[-1]).get("kind"), "test")
+        page.click("#moreBtn")
+        self.wait_rows(page, 60)
+        self.assertEqual(self.query(requests[-1]).get("kind"), "test")
+        self.assertEqual(self.query(requests[-1]).get("offset"), "50")
+        self.assertEqual(page.inner_text("#footText").strip(), "已显示 60 / 60 场")
+        self.assertFalse(page.locator("#moreBtn").is_visible())
+        self.assertEqual(errors, [])
+
     def test_default_instance_with_full_title_gets_no_badge(self):
-        # R39 收窄：instance_id=default 但标题完整（真实会议）不再显示任何徽标。
+        # 徽标只描述标题状态：完整标题（哪怕默认实例）不显示任何徽标。
         context, page, errors, _, _ = self.open_page()
         self.assertEqual(
             page.inner_text("#kindNote").strip(),
-            "按来源/编号命名近似分类，可能漏判 · 仅筛当前列表")
+            "按来源/编号命名归类，可能漏判 · 与搜索/分页/导出同源")
         row = page.locator("#rows .hist-row", has_text="开场与议程说明")
         self.assertEqual(row.count(), 1)
         self.assertEqual(row.locator(".hist-source").count(), 0)
@@ -269,9 +392,9 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertEqual(errors, [])
         context.close()
 
-    def test_blank_or_short_title_gets_untitled_badge_and_stays_official(self):
+    def test_blank_or_short_title_gets_untitled_badge(self):
         context, page, errors, _, _ = self.open_page()
-        # 空标题 + 单字标题「a」各一条，徽标文案统一为中性「无标题记录」。
+        # 空标题 + 单字标题「a」+ host-baseline 空标题：徽标文案统一为「无标题记录」。
         self.assertEqual(page.locator("#rows .hist-source").count(), 3)
         badges = page.locator("#rows .hist-source")
         self.assertEqual([badges.nth(i).inner_text().strip() for i in range(3)],
@@ -279,11 +402,14 @@ class HistoryFiltersPageTest(unittest.TestCase):
         rows_text = page.inner_text("#rows")
         self.assertIn("无标题记录", rows_text)
         self.assertNotIn("无来源标记", rows_text)
-        # 「正式」：空标题/单字标题仍按现有规则归正式，徽标保留 2 条（不含 host-baseline）。
+        # 分类按服务端口径：正式只剩空标题那条徽标；「a」/host-baseline 归测试。
         page.click("#kindOfficial")
-        self.wait_rows(page, 5)
-        self.assertEqual(page.locator("#rows .hist-source").count(), 2)
+        self.wait_rows(page, 3)
+        self.assertEqual(page.locator("#rows .hist-source").count(), 1)
         self.assertIn("无标题记录", page.inner_text("#rows"))
+        page.click("#kindTest")
+        self.wait_rows(page, 4)
+        self.assertEqual(page.locator("#rows .hist-source").count(), 2)
         self.assertEqual(errors, [])
         context.close()
 
@@ -291,18 +417,18 @@ class HistoryFiltersPageTest(unittest.TestCase):
         # 徽标只看标题状态：host-baseline 空标题在「测试」分类里同样有「无标题记录」。
         context, page, errors, _, _ = self.open_page()
         page.click("#kindTest")
-        self.wait_rows(page, 2)
-        self.assertEqual(page.locator("#rows .hist-source").count(), 1)
-        row = page.locator("#rows .hist-row", has_text="未命名会议")
-        self.assertEqual(row.locator(".hist-source").count(), 1)
-        self.assertEqual(row.locator(".hist-source").inner_text().strip(), "无标题记录")
+        self.wait_rows(page, 4)
+        self.assertIn("未命名会议", page.inner_text("#rows"))
+        baseline = page.locator("#rows .hist-row", has_text="未命名会议")
+        self.assertEqual(baseline.locator(".hist-source").count(), 1)
+        self.assertEqual(baseline.locator(".hist-source").inner_text().strip(), "无标题记录")
         self.assertEqual(errors, [])
         context.close()
 
     def test_back_to_all_restores_full_list(self):
-        context, page, errors, _, _ = self.open_page()
+        context, page, errors, _, requests = self.open_page()
         page.click("#kindTest")
-        self.wait_rows(page, 2)
+        self.wait_rows(page, 4)
         page.click("#kindAll")
         self.wait_rows(page, 7)
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "true")
@@ -310,22 +436,46 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertEqual(page.inner_text("#footText").strip(), "已显示 7 / 7 场")
         self.assertEqual(page.inner_text("#listTitle").strip(), "全部会议")
         self.assertIn("产品评审会", page.inner_text("#rows"))
+        self.assertNotIn("kind=", requests[-1])
+        self.assertNotIn("kind", self.query(page.url))
         self.assertEqual(errors, [])
         context.close()
 
+    def test_empty_kind_state_is_distinct_from_no_records(self):
+        # 该分类一条都没有：说明是「这个分类没记录」，不是筛选没命中。
+        data = [OFFICIAL_1, OFFICIAL_2]
+        context, page, errors, _, requests = self.open_page(items=data)
+        self.addCleanup(context.close)
+        page.click("#kindTest")
+        page.wait_for_function(
+            "() => document.getElementById('listState').dataset.kind === 'empty'", timeout=10000)
+        self.assertEqual(self.query(requests[-1]).get("kind"), "test")
+        self.assertEqual(self.rows(page).count(), 0)
+        self.assertFalse(page.locator("#tableWrap").is_visible())
+        self.assertEqual(
+            page.inner_text("#listStateTitle").strip(), "还没有「测试」分类的会议")
+        self.assertIn("切回「全部」", page.inner_text("#listStateText"))
+        self.assertEqual(page.inner_text("#countText").strip(), "共 0 场会议")
+        self.assertEqual(page.inner_text("#footText").strip(), "")
+        self.assertFalse(page.locator("#moreBtn").is_visible())
+        self.assertTrue(page.locator("#listStateClear").is_hidden())
+        self.assertEqual(errors, [])
+
     def test_empty_class_combination_keeps_honest_empty_state(self):
-        context, page, errors, _, _ = self.open_page()
+        context, page, errors, _, requests = self.open_page()
         page.fill("#qInput", "客户")
         self.wait_rows(page, 1)
         page.click("#kindTest")
-        self.wait_rows(page, 0)
+        page.wait_for_function(
+            "() => document.getElementById('listState').dataset.kind === 'empty'", timeout=10000)
+        self.assertEqual(self.query(requests[-1]).get("q"), "客户")
+        self.assertEqual(self.query(requests[-1]).get("kind"), "test")
         self.assertFalse(page.locator("#tableWrap").is_visible())
         self.assertTrue(page.locator("#listState").is_visible())
         self.assertEqual(
-            page.inner_text("#listStateTitle").strip(), "当前列表里没有「测试」会议")
+            page.inner_text("#listStateTitle").strip(), "「测试」分类里没有匹配的会议")
         self.assertIn("切回「全部」", page.inner_text("#listStateText"))
-        self.assertEqual(page.inner_text("#footText").strip(), "已载 1 场 · 测试 0 场")
-        self.assertEqual(page.inner_text("#countText").strip(), "共 1 场（筛选自 7 场）")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 0 场会议")
         page.click("#kindAll")
         self.wait_rows(page, 1)
         self.assertTrue(page.locator("#tableWrap").is_visible())
@@ -333,15 +483,18 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertEqual(errors, [])
         context.close()
 
-    def test_qa_meeting_named_with_test_word_stays_official(self):
+    def test_qa_named_meeting_is_classified_by_server(self):
+        # 服务端口径含「测试/qa」等明确痕迹：该场归测试，正式分类里不再出现。
         context, page, errors, _, _ = self.open_page(items=[QA_MEETING])
         self.assertEqual(self.rows(page).count(), 1)
         page.click("#kindOfficial")
+        page.wait_for_function(
+            "() => document.getElementById('listState').dataset.kind === 'empty'", timeout=10000)
+        self.assertEqual(
+            page.inner_text("#listStateTitle").strip(), "还没有「正式」分类的会议")
+        page.click("#kindTest")
         self.wait_rows(page, 1)
         self.assertIn("测试组周会", page.inner_text("#rows"))
-        page.click("#kindTest")
-        self.wait_rows(page, 0)
-        self.assertIn("没有「测试」会议", page.inner_text("#listStateTitle"))
         self.assertEqual(errors, [])
         context.close()
 
@@ -357,24 +510,22 @@ class HistoryFiltersPageTest(unittest.TestCase):
             "/history.html?" + urlencode(params) + "#listView", data, viewport={"width": 390, "height": 844})
         self.addCleanup(context.close)
 
-        def query(url):
-            return {key: value[0] for key, value in parse_qs(urlparse(url).query).items()}
-
-        server = {k: v for k, v in params.items() if k != "kind"}
-        self.assertEqual([query(url) for url in requests], [dict(server, offset="0", limit="50")])
-        for key, value in server.items():
+        server = params
+        self.assertEqual([self.query(url) for url in requests],
+                         [dict(server, offset="0", limit="50")])
+        for key, value in (("q", "评审+会 &"), ("host", "陈"), ("date", "2026-12-10")):
             self.assertEqual(page.input_value(f"#{key}Input"), value)
         self.assertEqual(page.get_attribute("#kindOfficial", "aria-pressed"), "true")
-        self.assertEqual(self.rows(page).count(), 49)
+        self.assertEqual(self.rows(page).count(), 50)
         page.click("#moreBtn")
         self.wait_rows(page, 51)
-        self.assertEqual(query(requests[-1]), dict(server, offset="50", limit="50"))
+        self.assertEqual(self.query(requests[-1]), dict(server, offset="50", limit="50"))
         self.rows(page).last.click()
         page.wait_for_selector("#doc")
-        self.assertEqual(query(page.url), dict(params, id="session-50"))
+        self.assertEqual(self.query(page.url), dict(params, id="session-50"))
         page.go_back()
         page.wait_for_selector("#listView")
-        self.assertEqual(query(page.url), params)
+        self.assertEqual(self.query(page.url), params)
         self.assertEqual(self.rows(page).count(), 51)
         self.assertEqual(urlparse(page.url).fragment, "listView")
         self.assertIn("第50场", page.inner_text("#rows .hist-row:focus", timeout=4000))
@@ -384,13 +535,13 @@ class HistoryFiltersPageTest(unittest.TestCase):
         page.click("#backBtn")
         page.wait_for_selector("#listView")
         page.click("#kindTest")
-        self.assertEqual(query(page.url), dict(params, kind="test"))
+        self.assertEqual(self.query(page.url), dict(params, kind="test"))
         page.reload()
         self.wait_rows(page, 1)
         self.assertIn("冒烟", page.inner_text("#rows"))
         page.click("#clearBtn")
         self.wait_rows(page, 50)
-        self.assertFalse(query(page.url))
+        self.assertFalse(self.query(page.url))
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "true")
         self.assertEqual(errors, [])
 
@@ -450,11 +601,11 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertEqual(downloads, [])
         self.assertEqual(errors, [])
 
-    def test_detail_and_export_unaffected_by_chip(self):
+    def test_detail_unaffected_and_export_follows_chip(self):
         context, page, errors, _, requests = self.open_page()
         page.click("#kindTest")
-        self.wait_rows(page, 2)
-        # 详情：点行进入纪要，返回列表后仍是「测试」筛选
+        self.wait_rows(page, 4)
+        # 详情：点行进入纪要，返回列表后仍是「测试」筛选。
         page.locator("#rows .hist-row", has_text="冒烟测试场次").click()
         page.wait_for_selector("#detailView:not([hidden])", timeout=5000)
         page.wait_for_function(
@@ -464,16 +615,16 @@ class HistoryFiltersPageTest(unittest.TestCase):
         page.click("#backBtn")
         page.wait_for_selector("#listView:not([hidden])", timeout=5000)
         self.assertEqual(page.get_attribute("#kindTest", "aria-pressed"), "true")
-        self.assertEqual(self.rows(page).count(), 2)
-        # 导出：分类不影响导出请求与结果（仍服务端口径 4 行）
+        self.assertEqual(self.rows(page).count(), 4)
+        # 导出与列表同源：分类是服务端条件，CSV 也按「测试」导出。
         page.click("#exportBtn")
         page.wait_for_function(
             "() => /已导出/.test(document.getElementById('exportStatus').textContent)",
             timeout=10000)
-        self.assertEqual(page.inner_text("#exportStatus").strip(), "已导出 7 场")
+        self.assertEqual(page.inner_text("#exportStatus").strip(), "已导出 4 场")
         csv_calls = [url for url in requests if "format=csv" in url]
         self.assertTrue(csv_calls, "export 请求未发出")
-        self.assertTrue(all("kind" not in url for url in csv_calls))
+        self.assertTrue(all(self.query(url).get("kind") == "test" for url in csv_calls))
         self.assertEqual(errors, [])
         context.close()
 
