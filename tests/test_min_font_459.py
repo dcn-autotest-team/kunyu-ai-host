@@ -31,6 +31,15 @@ PAGES = (
 # 装饰性 eyebrow/kicker：允许 <12px，但浏览器测试会校验大写/装饰语义与 ≥4.5:1。
 DECOR_CLASSES = ("kt-eyebrow", "kt-brief-mark", "eyebrow", "settings-eyebrow", "md-eyebrow")
 
+# #459 复开：这 5 页不再保留 <12px 的装饰例外。
+STRICT_PAGES = (
+    "host.html",
+    "kickoff.html",
+    "minutes.html",
+    "meeting-agenda.html",
+    "index.html",
+)
+
 
 def text(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
@@ -81,6 +90,24 @@ def rule_blocks(css):
             out.append((selector, body))
         i = j
     return out
+
+
+def font_px_values(css_text, selector):
+    """返回选择器每个 font-size/font 声明里的首个 px 值（含媒体查询内重复声明）。"""
+    css = strip_comments(css_text)
+    pattern = re.compile(rf"{re.escape(selector)}\s*(?:,[^{{}}]*)?\{{([^{{}}]*)\}}")
+    values = []
+    for match in pattern.finditer(css):
+        block = match.group(1)
+        found = re.search(r"font-size:\s*([^;]+);?", block)
+        if not found:
+            found = re.search(r"font:\s*([^;]+);?", block)
+        if not found:
+            continue
+        px = re.search(r"([0-9.]+)px", found.group(1))
+        if px:
+            values.append(float(px.group(1)))
+    return values
 
 
 class MinFontStaticTest(unittest.TestCase):
@@ -209,6 +236,31 @@ class MinFontStaticTest(unittest.TestCase):
         self.assertRegex(css, r"html\[data-theme\]\s*\.small\s*\{\s*font-size:\s*max\(12px")
         self.assertRegex(css, r"html\[data-theme\]\s*code\s*\{")
 
+    def test_reopened_459_five_pages_no_sub_12_functional_text(self):
+        """#459 复开：5 页的眉标/计数/时长/入口文案全部 ≥12px，不再列装饰例外。"""
+        cases = (
+            ("web/host.html", ".kt-eyebrow"),
+            ("web/assets/host-brief.css", "#hostBrief .kt-brief-mark"),
+            ("web/assets/kickoff.css", ".eyebrow"),
+            ("web/assets/minutes-doc.css", ".md-eyebrow"),
+            ("web/assets/meeting-agenda-desk.css", ".meeting-agenda small"),
+            ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-kicker"),
+            ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-next"),
+            ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-top [data-v=summary]"),
+            ("web/index.html", ".cd-eyebrow"),
+        )
+        for rel, selector in cases:
+            values = font_px_values(text(rel), selector)
+            with self.subTest(rel=rel, selector=selector):
+                self.assertTrue(values, f"{rel} 缺少 {selector} 的字号声明")
+                self.assertGreaterEqual(min(values), 12, f"{rel} {selector}")
+        index = strip_comments(text("web/index.html"))
+        self.assertNotRegex(
+            index,
+            r"\.kon-launcher[^{}]*\{[^{}]*font-size:\s*0(?:px)?\b",
+            "index.html 的引导入口不能再用 font-size:0 隐藏文字",
+        )
+
 
 PROBE = r"""
 () => {
@@ -260,6 +312,7 @@ PROBE = r"""
     const l1 = lum(fg), l2 = lum(bg);
     return Math.round((((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100)) / 100;
   };
+  const zeroVisible = [];
   const collect = (visibleOnly) => {
     const items = [];
     for (const el of document.querySelectorAll('body *')) {
@@ -290,7 +343,11 @@ PROBE = r"""
       const vis = isVisible(el);
       if (visibleOnly && !vis) continue;
       const size = px(getComputedStyle(el).fontSize);
-      if (!(size > 0 && size < 11.999)) continue;
+      if (size === 0) {
+        if (visibleOnly && vis) zeroVisible.push({ sel: selectorOf(el), text: samples[0].slice(0, 48) });
+        continue;
+      }
+      if (!(size < 11.999)) continue;
       const cs = getComputedStyle(el);
       const classes = [...el.classList];
       items.push({
@@ -310,6 +367,7 @@ PROBE = r"""
   return {
     visible: collect(true),
     potential: collect(false),
+    zeroVisible,
     overflow: docW - cliW,
   };
 }
@@ -450,6 +508,32 @@ class MinFontBrowserTest(unittest.TestCase):
                 for theme in ("dark", "light"):
                     with self.subTest(page=name, viewport=f"{width}x{height}", theme=theme):
                         self._assert_page(name, width, height, theme)
+
+    def test_reopened_459_five_pages_zero_sub_12_text(self):
+        """#459 复开：5 页在手机上不再有 <12px（含 0px）的可见文字，装饰眉标也不例外。"""
+        for name in STRICT_PAGES:
+            for width, height in ((390, 844), (1440, 900)):
+                for theme in ("dark", "light"):
+                    with self.subTest(page=name, viewport=f"{width}x{height}", theme=theme):
+                        context, page, errors = self._open(name, width, height, theme)
+                        try:
+                            if name == "minutes.html":
+                                page.evaluate(
+                                    "() => document.getElementById('paperBody').replaceChildren("
+                                    "window.renderMinutesMarkdown('# 周会纪要\\n\\n## 摘要\\n\\n- 进度正常。\\n',"
+                                    " { view: 'summary' }))")
+                            probe = page.evaluate(PROBE)
+                            offenders = [
+                                f"{it['tag']}#{it['id']}.{it['cls']} {it['size']}px {it['text']!r}"
+                                for it in probe["visible"]
+                            ] + [
+                                f"{it['sel']} 0px {it['text']!r}" for it in probe["zeroVisible"]
+                            ]
+                            self.assertEqual([], offenders, f"{name} {width}x{height} {theme}")
+                            self.assertEqual(0, probe["overflow"], f"{name} {width}x{height} {theme}")
+                            self.assertEqual([], errors, f"{name} {width}x{height} {theme}")
+                        finally:
+                            context.close()
 
     def test_after_meeting_invalid_link_state_390(self):
         for theme in ("dark", "light"):

@@ -997,7 +997,7 @@
         }
         .cd-eyebrow {
             display: flex; align-items: center; gap: 7px;
-            font-size: 10px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase;
+            font-size: 12px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase;
             color: var(--kt-text-4);
         }
         .cd-eyebrow::before { content: ""; width: 14px; height: 2px; background: var(--kt-red); flex: none; }
@@ -1350,12 +1350,11 @@
                 position: fixed; left: 10px; right: 10px; top: 62px;
                 width: auto; min-width: 0; max-height: calc(100svh - 74px);
             }
-            /* 新手引导收成一个 44×44 图标位（#351 命中区）；长文案仍由 aria-live 读出。 */
+            /* 新手引导在 44×44 命中区内显示完整 12px 文案（#459）。 */
             html[data-theme] .kon-launcher {
-                width: 44px; min-width: 44px; min-height: 44px; padding: 0;
-                font-size: 0; line-height: 1; border-radius: 12px;
+                width: auto; min-width: 44px; min-height: 44px; padding: 0 10px;
+                font-size: 12px; line-height: 1; border-radius: 12px;
             }
-            html[data-theme] .kon-launcher::after { content: "引导"; font-size: 12px; line-height: 1; }
             /* 轮播圆点补到 44×44 命中区（#351）；自定义封面很多时允许按需收窄，
                不吃掉主按钮的宽度（3 张内置封面时仍是 44×44）。 */
             .cover-dots { min-width: 0; flex: 0 1 auto; }
