@@ -3264,8 +3264,8 @@
                 </div>
             </template>
             <div class="glass-card d-flex align-items-center gap-3 p-3 mb-4">
-                <img src="assets/a924-stage-poster.webp" width="128" height="72" class="rounded" alt="">
-                <div><strong>鲲泰双翼</strong><div class="small text-muted">默认主持画面</div></div>
+                <img src="assets/a924-stage-poster.webp?v=20261216-tai-silver" width="128" height="72" class="rounded" alt="">
+                <div><strong>T・AI · 小泰</strong><div class="small text-muted">默认主持画面</div></div>
                 <a class="ms-auto" href="console.html">打开编导台</a>
             </div>
             <div class="row g-4" id="avatarGrid"></div>
@@ -3601,7 +3601,7 @@
                                     <label class="form-label" for="clonePreviewText">试听文本</label>
                                     <div class="clone-preview-row">
                                         <input type="text" class="form-control form-control-sm" id="clonePreviewText"
-                                               maxlength="120" value="你好，欢迎使用鲲语 AI 会议主持。">
+                                               maxlength="120" value="你好，我是小泰，你的 AI 会议主持人。">
                                         <button type="button" class="btn btn-outline-custom btn-sm" id="btnClonePreview"
                                                 onclick="clonePreviewSynth()">
                                             <i class="bi bi-play-fill"></i> 试听效果
@@ -3623,7 +3623,7 @@
                                     <span>授权记录编号：<code id="cloneConsentAuditValue"></code></span>
                                 </div>
                                 <div class="clone-success-hint">
-                                    主持页「鲲语画面」右上角选中该音色，再重新打开画面即可生效；无需修改 <code>config.yaml</code>。
+                                    主持页「小泰画面」右上角选中该音色，再重新打开画面即可生效；无需修改 <code>config.yaml</code>。
                                 </div>
                             </div>
 
@@ -3657,7 +3657,7 @@
                             <div class="mb-2">
                                 <label class="form-label" for="synthText">合成文本 <span class="text-danger">*</span></label>
                                 <textarea class="form-control form-control-sm" id="synthText" rows="3"
-                                placeholder="输入要合成语音的文本...">你好，欢迎使用鲲语 AI 会议主持。</textarea>
+                                placeholder="输入要合成语音的文本...">你好，我是小泰，你的 AI 会议主持人。</textarea>
                                 <div class="tts-presets" aria-label="常用文本">
                                     <button type="button" class="tts-preset" onclick="useSynthPreset('welcome')">欢迎语</button>
                                     <button type="button" class="tts-preset" onclick="useSynthPreset('agenda')">会议开场</button>
@@ -5373,9 +5373,9 @@
             let previewRevision = 0;
             let previewPlayingName = '';
             const previewCache = new Map();
-            const PREVIEW_TEXT = '你好，欢迎使用鲲语 AI 会议主持。';
+            const PREVIEW_TEXT = '你好，我是小泰，你的 AI 会议主持人。';
             const SYNTH_PRESETS = {
-                welcome: '你好，欢迎使用鲲语 AI 会议主持。',
+                welcome: '你好，我是小泰，你的 AI 会议主持人。',
                 agenda: '各位好，欢迎参加今天的会议。我们先看一下今天的议程安排。',
                 closing: '今天的会议就到这里，感谢大家的参与，再见。',
             };

@@ -50,9 +50,9 @@ class Monitor(unittest.TestCase):
                     self.page.evaluate('t=>document.documentElement.dataset.theme=t',theme)
                     self.caption_on()
                     self.shot(f'{width}-{theme}')
-                    self.assertEqual(self.caption.inner_text(),'鲲语：下面进入业务重点分享。')
+                    self.assertEqual(self.caption.inner_text(),'小泰：下面进入业务重点分享。')
                     self.assertEqual(self.page.locator('.pic.avatar > :is(b,span):visible').count(),0)
-                    self.assertEqual(self.page.locator('.screens .bar .monitor-source:visible').all_inner_texts(),['数字人主持','数字人主持'])
+                    self.assertEqual(self.page.locator('.screens .bar .monitor-source:visible').all_inner_texts(),['T・AI · 小泰','T・AI · 小泰 · 预览'])
                     self.check_layout()
                     self.state['captions']['visible']=False
                     self.refresh()

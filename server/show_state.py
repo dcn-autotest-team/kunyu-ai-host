@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional
 
 from utils.logger import logger
+from utils.presenter_identity import caption_speaker
 
 # ─── 常量 ────────────────────────────────────────────────────────────────
 STAGE_STALE_SEC = 12.0
@@ -1191,7 +1192,7 @@ class ShowState:
             stamp = int(now_ms if now_ms is not None else self._clock())
         item = {
             "t": stamp,
-            "speaker": _text(data.get("speaker"), 40) or "鲲语",
+            "speaker": caption_speaker(_text(data.get("speaker"), 40)),
             "text": text,
             "final": bool(data.get("final", True)),
         }

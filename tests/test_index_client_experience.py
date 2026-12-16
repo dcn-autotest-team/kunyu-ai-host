@@ -307,7 +307,7 @@ class IndexCaptionToolsTest(_StaticPageServer):
             history = page.evaluate("() => _capHistory")
             self.assertEqual(len(history), 4, history)
             self.assertEqual([h["speaker"] for h in history],
-                             ["鲲语", "鲲语", "你", "说话人 2"])
+                             ["小泰", "小泰", "你", "说话人 2"])
             joined = "\n".join(h["text"] for h in history)
             for marker in ("**", "\n- ", "#", "🗡"):
                 self.assertNotIn(marker, joined)

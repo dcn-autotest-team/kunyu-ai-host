@@ -169,7 +169,7 @@
     }
     async function start(mode){
       if(!editable()||editor.open||!options.createController||(mode==='live'&&!available()))return;
-      if(mode==='live'&&(!await ask('开始正式主持？','鲲语将从第一项起，按当前节目单向会场播报。','开始主持')||!editable()||!available()))return;
+      if(mode==='live'&&(!await ask('开始正式主持？','小泰将从第一项起，按当前节目单向会场播报。','开始主持')||!editable()||!available()))return;
       const id=++serial;pending=true;runMode=mode;
       try{
         controller=options.createController(mode, s=>{

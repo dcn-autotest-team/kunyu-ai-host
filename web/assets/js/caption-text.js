@@ -252,6 +252,18 @@
         return shown;
     }
 
+    // The programme can be upgraded while a legacy stage is still sending captions.
+    // Normalize *only* its reserved speaker label. Never rewrite an utterance or a guest.
+    var presenterName = '小泰';
+    function isPresenter(value) {
+        return value === presenterName || value === '鲲语'
+            || value === 'host' || value === 'assistant' || value === 'tts';
+    }
+    function speakerName(value) {
+        var name = String(value || '').trim();
+        return !name || isPresenter(name) ? presenterName : name;
+    }
+
     function isAudience(cue) {
         return !!cue && [cue.from, cue.source, cue.speaker].some(function (value) {
             return value === 'user' || value === 'guest' || value === '你' || value === '会场';
@@ -285,6 +297,9 @@
         revealThrough: revealThrough,
         firstPhrase: firstPhrase,
         phraseEnd: phraseEnd,
+        presenterName: presenterName,
+        isPresenter: isPresenter,
+        speakerName: speakerName,
         isAudience: isAudience,
         toPlain: toPlain,
         wrap: wrap,

@@ -504,7 +504,7 @@
 
 <div class="toast" id="copyToast" role="status" aria-live="polite"></div>
 
-<script src="/assets/minutes-doc.js"></script>
+<script src="/assets/minutes-doc.js?v=20261216-xiaotai-1"></script>
 <script src="/assets/minutes-translation.js"></script>
 <script>
 (function () {
@@ -925,7 +925,7 @@
                 railSub.textContent = listFailed ? '纪要目录读取失败' : '结束会议后自动生成';
                 railList.appendChild(railMessage(
                     listFailed ? '目录暂时不可用，仍会尝试读取纪要。'
-                        : '还没有纪要。结束一场会议后，鲲语会自动整理摘要、待办和文字记录。',
+                        : '还没有纪要。结束一场会议后，小泰会自动整理摘要、待办和文字记录。',
                     '/host.html', listFailed ? '打开主持页' : '去主持页开一场会'));
             }
             return;
@@ -1684,7 +1684,7 @@
                     setArchiveMeeting('');
                     showEmpty(
                         '本场还没有纪要',
-                        '结束会议后，鲲语会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
+                        '结束会议后，小泰会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
                         '纪要生成后，这里会显示摘要、待办与文字记录。',
                         requested);
                     document.title = '会议纪要 · 鲲语';
@@ -1725,7 +1725,7 @@
                     : (err && err.message) || '读取失败',
                 hasDoc
                     ? '重新读取不会切换会议。'
-                    : '结束会议后，鲲语会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
+                    : '结束会议后，小泰会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
                 requested);
             document.title = '会议纪要 · 鲲语';
         } finally {

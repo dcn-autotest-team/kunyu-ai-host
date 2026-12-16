@@ -374,7 +374,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
             release.set()
         await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
         await self.wait(desk,"!document.querySelector('.host-surface-choice button').disabled")
-        self.assertEqual(await status.inner_text(),'切换未确认 · 播控仍选鲲泰双翼')
+        self.assertEqual(await status.inner_text(),'切换未确认 · 播控仍选T・AI · 小泰')
         self.assertNotIn('填写完整后可送入待播',await desk.locator('#applyHint').inner_text())
         self.assertEqual(await choice.locator('option:checked').inner_text(),'真人')
         self.assertEqual(await upload.count(),0)
@@ -410,6 +410,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.state._display.pop('presenter')
         await self.boot_stage()
         await self.wait(self.stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.stage.locator('.a924-programme-plane[data-tai]').wait_for()
         await self.evidence(self.stage,'default-wings')
         desk=self.console
         await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
@@ -420,9 +421,9 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await choice.input_value(),'a924-glide-b')
         self.assertTrue(await desk.locator('.host-face').is_hidden())
         for area in ('program','preview'):
-            self.assertIn('鲲泰双翼',await desk.locator('#'+area+'Source').inner_text())
+            self.assertIn('T・AI · 小泰',await desk.locator('#'+area+'Source').inner_text())
             self.assertIn('a924-stage-poster',await desk.locator('#'+area).evaluate('n=>n.style.backgroundImage'))
-        await desk.locator('#preview canvas').wait_for()
+        await desk.locator('#preview canvas[data-tai]').wait_for()
         self.assertEqual(await desk.get_by_role('button',name='导入形象包').count(),0)
         await self.evidence(desk,'default-console')
         self.assertNotIn('presenter_set',self.posts)
@@ -450,6 +451,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
                 }
             }""",path=='host.html')
             await self.wait(page,"window.KunyuStagePresenter?.ready('a924-glide-b')")
+            await page.locator('.a924-programme-plane[data-tai]').wait_for()
             self.assertTrue(await page.locator('.a924-programme-plane').is_visible())
             await self.evidence(page,'monitor-'+path.split('.')[0])
         self.assertNotIn('presenter_set',self.posts)
@@ -505,7 +507,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('#plan-to-agenda').click()
         await desk.locator('dialog[open] [data-a=yes]').click()
         await desk.wait_for_url('**/meeting-agenda.html#handoff')
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='T・AI · 小泰'")
         run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
         rec=await self.plans.load(run)
         self.assertEqual(rec['plan']['stage_presenter'],'a924-glide-b')
@@ -519,6 +521,121 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.wait_for_url('**/console-next.html?**')
         await desk.locator('#directorConsentSkip').click()
         await desk.locator('[data-source=avatar]').click()
+
+    async def test_fresh_tai_voice_follows_catalogue_without_overwriting_a_selection(self):
+        desk=self.console
+        await self.rehearsal_fixture()
+        current={'voice':'','default_voice':'fixture'}
+        catalogue={'voices':['fixture','zh_meet_m01'],'default':'fixture'}
+        await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,'data':current}))
+        await desk.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,'data':catalogue}))
+        await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1')
+        await desk.locator('#edit-title').fill('新会开场')
+        async def check(face_id, voice_id):
+            await desk.locator('#planHostEdit').click()
+            await desk.locator('#planHostConfirm:enabled').wait_for()
+            self.assertEqual(await desk.locator('#planHostFace').input_value(),face_id)
+            self.assertEqual(await desk.locator('#planHostVoice').input_value(),voice_id)
+        await check('a924-glide-b','fixture')
+        self.assertEqual(await desk.locator('#planHostFace option:checked').inner_text(),'T・AI · 小泰')
+        await desk.keyboard.press('Escape')
+        await desk.locator('#planHostChoice').wait_for(state='detached')
+        current['voice']='fixture'
+        await check('a924-glide-b','fixture')
+        await desk.keyboard.press('Escape')
+        await desk.locator('#planHostChoice').wait_for(state='detached')
+        current['voice']=''
+        catalogue['voices']=['fixture']
+        await check('a924-glide-b','fixture')
+        await desk.locator('#planHostFace').select_option('tpl_t16')
+        await desk.locator('#planHostConfirm').click()
+        await desk.locator('#planHostChoice').wait_for(state='detached')
+        catalogue['voices'].append('zh_meet_m01')
+        await check('tpl_t16','fixture')
+        for path in ('api/avatar/activate','avatar_start','avatar_stop','api/host/start','offer'):
+            self.assertNotIn(path,self.posts)
+
+    async def test_new_rundown_defaults_to_verified_tai_female_and_survives_handoff(self):
+        desk=self.console
+        await self.rehearsal_fixture()
+        await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,
+            'data':{'voice':'','default_voice':'fixture'}}))
+        await desk.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,
+            'data':{'voices':['fixture','zh_meet_f01','zh_meet_m01'],'default':'fixture'}}))
+        run=await self.new_programme()
+        expected={'avatar_id':'a924-glide-b','voice':'zh_meet_f01'}
+        self.assertEqual((await self.plans.load(run))['plan']['stage_host'],expected)
+        await self.wait(desk,"document.querySelector('#agendaProgrammeVoice').textContent.includes('苏清和')")
+        async with desk.expect_request('**/api/tts/preview') as request:
+            await desk.locator('#agendaVoiceAudition').click()
+        self.assertEqual((await request.value).post_data_json['rehearsal']['rundown_id'],run)
+        await self.wait(desk,"document.querySelector('#agendaVoiceAudition').textContent.trim()==='试听音色'")
+        await self.handoff_programme()
+        await self.wait(desk,"document.querySelector('#draftHostVoice').value==='zh_meet_f01'")
+        self.assertNotIn('presenter_set',self.posts)
+        for path in ('api/avatar/activate','avatar_start','avatar_stop','api/host/start','offer'):
+            self.assertNotIn(path,self.posts)
+        self.assertEqual((await self.plans.load(run))['plan']['stage_host'],expected)
+
+    async def test_slow_catalogue_survives_handoff_without_activating_the_stage(self):
+        desk=self.console
+        await self.rehearsal_fixture()
+        await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,
+            'data':{'voice':'','default_voice':'fixture'}}))
+        async def catalogue(r):
+            await asyncio.sleep(.91)
+            if not self.console.is_closed():
+                try: await r.fulfill(json={'code':0,'data':{'voices':['fixture','zh_meet_f01']}})
+                except Exception:
+                    # Source request is aborted on the normal 700ms page transition.
+                    if not self.console.url.endswith('meeting-agenda.html#handoff'): raise
+        await desk.route('**/api/host/voices',catalogue)
+        await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1')
+        await desk.locator('#edit-title').fill('新会开场')
+        await desk.locator('#plan-to-agenda').click()
+        await desk.locator('dialog[open] [data-a=yes]').click()
+        await desk.wait_for_url('**/meeting-agenda.html#handoff')
+        await self.wait(desk,"document.querySelector('#agendaProgrammeVoice').textContent.includes('苏清和')",8)
+        run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
+        expected={'avatar_id':'a924-glide-b','voice':'zh_meet_f01'}
+        self.assertEqual((await self.plans.load(run))['plan']['stage_host'],expected)
+        self.assertFalse(self.posts)
+        self.assertFalse(self.stage_events)
+
+    async def test_tai_catalogue_pair_is_local_to_rehearsal_and_keeps_versioned_audition(self):
+        desk=self.console
+        await self.rehearsal_fixture()
+        offered=['fixture','zh_meet_f01','zh_meet_m01']
+        await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,'data':{'voice':'','default_voice':'fixture'}}))
+        await desk.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,'data':{'voices':offered}}))
+        run=await self.new_programme()
+        await desk.locator('#agendaHostEdit').click()
+        await desk.locator('#planHostConfirm:enabled').wait_for()
+        voice=desk.locator('#planHostVoice')
+        self.assertEqual(await voice.locator('option').evaluate_all('a=>a.map(x=>x.value)'),['zh_meet_f01','zh_meet_m01','fixture'])
+        self.assertEqual(await voice.input_value(),'zh_meet_f01')
+        self.assertIn('女声',await voice.locator('[value=zh_meet_f01]').inner_text())
+        await voice.select_option('zh_meet_m01')
+        await desk.locator('#planHostConfirm').click()
+        await desk.locator('#planHostChoice').wait_for(state='detached')
+        selected={'avatar_id':'a924-glide-b','voice':'zh_meet_m01'}
+        rec=await self.plans.load(run)
+        self.assertEqual(rec['plan']['stage_host'],selected)
+        self.assertEqual(rec['meeting_key'],'')
+        await desk.reload()
+        await self.wait(desk,"document.querySelector('#agendaProgrammeVoice').textContent.includes('男声')")
+        async with desk.expect_request('**/api/tts/preview') as sending:
+            await desk.locator('#agendaVoiceAudition').click()
+        body=(await sending.value).post_data_json
+        self.assertEqual(body['rehearsal'],dict(rundown_id=run,version=rec['version']))
+        self.assertNotIn('voice',body)
+        await self.wait(desk,"document.querySelector('#agendaVoiceAudition').textContent==='试听音色'")
+        await self.handoff_programme()
+        await self.wait(desk,"document.querySelector('#draftHostVoice')?.value==='zh_meet_m01'")
+        self.assertEqual(await desk.evaluate('avatarDraft.rehearsalHost'),selected)
+        self.assertIn('男声',await desk.locator('#rehearsalHostSummary').inner_text())
+        self.assertFalse(self.posts)
+        self.assertFalse(self.stage_events)
 
     async def test_rehearsal_pair_prefills_formal_preview_without_activating_live_equipment(self):
         await self.console.set_viewport_size({'width':390,'height':844})
@@ -724,7 +841,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('api/agenda/video',self.urls)
         self.assertEqual(self.posts,[])
         await desk.reload()
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='T・AI · 小泰'")
         await self.handoff_programme()
         choice=desk.locator('#stagePresenterChoice')
         await choice.wait_for()
@@ -763,7 +880,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('#plan-to-agenda').click()
         await desk.locator('dialog[open] [data-a=yes]').click()
         await desk.wait_for_url('**/meeting-agenda.html#handoff')
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='鲲泰双翼'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='T・AI · 小泰'")
         self.assertNotIn('stage_presenter',(await self.plans.load('old-room'))['plan'])
         await self.handoff_programme()
         self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'a924-glide-b')
@@ -822,7 +939,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.plan_writes[0]['version'],0)
         self.assertEqual(self.plan_writes[0]['rundown_id'],run)
         self.assertEqual(self.plan_writes[0]['meeting_key'],'')
-        self.assertTrue(await self.console.locator('#agendaProgrammeStage canvas').is_visible())
+        await self.console.locator('#agendaProgrammeStage canvas[data-tai]').wait_for(state='visible')
         self.assertEqual(await self.console.evaluate('__counts.mic'),0)
         self.assertEqual(self.posts,[])
         self.assertFalse(self.stage_events)
@@ -841,7 +958,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('#plan-to-agenda').click()
         await desk.locator('dialog[open] [data-a=yes]').click()
         await desk.wait_for_url('**/meeting-agenda.html#handoff')
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='鲲泰双翼'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='T・AI · 小泰'")
         run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
         self.assertNotIn('stage_presenter',(await self.plans.load(run))['plan'])
         await desk.locator('#agendaProgrammeStage canvas').wait_for()
@@ -893,22 +1010,24 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.posts,[])
         desk=self.console
         await desk.set_viewport_size(viewport)
-        # Read the visible centre signal bar from the actual image, not a "speaking" string.
+        # At the wing centre, sample below the badge and across the full
+        # possible radius of the silver halo. Playback energy, not cue flags.
         crest="""c=>{
-          const w=c.width,h=c.height,k=Math.min(w/752,h/368);
-          const y=Math.round(h/2+52*k),span=Math.ceil(40*k);
-          const px=c.getContext('2d').getImageData(Math.floor(w/2),y-span,1,2*span).data;
-          let n=0;for(let i=0;i<px.length;i+=4)if(px[i]>162&&px[i]-px[i+1]>60)n++;
-          return n/k;
+          const w=c.width,h=c.height,k=Math.min(w/1920,h/1080);
+          const x=Math.floor(w/2), y=Math.round(h/2+(6+100)*k);
+          const px=c.getContext('2d').getImageData(x-1,y,3,Math.max(1,Math.round(93*k))).data;
+          let peak=0;
+          for(let i=0;i<px.length;i+=4)peak=Math.max(peak,px[i+1]);
+          return peak;
         }"""
-        async def bar(canvas, high):
+        async def light(canvas, high):
             values=[]
-            for _ in range(36):
+            for _ in range(45):
                 size=await canvas.evaluate(crest)
                 values.append(round(size,1))
-                if (high and size>50) or (not high and 8<size<34):return size
+                if (high and size>51) or (not high and 7<size<27):return size
                 await asyncio.sleep(.05)
-            self.fail('Unexpected centre bar heights: '+repr(values))
+            self.fail('Unexpected silver halo luma: '+repr(values))
         gate=asyncio.Event()
         buf=io.BytesIO()
         with wave.open(buf,'wb') as wav:
@@ -920,7 +1039,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.route('**/api/tts/preview',tone)
         local=desk.locator('#agendaProgrammeStage canvas')
         await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='still'")
-        calm=await bar(local,False)
+        calm=await light(local,False)
         await desk.locator('#agendaAudio').check()
         await desk.locator('[data-a=start]').click()
         try:
@@ -931,13 +1050,12 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         finally:gate.set()
         await self.wait(desk,"__spoken.some(el=>el.currentTime>0 && !el.muted)")
         await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='speaking'")
-        crest_supported=await desk.evaluate("!!window.MediaStreamTrackProcessor&&!!HTMLMediaElement.prototype.captureStream")
-        if crest_supported:self.assertGreater(await bar(local,True),calm*1.6)
+        self.assertGreater(await light(local,True),calm*1.6)
         await self.evidence(desk,f'{width}-02-rehearsal')
         self.assertEqual(self.posts,[])
         self.assertEqual(await desk.evaluate('__counts.mic'),0)
         await desk.reload()
-        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='T・AI · 小泰'")
         original=await self.boot_stage()
         await self.handoff_programme()
         choice=desk.locator('#stagePresenterChoice')
@@ -946,6 +1064,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await self.wait(desk,"!!document.querySelector('#preview canvas[data-motion]')")
         await self.wait(desk,"document.querySelector('#preview canvas')?.dataset.motion==='still'")
         await desk.locator('#preview').scroll_into_view_if_needed()
+        await desk.locator('#preview canvas[data-tai]').wait_for()
         await self.evidence(desk,f'{width}-03-preview')
         self.assertFalse(await desk.evaluate('!!window.KunyuStagePresenter||!!window.KunyuRehearsalWings'))
         self.assertFalse(await stage.locator('.a924-programme-plane').count())
@@ -972,13 +1091,13 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
             displaySubtitle({status:'start',text:'各位来宾，欢迎来到年度工作会议。',source:'tts',_remote_speech_id:70});
         }""")
         await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='speaking'")
-        quiet=await bar(surface,False)
+        quiet=await light(surface,False)
         await stage.evaluate('tone.gain.gain.value=.46')
         if await stage.evaluate('!!window.MediaStreamTrackProcessor'):
-            self.assertGreater(await bar(surface,True),quiet*1.6)
+            self.assertGreater(await light(surface,True),quiet*1.6)
             await self.evidence(stage,f'{width}-05-voice')
             await stage.evaluate('tone.gain.gain.value=0')
-            await bar(surface,False)
+            await light(surface,False)
         await stage.evaluate("displaySubtitle({status:'end',source:'tts',_remote_speech_id:70})")
         await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='still'")
         await choice.select_option('native')

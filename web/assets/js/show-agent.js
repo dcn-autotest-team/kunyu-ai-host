@@ -993,7 +993,7 @@
         if (args.text) {
             const show = pageFn('showSubtitleCue');
             if (show) try {
-                show(String(args.text).slice(0, 1200), '鲲语', false);
+                show(String(args.text).slice(0, 1200), '小泰', false);
                 stageClipCaption = true;
             } catch (e) { /* 字幕失败不影响声音 */ }
         }
@@ -1903,7 +1903,7 @@
         st.lastCaptionAt = stamp;
         updateUserCaptionVisibility(!!fromUser, fromUser && window.kunyuCaptionPlayoutEvents && st.speaking);
         const payload = {
-            speaker: String(speaker || '鲲语').slice(0, 40) || '鲲语',
+            speaker: String(window.KunyuCaption?.speakerName?.(speaker) || speaker || '小泰').slice(0, 40),
             text: content.slice(0, 2000),
             t: stamp,
             final: true,
@@ -1966,7 +1966,7 @@
                         let text = String(node.textContent || '').trim();
                         if (!text) return;
                         const sp = node.querySelector('.vc-speaker');
-                        const speaker = sp ? String(sp.textContent || '').trim() : '鲲语';
+                        const speaker = sp ? String(sp.textContent || '').trim() : '小泰';
                         if (sp && speaker) text = text.replace(speaker, '').trim();
                         if (!text) return;
                         emitCaption(text, speaker, speaker.indexOf('你') === 0);

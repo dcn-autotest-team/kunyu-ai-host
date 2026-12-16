@@ -48,7 +48,7 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
         await self.phase("listen")
         self.assertEqual(self.bodies[0]["opening_audio"], "wav-v1")
         self.assertEqual(self.synth, ["第三句。"])
-        self.assertIn("鲲语第一句。第二句。第三句。", await self.page.locator("[role=log]").text_content())
+        self.assertIn("小泰第一句。第二句。第三句。", await self.page.locator("[role=log]").text_content())
         self.assertEqual(await self.page.evaluate("framesOut.reduce((n,x)=>n+x.source.buffer.length,0)"),
                          round((.9+.9+.23)*16000))
 

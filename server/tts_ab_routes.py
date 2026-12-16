@@ -44,6 +44,7 @@ from aiohttp import web
 from server.programme_routes import _known_voices
 from tts.voice_guard import require_voice
 from utils.logger import logger
+from utils.presenter_identity import PRESENTER_NAME
 from utils.storage import data_root
 
 MAX_SENTENCES = 6
@@ -61,14 +62,14 @@ TTS_TIMEOUT_SEC = 180.0
 #: 刷新样本的参数（WAV / 语速 1.0 / Base / Chinese）与既有样本一致，便于对比。
 DEFAULT_SENTENCES = (
     ("opening", "开场",
-     "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、"
+     f"各位好，我是本次会议的 AI 主持{PRESENTER_NAME}。今天有3项议程：项目进展、联调风险、"
      "行动确认。现在开始第一项：项目进展，预计1分钟。"),
     ("advance", "议程推进", "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。"),
     ("prompt", "追问补充", "谢谢。关于项目进展，哪位还有补充？"),
     ("answer", "回答引用", "联调验收定在周三，张伟负责权限和审计，李娜负责验收记录。"),
     ("time_check", "时间提醒", "本项刚开始，预计需要1分钟。"),
     ("closing", "收尾",
-     "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。"),
+     f"今天的会议到这里，我是{PRESENTER_NAME}，已经把结论和待办整理到纪要里。散会。"),
 )
 TTS_CONFIG = {"format": "wav", "speed": 1.0, "language": "Chinese", "task_type": "Base"}
 

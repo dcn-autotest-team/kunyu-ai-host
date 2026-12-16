@@ -18,6 +18,7 @@ from aiohttp import web
 
 from server.home_chat_entry import ENTRY_COOKIE, entry_allowed, entry_origins, http_origin
 from utils.logger import logger
+from utils.presenter_identity import PRESENTER_NAME
 
 
 async def _json_answer(res):
@@ -671,7 +672,7 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
         payload = {"model": os.getenv("HOST_LLM_MODEL", "qwen4-35b"), "max_tokens": 450,
                    "chat_template_kwargs": {"enable_thinking": False},
                    "messages": [{"role": "system", "content":
-                                 "你是鲲语语音助手。自然简短地回答，适合朗读。你不能控制会议。"}] + clean}
+                                 f"你是语音助手{PRESENTER_NAME}。自然简短地回答，适合朗读。你不能控制会议。"}] + clean}
         key = os.getenv("MAGPIE_API_KEY")
         playback_key = gate_key(request)
         playback.start_turn(playback_key)
