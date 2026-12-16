@@ -33,13 +33,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
+    width: auto;
+    min-width: 26px;
     height: 26px;
     flex: 0 0 auto;
     border-radius: 7px;
     background: var(--red, #D7001B);
     color: #fff;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: .08em;
 }
@@ -423,7 +424,7 @@
     #hostBrief.kt-brief { margin-bottom: 12px; border-radius: 10px; }
     #hostBrief .kt-brief-head { padding: 9px 12px; gap: 8px; }
     #hostBrief .kt-brief-sub { display: none; }
-    #hostBrief .kt-brief-mark { width: 24px; height: 24px; font-size: 9px; }
+    #hostBrief .kt-brief-mark { width: auto; min-width: 24px; height: 24px; padding: 0 5px; font-size: 12px; }
     #hostBrief .kt-brief-title { font-size: 14px; }
     #hostBrief .kt-brief-tools { gap: 6px; }
     #hostBrief .kt-brief-status { max-width: 105px; font-size: 12px; }

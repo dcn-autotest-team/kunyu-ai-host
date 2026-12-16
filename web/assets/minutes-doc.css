@@ -212,7 +212,7 @@
 /* ── Feishu-like 智能纪要 layout ───────────────────────── */
 .md-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 18px; border-bottom: 1px solid var(--md-line); }
 .md-hero-main { min-width: 0; }
-.md-eyebrow { color: var(--md-zinc-400); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.md-eyebrow { color: var(--md-zinc-400); font-size: 12px; font-weight: 700; letter-spacing: .14em; }
 .md-hero h1 { margin: 5px 0 0; font-size: 28px; line-height: 1.22; font-weight: 750; letter-spacing: -.03em; }
 .md-hero .md-meta { margin-top: 9px; }
 .md-ai-pill {

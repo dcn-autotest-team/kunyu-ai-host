@@ -5,7 +5,7 @@
 .meeting-agenda .ma-top,.meeting-agenda .ma-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .meeting-agenda .ma-top{justify-content:space-between;margin-bottom:.8rem}
 .meeting-agenda .ma-top h2{font-size:1.15rem}
-.meeting-agenda .ma-top [data-v=summary],.meeting-agenda .ma-next,.meeting-agenda .ma-kicker,.meeting-agenda .ma-note,.meeting-agenda small{color:var(--s-muted,var(--kt-text-3));font-size:.85em}
+.meeting-agenda .ma-top [data-v=summary],.meeting-agenda .ma-next,.meeting-agenda .ma-kicker,.meeting-agenda .ma-note,.meeting-agenda small{color:var(--s-muted,var(--kt-text-3));font-size:12px}
 .meeting-agenda .ma-badge{border:1px solid var(--s-line,var(--kt-border));border-radius:99px;padding:.25em .8em}
 .meeting-agenda .ma-grid{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(0,2fr);gap:.8rem}
 .meeting-agenda .ma-main,.meeting-agenda .ma-listbox{border:1px solid var(--s-line,var(--kt-border));border-radius:var(--s-radius,var(--kt-radius));padding:.8rem;background:var(--s-panel,var(--kt-surface-solid));min-width:0}
