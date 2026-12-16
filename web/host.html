@@ -320,11 +320,30 @@
             background: linear-gradient(90deg, transparent, #FF4D63, transparent);
             animation: kt-slide 1.5s cubic-bezier(.45, 0, .55, 1) infinite;
         }
-        .kt-vs-retry { position: relative; margin-top: 4px; height: 30px; }
+        .kt-vs-retry {
+            position: relative; margin-top: 4px; flex: none;
+            min-height: 44px; height: auto; padding-block: 8px; max-width: 100%; white-space: normal;
+        }
+        /* 等待首帧和连接失败时，提示与重试按钮撑开画框；出画后仍是原来的 16:9。 */
+        .kt-video-frame:is(.is-opening, .is-error):not(:fullscreen) {
+            display: grid; grid-template-columns: minmax(0, 1fr); aspect-ratio: auto;
+        }
+        .kt-video-frame:is(.is-opening, .is-error):not(:fullscreen) #video {
+            grid-area: 1 / 1; min-width: 0; height: auto; aspect-ratio: 16 / 9;
+        }
+        .kt-video-frame:is(.is-opening, .is-error):not(:fullscreen) .kt-video-status {
+            grid-area: 1 / 1; position: relative; overflow-wrap: anywhere;
+        }
+        .kt-video-status .kt-vs-wait:not(.is-on) { display: none; }
+        #stage:fullscreen .kt-video-status { overflow-y: auto; justify-content: safe center; }
         .kt-video-status.is-error .kt-vs-eq,
         .kt-video-status.is-error .kt-vs-bar { display: none; }
         .kt-video-status.is-error .kt-vs-alert { display: inline-flex; }
         .kt-video-status.is-error .kt-vs-halo { display: none; }
+        @container (max-width: 440px) {
+            .kt-video-status { padding: 12px 16px; gap: 6px; }
+            .kt-video-status.is-error .kt-vs-alert { display: none; }
+        }
         .kt-spin {
             width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto;
             border: 2px solid rgba(255, 255, 255, .35); border-top-color: #FFFFFF;
@@ -3433,14 +3452,13 @@ function failOpening(message, silent) {
     updateSessionBadge();
 }
 
-// 外网入口（218 等）只代理 HTTP/WS，WebRTC 媒体走 UDP，必须能直连服务器。
-// 失败时把原因说清楚，避免用户只看到“连接不上”。
+// 网页可达不等于媒体可达。勿把一次失败直接归因于未配置 TURN。
 function mediaNetworkHint(message) {
     const host = String(location.hostname || '');
     const isLan = host === 'localhost' || host === '127.0.0.1'
         || /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(host);
     if (isLan) return message;
-    return message + '（外网入口只转发页面/接口，数字人视频需要浏览器能直连服务器媒体端口；请改用内网地址/公司 VPN，或在服务器侧配置 TURN 中继）';
+    return message + '。若仍失败，请换用公司内网或 VPN，或联系管理员检查视频中继。';
 }
 
 function resetStageIdle() {
@@ -3586,7 +3604,7 @@ async function connect(silent) {
             failOpening(
                 liveMeeting
                     ? '画面连接已断开，会议仍在后台继续；正在自动重连，也可点「重新连接画面」'
-                    : mediaNetworkHint('连接已断开，点「重新连接画面」再试一次'),
+                    : mediaNetworkHint('视频连接已断开，请重试'),
                 true);
             if (liveMeeting && !stopping && !spectatorTab && !autoReconnectTried) {
                 autoReconnectTried = true;
@@ -3685,7 +3703,7 @@ async function connect(silent) {
             reconnectFailed = true;
             failOpening('会议仍在后台继续，点「重新连接画面」再试一次', true);
         } else {
-            failOpening(mediaNetworkHint('请检查网络后重试，或稍后再打开'), false);
+            failOpening('请检查网络后重试。若仍失败，请联系管理员检查画面服务。', false);
         }
     } finally {
         clearTimeout(abortTimer);

@@ -2760,7 +2760,7 @@
         #pane-settings .settings-eyebrow {
             display: inline-flex; align-items: center; gap: 8px;
             margin-bottom: 9px;
-            font-size: 10px; font-weight: 700; letter-spacing: .16em;
+            font-size: 12px; font-weight: 700; letter-spacing: .16em;
             color: var(--red-ink); text-transform: uppercase;
         }
         #pane-settings .settings-eyebrow::before {
@@ -4192,7 +4192,15 @@
         /* #458：桌面档页脚「打开编导台」补到 44 命中区；卡片里有 72px 海报，行高不变。 */
         @media (min-width: 821px) {
             a.ms-auto { display: inline-flex; align-items: center; min-height: 44px; }
+            .kt-page-header-inner > a, a.kt-page-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+            .btn { min-height: 44px; }
+            #kunyuCmdTrigger, #kunyuThemeToggle { min-width: 44px; min-height: 44px; }
+            input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px; }
+            label.settings-label { min-height: 44px; }
+            .kt-page-links .kt-page-link { min-width: 44px; min-height: 44px; height: 44px; }
         }
+
+        label.settings-label { display: flex; align-items: center; min-height: 44px; }
         </style>
 
         <!-- ────────────────────────────────────────────────

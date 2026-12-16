@@ -1317,3 +1317,8 @@ body[data-concept="stage"] .trace-strip { padding: 6px 16px; }
     .log-line { animation: none; }
     .deck-key, .studio-toast, .concept-btn { transition-duration: .001ms; }
 }
+
+/* #530：演示页场景/播控/信号按钮按触控档 44×44。 */
+body.studio-demo :is(.concept-btn, .strip-play, .signal-toggle, #kunyuCmdTrigger, #kunyuThemeToggle) {
+    min-width: 44px; min-height: 44px;
+}

@@ -522,7 +522,7 @@ a:hover { color: var(--kt-red-ink); }
 </details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="3" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <dialog id="directorConsent" aria-labelledby="directorConsentTitle" aria-describedby="directorConsentHint">
-<h2 id="directorConsentTitle">接管本场导播？</h2>
+<h2 id="directorConsentTitle">接管播控？</h2>
 <p id="directorConsentHint">授权后可操作大屏，当前播出不变。</p>
 <div class="actions"><button type="button" id="directorConsentSkip" autofocus>仅查看</button><button type="button" id="directorConsentAllow">授权接管</button></div>
 </dialog>
@@ -1386,19 +1386,25 @@ function mountHostVoice(panel,refreshApply){
    hint.textContent=listen.disabled?'暂无本机样音':'仅本机试听';
    refreshApply();
  }
- function options(ids,names,def){
-   programmeDefault=def;const saved=sourceVoice?.id||'';select.replaceChildren(new Option('选择主持音色',''),new Option('保留当前节目音色','__keep_programme_voice__'));
+ function options(ids,names,def,current){
+   programmeDefault=(current&&ids.includes(current))?current:def;
+   const saved=sourceVoice?.id||'';select.replaceChildren(new Option('选择主持音色',''),new Option('保留当前节目音色','__keep_programme_voice__'));
    for(const id of ids)select.append(new Option(names[id]||voiceSamples[id]||id,id));
    select.value=(ids.includes(saved)||saved==='__keep_programme_voice__')?saved:'';
-   if(def&&ids.includes(def))select.options[0].textContent='选择主持音色（默认：'+(names[def]||def)+'）';
+   if(current)select.options[0].textContent='选择主持音色（当前节目：'+(names[current]||current)+'）';
+   else if(def&&ids.includes(def))select.options[0].textContent='选择主持音色（默认：'+(names[def]||def)+'）';
    sync()
  }
- options(Object.keys(voiceSamples),{},'');
+ options(Object.keys(voiceSamples),{},'','');
  select.onchange=()=>{stop();sync()};
  const ready=(async()=>{try{
    const r=await fetch('/api/host/voices');if(!r.ok)throw Error();
    const result=await r.json(),data=result.data;if(!Array.isArray(data?.voices))throw Error();
-   if(group.isConnected)options(data.voices,data.display_names||{},data.default);
+   let current='';
+   try{
+     const pr=await fetch('/api/programme');if(pr.ok){const pj=await pr.json();const pd=pj?.data||pj||{};current=pd.voice||''}
+   }catch(_){}
+   if(group.isConnected)options(data.voices,data.display_names||{},data.default,current);
    return data;
  }catch{if(group.isConnected)group.prepend(el('small','音色库暂不可用，仅列出本机样音。'))}})();
  return {select,stop,ready,group,reset:()=>{stop();select.value='';sync()}}
@@ -2329,17 +2335,30 @@ $('panic').onclick=()=>{override=override==='安全画面 · 静音'?'':'安全�
 $('standby').onclick=()=>{standby=!standby;$('standby').textContent=standby?'交还自动主持':'人工待命';note(standby?'自动主持待命 · 不自动续播':'已交还 · 不补播旧句','stage')};$('say').onclick=()=>{const t=$('speech').value.trim();if(t){lastSpeech=t;note('手动播报示意：'+t,'stage');refreshDiag()}else note('请先填写口播草稿','error')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('diagView').hidden&&!dialog?.open)closeDiag()});
 const frame=$('deskFrame'),dialog=$('planDesk');
-function openDesk(){window.KunyuDirectorMeetingReturn?.edit();document.dispatchEvent(new Event('draft-context-change'));dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme}
-let deskVersion=0, reviewingDesk=false;
+function openDesk(){deskReady=false;window.KunyuDirectorMeetingReturn?.edit();document.dispatchEvent(new Event('draft-context-change'));dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme}
+let deskVersion=0, reviewingDesk=false, deskDirtySeq=0, deskReady=false;
 window.addEventListener('pagehide',()=>{deskVersion++});
+function queryDeskDirty(){
+ return new Promise(resolve=>{
+  if(!dialog.open||!frame.contentWindow||!deskReady)return resolve(false);
+  const id=++deskDirtySeq; let settled=false;
+  const finish=value=>{if(settled)return;settled=true;window.removeEventListener('message',on);clearTimeout(timer);resolve(value)};
+  const on=e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data?.type==='agenda:dirty'&&e.data.id===id)finish(!!e.data.dirty)};
+  const timer=setTimeout(()=>finish(true),600);
+  window.addEventListener('message',on);
+  frame.contentWindow.postMessage({type:'agenda:query-dirty',id},location.origin);
+ });
+}
 async function cancelDesk(){
+ if(reviewingDesk||!dialog.open)return;
  const version=deskVersion;
- if(!reviewingDesk&&dialog.open&&await KunyuDialog.ask('放弃未保存的节目单修改？','关闭后，未保存的修改将丢失。','放弃修改')
+ if(!(await queryDeskDirty())&&dialog.open&&version===deskVersion){dialog.close();return}
+ if(await KunyuDialog.ask('放弃未保存的节目单修改？','关闭后，未保存的修改将丢失。','放弃修改')
     &&dialog.open&&version===deskVersion)dialog.close();
 }
 $('leaveDesk').onclick=cancelDesk;
 dialog.oncancel=e=>{e.preventDefault();cancelDesk()};
-dialog.onclose=()=>{deskVersion++;frame.removeAttribute('src')};
+dialog.onclose=()=>{deskVersion++;deskReady=false;frame.removeAttribute('src')};
 function handoff(){return KunyuDialog.once('handoff',handoffOnce)}
 async function handoffOnce(){
  const original=cues, id=rundownId;
@@ -2421,7 +2440,7 @@ function receivePlan(text,{merged,selected,restore=false,accepted=true,identity=
 }
 window.addEventListener('message',async e=>{
  if(reviewingDesk||!dialog.open||e.origin!==location.origin||e.source!==frame.contentWindow)return;
- if(e.data?.type==='agenda:ready')frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin);
+ if(e.data?.type==='agenda:ready'){deskReady=true;frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin)}
  if(e.data?.type!=='agenda:done'||document.querySelector('dialog.ma-confirm[open]'))return;
  reviewingDesk=true;
  try{
@@ -3639,7 +3658,7 @@ function mountRehearsal(){
    const needsResume=entry.reconnect&&live.avatar?.conn==='idle';
    offeredConnect=!needsPreparedFace()&&!entry.open&&(entry.prepare||needsResume);
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
-   $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管导播并连接数字人，不切换大屏画面。':
+   $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管播控并连接数字人，不切换大屏画面。':
      entry.open&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
        ?'接管后点「打开大屏」，或在投屏设备打开首页，数字人将自动连接。':
        entry.open?'接管后请打开大屏或将已有大屏切回前台。':'接管后保留当前画面与声音。';
