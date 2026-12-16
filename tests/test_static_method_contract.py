@@ -85,6 +85,43 @@ class StaticMethodContract(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, 404)
             self.assertNotIn("Allow", res.headers)
 
+    async def test_missing_page_returns_html_404_not_empty_body(self):
+        assets = self.root / "assets"
+        assets.mkdir()
+        (assets / "app.css").write_bytes(b"body{}")
+        c = await self.client()
+        for url in ("/nope.html", "/nope/deep", "/nope", "/assets/missing.css"):
+            res = await c.get(url)
+            self.assertEqual(res.status, 404, url)
+            self.assertEqual(res.headers["Content-Type"], "text/html; charset=utf-8", url)
+            self.assertEqual(res.headers["X-Content-Type-Options"], "nosniff", url)
+            self.assertEqual(res.headers["Cache-Control"], "no-store", url)
+            body = await res.text()
+            self.assertGreater(len(body), 0, url)
+            self.assertIn("页面不存在", body)
+            self.assertIn('href="/"', body)
+        head = await c.head("/nope.html")
+        self.assertEqual(head.status, 404)
+        self.assertEqual(await head.read(), b"")
+
+    async def test_missing_api_stays_json_404(self):
+        c = await self.client()
+        res = await c.get("/api/nope")
+        self.assertEqual(res.status, 404)
+        self.assertEqual(res.headers["Content-Type"], "application/json; charset=utf-8")
+        body = await res.json()
+        self.assertEqual(body["code"], "not_found")
+        self.assertTrue(body["message"])
+
+    async def test_existing_static_hits_still_200(self):
+        assets = self.root / "assets"
+        assets.mkdir()
+        (assets / "app.css").write_bytes(b"body{}")
+        c = await self.client()
+        for url, expected in (("/index.html", b"fixture"), ("/assets/app.css", b"body{}")):
+            res = await c.get(url)
+            self.assertEqual((res.status, await res.read()), (200, expected), url)
+
     async def test_credentials_checked_before_method_hint(self):
         os.environ.update(KUNYU_CONTROL_TOKEN="fixture", EVENT_CONTROL_TOKEN="event")
         self.app.router.add_post("/api/host/fixture", self.endpoint)
