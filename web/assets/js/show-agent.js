@@ -64,9 +64,6 @@
         lastAppliedRevision: null,
         hasApplied: false,
         programScene: 'avatar_live',
-        blackoutContext: null,
-        inheritedBlackoutRevision: null,
-        initialStageRefused: false,
 
         captionMode: 'all',
         captionVisible: true,
@@ -1193,40 +1190,28 @@
 
     // 普通首页上的旧 SID 只是恢复线索，不能单凭它把一个空场投成大屏。
     // 租约过期以服务端预检为准（快照可能保留上次租约），不按本机时间或后台可见性猜测。
-    function idlePersonalHome(state, scene = 'avatar_live', inherited = false) {
+    function idlePersonalHome(state) {
         const {avatar, meeting, stage, preflight} = state || {};
-        // 资料 TAKE 可和黑场一起从盘恢复。必须仍按节目真值隐藏资料；
-        // 仅第一份空场同版快照中的既有资料不作为本机正在输出的证据。
-        const graphic = state?.graphic?.program;
-        const storedGraphic = inherited && scene === 'blackout' && state?.lease === null
-            && meeting?.state === null && !!graphic?.id && Number.isSafeInteger(graphic.taken_at);
-        const ended = scene === 'blackout' && (
-            (meeting?.state === 'cancelled' && meeting.phase === null) ||
-            (['closed', 'ended', 'failed'].includes(meeting?.state)
-                && [null, 'closed', 'ended', 'failed'].includes(meeting.phase)));
         return personalHomeSurface() && meeting?.running === false
-            && (ended || (meeting.state === null && meeting.phase === null
-                && meeting.starts_at === null && meeting.program_session_id === null))
-            && state.program?.scene === scene && (graphic === null || storedGraphic)
+            && meeting.state === null && meeting.phase === null
+            && meeting.starts_at === null && meeting.program_session_id === null
+            && state.program?.scene === 'avatar_live' && state.graphic?.program === null
             && avatar?.desired === 'disconnected' && avatar.conn === 'idle' && avatar.sessionid === null
             && avatar.speaking === false && avatar.recording === false && avatar.video?.presented === false
             && avatar.stalled === false && stage?.stale === false
             && stage.monitor_active === false && Array.isArray(preflight?.checks)
-            && (stage.frame?.available === false || (scene === 'blackout' && stage.frame?.available === true
-                && preflight.checks.find(c => c?.id === 'frame')?.ok === false))
+            && stage.frame?.available === false
             && preflight.checks.find(c => c?.id === 'lease')?.ok === false;
     }
 
-    // 不改节目，只区分普通入口与真实投屏。状态不全时保留安全黑场。
+    // 黑场是否属于本机普通首页（非输出面）。只按页面角色与真实大屏判断：
+    // 首页打开几秒后才收到的上一场黑场快照可能仍带旧租约、会话、监看和预检
+    // 字段；这些残留不代表本机正在投屏，不能拿它们当成本机输出证据。
+    // 正式大屏、观众/待命页、program_output 与 show_control 仍必须保留安全黑场。
     function deferHomeBlackout() {
-        const state = st.blackoutContext;
-        if (!state || bigscreenOn()) return false;
-        // 本页首次舞台握手已被明确拒绝，HTTP 回读不代表获准输出。别的舞台的
-        // 租约、回执、连接意愿都不能决定本机角色。曾获准的主台断线不能走这里。
-        if (st.initialStageRefused && !st.everConnected && personalHomeSurface()) return true;
-        const inherited = typeof state.display?.bigscreen === 'boolean' && st.inheritedBlackoutRevision !== null
-            && st.inheritedBlackoutRevision === state.revision;
-        return (state.display?.bigscreen === false || inherited) && idlePersonalHome(state, 'blackout', inherited);
+        return !bigscreenOn() && !st.viewer && !st.standby
+            && !params.has('show_control') && !params.has('role')
+            && window.isPersonalStagePage?.() === true;
     }
 
     function syncBlackoutSurface() {
@@ -1496,11 +1481,9 @@
         }
         // 租约/会议/监看可能在同一节目版本内变化，只重算黑场可见性，不能重放
         // 节目动作。WS 已获准后迟到的同版本 HTTP 对账不能撤销现场的安全遮罩。
-        if (revisionEqual && state.program?.scene === 'blackout' && st.state?.program?.scene === 'blackout'
-                && (options.stageAuthority || !st.accepted)) {
-            st.blackoutContext = readOnly ? null : state;
-            if (stale) syncBlackoutSurface();
-        }
+        if (stale && revisionEqual && state.program?.scene === 'blackout'
+                && st.state?.program?.scene === 'blackout'
+                && (options.stageAuthority || !st.accepted)) syncBlackoutSurface();
         if (stale) {
             if (revisionEqual && options.stageAuthority && pendingPresenter &&
                     (state.lease?.id !== pendingPresenter.lease || state.lease?.control_run !== pendingPresenter.run))
@@ -1519,15 +1502,6 @@
             presenterContext(state) === probe.context;
         if (!audition) finishPresenter(false);
         if (revisionKnown) st.lastAppliedRevision = revision;
-        if (!revisionEqual || !st.blackoutContext || state.program?.scene !== 'blackout')
-            st.blackoutContext = !readOnly && state.program?.scene === 'blackout' ? state : null;
-        // display.bigscreen 与黑场一起持久化，进程重启后并不代表本机进入了大屏。
-        // 只认首次收到的完整空场基线；后来的切换、已在播的主台重连不能降级。
-        if (!st.state && !readOnly && Number.isSafeInteger(state.revision)
-                && typeof state.display?.bigscreen === 'boolean' && (state.display.bigscreen || state.graphic?.program)
-                && idlePersonalHome(state, 'blackout', true)) st.inheritedBlackoutRevision = state.revision;
-        if (state.program?.scene !== 'blackout' || typeof state.display?.bigscreen !== 'boolean'
-                || st.inheritedBlackoutRevision !== state.revision) st.inheritedBlackoutRevision = null;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
         st.hasApplied = true;
@@ -2698,10 +2672,7 @@
             resetAudioBuffers();
             clearSyncFallback();
             const code = event && Number(event.code);
-            if (code === 4403 && !st.everConnected) {
-                st.initialStageRefused = true;
-                syncBlackoutSurface();
-            }
+            if (code === 4403 && !st.everConnected) syncBlackoutSurface();
             if (code === 4008 || code === 4009) {
                 // 另一个舞台页在控制/已接管：本页不再空等，转为只读观众屏，
                 // 继续显示同一份节目状态（名牌/资料/字幕/安全画面）。让出舞台位
