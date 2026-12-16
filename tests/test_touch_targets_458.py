@@ -293,8 +293,11 @@ class DesktopTouchBaselineStaticTest(unittest.TestCase):
         self.assertRegex(host, r"\.kt-link-btn\s*\{[^}]*margin:\s*-13px -10px")
         brief = text("web/assets/host-brief.css")
         self.assertRegex(brief, r"@media\s*\(min-width:\s*821px\)[\s\S]{0,200}\.kt-brief-source\s*\{[^}]*padding-block:\s*13px")
-        # manage：页脚「打开编导台」
-        self.assertRegex(text("web/manage.html"), r"a\.ms-auto\s*\{[^}]*min-height:\s*44px")
+        # manage：页脚「打开编导台」、设置页「站内接口与运维速查」
+        manage = text("web/manage.html")
+        self.assertRegex(manage, r"a\.ms-auto\s*\{[^}]*min-height:\s*44px")
+        self.assertRegex(manage, r"\.settings-doc-links a\s*\{[^}]*min-height:\s*44px")
+        self.assertIn('href="./docs.html"', manage)
         # console-next：说明行里的「打开完整工作区」
         self.assertIn(".kt-btn, .kt-link", text(BASELINE))
         # voice_ab：页头三个文字入口
