@@ -346,7 +346,7 @@ html[data-theme="light"] {
 .ss-auto {
     display: inline-flex; align-items: center; gap: 7px;
     margin-left: auto;
-    font-size: 11.5px; line-height: 1.2; letter-spacing: .02em;
+    font-size: 12px; line-height: 1.2; letter-spacing: .02em;
     color: var(--ss-fg-3); white-space: nowrap;
 }
 .ss-auto i {
@@ -555,7 +555,7 @@ html[data-theme] .ss-table tbody tr:hover td {
     font-size: clamp(11px, .85vw, 15px);
 }
 .bigscreen-sidebar .ss-auto,
-.host-sidebar .ss-auto { font-size: clamp(10px, .7vw, 13px); }
+.host-sidebar .ss-auto { font-size: max(12px, clamp(10px, .7vw, 13px)); }
 .bigscreen-sidebar .ss-close,
 .host-sidebar .ss-close {
     width: clamp(30px, 2.2vw, 40px); height: clamp(30px, 2.2vw, 40px);
