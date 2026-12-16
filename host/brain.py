@@ -1180,6 +1180,9 @@ class MeetingHost:
             return False
         if cue_dispatch is not None and not cue_dispatch():
             return False
+        if kind == "opening" and cue_dispatch is not None:
+            # Only a guarded rehearsal take promises the selected opening voice.
+            payload = {**payload, "tts": {**payload.get("tts", {}), "hold_opening_voice": True}}
         try:
             self._post("/human", payload)
         finally:

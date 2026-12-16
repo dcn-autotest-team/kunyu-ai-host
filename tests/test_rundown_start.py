@@ -389,6 +389,20 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
             brain.TTS_VOICE = "zh_spark_yanglan"
             self.assertFalse(dispatch())
 
+    async def test_voice_hold_is_only_for_guarded_opening_not_legacy_or_next_line(self):
+        post, _ = await self.ticket()
+        self.assertEqual((await self.submit(post))[0], 200)
+        opening = self.speak.call_args.kwargs["cue_dispatch"]
+        host = self.runner.brain
+        payload = dict(sessionid=self.sid, tts=dict(ref_file="zh_meet_f01"))
+        with patch.object(host, "_post") as send:
+            for kind, guard in (("opening", opening), ("opening", None), ("advance", opening)):
+                self.assertTrue(host._post_speech(payload, host._speech_generation, kind, guard))
+                sent = send.call_args.args[1]["tts"]
+                self.assertEqual(sent["ref_file"], "zh_meet_f01")
+                self.assertEqual(sent.get("hold_opening_voice", False), kind == "opening" and guard is not None)
+        self.assertNotIn("hold_opening_voice", payload["tts"])
+
     async def test_existing_provider_preset_outside_sample_library(self):
         name = "zh_female_lingling_uranus_bigtts"
         self.session.opt.REF_FILE = self.session.opt.programme_voice = name
