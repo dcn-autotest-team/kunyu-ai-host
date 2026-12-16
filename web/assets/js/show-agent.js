@@ -64,6 +64,8 @@
         lastAppliedRevision: null,
         hasApplied: false,
         programScene: 'avatar_live',
+        blackoutContext: null,
+        initialStageRefused: false,
 
         captionMode: 'all',
         captionVisible: true,
@@ -265,11 +267,14 @@
             st.bigscreenLocal = bigscreenOn();
         }
         window.__kunyuBigscreenToggleHook = true;
+        document.addEventListener('fullscreenchange', syncBlackoutSurface);
         window.enterBigScreen = function () {
             // 本页手动进大屏：记住本页选择，后续 state 对账不再收回（编导台
             // 真正切换 display.bigscreen 时才清掉）。
             if (!st.applyingBigscreen) st.bigscreenLocal = true;
             const result = realEnter.apply(this, arguments);
+            // enterBigScreen 先同步打开覆盖层，再等待原生全屏授权；不能先闪出节目。
+            syncBlackoutSurface();
             const after = () => {
                 try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
                 syncBigscreenClock(true);
@@ -283,6 +288,7 @@
         window.exitBigScreen = function () {
             if (!st.applyingBigscreen) st.bigscreenLocal = false;
             const result = realExit.apply(this, arguments);
+            syncBlackoutSurface();
             try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
             return result;
         };
@@ -364,6 +370,9 @@
             speaking: !!st.speaking,
             video: videoStats(),
             applied_revision: (() => {
+                // 收到黑场不等于本机正在显示它，尤其是退出大屏但节目版本没变时。
+                if (st.state?.program?.scene === 'blackout' &&
+                    (st.programScene !== 'blackout' || !isShown(document.getElementById('showBlackout')))) return null;
                 const slide = document.getElementById('stageDeckPage');
                 return slide && !slide.hidden && !(slide.complete && slide.naturalWidth) ? null : revision;
             })(),
@@ -742,7 +751,8 @@
             } catch (e) { /* ignore */ }
         } else if (scene === 'blackout') {
             setText('showBlackoutNote', data.note || '');
-            setShown(document.getElementById('showBlackout'), true);
+            if (deferHomeBlackout()) scene = 'avatar_live';
+            else setShown(document.getElementById('showBlackout'), true);
         } else if (scene === 'qa_card') {
             setText('showQaQuestion', data.question || data.text || '');
             setText('showQaAsker', data.asker || '');
@@ -1174,21 +1184,53 @@
         return params.get('program_output') !== '1' || document.fullscreenElement === document.documentElement;
     }
 
-    // 普通首页上的旧 SID 只是恢复线索，不能单凭它把一个空场投成大屏。
-    // 租约过期以服务端预检为准（快照可能保留上次租约），不按本机时间或后台可见性猜测。
-    function idlePersonalHome(state) {
-        const {avatar, meeting, stage, preflight} = state || {};
+    function personalHomeSurface() {
         return !st.viewer && !st.standby && !params.has('show_control') && !params.has('role')
             && window.isPersonalStagePage?.() === true && readConnState() === 'idle' && !readSessionId()
-            && !activeVideo()?.srcObject && !document.getElementById('audio')?.srcObject
-            && meeting?.running === false && meeting.state === null && meeting.phase === null
-            && meeting.starts_at === null && meeting.program_session_id === null
-            && state.program?.scene === 'avatar_live' && state.graphic?.program === null
+            && !activeVideo()?.srcObject && !document.getElementById('audio')?.srcObject;
+    }
+
+    // 普通首页上的旧 SID 只是恢复线索，不能单凭它把一个空场投成大屏。
+    // 租约过期以服务端预检为准（快照可能保留上次租约），不按本机时间或后台可见性猜测。
+    function idlePersonalHome(state, scene = 'avatar_live') {
+        const {avatar, meeting, stage, preflight} = state || {};
+        const ended = scene === 'blackout' && ['closed', 'ended', 'failed'].includes(meeting?.state)
+            && [null, 'closed', 'ended', 'failed'].includes(meeting.phase);
+        return personalHomeSurface() && meeting?.running === false
+            && (ended || (meeting.state === null && meeting.phase === null
+                && meeting.starts_at === null && meeting.program_session_id === null))
+            && state.program?.scene === scene && state.graphic?.program === null
             && avatar?.desired === 'disconnected' && avatar.conn === 'idle' && avatar.sessionid === null
             && avatar.speaking === false && avatar.recording === false && avatar.video?.presented === false
             && avatar.stalled === false && stage?.stale === false
-            && stage.monitor_active === false && stage.frame?.available === false
-            && Array.isArray(preflight?.checks) && preflight.checks.find(c => c?.id === 'lease')?.ok === false;
+            && stage.monitor_active === false && Array.isArray(preflight?.checks)
+            && (stage.frame?.available === false || (scene === 'blackout' && stage.frame?.available === true
+                && preflight.checks.find(c => c?.id === 'frame')?.ok === false))
+            && preflight.checks.find(c => c?.id === 'lease')?.ok === false;
+    }
+
+    // 不改节目，只区分普通入口与真实投屏。状态不全时保留安全黑场。
+    function deferHomeBlackout() {
+        const state = st.blackoutContext;
+        if (state?.display?.bigscreen !== false || bigscreenOn()) return false;
+        // 代理拒绝本页首次舞台握手，另一个主屏已回执：HTTP 轮询不是本机获准输出。
+        // 曾接入过的真实舞台断线不能走此分支，等候/观众/手动大屏也不例外。
+        if (st.initialStageRefused && !st.everConnected && state.stage?.connected === true
+                && state.stage.stale === false && Number.isSafeInteger(state.revision)
+                && state.stage.applied_revision === state.revision && state.graphic?.program === null
+                && state.avatar?.desired === 'disconnected' && typeof state.meeting?.running === 'boolean'
+                && Array.isArray(state.preflight?.checks)
+                && state.preflight.checks.find(c => c?.id === 'lease')?.ok === true)
+            return personalHomeSurface();
+        return idlePersonalHome(state, 'blackout');
+    }
+
+    function syncBlackoutSurface() {
+        if (st.state?.program?.scene !== 'blackout') return;
+        const shouldShow = !deferHomeBlackout();
+        if (isShown(document.getElementById('showBlackout')) === shouldShow) return;
+        applyProgram(st.state.program);
+        statusNow();
     }
 
     function applyBigscreen(display, fromCommand) {
@@ -1447,6 +1489,13 @@
             if (stageClip && stageAudioMeetingRunning) stageClip.meetingRunning = true;
             refreshStageClip();
         }
+        // 租约/会议/监看可能在同一节目版本内变化，只重算黑场可见性，不能重放
+        // 节目动作。WS 已获准后迟到的同版本 HTTP 对账不能撤销现场的安全遮罩。
+        if (revisionEqual && state.program?.scene === 'blackout' && st.state?.program?.scene === 'blackout'
+                && (options.stageAuthority || !st.accepted)) {
+            st.blackoutContext = readOnly ? null : state;
+            if (stale) syncBlackoutSurface();
+        }
         if (stale) {
             if (revisionEqual && options.stageAuthority && pendingPresenter &&
                     (state.lease?.id !== pendingPresenter.lease || state.lease?.control_run !== pendingPresenter.run))
@@ -1465,6 +1514,8 @@
             presenterContext(state) === probe.context;
         if (!audition) finishPresenter(false);
         if (revisionKnown) st.lastAppliedRevision = revision;
+        if (!revisionEqual || !st.blackoutContext || state.program?.scene !== 'blackout')
+            st.blackoutContext = !readOnly && state.program?.scene === 'blackout' ? state : null;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
         st.hasApplied = true;
@@ -2631,6 +2682,10 @@
             resetAudioBuffers();
             clearSyncFallback();
             const code = event && Number(event.code);
+            if (code === 4403 && !st.everConnected) {
+                st.initialStageRefused = true;
+                syncBlackoutSurface();
+            }
             if (code === 4008 || code === 4009) {
                 // 另一个舞台页在控制/已接管：本页不再空等，转为只读观众屏，
                 // 继续显示同一份节目状态（名牌/资料/字幕/安全画面）。让出舞台位

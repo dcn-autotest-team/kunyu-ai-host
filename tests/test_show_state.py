@@ -119,6 +119,24 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(snap["stage"]["online"])
         self.assertEqual(snap["preflight"]["status"], "NO-GO")
 
+    async def test_blackout_receipt_expires_on_exit_and_stage_replacement(self):
+        lease = await self._acquire()
+        await self._cmd("program_set", {"scene": "blackout"}, lease=lease, revision=0)
+        revision = self.state.snapshot()["revision"]
+        for clear in ("exit", "disconnect", "replace"):
+            with self.subTest(clear=clear):
+                self.state.update_stage_status({"applied_revision": revision})
+                self.state.update_stage_status({"conn": "idle"})
+                self.assertEqual(self.state.snapshot()["stage"]["applied_revision"], revision)
+                if clear == "exit":
+                    self.state.update_stage_status({"applied_revision": None})
+                else:
+                    self.state.set_stage_online(clear == "replace")
+                snapshot = self.state.snapshot()
+                self.assertIsNone(snapshot["stage"]["applied_revision"])
+                self.assertEqual(snapshot["revision"], revision)
+                self.assertEqual(snapshot["program"]["scene"], "blackout")
+
     async def test_monitor_seq_is_independent_of_revision(self):
         snap = self.state.snapshot(now_ms=10_000)
         self.assertFalse(snap["stage"]["monitor_active"])

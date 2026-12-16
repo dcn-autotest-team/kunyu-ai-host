@@ -987,6 +987,8 @@ class ShowState:
         # 控制面在线/离线都不再相信上一段呈现证据：hold 必须由当前这次
         # 舞台上报重新证明（hold marker 本身也要求 bridge online）。
         self._stage_presented_intent = None
+        if self._program["scene"] == "blackout":
+            self._stage_applied_revision = None
         self._avatar["video"]["presented"] = False
         if online:
             self._stage_last_seen_ms = now
@@ -1080,6 +1082,9 @@ class ShowState:
         applied = _as_int(data.get("applied_revision"))
         if applied is not None:
             self._stage_applied_revision = max(0, applied)
+        elif self._program["scene"] == "blackout" and "applied_revision" in data and data["applied_revision"] is None:
+            # 普通首页退出大屏时，黑场版本没变，但前一份上屏证据已失效。
+            self._stage_applied_revision = None
         meeting = data.get("meeting")
         if isinstance(meeting, dict):
             self.update_meeting(meeting, now_ms=now)
@@ -2038,7 +2043,12 @@ class ShowState:
                             "acked": False, "effect_ms": None, "error": None}
                 degraded = True
         else:
-            # 租约/服务端动作不涉及舞台，不因舞台离线而 degraded。
+            # 黑场接管/交还不改节目版本，但会改变普通首页是否需要显示黑场。
+            # 及时下发同版状态，不依赖语音提醒的连接，也不能冒充一次上屏回执。
+            if (online and snapshot["program"]["scene"] == "blackout"
+                    and action in ("lease_acquire", "lease_takeover", "lease_release")):
+                await self._deliver_push(deliver, snapshot)
+            # 租约/服务端动作不因舞台离线而 degraded。
             ack_meta = {"stage_online": online, "delivered": False,
                         "acked": False, "effect_ms": None, "error": None}
             if action in EFFECT_ACTIONS or action in INTERNAL_ACTIONS:

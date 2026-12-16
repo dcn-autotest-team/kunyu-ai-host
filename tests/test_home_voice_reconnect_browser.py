@@ -187,6 +187,130 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         await self.page.wait_for_function(
             "() => (window.__notices || []).includes('已重新连接')", timeout=10000)
 
+    async def _issue(self, action, *, deliver=None, **args):
+        snapshot = self.state.snapshot()
+        await self.state.execute({
+            'command_id': os.urandom(8).hex(), 'action': action, 'actor': 'director',
+            'lease_id': (snapshot['lease'] or {}).get('id'),
+            'expected_revision': snapshot['revision'], 'args': args,
+        }, deliver=deliver)
+
+    async def _retained_blackout(self):
+        await self._issue('lease_acquire')
+        await self._issue('program_set', scene='blackout')
+        await self._issue('lease_release')
+        self.state.reset_after_meeting()
+        self.assertEqual(self.state.snapshot()['program']['scene'], 'blackout')
+        self.assertIsNone(self.state.snapshot()['lease'])
+
+    async def _use_home(self):
+        await self.page.locator('#coverExperience').click()
+        self.assertIn('编排节目单', await self.page.locator('#manageDropdown :focus').inner_text())
+        await self.page.keyboard.press('Escape')
+        await self.page.locator('#manageDropdown').wait_for(state='hidden')
+
+    async def test_retained_blackout_is_not_a_home_output_receipt(self):
+        await self.open_home(self.server_url('/index.html'))
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        await self.page.locator('#coverExperience').wait_for()
+        # Real late WS delivery; the ordinary home must neither go black nor
+        # claim an output receipt, even when the server explicitly requests it.
+        await self._retained_blackout()
+        bridge = self.app[SHOW_STAGE]
+        snapshot = self.state.snapshot()
+        result = await bridge.push_confirmed_output(snapshot)
+        self.assertTrue(result['delivered'])
+        self.assertFalse(result['acked'])
+        self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+        await self._use_home()
+
+        # Entering the actual projection must paint that very same blackout.
+        await self.page.get_by_role('button', name='进入大屏模式', exact=True).click()
+        await self.page.locator('#showBlackout').wait_for()
+        self.assertEqual(await self.page.evaluate(
+            'document.elementFromPoint(innerWidth/2, innerHeight/2).id'), 'showBlackout')
+        self.assertTrue((await bridge.push_confirmed_output(snapshot))['acked'])
+        self.assertEqual(self.state.snapshot()['stage']['applied_revision'], snapshot['revision'])
+        await self.page.keyboard.press('Escape')
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+        self.assertEqual(self.state.snapshot()['program'], snapshot['program'])
+
+        await bridge.stage_ws.close(code=1001, message=b'server restart')
+        await self.page.wait_for_function('!ShowAgent.status().accepted')
+        await self.page.wait_for_function(
+            'ShowAgent.status().accepted && ShowAgent.status().applied_revision === null')
+        await self._use_home()
+        await self.page.reload()
+        await self.page.wait_for_function(
+            'window.ShowAgent && ShowAgent.status().accepted && ShowAgent.status().applied_revision === null')
+        await self._use_home()
+
+    async def test_blackout_preserved_for_real_stage_and_same_revision_takeover(self):
+        await self._retained_blackout()
+        await self.open_home(self.server_url('/index.html'))
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        bridge = self.app[SHOW_STAGE]
+        revision = self.state.snapshot()['revision']
+        # The real command must publish its own context, without a second
+        # display command, manual state injection or a running audio lane.
+        await self._issue('lease_acquire', deliver=bridge)
+        self.assertEqual(self.state.snapshot()['revision'], revision)
+        await self.page.locator('#showBlackout').wait_for()
+        self.assertTrue((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
+        await self._issue('lease_release', deliver=bridge)
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+
+        # Incomplete context is not evidence of an empty venue.
+        partial = self.state.snapshot()
+        del partial['preflight']
+        self.assertTrue(await bridge.push_state(partial))
+        await self.page.locator('#showBlackout').wait_for()
+        self.assertTrue(await bridge.push_state())
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        self.state.update_meeting({'running': True, 'state': 'live'})
+        self.assertTrue(await bridge.push_state())
+        await self.page.locator('#showBlackout').wait_for()
+        self.state.update_meeting({'running': False, 'state': 'closed'})
+        self.assertTrue(await bridge.push_state())
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self.open_home(self.server_url('/index.html?show_control=1'))
+        await self.page.locator('#showBlackout').wait_for()
+        await self.open_home(self.server_url('/index.html?role=viewer'))
+        await self.page.locator('#showBlackout').wait_for()
+
+    async def test_unregistered_home_does_not_mirror_another_stage_blackout(self):
+        await self._issue('lease_acquire', ttl_sec=90)
+        await self._issue('audio_set', muted=True)
+        await self._issue('program_set', scene='blackout')
+        primary = await self.browser.new_page()
+        self.addAsyncCleanup(primary.close)
+        await primary.goto(self.server_url('/index.html?show_control=1'))
+        await primary.wait_for_function('window.ShowAgent && ShowAgent.status().accepted')
+        bridge = self.app[SHOW_STAGE]
+        self.assertTrue((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
+        await self.open_home(self.proxy_url('/index.html'), ws_log=True)
+        await self.page.wait_for_function('''() => window.__wslog.some(r => r.close?.code === 4403)
+            && ShowAgent.status().server_muted && ShowAgent.status().applied_revision === null''')
+        self.assertFalse(await self.page.evaluate("ShowAgent.status().ever_connected"))
+        await self._use_home()
+        self.assertTrue(await primary.locator('#showBlackout').is_visible())
+        self.assertTrue((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
+
+    async def test_proxy_poll_retains_audio_safety_without_blanking_home(self):
+        await self._issue('lease_acquire')
+        await self._issue('audio_set', muted=True)
+        await self._issue('program_set', scene='blackout')
+        await self._issue('lease_release')
+        await self.open_home(self.proxy_url('/index.html'))
+        await self.page.wait_for_function(
+            "ShowAgent.status().transport === 'poll' && ShowAgent.status().server_muted")
+        self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
+        await self._use_home()
+
 
 if __name__ == '__main__':
     unittest.main()
