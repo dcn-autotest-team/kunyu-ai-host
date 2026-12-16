@@ -3,9 +3,8 @@
     const details = document.getElementById('offlineWavTrial');
     if (!details) return;
     const state = details.querySelector('summary span');
-    const retry = document.getElementById('offlineWavRetry');
     const options = details.querySelector('template')?.content.firstElementChild;
-    if (!options) { details.hidden = true; return; }
+    if (!options) { details.remove(); return; }
     const file = options.querySelector('#offlineWavFile');
     const run = options.querySelector('#offlineWavRun');
     const note = document.getElementById('offlineWavNote');
@@ -21,7 +20,7 @@
     run.after(cancel);
     let active = null;
     cancel.addEventListener('click', () => { if (active) active.abort(); });
-    let pending = false, allowed = false, busy = false, max = 0, reportUrl;
+    let allowed = false, busy = false, max = 0, reportUrl;
 
     function message(text) { note.textContent = text; }
     function clearReport() {
@@ -41,20 +40,22 @@
         file.disabled = !allowed || busy;
         run.disabled = !selectedFile();
     }
-    function unavailable(accessDenied = false) {
+    function hideEntry() {
+        details.remove();
+        clearReport();
+    }
+    function unavailable() {
         allowed = false;
         file.value = '';
         options.remove();
         clearReport();
         state.textContent = '暂不能区分发言人';
-        const next = accessDenied ? '请联系管理员确认访问权限。' :
-            '请联系管理员确认是否已开通。普通试跑请点上方「用一段录音试一遍」。';
-        message((busy ? '本次试跑未完成。' : '') + next);
+        message((busy ? '本次试跑未完成。' : '') + '暂时不能使用录音试跑，原会议没有改动。');
     }
     async function reply(response) {
         const body = await response.json().catch(() => null);
-        if (response.status === 401 || body?.code === 'unauthorized') return unavailable(true);
-        if (response.status === 403 || ['restricted', 'local_unavailable'].includes(body?.code)) {
+        if (response.status === 401 || response.status === 403 ||
+                ['unauthorized', 'restricted', 'local_unavailable'].includes(body?.code)) {
             return unavailable();
         }
         if (!response.ok || body?.code !== 0 || !body.data) {
@@ -62,42 +63,33 @@
         }
         return body;
     }
-    async function checkAvailability() {
-        if (!details.open || pending || busy) return;
-        pending = true;
-        allowed = false;
-        options.remove();
-        retry.hidden = true;
-        state.textContent = '发言人区分';
-        message('正在检查能否区分发言人…');
+    async function probe() {
         const check = new AbortController();
-        const deadline = setTimeout(() => check.abort(), 9000);
+        const deadline = setTimeout(() => check.abort(), 3000);
         try {
-            const response = await reply(await fetch(path, {
+            const response = await fetch(path, {
                 cache: 'no-store', credentials: 'same-origin', signal: check.signal,
-            }));
-            if (!response) return;
-            if (response.data.available === false) return unavailable();
-            max = response.data.max_bytes;
-            if (response.data.available !== true || !Number.isSafeInteger(max) || max <= 0) {
-                throw new Error();
+            });
+            const body = await response.json().catch(() => null);
+            if (!response.ok || body?.code !== 0 || body?.data?.available !== true) {
+                return hideEntry();
             }
+            const limit = body.data.max_bytes;
+            if (!Number.isSafeInteger(limit) || limit <= 0) return hideEntry();
+            max = limit;
             allowed = true;
-            retry.after(options);
+            note.after(options);
             state.textContent = '按发言人转写';
-            message('');
+            note.textContent = '';
+            details.hidden = false;
+            details.open = true;
+            sync();
         } catch {
-            state.textContent = '检查未完成';
-            message('暂时无法确认能否区分发言人，请检查网络后重试。');
-            retry.hidden = false;
+            hideEntry();
         } finally {
             clearTimeout(deadline);
-            pending = false;
-            sync();
         }
     }
-    details.addEventListener('toggle', checkAvailability);
-    retry.addEventListener('click', checkAvailability);
     file.addEventListener('change', () => {
         clearReport();
         const picked = file.files[0];
@@ -165,5 +157,5 @@
     });
     window.addEventListener('pagehide', () => { if (active) active.abort(); clearReport(); });
     sync();
-    details.hidden = false;
+    probe();
 })();

@@ -131,19 +131,20 @@ async def main(tmp):
         if urllib.parse.urlsplit(route.request.url).netloc not in {urllib.parse.urlsplit(direct).netloc,urllib.parse.urlsplit(public).netloc}:
             return await route.abort()
         return await route.continue_()
-    async def app_context(browser,with_token,proxied):
+    async def app_context(browser,with_token,proxied,setup=None):
         opt={"viewport":{"width":390 if proxied else 1280,"height":852},"service_workers":"block"}
         if proxied:opt["http_credentials"]={"username":BASIC[0],"password":BASIC[1]}
         c=await browser.new_context(**opt)
         await c.route("**/*", valid_url)
         pg=await c.new_page()
         pg.set_default_timeout(6000)
+        if setup:await setup(pg)
         url=(public+"/kunyu" if proxied else direct)
         await pg.goto(url+"/host.html"+("?token="+TOKEN if with_token else ""), wait_until="domcontentloaded")
         return c,pg,url
     async def open_panel(pg):
         panel=pg.locator('#offlineWavTrial')
-        await expect(panel).to_be_attached()
+        await expect(panel).to_have_count(1)
         if not await panel.is_visible():
             for label in ('收音设置','收音','音频设置'):
                 b=pg.get_by_text(label,exact=True).first
@@ -151,19 +152,7 @@ async def main(tmp):
                     await b.click()
                     if await panel.is_visible():break
         await expect(panel).to_be_visible()
-        summary=panel.locator("summary").first
-        if await summary.count() and await summary.is_visible():
-            opened=await panel.evaluate("n=>!!n.open")
-            if not opened:
-                async with pg.expect_response(lambda r:r.request.method=="GET" and "mode="+MODE in r.url) as rs:
-                    await summary.click()
-                return (await rs.value).status
-        label=pg.get_by_text('从录音试跑分节',exact=True)
-        if await label.count():
-            async with pg.expect_response(lambda r:r.request.method=="GET" and "mode="+MODE in r.url) as rs:
-                await label.first.click()
-            return (await rs.value).status
-        return None
+        await expect(pg.locator('#offlineWavFile')).to_be_enabled()
     async def grouped_case(browser,proxied=False,speaker=True):
         fixtures.ready=True;fixtures.speaker=speaker
         c,pg,url=await app_context(browser,True,proxied)
@@ -203,11 +192,15 @@ async def main(tmp):
         before=len(attempts())
         c,pg,url=await app_context(browser,auth,proxied)
         try:
-            status=await open_panel(pg)
-            await expect(pg.locator('#offlineWavNote')).to_contain_text("管理员")
-            await expect(pg.locator('#offlineWavOptions,#offlineWavFile,#offlineWavRun')).to_have_count(0)
+            await expect(pg.locator('#offlineWavTrial')).to_have_count(0, timeout=5000)
+            for label in ('收音设置','收音','音频设置'):
+                b=pg.get_by_text(label,exact=True).first
+                if await b.is_visible():await b.click()
+            await expect(pg.locator('#offlineWavOptions,#offlineWavFile,#offlineWavRun,#offlineWavRetry')).to_have_count(0)
+            text=await pg.locator('#soundSettings').inner_text()
+            assert not re.search(r"分节|主控|授权|令牌|[Tt]oken|restricted|Traceback|HTTP 403",text),text
             assert len(attempts())==before
-            print("actual page+route", "missing models" if auth else "no control authorization",status)
+            print("actual page+route", "missing models" if auth else "no control authorization", "entry removed")
         finally: await c.close()
     async def exceptions(browser):
         async def pick(pg,data):
@@ -270,41 +263,22 @@ async def main(tmp):
         finally:
             fixtures.hang=False
             await c.close()
-    async def availability_retry(browser):
+    async def availability_deadline(browser):
         fixtures.ready=True
-        c,pg,url=await app_context(browser,True,True)
-        seen=0
-        release = asyncio.Event()
-        async def delayed_first_check(route):
-            nonlocal seen
-            if route.request.method=="GET":
-                seen+=1
-                if seen==1:
-                    await release.wait()
+        release=asyncio.Event()
+        async def delayed(route,_request):
+            await release.wait()
             with contextlib.suppress(Exception):
                 await route.continue_()
+        async def route_before_load(pg):
+            await pg.route(re.compile(r"/api/host/feed\?mode=offline-speakers$"),delayed)
+        c,pg,url=await app_context(browser,True,True,route_before_load)
         try:
-            await pg.route(re.compile(r"/api/host/feed\?mode=offline-speakers$"),delayed_first_check)
-            # Exercise the real 9 s deadline; do not also shorten the successful retry.
-            panel=pg.locator("#offlineWavTrial")
-            if not await panel.is_visible():
-                for label in ("收音设置","收音","音频设置"):
-                    b=pg.get_by_text(label,exact=True).first
-                    if await b.is_visible():
-                        await b.click()
-                        if await panel.is_visible(): break
-            summary=panel.locator("summary").first
-            await summary.click()
-            note=pg.locator("#offlineWavNote")
-            await expect(note).to_contain_text("请检查网络后重试", timeout=13000)
-            release.set()
-            await expect(pg.locator("#offlineWavFile")).to_have_count(0)
-            await summary.click()
-            await pg.wait_for_function("!document.getElementById('offlineWavTrial').open")
-            await summary.click()
-            await expect(pg.locator("#offlineWavFile")).to_be_enabled()
-            assert seen>=2
-            print("proxied readiness GET deadline explained failure; reopened panel recovered")
+            await expect(pg.locator('#offlineWavTrial')).to_have_count(0, timeout=5000)
+            await expect(pg.locator('#offlineWavOptions,#offlineWavFile,#offlineWavRun')).to_have_count(0)
+            text=await pg.locator('body').inner_text()
+            assert "Traceback" not in text and "restricted" not in text
+            print("proxied readiness GET deadline removed the entry; no dead disclosure")
         finally:
             release.set()
             await c.close()
@@ -374,7 +348,7 @@ async def main(tmp):
                     await unavailable(br,False,True)
                     await signed_share(br)
                     await exceptions(br)
-                    await availability_retry(br)
+                    await availability_deadline(br)
                     await official_meeting_preempts(br)
                 finally: await br.close()
         print("original persistent minutes verified unchanged and live runner calls:",run_stub.runner.start.call_count)
