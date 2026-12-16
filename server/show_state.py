@@ -901,6 +901,25 @@ class ShowState:
         with self._lock:
             return self._preflight_data(now)
 
+    def blackout_boundary(self, sent: Optional[Dict[str, Any]] = None):
+        """同一黑场版本内影响首页显示的控制面边界，不含时间、倒计时等易变值。"""
+        with self._lock:
+            if sent is None:
+                if self._program["scene"] != "blackout":
+                    return None
+                revision, leased, meeting = self._revision, self.active_lease() is not None, self._meeting
+            else:
+                if (sent.get("program") or {}).get("scene") != "blackout":
+                    return None
+                # 快照保留过期租约，仅预检值表示发送时租约是否有效。
+                checks = (sent.get("preflight") or {}).get("checks") or []
+                leased = next((c.get("ok") for c in checks if c.get("id") == "lease"), None)
+                revision, meeting = sent.get("revision"), sent.get("meeting")
+                if not isinstance(leased, bool) or not isinstance(meeting, dict):
+                    return None
+            return (revision, leased, meeting.get("running"), meeting.get("state"), meeting.get("phase"),
+                    meeting.get("starts_at") is not None, meeting.get("program_session_id") is not None)
+
     def meeting_instance_id(self):
         """Control-plane hint only. Resolve its authority in MeetingRegistry."""
         with self._lock:
