@@ -180,8 +180,19 @@ class Show:
         page.on('console', lambda m: self.errors.append(m.text) if m.text.startswith('Forbidden:') else None)
         await page.goto(ENTRY + ('&workspace=full' if full else ''),
                         referer=BASE + '/console.html' if self.owner == 'me' else None)
-        await page.wait_for_function('window.KunyuRehearsal?.state?.revision >= 17 && window.KunyuDirectorMeetingReturn?.initialSettled')
+        await self.settled()
         return page
+
+    async def settled(self):
+        # The real app forbids unsafe-eval. Await its own readiness event rather
+        # than injecting a string predicate via wait_for_function.
+        ready = await asyncio.wait_for(self.page.evaluate("""async () => {
+          if (!window.KunyuDirectorMeetingReturn?.initialSettled)
+            await new Promise(done => document.addEventListener('kunyu:meeting-session-ready', done, {once:true}));
+          return window.KunyuDirectorMeetingReturn?.initialSettled && window.KunyuRehearsal?.state?.revision >= 17;
+        }"""), 7)
+        if not ready:
+            raise AssertionError("Missing authoritative state after meeting-session-ready")
 
     async def click(self, selector, label=None):
         loc = self.page.locator(selector)
@@ -215,6 +226,13 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 show.release.set()
                 if hasattr(show, 'context'):
                     await show.context.close()
+        # Keep Firefox touch and desktop pointer sessions in separate foreground
+        # windows. The app intentionally stops playback on visibilitychange.
+        if self.engine == 'firefox':
+            for size in VIEWS:
+                with self.subTest(browser=self.engine, size=size, **kwargs):
+                    await run(size)
+            return
         results = await asyncio.gather(*(run(size) for size in VIEWS), return_exceptions=True)
         for size, result in zip(VIEWS, results):
             with self.subTest(browser=self.engine, size=size, **kwargs):
@@ -237,6 +255,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 document.elementFromPoint(left + width/2, top + height/2) === e;
             }"""))
             await show.click('#guideNext')
+            await expect(primary).to_have_text('预览下一项')
             await show.click('#guideAudio', '试听样音')
             await expect(page.locator('#guideAudioState')).to_contain_text('仅本机播放')
             await show.click('#guideNext', '预览下一项')
@@ -378,6 +397,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click(advance, '总结与闭幕')
             await show.click(finish, '结束')
             await show.click('dialog[open] [data-a=no]')
+            await expect(page.locator('dialog[open]')).to_have_count(0)
             self.assertEqual(show.writes, [('POST', ADVANCE, '')] * 2)
             await show.click(finish, '结束')
             await show.click('dialog[open] [data-a=yes]')
@@ -392,7 +412,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click(advance, '季度回顾')
             await expect(page.locator(advance)).to_contain_text('核对')
             await page.reload()
-            await page.wait_for_function('window.KunyuDirectorMeetingReturn?.initialSettled')
+            await show.settled()
             await show.click(advance, '核对状态')
             await expect(page.locator('body')).to_contain_text('未重播')
             self.assertEqual(show.index, 0)
