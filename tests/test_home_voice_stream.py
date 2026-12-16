@@ -42,11 +42,12 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
         self.tail = ["这次", "继续吧！", "再见"]
         self.ending = b"data: [DONE]\n\n"
         self.json_fallback = False
+        self.json_choice = {"message": {"content": "兼容。"}}
 
         async def model(req):
             self.calls.append(await req.json())
             if self.json_fallback:
-                return web.json_response({"choices": [{"message": {"content": "兼容。"}}]})
+                return web.json_response({"choices": [self.json_choice]})
             stream = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
             await stream.prepare(req)
 
@@ -273,7 +274,7 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
 
     async def test_bounded_fan_out_and_history(self):
         self.hold.set()
-        self.chunks = ["测试。"] * 20 + ["填" * 1000]
+        self.chunks = ["测试。"] * 20 + ["填" * 940]  # exactly the safe history budget
         self.tail = []
         async with await self.turn() as response:
             pieces = []
@@ -284,4 +285,138 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(name, "sentence")
                 pieces.append(value["text"])
             self.assertLessEqual(len(pieces), 12)
-            self.assertEqual("".join(pieces), "".join(self.chunks)[:1000])
+            self.assertLessEqual(max(map(len, pieces)), 140)
+            self.assertEqual("".join(pieces), "".join(self.chunks))
+
+    async def collect_turn(self):
+        pieces = []
+        async with await self.turn() as response:
+            while True:
+                name, item = await asyncio.wait_for(event(response), 2)
+                if name != "sentence":
+                    self.assertEqual(await response.read(), b"")
+                    return pieces, name, item
+                pieces.append(item["text"])
+                self.assertLessEqual(len(pieces), 12)
+
+    async def test_followup_audio_can_start_before_model_finishes_long_sentence(self):
+        opening = "先看预算。"
+        pause = "再核对每个会场的音频和网络，"
+        rest = "确保所有设备已连接并且可以播放" * 9 + "。"
+        self.chunks = [opening, pause, rest[:35]]
+        self.tail = [rest[35:]]
+        async with await self.turn() as response:
+            for text in (opening, pause):
+                self.assertEqual(await asyncio.wait_for(event(response), 1),
+                                 ("sentence", {"text": text}))
+            self.assertFalse(self.hold.is_set())
+            self.hold.set()
+            pieces = []
+            while True:
+                name, item = await event(response)
+                if name == "done":
+                    break
+                self.assertEqual(name, "sentence")
+                pieces.append(item["text"])
+            self.assertEqual("".join(pieces), rest)
+            self.assertLessEqual(max(map(len, pieces)), 140)
+        # The same input, different model chunking: no mid-number cuts,
+        # duplicate text, lost syllables or fallback to a paragraph-sized WAV.
+        full = opening + pause + "会议从14:30开始，预计1,500人参加。" + rest
+        self.tail = []
+        results = []
+        for chunks in ([full], list(full), [full[:41], full[41:]]):
+            self.chunks = chunks
+            pieces, outcome, _ = await self.collect_turn()
+            self.assertEqual(outcome, "done")
+            self.assertEqual("".join(pieces), full)
+            self.assertTrue(any("14:30" in part for part in pieces))
+            self.assertTrue(any("1,500" in part for part in pieces))
+            results.append(pieces)
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0], results[2])
+
+    async def test_length_and_dropped_stream_do_not_speak_residual_or_claim_done(self):
+        self.hold.set()
+        self.chunks, self.tail = ["先看预算。"], ["再看供应商是否"]
+        for ending in (b'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n',
+                       b'data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n',
+                       b''):
+            self.ending = ending
+            pieces, outcome, item = await self.collect_turn()
+            self.assertEqual(pieces, ["先看预算。"])
+            self.assertEqual(outcome, "error")
+            self.assertEqual(item["stage"], "incomplete")
+
+    async def test_torn_sse_line_including_half_a_character_is_resumable(self):
+        self.hold.set()
+        self.chunks, self.tail = ["先看预算。"], ["再看供应商是否"]
+        for line in (b'data: {"choices":[{"delta":{"content":"next',
+                     b'data: {"choices":[{"delta":{"content":"\xe6\x95'):
+            self.ending = line
+            pieces, outcome, item = await self.collect_turn()
+            self.assertEqual(pieces, ["先看预算。"])
+            self.assertEqual((outcome, item.get("stage")), ("error", "incomplete"))
+
+    async def test_incomplete_batch_keeps_complete_sentences_only(self):
+        self.hold.set()
+        finished = "第一步。第二步。第三步。第四步。第五步。第六步。"
+        self.tail = ["还有一项还没讲"]
+        for chunks in ([finished], list(finished)):
+            for end in (b'', b'data: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'):
+                self.chunks, self.ending = chunks, end
+                pieces, outcome, item = await self.collect_turn()
+                self.assertEqual("".join(pieces), finished)
+                self.assertEqual((outcome, item.get("stage")), ("error", "incomplete"))
+
+    async def test_complete_invalid_or_filtered_frames_are_not_resumable(self):
+        self.hold.set()
+        self.chunks, self.tail = ["预算已确认。"], []
+        for line in (b'data: {bad json}\n\n',
+                     b'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n',
+                     b'data: {"choices":[{"finish_reason":"tool_calls"}]}\n\n'):
+            self.ending = line
+            pieces, outcome, item = await self.collect_turn()
+            self.assertEqual(pieces, ["预算已确认。"])
+            self.assertEqual(outcome, "error")
+            self.assertNotIn("stage", item)
+
+    async def test_overflow_and_eof_at_exact_cap_are_never_success(self):
+        self.hold.set()
+        self.tail = []
+        for chunks, end in ((["语" * 1000], b""),
+                            (["语" * 1001], b"data: [DONE]\n\n"),
+                            (["语" * 1000, "续"], b"data: [DONE]\n\n")):
+            self.chunks, self.ending = chunks, end
+            pieces, outcome, item = await self.collect_turn()
+            self.assertEqual(outcome, "error")
+            self.assertEqual(item["stage"], "incomplete")
+            self.assertLessEqual(len("".join(pieces)), 1000)
+            self.assertNotIn("续", "".join(pieces))
+
+    async def test_finish_only_event_and_usage_do_not_abort_complete_sentence(self):
+        self.hold.set()
+        self.chunks, self.tail = ["已说完。"], []
+        self.ending = (b'data: {"choices":[{"finish_reason":"stop"}]}\n\n'
+                       b'data: {"choices":[],"usage":{}}\n\ndata: [DONE]\n\n')
+        self.assertEqual(await self.collect_turn(), (["已说完。"], "done", {}))
+        self.assertEqual(self.calls[0]["max_tokens"], 450)
+        instruction = self.calls[0]["messages"][0]["content"]
+        self.assertIn("你不能控制会议", instruction)
+        self.assertNotIn("自然简短地回答", instruction)
+
+    async def test_incomplete_json_fallback_and_direct_turn(self):
+        self.json_fallback = True
+        self.json_choice = {"message": {"content": "先看预算。再看供应商是否"}, "finish_reason": "length"}
+        pieces, outcome, item = await self.collect_turn()
+        self.assertEqual(pieces, ["先看预算。"])
+        self.assertEqual(outcome, "error")
+        self.assertEqual(item["stage"], "incomplete")
+        for choice in (self.json_choice, {"message": {"content": "语" * 1001}, "finish_reason": "stop"}):
+            self.json_choice = choice
+            async with self.session.post(self.path, headers={**self.headers, "Accept": "application/json"},
+                                         json=relay.MSG) as response:
+                self.assertEqual(response.status, 503)
+                body = await response.json()
+                self.assertEqual(body["reason"], "incomplete")
+                self.assertNotIn("text", body)

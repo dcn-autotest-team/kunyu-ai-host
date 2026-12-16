@@ -82,7 +82,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.deferred_tts.set()
         self.prompts, self.synth, self.packets = [], [], []
         self.meeting = False
-        self.fail = False
+        self.fail_turn = False
         html = (ROOT / "web/index.html").read_text(encoding='utf-8')
         markup = [re.search(pattern, html, re.S)[0] for pattern in (
             r'<link rel="stylesheet" href="assets/css/home-voice-chat\.css[^"]*">',
@@ -120,7 +120,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({'text': '新回答。'})
             stream = web.StreamResponse(headers={'Content-Type': 'text/event-stream; charset=utf-8'})
             await stream.prepare(request)
-            if self.fail:
+            if self.fail_turn:
                 await stream.write(b'event: error\ndata: {}\n\n')
                 return stream
             first = ': beat\r\n\r\nevent: sentence\r\ndata: {"text":"第一句。"}\r\n\r\n'.encode()
@@ -264,7 +264,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.page.evaluate('tracks.every(t=>t.readyState==="ended")'))
 
     async def test_sse_error_does_not_play_or_leave_mic_open(self):
-        self.fail = True
+        self.fail_turn = True
         await self.question()
         await self.phase('error')
         self.assertFalse(self.synth)
@@ -276,9 +276,28 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.release.set()
         await self.question()
         await self.phase('reply')
-        await self.phase('listen')
-        await self.page.wait_for_timeout(380)
-        await self.page.evaluate('say(4,.17,.16); quiet()')
+        # Locator polling can add a half-second before the timer starts,
+        # accidentally injecting *outside* the 768ms legacy echo window.
+        # Schedule from the actual handoff in the page on the render clock.
+        await self.page.evaluate("""() => {
+          const dialog = document.querySelector('#homeVoiceChat');
+          const listener = new MutationObserver(() => {
+            if (dialog.dataset.callPhase !== 'listen') return;
+            listener.disconnect();
+            const ctx = framesOut.at(-1).source.context, end = ctx.currentTime;
+            function injectTail() {
+              const elapsed = ctx.currentTime - end;
+              if (elapsed < .380) return setTimeout(injectTail, 4);
+              window.echoLagMs = elapsed * 1000;
+              say(4,.17,.16); quiet();
+            }
+            injectTail();
+          });
+          listener.observe(dialog, {attributes:true, attributeFilter:['data-call-phase']});
+        }""")
+        await self.page.wait_for_function('Number.isFinite(window.echoLagMs)')
+        lag = await self.page.evaluate('echoLagMs')
+        self.assertTrue(380 <= lag <= 480, f"invalid echo injection time: {lag:.1f} ms")
         await self.page.wait_for_timeout(100)
         self.assertEqual(len(self.packets), 1)
         self.assertEqual(len(self.prompts), 1)

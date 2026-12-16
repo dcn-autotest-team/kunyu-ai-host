@@ -145,7 +145,9 @@
     const s = session;
     if (!s) return;
     session = null;
+    clearCandidate(s);
     cancelAnswer(s);
+    s.replyGain?.disconnect();
     s.reference = s.room = null; s.rendered.length = 0; s.pre = [];
     if (interrupt) interrupt.hidden = true;
     if (nextTurn) nextTurn.hidden = true;
@@ -259,10 +261,13 @@
     turn.line.item.append(statusBadge(label));
     log.scrollTop = log.scrollHeight;
   }
-  function listen(s) {
-    if (s.room) { s.room.votes.length = 0; s.room.linked = undefined; }
+  function resetInput(s) {
+    if (s.room) { s.room.votes.length = 0; s.room.support = s.room.linked = undefined; }
     s.listenAfter = s.ctx.currentTime;
     s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
+  }
+  function listen(s) {
+    resetInput(s);
     phase(s, 'listen', '正在听，请说话…');
   }
   // Event-demo fallback, not an acoustic classifier. One second of late
@@ -291,6 +296,7 @@
     s.timer = setTimeout(() => afterPlayout(s, show), Math.max(16, Math.ceil(wait)));
   }
   function handoff(s, label) {
+    if (s.candidate) return phase(s, 'recognize', s.candidate.waiting ? '正在识别…' : '正在听，请说话…');
     if (!turnDemo) return listen(s);
     // No mic data or voice detector can reopen the listener. Even a tap
     // to STOP the current reply never grants a new turn.
@@ -756,9 +762,138 @@
   function wings(rms) {
     dlg.style?.setProperty('--voice-level', Math.min(1, rms * 8).toFixed(2));
   }
+  // A loud microphone is not proof of a new speaker. In particular the
+  // no-reference interval (thinking or a gap in TTS) used to treat any five
+  // loud blocks, even fan hiss or mains hum, as an irrevocable interruption.
+  function voiceLike(data, rms) {
+    let edges = 0, bend = 0, prev = data[1] - data[0];
+    for (let i = 2; i < data.length; i++) {
+      const d = data[i] - data[i-1];
+      edges += d*d; bend += (d-prev)**2; prev = d;
+    }
+    const power = rms*rms*data.length;
+    // Only reject a smooth, near-sinusoidal rumble, not a low-pitched voice
+    // with consonants/harmonics. Broadband impulses alone have no vote.
+    return edges < .9*power && (edges > .0028*power || bend > .008*edges);
+  }
+  function connectAnswer(s, node) {
+    if (!s.playbackId) {
+      node.connect(s.ctx.destination);
+      node.connect(s.input, 0, 1);
+      return;
+    }
+    // One gain, shared by all queued sources. The acoustic reference must
+    // match what is heard, including the volume ramp, not pre-fader audio.
+    if (!s.replyGain) {
+      const gain = s.replyGain = s.ctx.createGain();
+      gain.gain.value = s.candidate && !s.candidate.waiting ? .30 : 1;
+      gain.connect(s.ctx.destination);
+      gain.connect(s.input, 0, 1);
+    }
+    node.connect(s.replyGain);
+  }
+  function duck(s, volume) {
+    const gain = s.replyGain?.gain;
+    if (!gain) return;
+    const now = s.ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(volume, now, volume < 1 ? .019 : .04);
+  }
+  function clearCandidate(s) {
+    const c = s.candidate;
+    if (!c) return;
+    s.candidate = null;
+    clearTimeout(c.timer);
+    clearTimeout(c.restore);
+    if (c.playback && !c.waiting && s === session) {
+      // A tap while still speaking also closes this ASR segment. Its late
+      // tagged final cannot be mistaken for a subsequent question.
+      try { c.ws.send(JSON.stringify({is_speaking:false})); } catch (_) {}
+    }
+    duck(s, 1);
+    resetInput(s);
+  }
+  function startCandidate(s, onset) {
+    // Only negotiate this on the paired, ordinary home page. Legacy servers
+    // do not tag ASR finals, so they cannot safely demultiplex a late result.
+    const id = s.intentSeq = (s.intentSeq || 0) + 1;
+    s.candidate = {turn:s.turn, id, ws:s.ws, onset, waiting:false,
+      frames:onset.reduce((n, part) => n + part.length, 0), quiet:0};
+    s.pre = [];
+    // While awaiting SSE headers do not cancel the answer or bind its
+    // successor to the previous ID. Hold at most one normal-sized utterance.
+    if (!s.turn.pendingGate) openCandidate(s);
+  }
+  function openCandidate(s) {
+    const c = s.candidate;
+    if (!s.playbackId) return clearCandidate(s);
+    c.playback = s.playbackId;
+    c.ws.send(JSON.stringify({is_speaking:true, wav_name:'home-chat', mode:'2pass', itn:true,
+      playback_id:c.playback, candidate_id:c.id, barge_candidate:true}));
+    for (const part of c.onset) {
+      if (!sendPcm(c, part)) return dismissCandidate(s);
+    }
+    c.onset = null;
+    if (c.waiting) return submitCandidate(s);
+    duck(s, .30);
+  }
+  function captureCandidate(s, data, rms) {
+    const c = s.candidate;
+    if (c.waiting) return;
+    // Keep a new speaker's syllables but not an entire loudspeaker tail.
+    // Otherwise the answer itself prevents this ASR utterance from ending.
+    const fit = rms > .012 && s.room.left > 0 ? echoFit(s.room, data) : null;
+    const echo = fit && (fit.linked || fit.share >= .65);
+    const residual = rms * Math.sqrt(Math.max(0, 1 - (fit?.share || 0)));
+    const speech = !echo && residual > .018 && voiceLike(data, rms);
+    const pcm = new Int16Array(data.length);
+    // Endpoint voting must not filter out unvoiced consonants or quiet speech.
+    if (!echo) for (let i=0; i<data.length; i++)
+      pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
+    if (c.onset) c.onset.push(pcm);
+    else if (!sendPcm(c, pcm)) return dismissCandidate(s);
+    c.frames += data.length;
+    c.quiet = speech ? 0 : c.quiet + data.length;
+    if (c.quiet < 8192 && c.frames < 16 * 16000) return;
+    c.waiting = true;
+    if (c.playback) submitCandidate(s);
+  }
+  function submitCandidate(s) {
+    const c = s.candidate;
+    sendPcm(c, new Int16Array(0), true);
+    c.ws.send(JSON.stringify({is_speaking:false}));
+    if (!s.turn) phase(s, 'recognize', '正在识别…');
+    // Let a prompt ASR verdict arrive without a volume rebound. Slow
+    // recognition must not leave the original answer permanently quiet.
+    c.restore = setTimeout(() => { if (s.candidate === c) duck(s, 1); }, 800);
+    c.timer = setTimeout(() => {
+      if (s === session && s.candidate === c) dismissCandidate(s);
+    }, 30000);
+  }
+  function dismissCandidate(s) {
+    clearCandidate(s);
+    if (!s.turn) listen(s);
+  }
+  async function candidateResult(s, value) {
+    const c = s.candidate;
+    if (!c?.waiting || value.playback_id !== c.playback || value.candidate_id !== c.id ||
+        s.playbackId !== c.playback || (s.turn && s.turn !== c.turn)) return;
+    const text = typeof value.text === 'string' ? value.text.trim() : '';
+    const compact = text.replace(/[\s\p{P}]/gu, '');
+    if (value.error || value.suppressed || !compact || /^[嗯啊哦呃唔呀哈喔]{1,4}$/.test(compact))
+      return dismissCandidate(s);
+    clearCandidate(s);
+    // The original answer can finish naturally while ASR is running. Never
+    // retroactively mark it as cut off, nor cancel a later answer in its place.
+    if (s.turn === c.turn) cancelAnswer(s, true);
+    if (value.action === 'barge_in' || /^(停下|停一下|停下来|停止|打断|住口|别说了|停)$/.test(compact))
+      return listen(s);
+    await answer(s, text);
+  }
   function cancelAnswer(s, continuing = false) {
     const turn = s.turn;
     if (!turn) return;
+    clearCandidate(s);
     s.turn = null;  // invalidate callbacks before stopping any audio or network I/O
     if (s.play) {
       const out = s.play;
@@ -783,7 +918,7 @@
     if (!eligible()) return sync();
     // Keep both timelines aligned across recognition and sentence gaps.
     const playbackRms = output ? rememberOutput(s, output) : speaker(s);
-    if ((!s.turn && s.phase !== 'listen') || (Number.isFinite(at) && at+.064 <= s.listenAfter)) return;
+    if ((!s.turn && !s.candidate && s.phase !== 'listen') || (Number.isFinite(at) && at+.064 <= s.listenAfter)) return;
     if (turnDemo) {
       if (s.turn) {
         // No VAD, pre-roll or ASR while thinking, playing, or between sentences.
@@ -800,9 +935,10 @@
     const rms = level(data);
     if (s.play) wings(playbackRms);
     else if (!s.turn) wings(rms);
+    if (s.candidate) return captureCandidate(s, data, rms);
     const tail = !s.turn && !s.talking && s.rendered.length > 0;
     const threshold = s.turn ? Math.min(.045, Math.max(.022, playbackRms * .30)) : .012;
-    const voiced = rms > threshold;
+    const voiced = rms > threshold && (!s.turn || !output || voiceLike(data, rms));
     const protectedFrame = output && !s.talking && s.room.left > 0;
     const reject = !protectedFrame && (s.play && s.tapOnly ? 'echo' :
       !s.talking && rms > .012 && speakerMatch(s, data, rms));
@@ -824,6 +960,11 @@
       // the reference or a pre-roll longer than the existing eight frames.
       remember(s, pcm, 8);
       if (!newSpeaker(s, data, rms, voiced)) return;
+      if (s.turn && (s.playbackId || s.turn.pendingGate)) {
+        // Quiet lead-ins can precede the first positive vote by more than
+        // one block. Preserve the original, bounded eight-block onset.
+        return startCandidate(s, s.pre);
+      }
       s.room.votes.length=0;
       if (s.turn) {
         const onset=s.pre;
@@ -836,6 +977,7 @@
       // A tap still stops immediately. A new, distinct voice may also start
       // during the short echo tail; this is not a fixed post-reply mute.
       if (s.interruptSamples < (s.turn ? 5120 : 3072)) return;
+      if (s.turn && (s.playbackId || s.turn.pendingGate)) return startCandidate(s, s.pre);
       if (s.turn) {
         const onset = s.pre;
         cancelAnswer(s, true);
@@ -847,7 +989,9 @@
     if (!s.talking) {
       if (!voiced) return;
       s.talking = true;
-      s.ws.send(JSON.stringify({is_speaking:true, wav_name:'home-chat', mode:'2pass', itn:true}));
+      const config = {is_speaking:true, wav_name:'home-chat', mode:'2pass', itn:true};
+      if (s.playbackId) Object.assign(config, {playback_id:s.playbackId, playback_finished:true});
+      s.ws.send(JSON.stringify(config));
       for (const part of s.pre) {
         if (!sendPcm(s, part)) return fail(s, '语音连接过慢，麦克风已关闭。');
       }
@@ -903,6 +1047,8 @@
     return response;
   }
   function streamError(item) {
+    if (item?.stage === 'incomplete')
+      return Object.assign(Error('回答未说完，请重试。'), {incomplete:true});
     return Error(item?.stage === 'voice' ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
   }
   // One frame parser for live SSE and for a proxy that rewrites the content
@@ -924,44 +1070,36 @@
     return {event, item};
   }
   async function* sentences(response, allowOpening) {
-    if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
-      // Keep the old JSON service operational during a staggered rollout.
-      const body = await response.text();
-      let legacy = null;
-      try { legacy = JSON.parse(body); } catch (_) { legacy = null; }
-      if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
-        const text = typeof legacy.text === 'string' ? legacy.text
-          : typeof legacy.content === 'string' ? legacy.content : '';
-        if (!text.trim()) throw Error('没有收到有效回复。');
-        yield {event:'sentence', text};
-        return;
-      }
-      // A proxy may still deliver SSE text after rewriting Content-Type.
-      let count = 0;
-      for (const block of body.split(/\r?\n\r?\n/)) {
-        if (!block.trim()) continue;
-        const packet = sseFrame(block, allowOpening);
-        if (!packet) continue;
-        if (packet.event === 'done') return;
-        if (packet.event === 'error') throw streamError(packet.item);
-        if (packet.event !== 'sentence' && packet.event !== 'opening') continue;
-        if (++count > 128) throw Error('回答内容过长，请重试。');
-        yield {...packet.item, event:packet.event};
-      }
-      if (!count) throw Error('没有收到有效回复。');
-      return;
-    }
+    // A relay may rewrite Content-Type. Do not buffer a whole SSE turn in
+    // response.text() or drop its inline audio. Only the legacy JSON object
+    // waits for EOF; both SSE paths use the same limits and mandatory done.
+    let format = /^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '') ? 'sse' : '';
+    if (!response.body) throw Error('没有收到有效回复。');
     const reader = response.body.getReader();
     const utf8 = new TextDecoder();
-    let pending = '', bytes = 0, packets = 0;
+    let pending = '', bytes = 0, packets = 0, clauses = 0, legacyBytes = 0;
     try {
       while (true) {
         const {value, done} = await reader.read();
-        if (done) throw Error('回答中途断开，请重试。');
+        if (done) {
+          if (format !== 'json') throw Error('回答中途断开，请重试。');
+          let legacy;
+          try { legacy = JSON.parse(pending + utf8.decode()); }
+          catch (_) { throw Error('回复格式异常，请重试。'); }
+          const text = typeof legacy?.text === 'string' ? legacy.text : legacy?.content;
+          if (typeof text !== 'string' || !text.trim()) throw Error('没有收到有效回复。');
+          yield {event:'sentence', text};
+          return;
+        }
         // Count text and optional opening media separately. 64 KiB
         // remains the limit on response text, including heartbeats.
         if (value.length > 2 * 1024 * 1024) throw Error('语音数据无效。');
         pending += utf8.decode(value, {stream:true});
+        if (!format && pending.trimStart()) format = pending.trimStart()[0] === '{' ? 'json' : 'sse';
+        if (format !== 'sse') {
+          if ((legacyBytes += value.length) > 65536) throw Error('回答内容过长，请重试。');
+          continue;
+        }
         const blocks = pending.split(/\r?\n\r?\n/);
         pending = blocks.pop();
         if (pending.length > 65536) throw Error('回答内容过长，请重试。');
@@ -975,6 +1113,8 @@
           if (!packet) continue;
           if (packet.event === 'done') return;
           if (packet.event === 'error') throw streamError(packet.item);
+          if (['sentence','opening'].includes(packet.event) && ++clauses > 128)
+            throw Error('回答内容过长，请重试。');
           yield {...packet.item, event:packet.event};
         }
       }
@@ -985,8 +1125,7 @@
   }
   function playSentence(s, turn, audio, text) {
     const out = s.ctx.createBufferSource();
-    out.buffer = audio; out.connect(s.ctx.destination);
-    out.connect(s.input, 0, 1);
+    out.buffer = audio; connectAnswer(s, out);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
     phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续' : s.tapOnly ? presenterName + '正在回答，点按打断' : presenterName + '正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
@@ -1012,30 +1151,36 @@
   // The normal worklet pairs these sources with the microphone *as
   // rendered*, including silence and cancellation. Never simulate the echo
   // reference from received (but possibly unplayed) network packets.
-  function openingPlayer(s, turn, text, channels, seconds, prior) {
+  function pairedPlayer(s, turn, text, channels, seconds, prior) {
     const rate = 16000, width = channels * 2;
     if (!s.room || ![1,2].includes(channels) || !Number.isFinite(seconds) ||
         seconds < 0 || seconds > 20) throw Error('语音格式无效。');
     // One clock and one stop handle across clause boundaries. Queue the
     // next audio sample-accurately, but don't show/remember unplayed text.
     const player = s.play || {
-      next:0, nodes:new Set(),
+      next:0, nodes:new Set(), waiting:new Set(),
       stop() { for (const node of this.nodes) node.stop(); },
       disconnect() { for (const node of this.nodes) node.disconnect(); this.nodes.clear(); }
     };
     const pending = [];
     let queued = 0, total = 0, first = 0, initial = 0, left = 0;
-    let started = false, complete = false, finish;
+    let started = false, complete = false, partial = false, finish;
     const played = new Promise(resolve => { finish = resolve; });
     const active = () => session === s && s.turn === turn && eligible();
     function ended() {
       if (!complete || left || !active() || s.play !== player) return;
-      turn.heard += text;
-      if (!player.nodes.size) {
-        s.play = null;
-        phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
-      }
-      finish();
+      // Audio processing and delivery of JS end events have different
+      // clocks. A late callback must not reorder history or drop a clause.
+      prior.then(() => {
+        if (!active() || s.play !== player || !player.waiting.delete(finish)) return;
+        if (!partial) turn.heard += text;
+        if (!player.waiting.size) {
+          endOfPlayout(s);
+          s.play = null;
+          phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        }
+        finish();
+      });
     }
     function flush(pace) {
       if (!queued || !active()) return;
@@ -1049,17 +1194,6 @@
         const enough = seconds && elapsed >= .45 &&
           queued / rate + seconds * supply * .8 >= seconds + .15;
         if (!complete && (queued < .6 * rate || (supply < 1.08 && !enough))) return;
-        started = true;
-        s.play = player;
-        s.tapOnly = s.aecOff || s.ctx.sampleRate !== rate;
-        const previous = turn.finish;
-        turn.finish = () => { previous?.(); finish(); };
-        prior.then(() => {
-          if (!active() || s.play !== player) return;
-          phase(s, 'reply', s.tapOnly ? presenterName + '正在回答，点按打断' : presenterName + '正在回答，可直接插话',
-            35000, '音频未能播放，麦克风已关闭。');
-          say(turn, text);
-        });
       }
       const audio = s.ctx.createBuffer(channels, queued, rate);
       const samples = Array.from({length:channels}, (_, c) => audio.getChannelData(c));
@@ -1072,18 +1206,58 @@
         }
       }
       pending.length = queued = 0;
+      schedule(audio);
+    }
+    function schedule(audio) {
       const node = s.ctx.createBufferSource();
       node.buffer = audio;
-      node.connect(s.ctx.destination);
-      node.connect(s.input, 0, 1);
+      connectAnswer(s, node);
+      // The render thread can be several quanta ahead of the control clock.
+      // Reserve four 128-frame blocks at 16 kHz only at the start of a turn,
+      // not for each sentence or after a network underrun.
+      const lead = !player.next && !turn.heard ? .032 : .008;
+      const start = Math.max(player.next, s.ctx.currentTime + lead);
+      node.onended = () => { node.disconnect(); player.nodes.delete(node); left--; ended(); };
+      // A rejected start has no onended callback. Do not leave an unplayable
+      // source in the queue or announce its text before start succeeds.
+      try { node.start(start); }
+      catch (error) { node.disconnect(); throw error; }
+      player.next = start + audio.duration;
       player.nodes.add(node);
       left++;
-      node.onended = () => { node.disconnect(); player.nodes.delete(node); left--; ended(); };
-      player.next = Math.max(player.next, s.ctx.currentTime + .008);
-      node.start(player.next);
-      player.next += audio.duration;
+      if (!started) {
+        started = true;
+        s.play = player;
+        s.tapOnly = s.aecOff || s.ctx.sampleRate !== rate;
+        player.waiting.add(finish);
+        turn.finish = () => {
+          for (const resolve of player.waiting) resolve();
+          player.waiting.clear();
+        };
+        prior.then(() => {
+          if (!active() || s.play !== player) return;
+          phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续'
+            : s.tapOnly ? presenterName + '正在回答，点按打断' : presenterName + '正在回答，可直接插话',
+            35000, '音频未能播放，麦克风已关闭。');
+          say(turn, text);
+        });
+      }
     }
     return {
+      wave(audio) {
+        complete = true;
+        schedule(audio);
+        return played;
+      },
+      // Transport loss must not chop PCM already scheduled on the device.
+      // Never flush an incomplete prebuffer or remember it as a full clause.
+      // A deliberate stop still settles this wait and stops every source.
+      drain() {
+        if (!started) return prior;
+        complete = partial = true;
+        ended();
+        return played;
+      },
       append(data, pace) {
         const raw = atob(data);
         if (!raw.length || raw.length % width || raw.length > 2400 * width ||
@@ -1094,6 +1268,8 @@
       },
       end() {
         if (!total) throw Error('没有收到有效语音。');
+        if (seconds && Math.abs(total - Math.round(seconds * rate)) > 1)
+          throw Error('语音中途断开，请重试。');
         complete = true;
         flush();
         ended();
@@ -1107,7 +1283,9 @@
     const user = {role:'user',content:transcript.slice(0,1000)};
     line('你', user.content);
     const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
-    s.turn = turn; s.pre = []; s.talking = false; s.interruptSamples = 0;
+    s.turn = turn;
+    s.playbackId = null;
+    resetInput(s);  // fence out worklet blocks captured before this answer
     const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
     let playing = Promise.resolve(), opening;
@@ -1115,9 +1293,15 @@
       const link = navigator.connection;
       const stream = !!s.room && !link?.saveData;
       const request = {messages:turn.history};
+      turn.pendingGate = !!s.room && !turnDemo;
+      if (turn.pendingGate) request.playback_gate = 'v1';
       if (stream) request.opening_audio = 'wav-v1';
       const response = await post(turn, 'api/home-chat/turn', request);
       if (!active()) return;
+      const gate = request.playback_gate && response.headers.get('X-Kunyu-Playback-Id');
+      if (gate && /^[0-9a-f]{32}$/.test(gate)) s.playbackId = gate;
+      turn.pendingGate = false;
+      if (s.candidate) openCandidate(s);
       let length = 0, inline = stream ? 2 : 0;
       for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream)) {
         if (!active()) return;
@@ -1144,7 +1328,7 @@
         if (!s.play && s.phase !== 'prepare') phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
         if (event === 'opening') {
           inline--;
-          opening = openingPlayer(s, turn, reply, channels, seconds, playing);
+          opening = pairedPlayer(s, turn, reply, channels, seconds, playing);
           continue;
         }
         inline = 0;
@@ -1155,9 +1339,21 @@
         if (!active()) return;
         const audio = await s.ctx.decodeAudioData(wav);
         if (!active()) return;
-        await playing;
-        if (!active()) return;
-        playing = playSentence(s, turn, audio, reply);
+        if (s.room && (!s.play || s.play.nodes) && audio.sampleRate === 16000 &&
+            audio.numberOfChannels <= 2 && audio.duration <= 20) {
+          // Schedule a decoded preview on the same render clock as inline
+          // PCM. Waiting for onended before start() adds main-thread jitter.
+          // Backpressure: don't request a third WAV until this one is current.
+          const prior = playing;
+          playing = pairedPlayer(s, turn, reply, audio.numberOfChannels, audio.duration, prior).wave(audio);
+          await prior;
+          if (!active()) return;
+        } else {
+          // Legacy unpaired worklets still need one explicit speaker reference.
+          await playing;
+          if (!active()) return;
+          playing = playSentence(s, turn, audio, reply);
+        }
       }
       if (opening) throw Error('语音中途断开，请重试。');
       await playing;
@@ -1169,9 +1365,20 @@
     } catch (error) {
       // A failed speculative next sentence must not cut off good audio.
       // Explicit stop, role loss and interruption still settle this immediately.
-      await playing;
-      if (session === s && s.turn === turn)
-        fail(s, error.name === 'Error' ? error.message : '这一轮对话未能完成。');
+      await (opening ? opening.drain() : playing);
+      if (!active()) return;
+      // Only an explicit upstream length/continuation signal is resumable.
+      // Network, authorization and synthesis failures still close capture.
+      if (error.incomplete && !opening && turn.heard) {
+        mark(turn, '未说完');
+        s.history = [...turn.history,{role:'assistant', content:turn.heard}];
+        s.turn = null;
+        handoff(s, '回答未说完，麦克风已暂停');
+        if (!turnDemo && !s.candidate) status.textContent = '回答未说完，可以说“继续”';
+        return;
+      }
+      if (turn.line && !turn.line.mark) mark(turn, '未播完');
+      fail(s, error.name === 'Error' ? error.message : '这一轮对话未能完成。');
     }
   }
   function returnedFromPrompt(s) {
@@ -1280,9 +1487,18 @@
       ws.onopen = () => { if (s === session) listen(s); };
       ws.onerror = ws.onclose = () => fail(s,'语音识别连接已断开。');
       ws.onmessage = async event => {
-        if (s !== session || s.phase !== 'recognize') return;
+        if (s !== session || (!s.candidate && s.phase !== 'recognize')) return;
         try {
-          const value = JSON.parse(event.data); if (!value.is_final) return;
+          let value;
+          try { value = JSON.parse(event.data); }
+          catch (error) {
+            if (!s.candidate) throw error;
+            return s.candidate.waiting && dismissCandidate(s);
+          }
+          if (!value?.is_final) return;
+          if (value.candidate_id !== undefined || value.playback_id !== undefined)
+            return await candidateResult(s, value);
+          if (s.candidate) return s.candidate.waiting && dismissCandidate(s);
           if (value.error) throw Error('没有成功识别这段语音。');
           await answer(s, String(value.text || '').trim());
         } catch (_) { fail(s, '没有成功识别这段语音，请重新开始。'); }

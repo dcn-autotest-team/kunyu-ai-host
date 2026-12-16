@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import time
 from urllib.parse import urlsplit
 
@@ -21,25 +22,59 @@ from utils.logger import logger
 from utils.presenter_identity import PRESENTER_NAME
 
 
-async def _json_answer(res):
+_REPLY_LIMIT = 1000  # UI/history contract: Unicode code points per response
+_MAX_PIECES = 12  # cap speculative synthesis and keep PlaybackGate history bounded
+_VOICE_PROMPT = (
+    f"你是语音助手{PRESENTER_NAME}。自然口语，不用标题和表格。问候、简单问题或要求简答时一两句即可。"
+    "解释、比较或建议先给结论，再讲清理由、做法或例子；多个问题逐项答全。"
+    "用有标点的短句，说完整再收尾。用户说继续时接着讲，不重复。你不能控制会议。"
+)
+
+
+class _IncompleteReply(ValueError):
+    """The provider or reply budget cut the answer short, not a normal stop."""
+
+
+def _finish_reason(choice):
+    if not isinstance(choice, dict):
+        raise ValueError
+    reason = choice.get("finish_reason")
+    if reason not in (None, "", "stop", "length"):
+        raise ValueError  # never read a tool or filtered output as an answer
+    return reason
+
+
+async def _json_choice(res):
     raw = bytearray()
     async for chunk in res.content.iter_chunked(4096):
         raw.extend(chunk)
         if len(raw) > 65536:
             raise ValueError
-    content = json.loads(raw)["choices"][0]["message"]["content"]
+    choice = json.loads(raw)["choices"][0]
+    reason = _finish_reason(choice)
+    content = choice["message"]["content"]
     if not isinstance(content, str):
         raise ValueError
     content = content.split("</think>")[-1].strip()
     if not content or "<think>" in content:
         raise ValueError
-    return _plain_text(content)[:1000]
+    return _plain_text(content), reason
+
+
+async def _json_answer(res):
+    text, reason = await _json_choice(res)
+    if reason == "length" or len(text) > _REPLY_LIMIT:
+        raise _IncompleteReply
+    return text
 
 
 async def _model_deltas(res):
     """OpenAI-compatible streaming chat; never read reasoning/tool deltas aloud."""
     if res.content_type == "application/json":  # provider ignored stream=True
-        yield await _json_answer(res)
+        text, reason = await _json_choice(res)
+        yield text
+        if reason == "length":
+            raise _IncompleteReply
         return
     if res.content_type != "text/event-stream":
         raise ValueError
@@ -53,18 +88,27 @@ async def _model_deltas(res):
         value = raw[5:].strip()
         if value == b"[DONE]":
             return
+        # readline returns a non-terminated final line on EOF. It can end
+        # halfway through JSON or even a UTF-8 character. Never parse or say it.
+        if not raw.endswith((b"\n", b"\r")):
+            raise _IncompleteReply
         item = json.loads(value)
         choices = item["choices"]
         if choices == []:  # optional usage event
             continue
-        delta = choices[0]["delta"]
+        choice = choices[0]
+        reason = _finish_reason(choice)
+        # Some compatible engines send a separate finish-only event.
+        delta = choice.get("delta") if reason else choice["delta"]
         text = delta.get("content") if isinstance(delta, dict) else None
         if text is not None and not isinstance(text, str):
             raise ValueError
         if text:
             yield text
-    # Do not convert a dropped upstream into a successful completed turn.
-    raise ValueError
+        if reason == "length":
+            raise _IncompleteReply
+    # A dropped stream is not a successful completion, even at the text cap.
+    raise _IncompleteReply
 
 
 # ASR may add a question mark to a fragment such as “请问今天的会议？”.
@@ -76,13 +120,51 @@ _EXPLICIT_QUESTION = re.compile(
 _SHORT_OPENING = re.compile(r"[\u3400-\u9fff]{5,8}，")
 # A delta can end at the colon in 14:30 or the comma in 1,500.
 _OPENING_PAUSE = re.compile(r"(?<!\d)[，,：:](?!\d)")
+_SENTENCE_END = re.compile(r"[。！？!?；;\n]|\.(?=\s)")
+_WORD_BREAK = re.compile(r"\s|[\u3400-\u9fff](?=[\u3400-\u9fff])")
+
+
+def _piece_end(text, sent, count, early_question):
+    """Choose the next TTS boundary, regardless of the model's delta sizes."""
+    remaining = _MAX_PIECES - sent - 1
+    if not remaining:
+        return None  # the last packet is flushed only on a confirmed end
+    # Don't use up the entire request budget on tiny early list items, leaving
+    # hundreds of characters in the last WAV. Reserve ~128 chars per packet.
+    floor = max(1, _REPLY_LIMIT - count - remaining * 128)
+    limit = 40 if sent < 2 else max(56, floor + 12)
+    end = _SENTENCE_END.search(text, floor - 1)
+    if not sent:
+        pause = (_SHORT_OPENING.match(text) if early_question else None)
+        pause = pause or _OPENING_PAUSE.search(text, 9)
+        if pause and (not end or pause.end() < end.end()):
+            end = pause
+    if len(text) >= limit and (not end or end.end() > limit):
+        # A short second piece can still take the inline playback path. Prefer
+        # an actual pause over splitting CJK, never cut through a number/word.
+        start = max(floor - 1, 23 if sent < 2 else 36)
+        pause = _OPENING_PAUSE.search(text, max(floor - 1, 9), limit)
+        word = pause or _WORD_BREAK.search(text, start, limit)
+        if word:
+            return word.end()
+    return end.end() if end else None
 
 
 async def _sentences(res, *, early_question=False):
-    """Emit a short first clause, then complete sentences. Bound TTS fan-out."""
+    """Prefer natural sentences, bounding long follow-ups as well as the opener."""
     pending, hidden, count, sent = "", False, 0, 0
-    async for delta in _model_deltas(res):
+    interrupted = None
+    deltas = _model_deltas(res)
+    while True:
+        try:
+            delta = await anext(deltas)
+        except StopAsyncIteration:
+            break
+        except (_IncompleteReply, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            interrupted = exc
+            break
         pending += delta
+        overflow = False
         while True:
             if hidden:
                 _, end, suffix = pending.partition("</think>")
@@ -100,40 +182,36 @@ async def _sentences(res, *, early_question=False):
                 raise ValueError
             if not sent:
                 pending = pending.lstrip()
-            # Hold split tags. An explicit reasoning block may span many chunks.
-            pending = pending[:1000 - count]
+            # Keep reading through the provider's terminal marker at exactly
+            # the cap. Never treat a clipped response as a completed turn.
+            if count + len(pending) > _REPLY_LIMIT:
+                pending = pending[:_REPLY_LIMIT - count]
+                overflow = True
             if pending.rfind("<") > pending.rfind(">"):
                 break
-            if sent >= 11:
+            n = _piece_end(pending, sent, count, early_question)
+            if not n:
                 break
-            end = re.search(r"[。！？!?；;\n]|\.(?=\s)", pending)
-            first = None
-            if not sent:
-                if early_question:
-                    first = _SHORT_OPENING.match(pending)
-                first = first or _OPENING_PAUSE.search(pending, 9)
-            candidates = [end.end()] if end else []
-            if first:
-                candidates.append(first.end())
-            if not sent and len(pending) >= 40:
-                # Long unpunctuated replies: prefer whitespace or a CJK boundary.
-                boundary = re.search(r"\s|[\u3400-\u9fff](?=[\u3400-\u9fff])", pending[23:40])
-                if boundary:
-                    candidates.append(23 + boundary.end())
-            if not candidates:
-                break
-            n = min(candidates)
             piece, pending = pending[:n], pending[n:]
             if piece.strip("。！？!?；;，,：: \t\r\n"):
                 yield piece
                 count += len(piece)
                 sent += 1
-        if not hidden and count + len(pending) >= 1000:
+        if overflow:
+            interrupted = _IncompleteReply()
             break
+    if interrupted is not None:
+        # The fan-out budget may have batched several complete sentences.
+        # Spend the reserved last slot on those, never on an unfinished tail.
+        if not hidden and "<" not in pending:
+            end = max((m.end() for m in _SENTENCE_END.finditer(pending)), default=0)
+            if pending[:end].strip("。！？!?；;，,：: \t\r\n"):
+                yield pending[:end]
+        raise interrupted
     if hidden or "<think>" in pending or "</think>" in pending:
         raise ValueError
     if pending.strip():
-        yield pending[:1000 - count].rstrip()
+        yield pending.rstrip()
     elif not sent:
         raise ValueError
 
@@ -153,6 +231,8 @@ BARGE_IN_WORDS = ("停下", "停一下", "停下来", "停止", "打断", "住�
 BARGE_IN = re.compile("^(?:%s)$" % "|".join(BARGE_IN_WORDS))
 _JSON_TEXT_HEAD = re.compile(r'\{\s*"text"\s*:\s*"')
 _NON_SPEECH = re.compile(r"[^0-9A-Za-z\u3400-\u9fff]+")
+_PLAYBACK_HEADER = "X-Kunyu-Playback-Id"
+_BACKCHANNEL = re.compile(r"(?:[嗯呃唔噢哦啊呀哈诶哎欸嘿哇]|好的?|是的?|对的?|没错|知道了|明白了|ok|yeah|mhm)+", re.I)
 
 
 def _env_float(name, default):
@@ -200,6 +280,31 @@ def _same_speech(a, b, similarity):
     return SequenceMatcher(None, a, b).ratio() >= similarity
 
 
+def _reply_echo(compact, recent, similarity, *, candidate):
+    """Also match a partially transcribed fragment, including across clauses."""
+    if not compact or not recent:
+        return False
+    if any(_same_speech(compact, s, similarity) for s in recent):
+        return True
+    if not candidate and len(compact) < 5:
+        # After playback a short answer ("不", "继续") is not speaker echo
+        # simply because those characters occur *inside* a long sentence.
+        return False
+    spoken = "".join(recent)
+    if compact in spoken:
+        return True
+    if not 5 <= len(compact) <= 160:
+        return False
+    # Anchor one same-sized window, rather than aligning with the whole reply.
+    # One common ASR substitution in an excerpt otherwise evades the ratio test.
+    match = SequenceMatcher(None, compact, spoken, autojunk=False).find_longest_match()
+    if match.size < 2:
+        return False
+    start = max(0, match.b - match.a)
+    window = spoken[start:start + len(compact)]
+    return SequenceMatcher(None, compact, window, autojunk=False).ratio() >= similarity
+
+
 class PlaybackGate:
     """``is the assistant talking aloud now`` as this conversation can observe it.
 
@@ -220,6 +325,73 @@ class PlaybackGate:
         self._cursor = {}  # key -> end of the last queued sentence
         self._recent = {}  # key -> deque[(spoken text, echo deadline)]
         self._counts = {"self_playback": 0, "barge_in": 0, "passed": 0}
+        self._turns = {}  # (peer, random reply id) -> cleanup timer, never an access grant
+
+    def open_reply(self, peer):
+        """Called only AFTER the normal authorized, rate-limited turn checks."""
+        if len(self._turns) >= 512:
+            return None
+        key = (peer, secrets.token_hex(16))
+        self._expire_later(key, 75)
+        return key
+
+    def _expire_later(self, key, seconds):
+        old = self._turns.pop(key, None)
+        if old is not None:
+            old.cancel()
+        self._turns[key] = asyncio.get_running_loop().call_later(seconds, self.clear, key)
+
+    def resolve_reply(self, peer, reply_id):
+        if isinstance(reply_id, str) and len(reply_id) == 32 and (peer, reply_id) in self._turns:
+            return (peer, reply_id)
+        return None
+
+    def candidate_fields(self, peer, config):
+        """Correlate an ASR final, including empty/error finals, with the exact probe."""
+        key = self.resolve_reply(peer, config.get("playback_id"))
+        if not key or config.get("barge_candidate") is not True:
+            return {}
+        fields = {"playback_id": key[1]}
+        seq = config.get("candidate_id")
+        if type(seq) is int and 0 < seq < 2**31:
+            fields["candidate_id"] = seq
+        return fields
+
+    def decide_home(self, peer, text, config):
+        """No change to old clients. A v1 probe never resets another reply."""
+        key = self.resolve_reply(peer, config.get("playback_id"))
+        candidate = config.get("barge_candidate") is True
+        finished = config.get("playback_finished") is True
+        if not candidate and "playback_id" not in config:
+            return self.decide(peer, text)
+        text = _plain_text(text)
+        compact = _compact(text).casefold()
+        if key is None or (candidate and finished):
+            # An old *finished* marker may follow long silence. Do not reuse or
+            # reset a legacy tab's IP-scoped state; stale probes always fail shut.
+            if (finished and not candidate and compact and not self.speaking(peer)
+                    and not self._echo(peer, _compact(text), self._clock())):
+                self._counts["passed"] += 1
+                return "pass", text
+            self._counts["self_playback"] += 1
+            return "self_playback", ""
+        if BARGE_IN.fullmatch(compact):
+            # Keep recent content for late speaker returns after the stop.
+            self._until.pop(key, None)
+            self._counts["barge_in"] += 1
+            return "barge_in", text
+        # Timing alone cannot establish the source. Compare *all* emitted phrases
+        # for this reply: a recognition result may straddle a TTS sentence break
+        # or arrive after the estimated playout window on a slow device.
+        recent = [s.casefold() for s, _ in self._recent.get(key, ())]
+        echo = _reply_echo(compact, recent, self.similarity, candidate=candidate)
+        weak = len(compact) < 2 or _BACKCHANNEL.fullmatch(compact)
+        if (echo or not compact or (candidate and weak) or
+                (self.speaking(key) and not (candidate or finished))):
+            self._counts["self_playback"] += 1
+            return "self_playback", ""
+        self._counts["passed"] += 1
+        return "pass", text
 
     # A new turn proves the previous playback ended or was interrupted.
     def start_turn(self, key):
@@ -228,10 +400,23 @@ class PlaybackGate:
         self._recent.pop(key, None)
 
     def clear(self, key):
+        timer = self._turns.pop(key, None)
+        if timer is not None:
+            timer.cancel()
         self.start_turn(key)
+
+    def cancel_stream(self, key):
+        """After a browser tap keep the echo tail of already emitted phrases."""
+        if key in self._turns and self._recent.get(key):
+            self._until.pop(key, None)
+            self._expire_later(key, self.echo_ttl + 30)
+        else:
+            self.clear(key)
 
     def note_sentence(self, key, text, seconds=None):
         """Queue one sentence the assistant is about to read aloud."""
+        if isinstance(key, tuple) and key not in self._turns:
+            return  # its socket already closed; late synthesis must not re-arm it
         compact = _compact(_plain_text(text))
         if not compact:
             return
@@ -246,6 +431,8 @@ class PlaybackGate:
         self._until[key] = end
         recent = self._recent.setdefault(key, deque(maxlen=12))
         recent.append((compact, end + self.echo_ttl))
+        if key in self._turns:
+            self._expire_later(key, max(75, min(450, end - now + 45)))
 
     def speaking(self, key):
         return self._clock() < self._until.get(key, 0.0)
@@ -430,14 +617,20 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform",
         "X-Accel-Buffering": "no",
     })
+    if isinstance(key, tuple):
+        response.headers[_PLAYBACK_HEADER] = key[1]
     await response.prepare(request)
 
     async def event(name, **data):
         packet = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         await response.write(f"event: {name}\ndata: {packet}\n\n".encode())
 
+    delivered = False
+
     def speak(text, seconds=None):
+        nonlocal delivered
         text = _plain_text(text)
+        delivered = delivered or bool(text)
         if gate is not None and text:
             gate.note_sentence(key, text, seconds=seconds)
         return text
@@ -478,18 +671,25 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
             if done:
                 break
             if not request.transport or request.transport.is_closing():
+                if gate is not None and isinstance(key, tuple):
+                    gate.cancel_stream(key)
                 return response
             await response.write(b": keepalive\n\n")
         try:
             await task
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError,
-                KeyError, IndexError, RecursionError):
-            if gate is not None:
-                gate.clear(key)
-            await event("error", error="对话模型暂时没有回应。")
+                KeyError, IndexError, RecursionError) as exc:
+            if isinstance(exc, _IncompleteReply) or (
+                    delivered and isinstance(exc, (aiohttp.ClientError, asyncio.TimeoutError))):
+                # Let already-sent audio drain. Its echo window still matters.
+                await event("error", stage="incomplete", error="这段回答没有说完。")
+            else:
+                if gate is not None:
+                    gate.cancel_stream(key)
+                await event("error", error="对话模型暂时没有回应。")
     except ConnectionError:
         if gate is not None:
-            gate.clear(key)
+            gate.cancel_stream(key)
         pass  # interrupted by the local user
     finally:
         task.cancel()
@@ -671,10 +871,13 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
             return result(503, message="本机对话模型尚未配置。")
         payload = {"model": os.getenv("HOST_LLM_MODEL", "qwen4-35b"), "max_tokens": 450,
                    "chat_template_kwargs": {"enable_thinking": False},
-                   "messages": [{"role": "system", "content":
-                                 f"你是语音助手{PRESENTER_NAME}。自然简短地回答，适合朗读。你不能控制会议。"}] + clean}
+                   "messages": [{"role": "system", "content": _VOICE_PROMPT}] + clean}
         key = os.getenv("MAGPIE_API_KEY")
         playback_key = gate_key(request)
+        if body.get("playback_gate") == "v1":
+            playback_key = playback.open_reply(playback_key)
+            if playback_key is None:
+                return result(429, message="对话服务正忙，请稍后再试。")
         playback.start_turn(playback_key)
         recent.append((now, client_ip))
         try:
@@ -690,9 +893,19 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
                     if res.status != 200:
                         raise ValueError
                     content = await _json_answer(res)
+        except _IncompleteReply:
+            if isinstance(playback_key, tuple):
+                playback.clear(playback_key)
+            return result(503, reason="incomplete", message="这段回答没有说完，请重试。")
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, KeyError, IndexError):
+            if isinstance(playback_key, tuple):
+                playback.clear(playback_key)
             return result(503, message="对话模型暂时没有回应。")
-        return result(200, text=content)
+        reply = result(200, text=content)
+        if isinstance(playback_key, tuple):
+            playback.note_sentence(playback_key, content)
+            reply.headers[_PLAYBACK_HEADER] = playback_key[1]
+        return reply
 
     app.router.add_get("/api/home-chat/access", access)
     app.router.add_post("/api/home-chat/turn", turn)

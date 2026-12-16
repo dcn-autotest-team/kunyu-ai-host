@@ -87,7 +87,7 @@ def _split_hotwords(value) -> list:
 
 
 def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool,
-                   hotwords: str = ""):
+                   hotwords: str = "", *, private: bool = False):
     """
     调远端 Qwen3-ASR 转写。**阻塞式**——必须从 run_in_executor 调用。
 
@@ -130,22 +130,27 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool,
             )
             inference_ms = (time.perf_counter() - t0) * 1000
             if resp.status_code != 200:
+                if private:
+                    raise RuntimeError(f"ASR HTTP {resp.status_code}")
                 raise RuntimeError(f"ASR HTTP {resp.status_code}: {resp.text[:200]}")
             payload = resp.json()
             text = (payload.get("text") or "").strip()
             # use_itn：Qwen3-ASR 默认已做数字/标点归一化，这里保持兼容不做额外处理
+            # A home-chat probe can be rejected as speaker leakage. Never log
+            # its transcript, raw provider error or playback correlation fields.
+            sample = "[private]" if private else text[:100] + ("…" if len(text) > 100 else "")
             logger.info(
                 f"[ASR] ✅ Qwen3-ASR inference complete (远端 {ASR_URL})\n"
                 f"       ├─ Latency     : {inference_ms:>8.0f} ms\n"
                 f"       ├─ Audio length: {audio_duration_s:>8.1f} s\n"
                 f"       ├─ RTF         : {inference_ms / 1000 / max(audio_duration_s, 0.001):>8.3f}\n"
-                f"       └─ Text        : \"{text[:100]}{'…' if len(text) > 100 else ''}\""
+                f"       └─ Text        : \"{sample}\""
             )
             return text, inference_ms, audio_duration_s
         except Exception as e:  # noqa: BLE001
-            last_err = e
+            last_err = type(e).__name__ if private else e
             inference_ms = (time.perf_counter() - t0) * 1000
-            logger.warning(f"[ASR] Qwen3-ASR 调用失败(第 {attempt + 1} 次, {inference_ms:.0f}ms): {e}")
+            logger.warning(f"[ASR] Qwen3-ASR 调用失败(第 {attempt + 1} 次, {inference_ms:.0f}ms): {last_err}")
             if attempt < ASR_RETRY:
                 remaining = deadline - time.perf_counter()
                 if remaining > 0.3:
@@ -191,6 +196,7 @@ async def asr_websocket_handler(request):
     gate = request.app.get("home_chat_gate")
     gate_key = str(client_ip or "")
     home_chat = False
+    candidate_fields = {}
 
     try:
         async for msg in ws:
@@ -206,6 +212,9 @@ async def asr_websocket_handler(request):
                 if data.get("is_speaking") is True:
                     config = data
                     home_chat = data.get("wav_name") == "home-chat"
+                    candidate_fields = (gate.candidate_fields(gate_key, config)
+                                        if home_chat and gate is not None and
+                                        config.get("barge_candidate") is True else {})
                     # 客户端带词表就用客户端的，没带就用本进程术语表（全局 +
                     # 正在开的会）。空表时不多传字段，请求体与改动前一致。
                     hotwords = _split_hotwords(data.get("hotwords")) or current_hotwords()
@@ -238,6 +247,7 @@ async def asr_websocket_handler(request):
                     if buf_bytes < 640:  # < 20 ms — skip
                         logger.warning("[ASR] Audio too short (< 20ms), returning empty")
                         await ws.send_str(json.dumps({
+                            **candidate_fields,
                             "text": "",
                             "mode": config.get("mode", "offline"),
                             "is_final": True,
@@ -261,20 +271,28 @@ async def asr_websocket_handler(request):
                             SAMPLE_RATE,
                             use_itn,
                             ",".join(hotwords),
+                            **({"private": True} if home_chat else {}),
                         )
                     except Exception as e:
-                        logger.exception(f"[ASR] ❌ Inference failed: {e}")
+                        if home_chat:
+                            logger.warning("[ASR] Home inference unavailable")
+                        else:
+                            logger.exception(f"[ASR] ❌ Inference failed: {e}")
                         text = ""
                         error = "ASR inference failed"
 
                     action = None
                     if gate is not None and home_chat and not error:
-                        action, text = gate.decide(gate_key, text)
+                        if "playback_id" in config or config.get("barge_candidate") is True:
+                            action, text = gate.decide_home(gate_key, text, config)
+                        else:
+                            action, text = gate.decide(gate_key, text)
 
                     mode = config.get("mode", "offline")
                     response_mode = "2pass-offline" if mode == "2pass" else mode
 
                     response = {
+                        **candidate_fields,
                         "text": text,
                         "mode": response_mode,
                         "is_final": True,
@@ -282,6 +300,8 @@ async def asr_websocket_handler(request):
                     }
                     if error:
                         response["error"] = error
+                    if action == "barge_in" and candidate_fields:
+                        response["action"] = action
                     if action == "self_playback":
                         response["suppressed"] = "self_playback"
                         logger.info("[ASR] 🔊 dropped self playback transcript (self_playback)")
@@ -306,7 +326,12 @@ async def asr_websocket_handler(request):
         logger.exception(f"[ASR] ❌ WebSocket handler error: {e}")
 
     if gate is not None and home_chat:
-        gate.clear(gate_key)
+        if "playback_id" not in config:
+            gate.clear(gate_key)
+        else:
+            scoped = gate.resolve_reply(gate_key, config.get("playback_id"))
+            if scoped is not None:
+                gate.clear(scoped)
 
     logger.info(f"[ASR] 🔌 WebSocket disconnected ({client_ip})")
     return ws

@@ -16,4 +16,8 @@ tests.test_wav_rehearsal_worker
 tests.test_wav_rehearsal_browser
 tests.test_a924_presenter_browser
 tests.verify_home_voice_wings
+tests.verify_home_voice_bargein
+tests.verify_home_voice_opening
+tests.test_home_voice_stream
+tests.verify_home_voice_intent
 tests.test_min_font_523
