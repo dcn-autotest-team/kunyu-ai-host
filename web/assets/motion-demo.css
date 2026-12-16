@@ -7,6 +7,9 @@
  * console.css 只导出 --s-*，早期原型另起了一套 --c-*；缺了别名，下面所有
  * 动效规则的色值/宽度都会失效。 */
 body.motion-demo {
+    --s-mono: "Cascadia Mono", "SF Mono", "Roboto Mono", Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+    --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    font: 14px/1.5 var(--s-font);
     --c-max: 1320px;
     --c-header: var(--s-header, rgba(7, 8, 11, .68));
     --c-line: var(--s-line, rgba(255, 255, 255, .10));
