@@ -248,6 +248,7 @@ class MinFontStaticTest(unittest.TestCase):
             ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-next"),
             ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-top [data-v=summary]"),
             ("web/index.html", ".cd-eyebrow"),
+            ("web/assets/stage-sidebar.css", ".ss-auto"),
         )
         for rel, selector in cases:
             values = font_px_values(text(rel), selector)
@@ -517,6 +518,9 @@ class MinFontBrowserTest(unittest.TestCase):
                     with self.subTest(page=name, viewport=f"{width}x{height}", theme=theme):
                         context, page, errors = self._open(name, width, height, theme)
                         try:
+                            if name == "index.html":
+                                page.evaluate("() => { if (typeof openCaptionDrawer === 'function') openCaptionDrawer(); }")
+                                page.wait_for_timeout(250)
                             if name == "minutes.html":
                                 page.evaluate(
                                     "() => document.getElementById('paperBody').replaceChildren("
