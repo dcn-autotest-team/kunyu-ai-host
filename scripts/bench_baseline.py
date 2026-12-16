@@ -855,6 +855,80 @@ def _first_audio_after(rms_per_sec: list[dict], record_start_epoch: float, after
     return None, None
 
 
+RTP_TIMESTAMP_MODULUS = 1 << 32
+
+
+def _frame_seconds(frame: dict) -> float:
+    rate = float(frame.get("sample_rate") or 0)
+    samples = float(frame.get("samples") or 0)
+    return samples / rate if rate > 0 and samples > 0 else 0.02
+
+
+def _silent_frame(frame: dict) -> bool:
+    """rms==0 and no sample above the threshold: the stale drain signature."""
+    return (frame.get("first_above_threshold_sample") is None
+            and float(frame.get("rms") or 0.0) == 0.0)
+
+
+def _receiver_onset(frames: list[dict], start_ns: int, end_ns: int) -> dict:
+    """Audible onset in one receiver speech interval, with its stale head.
+
+    A sentence can open with the previous line's tail drain: frames the receiver
+    still holds whose RTP pts belongs to the previous grid. aiortc
+    (JitterBuffer capacity=16, prefetch=4) replays them before this sentence's
+    packets, so 0.02-0.32 s of the previous line's silence sits inside this
+    interval's clock. That silence is not this response's audio: onset is the
+    first audible sample, ``head_ns`` reports the stale playout so callers
+    charge latency to the response itself, and ``speech_start_to_first_audible``
+    keeps the raw interval visible.
+
+    Attribution: RTP pts decides which frames belong to this sentence when every
+    frame in the interval carries one (the stale head ends at the grid jump).
+    Otherwise the contiguous inaudible prefix is the head (drain frames have
+    rms==0 and no sample above the threshold).
+    """
+    span = [f for f in frames if start_ns <= f["received_ns"] < end_ns]
+
+    onset = None
+    for f in span:
+        sample = f.get("first_above_threshold_sample")
+        rate = f.get("sample_rate") or 0
+        if sample is None or rate <= 0 or not 0 <= sample < (f.get("samples") or 0):
+            continue
+        candidate = f["received_ns"] + round(sample / rate * 1e9)
+        if candidate < end_ns:
+            onset = candidate
+            break
+
+    pts_ok = bool(span) and all(
+        isinstance(f.get("pts"), int) and (f.get("sample_rate") or 0) > 0 for f in span)
+    head, head_pts = [], "none"
+    if pts_ok:
+        prev = None
+        for index, f in enumerate(span):
+            if prev is not None:
+                ticks = round(_frame_seconds(prev) * prev["sample_rate"])
+                if (f["pts"] - prev["pts"]) % RTP_TIMESTAMP_MODULUS > ticks:
+                    head, head_pts = span[:index], "previous_grid"
+                    break
+            prev = f
+        else:
+            head_pts = "current_grid"
+    else:
+        prefix = []
+        for f in span:
+            if not _silent_frame(f):
+                break
+            prefix.append(f)
+        if prefix:
+            head, head_pts = prefix, "unknown"
+
+    head_ns = 0
+    if head:
+        head_ns = int(round(head[-1]["received_ns"] - start_ns + _frame_seconds(head[-1]) * 1e9))
+    return {"onset_ns": onset, "head_ns": head_ns, "head_frames": len(head), "head_pts": head_pts}
+
+
 def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
     """Attribute an onset only inside a unique, closed receiver speech interval."""
     feed = int(cap["feed_sent_ns"])
@@ -876,18 +950,6 @@ def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
                 intervals[tid] = (a, b["received_ns"])
 
     frames = sorted(cap.get("frames") or [], key=lambda f: f["received_ns"])
-    def first_audio(start, end):
-        for f in frames:
-            t, sample = f["received_ns"], f.get("first_above_threshold_sample")
-            rate = f.get("sample_rate") or 0
-            if t >= end:
-                break
-            if t < start or sample is None or not 0 <= sample < (f.get("samples") or 0) or rate <= 0:
-                continue
-            onset = t + round(sample / rate * 1e9)
-            if onset < end:
-                return onset
-        return None
 
     # A receiver start for a different trace invalidates the attribution from
     # that point, even if the second trace never delivered an end marker.
@@ -904,6 +966,9 @@ def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
         src = max(prev, key=lambda x: float(x["t"])) if prev and kind != "opening" else None
         src_time = to_ns(src["t"]) if src else feed
         row = {"kind": kind, "final_to_audio_s": None, "speech_start_to_audio_s": None,
+               "speech_start_to_first_audible_s": None, "final_to_speech_start_s": None,
+               "stale_head_s": None, "stale_head_frames": None, "stale_head_pts": None,
+               "onset_missing": False,
                "transcript": ((src or {}).get("text") or "")[:30]}
         if kind != "opening":
             rows.append(row)
@@ -938,16 +1003,36 @@ def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
             continue
         tid, start, end = candidates[0]
         used.add(tid)
-        onset = first_audio(start, end)
-        if onset is None:
+        onset_info = _receiver_onset(frames, start, end)
+        if onset_info["onset_ns"] is None:
+            if kind != "opening":
+                row["onset_missing"] = True
             continue
+        onset = onset_info["onset_ns"]
+        head_ns = onset_info["head_ns"]
         if kind == "opening":
             opening = {"first_audio_s": round((onset - feed) / 1e9, 3)}
         else:
-            row.update(final_to_audio_s=round((onset - src_time) / 1e9, 3),
-                       speech_start_to_audio_s=round((onset - start) / 1e9, 3))
+            row.update(
+                # 上一句 tail drain 的数字静音停在本句头部（pts 属上句网格、
+                # rms==0），不是本句的音频：从首个可听帧起算，并把这段静音
+                # 单独报出来，原始区间仍可在 speech_start_to_first_audible_s 看到。
+                final_to_audio_s=round((onset - src_time - head_ns) / 1e9, 3),
+                speech_start_to_audio_s=round((onset - start - head_ns) / 1e9, 3),
+                speech_start_to_first_audible_s=round((onset - start) / 1e9, 3),
+                final_to_speech_start_s=round((start - src_time) / 1e9, 3),
+                stale_head_s=round(head_ns / 1e9, 3),
+                stale_head_frames=onset_info["head_frames"],
+                stale_head_pts=onset_info["head_pts"],
+            )
     return {"clock": "receiver_monotonic_ns", "opening_from_feed_s": opening,
-            "final_to_audio_s": stats(r["final_to_audio_s"] for r in rows), "per_action": rows}
+            "final_to_audio_s": stats(r["final_to_audio_s"] for r in rows),
+            "speech_start_to_audio_s": stats(r["speech_start_to_audio_s"] for r in rows),
+            "speech_start_to_first_audible_s": stats(r["speech_start_to_first_audible_s"] for r in rows),
+            "final_to_speech_start_s": stats(r["final_to_speech_start_s"] for r in rows),
+            "stale_head_s": stats(r["stale_head_s"] for r in rows),
+            "missing_onset": sum(1 for r in rows if r["onset_missing"]),
+            "per_action": rows}
 
 
 def run_e2e(reps: int = 1) -> dict:
