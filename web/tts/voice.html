@@ -608,6 +608,17 @@
     </style>
     <link rel="stylesheet" href="/assets/touch-baseline.css">
     <link rel="stylesheet" href="/assets/theme.css">
+    <style>
+        /* #458：服务器地址标签只有 21.6px 高，点击只是聚焦输入框。
+           上下内边距把命中盒撑到 44，再按 Bootstrap 的 8px 下间距抵消外边距。 */
+        .form-label[for] {
+            display: inline-flex;
+            align-items: center;
+            padding-block: 11.5px;
+            margin-block: -11.5px -3.5px;
+        }
+    </style>
+
 <link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>

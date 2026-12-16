@@ -49,6 +49,47 @@ MOBILE_CLEAN = (
 )
 
 CHECKBOX_EXCEPTION = ("meeting-agenda.html", "agendaAudio")
+# #458 全站复扫（中文页 + event 现场工具页）：1440/390、深/浅两主题下，
+# 任何可见可交互元素的真实矩形 min(w,h) 都必须 >=24（原生 checkbox/radio
+# 允许保留视觉尺寸，但外层/关联 label 必须 >=44×44）。英文页另开 #493。
+FULL_SCAN = (
+    "index.html",
+    "manage.html",
+    "host.html",
+    "console.html",
+    "console-legacy.html",
+    "console-next.html",
+    "console-notion-demo.html",
+    "console-rehearsal.html",
+    "voice_ab.html",
+    "minutes.html",
+    "history.html",
+    "kickoff.html",
+    "meeting-agenda.html",
+    "studio-demo.html",
+    "avatars.html",
+    "admin.html",
+    "avatar.html",
+    "after-meeting.html",
+    "virtualcam.html",
+    "motion-demo.html",
+    "meetings.html",
+    "templates.html",
+    "docs.html",
+    "tts/index.html",
+    "tts/voice.html",
+    "event/console.html",
+    "event/rundown.html",
+    "event/preflight.html",
+    "event/recap.html",
+    "event/qa-console.html",
+    "event/soundcheck.html",
+    "event/speaker-timer.html",
+    "event/stage-preview.html",
+    "event/editor.html",
+    "event/backup.html",
+    "event/qa.html",
+)
 
 HIT_PROBE = """
 () => {
@@ -72,17 +113,47 @@ HIT_PROBE = """
         if (!isNaN(h) && h > hitH) hitH = h;
       }
     } catch (e) {}
+    let parentLabel = null;
+    if (el.matches('input[type="checkbox"], input[type="radio"]')) {
+      const lab = el.closest('label') || (el.id && document.querySelector(`label[for="${el.id}"]`));
+      if (lab) { const lr = lab.getBoundingClientRect(); parentLabel = { w: lr.width, h: lr.height }; }
+    }
     items.push({
       tag: el.tagName.toLowerCase(), id: el.id || '', cls: String(el.className || '').slice(0, 40),
+      type: el.getAttribute('type') || '',
       w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10,
       hitW: Math.round(hitW * 10) / 10, hitH: Math.round(hitH * 10) / 10,
       label: (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 24),
+      parentLabel,
     });
   });
   return {
     items,
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
+}
+"""
+# 硬门槛复扫要包含 label[for]（它和控件同属指针目标）；严格 44 的旧断言只在
+# 既有页面上跑，不改选择器，避免把各页标签的统一加高一次性拉进来。
+HARD_PROBE = HIT_PROBE.replace("textarea, summary, '", "textarea, summary, label[for], '")
+
+REAL_RECTS_PROBE = """
+(sel) => {
+  document.querySelectorAll('details').forEach(d => { d.open = true; });
+  return [...document.querySelectorAll(sel)].filter(el => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    if (r.width <= 0 || r.height <= 0 || s.display === 'none' || s.visibility === 'hidden') return false;
+    if (el.checkVisibility && !el.checkVisibility({checkOpacity: false, checkVisibilityCSS: true})) return false;
+    return true;
+  }).map(el => {
+    const r = el.getBoundingClientRect();
+    return {
+      tag: el.tagName.toLowerCase(), id: el.id || '',
+      w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10,
+      label: (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 24),
+    };
+  });
 }
 """
 
@@ -275,7 +346,69 @@ class DesktopTouchBaselineStaticTest(unittest.TestCase):
         )
         # 只有这个作用域选择器吃到 13px 外扩，没有把其它页的 details/summary 一起拉高
         self.assertEqual(1, css.count(".avatar-history > summary"))
-        self.assertEqual(1, css.count("padding-block: 13px"))
+        self.assertEqual(1, css.count("padding-block: 13px;"))
+
+    def test_reopened_offenders_have_scoped_real_44px_hit_boxes(self):
+        next_css = css_no_comments(text("web/console-next.html"))
+        self.assertRegex(
+            next_css,
+            r"\.template-bar > label, \.copy-head label[\s\S]{0,120}padding-block:\s*12px",
+        )
+        manage_css = css_no_comments(text("web/manage.html"))
+        self.assertRegex(
+            manage_css,
+            r"#pane-tts \.form-label[\s\S]{0,160}padding-block:\s*12\.25px",
+        )
+        self.assertRegex(
+            manage_css,
+            r"#pane-tts \.tts-voice-toolbar a\.btn[\s\S]{0,200}padding-block:\s*13px !important",
+        )
+        self.assertRegex(
+            css_no_comments(text("web/tts/voice.html")),
+            r"\.form-label\[for\][\s\S]{0,120}padding-block:\s*11\.5px",
+        )
+        motion = css_no_comments(text("web/motion-demo.html"))
+        self.assertRegex(
+            motion, r"\.motion-demo \.utility > summary[\s\S]{0,60}padding-block:\s*14\.5px"
+        )
+        self.assertRegex(
+            motion, r"\.motion-demo \.tab[\s\S]{0,60}padding-block:\s*11\.5px"
+        )
+        self.assertRegex(
+            motion, r"\.motion-demo \.signal-button[\s\S]{0,200}padding-block:\s*13\.85px"
+        )
+        self.assertRegex(motion, r"\.motion-demo \.signal-button::before")
+        self.assertRegex(
+            css_no_comments(text("web/console-legacy.html")),
+            r"body\.console \.monitor-switch[\s\S]{0,60}padding-block:\s*12\.5px",
+        )
+        self.assertRegex(
+            css_no_comments(text("web/virtualcam.html")),
+            r"#engineHint a[\s\S]{0,80}padding-block:\s*14px",
+        )
+        self.assertRegex(
+            css_no_comments(text("web/console.html")),
+            r"\.entry li a[\s\S]{0,80}padding-block:\s*12\.5px",
+        )
+        self.assertRegex(
+            css_no_comments(text("event_host/web/rundown.html")),
+            r"\.rd-details summary[\s\S]{0,110}min-height:\s*44px",
+        )
+        editor = css_no_comments(text("event_host/web/editor.html"))
+        self.assertRegex(
+            editor, r"\.ed-label\[for\][\s\S]{0,90}padding-block:\s*15px"
+        )
+        self.assertRegex(
+            editor, r"\.ed-links a[\s\S]{0,90}padding-block:\s*14px"
+        )
+        self.assertRegex(
+            css_no_comments(text("event_host/web/soundcheck.html")),
+            r"\.head a, \.links a[\s\S]{0,80}padding-block:\s*14px",
+        )
+        self.assertRegex(
+            css_no_comments(text("event_host/web/stage-preview.html")),
+            r"\.pv-tool-status\[for\][\s\S]{0,80}padding-block:\s*14px",
+        )
 
 
 
@@ -325,15 +458,23 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def assert_small(self, page_name, probe, hard_only=False):
+    def assert_small(self, page_name, probe, hard_only=False, real=False):
         offenders = []
         for item in probe["items"]:
-            if hard_only and item["hitW"] >= 24 and item["hitH"] >= 24:
+            # #458：QA 用 getBoundingClientRect 判命中区，24 硬门槛必须看真实盒。
+            # 原生 checkbox/radio 可以保留视觉尺寸，但外层/关联 label 必须 >=44×44。
+            if item["tag"] == "input" and item["type"] in ("checkbox", "radio"):
+                label = item.get("parentLabel")
+                if label and label["w"] >= 44 and label["h"] >= 44:
+                    continue
+            width = item["w"] if real else item["hitW"]
+            height = item["h"] if real else item["hitH"]
+            if hard_only and width >= 24 and height >= 24:
                 continue
-            if item["hitW"] < 44 or item["hitH"] < 44:
+            if width < 44 or height < 44:
                 offenders.append(
                     f"{page_name} {item['tag']}#{item['id']}.{item['cls']} "
-                    f"{item['w']}x{item['h']}->{item['hitW']}x{item['hitH']} {item['label']}"
+                    f"{item['w']}x{item['h']}->{width}x{height} {item['label']}"
                 )
         self.assertEqual([], offenders)
 
@@ -354,7 +495,7 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                     probe = page.evaluate(HIT_PROBE)
                     try:
                         # 0 个 <24 —— 硬门槛
-                        self.assert_small(page_name, probe, hard_only=True)
+                        self.assert_small(page_name, probe, hard_only=True, real=True)
                         # 允许的原生复选框例外：24×24 命中盒 + 44px label
                         small = [
                             it for it in probe["items"]
@@ -386,7 +527,7 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                 page.wait_for_timeout(350)
                 probe = page.evaluate(HIT_PROBE)
                 try:
-                    self.assert_small(page_name, probe, hard_only=True)
+                    self.assert_small(page_name, probe, hard_only=True, real=True)
                     if page_name in MOBILE_CLEAN:
                         self.assert_small(page_name, probe)
                     self.assertEqual(0, probe["overflow"])
@@ -545,5 +686,160 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                         context.close()
 
 
+    def test_full_scan_real_hard_targets_zero(self):
+        for page_name in FULL_SCAN:
+            for width, height in ((1440, 900), (390, 844)):
+                for theme in ("dark", "light"):
+                    with self.subTest(
+                        page=page_name, viewport=f"{width}x{height}", theme=theme
+                    ), self.browser.new_context(
+                        viewport={"width": width, "height": height}
+                    ) as context:
+                        page = context.new_page()
+                        page.set_default_timeout(15000)
+                        errors = []
+                        page.on("pageerror", lambda e: errors.append(str(e)))
+                        page.goto(
+                            self.base_url + "/" + page_name, wait_until="domcontentloaded"
+                        )
+                        page.evaluate(
+                            "t => { localStorage.setItem('kunyu_theme', t);"
+                            " document.documentElement.setAttribute('data-theme', t); }",
+                            theme,
+                        )
+                        page.wait_for_timeout(350)
+                        probe = page.evaluate(HARD_PROBE)
+                        self.assert_small(page_name, probe, hard_only=True, real=True)
+                        self.assertEqual(0, probe["overflow"])
+                        self.assertEqual([], errors)
+
+    def test_reopened_offenders_have_real_44px_hit_boxes(self):
+        cases = (
+            ("console-next.html", ".template-bar > label, .copy-head label"),
+            ("manage.html#tts", "#pane-tts .form-label, #pane-tts .tts-voice-toolbar .btn"),
+            ("tts/voice.html", 'label[for="serverUrl"]'),
+            (
+                "motion-demo.html",
+                ".signal-button, .tab, .monitor-switch, .speech-options .check, .utility > summary",
+            ),
+            (
+                "console-legacy.html",
+                "#btnOpenMeeting, #btnOpenAudit, .monitor-switch, .utility > summary",
+            ),
+            ("event/rundown.html", ".rd-details summary"),
+            ("event/editor.html", ".ed-label[for], .ed-links a"),
+            ("event/soundcheck.html", ".head a, .links a"),
+            ("event/stage-preview.html", '.pv-tool-status[for]'),
+        )
+        for width, height in ((1440, 900), (390, 844)):
+            for page_name, selector in cases:
+                with self.subTest(
+                    viewport=f"{width}x{height}", page=page_name, selector=selector
+                ), self.browser.new_context(
+                    viewport={"width": width, "height": height}
+                ) as context:
+                    page = context.new_page()
+                    page.set_default_timeout(10000)
+                    errors = []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.goto(self.base_url + "/" + page_name, wait_until="domcontentloaded")
+                    page.evaluate(
+                        "t => { localStorage.setItem('kunyu_theme', t);"
+                        " document.documentElement.setAttribute('data-theme', t); }",
+                        "dark",
+                    )
+                    page.wait_for_timeout(350)
+                    rects = page.evaluate(REAL_RECTS_PROBE, selector)
+                    self.assertTrue(rects, f"{page_name} {selector} 没有可见控件")
+                    for item in rects:
+                        self.assertGreaterEqual(item["h"], 44, item)
+                        self.assertGreaterEqual(min(item["w"], item["h"]), 24, item)
+                    self.assertEqual(
+                        0,
+                        page.evaluate(
+                            "document.documentElement.scrollWidth"
+                            " - document.documentElement.clientWidth"
+                        ),
+                    )
+                    self.assertEqual([], errors)
+
+    def test_offender_label_and_summary_edges_are_clickable(self):
+        def click_top(selector):
+            link = page.locator(selector).first
+            link.scroll_into_view_if_needed()
+            # 点在 44px 命中盒的上沿（外扩出来的 padding 区），而不是文字上
+            link.click(position={"x": 4, "y": 2})
+
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        page.set_default_timeout(10000)
+        try:
+            # 模板/文案 label 的上沿（外扩出来的 12px）必须能把焦点交给输入框
+            page.goto(self.base_url + "/console-next.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(300)
+            click_top(".template-bar > label")
+            self.assertEqual("templateName", page.evaluate("document.activeElement.id"))
+            page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+            click_top('.copy-head label[for="copy"]')
+            self.assertEqual("copy", page.evaluate("document.activeElement.id"))
+
+            page.goto(self.base_url + "/manage.html#tts", wait_until="domcontentloaded")
+            page.wait_for_timeout(500)
+            click_top('label[for="synthText"]')
+            self.assertEqual("synthText", page.evaluate("document.activeElement.id"))
+
+            # 运行单折叠头在上沿也要能开合
+            page.goto(self.base_url + "/event/rundown.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(400)
+            details = page.locator(".rd-details").first
+            before = details.evaluate("d => d.open")
+            click_top(".rd-details summary")
+            self.assertNotEqual(before, details.evaluate("d => d.open"))
+
+            page.goto(self.base_url + "/event/editor.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(300)
+            click_top('label[for="packSelect"]')
+            self.assertEqual("packSelect", page.evaluate("document.activeElement.id"))
+
+            page.goto(self.base_url + "/event/stage-preview.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(300)
+            click_top('.pv-tool-status[for="packInput"]')
+            self.assertEqual("packInput", page.evaluate("document.activeElement.id"))
+
+            # 分段 Tab 的 label 上沿也要能切换；监听开关的 label 要能勾选
+            page.goto(self.base_url + "/motion-demo.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(300)
+            click_top('label[for="tabPreflight"]')
+            self.assertTrue(
+                page.evaluate("document.getElementById('tabPreflight').checked")
+            )
+            click_top(".monitor-switch")
+            self.assertTrue(
+                page.evaluate("document.getElementById('demoMonitorToggle').checked")
+            )
+
+            # 离线提示里的「打开舞台页」是动态渲染的，单独把状态切出来量 + 试点击
+            page.goto(self.base_url + "/virtualcam.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(300)
+            page.evaluate("updateStatusIndicator('offline')")
+            link = page.locator("#engineHint a")
+            box = link.bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+            link.click(trial=True)
+
+            # JS 被禁用时 console.html 的兜底入口同样是 44 实体盒
+            plain = self.browser.new_context(
+                viewport={"width": 1440, "height": 900}, java_script_enabled=False
+            )
+            plain_page = plain.new_page()
+            plain_page.goto(self.base_url + "/console.html", wait_until="domcontentloaded")
+            rects = plain_page.evaluate(REAL_RECTS_PROBE, ".entry li a")
+            self.assertTrue(rects)
+            for item in rects:
+                self.assertGreaterEqual(item["h"], 44, item)
+                self.assertGreaterEqual(min(item["w"], item["h"]), 24, item)
+            plain.close()
+        finally:
+            context.close()
 if __name__ == "__main__":
     unittest.main()

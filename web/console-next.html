@@ -465,6 +465,15 @@ a:hover { color: var(--kt-red-ink); }
     /* 链接自身达到 44px；只借用两侧各 8px 的网格间距，不压到下方工作区。 */
     .agenda-entry-body a.btn { display: inline-flex; align-items: center; min-height: 44px; margin-block: -8px; }
 }
+/* #458：模板名与文案行的 label 只有 20.1px 高；点 label 只是聚焦输入框。
+   上下内边距把命中盒撑到 44，再等量抵消外边距，行高与间距不动。 */
+.template-bar > label, .copy-head label {
+    display: inline-flex;
+    align-items: center;
+    padding-block: 12px;
+    margin-block: -12px;
+}
+
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458"></head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>

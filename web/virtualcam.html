@@ -324,6 +324,9 @@
         /* Bootstrap 语义色收敛到统一红白灰（深色下可见性更好） */
         html[data-theme] .text-success { color: var(--kt-text-3, #9AA0AA) !important; }
         html[data-theme] .text-primary { color: var(--kt-red-ink, #FF6B78) !important; }
+        /* #458：离线提示里的「打开舞台页」是 16px 高的行内链接；行内上下内边距
+           把命中盒撑到 44，不影响提示文字的行距。 */
+        #engineHint a { padding-block: 14px; margin-block: -14px; }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">

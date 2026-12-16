@@ -223,6 +223,14 @@
     .rd-details summary::-webkit-details-marker { display: none; }
     .rd-details summary::before { content: "▸ "; color: var(--red); }
     .rd-details[open] summary::before { content: "▾ "; }
+    /* #458：运行单的 8 个「台本 / cue / 备注」折叠头只有 18px 高。
+       上下内边距把命中盒撑到 44，再等量抵消外边距，表格行高与密度不动。 */
+    .rd-details summary {
+        display: inline-flex; align-items: center; min-height: 44px; margin-block: -13px;
+    }
+    /* inline-flex 会把 ::before 里 "▸ " 的尾随空格收掉，补一个等量右边距保住原文间距。 */
+    .rd-details summary::before { margin-right: .28em; }
+
     .rd-details-body { margin-top: 6px; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 7px; background: #FAFAFA; }
     .rd-detail-part + .rd-detail-part { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
     .rd-detail-label { color: var(--zinc-500); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
