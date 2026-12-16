@@ -734,9 +734,10 @@ def _is_api_surface(path: str) -> bool:
 def _no_static_entry(directory, url):
     # aiohttp 的 FileResponse 要到 prepare 才决定是否 404。只在明确缺失时
     # 给出方法提示；文件、压缩副本、目录、链接或未知状态交还静态处理器。
+    # url 是挂载点之后的相对路径（根目录传入不含前缀的 raw_path）。
     if "%" in url:  # 编码路径仍由 aiohttp 自行解析
         return False
-    target = directory / url[1:]
+    target = directory / url.lstrip("/")
     try:
         if target.resolve() != target:
             return False
@@ -803,8 +804,9 @@ def _setup_web(app, path):
     @web.middleware
     async def static_method_guard(request, handler):
         # 已注册的 GET/HEAD、业务自己的 404、其他静态目录和预检仍走原处理器。
-        if request.match_info.route.resource is root:
-            raw_path = request.rel_url.raw_path
+        on_root = request.match_info.route.resource is root
+        raw_path = request.rel_url.raw_path
+        if on_root:
             resources = by_path.get(raw_path)
             if resources and request.method in {"GET", "HEAD"}:
                 if await asyncio.to_thread(_no_static_entry, directory, raw_path):
@@ -831,19 +833,40 @@ def _setup_web(app, path):
                 # 判成 ERR_INVALID_RESPONSE。这里给非空 HTML；API 面仍是上面的
                 # JSON 404，正常命中的静态文件继续交给下面的静态处理器。
                 return _page_not_found_response()
+        elif isinstance(request.match_info.route.resource, web.StaticResource):
+            # 独立静态挂载（/event/、/kunyu/ …）独占该前缀，按它自己的目录
+            # 判定：未命中同样给 HTML 404（#508）。FileResponse 到 prepare 才
+            # 404，异常出口兜不住，必须先判。
+            if (request.method in {"GET", "HEAD"}
+                    and not _is_api_surface(raw_path)
+                    and await asyncio.to_thread(
+                        _no_static_entry,
+                        request.match_info.route.resource.get_info()["directory"],
+                        request.match_info.get("filename", ""))):
+                return _page_not_found_response()
+        try:
             response = await handler(request)
-            if isinstance(response, web.FileResponse):
-                # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源
-                # 带 Cache-Control 让 ETag 条件请求真正生效。
-                response.enable_compression()
-                suffix = Path(request.path).suffix.lower()
-                response.headers.setdefault(
-                    "Cache-Control",
-                    "no-cache" if suffix in {".html", ".htm"} else "public, max-age=300",
-                )
-                response.headers.setdefault("Vary", "Accept-Encoding")
-            return response
-        return await handler(request)
+        except web.HTTPException as exc:
+            # 预判之外还有主动抛出的 404：压缩副本/备份守卫在打开文件前就
+            # raise HTTPNotFound，同样会落成 0 字节 application/octet-stream
+            # （#508）。这里在异常出口统一兜底：非 API 的 GET/HEAD 一律换成
+            # 非空 HTML；API 面（含业务自己抛的 404）保持原形状，403/405 等
+            # 方法与目录错误不参与。
+            if (exc.status == 404 and request.method in {"GET", "HEAD"}
+                    and not _is_api_surface(raw_path)):
+                return _page_not_found_response()
+            raise
+        if on_root and isinstance(response, web.FileResponse):
+            # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源
+            # 带 Cache-Control 让 ETag 条件请求真正生效。
+            response.enable_compression()
+            suffix = Path(request.path).suffix.lower()
+            response.headers.setdefault(
+                "Cache-Control",
+                "no-cache" if suffix in {".html", ".htm"} else "public, max-age=300",
+            )
+            response.headers.setdefault("Vary", "Accept-Encoding")
+        return response
 
     # app.py 的控制鉴权中间件在外层：未授权请求在进入本守卫前已被 401 拦住。
     app.middlewares.append(static_method_guard)
