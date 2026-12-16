@@ -378,6 +378,40 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         await self.open_home(url + '?program_output=1')
         await self.page.locator('#showBlackout').wait_for()
 
+    async def test_blackout_resyncs_without_a_command_reload_or_viewer_change(self):
+        now = self.state.snapshot()['updated_at']
+        self.state._clock = lambda: now
+        await self._issue('lease_acquire', ttl_sec=300)
+        await self._issue('program_set', scene='blackout')
+        await self.open_home(self.server_url('/index.html'), ws_log=True)
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        await self.page.locator('#showBlackout').wait_for()
+        viewer = await self.browser.new_page()
+        self.addAsyncCleanup(viewer.close)
+        await viewer.goto(self.server_url('/index.html?role=viewer'))
+        await viewer.wait_for_function('window.ShowAgent && ShowAgent.status().viewer && ShowAgent.status().accepted')
+        await viewer.locator('#showBlackout').wait_for()
+        revision = self.state.snapshot()['revision']
+
+        # No release command: the authoritative server clock crosses a real
+        # lease's expiry, not the client clock. Existing status ticks reconcile it.
+        now += 300_001
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+        self.assertTrue(await viewer.locator('#showBlackout').is_visible())
+
+        # Preparing or cancelling a meeting without a lease doesn't change the
+        # programme revision or send a primary command either.
+        self.state.update_meeting({'running': False, 'state': 'starting', 'phase': 'starting'})
+        await self.page.locator('#showBlackout').wait_for()
+        self.state.update_meeting({'running': False, 'state': 'cancelled', 'phase': None})
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertEqual(self.state.snapshot()['revision'], revision)
+        self.assertEqual(await self.page.evaluate("window.__wslog.filter(r=>r.url.includes('/api/show/ws')).length"), 1)
+        self.assertTrue(await viewer.locator('#showBlackout').is_visible())
+
     async def test_cancelled_meeting_is_idle_but_scheduled_is_not(self):
         await self._retained_blackout()
         self.state.update_meeting({'running': False, 'state': 'starting', 'phase': 'starting'})

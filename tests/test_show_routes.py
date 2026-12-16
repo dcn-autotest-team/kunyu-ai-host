@@ -430,6 +430,76 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(audit_file.exists())
 
     # ─── 舞台 WS / state 推送 / ack ────────────────────────────────
+    async def test_blackout_expiry_resync_is_primary_only_and_edge_triggered(self):
+        now = int(time.time() * 1000)
+        self.state._clock = lambda: now
+        lease = await self._acquire(ttl=300)
+        resp, body = await self._post("program_set", {"scene": "blackout"}, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        primary = await self._stage(sessionid=None, conn="idle", owner="active")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        self._websockets.append(viewer)
+        self.assertTrue((await viewer.receive_json(timeout=2))["data"]["viewer"])
+        revision = self.state.snapshot()["revision"]
+        heartbeat = {"type": "status", "data": {"page": "index.html", "conn": "idle"}}
+
+        # Neither a countdown nor repeated healthy heartbeats are new programme events.
+        self.state.update_meeting({"remaining_sec": 90})
+        await primary.send_json(heartbeat)
+        with self.assertRaises(asyncio.TimeoutError):
+            await primary.receive_json(timeout=0.15)
+
+        now += 300_001
+        self.assertIsNone(self.state.active_lease())
+        await primary.send_json(heartbeat)
+        sync = await primary.receive_json(timeout=2)
+        self.assertEqual(set(sync), {"type", "data"})
+        self.assertEqual(sync["type"], "state")
+        self.assertEqual(sync["data"]["revision"], revision)
+        self.assertEqual(sync["data"]["lease"]["id"], lease)
+        checks = {c["id"]: c["ok"] for c in sync["data"]["preflight"]["checks"]}
+        self.assertFalse(checks["lease"])
+        for _ in range(3):
+            await primary.send_json(heartbeat)
+        with self.assertRaises(asyncio.TimeoutError):
+            await primary.receive_json(timeout=0.15)
+
+        self.state.update_meeting({"running": False, "state": "starting", "phase": "starting"})
+        await primary.send_json(heartbeat)
+        prepared = await primary.receive_json(timeout=2)
+        self.assertEqual(prepared["data"]["meeting"]["state"], "starting")
+        self.assertNotIn("confirm_output", prepared)
+        self.assertEqual(self.state.snapshot()["revision"], revision)
+        self.assertEqual(self.bridge.stage_owner, "active")
+        with self.assertRaises(asyncio.TimeoutError):
+            await viewer.receive_json(timeout=0.15)
+
+    async def test_blackout_resync_does_not_compete_with_output_receipts(self):
+        now = int(time.time() * 1000)
+        self.state._clock = lambda: now
+        primary = await self._stage(sessionid=None, conn="idle", owner="active")
+        lease = await self._acquire(ttl=300)
+        resp, body = await self._post("program_set", {"scene": "blackout"}, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        pushed = await primary.receive_json(timeout=2)
+        self.assertEqual(pushed["data"]["program"]["scene"], "blackout")
+        revision = pushed["data"]["revision"]
+        confirmation = asyncio.create_task(self.bridge.push_confirmed_output(self.state.snapshot()))
+        self.assertTrue((await primary.receive_json(timeout=2))["confirm_output"])
+
+        now += 300_001
+        heartbeat = {"type": "status", "data": {"page": "index.html", "conn": "idle"}}
+        await primary.send_json(heartbeat)
+        with self.assertRaises(asyncio.TimeoutError):
+            await primary.receive_json(timeout=0.15)
+        self.assertFalse(confirmation.done())
+        await primary.send_json({"type": "output_applied", "revision": revision})
+        self.assertTrue((await confirmation)["acked"])
+        await primary.send_json(heartbeat)
+        correction = await primary.receive_json(timeout=2)
+        self.assertNotIn("confirm_output", correction)
+        self.assertEqual(correction["data"]["revision"], revision)
+
     async def test_stage_command_ack_and_full_state_push(self):
         ws = await self._stage(sessionid="sid-stage")
         lease = await self._acquire()
