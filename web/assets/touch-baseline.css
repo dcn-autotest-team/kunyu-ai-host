@@ -8,6 +8,8 @@
  *   视觉尺寸、行高和排版都不动。表单控件（input/select/audio）不能用伪元素外扩，
  *   由各页按需要给 min-height，剩余缺口在 issue #458 里登记为例外。
  */
+/* #493：英文工具页使用真实触控盒，避免相邻图标共用扩展热区。 */
+.en-tools :is(a[href], button, input:not([type="checkbox"]), select, textarea, label[for]),
 .tap {
     min-width: 44px;
     min-height: 44px;
@@ -81,5 +83,42 @@
         width: max(44px, 100%);
         height: max(44px, 100%);
         transform: translate(-50%, -50%);
+    }
+}
+
+/* 仅限英文工具页；链接必须有实体盒，整卡入口仍占满原列。 */
+.en-tools :is(a[href]:not(.quick-link, .navbar-brand), label[for]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+.en-tools .quick-link { display: block; }
+.en-tools .navbar-brand { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.en-tools .navbar .d-flex, .en-tools .header-title { flex-wrap: wrap; }
+/* 悬停抬起整张表单会移走按钮下沿。保留阴影及整卡快捷入口的动效。 */
+html[data-theme] .en-tools :is(.glass-card, .avatar-card, .session-card):hover:has(button, input, select, a),
+.en-tools :is(.btn-primary-custom, .btn-danger-custom, .btn-outline-custom, .btn-submit):is(:hover, :active) {
+    transform: none !important;
+}
+.en-tools .btn-close { box-sizing: border-box; }
+.en-tools .task-item .badge { font-size: .75rem; }
+
+/* 音色名称及参考文本可能很长；选用与删除并排，不靠横滑寻找。 */
+.en-tools .voice-table td { overflow-wrap: anywhere; }
+.en-tools .voice-table td:last-child { white-space: nowrap; }
+.en-tools .voice-table button + button { margin-inline-start: 4px; }
+@media (max-width: 767.98px) {
+    .en-tools .voice-table thead {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    .en-tools .voice-table tbody tr {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto;
+        padding-block: 8px; border-bottom: 1px solid var(--kt-border);
+    }
+    .en-tools .voice-table tbody td { padding: 3px 6px; border-bottom: 0 !important; }
+    .en-tools .voice-table td:last-child {
+        grid-area: 1 / 2 / 4 / 3;
+        align-self: center;
     }
 }
