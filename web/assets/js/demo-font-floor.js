@@ -5,7 +5,7 @@
     'use strict';
     const MIN = 12;
     const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|META|LINK|IFRAME)$/;
-    const seen = new WeakSet();
+    const seen = new Set();
 
     function floorText(root) {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
