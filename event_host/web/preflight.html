@@ -98,7 +98,7 @@
     .pf-card-body { padding: 8px 14px 12px; }
 
     .pf-row {
-        display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px;
+        display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px;
         padding: 9px 0; border-bottom: 1px dashed var(--line); align-items: start;
     }
     .pf-row:last-child { border-bottom: none; }
@@ -114,6 +114,16 @@
     .pf-row-detail { color: var(--zinc-500); font-size: 12px; word-break: break-word; }
     .pf-row-detail.is-bad { color: var(--bad); }
     .pf-row-detail.is-warn { color: var(--warn); }
+    .pf-tech { margin-top: 4px; }
+    .pf-tech summary {
+        display: flex; align-items: center; min-height: 44px;
+        color: var(--zinc-500); font-size: 12px; cursor: pointer;
+    }
+    .pf-tech pre {
+        margin: 0 0 4px; padding: 8px 10px; border: 1px solid var(--line);
+        border-radius: 8px; background: #FAFAFA; color: var(--zinc-700);
+        font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+    }
 
     .pf-hint {
         display: flex; gap: 10px; margin: 0 0 14px; padding: 11px 13px;
@@ -148,7 +158,7 @@
     .pf-loading { color: var(--zinc-500); font-size: 12px; padding: 10px 0; }
 
     /* #329 可执行预检：失败项带动作入口；变化项高亮，按钮命中区至少 44×44（#436）。 */
-    .pf-row.has-action { grid-template-columns: 64px minmax(0, 1fr) auto; }
+    .pf-row.has-action { grid-template-columns: max-content minmax(0, 1fr) auto; }
     .pf-row.is-changed { background: #FFF7ED; box-shadow: inset 3px 0 var(--warn); }
     .pf-row-act {
         display: inline-flex; align-items: center; justify-content: center;
@@ -162,7 +172,7 @@
     .pf-show-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
     .pf-show-tools .pf-btn { min-width: 44px; min-height: 44px; }
     @media (max-width: 560px) {
-        .pf-row.has-action { grid-template-columns: 56px minmax(0, 1fr); }
+        .pf-row.has-action { grid-template-columns: max-content minmax(0, 1fr); }
         .pf-row.has-action .pf-row-act { grid-column: 2; justify-self: start; margin-top: 6px; }
     }
 
@@ -454,9 +464,9 @@
     }
 
     function statusLabel(level) {
-        if (level === 'pass' || level === 'ok') return 'PASS';
-        if (level === 'warn') return 'WARN';
-        return 'FAIL';
+    if (level === 'pass' || level === 'ok') return 'PASS 通过';
+    if (level === 'warn') return 'WARN 待确认';
+    return 'FAIL 未通过';
     }
 
     function actionNode(action, onRetry) {
@@ -477,16 +487,34 @@
         return null;
     }
 
+    function humanLabel(value) {
+        return textOf(value, '').replace(/编导租约/g, '导播控制权').replace(/meeting_id/g, '会议标识');
+    }
+
+    function humanDetail(value) {
+        return textOf(value, '')
+            .replace(/当前无人持有租约/g, '当前无人接管')
+            .replace(/媒体连接\s*idle/g, '媒体连接：空闲（未连接）')
+            .replace(/\bidle\b/g, '空闲（未连接）')
+            .replace(/meeting_id/g, '会议标识');
+    }
+
     function addRow(container, check, action, changed) {
         var row = el('div', 'pf-row' + (action ? ' has-action' : '') + (changed ? ' is-changed' : ''));
         row.appendChild(el('span', 'pf-badge ' + statusClass(check.level), statusLabel(check.level)));
         var body = el('div');
-        body.appendChild(el('div', 'pf-row-label', check.label));
+        body.appendChild(el('div', 'pf-row-label', humanLabel(check.label)));
         if (check.detail) {
             var detailClass = 'pf-row-detail';
             if (check.level === 'warn') detailClass += ' is-warn';
             if (check.level === 'fail') detailClass += ' is-bad';
-            body.appendChild(el('div', detailClass, check.detail));
+            body.appendChild(el('div', detailClass, humanDetail(check.detail)));
+        }
+        if (check.raw) {
+            var tech = el('details', 'pf-tech');
+            tech.appendChild(el('summary', '', '技术详情'));
+            tech.appendChild(el('pre', '', textOf(check.raw, '')));
+            body.appendChild(tech);
         }
         row.appendChild(body);
         var actionEl = actionNode(action);
@@ -678,6 +706,23 @@
     }
 
     // ── 渲染 ─────────────────────────────────────────────────
+    function dependencyReason(name, check) {
+        if (check && check.reason) return textOf(check.reason, '服务未响应');
+        var service = {host:'主持服务', render:'渲染服务', tts:'TTS 服务', asr:'ASR 服务', llm:'模型服务'}[name] || '依赖服务';
+        var port = {host:'8010', render:'18830', tts:'8002', asr:'18800', llm:'18010'}[name];
+        return port ? service + '未响应（' + port + ' 端口连不上）' : service + '未响应';
+    }
+
+    function dependencyAction(name) {
+        return {
+            host: {kind:'open', href:'../host.html', label:'打开主持页'},
+            render: {kind:'open', href:'./stage-preview.html', label:'打开舞台预览'},
+            tts: {kind:'open', href:'../manage.html#tts', label:'查看 TTS 状态'},
+            asr: {kind:'open', href:'./qa-console.html', label:'查看服务状态'},
+            llm: {kind:'open', href:'./qa-console.html', label:'查看模型状态'}
+        }[name] || null;
+    }
+
     function renderHealth() {
         var body = byId('healthBody');
         body.textContent = '';
@@ -699,12 +744,15 @@
             var name = textOf(check.name, 'unknown');
             var ok = check.ok === true;
             var ms = (typeof check.ms === 'number') ? check.ms + 'ms' : '';
-            var detail = textOf(check.detail, ok ? '正常' : '不可用');
+            var reason = ok ? '正常' : dependencyReason(name, check);
+            var raw = textOf(check.raw, '');
+            if (!raw && !ok && /ClientConnector|ssl:|Connect call failed|Traceback|Error:/.test(textOf(check.detail, ''))) raw = textOf(check.detail, '');
             addRow(body, {
                 label: labels[name] || ('依赖 ' + name),
                 level: ok ? 'pass' : 'fail',
-                detail: detail + (ms ? ' · ' + ms : '')
-            });
+                detail: reason + (ms ? ' · ' + ms : ''),
+                raw: raw
+            }, ok ? null : dependencyAction(name));
         });
     }
 
@@ -840,7 +888,7 @@
         addRow(body, {
             label: '会议范围',
             level: 'pass',
-            detail: 'meeting_id：' + meetingId + ' · provider：' + provider + (kb.shared ? ' · 注意：正在读取共享默认范围' : '')
+            detail: '会议标识：' + meetingId + ' · 数据来源：' + provider + (kb.shared ? ' · 注意：正在读取共享默认范围' : '')
         });
         var docs = Array.isArray(kb.docs) ? kb.docs : [];
         if (docs.length) {
@@ -1092,7 +1140,7 @@
         var bits = [];
         if (pack.date) bits.push(pack.date);
         if (pack.venue) bits.push(pack.venue);
-        if (pack.meeting_id) bits.push('meeting_id：' + pack.meeting_id);
+        if (pack.meeting_id) bits.push('会议标识：' + pack.meeting_id);
         if (pre && pre.generated_at) bits.push('检查于 ' + pre.generated_at);
         byId('eventMeta').textContent = bits.length ? bits.join(' · ') : '选择事件包后自动检查依赖、议程、知识库与浏览器能力';
         byId('footerTime').textContent = '刷新时间：' + new Date().toLocaleString('zh-CN', { hour12: false });
