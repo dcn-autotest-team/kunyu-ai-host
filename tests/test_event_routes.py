@@ -1,4 +1,6 @@
 """事件包 HTTP API 单元测试：TestClient + FakeRunner/FakeBrain，不联网。"""
+import asyncio
+import json
 import os
 import queue
 import sys
@@ -19,6 +21,7 @@ import host.runner as host_runner_module
 from event_host import control, store
 from event_host.routes import setup_event_routes
 from event_host.schema import SCHEMA_ID
+from event_host.recap import build_preflight
 
 
 def make_pack(pack_id="demo", title="示例大会"):
@@ -713,6 +716,73 @@ class EventRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIs(body["data"]["ok"], False)
         self.assertEqual(len(body["data"]["checks"]), len(control.HEALTH_TARGETS))
         self.assertTrue(all(check["ok"] is False for check in body["data"]["checks"]))
+        self.assertNotIn("boom", json.dumps(body, ensure_ascii=False))
+        self.assertTrue(all(check["detail"] in control.HEALTH_REASONS.values()
+                            for check in body["data"]["checks"]))
+
+    async def test_health_failure_detail_is_chinese_and_raw_only_in_log(self):
+        async def healthy(_request):
+            return web.Response(text="ok")
+
+        healthy_app = web.Application()
+        healthy_app.router.add_get("/health", healthy)
+        healthy_runner = web.AppRunner(healthy_app)
+        await healthy_runner.setup()
+        healthy_site = web.TCPSite(healthy_runner, "127.0.0.1", 0)
+        await healthy_site.start()
+        self.addAsyncCleanup(healthy_runner.cleanup)
+        healthy_port = healthy_site._server.sockets[0].getsockname()[1]
+
+        async def drop(_reader, writer):
+            writer.transport.abort()
+
+        closing = await asyncio.start_server(drop, "127.0.0.1", 0)
+        self.addAsyncCleanup(closing.wait_closed)
+        self.addAsyncCleanup(closing.close)
+        bad_port = closing.sockets[0].getsockname()[1]
+
+        env = {
+            "EVENT_HEALTH_HOST": f"http://127.0.0.1:{bad_port}/",
+            "EVENT_HEALTH_RENDER": f"http://127.0.0.1:{bad_port}/",
+            "EVENT_HEALTH_ASR": f"http://127.0.0.1:{bad_port}/",
+            "EVENT_HEALTH_LLM": f"http://127.0.0.1:{bad_port}/",
+            "EVENT_HEALTH_TTS": f"http://127.0.0.1:{healthy_port}/health",
+        }
+        with patch.dict(os.environ, env):
+            with self.assertLogs("utils.logger", level="WARNING") as logs:
+                response, body = await self._get("/api/event/health")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["code"], 0)
+        data = body["data"]
+        self.assertIs(data["ok"], False)
+        checks = {check["name"]: check for check in data["checks"]}
+        self.assertEqual(checks["tts"]["ok"], True)
+        self.assertEqual(checks["tts"]["detail"], "HTTP 200")
+        self.assertEqual(checks["asr"]["ok"], False)
+        self.assertEqual(checks["asr"]["detail"], "语音识别服务未就绪")
+        self.assertEqual(checks["render"]["detail"], "渲染服务未就绪")
+        text = json.dumps(body, ensure_ascii=False)
+        for token in ("Exception", "Traceback", "ClientConnectorError",
+                      "ServerDisconnectedError", "ssl:", "127.0.0.1",
+                      "Connect call failed"):
+            self.assertNotIn(token, text)
+
+        self.assertEqual(len(logs.records), 4)
+        raw_logs = "\n".join(record.getMessage() for record in logs.records)
+        for record in logs.records:
+            self.assertIsNone(record.exc_info)
+            message = record.getMessage()
+            self.assertTrue(message.startswith("[EVENT-HEALTH] probe failed"),
+                            message)
+            self.assertEqual(len(message.splitlines()), 1, message)
+        self.assertRegex(raw_logs, r"name=asr error=[A-Za-z]+Error")
+
+        preflight = build_preflight(make_pack(), health=data, kb={})
+        rows = {row["id"]: row for row in preflight["checks"]}
+        self.assertEqual(rows["health_asr"]["detail"], "语音识别服务未就绪")
+        self.assertNotIn("ServerDisconnectedError",
+                         json.dumps(preflight, ensure_ascii=False))
 
     async def _delete(self, path, **params):
         response = await self.client.delete(path, params=params or None)

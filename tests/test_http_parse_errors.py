@@ -16,7 +16,7 @@ from pathlib import Path
 from aiohttp import web
 
 from server.parse_errors import (ParseErrorApplication, _SAMPLE_LIMIT,
-                                 request_sample)
+                                 request_path, request_sample)
 from server.routes import (api_error_envelope_middleware,
                            json_content_type_middleware,
                            security_headers_middleware)
@@ -165,17 +165,65 @@ class ParseErrorServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Traceback", formatted)
         self.assertIn("RuntimeError", formatted)
 
-    # ── 纯函数：日志样本只留白名单前缀 ──────────────────────────────
-    def test_request_sample_keeps_only_short_allowlisted_prefix(self):
+
+    async def test_malformed_log_keeps_distinct_paths_and_redacts_values(self):
+        targets = (
+            b"/api/history/meetings?token=SECRET&x=\x01",
+            b"/api/kb/ask?token=SECRET&x=\x01",
+            b"/kunyu/index.html?token=SECRET&x=\x01",
+        )
+        messages = []
+        for target in targets:
+            with self.assertLogs("aiohttp.server", level="WARNING") as logs:
+                status, _headers, _body = await asyncio.to_thread(
+                    _raw_request, self.port, target)
+            self.assertEqual(status, 400, target[:40])
+            self.assertEqual(len(logs.records), 1)
+            record = logs.records[0]
+            self.assertIsNone(record.exc_info)
+            message = record.getMessage()
+            messages.append(message)
+            self.assertLessEqual(len(message), 120, message)
+            self.assertEqual(len(message.splitlines()), 1, message)
+            self.assertNotIn("SECRET", message)
+            self.assertIn("sample=token=", message)
+        paths = [re.search(r"path=([^ ]+)", message).group(1)
+                 for message in messages]
+        self.assertEqual(paths, ["/api/history/meetings", "/api/kb/ask",
+                                 "/kunyu/index.html"])
+        self.assertEqual(len(set(paths)), 3)
+
+    # ── 纯函数：路径白名单、样本只留键名 ────────────────────────────
+    def test_request_path_drops_query_and_escapes_non_whitelist(self):
+        self.assertEqual(request_path(b""), "")
+        self.assertEqual(
+            request_path(b"GET /api/kb/ask?q=1 HTTP/1.1\r\n"),
+            "/api/kb/ask")
+        self.assertEqual(
+            request_path(b"GET /api/history/meetings?token=SECRET HTTP/1.1\r\n"),
+            "/api/history/meetings")
+        self.assertEqual(
+            request_path(b"GET /kunyu/index.html HTTP/1.1\r\n"),
+            "/kunyu/index.html")
+        self.assertEqual(
+            request_path(b"GET /api/a\x01b#frag HTTP/1.1\r\n"), "/api/a?b")
+        long_path = b"GET /" + b"a" * 80 + b" HTTP/1.1\r\n"
+        self.assertEqual(len(request_path(long_path)), 48)
+
+    def test_request_sample_keeps_only_query_keys_and_no_values(self):
         self.assertEqual(request_sample(b""), "")
-        self.assertEqual(request_sample(b"/?q=%E4%BD%A0&x=1"), "q=%E4%BD%A0&x=1")
-        sample = request_sample(b"/?q=AAAAAAAAAAAAAAAAAAAAAAAA")
-        self.assertEqual(sample, "q=" + "A" * (_SAMPLE_LIMIT - 2))
-        self.assertEqual(len(sample), 16)
+        self.assertEqual(request_sample(b"/?q=%E4%BD%A0&x=1"), "q=&x=")
+        self.assertEqual(request_sample(b"/?q=AAAAAAAAAAAAAAAAAAAAAAAA"), "q=")
+        self.assertEqual(request_sample(b"/?token=SECRET"), "token=")
+        self.assertEqual(request_sample(b"/?SECRET"), "")
+        self.assertEqual(request_sample(b"/?to\x01ken=v&ok=1"), "ok=")
         # CRLF 截断 + 控制字符丢弃：样本不越过请求行、不混进 header。
         self.assertEqual(request_sample(b"/?\x00\r\nq=1\x1b"), "")
-        self.assertEqual(request_sample(b"/?q=1 HTTP/1.1\r\nHost: x"), "q=1")
-        self.assertEqual(request_sample(b"//garbage"), "garbage")
+        self.assertEqual(request_sample(b"/?q=1 HTTP/1.1\r\nHost: x"), "q=")
+        self.assertEqual(request_sample(b"//garbage"), "")
+        self.assertLessEqual(
+            len(request_sample(b"/?a=1&bb=2&ccc=3&dddd=4&eeeee=5")),
+            _SAMPLE_LIMIT)
 
     # ── 接线：生产 app.py 必须用 ParseErrorApplication ──────────────
     def test_app_uses_parse_error_application(self):

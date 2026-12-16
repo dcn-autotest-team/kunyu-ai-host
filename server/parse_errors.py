@@ -1,4 +1,7 @@
-"""#524：HTTP 解析层的 400 统一 JSON 外壳 + 单行 WARNING。
+"""#524/#529：HTTP 解析层的 400 统一 JSON 外壳 + 可定位的单行 WARNING。
+
+#529 只补一行日志的定位能力：加不解析查询的 ``path``（白名单字符），
+``sample`` 只留查询参数名，任何查询值都不落盘。
 
 aiohttp 在 llhttp 解析请求行时就拒绝未编码中文、超过 8190 字节的请求行等
 畸形请求；``aiohttp.web_protocol.RequestHandler.data_received`` 把
@@ -24,28 +27,55 @@ from aiohttp.web_protocol import RequestHandler
 from aiohttp.web_response import json_response
 from aiohttp.web_server import Server
 
-# 日志只留查询串里的一小段白名单字符：足够定位客户端,又不回显原始字节。
-_SAMPLE_CHARS = frozenset(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=&%."
+# 日志只留定位信息：路径白名单、查询参数名前缀；任何查询值都不落盘。
+_PATH_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/-_."
 )
+_KEY_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_."
+)
+_PATH_LIMIT = 48
 _SAMPLE_LIMIT = 16
-_RAW_HEAD_BYTES = 64
+_RAW_HEAD_BYTES = 128
+
+
+def request_path(raw: bytes) -> str:
+    """畸形请求的路径前缀：去 query，非白名单字符替换为 ``?``，最多 48 个。"""
+    if not raw:
+        return ""
+    line = raw.split(b"\r\n", 1)[0].split(b"\n", 1)[0]
+    parts = line.split()
+    target = parts[1] if len(parts) >= 2 else line
+    target = target.partition(b"?")[0].partition(b"#")[0]
+    kept = []
+    for char in target.decode("latin-1", "replace"):
+        kept.append(char if char in _PATH_CHARS else "?")
+        if len(kept) == _PATH_LIMIT:
+            break
+    return "".join(kept)
 
 
 def request_sample(raw: bytes) -> str:
-    """畸形请求的日志样本：只取 ``?`` 之后的白名单字符，最多 16 个。"""
+    """畸形请求的日志样本：只留查询参数名（值一律丢弃），最多 16 个字符。"""
     if not raw:
         return ""
-    query = raw.partition(b"?")[2] or raw
-    # 截到请求行结尾：样本只能说明查询串本身，不能混进后续 header。
+    query = raw.partition(b"?")[2]
+    if not query:
+        return ""
+    # 截到请求行结尾：样本不能混进后续 header。
     query = query.split(b" ", 1)[0].split(b"\r\n", 1)[0]
-    kept = []
-    for char in query.decode("latin-1", "replace"):
-        if char in _SAMPLE_CHARS:
-            kept.append(char)
-            if len(kept) == _SAMPLE_LIMIT:
-                break
-    return "".join(kept)
+    names = []
+    for pair in query.split(b"&"):
+        # 没有 ``=`` 的整段无法区分键值，按值处理，直接丢弃。
+        if b"=" not in pair:
+            continue
+        name = pair.split(b"=", 1)[0].decode("latin-1", "replace")
+        if not name or any(char not in _KEY_CHARS for char in name):
+            continue
+        names.append(name)
+        if len("&".join(names)) + len(names) >= _SAMPLE_LIMIT:
+            break
+    return "&".join(name + "=" for name in names)[:_SAMPLE_LIMIT]
 
 
 def _classify(exc):
@@ -61,9 +91,11 @@ class ParseErrorRequestHandler(RequestHandler):
 
     def data_received(self, data: bytes) -> None:
         # handle_error 拿到的 request 是 aiohttp 的 ERROR 占位对象，没有原始
-        # 请求行；在喂解析器之前留住长度和一窄段字节，供一行日志使用。
-        self._last_raw_len = len(data)
-        self._last_raw_head = data[:_RAW_HEAD_BYTES]
+        # 请求行；只在首块留请求行，避免后续块覆盖掉 path 和长度。
+        if not getattr(self, "_last_raw_head", b""):
+            self._last_raw_head = data[:_RAW_HEAD_BYTES]
+            line = data.split(b"\r\n", 1)[0].split(b"\n", 1)[0]
+            self._last_raw_len = len(line)
         super().data_received(data)
 
     def handle_error(self, request, status=500, exc=None, message=None):
@@ -75,8 +107,9 @@ class ParseErrorRequestHandler(RequestHandler):
     def _malformed_request_response(self, status, exc):
         detail, field = _classify(exc)
         self.logger.warning(
-            "[HTTP] malformed request rejected: status=%d len=%d sample=%s",
-            status, getattr(self, "_last_raw_len", 0),
+            "[HTTP] malformed request rejected: status=%d path=%s len=%d sample=%s",
+            status, request_path(getattr(self, "_last_raw_head", b"")) or "-",
+            getattr(self, "_last_raw_len", 0),
             request_sample(getattr(self, "_last_raw_head", b"")) or "-")
         response = json_response(
             {"error": "bad_request", "detail": detail,

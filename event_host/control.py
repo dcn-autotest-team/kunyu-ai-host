@@ -36,6 +36,31 @@ HEALTH_ENV_ALIASES = {
     "llm": ("EVENT_HEALTH_LLM_MODELS",),
 }
 HEALTH_TIMEOUT_SECONDS = 2.0
+# 客户可见的失败原因：只写「哪个服务没就绪」，异常原文/链接触点不进页面。
+HEALTH_REASONS = {
+    "host": "主持服务未就绪",
+    "render": "渲染服务未就绪",
+    "tts": "合成服务未就绪",
+    "asr": "语音识别服务未就绪",
+    "llm": "模型服务未就绪",
+}
+
+
+def health_reason(name):
+    """依赖探测失败时给现场人员看的一句中文原因。"""
+    return HEALTH_REASONS.get(name, "依赖服务未就绪")
+
+
+def _one_line(value, limit=160):
+    """日志字段压成单行：异常/响应体里的换行、控制空白都不带进日志。"""
+    return " ".join(str(value).split())[:limit]
+
+
+def _log_probe_failure(name, error):
+    """异常类名与原文只进服务端日志（固定前缀、单行、无 traceback）。"""
+    logger.warning("[EVENT-HEALTH] probe failed: name=%s error=%s",
+                   name, _one_line(error) or "-")
+
 
 
 class ControlError(ValueError):
@@ -408,13 +433,18 @@ async def _check_one(session, name, url):
     try:
         kwargs = {"ssl": False} if url.lower().startswith("https://") else {}
         async with session.get(url, **kwargs) as response:
-            body = await response.text()
             ok = 200 <= response.status < 300
-            detail = f"HTTP {response.status}"
-            if not ok:
-                detail += (": " + body[:120].replace("\n", " "))
+            if ok:
+                detail = f"HTTP {response.status}"
+            else:
+                body = await response.text()
+                _log_probe_failure(
+                    name, "status=%s body=%s" % (
+                        response.status, _one_line(body, 120) or "-"))
+                detail = f"服务返回异常状态（HTTP {response.status}）"
     except Exception as exc:
-        detail = f"{type(exc).__name__}: {str(exc)[:160]}"
+        _log_probe_failure(name, f"{type(exc).__name__}: {exc}")
+        detail = health_reason(name)
     ms = int(round((time.monotonic() - started) * 1000))
     return {"name": name, "ok": ok, "ms": ms, "detail": detail}
 
@@ -438,13 +468,14 @@ async def health():
             )
     except Exception as exc:
         # 例如 ClientSession 创建失败；按全部失败上报，绝不 500
-        logger.warning("[EVENT] health session failed: %s", exc)
+        logger.warning("[EVENT-HEALTH] probe session failed: error=%s",
+                       _one_line(f"{type(exc).__name__}: {exc}"))
         checks = [
             {
                 "name": name,
                 "ok": False,
                 "ms": 0,
-                "detail": f"{type(exc).__name__}: {str(exc)[:160]}",
+                "detail": health_reason(name),
             }
             for name, _ in targets
         ]
