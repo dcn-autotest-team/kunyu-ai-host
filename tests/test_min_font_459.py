@@ -210,14 +210,15 @@ class MinFontStaticTest(unittest.TestCase):
         self.assert_floor(text("web/voice_ab.html"), ".ab-retired")
 
     def test_manage_font_declarations_have_no_functional_text_below_12(self):
-        """manage.html 的 font-size 声明全量扫描；只允许装饰 eyebrow 10px。"""
+        """manage.html 的 font-size 声明全量扫描；所有可见文本 ≥12px，不再留 eyebrow 例外。"""
         html = text("web/manage.html")
         css = strip_comments(html)
-        allowed = 0
+        below = 0
         for selector, body in rule_blocks(css):
             if "settings-eyebrow" in selector:
-                allowed += body.count("font-size")
-        self.assertGreaterEqual(allowed, 1)
+                px = re.findall(r"font-size:\s*([0-9.]+)px", body)
+                below += sum(1 for value in px if float(value) < 12)
+        self.assertEqual(0, below)
         # 把装饰 eyebrow 规则整体替换为空，再全量扫描剩余 font-size 声明。
         css = re.sub(
             r"[^{}]*settings-eyebrow[^{}]*\{[^{}]*\}",
