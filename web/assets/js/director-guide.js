@@ -49,15 +49,16 @@
     if (node.textContent!==value) node.textContent=value;
   }
   let full=false, phase='unknown', plan=cues, cursor=0, step='intro', busy=false, pending='';
-  let sample=null, voice='', failedImage=false, activeAction='', drawnCard=null;
+  let sample=null, sampleTimer=0, sampleFailed=false, voice='', failedImage=false, activeAction='', drawnCard=null;
   const status = () => KunyuRehearsal.status();
   const onAir = () => phase==='discussing'||phase==='closing'||phase==='uncertain';
   const selectedPlan = () => !!rundownId&&acceptedCues===cues&&!rundownProblem;
   const playable = () => cues.filter(c=>Number(c.minutes)>0);
   function stopSample() {
     const clip=sample;
-    sample=null;
-    if(clip){clip.onended=clip.onerror=null;clip.pause();clip.removeAttribute('src');clip.load();}
+    sample=null;sampleFailed=false;
+    clearTimeout(sampleTimer);sampleTimer=0;
+    if(clip){clip.onended=clip.onerror=clip.ontimeupdate=null;clip.pause();clip.removeAttribute('src');clip.load();}
     text('guideAudio','试听样音');
     text('guideAudioState','');
   }
@@ -65,19 +66,31 @@
     if(sample){stopSample();return}
     if(document.body.dataset.guide!=='local'||!Object.hasOwn(voiceSamples,voice))return;
     const clip=sample=new Audio('./assets/demo-voice-samples/'+voice+'.wav');
-    const failed=()=>{
+    let progressed=0;
+    const failed=message=>{
       if(sample!==clip)return;
-      stopSample();
-      text('guideAudioState','样音未能播放，请重试或检查音量。');
+      stopSample();sampleFailed=true;
+      text('guideAudio','重新试听');
+      text('guideAudioState',message);
     };
-    clip.onerror=failed;
+    const deviceError=()=>failed('样音未能播放。请检查本机声音设置后重试。');
+    const watch=()=>{
+      clearTimeout(sampleTimer);
+      sampleTimer=setTimeout(()=>failed('样音没有播放进度。请检查本机声音设置后重试。'),5000);
+    };
+    clip.onerror=deviceError;
     clip.onended=()=>{if(sample===clip)stopSample();};
+    clip.ontimeupdate=()=>{
+      if(sample!==clip||clip.paused||clip.error||clip.currentTime<=progressed)return;
+      progressed=clip.currentTime;
+      watch();
+      // Some sinks resolve play() and emit playing just before they fail.
+      if(progressed>=0.15)text('guideAudioState','仅本机播放 · '+voiceSamples[voice]);
+    };
     text('guideAudio','停止试听');
     text('guideAudioState','正在加载样音…');
-    try{
-      await clip.play();
-      if(sample===clip)text('guideAudioState','仅本机播放 · '+voiceSamples[voice]);
-    }catch(_){failed();}
+    watch();
+    try{await clip.play();}catch(_){deviceError();}
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSample();});
   window.addEventListener('pagehide',stopSample);
@@ -104,7 +117,7 @@
     const sound=chosen?.voice||'zh_meet_f01';
     if(voice!==sound){stopSample();voice=sound;}
     show('guideAudio',Object.hasOwn(voiceSamples,voice));
-    if(!sample&&!$('guideAudioState').textContent.includes('未能播放'))
+    if(!sample&&!sampleFailed)
       text('guideAudioState',!Object.hasOwn(voiceSamples,voice)?'此音色暂无本机样音':
         chosen?.voice?'仅本机 · '+voiceSamples[voice]:'仅测试本机声音，不更改音色');
   }
