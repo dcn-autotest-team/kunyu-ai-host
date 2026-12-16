@@ -2,6 +2,8 @@
 """现场信号监控：量化“语音输入被切段”和“播报被切段”。
 
 只读 ``/var/log/kunyu-ai-host/livetalking.log*``，不改任何运行时行为。
+行时间戳同时认 legacy ``YYYY-MM-DD HH:MM:SS,mmm``（CST 墙钟）与 #252 之后的
+ISO-8601（``…T…+08:00`` / ``…Z``）；带时区的行先换算到日志时钟再判窗口。
 
 盯两类信号：
 
@@ -38,7 +40,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -46,7 +48,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LOG_DIR = Path("/var/log/kunyu-ai-host")
 DEFAULT_OUT = ROOT / "meeting_host" / "monitor"
 
-_TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) - ")
+# 日志行时间戳有两种格式并存（#252 之后 app.log 改 ISO-8601）：
+#   legacy: 2026-12-14 13:35:02,123 - …（无时区，按日志墙钟=CST 解释）
+#   ISO:    2026-12-14T13:35:02.123+08:00 INFO …（带偏移，按偏移换算）
+# 两者都先落到同一个“日志时钟”（UTC + log offset）再做窗口比较。
+_TS_TOKEN = re.compile(
+    r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?"
+    r"(?:Z|[+-]\d{2}:?\d{2})?)(?:\s+-\s*|\s+)")
+_DATE_LIKE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}")
 _ASR_UTT = re.compile(r"\[(ASR[^\]]*)\] utterance queued: speech=(\d+\.\d+)s audio=(\d+\.\d+)s")
 _TRANSCRIPT = re.compile(r"\[HOST\] transcript: (.*)")
 _HOST_SAY = re.compile(r"\[HOST\] say\(([^)]+)\): (.*)")
@@ -111,6 +120,26 @@ class FpsStats:
 
 
 @dataclass
+class ParseHealth:
+    """本窗口读取日志行的时间戳解析统计（解析失败的行必须显式计数）。"""
+    legacy: int = 0
+    iso: int = 0
+    unparsed: int = 0
+
+    @property
+    def parsed(self) -> int:
+        return self.legacy + self.iso
+
+
+@dataclass(frozen=True)
+class ParsedTs:
+    """解析结果：tz_aware=False 时 value 是日志墙钟；True 时 value 是 UTC。"""
+    value: datetime
+    tz_aware: bool
+    offset_hours: Optional[float] = None
+
+
+@dataclass
 class WindowStats:
     start: datetime
     end: datetime
@@ -123,6 +152,9 @@ class WindowStats:
     notify_end: list[tuple] = field(default_factory=list)
     resync_drops: list[int] = field(default_factory=list)
     fps: FpsStats = field(default_factory=FpsStats)
+    events: int = 0
+    last_event: Optional[datetime] = None
+    parse_health: ParseHealth = field(default_factory=ParseHealth)
     gate_windows: int = 0
 
     # ── 派生指标 ─────────────────────────────────────────────
@@ -223,17 +255,57 @@ class WindowStats:
                 "fps_invalid": self.fps.invalid,
                 "resync_drops_max": max(self.resync_drops) if self.resync_drops else 0,
             },
+            "sampling": {
+                # 窗口内是否有真实新样本：0 时只能报“无采样”，旧样本不是当前值。
+                "events": self.events,
+                "last_event": None if self.last_event is None
+                else self.last_event.isoformat(timespec="seconds"),
+                "lines_legacy": self.parse_health.legacy,
+                "lines_iso": self.parse_health.iso,
+                "lines_unparsed": self.parse_health.unparsed,
+            },
             "alerts": self.alerts(),
             "gate_windows_excluded": self.gate_windows,
         }
 
 
-def _parse_ts(raw: str) -> Optional[datetime]:
-    # _TS 已限定固定格式。3.10 只接受小数点，不能直接传毫秒逗号。
+def _parse_ts(raw: str) -> Optional[ParsedTs]:
+    """解析两种日志时间戳，失败返回 None（调用方跳过并计数，不沿用旧时间）。
+
+    - legacy ``2026-12-14 13:35:02,123``：无时区 → 日志墙钟（150 上是 CST）。
+    - ISO ``2026-12-14T13:35:02.123+08:00`` / ``...Z``：带时区 → 统一换成 UTC；
+      原偏移单独记录，供日志时钟投票，避免把带时区的行当墙钟猜。
+    """
+    text = raw.strip()
+    if "T" in text:
+        text = re.sub(r"([+-]\d{2})(\d{2})\b", r"\1:\2", text)  # +0800 → +08:00
+        text = text.replace("Z", "+00:00")
+    else:
+        # 3.10 只接受小数点，不能直接传毫秒逗号。
+        text = text.replace(",", ".")
     try:
-        return datetime.fromisoformat(raw.replace(",", "."))
+        value = datetime.fromisoformat(text)
     except ValueError:
-        return None  # 日志损坏，不能借用上一条的时间，也不能中断整轮。
+        return None
+    if value.tzinfo is None:
+        return ParsedTs(value, False)
+    offset = value.utcoffset()
+    hours = None if offset is None else offset.total_seconds() / 3600.0
+    return ParsedTs(value.astimezone(timezone.utc).replace(tzinfo=None),
+                    True, hours)
+
+
+def _split_ts(line: str) -> tuple[Optional[str], str]:
+    """拆出时间戳 token 与正文；无时间戳的行返回 (None, 原行)。"""
+    m = _TS_TOKEN.match(line)
+    if not m:
+        return None, line
+    return m.group(1), line[m.end():]
+
+
+def _to_log_clock(parsed: ParsedTs, offset: timedelta) -> datetime:
+    """把解析结果落到日志时钟（窗口/文件 mtime 都用这个基准）。"""
+    return parsed.value + offset if parsed.tz_aware else parsed.value
 
 
 def _log_files(log_dir: Path) -> list[Path]:
@@ -248,6 +320,9 @@ def clock_offset(log_dir: Path) -> timedelta:
     里也可能有按 UTC 写日志的测试实例。用“最后一条 vs 文件 mtime”会被混写
     带偏（曾算出 -8h，窗口全空），所以取最近 N 条时间戳相对 utcnow 的整点
     偏移，谁多听谁的。
+
+    ISO 行自带偏移（#252 之后 app.log 就是这样），直接按行内偏移投票，不去
+    猜墙钟；legacy 行无时区，仍按“墙钟 vs utcnow”投票。
     """
     from collections import Counter
     now_utc = datetime.utcnow()
@@ -259,13 +334,16 @@ def clock_offset(log_dir: Path) -> timedelta:
         except OSError:
             continue
         for line in tail_lines:
-            m = _TS.match(line)
-            if not m:
+            token, _body = _split_ts(line)
+            if token is None:
                 continue
-            ts = _parse_ts(m.group(1))
-            if ts is None:
+            parsed = _parse_ts(token)
+            if parsed is None:
                 continue
-            hours = round((ts - now_utc).total_seconds() / 3600.0)
+            if parsed.tz_aware:
+                hours = round(parsed.offset_hours or 0.0)
+            else:
+                hours = round((parsed.value - now_utc).total_seconds() / 3600.0)
             if -14 <= hours <= 14:
                 votes[hours] += 1
     if not votes:
@@ -279,14 +357,34 @@ def log_now(log_dir: Path, offset: Optional[timedelta] = None) -> datetime:
 
 
 def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
-                until: Optional[datetime] = None) -> Iterable[tuple]:
-    """Yield (timestamp, kind, payload) from log lines."""
+                until: Optional[datetime] = None,
+                offset: timedelta = timedelta(0),
+                health: Optional[ParseHealth] = None) -> Iterable[tuple]:
+    """Yield (timestamp, kind, payload) from log lines.
+
+    legacy/ISO 时间戳都先归一成日志时钟（UTC + offset）再和 since/until 比较；
+    看起来是时间戳却解析失败的行整行跳过并计入 ``health.unparsed``，其后的续
+    行也不得继承上一条有效时间（否则会把废行算进窗口）。真正的多行续行（行
+    首不是时间戳）沿用上一条时间戳。
+    """
     ts: Optional[datetime] = None
     for line in lines:
-        m = _TS.match(line)
-        if m:
-            ts = _parse_ts(m.group(1))
-            body = line[m.end():]
+        token, body = _split_ts(line)
+        if token is not None:
+            parsed = _parse_ts(token)
+            ts = None if parsed is None else _to_log_clock(parsed, offset)
+            if health is not None:
+                if parsed is None:
+                    health.unparsed += 1
+                elif parsed.tz_aware or "T" in token:
+                    health.iso += 1
+                else:
+                    health.legacy += 1
+        elif _DATE_LIKE.match(line):
+            # 时间戳长得像但格式不认识：跳过并计数，绝不借用旧时间。
+            ts = None
+            if health is not None:
+                health.unparsed += 1
         else:
             body = line  # 多行消息的续行，沿用上一条时间戳
         if ts is None or (since and ts < since) or (until and ts > until):
@@ -339,11 +437,11 @@ def _gate_windows(log_dir: Path, start: datetime, until: datetime,
                     if "[HOST] runner " not in line and not (
                             current and any(mark in line for mark in _GATE_MARKERS)):
                         continue
-                    m = _TS.match(line)
-                    ts = _parse_ts(m.group(1)) if m else None
+                    token, body = _split_ts(line)
+                    parsed = _parse_ts(token) if token is not None else None
+                    ts = None if parsed is None else _to_log_clock(parsed, offset)
                     if ts is None or ts > until or ts < boundary_floor:
                         continue
-                    body = line[m.end():] if m else line
                     if _MEETING_START.search(body):
                         current = {"start": ts, "end": until, "gate": False}
                     elif current and any(mark in body for mark in _GATE_MARKERS):
@@ -378,9 +476,13 @@ def collect(windows_start: datetime, until: datetime,
             if file_clock < windows_start - timedelta(seconds=60):
                 continue
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
-                for ts, kind, payload in iter_events(handle, windows_start, until):
+                health = stats.parse_health
+                for ts, kind, payload in iter_events(
+                        handle, windows_start, until, offset, health):
                     if in_gate(ts):
                         continue
+                    stats.events += 1
+                    stats.last_event = ts
                     if kind == "asr_utt":
                         stats.utterances.append(payload)
                     elif kind == "transcript":
@@ -426,12 +528,20 @@ def print_report(stats: WindowStats) -> None:
     print(f"  音轨：段间停顿 >0.5s {play['speech_gaps_gt_0_5s']} 次（最大 {play['speech_gap_max_s']}s）"
           f"；最低 {fps_min}；按时长加权 {fps_avg}（{play['fps_samples']} 个样本）"
           f"；追帧丢帧最多 {play['resync_drops_max']} 帧")
+    sampling = summary["sampling"]
     if summary["alerts"]:
         print("  ⚠ " + "；".join(summary["alerts"]))
+    elif sampling["events"] == 0:
+        print(f"  本窗口无采样：窗口内没有可用的日志事件（文件内可解析 "
+              f"legacy {sampling['lines_legacy']} 行 / ISO {sampling['lines_iso']} 行，"
+              f"解析失败跳过 {sampling['lines_unparsed']} 行）；"
+              f"无发帧样本，不能判断是否掉帧，也不能沿用窗口外的旧样本")
     elif not play["fps_samples"]:
         print("  本窗口无发帧样本，不能判断是否掉帧")
     else:
         print("  ✓ 本窗口未发现切段/接话/掉帧异常")
+    if sampling["events"] and sampling["lines_unparsed"]:
+        print(f"  另有 {sampling['lines_unparsed']} 行时间戳解析失败，已跳过未计入窗口")
 
 
 def resolve_offset(log_dir: Path, hours: Optional[float]) -> timedelta:
@@ -478,9 +588,21 @@ def run_follow(window: int, out_dir: Path, log_dir: Path,
                              f"，fps_avg {summary['playback']['fps_avg']}"
                              f"，fps_samples {summary['playback']['fps_samples']}"
                              f"，fps_invalid {summary['playback']['fps_invalid']}"
+                             f"，events {summary['sampling']['events']}"
+                             f"，lines legacy/ISO/跳过 "
+                             f"{summary['sampling']['lines_legacy']}/"
+                             f"{summary['sampling']['lines_iso']}/"
+                             f"{summary['sampling']['lines_unparsed']}"
                              f"，alerts {len(summary['alerts'])}\n")
                 for alert in summary["alerts"]:
                     handle.write(f"  ⚠ {alert}\n")
+            if not summary["sampling"]["events"]:
+                print(f"[monitor {now.strftime('%H:%M:%S')}] 本窗口无采样："
+                      f"窗口内没有可用日志事件，不沿用旧样本", flush=True)
+            if summary["sampling"]["lines_unparsed"]:
+                print(f"[monitor {now.strftime('%H:%M:%S')}] 已跳过 "
+                      f"{summary['sampling']['lines_unparsed']} 行时间戳解析失败",
+                      flush=True)
             for alert in summary["alerts"]:
                 print(f"[monitor {now.strftime('%H:%M:%S')}] ⚠ {alert}", flush=True)
             start = now

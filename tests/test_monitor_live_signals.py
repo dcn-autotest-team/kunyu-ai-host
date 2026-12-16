@@ -26,6 +26,12 @@ def log_line(ts, message):
     return f"{ts:%Y-%m-%d %H:%M:%S},123 - utils.logger - INFO - {message}\n"
 
 
+def iso_line(ts, message, offset="+08:00"):
+    """#252 之后的 app.log 行：本地 ISO-8601 到毫秒（150 上是 +08:00）。"""
+    return (f"{ts.isoformat(timespec='milliseconds')}{offset} "
+            f"INFO utils.logger: {message}\n")
+
+
 class MonitorSignalsTest(unittest.TestCase):
     def _write(self, directory, lines, mtime=None):
         path = Path(directory) / "livetalking.log"
@@ -301,6 +307,115 @@ class MonitorSignalsTest(unittest.TestCase):
                                     timedelta(0))
         self.assertEqual(stats.summary()["tts"]["requests"], 3)
         self.assertAlmostEqual(stats.tts_request_gap_p50(), 8.5)
+
+    def test_legacy_and_iso_timestamps_both_parse(self):
+        base = datetime(2026, 12, 14, 13, 35, 0)
+        offset = timedelta(hours=8)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [
+                log_line(base, "------actual avg final fps:25.0000"),
+                iso_line(base + timedelta(seconds=10),
+                         "------actual avg final fps:12.5000"),
+            ], mtime=base + timedelta(seconds=10) - offset)
+            stats = monitor.collect(base, base + timedelta(seconds=20),
+                                    Path(td), offset)
+        report = stats.summary()
+        self.assertEqual((report["playback"]["fps_min"],
+                          report["playback"]["fps_samples"]), (12.5, 2))
+        self.assertEqual((report["sampling"]["lines_legacy"],
+                          report["sampling"]["lines_iso"],
+                          report["sampling"]["lines_unparsed"]), (1, 1, 0))
+        self.assertEqual(report["sampling"]["events"], 2)
+
+    def test_mixed_formats_normalize_before_windowing(self):
+        """同一窗口混排 legacy 墙钟与 ISO 带时区行：按真实时间比较，跨窗不混算。"""
+        base = datetime(2026, 12, 14, 17, 0, 0)  # CST 墙钟
+        offset = timedelta(hours=8)
+        utc_equiv = base - offset                  # 同一时刻的 UTC 表示
+        in_window_z = utc_equiv + timedelta(seconds=2)
+        out_window_z = utc_equiv - timedelta(seconds=1)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [
+                log_line(base, "[HOST] transcript: legacy 同一窗口"),
+                iso_line(base + timedelta(seconds=1), "[HOST] say(answer): 紧接着回答"),
+                f"{in_window_z.isoformat()}Z INFO utils: "
+                f"[HOST] transcript: Z 同一窗口\n",
+                f"{out_window_z.isoformat()}Z INFO utils: "
+                f"[HOST] transcript: Z 窗外\n",
+                log_line(base + timedelta(hours=1), "[HOST] transcript: legacy 窗外"),
+            ], mtime=base + timedelta(minutes=5) - offset)
+            stats = monitor.collect(base, base + timedelta(minutes=5), Path(td), offset)
+        self.assertEqual(sorted(ts for ts, _ in stats.transcripts),
+                         [base + timedelta(milliseconds=123),
+                          base + timedelta(seconds=2)])
+        self.assertEqual(stats.early_replies(), 1)
+        self.assertEqual(stats.summary()["sampling"]["events"], 3)
+
+    def test_unparsed_timestamp_lines_are_skipped_and_counted(self):
+        base = datetime(2026, 12, 14, 13, 35, 0)
+        offset = timedelta(hours=8)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [
+                log_line(base, "------actual avg final fps:25.0000"),
+                "2026-02-30 12:12:12,123 - utils.logger - INFO - "
+                "[HOST] transcript: 坏日期\n",
+                "------actual avg final fps:1.0000\n",  # 不能继承坏行的上一条时间
+                "2026-12-14 13:35:02extra - [HOST] transcript: 坏分隔\n",
+                iso_line(base + timedelta(seconds=10),
+                         "------actual avg final fps:12.4000"),
+            ], mtime=base + timedelta(seconds=10) - offset)
+            stats = monitor.collect(base, base + timedelta(seconds=20),
+                                    Path(td), offset)
+        report = stats.summary()
+        self.assertEqual(report["sampling"]["lines_unparsed"], 2)
+        self.assertEqual(report["sampling"]["events"], 2)
+        self.assertEqual((report["playback"]["fps_samples"],
+                          report["playback"]["fps_min"]), (2, 12.4))
+
+    def test_old_samples_outside_window_are_no_sampling(self):
+        base = datetime(2026, 12, 15, 8)
+        start = base + timedelta(minutes=20)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [log_line(base, "------actual avg final fps:14.2000")],
+                        mtime=start + timedelta(minutes=5))
+            stats = monitor.collect(start, start + timedelta(minutes=5),
+                                    Path(td), timedelta(0))
+        report = stats.summary()
+        self.assertEqual(report["sampling"]["events"], 0)
+        self.assertIsNone(report["sampling"]["last_event"])
+        self.assertEqual(report["playback"]["fps_samples"], 0)
+        self.assertEqual(report["sampling"]["lines_legacy"], 1)  # 读到了，但不在窗口
+        with redirect_stdout(io.StringIO()) as out:
+            monitor.print_report(stats)
+        self.assertIn("无采样", out.getvalue())
+
+    def test_iso_gate_session_is_excluded(self):
+        base = datetime(2026, 12, 14, 17, 0, 0)
+        offset = timedelta(hours=8)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [
+                iso_line(base, "[HOST] runner started mode=wav session=gate-iso"),
+                iso_line(base + timedelta(seconds=1),
+                         "notify:{'_trace_id': 'host-baseline-v1:1:l1:t0', "
+                         "'status': 'start', '_remote_speech_id': 1}"),
+                iso_line(base + timedelta(seconds=2),
+                         "[ASR-Qwen3] utterance queued: speech=0.6s audio=1.6s"),
+                iso_line(base + timedelta(seconds=30), "[HOST] runner stopped"),
+                iso_line(base + timedelta(seconds=31),
+                         "[ASR-Qwen3] utterance queued: speech=2.0s audio=3.2s"),
+            ], mtime=base + timedelta(minutes=5) - offset)
+            stats = monitor.collect(base, base + timedelta(minutes=5),
+                                    Path(td), offset)
+        self.assertEqual(stats.utterances, [2.0])
+        self.assertEqual(stats.gate_windows, 1)
+
+    def test_clock_offset_uses_iso_explicit_offset(self):
+        wall_now = datetime.utcnow() + timedelta(hours=8)
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "livetalking.log").write_text(
+                "".join(iso_line(wall_now, f"line {i}") for i in range(20)),
+                encoding="utf-8")
+            self.assertEqual(monitor.clock_offset(Path(td)), timedelta(hours=8))
 
 
 if __name__ == "__main__":
