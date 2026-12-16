@@ -198,6 +198,9 @@
         .empty-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
         .empty-art { width: 100%; max-width: 360px; justify-self: end; color: var(--ink); }
         .empty-art svg { display: block; width: 100%; height: auto; }
+        .filter-empty { padding: 38px 0 28px; max-width: 620px; color: var(--zinc-500); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+        .filter-empty h3 { margin: 0 0 8px; color: var(--ink); font-size: 18px; line-height: 1.35; }
+
         /* #340 归档包：404 是“本场没有可下载的归档”的空态，不覆盖正文。 */
         .archive-state {
             width: min(920px, 100%); margin: 12px auto 0; padding: 12px 16px;
@@ -949,6 +952,7 @@
             items = defaultItems;
             renderRail();
             highlightRail();
+            if (currentFile && !markdown) openFile(currentFile);
             return;
         }
         if (query.toLowerCase() === searchQuery.toLowerCase()
@@ -995,6 +999,26 @@
             items = mergeSearchItems(remote, query);
             searchState = 'ready';
             renderRail();
+            if (!items.length) {
+                markdown = '';
+                setDocReady(false);
+                resetActions('');
+                setArchiveMeeting('');
+                document.title = '会议纪要 · 鲲语';
+                showFilterEmpty('筛选没有命中',
+                    '筛选「' + query + '」没有命中纪要。清空搜索或换关键词；筛选不会删除或改变原有纪要。');
+            } else if (!items.some(item => item.file === currentFile)) {
+                markdown = '';
+                setDocReady(false);
+                resetActions('');
+                setArchiveMeeting('');
+                document.title = '会议纪要 · 鲲语';
+                showFilterEmpty('当前正文不在筛选结果',
+                    '筛选「' + query + '」命中 ' + items.length + ' 份，但当前正文不在结果中。点左侧任一结果查看；清空搜索可回到原纪要。');
+
+            } else {
+                highlightRail();
+            }
         } catch (err) {
             if (seq !== searchSeq) return;
             if (err && err.name === 'AbortError') return;
@@ -1593,6 +1617,16 @@
         if (url !== location.pathname + location.search) {
             history.replaceState(null, '', url);
         }
+    }
+
+    function showFilterEmpty(heading, message) {
+        const box = document.createElement('div');
+        box.className = 'filter-empty';
+        const title = document.createElement('h3');
+        title.textContent = heading;
+        box.appendChild(title);
+        box.appendChild(document.createTextNode(message));
+        paperBody.replaceChildren(box);
     }
 
     function showEmpty(heading, message, note, file) {
