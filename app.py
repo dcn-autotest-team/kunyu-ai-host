@@ -32,6 +32,7 @@ from aiohttp import web
 from avatars.base_avatar import BaseAvatar
 from llm import llm_response
 import registry
+from server.parse_errors import ParseErrorApplication
 from server.routes import (api_error_envelope_middleware, configure_cors,
                            json_content_type_middleware,
                            security_headers_middleware, setup_routes)
@@ -366,7 +367,8 @@ def main():
             logger.info("[VirtualCam] Virtual camera output enabled - digital human will be rendered to virtual camera")
 
     #############################################################################
-    appasync = web.Application(client_max_size=1024**2*100)
+    # 解析层畸形请求（#524）：400 JSON + 单行 WARNING，需自定义 aiohttp Server。
+    appasync = ParseErrorApplication(client_max_size=1024**2*100)
     from server.auth_middleware import control_auth_middleware, warn_auth_posture
     warn_auth_posture()
     # 控制面中间件顺序（外→内）：安全响应头（#225）→ 错误信封（#223）→

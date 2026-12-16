@@ -153,6 +153,7 @@ metrics_store.py             监控历史与时序存储
 metrics_params.py            metrics/history 查询参数校验：非法即 400，不回默认窗口
 monitor_routes.py            监控 API + 后台采样
 client_abort.py              客户端断开日志降噪：断开类 WARNING，真错误仍 ERROR
+parse_errors.py              解析层畸形请求（#524）：400 JSON + 单行 WARNING，不回显解析器原文
 probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
 kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资料简报 + 文档清单，不写盘）
