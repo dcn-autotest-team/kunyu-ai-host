@@ -751,6 +751,30 @@ def _no_static_entry(directory, url):
     return True
 
 
+_PAGE_NOT_FOUND_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>页面不存在</title></head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.7 system-ui,-apple-system,'Segoe UI',sans-serif;color:#3a3a3c;background:#f5f5f7">
+<main style="text-align:center">
+<p style="margin:0 0 8px;font-size:40px;font-weight:600">404</p>
+<p style="margin:0 0 20px">你要访问的页面不存在，可能已被移动或删除。</p>
+<p style="margin:0"><a href="/" style="color:#c8102e;text-decoration:none">返回首页</a></p>
+</main>
+</body>
+</html>
+"""
+
+
+def _page_not_found_response() -> web.Response:
+    """页面类未匹配路径的 404：非空 HTML，不让浏览器拿到空体（#508）。"""
+    return web.Response(
+        status=404,
+        text=_PAGE_NOT_FOUND_HTML,
+        content_type="text/html",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 def _setup_web(app, path):
     # 索引根静态目录之前注册的 API 资源。保留资源引用而非复制路由表：
     # 同一路径可分次注册，CORS 也会稍后补上 OPTIONS。
@@ -799,6 +823,14 @@ def _setup_web(app, path):
                     {"code": "not_found", "message": "接口不存在"},
                     status=404, headers={"Cache-Control": "no-store"},
                 )
+            if (not resources and not _is_api_surface(raw_path)
+                    and request.method in {"GET", "HEAD"}
+                    and await asyncio.to_thread(_no_static_entry, directory, raw_path)):
+                # 未匹配的页面/静态文件不再落成空体（#508）：aiohttp 的
+                # HTTPNotFound 被渲染成 0 字节 application/octet-stream，浏览器
+                # 判成 ERR_INVALID_RESPONSE。这里给非空 HTML；API 面仍是上面的
+                # JSON 404，正常命中的静态文件继续交给下面的静态处理器。
+                return _page_not_found_response()
             response = await handler(request)
             if isinstance(response, web.FileResponse):
                 # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源
