@@ -62,7 +62,7 @@ class UnifiedDirector(unittest.IsolatedAsyncioTestCase):
                 desk.on('pageerror',lambda e: errors.append(str(e)))
                 await desk.add_init_script('if(window.top===window)sessionStorage.setItem("kunyu.demo.plan",'+json.dumps(plan)+')')
                 await stage.goto(str(srv.make_url('/index.html?show_control=1')))
-                await desk.goto(str(srv.make_url('/console-next.html?rehearsal=1&remote=1')))
+                await desk.goto(str(srv.make_url('/console-next.html?rehearsal=1&remote=1&workspace=full')))
                 # 正式入口先明确选择仅查看，再检验独立的手动接管和上屏链路。
                 await desk.locator('#directorConsentSkip').click()
                 await expect(desk.locator('#say')).to_be_disabled()

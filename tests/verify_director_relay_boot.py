@@ -82,7 +82,7 @@ async def run():
                                 page.set_default_timeout(5000)
                                 page.on("pageerror", lambda err: errors.append(str(err)))
                                 page.on("response", lambda r: seen.append((urlsplit(r.url).path, r.status)))
-                                await page.goto(public + prefix + "/console-next.html?rehearsal=1&remote=1")
+                                await page.goto(public + prefix + "/console-next.html?rehearsal=1&remote=1&workspace=full")
                                 # 编导台已不挂会议主线流程条（2026-12-11），直接验证舞台页本身。
                                 print("entry:", prefix or "/",
                                       "script:", await page.locator("script[src*='stage-cover-url']").get_attribute("src"),

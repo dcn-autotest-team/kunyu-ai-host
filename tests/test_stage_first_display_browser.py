@@ -134,7 +134,7 @@ class InitialDisplay(unittest.IsolatedAsyncioTestCase):
         desk = await self.browser.new_page(viewport={'width': 1366, 'height': 950})
         desk.set_default_timeout(6000)
         desk.on('pageerror', lambda error: self.errors.append(str(error)))
-        await desk.goto(self.base + 'console-next.html?rehearsal=1&remote=1')
+        await desk.goto(self.base + 'console-next.html?rehearsal=1&remote=1&workspace=full')
         await desk.locator('#directorConsentSkip').click()
         # Local fullscreen must not start media. Acquiring control, however,
         # auto-connects the visible audience once, independent of display_set.

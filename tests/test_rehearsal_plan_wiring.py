@@ -74,7 +74,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_console_next_wires_save_restore_and_conflict(self):
         page = _read("web/console-next.html")
-        self.assertIn("rehearsal-plan-client.js?v=20261213-presenter-plan", page)
+        self.assertIn("rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1&amp;guide=1", page)
         self.assertIn("KunyuRehearsalPlan.save(rundownId", page)
         self.assertIn("await window.KunyuRehearsalPlan?.flush?.()", page)
         self.assertIn("KunyuRehearsalPlan.showConflict", page)
@@ -85,7 +85,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_kickoff_app_wires_export_and_handoff(self):
         js = _read("web/assets/js/kickoff-app.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261213-presenter-plan", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261216-tai-silver&pair=1", js)
         self.assertIn("saveRehearsalPlan", js)
         self.assertIn("flushThen", js)
         self.assertIn("meeting-agenda.html#handoff", js)
@@ -95,7 +95,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_agenda_page_wires_restore_save_and_conflict(self):
         js = _read("web/assets/js/meeting-agenda-page.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261213-presenter-plan", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261216-tai-silver&pair=1", js)
         self.assertIn("saveAgendaPlan", js)
         self.assertIn("agendaMount", js)
         self.assertIn("showRestoreBanner", js)

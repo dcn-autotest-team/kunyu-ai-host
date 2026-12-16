@@ -110,7 +110,7 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         await self.page.route("**/api/show/rundown/advance",host_advance)
         await self.page.route("**/api/show/meeting-session",lambda r:r.fulfill(json={"code":0,"data":self.session}))
-        await self.page.goto(self.base + "/console-next.html?rehearsal=1&remote=1",
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1&remote=1&workspace=full",
                              wait_until="domcontentloaded")
         plan=await self.page.evaluate("() => JSON.parse(core.exportPlan(core.defaultProgramme.cues.map((c,i)=>({...c,id:'item-'+i}))))")
         self.session={"status":"live","meeting_key":"meeting-test","rundown_id":"run-test","version":2,"plan":plan}

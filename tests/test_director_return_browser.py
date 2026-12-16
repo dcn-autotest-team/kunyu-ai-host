@@ -51,7 +51,7 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.state=setup_show_routes(app,state_path=str(root/"show.json"),audit_path=str(root/"audit"))
         app.router.add_static("/",path=str(Path(__file__).resolve().parents[1]/"web"))
         self.server=TestServer(app);await self.server.start_server();self.addAsyncCleanup(self.server.close)
-        self.url=str(self.server.make_url("/console-next.html?rehearsal=1&remote=1&token=fixture-control-only"))
+        self.url=str(self.server.make_url("/console-next.html?rehearsal=1&remote=1&workspace=full&token=fixture-control-only"))
         self.pw=await async_playwright().start();self.addAsyncCleanup(self.pw.stop)
         self.home=str(root/"browser-profile"); self.ctx=None
         self.addAsyncCleanup(self.shutdown)
@@ -209,7 +209,7 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         threading.Thread(target=relay.serve_forever,daemon=True).start()
         self.addCleanup(relay.server_close)
         self.addAsyncCleanup(asyncio.to_thread,relay.shutdown)
-        self.url=f'http://127.0.0.1:{relay.server_port}/kunyu/console-next.html?rehearsal=1&remote=1&token=fixture-control-only'
+        self.url=f'http://127.0.0.1:{relay.server_port}/kunyu/console-next.html?rehearsal=1&remote=1&workspace=full&token=fixture-control-only'
         page=await self.open()
         await page.locator('#directorConsentAllow').click()
         await expect(page.locator('#rbLease')).to_have_text('已接管')

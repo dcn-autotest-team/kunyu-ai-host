@@ -142,6 +142,20 @@
     return known?.meeting_key === '' && Number.isSafeInteger(known.version) && known.version > 0
       ? asHost(known.host, known.presenter) : null;
   }
+  // A local desk can survive a browser restart while its per-tab presenter
+  // metadata does not. Never use a save (or advance CAS on stale cues) to read it.
+  async function restorePresenter(id, plan, stillCurrent) {
+    if (!validId(id) || plan?.schema !== 'kunyu-kickoff-plan/1') return false;
+    const state = stateFor(id);
+    const allowed = () => !mirror(id) && !state.pending && !state.running && !state.blocked && stillCurrent();
+    if (!allowed()) return false;
+    const record = await peek(id);
+    if (!allowed() || !record?.presenter || record.rundown_id !== id || record.meeting_key !== '' ||
+        !Number.isSafeInteger(record.version) || record.version < 1 || stable(record.plan) !== stable(plan)) return false;
+    setMirror(id, { version: record.version, meeting_key: '', updated_at: String(record.updated_at || ''),
+      presenter: record.presenter, host: record.host || null });
+    return !!presenterFor(id);
+  }
   async function verifyHost(id, plan) {
     const state = stateFor(id);
     if (!hostFor(id) || state.blocked) return null;
@@ -666,7 +680,7 @@
 
   window.KunyuRehearsalPlan = {
     load, save, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
-    seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost,
+    seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost, restorePresenter,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
     conflict: () => lastConflict,
     unsynced: unsyncedOnExit,

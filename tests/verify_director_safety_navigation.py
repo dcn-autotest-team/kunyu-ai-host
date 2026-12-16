@@ -79,7 +79,7 @@ async def run(root):
                 stage = await ctx.new_page()
                 desk = await ctx.new_page()
                 await stage.goto(url + "/index.html?show_control=1")
-                await desk.goto(url + "/console-next.html?rehearsal=1&remote=1")
+                await desk.goto(url + "/console-next.html?rehearsal=1&remote=1&workspace=full")
                 await desk.locator("#rbAcquire").click(timeout=5000)
                 await expect(desk.locator("#rbLease")).to_have_text("已接管")
 

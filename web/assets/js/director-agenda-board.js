@@ -205,7 +205,10 @@
         if (box.children[j] !== li) box.insertBefore(li, box.children[j] || null);
       });
 
-      text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(shown + 1) + ' / ' + pad(list.length) + ' · ' + kindText(cue) : '暂无环节');
+      // Only the guided desk numbers active cues; the full rundown still lists omitted items.
+      const numbered = snap.live && document.body.dataset.guide && Number(cue?.minutes)>0 ?
+        list.filter(item=>Number(item?.minutes)>0) : list;
+      text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(numbered.indexOf(cue)+1) + ' / ' + pad(numbered.length) + ' · ' + kindText(cue) : '暂无环节');
       text('title', cue ? (cue.title || '未命名环节') : '还没有运行单');
       text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从议程彩排交接运行单。');
       // Zero-minute/omitted programme items may move local row indices. Live identities
@@ -289,6 +292,8 @@
       }
       text('notice', notice || (!busy && snap.live ? problem : ''));
 
+      // The guided view follows the same identity-checked poll and transaction as the full desk.
+      opts.onPhase?.(!snap.ok?(snap.live?'uncertain':'unknown'):ended?'ended':snap.live?snap.state:'idle');
       if(opts.inlineEditor)return;
       asideBtn.hidden=false;
       const collapsed = asideCollapsed();

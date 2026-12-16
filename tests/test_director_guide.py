@@ -1,0 +1,401 @@
+"""Browser checks for the simple director at the real /kunyu/ entry.
+
+Run: python -m unittest tests.test_director_guide
+Repeat with KUNYU_DIRECTOR_BROWSER=firefox. Chromium mobile emulation and Firefox
+narrow/touch viewports aren't hardware or venue tests. All requests are intercepted:
+real page and path rewriting, synthetic ShowState, host, lease and stage receipts.
+"""
+import asyncio
+import json
+import mimetypes
+import os
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.async_api import async_playwright, expect
+
+from deploy.relay.kunyu_path_proxy import rewrite_text
+
+WEB = Path(__file__).resolve().parents[1] / 'web'
+ORIGIN = 'https://novice.test'
+BASE = ORIGIN + '/kunyu'
+ENTRY = BASE + '/console-next.html?rehearsal=1&remote=1'
+VIEWS = [(320, 640), (390, 844), (1366, 768)]
+RUN, MEETING, LEASE = 'qa-program', 'qa-meeting', 'qa-lease'
+ACTOR, CONTROL = 'qa-director', 'qa-control'
+PLAN = {'schema': 'kunyu-kickoff-plan/1', 'cues': [
+    dict(id=key, title=title, kind=kind, minutes=minutes, owner='', content=title + '串词',
+         backup='', topic='', question='', backupQuestion='')
+    for key, title, kind, minutes in [
+        ('opening', '开场致辞', 'fixed', 5), ('reserve', '机动', 'buffer', 0),
+        ('review', '季度回顾', 'human', 15), ('closing', '总结与闭幕', 'fixed', 5)]
+]}
+ACTIVE = [cue for cue in PLAN['cues'] if cue['minutes'] > 0]
+ADVANCE = 'api/show/rundown/advance'
+END = 'api/host/end-with-stage'
+BLOCK_MEDIA = """(() => {
+  const block = key => function() { console.error('Forbidden: '+key); throw Error(key); };
+  for(const k of ['getUserMedia','getDisplayMedia'])
+    if(navigator.mediaDevices) navigator.mediaDevices[k] = block(k);
+  for(const k of ['WebSocket','RTCPeerConnection','EventSource']) window[k] = block(k);
+  navigator.sendBeacon = block('sendBeacon');
+  if(window === top && navigator.serviceWorker) navigator.serviceWorker.register = block('serviceWorker');
+})()"""
+
+
+class Show:
+    def __init__(self, owner='other', *, live=False, saved=False, fault=None):
+        self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
+        self.done, self.index, self.rev, self.actor = False, 0, 17, ACTOR
+        self.stage_online = self.output_muted = False
+        self.errors, self.writes = [], []
+        self.waiting, self.release = asyncio.Event(), asyncio.Event()
+
+    def state(self):
+        active = self.live and not self.done
+        lease = None
+        if self.owner:
+            lease = dict(id=LEASE, actor=self.actor if self.owner == 'me' else 'other',
+                         control_run=CONTROL, expires_at=int(time.time() * 1000) + 290000)
+        running = dict(rundown_id=RUN, cue_id=ACTIVE[self.index]['id']) if active else {}
+        scene = dict(scene='avatar_live', data=running)
+        preview = dict(scene='lower_third', data={'name': '待播嘉宾'}) if self.fault == 'pending' else scene
+        online = active or self.fault in ('pending', 'healthy')
+        return dict(
+            revision=self.rev, lease=lease, program=scene, preview=preview,
+            graphic=dict(program=None, preview=None), display=dict(presenter='a924-glide-b'),
+            captions=dict(visible=True, mode='all'), audio=dict(muted=False),
+            stage=dict(online=online or self.stage_online, page='index', stale=False, last_seen_age_sec=0,
+                       output_local_muted=self.output_muted,
+                       viewport=dict(visible=True, width=1920, height=1080), applied_revision=self.rev),
+            meeting=dict(running=active, state='discussing' if active else 'closed' if self.done else 'idle',
+                         instance_id='qa-instance', meeting_key=MEETING if self.live else ''),
+            avatar=dict(desired='connected' if online else 'disconnected', conn='connected' if online else 'idle',
+                        sessionid='qa-stage' if online else None,
+                        video=dict(presented=online, width=1280, height=720, last_frame_age_ms=100)))
+
+    async def serve(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        if (url.scheme, url.netloc) != ('https', 'novice.test') or not url.path.startswith('/kunyu/'):
+            self.errors.append(('outside prefix', request.url))
+            return await route.abort()
+        key = url.path[len('/kunyu/'):]
+
+        async def reply(data, status=200):
+            await route.fulfill(status=status, json={'code': 0 if status == 200 else status, 'data': data},
+                                headers={'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
+
+        if request.method != 'GET':
+            body = request.post_data_json or {}
+            action = body.get('action', '')
+            self.writes.append((request.method, key, action))
+            if key == 'api/show/command' and action == 'lease_acquire' and not self.owner:
+                if self.fault == 'late':
+                    self.waiting.set()
+                    await asyncio.wait_for(self.release.wait(), 10)
+                self.owner, self.actor = 'me', body['actor']
+                self.rev += 1
+                return await reply(dict(state=self.state(), lease_id=LEASE))
+            if key == ADVANCE and self.live and self.owner == 'me':
+                expected = dict(meeting_key=MEETING, rundown_id=RUN, lease_id=LEASE, plan_version=2,
+                                expected_revision=self.rev, from_cue_id=ACTIVE[self.index]['id'],
+                                to_cue_id=ACTIVE[self.index + 1]['id'])
+                if body != expected:
+                    self.errors.append(('advance identity mismatch', body, expected))
+                    return await reply(None, 409)
+                if self.fault == 'timeout':
+                    return await reply(None, 504)
+                if self.fault == 'unconfirmed':
+                    return await reply(dict(advanced=True, stage_confirmed=False))
+                if not self.index:
+                    self.waiting.set()
+                    await asyncio.wait_for(self.release.wait(), 10)
+                self.index += 1
+                self.rev += 1
+                return await reply(dict(**body, revision=self.rev, advanced=True, stage_confirmed=True))
+            if key == END and self.live and self.owner == 'me':
+                if body != dict(lease_id=LEASE, expected_revision=self.rev, expected_started_at=1010):
+                    self.errors.append(('end identity mismatch', body))
+                    return await reply(None, 409)
+                self.done, self.owner = True, None
+                self.rev += 1
+                return await reply(dict(host_ended=True, stage=dict(ack={'acked': True}, degraded=False)))
+            self.errors.append(('unexpected write', key))
+            return await reply(None, 403)
+        if key == 'api/show/frame':
+            return await route.fulfill(status=204)
+        if key == 'api/show/rehearsal-plan' and self.saved:
+            return await route.fulfill(json=dict(plan=dict(version=2, rundown_id=RUN, meeting_key='', plan=PLAN)))
+        if key.startswith('api/'):
+            state = self.state()
+            meeting = state['meeting']
+            session = dict(status='closed' if self.done else 'live', meeting_key=MEETING, version=2,
+                           rundown_id=RUN, plan=PLAN, program=state['program']['data'])
+            host = dict(running=meeting['running'], started_at=1010 if self.live else None,
+                        brain=dict(state=meeting['state'], current=self.index, agenda=ACTIVE,
+                                   meeting_key=meeting['meeting_key'],
+                                   minutes_path='/test/qa-minutes.md' if self.done else ''))
+            data = {'api/show/state': state, 'api/show/meeting-session': session if self.live else None,
+                    'api/host/status': host, 'api/avatar': {'avatars': []}, 'api/show/decks': {'decks': []}}
+            if key not in data:
+                self.errors.append(('unmapped request', key))
+                return await reply(None, 404)
+            return await reply(data[key])
+        path = (WEB / key).resolve()
+        if WEB not in path.parents or not path.is_file() or (request.resource_type == 'document' and key != 'console-next.html'):
+            self.errors.append(('unexpected navigation or missing asset', key))
+            return await route.abort()
+        mime = mimetypes.guess_type(key)[0] or 'application/octet-stream'
+        body = path.read_bytes()
+        if mime in ('text/html', 'text/javascript', 'application/javascript', 'text/css'):
+            body = rewrite_text(body, '/kunyu', mime, BASE)
+        await route.fulfill(content_type=mime, body=body)
+
+    async def open(self, browser, size, *, full=False):
+        width, height = size
+        options = dict(viewport=dict(width=width, height=height), has_touch=width < 660,
+                       locale='zh-CN')
+        if browser.browser_type.name == 'chromium':
+            options['is_mobile'] = width < 660
+        ctx = self.context = await browser.new_context(**options)
+        ctx.set_default_timeout(5000)
+        ctx.set_default_navigation_timeout(20000)
+        await ctx.route('**/*', self.serve)
+        await ctx.add_init_script(BLOCK_MEDIA)
+        if self.saved:
+            await ctx.add_init_script("if (window === top && location.hostname === 'novice.test') localStorage.setItem('kunyu.last-rundown.v1', " + json.dumps(RUN) + ")")
+        if self.owner == 'me':
+            # Emulate an existing control tab, not an implicit grant on a first visit.
+            record = dict(kunyu_show_actor_v1=ACTOR,
+                          kunyu_console_tab_control_v2=json.dumps(dict(id=LEASE, run=CONTROL, actor=ACTOR)))
+            await ctx.add_init_script("""if (window === top && location.hostname === 'novice.test' && !sessionStorage.getItem('seeded')) {
+              for (const [k,v] of Object.entries(%s)) sessionStorage.setItem(k,v);
+              sessionStorage.setItem('seeded','1');
+            }""" % json.dumps(record))
+        page = self.page = await ctx.new_page()
+        page.on('pageerror', lambda e: self.errors.append(str(e)))
+        page.on('console', lambda m: self.errors.append(m.text) if m.text.startswith('Forbidden:') else None)
+        await page.goto(ENTRY + ('&workspace=full' if full else ''),
+                        referer=BASE + '/console.html' if self.owner == 'me' else None)
+        await page.wait_for_function('window.KunyuRehearsal?.state?.revision >= 17 && window.KunyuDirectorMeetingReturn?.initialSettled')
+        return page
+
+    async def click(self, selector, label=None):
+        loc = self.page.locator(selector)
+        if label:
+            await expect(loc).to_contain_text(label)
+        if self.page.viewport_size['width'] < 660:
+            await loc.tap()
+        else:
+            await loc.click()
+
+class DirectorGuide(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.engine = os.getenv('KUNYU_DIRECTOR_BROWSER', 'chromium')
+        self.assertIn(self.engine, ('chromium', 'firefox'))
+        pw = await async_playwright().start()
+        self.addAsyncCleanup(pw.stop)
+        self.browser = await getattr(pw, self.engine).launch(
+            executable_path=os.getenv('KUNYU_TEST_' + self.engine.upper()) or None)
+        self.addAsyncCleanup(self.browser.close)
+
+    async def matrix(self, check, *, full=False, **kwargs):
+        async def run(size):
+            show = Show(**kwargs)
+            try:
+                page = await show.open(self.browser, size, full=full)
+                await check(show, page)
+                self.assertEqual(show.errors, [])
+                self.assertEqual(show.context.pages, [page])
+                self.assertEqual(page.url, ENTRY + ('&workspace=full' if full else ''))
+            finally:
+                show.release.set()
+                if hasattr(show, 'context'):
+                    await show.context.close()
+        results = await asyncio.gather(*(run(size) for size in VIEWS), return_exceptions=True)
+        for size, result in zip(VIEWS, results):
+            with self.subTest(browser=self.engine, size=size, **kwargs):
+                if isinstance(result, BaseException):
+                    raise result
+
+    async def test_local_rehearsal_from_shared_entry(self):
+        async def walk(show, page):
+            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            await expect(page.locator('#guideTitle')).to_have_text('正式开场')
+            await expect(page.locator('#guideFollowing')).to_contain_text('领导致辞')
+            await expect(page.locator('#rbStageOpen:visible,#rbAcquire:visible,#take:visible,dialog[open]')).to_have_count(0)
+            await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('开始本机彩排')
+            self.assertTrue(await primary.evaluate("""e => {
+              const {left, top, width, height, bottom, right} = e.getBoundingClientRect();
+              return left >= 0 && top >= 0 && height >= 44 && bottom <= innerHeight + 1 &&
+                right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1 &&
+                document.elementFromPoint(left + width/2, top + height/2) === e;
+            }"""))
+            await show.click('#guideNext')
+            await show.click('#guideAudio', '试听样音')
+            await expect(page.locator('#guideAudioState')).to_contain_text('仅本机播放')
+            await show.click('#guideNext', '预览下一项')
+            await expect(page.locator('#guideAudio')).to_have_text('试听样音')
+            await expect(page.locator('#guideTitle')).to_have_text('领导致辞')
+            await show.click('#guideBack')
+            await expect(page.locator('#guideTitle')).to_have_text('正式开场')
+            await show.click('#guideFinish')
+            await show.click('dialog[open] [data-a=no]')
+            await expect(primary).to_have_text('预览下一项')
+            await show.click('#guideFinish')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(primary).to_have_text('确认本场节目单')
+            await expect(page.locator('#guideStatus')).to_contain_text('示例')
+            await show.click('#guideBack')
+            await show.click('#guideAdvanced', '专业台')
+            await expect(page.locator('#rbAcquire')).to_be_visible()
+            await show.click('#guideAdvanced', '返回简洁版')
+            await expect(primary).to_have_text('预览下一项')
+            self.assertEqual(show.writes, [])
+        await self.matrix(walk)
+
+    async def test_saved_plan_skip_zero_and_explicit_control_only(self):
+        async def ready(show, page):
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guideFollowing')).to_contain_text('季度回顾')
+            await show.click('#guideNext', '开始本机彩排')
+            await show.click('#guideNext', '预览下一项')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await show.click('#guideNext', '预览下一项')
+            await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕')
+            await show.click('#guideNext', '结束彩排')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guidePosition')).to_contain_text('开场预览')
+            await expect(page.locator('#guideNext')).to_have_text('重新检查控制权')
+            await expect(page.locator('#guideStatus')).to_contain_text('另一位编导')
+            await show.click('#guideNext')
+            await expect(page.locator('#guideNext')).to_be_enabled()
+            self.assertEqual(show.writes, [])
+            show.owner = None
+            show.rev += 1
+            await expect(page.locator('#guideNext')).to_have_text('申请接管播控', timeout=7000)
+            await show.click('#guideNext')
+            await show.click('#directorConsentSkip')
+            self.assertEqual(show.writes, [])
+            await show.click('#guideNext', '申请接管播控')
+            await show.click('#directorConsentAllow')
+            await expect(page.locator('#guideNext')).to_have_text('打开大屏')
+            self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
+            # A delayed stage must not spend the old permission during local rehearsal.
+            await show.click('#guideBack')
+            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            show.stage_online = True
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await page.evaluate("KunyuRehearsal.freshState()")
+            self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
+        await self.matrix(ready, saved=True)
+
+    async def test_host_link_bound_to_rundown_and_withdrawn_on_mute(self):
+        async def output(show, page):
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await show.click('#guideNext', '开始本机彩排')
+            await show.click('#guideFinish')
+            await show.click('dialog[open] [data-a=yes]')
+            link = page.locator('#guideHost')
+            await expect(link).to_be_visible()
+            await expect(page.locator('#guideAudio')).to_be_hidden()
+            host = urlsplit(await link.get_attribute('href'))
+            self.assertEqual(host.path, '/kunyu/host.html')
+            self.assertRegex(host.query, '^rundown_id=' + RUN + '&plan_sha256=[a-f0-9]{64}$')
+            show.output_muted = True
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await expect(link).to_be_hidden()
+            await expect(page.locator('#guideNext')).to_have_text('重新检查声音')
+            self.assertEqual(show.writes, [])
+        await self.matrix(output, owner='me', saved=True, fault='healthy')
+
+    async def test_return_to_local_before_delayed_authorization(self):
+        async def late(show, page):
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await show.click('#guideNext', '开始本机彩排')
+            await show.click('#guideFinish')
+            await show.click('dialog[open] [data-a=yes]')
+            await show.click('#guideNext', '申请接管播控')
+            await show.click('#directorConsentAllow')
+            await asyncio.wait_for(show.waiting.wait(), 5)
+            await show.click('#guideBack')
+            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            show.stage_online = True
+            show.release.set()
+            await expect(page.locator('#guideMode')).to_contain_text('已持有播控')
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
+        await self.matrix(late, owner=None, saved=True, fault='late')
+
+    async def test_existing_lease_cannot_take_from_local_shortcut(self):
+        async def shortcut(show, page):
+            await show.click('#guideNext', '开始本机彩排')
+            await expect(page.locator('#take')).to_be_enabled()  # a real pending preview, not a disabled no-op
+            await page.keyboard.press('Alt+t')
+            await page.keyboard.press('Alt+b')
+            await page.evaluate('KunyuRehearsal.freshState()')
+            self.assertEqual(show.writes, [])
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+        await self.matrix(shortcut, owner='me', fault='pending')
+
+    async def test_professional_handoff_can_be_cancelled(self):
+        async def cancel(show, page):
+            await expect(page.locator('#rbStageOpen')).to_be_hidden()
+            await show.click('#rbAcquire')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes, [])
+            await show.click('#rbAcquire')
+            await expect(page.locator('dialog[open]')).to_contain_text('交接')
+            show.rev += 1  # someone else changed the show during the confirmation
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#message')).to_contain_text('未交接')
+            self.assertEqual(show.writes, [])
+        await self.matrix(cancel, full=True)
+
+    async def test_live_ack_double_click_finish_and_minutes(self):
+        async def live(show, page):
+            advance = '[data-a=advance]:visible'
+            finish = '[data-a=finish]:visible'
+            await expect(page.locator('.director-agenda [data-v=position]')).to_contain_text('当前 01 / 03')
+            await show.click(advance, '季度回顾')
+            await asyncio.wait_for(show.waiting.wait(), 5)
+            button = page.locator(advance)
+            await expect(button).to_be_disabled()
+            await expect(button).to_contain_text('确认')
+            box = await button.bounding_box()
+            await page.mouse.click(box['x'] + box['width']/2, box['y'] + box['height']/2)
+            self.assertEqual(show.index, 0)
+            self.assertEqual(show.writes, [('POST', ADVANCE, '')])
+            show.release.set()
+            await show.click(advance, '总结与闭幕')
+            await show.click(finish, '结束')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes, [('POST', ADVANCE, '')] * 2)
+            await show.click(finish, '结束')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('a[href$="minutes.html?file=qa-minutes.md"]:visible')).to_have_count(1)
+            await expect(page.locator('#directorPhaseClock')).to_be_hidden()
+            self.assertEqual(show.writes, [('POST', ADVANCE, '')] * 2 + [('POST', END, '')])
+        await self.matrix(live, owner='me', live=True)
+
+    async def test_no_replay_after_uncertain_ack_and_refresh(self):
+        async def verify(show, page):
+            advance = '[data-a=advance]:visible'
+            await show.click(advance, '季度回顾')
+            await expect(page.locator(advance)).to_contain_text('核对')
+            await page.reload()
+            await page.wait_for_function('window.KunyuDirectorMeetingReturn?.initialSettled')
+            await show.click(advance, '核对状态')
+            await expect(page.locator('body')).to_contain_text('未重播')
+            self.assertEqual(show.index, 0)
+            self.assertEqual(show.writes, [('POST', ADVANCE, '')])
+        for failure in ('timeout', 'unconfirmed'):
+            await self.matrix(verify, owner='me', live=True, fault=failure)

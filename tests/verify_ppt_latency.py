@@ -49,7 +49,7 @@ async def main():
           stage=await browser.new_page(); desk=await browser.new_page(viewport={'width':1600,'height':1000})
           errors=[]; desk.on('pageerror', lambda e: errors.append(str(e)))
           await stage.goto(base+'index.html?show_control=1')
-          await desk.goto(base+'console-next.html?rehearsal=1&remote=1')
+          await desk.goto(base+'console-next.html?rehearsal=1&remote=1&workspace=full')
           lease=desk.locator('#rbLease')
           try:
              await desk.locator('#takeoverPrompt').wait_for(state='visible',timeout=2200)

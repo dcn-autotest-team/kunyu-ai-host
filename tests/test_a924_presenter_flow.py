@@ -151,6 +151,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         counts=await stage.evaluate('({...__counts})')
         # Explicit acquisition on the real console.
         await desk.locator('#rbAcquire').click()
+        if await desk.locator('#directorConsentAllow').is_visible(): await desk.locator('#directorConsentAllow').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
         await confirm.click()
         await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
@@ -339,7 +340,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         desk,stage=self.console,self.stage
         self.state.update_meeting({'running':True,'instance_id':'fixture-instance'})
         await desk.set_viewport_size(dict(width=390,height=844))
-        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
+        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1&workspace=full')
         await desk.locator('#directorConsentAllow').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
         await desk.locator('[data-source="avatar"]').click()
@@ -413,7 +414,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await self.stage.locator('.a924-programme-plane[data-tai]').wait_for()
         await self.evidence(self.stage,'default-wings')
         desk=self.console
-        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
+        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1&workspace=full')
         await desk.locator('#directorConsentSkip').click()
         await desk.locator('[data-source="avatar"]').click()
         choice=desk.locator('#stagePresenterChoice')
@@ -519,7 +520,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('.kt-flow-next').click()
         await desk.get_by_role('button',name='载入节目单').click()
         await desk.wait_for_url('**/console-next.html?**')
-        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('#guideAdvanced').click()
         await desk.locator('[data-source=avatar]').click()
 
     async def test_fresh_tai_voice_follows_catalogue_without_overwriting_a_selection(self):
@@ -665,7 +666,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('.kt-flow-next').click()
         await desk.get_by_role('button',name='载入节目单').click()
         await desk.wait_for_url('**/console-next.html?**')
-        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('#guideAdvanced').click()
         summary=desk.locator('#rehearsalHostSummary')
         await summary.wait_for()
         self.assertIn('暖光女主持 · 沈温言',await summary.inner_text())
@@ -676,7 +677,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         saved_version=(await self.plans.load(run))['version']
         writes=len(self.plan_writes)
         await desk.reload()
-        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('#guideAdvanced').click()
         await summary.wait_for(timeout=4000)
         self.assertEqual(await desk.evaluate('avatarDraft.rehearsalHost'),pair)
         self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'native')
@@ -799,19 +800,22 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         run=await self.new_programme()
         await self.handoff_programme()
         await desk.evaluate("async()=>{await KunyuRehearsalPlan.flush();sessionStorage.clear()}")
+        writes=len(self.plan_writes)
         ready=asyncio.Event()
         async def slow(r):
             if r.request.method=='GET':await asyncio.wait_for(ready.wait(),8)
             await r.fallback()
         await desk.route('**/api/show/rehearsal-plan*',slow)
         await desk.reload(wait_until='domcontentloaded')
-        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('#guideAdvanced').click()
         await desk.locator('[data-source=avatar]').click()
         choice=desk.locator('#stagePresenterChoice')
         await choice.wait_for(state='attached')
         self.assertEqual(await choice.input_value(),'native')
         ready.set()
         await self.wait(desk,"window.KunyuRehearsalPlan?.presenterFor('"+run+"')==='a924-glide-b'")
+        await desk.evaluate('KunyuRehearsalPlan.flush()')
+        self.assertEqual(len(self.plan_writes),writes)
         await choice.wait_for(state='visible')
         self.assertEqual(await choice.input_value(),'a924-glide-b')
         await self.wait(desk,"!!document.querySelector('#preview canvas[data-motion]')")
@@ -819,6 +823,32 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await self.wait(desk,"!document.querySelector('#preview canvas')")
         await desk.evaluate('KunyuRehearsalPlan.flush()')
         self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'native')
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_read_only_presenter_restore_rejects_changed_cues_and_late_reply(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        run=await self.new_programme()
+        await self.handoff_programme()
+        await desk.evaluate("async()=>{await KunyuRehearsalPlan.flush();sessionStorage.clear()}")
+        writes=len(self.plan_writes)
+        record=await self.plans.load(run)
+        plan={k:v for k,v in record['plan'].items() if k not in ('stage_presenter','stage_host')}
+        result=await desk.evaluate('''async ([id,plan])=>{
+          const client=KunyuRehearsalPlan;
+          const stale=structuredClone(plan);
+          stale.cues[0].title='另一份节目单';
+          const mismatch=await client.restorePresenter(id,stale,()=>true);
+          let current=true;
+          const requested=client.restorePresenter(id,plan,()=>current);
+          current=false;
+          const late=await requested;
+          await client.flush();
+          return [mismatch,late,client.presenterFor(id),client.versionOf(id)];
+        }''',[run,plan])
+        self.assertEqual(result,[False,False,'',0])
+        self.assertEqual(len(self.plan_writes),writes)
         self.assertEqual(self.posts,[])
         self.assertFalse(self.stage_events)
 
@@ -849,6 +879,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
         self.assertEqual(self.posts,[])
         await desk.locator('#rbAcquire').click()
+        if await desk.locator('#directorConsentAllow').is_visible(): await desk.locator('#directorConsentAllow').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
         await choice.scroll_into_view_if_needed()
         await self.evidence(desk,'new-wings-pending')
@@ -972,6 +1003,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         run=await self.new_programme()
         await self.handoff_programme()
         await desk.locator('#rbAcquire').click()
+        if await desk.locator('#directorConsentAllow').is_visible(): await desk.locator('#directorConsentAllow').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
         confirm=desk.get_by_role('button',name='确认切换',exact=True)
         await confirm.click()
@@ -1070,6 +1102,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await stage.locator('.a924-programme-plane').count())
         self.assertEqual(self.posts,[])
         await desk.locator('#rbAcquire').click()
+        if await desk.locator('#directorConsentAllow').is_visible(): await desk.locator('#directorConsentAllow').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
         self.assertNotIn('presenter_set',self.posts)
         confirm=desk.get_by_role('button',name='确认切换',exact=True)

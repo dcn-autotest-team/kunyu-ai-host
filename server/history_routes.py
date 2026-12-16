@@ -42,6 +42,14 @@ registry/meta 都没有非空 host → ``host_recorded:false``，``host`` 筛选
 ``GET /api/history/meetings?format=csv``：与列表同筛选（q/date/host）与分页参数
 （limit/offset，默认导出全部、上限 20000），UTF-8 BOM + CRLF 便于 Excel 打开；
 只含列表元数据，不含 markdown 或任何路径。
+
+去重（#408，默认开）
+-----------------
+列表把同一场运行的多行注册（同一 ``meeting_id``、同一开始秒）折叠成一行，
+代表行按「有纪要 → turns → items → summaries → director → session_dir →
+updated_at → rowid」选；每条可带 ``duplicate_rows``/``alternate_title``。
+只读、不删数据、不改表；``KUNYU_HISTORY_DEDUPE=0`` 回退旧行为。深链详情按
+``meeting_key`` 取单行，逐字节不变。契约见 ``docs/HISTORY-DEDUPE.md``。
 """
 from __future__ import annotations
 
@@ -49,6 +57,7 @@ import asyncio
 import csv
 import io
 import logging
+import os
 import re
 import threading
 from datetime import date as date_cls
@@ -64,7 +73,7 @@ from host.minutes.store import (
 )
 from host.minutes.timebase import (
     display_cst, normalize_window, seconds_between, sql_cst_date, sql_start_epoch,
-    sql_stamp_epoch,
+    sql_stamp_epoch, utc_epoch,
 )
 
 logger = logging.getLogger(__name__)
@@ -270,6 +279,184 @@ def _is_test_row(row: Dict[str, Any], title_of: Callable[[Any], str]) -> bool:
     return _display_title(row, title_of) in _BATCH_TITLES and not registered
 
 
+# ── #408 读侧去重（只读；不删行、不改表） ──────────────────────────
+DEDUPE_ENV = "KUNYU_HISTORY_DEDUPE"
+_DEDUPE_OFF = frozenset({"0", "false", "no", "off"})
+_SQL_IN_CHUNK = 900
+_STAT_TABLES = (("turns", "minutes_turns"), ("items", "minutes_items"),
+                ("summaries", "minutes_summaries"))
+
+
+def _dedupe_enabled() -> bool:
+    """默认折叠；``KUNYU_HISTORY_DEDUPE=0``（兼容 false/no/off）回退旧行为。"""
+    raw = str(os.environ.get(DEDUPE_ENV, "")).strip().lower()
+    return raw not in _DEDUPE_OFF
+
+
+def _run_group_key(row: Dict[str, Any]) -> Optional[Tuple[str, int]]:
+    """折叠键：``meeting_id`` + 归一化 ``started_at`` 的 UTC 秒。
+
+    与写入侧幂等（#511/#527）同口径。空 ``meeting_id`` 不携带客户端身份（脚本/
+    测试会共用），``started_at`` 缺失或不可解析的行也按独立场次返回，不误合并。
+    """
+    meeting_id = str(row.get("meeting_id") or "").strip()
+    if not meeting_id:
+        return None
+    start_utc, _ = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+    if start_utc is None:
+        return None
+    return (meeting_id, int(start_utc.timestamp()))
+
+
+def _group_stats(db_path: Path,
+                 meeting_keys: List[str]) -> Dict[str, Dict[str, int]]:
+    """代表行评选用的每场产物计数；只对重复组的行查询。"""
+    stats: Dict[str, Dict[str, int]] = {
+        key: {"turns": 0, "items": 0, "summaries": 0, "director": 0}
+        for key in meeting_keys
+    }
+    if not meeting_keys:
+        return stats
+    conn = connect(db_path)
+    try:
+        for field, table in _STAT_TABLES:
+            for offset in range(0, len(meeting_keys), _SQL_IN_CHUNK):
+                chunk = meeting_keys[offset:offset + _SQL_IN_CHUNK]
+                marks = ",".join("?" * len(chunk))
+                for row in conn.execute(
+                        f"SELECT meeting_key, COUNT(*) AS n FROM {table}"
+                        f" WHERE meeting_key IN ({marks}) GROUP BY meeting_key",
+                        chunk):
+                    entry = stats.get(row["meeting_key"])
+                    if entry is not None:
+                        entry[field] = int(row["n"] or 0)
+        for offset in range(0, len(meeting_keys), _SQL_IN_CHUNK):
+            chunk = meeting_keys[offset:offset + _SQL_IN_CHUNK]
+            marks = ",".join("?" * len(chunk))
+            for row in conn.execute(
+                    "SELECT meeting_key FROM meeting_director"
+                    f" WHERE meeting_key IN ({marks})", chunk):
+                entry = stats.get(row["meeting_key"])
+                if entry is not None:
+                    entry["director"] = 1
+    finally:
+        conn.close()
+    return stats
+
+
+def _keeper_score(row: Dict[str, Any],
+                  stats: Dict[str, Dict[str, int]]) -> Tuple:
+    """代表行优先级：有纪要 > turns > items > summaries > director > 有目录
+    > updated_at（新者）> rowid（小者）。"""
+    meeting_key = str(row.get("meeting_key") or "")
+    stat = stats.get(meeting_key, {})
+    return (
+        1 if int(row.get("md_size") or 0) > 0 else 0,
+        int(stat.get("turns", 0)),
+        int(stat.get("items", 0)),
+        int(stat.get("summaries", 0)),
+        int(stat.get("director", 0)),
+        1 if str(row.get("session_dir") or "").strip() else 0,
+        utc_epoch(row.get("updated_at")) or -1.0,
+        -int(row.get("row_id") or 0),
+    )
+
+
+def _alternate_titles(group: List[Dict[str, Any]], keeper: Dict[str, Any],
+                      title_of: Callable[[Any], str]) -> List[str]:
+    """同组其它行的展示标题差异（去重、去空）；不暴露 meeting_key/内部 id。"""
+    keeper_title = _display_title(keeper, title_of)
+    titles: List[str] = []
+    for row in group:
+        if row is keeper:
+            continue
+        title = _display_title(row, title_of)
+        if title and title != keeper_title and title not in titles:
+            titles.append(title)
+    return titles
+
+
+def _fold_rows(db_path: Path, rows: List[Dict[str, Any]]
+               ) -> List[Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]:
+    """按折叠键合并同一场运行的多行，保持原始顺序；返回（代表行, 组内行）。
+
+    独立行（空 meeting_id/无开始时间/只命中一行）第二项为 None。代表行
+    只在这里选；异文标题留给条目构建，避免为整库重复组读注册表。
+    """
+    keyed: List[Tuple[Optional[Tuple[str, int]], Dict[str, Any]]] = [
+        (_run_group_key(row), row) for row in rows]
+    groups: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+    for key, row in keyed:
+        if key is not None:
+            groups.setdefault(key, []).append(row)
+    stats = _group_stats(db_path, [
+        str(row.get("meeting_key") or "")
+        for group in groups.values() if len(group) > 1
+        for row in group])
+    folded: List[Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]] = []
+    emitted: set = set()
+    for key, row in keyed:
+        if key is None:
+            folded.append((row, None))
+            continue
+        if key in emitted:
+            continue
+        emitted.add(key)
+        group = groups[key]
+        keeper = max(group, key=lambda item: _keeper_score(item, stats))
+        folded.append((keeper, group if len(group) > 1 else None))
+    return folded
+
+
+def _dedupe_item(row: Dict[str, Any], group: Optional[List[Dict[str, Any]]],
+                 host_index: Optional[Dict[str, str]],
+                 title_of: Callable[[Any], str]) -> Dict[str, Any]:
+    item = _meeting_item(row, host_index, title_of)
+    if group is not None:
+        item["duplicate_rows"] = len(group)
+        alternates = _alternate_titles(group, row, title_of)
+        if alternates:
+            item["alternate_title"] = alternates
+    return item
+
+
+def _dedupe_items(db_path: Path, q: str, day: str,
+                  registry_root: Optional[Path],
+                  host_index: Optional[Dict[str, str]],
+                  title_of: Callable[[Any], str], host: str, applied: bool,
+                  kind: str, limit: Optional[int] = None,
+                  offset: int = 0
+                  ) -> Tuple[List[Dict[str, Any]], int]:
+    """列表/CSV 共用：全量取 q/date 命中行 → 折叠 → 过滤。
+
+    返回（本页条目, 折叠后总数）。无 host/kind 过滤时只构建请求页，不为前
+    50 行解析全部场次；有过滤时分类依赖展示字段，必须逐场判定。
+    """
+    rows = _all_rows(db_path, q, day, registry_root)
+    folded = _fold_rows(db_path, rows)
+    if not (applied or kind != "all"):
+        total = len(folded)
+        page = folded if limit is None else folded[offset:offset + limit]
+        return [
+            _dedupe_item(row, group, host_index, title_of)
+            for row, group in page
+        ], total
+    want_test = kind == "test"
+    items: List[Dict[str, Any]] = []
+    for row, group in folded:
+        item = _dedupe_item(row, group, host_index, title_of)
+        if applied and not _host_matches(host, item["host"]):
+            continue
+        if kind != "all" and _is_test_row(row, title_of) != want_test:
+            continue
+        items.append(item)
+    total = len(items)
+    if limit is None:
+        return items, total
+    return items[offset:offset + limit], total
+
+
 def _meeting_item(row: Dict[str, Any],
                   host_index: Optional[Dict[str, str]] = None,
                   title_of: Optional[Callable[[Any], str]] = None) -> Dict[str, Any]:
@@ -374,7 +561,7 @@ def _valid_day(text: str) -> bool:
 _SELECT = (
     "SELECT m.meeting_id, m.meeting_key, m.title, m.status, m.started_at, m.ended_at,"
     " m.updated_at, m.created_at, m.agenda_json, m.meta_json, d.md_name, d.generated_at,"
-    " length(d.markdown) AS md_size"
+    " m.session_dir, m.rowid AS row_id, length(d.markdown) AS md_size"
     " FROM meetings m LEFT JOIN minutes_docs d ON d.meeting_key = m.meeting_key"
 )
 _ORDER = (f" ORDER BY COALESCE({_START_EPOCH}, {sql_stamp_epoch('m.updated_at')},"
@@ -521,6 +708,7 @@ async def history_meetings(request: web.Request) -> web.Response:
     db_path = _db_path(request)
     registry_root = _registry_root(request)
     title_of = _title_reader(registry_root)
+    dedupe = _dedupe_enabled()
     host_index = _host_index(request)
     recorded = bool(host_index)
     if not recorded:
@@ -541,12 +729,19 @@ async def history_meetings(request: web.Request) -> web.Response:
         except ValueError as exc:
             return _error(400, str(exc), "invalid")
         try:
-            rows = await asyncio.to_thread(_all_rows, db_path, q, day, registry_root)
+            if dedupe:
+                items, total_items = await asyncio.to_thread(
+                    _dedupe_items, db_path, q, day, registry_root,
+                    host_index, title_of, host, applied, kind)
+            else:
+                rows = await asyncio.to_thread(
+                    _all_rows, db_path, q, day, registry_root)
+                items = _filtered_items(rows, host_index, title_of, host,
+                                        applied, kind)
+                total_items = len(items)
         except Exception:  # noqa: BLE001 - 数据库异常统一 500，不泄露路径
             logger.exception("[HISTORY] csv failed")
             return _error(500, "导出会议历史失败", "internal")
-        items = _filtered_items(rows, host_index, title_of, host, applied, kind)
-        total_items = len(items)
         sliced = items[offset:offset + limit]
         body = _csv_text(sliced)
         logger.info("[HISTORY] csv rows=%d total=%d kind=%s host_recorded=%s",
@@ -575,7 +770,12 @@ async def history_meetings(request: web.Request) -> web.Response:
     except ValueError as exc:
         return _error(400, str(exc), "invalid")
     try:
-        if filtered:
+        if dedupe:
+            # #408：先折叠再过滤/分页，total 与分页都按折叠后的场次数。
+            meetings, total = await asyncio.to_thread(
+                _dedupe_items, db_path, q, day, registry_root,
+                host_index, title_of, host, applied, kind, limit, offset)
+        elif filtered:
             # host 在注册表、kind 依赖注册表标题（都不在 SQLite）：
             # 先按 q/date 取全部 → enrich → 过滤 → 切片。
             rows = await asyncio.to_thread(_all_rows, db_path, q, day, registry_root)
@@ -589,8 +789,9 @@ async def history_meetings(request: web.Request) -> web.Response:
     except Exception:  # noqa: BLE001 - 数据库异常统一 500，不泄露路径
         logger.exception("[HISTORY] list failed")
         return _error(500, "读取会议历史失败", "internal")
-    logger.info("[HISTORY] list limit=%d offset=%d total=%d kind=%s host_recorded=%s applied=%s",
-                limit, offset, total, kind, recorded, applied)
+    logger.info("[HISTORY] list limit=%d offset=%d total=%d kind=%s host_recorded=%s"
+                " applied=%s dedupe=%s",
+                limit, offset, total, kind, recorded, applied, dedupe)
     filters = {"q": q, "date": day, "host": host}
     if raw_kind:
         # 无 kind 参数时保持原响应形状；显式传参才回显分类。

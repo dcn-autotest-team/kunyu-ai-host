@@ -290,7 +290,7 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         desk=await self.context.new_page()
         await desk.set_viewport_size({"width":360,"height":680})
         desk.on("pageerror",lambda e: self.errors.append(str(e)))
-        await desk.goto(self.proxy_url+"/kunyu/console-next.html?rehearsal=1&remote=1")
+        await desk.goto(self.proxy_url+"/kunyu/console-next.html?rehearsal=1&remote=1&workspace=full")
         await desk.locator("#directorConsentAllow").click(timeout=6000)
         await desk.locator("#localStageButton").click(timeout=5000)
         await desk.wait_for_selector("#localStage",timeout=4000)
