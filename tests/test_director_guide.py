@@ -203,6 +203,27 @@ class Show:
         else:
             await loc.click()
 
+# Keep audio-device outcomes deterministic in Firefox (including headless
+# runners without a sound server). Only the guide's local sample is intercepted.
+MOCK_SAMPLE = """() => {
+  const play = HTMLMediaElement.prototype.play;
+  window.sampleClips = [];
+  HTMLMediaElement.prototype.play = function(...args) {
+    if (!this.src.includes('/assets/demo-voice-samples/')) return play.apply(this, args);
+    const clip = this;
+    let progress = 0;
+    Object.defineProperty(clip, 'currentTime', { get: () => progress });
+    Object.defineProperty(clip, 'paused', { get: () => false });
+    window.sampleClips.push({
+      advance(at) { progress = at; clip.dispatchEvent(new Event('timeupdate')); },
+      fail() { clip.dispatchEvent(new Event('error')); },
+    });
+    clip.dispatchEvent(new Event('playing'));
+    return Promise.resolve();
+  };
+}"""
+
+
 class DirectorGuide(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.engine = os.getenv('KUNYU_DIRECTOR_BROWSER', 'chromium')
@@ -256,7 +277,11 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             }"""))
             await show.click('#guideNext')
             await expect(primary).to_have_text('预览下一项')
+            if self.engine == 'firefox':
+                await page.evaluate(MOCK_SAMPLE)
             await show.click('#guideAudio', '试听样音')
+            if self.engine == 'firefox':
+                await page.evaluate('window.sampleClips[0].advance(0.25)')
             await expect(page.locator('#guideAudioState')).to_contain_text('仅本机播放')
             await show.click('#guideNext', '预览下一项')
             await expect(page.locator('#guideAudio')).to_have_text('试听样音')
@@ -277,6 +302,39 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(primary).to_have_text('预览下一项')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
+
+    async def test_sample_requires_media_progress_and_recovers_from_errors(self):
+        async def check(show, page):
+            await page.evaluate(MOCK_SAMPLE)
+            await show.click('#guideNext', '开始本机彩排')
+            audio, status = page.locator('#guideAudio'), page.locator('#guideAudioState')
+            await show.click('#guideAudio', '试听样音')
+            await expect(status).to_have_text('正在加载样音…')
+            await page.evaluate('window.sampleClips[0].advance(0.016)')
+            await expect(status).to_have_text('正在加载样音…')
+            await page.evaluate('window.sampleClips[0].fail()')
+            await expect(audio).to_have_text('重新试听')
+            await expect(status).to_contain_text('样音未能播放')
+            await expect(page.locator('#guideNext')).to_be_enabled()
+
+            await show.click('#guideAudio', '重新试听')
+            await expect(status).to_have_text('正在加载样音…')
+            await page.evaluate('window.sampleClips[1].advance(0.25)')
+            await expect(status).to_contain_text('仅本机播放')
+            await page.evaluate('window.sampleClips[1].fail()')
+            await expect(audio).to_have_text('重新试听')
+            await expect(status).to_contain_text('样音未能播放')
+
+            await show.click('#guideAudio', '重新试听')
+            await page.evaluate('window.sampleClips[0].fail()')
+            await expect(status).to_have_text('正在加载样音…')
+            await expect(audio).to_have_text('重新试听', timeout=7000)
+            await expect(status).to_contain_text('没有播放进度')
+            await show.click('#guideNext', '预览下一项')
+            await expect(page.locator('#guideAudio')).to_have_text('试听样音')
+            await expect(page.locator('#guideTitle')).to_have_text('领导致辞')
+            self.assertEqual(show.writes, [])
+        await self.matrix(check)
 
     async def test_saved_plan_skip_zero_and_explicit_control_only(self):
         async def ready(show, page):
