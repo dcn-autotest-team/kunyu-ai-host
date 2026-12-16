@@ -103,7 +103,7 @@
         reportHeight();
     }
 
-    /* ── 正式播控：默认隔离彩排；只有显式 ?rehearsal=1&remote=1（或本机）才接真实舞台。
+    /* ── 播控：默认隔离彩排；只有显式 ?rehearsal=1&remote=1（或本机）才接真实舞台。
        租约单持有：接管后编导台自动只读，现场播报由本页发出。 ── */
     const live = window.KunyuRehearsal || null;
     let liveSig = '', liveChanging = false;
@@ -133,19 +133,19 @@
         const st = enabled ? live.status() : null;
         let text, tone = 'idle';
         if (!enabled) {
-            text = requested ? '本机未开放正式播控' : '隔离彩排 · 未接正式播控';
+            text = requested ? '本机未开放播控' : '隔离彩排 · 未接播控';
             tone = requested ? 'blocked' : 'idle';
         } else if (st && st.writable) {
             text = st.stageOnline ? '已接管 · 大屏在线' : '已接管 · 大屏离线';
             tone = st.stageOnline ? 'live' : 'warn';
         } else {
             const holder = st && st.lease && st.lease.actor;
-            text = holder ? ('播控由 ' + holder + ' 持有') : '未接管正式播控';
+            text = holder ? ('播控由 ' + holder + ' 持有') : '未接管播控';
         }
         liveState.textContent = text;
         liveBar.dataset.tone = tone;
         liveConnect.hidden = !!(enabled && st && st.writable);
-        liveConnect.textContent = enabled ? '接管正式播控' : '启用正式播控';
+        liveConnect.textContent = enabled ? '接管播控' : '启用播控';
         liveConnect.disabled = liveChanging || !!(requested && !enabled);
         liveRelease.disabled = liveChanging;
         liveRelease.hidden = !(enabled && st && st.writable);
@@ -159,10 +159,10 @@
         if (!live.enabled) {
             const phase = desk?.getState?.().phase;
             if (['running', 'waiting', 'taken-over'].includes(phase)) {
-                status.textContent = '先结束当前彩排，再启用正式播控。';
+                status.textContent = '先结束当前彩排，再启用播控。';
                 return;
             }
-            if (desk?.hasUnsaved?.() && !await ask('启用正式播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续启用')) return;
+            if (desk?.hasUnsaved?.() && !await ask('启用播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续启用')) return;
             location.assign(liveTarget());
             return;
         }
@@ -177,7 +177,7 @@
         liveChanging = liveConnect.disabled = true;
         try {
             await live.takeover();
-            status.textContent = '已接管正式播控。';
+            status.textContent = '已接管播控。';
         } catch (err) {
             status.textContent = '接管失败：' + (err.message || '请确认舞台在线');
         } finally {
@@ -203,7 +203,7 @@
         liveChanging = liveRelease.disabled = true;
         try {
             await live.release();
-            status.textContent = '已交还正式播控。';
+            status.textContent = '已交还播控。';
         } catch (err) {
             status.textContent = '交还未确认：' + (err.message || '请核对播控状态');
         } finally {
@@ -273,7 +273,7 @@
         }
     }
 
-    /* 本场定稿只用于独立彩排。内嵌、正式播控和未定稿节目仍沿用节目设置。 */
+    /* 本场定稿只用于独立彩排。内嵌、播控和未定稿节目仍沿用节目设置。 */
     const programme = { voice: '', defaultVoice: '', voiceLabel: '', avatar: null, loaded: false, wings: false };
     const source = document.getElementById('agendaProgrammeSource');
     const originalSource = source?.textContent;
@@ -943,7 +943,7 @@
     /* 正式主持的一句：先选通道，再等「同一句」在服务端被看到从说到不说。
        会议在开走 /api/host/speak（台词进纪要）；否则数字人可见时走 say_text。 */
     async function speakLive({ text, commandId, signal }) {
-        if (!live || !live.enabled || !liveWritable()) throw new Error('请先接管正式播控。');
+        if (!live || !live.enabled || !liveWritable()) throw new Error('请先接管播控。');
         const [show, host] = await Promise.all([fetchShowState(), fetchHostStatus()]);
         if (signal.aborted) throw new Error('正式主持已停止。');
         const channel = window.KunyuMeetingAgendaLive.channelFor(show, host);

@@ -522,7 +522,7 @@ a:hover { color: var(--kt-red-ink); }
 </details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="3" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <dialog id="directorConsent" aria-labelledby="directorConsentTitle" aria-describedby="directorConsentHint">
-<h2 id="directorConsentTitle">接管本场导播？</h2>
+<h2 id="directorConsentTitle">接管播控？</h2>
 <p id="directorConsentHint">授权后可操作大屏，当前播出不变。</p>
 <div class="actions"><button type="button" id="directorConsentSkip" autofocus>仅查看</button><button type="button" id="directorConsentAllow">授权接管</button></div>
 </dialog>
@@ -3652,7 +3652,7 @@ function mountRehearsal(){
    const needsResume=entry.reconnect&&live.avatar?.conn==='idle';
    offeredConnect=!needsPreparedFace()&&!entry.open&&(entry.prepare||needsResume);
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
-   $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管导播并连接数字人，不切换大屏画面。':
+   $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管播控并连接数字人，不切换大屏画面。':
      entry.open&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
        ?'接管后点「打开大屏」，或在投屏设备打开首页，数字人将自动连接。':
        entry.open?'接管后请打开大屏或将已有大屏切回前台。':'接管后保留当前画面与声音。';
