@@ -24,6 +24,14 @@
     body.console .cue-mode { padding-block: 15px; margin-block: -15px; }
     body.console .rail-link { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding-block: 17px; margin-block: -17px; }
     body.console .utility > summary { padding-block: 17px; margin-block: -17px; }
+    /* #542：旧版编导台补 44×44 与 12px 基线 */
+    body.console :is(.btn, .top-settings, .status-button, .signal-toggle, #kunyuCmdTrigger, #kunyuThemeToggle) {
+        min-width: 44px; min-height: 44px;
+    }
+    body.console.studio-demo .rack-edit {
+        min-height: 44px !important; height: 44px !important; font-size: 12px !important;
+    }
+    body.console .kunyu-cmd-trigger__kbd { font-size: 12px !important; }
 </style>
 
 </head>
@@ -482,7 +490,8 @@
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/console-materials.js?v=20261209-materials-1"></script>
 <script src="/assets/js/presentation-desk.js"></script>
-    <script src="/assets/console.js?v=20261214-programme"></script>
+    <script src="/assets/js/demo-font-floor.js?v=20261216-542"></script>
+<script src="/assets/console.js?v=20261214-programme"></script>
 <script src="./assets/js/meeting-agenda-entry.js?v=20261210d"></script>
 </body>
 </html>
