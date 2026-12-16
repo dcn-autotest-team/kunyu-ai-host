@@ -6,10 +6,12 @@ TestServer，不连 8010/生产库、不起 Playwright。
 import csv
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote
 
 from aiohttp import web
@@ -39,12 +41,18 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        self._dedupe_env = os.environ.pop("KUNYU_HISTORY_DEDUPE", None)
+        self.addCleanup(self._restore_dedupe_env)
         self.db = Path(self._tmp.name) / "meetings.db"
         self.app = web.Application()
         setup_history_routes(self.app, db_path=str(self.db))
         self.client = TestClient(TestServer(self.app))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
+
+    def _restore_dedupe_env(self):
+        if self._dedupe_env is not None:
+            os.environ["KUNYU_HISTORY_DEDUPE"] = self._dedupe_env
 
     # ── 造数 ───────────────────────────────────────────────
     def seed_meeting(self, key, *, meeting_id="", title="", agenda_title="", started="",
@@ -72,6 +80,43 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
                           markdown=MD2)
         self.seed_meeting(K3, meeting_id=M3, title="复盘会", started="2026-12-11T10:00:00",
                           ended="2026-12-11T10:20:00")
+
+    def seed_dup_pair(self, meeting_id, keep_key, fold_key, *, started,
+                      keep_title="", fold_title="", keep_markdown="",
+                      fold_markdown="", micro_fold=False):
+        """同一 meeting_id、同一开始秒的历史双行。
+
+        写入端 #527 已按 (meeting_id, started_at 秒) 幂等，正常 touch_meeting
+        造不出这种行；这里直接插库复现历史存量形状（#408 第二批待迁移）。
+        """
+        init_db(self.db)
+        fold_started = started + ".980000" if micro_fold else started
+        stamp = "2026-12-13T00:00:00"
+        conn = connect(self.db)
+        try:
+            for key, title, start_text in ((keep_key, keep_title, started),
+                                           (fold_key, fold_title, fold_started)):
+                conn.execute(
+                    "INSERT INTO meetings (meeting_key, meeting_id, title, status,"
+                    " started_at, ended_at, agenda_json, session_dir, created_at,"
+                    " updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (key, meeting_id, title, "closed", start_text,
+                     "2026-12-12T10:30:00", "[]", "", stamp, stamp))
+            for key, markdown in ((keep_key, keep_markdown),
+                                  (fold_key, fold_markdown)):
+                if markdown:
+                    conn.execute(
+                        "INSERT INTO minutes_docs (meeting_key, markdown, md_name)"
+                        " VALUES (?,?,?)", (key, markdown, key + ".md"))
+        finally:
+            conn.close()
+
+    def sql(self, statement, params=()):
+        conn = connect(self.db)
+        try:
+            conn.execute(statement, params)
+        finally:
+            conn.close()
 
     async def get_json(self, path):
         response = await self.client.get(path)
@@ -149,7 +194,7 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
             conn.executemany(
                 "INSERT OR REPLACE INTO meetings (meeting_key, meeting_id, title, status,"
                 " started_at, agenda_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                [(f"bulk-{i:04d}-structured", "bulk", "", "closed",
+                [(f"bulk-{i:04d}-structured", f"bulk-{i:04d}", "", "closed",
                   f"2026-01-01T00:{i % 60:02d}:00", "[]", "2026-01-01T00:00:00",
                   "2026-01-01T00:00:00") for i in range(1205)],
             )
@@ -177,6 +222,188 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
         response, bad = await self.get_json("/api/history/meetings?limit=abc")
         self.assertEqual(response.status, 400)
         self.assertIn("整数", bad["message"])
+
+    # ── 3b. 读侧去重（#408，只读折叠） ──────────────────────
+    async def test_duplicate_run_rows_fold_by_default(self):
+        self.seed_meeting(K1, meeting_id=M1, title="产品评审会",
+                          started="2026-12-09T09:00:00",
+                          ended="2026-12-09T10:30:00", markdown=MD1)
+        self.seed_dup_pair(M2, K2, "20261210-140000-999999-structured",
+                           started="2026-12-10T14:00:00", keep_title="正式议程",
+                           fold_title="测试议程", keep_markdown=MD2,
+                           micro_fold=True)
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 2)
+        self.assertEqual([m["meeting_key"] for m in body["meetings"]], [K2, K1])
+        folded = body["meetings"][0]
+        self.assertEqual(folded["instance_id"], M2)
+        self.assertEqual(folded["duplicate_rows"], 2)
+        self.assertEqual(folded["alternate_title"], ["测试议程"])
+        # 被折叠行的 meeting_key/内部差异不出现在响应里
+        self.assertNotIn("20261210-140000-999999-structured",
+                         json.dumps(body, ensure_ascii=False))
+
+    async def test_dedupe_switch_off_restores_legacy_rows(self):
+        self.seed_dup_pair(M2, K2, "20261210-140000-999999-structured",
+                           started="2026-12-10T14:00:00", keep_title="正式议程",
+                           fold_title="测试议程", keep_markdown=MD2)
+        with patch.dict(os.environ, {"KUNYU_HISTORY_DEDUPE": "0"}):
+            _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 2)
+        self.assertEqual([m["meeting_key"] for m in body["meetings"]],
+                         ["20261210-140000-999999-structured", K2])
+        for item in body["meetings"]:
+            self.assertNotIn("duplicate_rows", item)
+            self.assertNotIn("alternate_title", item)
+
+    async def test_keeper_priorities_beyond_minutes(self):
+        newer = "2027-01-01T00:00:00+00:00"
+        older = "2026-01-01T00:00:00+00:00"
+
+        def pair(idx, meeting_id):
+            first = f"20261213-0900{idx}-111111-structured"
+            second = f"20261213-0900{idx}-999999-structured"
+            started = f"2026-12-13T09:00:0{idx}"
+            self.seed_dup_pair(meeting_id, first, second, started=started)
+            return first, second
+
+        expected = {}
+        # 每一档用独立 meeting_id，一次性断言代表行
+        first, second = pair(1, "tier-turns")
+        self.sql("INSERT INTO minutes_turns (meeting_key, seq, turn_id, text)"
+                 " VALUES (?,?,?,?)", (second, 1, "t1", "x"))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (newer, first))
+        expected["tier-turns"] = second
+
+        first, second = pair(2, "tier-items")
+        self.sql("INSERT INTO minutes_items (meeting_key, item_id, type, text)"
+                 " VALUES (?,?,?,?)", (second, "i1", "todo", "x"))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (newer, first))
+        expected["tier-items"] = second
+
+        first, second = pair(3, "tier-sums")
+        self.sql("INSERT INTO minutes_summaries (meeting_key, agenda_index, title,"
+                 " summary) VALUES (?,?,?,?)", (second, 0, "t", "s"))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (newer, first))
+        expected["tier-sums"] = second
+
+        first, second = pair(4, "tier-director")
+        self.sql("INSERT INTO meeting_director (meeting_key) VALUES (?)", (second,))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (newer, first))
+        expected["tier-director"] = second
+
+        first, second = pair(5, "tier-dir")
+        self.sql("UPDATE meetings SET session_dir=? WHERE meeting_key=?",
+                 ("/tmp/run", first))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (newer, second))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (older, first))
+        expected["tier-dir"] = first
+
+        first, second = pair(6, "tier-updated")
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (newer, first))
+        expected["tier-updated"] = first
+
+        first, second = pair(7, "tier-rowid")
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (older, second))
+        self.sql("UPDATE meetings SET updated_at=? WHERE meeting_key=?",
+                 (older, first))
+        expected["tier-rowid"] = first
+
+        _, body = await self.get_json("/api/history/meetings?limit=200")
+        by_id = {m["instance_id"]: m for m in body["meetings"]}
+        for meeting_id, keeper in expected.items():
+            item = by_id[meeting_id]
+            self.assertEqual(item["meeting_key"], keeper, meeting_id)
+            self.assertEqual(item["duplicate_rows"], 2, meeting_id)
+
+    async def test_alternate_title_omitted_when_display_titles_match(self):
+        self.seed_dup_pair(M3, "20261214-090000-111111-structured",
+                           "20261214-090000-999999-structured",
+                           started="2026-12-14T09:00:00",
+                           keep_title="产品评审会", fold_title="产品评审会")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        item = body["meetings"][0]
+        self.assertEqual(item["duplicate_rows"], 2)
+        self.assertNotIn("alternate_title", item)
+
+    async def test_folded_away_row_still_reachable_by_meeting_key(self):
+        fold_key = "20261214-100000-999999-structured"
+        self.seed_dup_pair(M4, K1, fold_key,
+                           started="2026-12-14T10:00:00", keep_title="甲",
+                           fold_title="乙", keep_markdown=MD1,
+                           fold_markdown=MD4)
+        self.sql("INSERT INTO minutes_turns (meeting_key, seq, turn_id, text)"
+                 " VALUES (?,?,?,?)", (K1, 1, "t1", "x"))
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["meetings"][0]["meeting_key"], K1)
+        for key, markdown in ((K1, MD1), (fold_key, MD4)):
+            response, detail = await self.get_json(
+                f"/api/history/meetings/{key}")
+            self.assertEqual(response.status, 200)
+            self.assertEqual(detail["meeting"]["meeting_key"], key)
+            self.assertEqual(detail["minutes"]["markdown"], markdown)
+            self.assertNotIn("duplicate_rows", detail["meeting"])
+            self.assertNotIn("alternate_title", detail["meeting"])
+
+    async def test_dedupe_pagination_and_filters_use_folded_totals(self):
+        self.seed_dup_pair(M2, K2, "20261215-100000-999999-structured",
+                           started="2026-12-15T10:00:00", keep_title="测试甲",
+                           fold_title="测试乙", keep_markdown=MD2)
+        self.seed_dup_pair(M3, K3, "20261215-110000-999999-structured",
+                           started="2026-12-15T11:00:00",
+                           keep_title="产品评审会", fold_title="产品评审会")
+        self.seed_meeting(K4, meeting_id=M4, title="客户沟通会",
+                          started="2026-12-15T12:00:00",
+                          ended="2026-12-15T12:30:00")
+        _, page = await self.get_json(
+            "/api/history/meetings?limit=1&offset=1")
+        self.assertEqual(page["total"], 3)
+        self.assertEqual(len(page["meetings"]), 1)
+        _, test_body = await self.get_json("/api/history/meetings?kind=test")
+        self.assertEqual(test_body["total"], 1)
+        self.assertEqual(test_body["meetings"][0]["instance_id"], M2)
+        self.assertEqual(test_body["meetings"][0]["duplicate_rows"], 2)
+        self.assertEqual(test_body["meetings"][0]["alternate_title"],
+                         ["测试乙"])
+        _, official = await self.get_json(
+            "/api/history/meetings?kind=official")
+        self.assertEqual(official["total"], 2)
+        self.assertEqual({m["instance_id"] for m in official["meetings"]},
+                         {M3, M4})
+        _, q_body = await self.get_json(
+            "/api/history/meetings?q=%E6%B5%8B%E8%AF%95")
+        self.assertEqual(q_body["total"], 1)
+        self.assertEqual(q_body["meetings"][0]["duplicate_rows"], 2)
+
+    async def test_csv_export_folds_duplicate_rows(self):
+        self.seed_dup_pair(M2, K2, "20261216-090000-999999-structured",
+                           started="2026-12-16T09:00:00", keep_title="甲",
+                           fold_title="乙", keep_markdown=MD2)
+        response = await self.client.get("/api/history/meetings?format=csv")
+        self.assertEqual(response.headers.get("X-Kunyu-Export-Rows"), "1")
+        text = await response.text()
+        rows = [line for line in text.splitlines() if line.strip()]
+        self.assertEqual(len(rows), 2)
+
+    async def test_empty_meeting_id_rows_are_not_folded(self):
+        self.seed_meeting(K1, started="2026-12-17T09:00:00",
+                          ended="2026-12-17T09:10:00")
+        self.seed_meeting(K2, started="2026-12-17T09:00:00",
+                          ended="2026-12-17T09:10:01")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 2)
+        for item in body["meetings"]:
+            self.assertNotIn("duplicate_rows", item)
 
     # ── 4. q / date 过滤 ───────────────────────────────────
     async def test_query_and_date_filters(self):
