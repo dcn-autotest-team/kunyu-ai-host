@@ -462,6 +462,8 @@ a:hover { color: var(--kt-red-ink); }
     .output-strip { gap: 8px; }
     /* 模板名输入框同样补到 44 命中高度（条内只有一行，不会挤动其余布局）。 */
     #templateName { min-height: 44px; }
+    /* 链接自身达到 44px；只借用两侧各 8px 的网格间距，不压到下方工作区。 */
+    .agenda-entry-body a.btn { display: inline-flex; align-items: center; min-height: 44px; margin-block: -8px; }
 }
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458"></head><body>

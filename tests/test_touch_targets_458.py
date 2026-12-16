@@ -394,6 +394,58 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                 finally:
                     context.close()
 
+    def test_minutes_and_workspace_links_have_real_44px_boxes_and_clickable_edges(self):
+        # 纪要链接依赖上一场数据；工作区链接藏在折叠面板里。不能用 ::after 尺寸替代链接自身。
+        def fixture(route):
+            path = route.request.url.split("?", 1)[0]
+            data = {}
+            if path.endswith("/host/status"):
+                data = {"running": False, "last_minutes_path": "sample.md"}
+            elif path.endswith("/host/minutes/list"):
+                data = {"items": [{"file": "sample.md"}]}
+            elif path.endswith("/host/minutes"):
+                route.fulfill(body="## 议程\n1. 上一场测试（5分钟，done）", content_type="text/plain; charset=utf-8")
+                return
+            route.fulfill(json={"code": 0, "data": data})
+
+        for width, height in ((1440, 900), (390, 844)):
+            for theme in ("dark", "light"):
+                for name, label in (("host.html", "查看上一场纪要"), ("console-next.html", "打开完整工作区")):
+                    with self.subTest(width=width, theme=theme, link=label), self.browser.new_context(
+                        viewport={"width": width, "height": height}, has_touch=width == 390,
+                    ) as context:
+                        page = context.new_page()
+                        page.set_default_timeout(10000)
+                        page.route("**/api/**", fixture)
+                        errors = []
+                        page.on("pageerror", lambda e: errors.append(str(e)))
+                        for bottom in (False, True):
+                            page.goto(f"{self.base_url}/{name}?theme={theme}", wait_until="domcontentloaded")
+                            if name == "console-next.html":
+                                page.locator("#meetingAgenda > summary").click()
+                            link = page.get_by_role("link", name=label, exact=True)
+                            link.evaluate("a => a.scrollIntoView({block: 'center', behavior: 'instant'})")
+                            link.click(trial=True)
+                            box = link.bounding_box()
+                            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+                            self.assertEqual(theme, page.locator("html").get_attribute("data-theme"))
+                            self.assertEqual(0, page.locator("html").evaluate("e => e.scrollWidth - e.clientWidth"))
+                            if name == "console-next.html":
+                                frame = page.locator("#meetingAgenda iframe").bounding_box()
+                                self.assertLessEqual(box["y"] + box["height"], frame["y"] + 0.1)
+                            x = box["x"] + box["width"] / 2
+                            y = box["y"] + (box["height"] - 1 if bottom else 1)
+                            click = page.touchscreen.tap if width == 390 else page.mouse.click
+                            click(x, y)
+                            if name == "host.html":
+                                page.locator("#minutesMask.is-open .md-summary-text").filter(has_text="上一场测试").wait_for()
+                                page.get_by_role("button", name="关闭会议纪要").click()
+                                page.locator("#minutesMask.is-open").wait_for(state="detached")
+                            else:
+                                page.wait_for_url(self.base_url + "/meeting-agenda.html", wait_until="domcontentloaded")
+                                page.locator("main.agenda-page .agenda-page-top a").wait_for()
+                        self.assertEqual([], errors)
+
     def test_avatar_text_links_hit_44_at_1440_and_390_without_layout_shift(self):
         for width, height in ((1440, 900), (390, 844)):
             for theme in ("dark", "light"):
