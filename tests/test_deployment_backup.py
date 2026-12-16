@@ -1,4 +1,4 @@
-"""Offline #192 regression; no service configuration, existing backups or mounts touched."""
+"""Offline #192/#271 regression; no service configuration, existing backups or mounts touched."""
 import json
 import os
 from pathlib import Path
@@ -33,6 +33,8 @@ class BackupTest(unittest.TestCase):
 
     def another_volume(self):
         if not os.access("/dev/shm", os.W_OK) or self.root.stat().st_dev == Path("/dev/shm").stat().st_dev:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail("backup gate needs /dev/shm distinct from the temp directory")
             self.skipTest("requires second temporary filesystem")
         tmp = tempfile.TemporaryDirectory(dir="/dev/shm")
         self.addCleanup(tmp.cleanup)
@@ -51,7 +53,7 @@ class BackupTest(unittest.TestCase):
         self.run_cmd("git", "-C", self.repo, "-c", "user.name=Offline",
                      "-c", "user.email=test@example.invalid", "commit", "-m", "synthetic")
 
-    def bundle(self, *args, ok=True):
+    def bundle_script(self):
         # Redirect the existing deployment constants in memory. Do not execute
         # the deployed script, install a timer, or exercise retention here.
         text = (TOOLS / "backup-git-150.sh").read_text().split("# Retention:")[0]
@@ -63,7 +65,93 @@ class BackupTest(unittest.TestCase):
         self.assertNotIn("-delete", text)
         self.assertNotIn("/root/", text)
         self.assertNotIn("/mnt/", text)
-        return self.run_cmd("bash", "-s", "--", *args, ok=ok, code=text)
+        return text
+
+    def bundle(self, *args, ok=True):
+        return self.run_cmd("bash", "-s", "--", *args, ok=ok, code=self.bundle_script())
+
+    def setup_checker(self):
+        # Run the real operator entry point against only the redirected Git script
+        # and the unmodified SQLite checker. Never read a deployed environment.
+        app = self.root / "check app"
+        tools = app / "deploy150" / "git-backup"
+        tools.mkdir(parents=True)
+        (tools / "backup-git-150.sh").write_text(self.bundle_script())
+        shutil.copyfile(TOOLS / "backup_sqlite.py", tools / "backup_sqlite.py")
+        self.env.update(KUNYU_CHECK_APP=str(app), KUNYU_PYTHON=sys.executable,
+                        KUNYU_BACKUP_SQLITE_LOCAL=str(self.local),
+                        KUNYU_BACKUP_SQLITE_MIRROR=str(self.mirror),
+                        PRIVATE_TEST_VALUE="fixture-do-not-print")
+
+    def check(self, expected, *args):
+        p = self.run_cmd("bash", TOOLS / "check-backups.sh", *args, ok=expected == 0)
+        self.assertEqual(p.returncode, expected, p.stderr + p.stdout)
+        self.assertNotIn(self.env["PRIVATE_TEST_VALUE"], p.stdout + p.stderr)
+        self.assertEqual("backup-check: OK" in p.stdout, expected == 0)
+        if expected == 0 and args == ("--strict",):
+            self.assertIn("backup-check: OK (strict: bundle + meetings.db + admin.db)", p.stdout)
+            self.assertIn('"verified": true', p.stdout)
+        return p.stdout
+
+    def test_strict_cli_rejects_bad_flags_and_combined_failure(self):
+        self.setup_checker()
+        self.check(64, "--strcit")
+        self.check(64, "--strict", "extra")
+        del self.env["KUNYU_BACKUP_SQLITE_LOCAL"]
+        self.check(4, "--strict")  # neither bundle nor a configured SQLite pair
+        self.check(2)  # existing timer: only bundle required in this case
+
+    def test_strict_cli_requires_both_paths_and_rejects_same_filesystem(self):
+        self.another_volume()
+        self.git_setup()
+        self.bundle()
+        self.fixture()
+        self.db("create")
+        self.setup_checker()
+        for local, mirror in (("", ""), (str(self.local), ""), ("", str(self.mirror))):
+            with self.subTest(local=local, mirror=mirror):
+                self.env.update(KUNYU_BACKUP_SQLITE_LOCAL=local, KUNYU_BACKUP_SQLITE_MIRROR=mirror)
+                self.assertIn("skipped", self.check(0))
+                self.check(3, "--strict")
+        self.env.update(KUNYU_BACKUP_SQLITE_LOCAL="local", KUNYU_BACKUP_SQLITE_MIRROR=str(self.mirror))
+        self.check(3, "--strict")  # a relative path would accidentally work from this cwd
+        alias = self.root / "same volume"
+        alias.symlink_to(self.local, target_is_directory=True)
+        self.env.update(KUNYU_BACKUP_SQLITE_LOCAL=str(self.local), KUNYU_BACKUP_SQLITE_MIRROR=str(alias))
+        self.check(3, "--strict")  # the files match byte for byte, but are not independent
+        self.env.update(KUNYU_BACKUP_SQLITE_MIRROR=str(self.mirror))
+        self.mirror = alias  # redirect only the Git mirror, like the old runbook
+        app = Path(self.env["KUNYU_CHECK_APP"])
+        (app / "deploy150/git-backup/backup-git-150.sh").write_text(self.bundle_script())
+        self.check(2, "--strict")
+
+    def test_strict_cli_needs_each_database_on_each_volume_and_recovers_read_only(self):
+        self.another_volume()
+        self.git_setup()
+        self.bundle()
+        self.fixture()
+        self.db("create")
+        self.setup_checker()
+        self.check(0, "--strict")
+        self.assertNotIn("skipped", self.check(0))
+
+        def inventory():
+            return {p: (p.read_bytes(), p.stat().st_mtime_ns)
+                    for root in (self.local, self.mirror) for p in root.rglob("*") if p.is_file()}
+
+        before = inventory()
+        for root in (self.local, self.mirror):
+            for filename in ("meetings.db", "admin.db", "manifest.json", "*.bundle.sha256"):
+                with self.subTest(root=root, filename=filename):
+                    path, = root.rglob(filename)
+                    missing = root / ".saved"
+                    path.rename(missing)
+                    try:
+                        self.check(2 if filename.endswith("sha256") else 3, "--strict")
+                    finally:
+                        missing.rename(path)
+        self.assertNotIn("skipped", self.check(0, "--strict"))
+        self.assertEqual(inventory(), before)
 
     def test_outside_repo_clone_fsck_checksums_and_staleness(self):
         self.another_volume()
