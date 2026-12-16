@@ -14,7 +14,7 @@
       '<details id="guideDetails"><summary id="guideDetailTitle">台词与物料</summary><p id="guideFullTitle" hidden></p><p id="guideScript"></p><p id="guideMaterial"></p>'+
         '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
         '<div class="dg-detail-actions"><button type="button" id="guideBack">预览上一项</button>'+
-        '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button>'+
+        '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
         '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced">专业台</button></span></div>'+
       '</details></div>'+
     '<div class="dg-footer"><p id="guideStatus" role="status"></p><button type="button" id="guideNext" class="primary"></button>'+
@@ -84,7 +84,7 @@
 
   function proof(st,s){
     const anchor=document.querySelector('#list [data-v=hostlink]');
-    if(!selected()||phase!=='idle'||meetingWorkspaceKey||endingMeeting||s.meeting?.running||!st.connected||
+    if(compactUnconfirmed()||!selected()||phase!=='idle'||meetingWorkspaceKey||endingMeeting||s.meeting?.running||!st.connected||
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
       directorSurfaceHint(s)||!directorFrameFresh(s)||needsPreparedFace()||
@@ -186,6 +186,10 @@
       if(next)return ['preview','预览：'+title(next),selected()?'仅本机彩排。开会前会核对节目单是否同步。':'示例只在本机练习，不影响大屏。'];
       return ['ready',selected()?'结束彩排，准备开会':'保存本场节目单',selected()?'下一步先核对节目单和大屏，不会直接开始会议。':'示例只能预览，不能直接开会。'];
     }
+    const localSync=compactPlanFor()?.status;
+    if(localSync==='pending')return ['wait','正在同步节目单…','已保存到本机，正在确认同步。'];
+    if(localSync==='conflict')return ['compare','核对新版本','别人已更新。本机稿不会覆盖新版。'];
+    if(localSync==='error')return ['retry','重试同步','仅保存到本机，未同步前不能开会。'];
     if(!selected()||rundownProblem||window.KunyuRehearsalPlan?.unsynced())
       return ['edit','核对本场节目单','节目单还没有确认。'];
     if(window.KunyuRehearsal?.authRequired)return ['check','刷新授权状态','请从已授权入口进入。'];
@@ -272,6 +276,8 @@
     show('guideScript',mode!=='ended');show('guideMaterial',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
     show('guideCueEdit',mode==='live'&&!!cue&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
+    const localStatus=mode==='local'?compactPlanFor()?.status:'';
+    show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',mode==='local'&&cursor>0);
     show('guideRehearse',mode==='ready'||mode==='local'&&!selected()&&!samplePlan);
     text('guideRehearse',mode==='ready'?'返回本机彩排':'用示例练习');
@@ -286,7 +292,9 @@
     const [nextAction,label,hint]=action(s,st,board,cue,next,mode);
     if(active!==nextAction)pending='';
     active=nextAction;
-    text('guideStatus',busy?pending||'正在确认，请稍候…':recovery||pending||hint);
+    const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
+      conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步。彩排不影响大屏。'}[localStatus];
+    text('guideStatus',busy?pending||'正在确认，请稍候…':recovery||pending||localHint||hint);
     show('guideNext',active!=='minutes');
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
@@ -337,6 +345,8 @@
     control.focus({preventScroll:true});
   };
   $('guideFinish').onclick=()=>local('ready');
+  $('guideRetrySync').onclick=()=>{void syncCompact();};
+  $('guideReviewSync').onclick=reviewCompact;
   $('guideMinutes').onclick=event=>{
     const href=agendaBoard?.guideView?.().minutes;
     if(full||phase!=='ended'||!href||new URL(href,location.href).href!==$('guideMinutes').href)event.preventDefault();
@@ -442,6 +452,8 @@
     if(active==='ready'&&event.detail<=1)return selected()?local('ready'):$('guideEdit').click();
     if(active==='start')return start();
     if(active==='edit')return $('guideEdit').click();
+    if(active==='retry')return syncCompact();
+    if(active==='compare')return reviewCompact();
     if(active==='more')return fullMode(true);
     if(active==='hostSettings'){
       fullMode(true);
