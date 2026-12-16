@@ -417,11 +417,14 @@ def list_minutes_docs(limit=30, db_path=None):
         conn.close()
 
 
-def find_minutes_docs(query, db_path=None, *, registry_root=None):
-    """先匹配整份目录，再由调用方按文件去重、截取；不预先限制为最近 30 份。"""
-    needle = str(query or "").strip().lower()
-    if not needle:
-        return []
+def minutes_title_matcher(needle, registry_root=None):
+    """q 的标题口径（纪要目录与会议历史共用，见 #486/#491）。
+
+    库标题为空时读注册表 title；议程只认各议程项的 ``title``，不拿嘉宾/备注等
+    字段当标题。返回 ``(title_match, registry_title)``；``title_match(title,
+    meeting_id, agenda_json)`` 可直接注册为 SQLite 函数。
+    """
+    needle = str(needle or "").strip().lower()
 
     @lru_cache(maxsize=4096)
     def registry_title(mid):
@@ -432,6 +435,17 @@ def find_minutes_docs(query, db_path=None, *, registry_root=None):
         if not (title or "").strip() and needle in registry_title(mid).lower():
             return True
         return any(needle in t.lower() for t in agenda_titles(raw))
+
+    return title_match, registry_title
+
+
+def find_minutes_docs(query, db_path=None, *, registry_root=None):
+    """先匹配整份目录，再由调用方按文件去重、截取；不预先限制为最近 30 份。"""
+    needle = str(query or "").strip().lower()
+    if not needle:
+        return []
+
+    title_match, registry_title = minutes_title_matcher(needle, registry_root)
 
     conn = connect(_db(db_path))
     try:
