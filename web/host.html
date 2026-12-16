@@ -3477,7 +3477,75 @@ function resetStageIdle() {
     updateSessionBadge();
 }
 
+// 仅记录本页成功开会或手动接管的回执。刷新继承的 SS_ATTACHED 不是控制权。
+let pictureOwner = null, pictureRecovery = null;
+function rememberPictureOwner(status) {
+    pictureOwner = status?.sessionid && status.sessionid === sessionid && status.meeting_id
+        ? {sid: sessionid, id: status.meeting_id} : null;
+}
+
+function samePictureRun(owner, data = lastStatusData) {
+    return !!owner && liveMeeting && !starting && !stopping && !statusUnavailable
+        && !pendingRebind && !rebindFailed && !baselineMode && !boundRundown
+        && wasAttachedToMeeting() && storedStageSession() === owner.sid
+        && (!meetingInstance || meetingInstance === owner.id)
+        && data?.sessionid === owner.sid && data.meeting_id === owner.id
+        && data.brain?.sessionid === owner.sid && data.brain.meeting_id === owner.id
+        && data.brain.state === 'discussing';
+}
+
+// 画面掉线不应改变后台会议。只允许同一实例、同一节目，且服务端仍确认正在运行。
+async function verifyPictureRun(ticket, signal) {
+    const current = () => pictureRecovery === ticket && samePictureRun(ticket) && !signal.aborted;
+    if (!current()) throw Error('picture recovery cancelled');
+    const r = await fetch('/api/meeting/state?instance_id=' + encodeURIComponent(ticket.id),
+        {cache: 'no-store', redirect: 'error', signal});
+    const payload = await r.json(), d = payload?.data;
+    if (!r.ok || payload?.code !== 0 || !current() || d?.instance_id !== ticket.id
+            || d.meeting?.state !== 'live' || d.meeting.instance_id !== ticket.id
+            || d.meeting.program_session_id !== ticket.sid || d.runner?.sessionid !== ticket.sid
+            || d.runner.meeting_id !== ticket.id || d.runner.brain_state !== 'discussing')
+        throw Error('picture recovery no longer confirmed');
+}
+
+function cancelPictureRecovery() {
+    const ticket = pictureRecovery;
+    if (!ticket) return;
+    pictureRecovery = null;
+    clearTimeout(ticket.timer);
+    if (ticket.started) {
+        ++frameGen;
+        connectAbort?.abort();
+        connecting = false;
+        const peer = pc; pc = null;
+        if (peer) { try { peer.close(); } catch (e) {} }
+        document.getElementById('video').srcObject = null;
+    }
+    failOpening('画面未自动恢复，请核对本场会议后手动连接。', true);
+    updateButtons();
+}
+
+function startPictureRecovery(ticket) {
+    if (ticket !== pictureRecovery || ticket.started) return;
+    clearTimeout(ticket.timer);
+    if (!samePictureRun(ticket) || ticket.gen !== frameGen || pc || connecting || sessionid
+            || (ticket.expires && performance.now() > ticket.expires))
+        return cancelPictureRecovery();
+    ticket.started = true;
+    connect(true, ticket);
+}
+
+function retryQuietPicture() {
+    const t = pictureRecovery;
+    if (!t.started) return startPictureRecovery(t);  // 人工点击与定时器只取先到者。
+    if (stagePhase !== 'delayed') return;
+    cancelPictureRecovery();
+    pictureRecovery = {sid: t.sid, id: t.id, gen: frameGen};
+    startPictureRecovery(pictureRecovery);
+}
+
 function retryOpen() {
+    if (pictureRecovery) return retryQuietPicture();
     disconnect();
     // 旧的 connect 还挂起时 connecting 仍为 true；先释放，再重新连接，
     // 否则「重新打开」会被 connect() 开头的 connecting 判断直接挡回。
@@ -3534,8 +3602,9 @@ function iceGatherMaxMs() {
     return isPrivateLanHost(location.hostname) ? 600 : 5000;
 }
 
-async function connect(silent) {
+async function connect(silent, recovery = null) {
     if (connecting) return;
+    if (!recovery && pictureRecovery) return retryQuietPicture();
     connecting = true;
     const gen = ++frameGen;
     const t0 = performance.now();
@@ -3566,11 +3635,12 @@ async function connect(silent) {
         });
         myPc.addTransceiver('video', { direction: 'recvonly' });
         myPc.addTransceiver('audio', { direction: 'recvonly' });
-        attachCaptionChannel(myPc);
+        if (!recovery) attachCaptionChannel(myPc);
         myPc.addEventListener('track', evt => {
             if (myPc !== pc || gen !== frameGen) return;
             if (evt.track.kind === 'video') {
                 const video = document.getElementById('video');
+                if (recovery) video.muted = true;
                 videoTrackSeen = true;
                 firstFrameHint = '';
                 if (stagePhase === 'delayed') showDelayedPicture();
@@ -3580,6 +3650,7 @@ async function connect(silent) {
                 console.info('[host] video track after %dms', Math.round(performance.now() - t0));
                 watchFirstVideoFrame(video, gen);
             } else {
+                if (recovery) return;   // 只恢复静音画面，不争用其他屏幕的声音。
                 const audio = document.getElementById('audio');
                 audio.srcObject = evt.streams[0] || new MediaStream([evt.track]);
                 applyViewerAudio();
@@ -3598,19 +3669,26 @@ async function connect(silent) {
             if (pc === myPc) pc = null;
             try { myPc.close(); } catch (e) {}
             if (dc) { try { dc.close(); } catch (e) {} dc = null; }
+            // setSession(null) 会切为旁观；先判断断开前本页是否真的有主持回执。
+            const retry = !recovery && !spectatorTab && !autoReconnectTried && stagePhase === 'live'
+                && samePictureRun(pictureOwner) && sessionid === pictureOwner.sid;
+            const ticket = retry ? {...pictureOwner, gen, expires: performance.now() + 5000} : null;
+            pictureOwner = null;
+            pictureRecovery = ticket;
             clearStageCaptionNow();
             setSession(null);
             reconnectFailed = true;
-            failOpening(
-                liveMeeting
-                    ? '画面连接已断开，会议仍在后台继续；正在自动重连，也可点「重新连接画面」'
-                    : mediaNetworkHint('视频连接已断开，请重试'),
-                true);
-            if (liveMeeting && !stopping && !spectatorTab && !autoReconnectTried) {
+            failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
+                : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
+                : mediaNetworkHint('视频连接已断开，请重试'), true);
+            if (ticket) {
+                document.getElementById('video').srcObject = null;
                 autoReconnectTried = true;
-                setTimeout(() => {
-                    if (liveMeeting && !pc && !connecting) connect(true);
-                }, 1500);
+                const audio = document.getElementById('audio');
+                audio.muted = true;
+                audio.srcObject = null;
+                document.getElementById('btnAudio').style.display = 'none';
+                ticket.timer = setTimeout(() => startPictureRecovery(ticket), 1500);
             }
         });
         const offer = await myPc.createOffer();
@@ -3653,23 +3731,41 @@ async function connect(silent) {
         // 音色由编导台「节目设置」统一管理：/offer 不传 refaudio，服务端按节目
         // 设置建会话；设置变了会重建节目（下一次打开/重连画面生效）。
         const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer', role: 'host' };
-        const tabViewerId = stageViewerId();
-        if (tabViewerId) offerBody.viewer_id = tabViewerId;
-        const resumeSid = storedStageSession();
-        if (resumeSid) offerBody.resume = resumeSid;
-        else if (meetingInstance) offerBody.resume = meetingInstance;   // 会话被清掉后按实例重接
-        if (meetingInstance) offerBody.meeting = meetingInstance;
+        if (recovery) {
+            await verifyPictureRun(recovery, abort.signal);
+            // viewer 只订阅现有节目；不带 viewer_id，不替换任何其他连接。
+            offerBody.role = 'viewer';
+            offerBody.meeting = recovery.id;
+        } else {
+            const tabViewerId = stageViewerId();
+            if (tabViewerId) offerBody.viewer_id = tabViewerId;
+            const resumeSid = storedStageSession();
+            if (resumeSid) offerBody.resume = resumeSid;
+            else if (meetingInstance) offerBody.resume = meetingInstance;   // 会话被清掉后按实例重接
+            if (meetingInstance) offerBody.meeting = meetingInstance;
+        }
         showOpeningStep('正在等待数字人服务应答…');
         const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offerBody), signal: abort.signal });
         const answer = await resp.json();
         if (answer.code && answer.code !== 0) throw new Error(answer.msg || 'offer failed');
         // 这次连接已被关闭/替代：answer 整条作废，绝不能落到新 pc 上
         if (gen !== frameGen || myPc !== pc || myPc.signalingState !== 'have-local-offer') return;
+        if (recovery) {
+            if (!resp.ok || answer.sessionid !== recovery.sid) throw Error('picture programme changed');
+            await verifyPictureRun(recovery, abort.signal);
+            if (gen !== frameGen || myPc !== pc) return;
+        }
         console.info('[host] offer answered after %dms', Math.round(performance.now() - t0));
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
         if (gen !== frameGen || myPc !== pc) return;   // 已关闭的会话不能被重新登记
         mediaAnswerAt = performance.now();
         if (!videoTrackSeen) showOpeningStep('服务已应答，正在等待视频轨道…');
+        if (recovery) {
+            // 只读订阅不是重新接管，绝不能写 sessionid、授权、收音或自动 rebind。
+            reconnectFailed = false;
+            updateButtons();
+            return;
+        }
         setSession(answer.sessionid);
         showAppliedVoice(answer);
         viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
@@ -3697,6 +3793,7 @@ async function connect(silent) {
         // 已被新的连接/关闭操作取代（含主动 abort 的 AbortError）：不算错误，静默退出
         if (gen !== frameGen) return;
         console.error(e);
+        if (recovery) { cancelPictureRecovery(); return; }
         if (pc === myPc) { try { myPc.close(); } catch (err) {} pc = null; }
         setSession(null);
         if (silent) {
@@ -3716,9 +3813,12 @@ async function connect(silent) {
 }
 
 function disconnect() {
+    const quiet = !!pictureRecovery;
+    pictureOwner = null;
+    cancelPictureRecovery();
     frameGen++;
     // 浏览器采集随连接一起收掉，避免摄像头/麦克风指示灯常亮
-    stopBrowserCapture();
+    if (!quiet) stopBrowserCapture();
     // 在途 connect() 的 finally 只在代次一致时才释放 connecting；这里必须主动清，
     // 否则「连接中」点关闭画面后按钮永久停在「正在打开…」，再点打开也进不来。
     connecting = false;
@@ -4710,6 +4810,7 @@ async function startLoopback(retried = false) {
                 saveMeetingInstance(id);
                 // instance 是会议身份，sessionid 是节目媒体会话；录音/收音/纪要都用后者。
                 setSession(programSid);
+                rememberPictureOwner(created.data.status);
                 hostSession = programSid;
                 try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
                 await connect(false);
@@ -4760,6 +4861,7 @@ async function startLoopback(retried = false) {
             meetingStarted = true;
             // 保留画面再开时，节目 sessionid 不变，但会议实例必须换新。
             if (!meetingInstance && hostSession) saveMeetingInstance(data.data?.instance_id || hostSession);
+            rememberPictureOwner(data.data);
         }
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         if (cap) {
@@ -7035,6 +7137,8 @@ async function refreshStatus() {
         if (seq < statusApplied) return;
         statusApplied = seq;
         statusUnavailable = true;  // Unknown is not a confirmed empty meeting.
+        pictureOwner = null;
+        cancelPictureRecovery();
         const hostStatus = document.getElementById('hostStatus');
         if (hostStatus) hostStatus.dataset.phase = 'unknown';
         document.getElementById('asrText').textContent = '状态待确认';
@@ -7070,6 +7174,7 @@ async function takeoverMeeting(automatic = false) {
         // Ignore status requests started before this acknowledgement.
         statusApplied = ++statusRequest;
         spectatorTab = false;
+        if (!automatic) rememberPictureOwner(result.data);
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         refreshStatus();
     } catch (e) {
@@ -7134,7 +7239,9 @@ function updateButtons() {
         connectButton.classList.toggle('kt-btn-secondary', pictureReady);
     }
     const disconnectButton = document.getElementById('btnDisconnect');
-    if (disconnectButton) disconnectButton.style.display = sessionid || awaitingPicture() ? '' : 'none';
+    const quietLive = pictureRecovery && stagePhase === 'live';
+    if (connectButton) connectButton.style.display = quietLive ? 'none' : '';
+    if (disconnectButton) disconnectButton.style.display = sessionid || awaitingPicture() || quietLive ? '' : 'none';
     if (!liveMeeting && !starting && !pictureReady) btnStart.style.display = 'none';
     const options = document.getElementById('hostStartOptions');
     if (options) options.hidden = showLiveActions || starting;
@@ -7201,6 +7308,7 @@ function updateButtons() {
         if (startHint) {
             startHint.style.display = '';
             startHint.textContent = statusUnavailable ? '会议状态暂时无法确认。'
+                : pictureRecovery ? (stagePhase === 'live' ? '仅恢复了静音画面，未接管会议。' : '正在尝试恢复静音画面。')
                 : pendingRebind ? '正在将会议接回本页…'
                 : rebindFailed ? '会议未接回本页，后台会议未被结束。点「接管会议」重试。'
                 : '会议正在另一个页面进行中；要切到本页请点「接管会议」。';
@@ -7265,6 +7373,8 @@ function wasAttachedToMeeting() {
 }
 
 function clearAttached() {
+    pictureOwner = null;
+    cancelPictureRecovery();
     try { sessionStorage.removeItem(SS_ATTACHED); } catch (e) {}
 }
 
@@ -7283,6 +7393,9 @@ function trackLive(data) {
         resetPreparedSchedule();
     }
     inputRunning = !!data.running;
+    if (pictureRecovery && !samePictureRun(pictureRecovery, data)) cancelPictureRecovery();
+    if (pictureOwner && (!liveMeeting || pictureOwner.sid !== data.sessionid
+            || pictureOwner.id !== data.meeting_id)) pictureOwner = null;
     if (liveMeeting && !baselineMode && (firstPoll || (sessionid && data.sessionid
             && String(sessionid) !== String(data.sessionid)))) spectatorTab = true;
     if (liveMeeting && !pc) {
@@ -7441,6 +7554,8 @@ if (baselineMode) {
 
 <script>
 window.addEventListener('pagehide', function () {
+    pictureOwner = null;
+    if (pictureRecovery) { cancelPictureRecovery(); return; }
     try {
         const sid = (typeof sessionid !== 'undefined' && sessionid) || storedStageSession();
         if (!sid || !navigator.sendBeacon) return;
