@@ -7,6 +7,7 @@
 | 排节目单或练播控 | [议程彩排台](../web/kickoff.html)与[彩排说明](KICKOFF-REHEARSAL.md) → [编导台](../web/console.html)「用样例练一次」 | **隔离**：彩排台不连会场、不写正式导播台；演练只在本页模拟，真实 PANIC 仍可用。现场投影音响仍须按验收清单实测。 |
 | 检查性能回归 | [门禁准则](../deploy/docs/BASELINE-POLICY.md) → [T16 / 30fps 批准记录](../deploy/docs/BASELINE-CHANGE-20261208-RENDER-30FPS.md) | **现行**：确定比较基线与隔离测试；[12 月 8 日发布前记录](../deploy/docs/RELEASE-PREP-20261208.md)只证明当次样本。 |
 | 接手现有 150 环境 | [项目交接](../AGENTS.md)与 [ASR 主用 / 回退说明](../deploy/docs/ASR-QWEN3-20261206.md) | 先确认目标实例、提交、运行配置和会议状态。不把历史端口、音色或回滚命令直接套用到现网。 |
+| 处理历史重复会议行（#408 第二批） | [合并迁移方案与副本演练](../deploy/docs/OPS-408-PHASE2-20261216.md) | **只演练**：496 组同秒重复的分组键、逐表 SQL、回滚模板与演练数字；生产未执行，需单独授权。 |
 | 安装新机 | [宿主机部署手册](../deploy/docs/AI-DEPLOY-PLAYBOOK-20261208.md)；离线包或 Compose 预演看[部署包手册](../deploy/docs/AGENT-DEPLOY.md) | 两份文档面向不同部署方式，不是连续操作步骤。新机仍须独立验收。 |
 | 找代码或核对入口 | [模块地图](MODULE-MAP.md) → [舞台大屏](../web/index.html) / [编导台](../web/console.html) | 模块地图用于定位；页面行为以相同提交的实现与回归测试为准。 |
 
