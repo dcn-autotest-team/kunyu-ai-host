@@ -41,6 +41,9 @@
     .pv-tools-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex-wrap: wrap; }
     .pv-tools-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .pv-tool-status { display: inline-flex; align-items: center; gap: 6px; color: var(--zinc-400); font-size: 11px; white-space: nowrap; }
+    /* #458：事件包标签只有 16.5px 高，点击只是聚焦输入框；内边距撑到 44，负外边距保持工具栏高度。 */
+    .pv-tool-status[for] { padding-block: 14px; margin-block: -14px; }
+
     .pv-tool-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-500); flex: 0 0 auto; }
     .pv-tool-dot.is-live { background: var(--red-bright); box-shadow: 0 0 0 3px rgba(215, 0, 27, .18); animation: pv-pulse 1.5s ease-in-out infinite; }
     .pv-tool-dot.is-lost { background: var(--red); }

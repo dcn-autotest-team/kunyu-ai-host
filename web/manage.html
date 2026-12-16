@@ -2472,6 +2472,42 @@
         #pane-tts .status-dot.off { background: #C8102E !important; box-shadow: 0 0 0 3px rgba(200, 16, 46, .10) !important; }
         #pane-tts .tts-count-badge { margin-left: 8px; }
         #pane-tts .tts-workspace { grid-template-columns: minmax(0, 1fr) 380px; }
+        /* #458：TTS 区块的表单标签（合成文本/语速/语言/格式/任务类型/语音指令）
+           只有 ~20px 高，点击 label 只是聚焦控件。上下内边距把命中盒撑到 44，
+           再按原有 4px 下间距抵消外边距，字号、行距与控件位置都不动。 */
+        #pane-tts .form-label {
+            display: inline-block;
+            padding-block: 12.25px;
+            margin-block: -12.25px -8.25px;
+        }
+        /* #458：音色工具条的「A/B 试听」与刷新按钮无边框无底色，1440/390 都只有 18–20px 高。
+           padding 撑到 44 命中，负外边距保持卡片头部行高；::after 供 26px 宽的图标按钮横向补齐。 */
+        #pane-tts .tts-voice-toolbar a.btn,
+        html[data-theme] #pane-tts .tts-voice-toolbar a.btn {
+            position: relative;
+            padding-block: 13px !important;
+            margin-block: -13px;
+        }
+        @media (min-width: 821px) {
+            /* 桌面档刷新按钮没有移动端的 44px 规则，单独补；手机档由 #351 的 button 规则托底。 */
+            #pane-tts .tts-voice-toolbar button.btn {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                min-height: 44px;
+                margin-block: -13px;
+            }
+        }
+        #pane-tts .tts-voice-toolbar .btn::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: max(44px, 100%);
+            height: max(44px, 100%);
+            transform: translate(-50%, -50%);
+        }
+
 
         html[data-theme] #pane-tts .tts-tag.is-default {
             background: transparent !important; border: 0 !important;

@@ -55,6 +55,9 @@
   .note { margin-top: 16px; font-size: 12px; color: var(--zinc-400); line-height: 1.7; }
   .links { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; }
   .links a { color: var(--red-dark); text-decoration: none; }
+  /* #458：页头与底部跳转链接只有 16px 高；内边距撑到 44，等量负外边距保持行距。 */
+  .head a, .links a { padding-block: 14px; margin-block: -14px; }
+
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .head .sub { display: none; } }
 </style>
 </head>

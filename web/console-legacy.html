@@ -17,6 +17,15 @@
     <link rel="stylesheet" href="./assets/meeting-agenda-entry.css?v=1">
 <link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
+<style>
+    /* #458：旧版编导台的 10–19px 小控件补到 44 命中区；内边距外扩、等量负外边距抵消，
+       文字位置与栏高不变（这些控件本身无边框、无底色）。 */
+    body.console .monitor-switch { padding-block: 12.5px; margin-block: -12.5px; }
+    body.console .cue-mode { padding-block: 15px; margin-block: -15px; }
+    body.console .rail-link { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding-block: 17px; margin-block: -17px; }
+    body.console .utility > summary { padding-block: 17px; margin-block: -17px; }
+</style>
+
 </head>
 <body class="console studio-demo" data-concept="space" data-director-view="expert">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
