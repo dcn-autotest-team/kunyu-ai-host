@@ -65,6 +65,7 @@
         hasApplied: false,
         programScene: 'avatar_live',
         blackoutContext: null,
+        inheritedBlackoutRevision: null,
         initialStageRefused: false,
 
         captionMode: 'all',
@@ -1194,8 +1195,10 @@
     // 租约过期以服务端预检为准（快照可能保留上次租约），不按本机时间或后台可见性猜测。
     function idlePersonalHome(state, scene = 'avatar_live') {
         const {avatar, meeting, stage, preflight} = state || {};
-        const ended = scene === 'blackout' && ['closed', 'ended', 'failed'].includes(meeting?.state)
-            && [null, 'closed', 'ended', 'failed'].includes(meeting.phase);
+        const ended = scene === 'blackout' && (
+            (meeting?.state === 'cancelled' && meeting.phase === null) ||
+            (['closed', 'ended', 'failed'].includes(meeting?.state)
+                && [null, 'closed', 'ended', 'failed'].includes(meeting.phase)));
         return personalHomeSurface() && meeting?.running === false
             && (ended || (meeting.state === null && meeting.phase === null
                 && meeting.starts_at === null && meeting.program_session_id === null))
@@ -1212,17 +1215,13 @@
     // 不改节目，只区分普通入口与真实投屏。状态不全时保留安全黑场。
     function deferHomeBlackout() {
         const state = st.blackoutContext;
-        if (state?.display?.bigscreen !== false || bigscreenOn()) return false;
-        // 代理拒绝本页首次舞台握手，另一个主屏已回执：HTTP 轮询不是本机获准输出。
-        // 曾接入过的真实舞台断线不能走此分支，等候/观众/手动大屏也不例外。
-        if (st.initialStageRefused && !st.everConnected && state.stage?.connected === true
-                && state.stage.stale === false && Number.isSafeInteger(state.revision)
-                && state.stage.applied_revision === state.revision && state.graphic?.program === null
-                && state.avatar?.desired === 'disconnected' && typeof state.meeting?.running === 'boolean'
-                && Array.isArray(state.preflight?.checks)
-                && state.preflight.checks.find(c => c?.id === 'lease')?.ok === true)
-            return personalHomeSurface();
-        return idlePersonalHome(state, 'blackout');
+        if (!state || bigscreenOn()) return false;
+        // 本页首次舞台握手已被明确拒绝，HTTP 回读不代表获准输出。别的舞台的
+        // 租约、回执、连接意愿都不能决定本机角色。曾获准的主台断线不能走这里。
+        if (st.initialStageRefused && !st.everConnected && personalHomeSurface()) return true;
+        const inherited = state.display?.bigscreen === true && st.inheritedBlackoutRevision !== null
+            && st.inheritedBlackoutRevision === state.revision;
+        return (state.display?.bigscreen === false || inherited) && idlePersonalHome(state, 'blackout');
     }
 
     function syncBlackoutSurface() {
@@ -1254,7 +1253,8 @@
         // 页面还没连上节目（也没有可恢复会话）时，先不自动进大屏；
         // 否则刚打开主页就只剩一块空大屏，形象下拉/开始连接都被盖住。
         const ignoreOldSession = on && !explicitOn && st.bigscreenLocal === null
-            && !shown && !bodyOn && window.storedStageSession?.() && idlePersonalHome(st.state);
+            && !shown && !bodyOn && window.storedStageSession?.()
+            && (idlePersonalHome(st.state) || (st.state?.program?.scene === 'blackout' && deferHomeBlackout()));
         const allowAuto = explicitOn || (!ignoreOldSession && (typeof window.kunyuAllowAutoBigscreen === 'function'
             ? !!window.kunyuAllowAutoBigscreen() : true));
         // 这里的 enter/exit 是状态落地，不是用户本页操作，不能记成本页选择。
@@ -1516,6 +1516,12 @@
         if (revisionKnown) st.lastAppliedRevision = revision;
         if (!revisionEqual || !st.blackoutContext || state.program?.scene !== 'blackout')
             st.blackoutContext = !readOnly && state.program?.scene === 'blackout' ? state : null;
+        // display.bigscreen 与黑场一起持久化，进程重启后并不代表本机进入了大屏。
+        // 只认首次收到的完整空场基线；后来的切换、已在播的主台重连不能降级。
+        if (!st.state && !readOnly && Number.isSafeInteger(state.revision) && state.display?.bigscreen === true
+                && idlePersonalHome(state, 'blackout')) st.inheritedBlackoutRevision = state.revision;
+        if (state.program?.scene !== 'blackout' || state.display?.bigscreen !== true
+                || st.inheritedBlackoutRevision !== state.revision) st.inheritedBlackoutRevision = null;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
         st.hasApplied = true;
@@ -1545,12 +1551,16 @@
         }
 
         const scene = applyProgram(state.program || {});
-        applyGraphic(state.graphic || {}, scene);
+        // 本机保留首页不等于真实节目已切回直播。黑场背后的资料和 PPT 不得显露。
+        applyGraphic(state.graphic || {}, state.program?.scene === 'blackout' ? 'blackout' : scene);
         if (!audition) window.KunyuStagePresenter?.apply(state);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         refreshStageClip();
-        if (!readOnly) {
+        // 首次 HTTP 快照可能早于握手结论。黑场下不能凭别台的意愿把闲置首页
+        // 自动拉进大屏/连接媒体；本机获准后 hello 会重新完整应用同版本状态。
+        const pendingHome = state.program?.scene === 'blackout' && !st.everConnected && personalHomeSurface();
+        if (!readOnly && !pendingHome) {
             // 大屏/形象连接是舞台页的输出动作，观众屏不跟随，只显示节目内容。
             applyBigscreen(state.display || {});
             applyDesired(state.avatar || {});
