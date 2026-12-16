@@ -152,7 +152,7 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.add_init_script(f"""if (window === top)
             sessionStorage.setItem('kunyu.demo.plan', JSON.stringify({json.dumps(plan)}))""")
         await stage.goto(self.base+'index.html?show_control=1')
-        await p.goto(self.base+'console-next.html?rehearsal=1&remote=1')
+        await p.goto(self.base+'console-next.html?rehearsal=1&remote=1&workspace=full')
         await p.locator('#directorConsentAllow').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
         slide = stage.locator('#stageDeckPage')

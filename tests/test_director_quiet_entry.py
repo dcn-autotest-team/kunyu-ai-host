@@ -19,7 +19,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.stage_ws.close)
 
     async def enter(self):
-        await self.page.goto(self.base + '/console-next.html?rehearsal=1&remote=1')
+        await self.page.goto(self.base + '/console-next.html?rehearsal=1&remote=1&workspace=full')
         await self.wait_text('#rbLease', '未接管')
         await self.page.locator('#directorConsent').wait_for(state='visible')
         self.assertIsNone((await self.state())['lease'], '提出授权请求不能自动接管')
@@ -31,7 +31,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.locator('dialog[open]').count(), 0, '接管后不应再弹窗')
 
     async def authorize(self, label):
-        await self.page.goto(self.base + '/console-next.html?rehearsal=1&remote=1')
+        await self.page.goto(self.base + '/console-next.html?rehearsal=1&remote=1&workspace=full')
         await self.page.locator('#directorConsent').wait_for(state='visible',timeout=3000)
         self.assertEqual(await self.page.locator('#directorConsentAllow').inner_text(), label)
         self.assertIsNone((await self.state())['lease'])
@@ -172,7 +172,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
 
     async def test_consent_closes_when_control_is_taken_elsewhere(self):
         await self.start_stage(conn='idle')
-        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
+        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1&workspace=full')
         await self.page.locator('#directorConsent').wait_for(state='visible',timeout=3000)
         response=await self.http.post(self.base+'/api/show/command',json={'action':'lease_acquire','actor':'other','command_id':'race-owner','args':{}})
         self.assertEqual(response.status,200)
@@ -195,7 +195,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
 })();
 """)
         await self.page.route('**/assets/js/console-rehearsal.js*',install_adapter)
-        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
+        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1&workspace=full')
         await self.wait_text('#rbLease','未接管')
         self.assertEqual(await self.page.locator('dialog[open]').count(),0)
         await self.page.evaluate('window.restorePending=false; KunyuRehearsal.refresh()')
@@ -308,7 +308,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         await self.start_stage()
         await self.http.post(self.base+'/api/show/command',json={'action':'lease_acquire','actor':'other','command_id':'other','args':{}})
         lease=(await self.state())['lease']
-        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
+        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1&workspace=full')
         await self.wait_text('#rbLease','别人在控制')
         await self.page.evaluate('KunyuRehearsal.refresh()')
         self.assertEqual(await self.page.locator('dialog[open]').count(),0)

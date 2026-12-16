@@ -59,7 +59,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         # 内嵌的议程页有独立沙箱，不向它注入编导身份。
         await self.page.add_init_script(
             "if (self === top) sessionStorage.setItem('kunyu_show_actor_v1','tester')")
-        await self.page.goto("http://127.0.0.1/console-next.html?rehearsal=1&remote=1")
+        await self.page.goto("http://127.0.0.1/console-next.html?rehearsal=1&remote=1&workspace=full")
         self.page.set_default_timeout(4000)
         await self.page.locator('#directorConsentAllow').click()
         # 等首次连接指令的回执到达，再进入可编辑场景，不把取得租约当作媒体就绪。

@@ -239,7 +239,7 @@ class GlassDialog(unittest.TestCase):
         self.assertEqual(self.writes, [])
 
     def test_other_operator_and_readonly_consent(self):
-        self.visit("console-next.html?rehearsal=1&remote=1")
+        self.visit("console-next.html?rehearsal=1&remote=1&workspace=full")
         p=self.p
         dlg=self.verify_box(None, "#directorConsent[open]")
         expect(dlg.locator("#directorConsentSkip")).to_be_focused()

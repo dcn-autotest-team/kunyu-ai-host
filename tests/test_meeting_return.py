@@ -31,7 +31,7 @@ class MeetingReturn(unittest.IsolatedAsyncioTestCase):
         await self.cmd('graphic_preview',dict(id=self.deck_id,kind='deck',source='slides',layout='full',page=2,pages=2,
                         title='地区经营报告',text='地区经营报告',rundown_id=rid,cue_id='speaker'))
         await self.cmd('graphic_take',{})
-        self.url=self.base+'/console-next.html?rehearsal=1&remote=1'
+        self.url=self.base+'/console-next.html?rehearsal=1&remote=1&workspace=full'
         await self.page.goto(self.base+'/console-next.html')
         plan=await self.page.evaluate("""id=>JSON.parse(KunyuKickoffCore.exportPlan([
          {...KunyuKickoffCore.template[0],id:'opening',title:'甲场主持',content:'甲场待审台本'},

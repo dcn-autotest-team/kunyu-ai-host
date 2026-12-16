@@ -59,7 +59,7 @@ class InlineAgenda(unittest.TestCase):
         self.page.set_default_timeout(3500)
         self.page.on("pageerror", lambda err:self.errors.append(str(err)))
         self.page.route("**/api/**", self.stub)
-        self.page.goto(self.origin+"/console-next.html?rehearsal=1&remote=1", wait_until="domcontentloaded")
+        self.page.goto(self.origin+"/console-next.html?rehearsal=1&remote=1&workspace=full", wait_until="domcontentloaded")
         self.page.locator(".da-editor #speech").wait_for()
         if self.page.locator("#directorConsentSkip").is_visible():
             self.page.locator("#directorConsentSkip").click()
@@ -133,6 +133,7 @@ class InlineAgenda(unittest.TestCase):
         page.locator("nav[data-meeting-flow] .kt-flow-next").click()
         page.get_by_role("dialog").get_by_role("button",name="载入节目单").click()
         page.wait_for_url("**/console-next.html**")
+        page.locator("#guideAdvanced").click()
         page.locator("[data-cue=qa-0]").wait_for()
         if page.locator("#directorConsentSkip").is_visible():
             page.locator("#directorConsentSkip").click()
@@ -216,6 +217,7 @@ class InlineAgenda(unittest.TestCase):
         page.evaluate("KunyuRehearsalPlan.flush()")
         self.assertEqual(self.writes,[])
         page.reload()
+        page.locator("#guideAdvanced").click()
         self.assertEqual(page.locator("#speech").input_value(),"接下来，有请主讲人。")
         if page.locator("#directorConsentSkip").is_visible():
             page.locator("#directorConsentSkip").click()

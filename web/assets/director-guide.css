@@ -1,0 +1,109 @@
+/* A local walkthrough shares the existing colour system and operator workspace. */
+body[data-guide] {padding-left:0}
+body[data-guide] main,body[data-guide] header {width:100%;max-width:960px;margin-inline:auto}
+body[data-guide] main {padding-block:8px 24px}
+body[data-guide] :is(.rail,.kon-launcher,#meetingAgenda,#editorHome,.source-strip,.ma-listbox,.ma-top,.da-editor),
+body[data-guide] #studioHead > :not(#meetingPlanStatus):not(#saveMeetingPlan):not(#directorPhaseClock),
+body[data-guide] #list > :not(.director-agenda),
+body[data-guide] .screens > :nth-child(2),
+body[data-guide] .screens .monitor-actions > :not(.safety-actions):not(#pgPages),
+body[data-guide]:not(.dg-control) .screens,
+body[data-guide]:is([data-guide=local],[data-guide=ready]) #list,
+body[data-guide]:not([data-guide=live]) #directorPhaseClock,
+body[data-guide=live] #directorPhaseClock > :not([data-phase-time]),
+body[data-guide=live] #directorPhaseClock:not(:has([data-phase-time]:not([hidden]))),
+body[data-guide=live] .output-strip [data-output]:not([data-output="舞台声音"]),
+body[data-guide]:is([data-guide=live],[data-guide=ended]) .dg-card,
+body[data-guide=ended] :is(.screens,.ma-main > :not(.da-run):not(.ma-note)),
+body[data-guide]:not([data-guide=live]) .screens > section > :not(.monitor-actions),
+body[data-guide]:not([data-guide=live]) .screens .deck-pages,
+body[data-guide]:is([data-guide=local],[data-guide=ready]):not(.dg-control) #studioLayout,
+body[data-guide]:is([data-guide=local],[data-guide=ready]) #studioLayout > div > .panel,
+#directorGuide [hidden], #directorGuide.dg-full > :not(.dg-head), #directorGuide.dg-full #guideMode {display:none!important}
+body[data-guide] #studioHead {margin:0}
+body[data-guide] #studioLayout,body[data-guide] .screens,body[data-guide] .director-agenda .ma-grid {grid-template-columns:minmax(0,1fr)}
+body[data-guide] #studioLayout > div > .panel {grid-row:1}
+body[data-guide=live] #directorPhaseClock {border:0;padding:0;margin:0;font-size:14px}
+body[data-guide=live] #studioLayout .screens .panel {display:flex;flex-direction:column}
+body[data-guide=live] #studioLayout .screens #program {order:2}
+body[data-guide=live] #studioLayout .screens .bar {min-height:48px}
+body[data-guide=live] .screens .monitor-actions {padding-block:6px}
+body[data-guide=ready] #directorGuide .dg-listen {display:none}
+body[data-guide]:not([data-guide=live]) .screens .monitor-actions::before {content:'现场应急 · 影响观众';padding:6px;color:var(--soft);font-size:14px}
+body[data-guide] .screens > section > .monitor-actions {margin:0;border-top:0}
+body[data-guide] .director-agenda .da-run > :not([hidden]) {min-height:48px;overflow-wrap:anywhere;white-space:normal}
+body[data-guide] .director-agenda .da-run [data-a=finish],
+body[data-guide] .director-agenda .da-run [data-v=minutes] {background:var(--kt-red);color:var(--kt-on-red);padding:12px 20px;border-radius:12px}
+body[data-guide] .director-agenda [data-v=script] {display:block}
+body[data-guide] .director-agenda .ma-main {padding:16px}
+body[data-guide] .director-agenda .ma-main :is(.ma-line,.ma-next span) {max-height:6.4em;overflow:auto}
+body[data-guide] #studioLayout > div > .panel,body[data-guide] .screens {margin-top:12px}
+body[data-guide] #studioLayout .screens {min-width:0}
+body[data-guide] #studioLayout :is(#program,.bar.live){max-height:230px}
+@media(min-width:900px) {
+  body[data-guide=live].dg-control #studioLayout > div {display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);align-items:start;gap:18px}
+  body[data-guide=live].dg-control #studioLayout > div > .panel {grid-column:1}
+  body[data-guide=live].dg-control .screens {grid-column:2;margin-bottom:0}
+}
+#directorGuide {color:var(--ink);overflow-wrap:anywhere;min-width:0}
+#directorGuide :is(.dg-head,.dg-summary,.dg-actions,.dg-listen) {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#directorGuide :is(button,a) {min-height:44px;min-width:44px;display:inline-flex;justify-content:center;align-items:center;line-height:1.4;
+  color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:11px;padding:8px 14px;font-size:15px;white-space:normal;text-align:center;text-decoration:none}
+#directorGuide :is(button,a):focus-visible {outline:3px solid var(--live);outline-offset:3px}
+#directorGuide :is(button,a):not(.primary):hover {background:var(--tile)}
+#directorGuide :is(.dg-head,.dg-summary) > button {flex-shrink:0}
+#directorGuide #guideAdvanced {margin-left:auto}
+#directorGuide #guideMode {font-size:clamp(16px,2.4vw,22px);letter-spacing:.01em}
+#directorGuide .dg-steps {display:flex;gap:5px;list-style:none;padding:0;margin:15px 0 24px}
+#directorGuide .dg-steps li {flex:1;color:var(--soft);font-size:14px;line-height:1.4;text-align:center;padding-block:0 9px;border-bottom:3px solid var(--line)}
+#directorGuide .dg-steps li[aria-current] {font-weight:700;color:var(--live);border-color:var(--kt-red)}
+#directorGuide .dg-card {background:var(--card);border-radius:18px;padding:clamp(14px,3vw,30px);border:1px solid var(--line);box-shadow:var(--kt-shadow-card)}
+#directorGuide .dg-summary {margin-bottom:12px;color:var(--soft)}
+#directorGuide :is(#guideEdit,#guideFinish) {color:var(--kt-text-2);border:0;padding-inline:4px}
+#directorGuide .dg-cue {display:grid;gap:clamp(14px,2.5vw,30px);grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center}
+#guidePicture {position:relative;overflow:hidden;display:grid;place-items:center;background:#090a0e;color:#eee;aspect-ratio:16/9;border-radius:12px;border:1px solid var(--line)}
+#guidePicture :is(img,.kt-title-card) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#guideMaterial {position:absolute;inset:auto 8px 7px;display:block;padding:3px 8px;background:rgba(0,0,0,.62);width:fit-content;max-width:calc(100% - 16px);
+  font-size:13px;color:white;border-radius:6px}
+#guidePosition,#guideFollowing,#guideAudioState,#guideStatus {color:var(--soft);font-size:14px;line-height:1.55}
+#guideTitle {font-weight:700;line-height:1.35;font-size:clamp(22px,3.4vw,32px);margin:5px 0 8px}
+#guideTitle:focus {outline:none}
+#guideScript {margin:0;color:var(--kt-text-2);font-size:17px;line-height:1.65;white-space:pre-wrap;max-height:8.25em;overflow:auto}
+#guideFollowing {color:var(--ink);margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#directorGuide .dg-listen {justify-content:flex-start;margin-top:16px}
+#guideAudio {flex-shrink:0}
+#guideStatus {margin:14px 0 9px;min-height:1.55em}
+#directorGuide .dg-actions {align-items:stretch}
+#directorGuide .primary {background:var(--kt-red);border-color:var(--kt-red);color:var(--kt-on-red);font-size:17px;font-weight:650;min-height:52px;flex:1}
+#directorGuide .primary:enabled:hover,#directorGuide #guideHost:hover {background:var(--kt-red-bright)}
+#directorGuide #guideFinish {display:flex;margin:6px auto 0}
+@media (max-width:650px) {
+  body[data-guide] main,body[data-guide] header {padding-inline:12px}
+  #directorGuide .dg-cue {grid-template-columns:1fr;gap:12px}
+  #guidePicture {aspect-ratio:auto;height:clamp(106px,32vw,160px)}
+  #directorGuide .dg-summary {margin-bottom:8px;font-size:14px}
+  #directorGuide .dg-steps {margin:10px 0 14px}
+  #directorGuide .dg-steps li {font-size:13px}
+  #directorGuide .dg-listen {margin-top:12px}
+  #guideScript {font-size:16px;max-height:4.95em}
+  #guideFollowing {margin-top:8px;padding-top:6px}
+  #guideStatus {margin-top:8px}
+  #directorGuide .dg-card {padding-top:8px}
+  #directorGuide :is(button,a) {padding-inline:10px}
+}
+@media (max-width:360px),(max-height:680px) {
+  body[data-guide] header .logo img {width:104px;height:28px}
+  body[data-guide] header,body[data-guide] header .flex {gap:6px}
+  #guidePicture {height:88px}
+  #directorGuide .dg-cue {gap:8px}
+  #guideTitle {margin-block:2px}
+  #directorGuide .dg-steps {margin-block:6px 9px}
+  #directorGuide :is(#guideEdit,#guidePlan,#guideMode,#guideAudioState,#guideStatus) {font-size:13px}
+  #guideFollowing {margin-top:5px;padding-top:4px}
+  #guideScript {max-height:3.3em}
+  body[data-guide=live] .director-agenda .ma-main {padding:10px}
+  body[data-guide=live] #studioLayout > div > .panel {padding:7px}
+  body[data-guide=live] #studioLayout .screens {margin-top:0}
+  body[data-guide=live] .ma-next [data-v=nextScript] {max-height:3.2em}
+  body[data-guide=live] .director-agenda [data-v=script] {max-height:4.8em}
+}
