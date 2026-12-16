@@ -637,3 +637,12 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
     .speech-actions .btn { flex: 1; }
     .scene-title { font-size: 13px; }
 }
+
+/* #530：演示页现场控件按触控档 44×44（不缩字号、不改 DOM）。 */
+body.motion-demo :is(
+    .demo-variant, #demoPlay, #demoReplay, #demoRelease, #demoRollback,
+    #demoTake, #demoAvatarToggle, #demoAudioToggle, #demoCaptionsToggle,
+    #demoRecToggle, #demoPanic, #demoRecover, #demoSay, #demoStop,
+    #kunyuCmdTrigger, #kunyuThemeToggle
+) { min-width: 44px; min-height: 44px; }
+body.motion-demo :is(select, input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
