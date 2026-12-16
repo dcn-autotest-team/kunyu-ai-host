@@ -844,5 +844,21 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
             plain.close()
         finally:
             context.close()
+
+    def test_436_preflight_checklist_labels_are_44(self):
+        context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        page = context.new_page()
+        try:
+            page.goto(self.base_url + "/event/preflight.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(400)
+            rects = page.evaluate(
+                "() => [...document.querySelectorAll('.pf-check label.tap-compact')]"
+                ".map(e => { const r = e.getBoundingClientRect(); return {w:r.width, h:r.height}; })"
+            )
+            self.assertTrue(rects)
+            for item in rects:
+                self.assertGreaterEqual(min(item["w"], item["h"]), 44, item)
+        finally:
+            context.close()
 if __name__ == "__main__":
     unittest.main()
