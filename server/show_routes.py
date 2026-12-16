@@ -238,6 +238,7 @@ class StageBridge:
         # 现役页身份下有效：attach 换人、页面离开、视口恢复可呈现都清零。
         self._unpresentable_since: Optional[float] = None
         self._presence_decoded = None
+        self._sent_blackout = None
 
     # ─── 在线判定 / 下发 ────────────────────────────────────────────
     def online(self) -> bool:
@@ -620,6 +621,26 @@ class StageBridge:
             except Exception:  # noqa: BLE001
                 logger.exception("[SHOW] stage presence watch failed")
 
+    def note_blackout_snapshot(self, snapshot: Dict[str, Any]) -> None:
+        self._sent_blackout = self.state.blackout_boundary(snapshot)
+
+    async def reconcile_blackout(self, ws: web.WebSocketResponse) -> None:
+        # 租约自然过期、会况变化可能没有节目推送。仅在现役主台原有心跳
+        # 上补一次等版本快照；不重放命令、不请求回执、不广播给观众。
+        if ws is not self.stage_ws or ws.closed or self._sent_blackout is None:
+            return
+        boundary = self.state.blackout_boundary()
+        if boundary is None or boundary == self._sent_blackout:
+            return
+        revision = self._sent_blackout[0]
+        if boundary[0] != revision or revision in self._output_receipts:
+            return
+        snapshot = self.state.snapshot()
+        if snapshot["revision"] != revision or snapshot["program"]["scene"] != "blackout":
+            return
+        self.note_blackout_snapshot(snapshot)
+        await ws.send_json({"type": "state", "data": snapshot})
+
     async def push_state(self, state: Optional[Dict[str, Any]] = None) -> bool:
         payload = state if state is not None else self.state.snapshot()
         hold = self._media_hold
@@ -638,6 +659,7 @@ class StageBridge:
                 if (waiting and waiting[0] is ws and not waiting[1].done()
                         and (waiting[2] is None or waiting[2] is payload)):
                     message["confirm_output"] = True
+                self.note_blackout_snapshot(payload)
                 await ws.send_json(message)
                 delivered = True
             except Exception as exc:  # noqa: BLE001
@@ -1345,6 +1367,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
         from server.stage_media import enabled
         if enabled():
             hello["media_key"] = bridge.media_key
+    bridge.note_blackout_snapshot(hello["state"])
     await ws.send_json({"type": "hello", "data": hello})
     logger.info("[SHOW] stage websocket connected from %s page=%s owner=%s",
                 request.remote, page, owner or "-")
@@ -1368,9 +1391,10 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
                 # 计时（进宽限期或恢复可呈现时清零），比 5s 轮询更跟手。
                 bridge.note_stage_status(ws)
-            elif kind == "status":
+            elif kind == "status" and ws is bridge.stage_ws:
                 state.update_stage_status(data if isinstance(data, dict) else {})
                 bridge.note_stage_status(ws)
+                await bridge.reconcile_blackout(ws)
             elif kind == "caption":
                 state.add_caption(data if isinstance(data, dict) else {})
             elif kind == "frame":

@@ -311,6 +311,119 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
         await self._use_home()
 
+    async def test_inherited_bigscreen_blackout_is_not_a_local_projection(self):
+        await self._issue('lease_acquire')
+        await self._issue('display_set', bigscreen=True)
+        await self._issue('program_set', scene='blackout')
+        await self._issue('lease_release')
+        self.state.reset_after_meeting()
+        before = self.state.snapshot()
+        self.assertTrue(before['display']['bigscreen'])
+        self.assertIsNone(before['lease'])
+        url = self.server_url('/index.html')
+        await self.open_home(url)
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        await self._use_home()
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+
+        # A previous session ID alone is not local intent either.
+        await self.page.evaluate("sessionStorage.setItem('kunyu_stage_sid_v1', 'old-stage-session')")
+        await self.page.reload()
+        await self.page.wait_for_function('window.ShowAgent && ShowAgent.status().accepted')
+        await self._use_home()
+        await self.page.locator('button.brand').click()
+        await self.page.locator('#showBlackout').wait_for()
+        bridge = self.app[SHOW_STAGE]
+        self.assertTrue((await bridge.push_confirmed_output(self.state.snapshot()))['acked'])
+        await self.page.keyboard.press('Escape')
+        await self._use_home()
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+
+        # A real new takeover must still cover this very same revision.
+        await self._issue('lease_acquire', deliver=bridge)
+        await self.page.locator('#showBlackout').wait_for()
+        self.assertEqual(self.state.snapshot()['revision'], before['revision'])
+        await bridge.stage_ws.close(code=1001, message=b'restart')
+        await self.page.wait_for_function('!ShowAgent.status().accepted')
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        self.assertTrue(await self.page.locator('#showBlackout').is_visible())
+
+    async def test_refused_home_not_assigned_to_missing_stage(self):
+        await self._issue('lease_acquire', ttl_sec=90)
+        await self._issue('display_set', bigscreen=True)
+        await self._issue('audio_set', muted=True)
+        await self._issue('program_set', scene='blackout')
+        self.assertFalse(self.state.snapshot()['stage']['connected'])
+        url = self.proxy_url('/index.html')
+        await self.open_home(url, ws_log=True)
+        await self.page.wait_for_function('''() => window.__wslog.some(r => r.close?.code === 4403)
+            && ShowAgent.status().server_muted''')
+        await self._use_home()
+        self.assertFalse(await self.page.evaluate('ShowAgent.status().ever_connected'))
+        self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+
+        # The public fallback must not reveal a confidential graphic behind
+        # the blackout. Wait for proof the updated poll reached the browser.
+        await self._issue('avatar_start')
+        await self._issue('graphic_preview', text='CONCEALED-CUE', title='Fixture', layout='full')
+        await self._issue('graphic_take')
+        self.state.update_meeting({'running': True, 'state': 'live'})
+        self.assertEqual(self.state.snapshot()['program']['scene'], 'blackout')
+        self.assertEqual(self.state.snapshot()['graphic']['program']['text'], 'CONCEALED-CUE')
+        await self.page.wait_for_function("ShowAgent.meetingState() === 'live'")
+        self.assertNotIn('CONCEALED-CUE', await self.page.locator('body').inner_text())
+        self.assertIsNone(await self.page.evaluate('ShowAgent.status().applied_revision'))
+        await self._use_home()
+        await self.open_home(url + '?program_output=1')
+        await self.page.locator('#showBlackout').wait_for()
+
+    async def test_blackout_resyncs_without_a_command_reload_or_viewer_change(self):
+        now = self.state.snapshot()['updated_at']
+        self.state._clock = lambda: now
+        await self._issue('lease_acquire', ttl_sec=300)
+        await self._issue('program_set', scene='blackout')
+        await self.open_home(self.server_url('/index.html'), ws_log=True)
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        await self.page.locator('#showBlackout').wait_for()
+        viewer = await self.browser.new_page()
+        self.addAsyncCleanup(viewer.close)
+        await viewer.goto(self.server_url('/index.html?role=viewer'))
+        await viewer.wait_for_function('window.ShowAgent && ShowAgent.status().viewer && ShowAgent.status().accepted')
+        await viewer.locator('#showBlackout').wait_for()
+        revision = self.state.snapshot()['revision']
+
+        # No release command: the authoritative server clock crosses a real
+        # lease's expiry, not the client clock. Existing status ticks reconcile it.
+        now += 300_001
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+        self.assertTrue(await viewer.locator('#showBlackout').is_visible())
+
+        # Preparing or cancelling a meeting without a lease doesn't change the
+        # programme revision or send a primary command either.
+        self.state.update_meeting({'running': False, 'state': 'starting', 'phase': 'starting'})
+        await self.page.locator('#showBlackout').wait_for()
+        self.state.update_meeting({'running': False, 'state': 'cancelled', 'phase': None})
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertEqual(self.state.snapshot()['revision'], revision)
+        self.assertEqual(await self.page.evaluate("window.__wslog.filter(r=>r.url.includes('/api/show/ws')).length"), 1)
+        self.assertTrue(await viewer.locator('#showBlackout').is_visible())
+
+    async def test_cancelled_meeting_is_idle_but_scheduled_is_not(self):
+        await self._retained_blackout()
+        self.state.update_meeting({'running': False, 'state': 'starting', 'phase': 'starting'})
+        await self.open_home(self.server_url('/index.html'))
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        await self.page.locator('#showBlackout').wait_for()
+        self.state.update_meeting({'running': False, 'state': 'cancelled', 'phase': None})
+        self.assertTrue(await self.app[SHOW_STAGE].push_state())
+        await self.page.locator('#showBlackout').wait_for(state='hidden')
+        await self._use_home()
+        self.assertIsNone(self.state.snapshot()['stage']['applied_revision'])
+
 
 if __name__ == '__main__':
     unittest.main()
