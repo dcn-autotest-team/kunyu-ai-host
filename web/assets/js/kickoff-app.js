@@ -471,7 +471,12 @@
     list.addEventListener('click',e => {
       const button = e.target.closest('button[data-cue-id]'); if (!button || button.disabled || !list.contains(button)) return;
       const id = button.dataset.cueId;
-      if (canEdit()) { editorId = id; bumpRevision(); render(); say(dirty(id)?'已恢复此环节尚未保存的修改。':'已选择：'+original(id).title); }
+      if (canEdit()) {
+        editorId=id;bumpRevision();render();
+        say(dirty(id)?'已恢复此环节尚未保存的修改。':'已选择：'+original(id).title);
+        if(embeddedDesk&&matchMedia('(max-width:700px)').matches)
+          form.scrollIntoView({block:'start',behavior:'auto'});
+      }
       else act({type:'preview',id},()=>{armed=true;});
     });
     form.addEventListener('input',e => {

@@ -83,12 +83,12 @@
     };
 
     // The host owns live order. A missing next ID is not proof of the last cue.
-    function currentRun() {
+    function currentRun(allowMute=false) {
       const ctx = opts.runContext?.();
       if (pendingFollow || !ctx?.meeting_key || ctx.meeting_key !== snap.key || !ctx.rundown_id || !ctx.lease_id ||
           !Number.isSafeInteger(ctx.plan_version) || ctx.plan_version < 1 ||
           !Number.isSafeInteger(ctx.expected_revision) || ctx.expected_revision < 0 ||
-          !snap.ok || !snap.live || snap.state!=='discussing' || snap.standby || snap.busy ||
+          !snap.ok || !snap.live || snap.state!=='discussing' || snap.standby || snap.busy&&!(allowMute&&snap.muted&&!snap.speaking) ||
           !snap.from || selectedId()!==snap.from || !cues().some(c=>c.id===snap.from)) return null;
       return ctx;
     }
@@ -270,13 +270,13 @@
         notice=other?'其他编导正在控制，请先交接。':'先接管播控，才能推进正式会议。';
         point('rbAcquire',other?'去交接控制':'去接管播控');
       } else if(snap.standby) notice = '主持已暂停，恢复后再推进。';
-      else if(snap.busy) notice = snap.busy;
+      else if(last && opts.finish && currentRun(true)){
+        finish.hidden=false;finish.disabled=false;
+        notice='结束前会再次确认。';
+      }else if(snap.busy) notice = snap.busy;
       else if(!currentRun()){
         notice='本场节目单尚未确认，请核对后再推进。';
         point('saveMeetingPlan','去保存节目单');
-      } else if(last && opts.finish) {
-        finish.hidden=false;finish.disabled=false;
-        notice='结束前会再次确认。';
       } else if(!next) notice='下一项与节目单不匹配，请核对环节。';
       else if(opts.blocker?.()){
         const block=opts.blocker();
@@ -323,6 +323,7 @@
           key:brain?.meeting_key || '', standby:brain?.standby===true,
           last:valid && active===agenda.length-1,
           minutes:/^[^\x00-\x1F\x7F]+\.md$/i.test(file) ? file : '',
+          muted:brain?.muted===true,speaking:brain?.speaking===true,
           busy:brain?.speaking?'主持正在播报，播完后再推进。':brain?.muted?'主持已静音，请先确认声音设置。':'',
           from:valid?id(agenda[active]):'', to:valid?id(agenda[active+1]):''
         };
@@ -388,14 +389,14 @@
         return;
       }
       if(action==='finish'){
-        if(!finishing && !advancing && !needsCheck() && snap.last && canWrite() && currentRun() && !localNext(cues(),index()) && performance.now()>=unlockAt){
-          const ctx=currentRun(), from=snap.from;
+        if(!finishing && !advancing && !needsCheck() && snap.last && canWrite() && currentRun(true) && !localNext(cues(),index()) && performance.now()>=unlockAt){
+          const ctx=currentRun(true), from=snap.from;
           // Revalidate after the confirmation as well. Never end a different or newly opened meeting.
           const same=data=>{
-            const live=data?.brain, now=currentRun();
+            const live=data?.brain, now=currentRun(true);
             return !destroyed && snap.last && snap.from===from && now &&
               Object.keys(ctx).every(k=>ctx[k]===now[k]) && live?.state==='discussing' &&
-              live.meeting_key===ctx.meeting_key && !live.standby && !live.speaking && !live.muted &&
+              live.meeting_key===ctx.meeting_key && !live.standby && !live.speaking &&
               Array.isArray(live.agenda) && live.current===live.agenda.length-1 && live.agenda[live.current]?.id===from;
           };
           finishing=true;render();
@@ -455,6 +456,21 @@
     poll();
 
     return {
+      guideView() {
+        const list=cues(), i=index();
+        const valid=snap.live&&i>=0, cue=valid?list[i]:null;
+        const advance=bt('advance'), finish=bt('finish');
+        const minutes=el('minutes');
+        const action=!advance.hidden&&advance.dataset.check==='1'?'verify':
+          !advance.hidden&&!advance.disabled?'advance':!finish.hidden&&!finish.disabled?'finish':'';
+        const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':'';
+        return {cue,rundown:opts.runContext?.()?.rundown_id||'',next:valid?liveNext(list,i):null,
+          minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:!!snap.busy,notice:problem,
+          run:()=>{
+            if(action==='finish'){if(!finish.hidden&&!finish.disabled)finish.click();}
+            else if(action&& !advance.hidden&&!advance.disabled)advance.click();
+          }};
+      },
       refresh: poll,
       takeBadge,
       render,

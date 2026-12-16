@@ -112,9 +112,8 @@ async def get_programme(request: web.Request) -> web.Response:
     return _json({"code": 0, "data": data})
 
 
-async def _known_voices(request: web.Request) -> list[str] | None:
-    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
-    base = _tts_base(request)
+async def _voice_catalogue(base: str) -> dict | None:
+    """只读服务端音色目录，保留上传来源；不可达不推断默认值。"""
     if not base:
         return None
     try:
@@ -128,6 +127,14 @@ async def _known_voices(request: web.Request) -> list[str] | None:
         logger.warning("[PROGRAMME] voice lookup failed: %s", type(exc).__name__)
         return None
     if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
+        return None
+    return payload
+
+
+async def _known_voices(request: web.Request) -> list[str] | None:
+    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
+    payload = await _voice_catalogue(_tts_base(request))
+    if payload is None:
         return None
     names = [name for name in payload["voices"] if isinstance(name, str) and name.strip()]
     # 与 /api/host/voices 一致：克隆音色可能仅列在 uploaded_voices。

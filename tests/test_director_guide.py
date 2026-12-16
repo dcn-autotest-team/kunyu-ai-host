@@ -9,12 +9,13 @@ import asyncio
 import json
 import mimetypes
 import os
+import re
 import time
 import unittest
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import TimeoutError as BrowserTimeout, async_playwright, expect
 
 from deploy.relay.kunyu_path_proxy import rewrite_text
 
@@ -35,6 +36,7 @@ PLAN = {'schema': 'kunyu-kickoff-plan/1', 'cues': [
 ACTIVE = [cue for cue in PLAN['cues'] if cue['minutes'] > 0]
 ADVANCE = 'api/show/rundown/advance'
 END = 'api/host/end-with-stage'
+START = 'api/show/rundown/start'
 BLOCK_MEDIA = """(() => {
   const block = key => function() { console.error('Forbidden: '+key); throw Error(key); };
   for(const k of ['getUserMedia','getDisplayMedia'])
@@ -46,12 +48,16 @@ BLOCK_MEDIA = """(() => {
 
 
 class Show:
-    def __init__(self, owner='other', *, live=False, saved=False, fault=None):
+    def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None):
         self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
         self.done, self.index, self.rev, self.actor = False, 0, 17, ACTOR
         self.stage_online = self.output_muted = False
         self.errors, self.writes = [], []
         self.waiting, self.release = asyncio.Event(), asyncio.Event()
+        self.opening, self.allow_opening = asyncio.Event(), asyncio.Event()
+        self.attempt_reads, self.disconnected, self.changed = 0, False, False
+        self.voice_reason=''
+        self.custom=custom
 
     def state(self):
         active = self.live and not self.done
@@ -62,7 +68,7 @@ class Show:
         running = dict(rundown_id=RUN, cue_id=ACTIVE[self.index]['id']) if active else {}
         scene = dict(scene='avatar_live', data=running)
         preview = dict(scene='lower_third', data={'name': '待播嘉宾'}) if self.fault == 'pending' else scene
-        online = active or self.fault in ('pending', 'healthy')
+        online = (active or self.fault in ('pending', 'healthy','start','start-timeout')) and not self.disconnected
         return dict(
             revision=self.rev, lease=lease, program=scene, preview=preview,
             graphic=dict(program=None, preview=None), display=dict(presenter='a924-glide-b'),
@@ -92,6 +98,21 @@ class Show:
             body = request.post_data_json or {}
             action = body.get('action', '')
             self.writes.append((request.method, key, action))
+            if key == START and self.fault in ('start','start-timeout'):
+                expected=dict(rundown_id=RUN,lease_id=LEASE,expected_revision=self.rev,plan_version=2,
+                              capture='none',start_token='test-closed-path',actor=self.actor)
+                if self.live or self.disconnected or self.owner!='me' or len(body.get('plan_sha256',''))!=64 or any(body.get(k)!=v for k,v in expected.items()):
+                    self.errors.append(('start identity mismatch',body))
+                    return await reply(None,409)
+                self.opening.set()
+                await asyncio.wait_for(self.allow_opening.wait(),8)
+                if self.fault=='start-timeout':
+                    return await reply(None,504)
+                self.live=True
+                self.rev+=1
+                self.release.set()
+                return await reply(dict(rundown_id=RUN,meeting_key=MEETING,instance_id='qa-instance',stage_confirmed=True,
+                    plan_version=2,plan_sha256=body['plan_sha256']))
             if key == 'api/show/command' and action == 'lease_acquire' and not self.owner:
                 if self.fault == 'late':
                     self.waiting.set()
@@ -128,7 +149,16 @@ class Show:
         if key == 'api/show/frame':
             return await route.fulfill(status=204)
         if key == 'api/show/rehearsal-plan' and self.saved:
-            return await route.fulfill(json=dict(plan=dict(version=2, rundown_id=RUN, meeting_key='', plan=PLAN)))
+            return await route.fulfill(json=dict(plan=dict(version=2, rundown_id=RUN, meeting_key='', plan=self.custom or PLAN)))
+        if key == START:
+            headers=await request.all_headers()
+            if headers.get('x-show-attempt')=='test-review':
+                self.attempt_reads+=1
+                return await reply(dict(state='changed' if self.changed else 'pending'))
+            ready=(self.owner=='me' and not self.disconnected and self.fault in ('healthy','start','start-timeout')
+                   and headers.get('x-show-lease')==LEASE and headers.get('x-show-actor')==self.actor)
+            return await reply(dict(supported=True, ready=ready and not self.voice_reason,reason=self.voice_reason,expected_revision=self.rev,capture=['none'],
+                start_token='test-closed-path',attempt_id='test-review'))
         if key.startswith('api/'):
             state = self.state()
             meeting = state['meeting']
@@ -139,7 +169,9 @@ class Show:
                                    meeting_key=meeting['meeting_key'],
                                    minutes_path='/test/qa-minutes.md' if self.done else ''))
             data = {'api/show/state': state, 'api/show/meeting-session': session if self.live else None,
-                    'api/host/status': host, 'api/avatar': {'avatars': []}, 'api/show/decks': {'decks': []}}
+                    'api/host/status': host, 'api/avatar': {'avatars': []}, 'api/show/decks': {'decks': []},
+                    'api/host/voices': {'voices':['zh_meet_f01'],'default':'zh_meet_f01'},
+                    'api/programme': {'voice':'zh_meet_f01'}}
             if key not in data:
                 self.errors.append(('unmapped request', key))
                 return await reply(None, 404)
@@ -244,7 +276,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(show.context.pages, [page])
                 self.assertEqual(page.url, ENTRY + ('&workspace=full' if full else ''))
             finally:
-                show.release.set()
+                show.release.set();show.allow_opening.set()
                 if hasattr(show, 'context'):
                     await show.context.close()
         # Keep Firefox touch and desktop pointer sessions in separate foreground
@@ -268,45 +300,56 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#rbStageOpen:visible,#rbAcquire:visible,#take:visible,dialog[open]')).to_have_count(0)
             await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
             primary = page.locator('#guideNext')
-            await expect(primary).to_have_text('开始本机彩排')
+            await expect(primary).to_have_text('准备本场节目单')
+            async def existing_editor(route):
+                self.assertEqual(route.request.frame.parent_frame,page.main_frame)
+                await route.fulfill(content_type='text/html',body='<title>编排本场会议</title>')
+            await page.route('**/kickoff.html?desk=1&theme=*',existing_editor)
+            await show.click('#guideNext','准备本场节目单')
+            await expect(page.locator('dialog[open] iframe')).to_be_visible()
+            await expect(page.locator('#planDeskHint')).to_contain_text('示例模板')
+            example=await page.evaluate('core.exportPlan(cues)')
+            await page.frame_locator('#deskFrame').locator('body').evaluate("(e,plan)=>parent.postMessage({type:'agenda:done',plan},location.origin)",example)
+            await expect(page.locator('#planDeskHint')).to_contain_text('原样示例')
+            self.assertEqual(show.writes,[])
+            await page.keyboard.press('Escape')
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await show.click('#guideDetails summary')
+            await show.click('#guideRehearse', '用示例练习')
+            await expect(primary).to_have_text('预览：领导致辞')
             self.assertTrue(await primary.evaluate("""e => {
               const {left, top, width, height, bottom, right} = e.getBoundingClientRect();
               return left >= 0 && top >= 0 && height >= 44 && bottom <= innerHeight + 1 &&
                 right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1 &&
                 document.elementFromPoint(left + width/2, top + height/2) === e;
             }"""))
-            await show.click('#guideNext')
-            await expect(primary).to_have_text('预览下一项')
+            await show.click('#guideDetails summary')
             if self.engine == 'firefox':
                 await page.evaluate(MOCK_SAMPLE)
             await show.click('#guideAudio', '试听样音')
             if self.engine == 'firefox':
                 await page.evaluate('window.sampleClips[0].advance(0.25)')
             await expect(page.locator('#guideAudioState')).to_contain_text('仅本机播放')
-            await show.click('#guideNext', '预览下一项')
+            await show.click('#guideNext', '预览：')
             await expect(page.locator('#guideAudio')).to_have_text('试听样音')
             await expect(page.locator('#guideTitle')).to_have_text('领导致辞')
+            await show.click('#guideDetails summary')
             await show.click('#guideBack')
             await expect(page.locator('#guideTitle')).to_have_text('正式开场')
-            await show.click('#guideFinish')
-            await show.click('dialog[open] [data-a=no]')
-            await expect(primary).to_have_text('预览下一项')
-            await show.click('#guideFinish')
-            await show.click('dialog[open] [data-a=yes]')
-            await expect(primary).to_have_text('确认本场节目单')
-            await expect(page.locator('#guideStatus')).to_contain_text('示例')
-            await show.click('#guideBack')
+            await show.click('#guideDetails summary')
             await show.click('#guideAdvanced', '专业台')
             await expect(page.locator('#rbAcquire')).to_be_visible()
-            await show.click('#guideAdvanced', '返回简洁版')
-            await expect(primary).to_have_text('预览下一项')
+            await show.click('#guideAdvanced', '返回会议台')
+            await expect(primary).to_have_text('预览：领导致辞')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
 
     async def test_sample_requires_media_progress_and_recovers_from_errors(self):
         async def check(show, page):
             await page.evaluate(MOCK_SAMPLE)
-            await show.click('#guideNext', '开始本机彩排')
+            await show.click('#guideDetails summary')
+            await show.click('#guideRehearse','用示例练习')
+            await show.click('#guideDetails summary')
             audio, status = page.locator('#guideAudio'), page.locator('#guideAudioState')
             await show.click('#guideAudio', '试听样音')
             await expect(status).to_have_text('正在加载样音…')
@@ -330,7 +373,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(status).to_have_text('正在加载样音…')
             await expect(audio).to_have_text('重新试听', timeout=7000)
             await expect(status).to_contain_text('没有播放进度')
-            await show.click('#guideNext', '预览下一项')
+            await show.click('#guideNext', '预览：')
             await expect(page.locator('#guideAudio')).to_have_text('试听样音')
             await expect(page.locator('#guideTitle')).to_have_text('领导致辞')
             self.assertEqual(show.writes, [])
@@ -340,32 +383,32 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         async def ready(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             await expect(page.locator('#guideFollowing')).to_contain_text('季度回顾')
-            await show.click('#guideNext', '开始本机彩排')
-            await show.click('#guideNext', '预览下一项')
+            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await show.click('#guideNext', '预览：季度回顾')
             await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
-            await show.click('#guideNext', '预览下一项')
+            await show.click('#guideNext', '预览：')
             await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕')
             await show.click('#guideNext', '结束彩排')
-            await show.click('dialog[open] [data-a=yes]')
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
-            await expect(page.locator('#guidePosition')).to_contain_text('开场预览')
-            await expect(page.locator('#guideNext')).to_have_text('重新检查控制权')
-            await expect(page.locator('#guideStatus')).to_contain_text('另一位编导')
+            await expect(page.locator('#guidePosition')).to_contain_text('开场环节')
+            await expect(page.locator('#guideNext')).to_have_text('刷新控制状态')
+            await expect(page.locator('#guideStatus')).to_contain_text('另一台编导')
             await show.click('#guideNext')
             await expect(page.locator('#guideNext')).to_be_enabled()
             self.assertEqual(show.writes, [])
             show.owner = None
             show.rev += 1
-            await expect(page.locator('#guideNext')).to_have_text('申请接管播控', timeout=7000)
+            await expect(page.locator('#guideNext')).to_have_text('接管本场会议', timeout=7000)
             await show.click('#guideNext')
             await show.click('#directorConsentSkip')
             self.assertEqual(show.writes, [])
-            await show.click('#guideNext', '申请接管播控')
+            await show.click('#guideNext', '接管本场会议')
             await show.click('#directorConsentAllow')
             await expect(page.locator('#guideNext')).to_have_text('打开大屏')
             self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
             # A delayed stage must not spend the old permission during local rehearsal.
-            await show.click('#guideBack')
+            await show.click('#guideDetails summary')
+            await show.click('#guideRehearse', '返回本机彩排')
             await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
             show.stage_online = True
             await page.evaluate("KunyuRehearsal.freshState()")
@@ -373,39 +416,234 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
         await self.matrix(ready, saved=True)
 
-    async def test_host_link_bound_to_rundown_and_withdrawn_on_mute(self):
+    async def test_saved_plan_starts_in_local_rehearsal_without_host_link(self):
         async def output(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
-            await show.click('#guideNext', '开始本机彩排')
-            await show.click('#guideFinish')
-            await show.click('dialog[open] [data-a=yes]')
-            link = page.locator('#guideHost')
-            await expect(link).to_be_visible()
+            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideNext')).to_have_text('预览：季度回顾')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            await expect(page.locator('#guideNext')).to_have_text('开始会议：开场致辞')
+            await expect(page.locator('a[href*="host.html"]:visible')).to_have_count(0)
             await expect(page.locator('#guideAudio')).to_be_hidden()
-            host = urlsplit(await link.get_attribute('href'))
-            self.assertEqual(host.path, '/kunyu/host.html')
-            self.assertRegex(host.query, '^rundown_id=' + RUN + '&plan_sha256=[a-f0-9]{64}$')
+            self.assertEqual(await page.locator('#guideNext').evaluate("e => e.getBoundingClientRect().bottom >= innerHeight-28"),True)
             show.output_muted = True
             await page.evaluate("KunyuRehearsal.freshState()")
-            await expect(link).to_be_hidden()
-            await expect(page.locator('#guideNext')).to_have_text('重新检查声音')
+            await expect(page.locator('#guideNext')).to_have_text('刷新大屏声音状态')
             self.assertEqual(show.writes, [])
         await self.matrix(output, owner='me', saved=True, fault='healthy')
+
+    async def test_last_preview_requires_a_separate_click_to_finish_rehearsal(self):
+        async def double_activate(show, page):
+            primary = page.locator('#guideNext')
+            await show.click('#guideNext', '预览：季度回顾')
+            await expect(primary).to_have_text('预览：总结与闭幕')
+            await expect(primary).to_be_enabled()
+            box = await primary.bounding_box()
+            x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+            if page.viewport_size['width'] < 660:
+                await page.touchscreen.tap(x, y)
+                await page.touchscreen.tap(x, y)
+            else:
+                await page.mouse.dblclick(x, y, delay=20)
+            await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕')
+            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guidePosition')).to_contain_text('第 03／03 项')
+            await expect(primary).to_have_text('结束彩排，准备开会')
+            await expect(primary).to_be_enabled()
+            self.assertEqual(show.writes, [])
+            # Separate the deliberate next activation from the native double click.
+            await page.wait_for_timeout(550)
+            await primary.focus()
+            await page.keyboard.press('Enter')
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guideTitle')).to_be_focused()
+            self.assertEqual(show.writes, [])
+        await self.matrix(double_activate, owner='me', saved=True, fault='healthy')
+
+    async def test_opening_dialog_follows_keyboard_focus_without_starting_on_cancel(self):
+        async def keyboard(show, page):
+            primary=page.locator('#guideNext')
+            no=page.locator('dialog[open] [data-a=no]')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await expect(primary).to_have_text('开始会议：开场致辞')
+            await show.click('#guideNext')
+            await expect(no).to_be_focused()
+            await page.keyboard.press('Escape')
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await expect(primary).to_be_focused()
+            self.assertEqual(show.writes, [])
+
+            await page.keyboard.press('Enter')
+            await expect(no).to_be_focused()
+            await show.click('dialog[open] [data-a=no]')
+            await expect(primary).to_be_focused()
+            self.assertEqual(show.writes, [])
+
+            await page.keyboard.press('Enter')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(), 7)
+            show.allow_opening.set()
+            await expect(primary).to_have_text('进入：季度回顾', timeout=10000)
+            await expect(page.locator('#guideTitle')).to_be_focused()
+            await expect(page.locator('#guideSafety #panic')).to_be_in_viewport()
+            self.assertEqual(show.writes, [('POST', START, '')])
+        await self.matrix(keyboard, owner='me', saved=True, fault='start')
+
+    async def test_meeting_starts_then_advances_and_ends_on_same_desk(self):
+        async def walk(show, page):
+            primary=page.locator('#guideNext')
+            await expect(primary).to_have_text('预览：季度回顾')
+            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await show.click('#guideNext', '预览：季度回顾')
+            await show.click('#guideNext', '预览：总结与闭幕')
+            show.disconnected=True
+            await show.click('#guideNext', '结束彩排')
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(primary).to_have_text('打开大屏')
+            show.disconnected=False
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(primary).to_have_text(re.compile('开始会议：开场致辞|检查开会服务'))
+            if (await primary.text_content())=='检查开会服务':
+                try:
+                    # Do not risk clicking Start if a concurrent health probe
+                    # has already restored the primary action in the meantime.
+                    await primary.filter(has_text=re.compile('^检查开会服务$')).click(timeout=1600)
+                except BrowserTimeout:
+                    pass
+            await expect(primary).to_have_text('开始会议：开场致辞')
+            self.assertEqual(show.writes,[])
+            await show.click('#guideNext')
+            await expect(page.locator('dialog[open]')).to_contain_text('本次仅播报，不收音')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes,[])
+
+            await show.click('#guideNext')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(),7)
+            await expect(primary).to_be_disabled()
+            box=await primary.bounding_box()
+            await page.mouse.click(box['x']+box['width']/2,box['y']+box['height']/2)
+            self.assertEqual(show.writes,[('POST',START,'')])
+            show.allow_opening.set()
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
+            await show.click('#guideNext','进入：季度回顾')
+            await show.click('#guideNext','进入：总结与闭幕')
+            await show.click('#guideNext','结束会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#guideMinutes')).to_be_visible()
+            self.assertEqual(show.writes,[('POST',START,''),('POST',ADVANCE,''),('POST',ADVANCE,''),('POST',END,'')])
+        await self.matrix(walk, owner='me',saved=True,fault='start')
+
+    async def test_opening_voice_blockers_offer_only_read_or_settings_actions(self):
+        async def blocked(show,page):
+            show.voice_reason='voice_unverified'
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            await expect(page.locator('#guideNext')).to_have_text('重查音色库')
+            await expect(page.locator('#guideStatus')).to_contain_text('可先本机彩排')
+            show.voice_reason='voice_restricted'
+            await show.click('#guideNext','重查音色库')
+            await expect(page.locator('#guideNext')).to_have_text('更换主持音色')
+            await expect(page.locator('#guideStatus')).to_contain_text('不能用于正式会议')
+            await show.click('#guideNext','更换主持音色')
+            await expect(page.locator('[data-source="avatar"]')).to_have_attribute('aria-pressed','true')
+            self.assertEqual(show.writes,[])
+            show.voice_reason='host_changed'
+            await page.reload()
+            await show.settled()
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            await expect(page.locator('#guideNext')).to_have_text('核对主持人和音色')
+            await expect(page.locator('#guideStatus')).to_contain_text('形象或音色')
+            self.assertEqual(show.writes,[])
+        await self.matrix(blocked,owner='me',saved=True,fault='healthy')
+
+    async def test_duplicate_and_long_titles_keep_the_current_position_and_controls(self):
+        repeated='业务工作汇报'
+        long='有关本年度经营情况和后续安排的讨论及计划确认'*5
+        items=[dict(c,title=title,owner=owner) for c,title,owner in zip(ACTIVE,(repeated,repeated,long),('王同事','陈同事',''))]
+        custom={**PLAN,'cues':items}
+        async def walk(show,page):
+            await expect(page.locator('#guidePosition')).to_contain_text('第 01／03 项')
+            await expect(page.locator('#guideOwner')).to_have_text('王同事')
+            await show.click('#guideNext','预览：业务工作汇报')
+            await expect(page.locator('#guidePosition')).to_contain_text('第 02／03 项')
+            await expect(page.locator('#guideOwner')).to_have_text('陈同事')
+            await expect(page.locator('#guideFollowingName')).to_have_text(long)
+            await page.locator('#guideNext').evaluate("e=>e.style.fontSize='26px'")
+            footer=page.locator('#guideNext')
+            await expect(footer).to_have_text('预览下一项')
+            self.assertTrue(await footer.evaluate('''e=>{
+              const r=e.getBoundingClientRect();return r.height<110&&r.bottom<=innerHeight&&
+              e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }'''))
+            await show.click('#guideDetails summary')
+            await expect(page.locator('#guideFullTitle')).to_contain_text(long)
+            await show.click('#guideNext','预览下一项')
+            await expect(page.locator('#guidePosition')).to_contain_text('第 03／03 项')
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,custom=custom)
+
+    async def test_changed_opening_receipt_requires_explicit_read_only_switch(self):
+        async def walk(show,page):
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            await show.click('#guideNext','开始会议：开场致辞')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(),7)
+            show.allow_opening.set()
+            await expect(page.locator('#guideNext')).to_have_text('核对开会结果')
+            show.changed=True
+            show.live=True
+            await show.click('#guideNext','核对开会结果')
+            await expect(page.locator('#guideNext')).to_have_text('确认当前会议')
+            await show.click('#guideNext','确认当前会议')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes,[('POST',START,'')])
+            await show.click('#guideNext','确认当前会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#guideNext')).to_have_text('进入：季度回顾')
+            self.assertEqual(show.writes,[('POST',START,'')])
+        await self.matrix(walk,owner='me',saved=True,fault='start-timeout')
+
+    async def test_lost_start_reply_keeps_only_read_only_receipt_after_reload(self):
+        async def walk(show, page):
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await show.click('#guideNext','开始会议：开场致辞')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(),7)
+            show.allow_opening.set()
+            await expect(page.locator('#guideNext')).to_have_text('核对开会结果')
+            await page.reload()
+            await show.settled()
+            await show.click('#guideNext','核对开会结果')
+            self.assertEqual(show.writes,[('POST',START,'')])
+            await expect(page.locator('#guideNext')).to_have_text('核对开会结果')
+            self.assertGreaterEqual(show.attempt_reads,1)
+            saved=await page.evaluate("sessionStorage.getItem('kunyu.simple-opening.v1')")
+            self.assertIn('test-review',saved)
+            self.assertNotIn('test-closed-path',saved)
+        await self.matrix(walk, owner='me',saved=True,fault='start-timeout')
 
     async def test_return_to_local_before_delayed_authorization(self):
         async def late(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
-            await show.click('#guideNext', '开始本机彩排')
-            await show.click('#guideFinish')
-            await show.click('dialog[open] [data-a=yes]')
-            await show.click('#guideNext', '申请接管播控')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await show.click('#guideNext', '接管本场会议')
             await show.click('#directorConsentAllow')
             await asyncio.wait_for(show.waiting.wait(), 5)
-            await show.click('#guideBack')
+            await show.click('#guideDetails summary')
+            await show.click('#guideRehearse', '返回本机彩排')
             await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
             show.stage_online = True
             show.release.set()
-            await expect(page.locator('#guideMode')).to_contain_text('已持有播控')
+            await page.evaluate('KunyuRehearsal.freshState()')
             await page.evaluate("KunyuRehearsal.freshState()")
             await page.evaluate("KunyuRehearsal.freshState()")
             await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
@@ -414,7 +652,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_lease_cannot_take_from_local_shortcut(self):
         async def shortcut(show, page):
-            await show.click('#guideNext', '开始本机彩排')
+            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
             await expect(page.locator('#take')).to_be_enabled()  # a real pending preview, not a disabled no-op
             await page.keyboard.press('Alt+t')
             await page.keyboard.press('Alt+b')
@@ -439,10 +677,9 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_live_ack_double_click_finish_and_minutes(self):
         async def live(show, page):
-            advance = '[data-a=advance]:visible'
-            finish = '[data-a=finish]:visible'
-            await expect(page.locator('.director-agenda [data-v=position]')).to_contain_text('当前 01 / 03')
-            await show.click(advance, '季度回顾')
+            advance = finish = '#guideNext'
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await show.click(advance, '进入：季度回顾')
             await asyncio.wait_for(show.waiting.wait(), 5)
             button = page.locator(advance)
             await expect(button).to_be_disabled()
@@ -466,12 +703,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_replay_after_uncertain_ack_and_refresh(self):
         async def verify(show, page):
-            advance = '[data-a=advance]:visible'
-            await show.click(advance, '季度回顾')
+            advance = '#guideNext'
+            await show.click(advance, '进入：季度回顾')
             await expect(page.locator(advance)).to_contain_text('核对')
             await page.reload()
             await show.settled()
-            await show.click(advance, '核对状态')
+            await show.click(advance, '核对当前环节')
             await expect(page.locator('body')).to_contain_text('未重播')
             self.assertEqual(show.index, 0)
             self.assertEqual(show.writes, [('POST', ADVANCE, '')])

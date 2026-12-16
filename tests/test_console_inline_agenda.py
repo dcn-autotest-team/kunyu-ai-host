@@ -133,6 +133,7 @@ class InlineAgenda(unittest.TestCase):
         page.locator("nav[data-meeting-flow] .kt-flow-next").click()
         page.get_by_role("dialog").get_by_role("button",name="载入节目单").click()
         page.wait_for_url("**/console-next.html**")
+        page.locator("#guideDetails summary").click()
         page.locator("#guideAdvanced").click()
         page.locator("[data-cue=qa-0]").wait_for()
         if page.locator("#directorConsentSkip").is_visible():
@@ -217,6 +218,7 @@ class InlineAgenda(unittest.TestCase):
         page.evaluate("KunyuRehearsalPlan.flush()")
         self.assertEqual(self.writes,[])
         page.reload()
+        page.locator("#guideDetails summary").click()
         page.locator("#guideAdvanced").click()
         self.assertEqual(page.locator("#speech").input_value(),"接下来，有请主讲人。")
         if page.locator("#directorConsentSkip").is_visible():

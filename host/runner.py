@@ -140,6 +140,45 @@ class HostRunner:
             logger.info("[HOST] runner started mode=%s session=%s", mode, sessionid)
             return self.status()
 
+    def prepare_playback(self, sessionid, agenda, meeting_id, event):
+        """Prepare a new, silent-input host off-loop; never resume or publish it."""
+        if not self._session_exists(sessionid):
+            raise ValueError("programme session is unavailable")
+        brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id, event=event,
+                            defer_registration=True)
+        try:
+            if not brain.minutes_engine:
+                raise ValueError("structured minutes unavailable")
+            brain.minutes_engine.store.ensure()
+        except BaseException:
+            brain.release_speech_worker()
+            raise
+        return brain
+
+    def install_playback(self, brain, register, opening_guard):
+        """Commit only while idle. No implicit rebind, fresh capture or takeover."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if self._meeting_live() or self.source is not None or self.asr is not None:
+                return False
+            register()
+            self.capture, self.error = "none", None
+            self.brain = brain
+            self.started_at = time.time()
+            try:
+                self._start_input("loopback", capture="none")
+                brain.start(opening_guard=opening_guard)
+            except BaseException:
+                # Disarm the new dispatch guard before any cleanup. Never call
+                # brain.stop(): its usual closing speech would be a live action.
+                self.brain, self.started_at = None, None
+                self._stop_input()
+                raise
+            return True
+        finally:
+            self._lock.release()
+
     def rebind(self, sessionid):
         """把进行中的会议绑到页面新建立的 WebRTC 会话（刷新后可继续说话）。"""
         with self._lock:

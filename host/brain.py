@@ -520,12 +520,14 @@ class MeetingHost:
     _cue_epoch = 0
     _standby = False
 
-    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
+    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0,
+                 *, defer_registration=False):
         self.sessionid = sessionid
         self.meeting_id = str(meeting_id or os.getenv("KB_DEFAULT_MEETING", "default"))
         # ASR 客户端在每次转写时读本进程术语表（全局 + 本会）；brain 构造是
         # "这一场会是谁"唯一确定的地方，所以在这里登记当前会议（#324）。
-        vocab.set_active_meeting(self.meeting_id)
+        if not defer_registration:
+            vocab.set_active_meeting(self.meeting_id)
         # Conference pack (optional). Empty dict means the legacy behavior.
         self.event = dict(event) if isinstance(event, dict) else {}
         # Explicit agenda wins; event.agenda is only a fallback for API
@@ -586,6 +588,7 @@ class MeetingHost:
                     meeting_id=self.meeting_id,
                     agenda=self.agenda,
                     root=MINUTES_DIR,
+                    **({"defer_registration": True} if defer_registration else {}),
                     llm=llm_pool.get_pool(),  # 提取器要的是 openai-like（.chat.completions），不是 _Chat 门面
                 )
             except Exception as exc:
@@ -661,7 +664,9 @@ class MeetingHost:
 
     # ── lifecycle ─────────────────────────────────────────────
     @_speech_producer
-    def start(self):
+    def start(self, *, opening_guard=None):
+        if opening_guard is not None:
+            vocab.set_active_meeting(self.meeting_id)
         self.started_at = time.time()
         self.run_id = f"{self.meeting_id}:{int(self.started_at)}"
         trace.begin_meeting(self.run_id, meeting_id=self.meeting_id,
@@ -694,7 +699,10 @@ class MeetingHost:
                     f"{titles}。现在开始第{self.current + 1}项：{item['title']}，"
                     f"预计{item['minutes']}分钟。"
                 )
-        self.speak(opening, kind="opening")
+        if opening_guard is None:
+            self.speak(opening, kind="opening")
+        else:
+            self.speak(opening, kind="opening", cue_dispatch=opening_guard)
         self._start_state_worker()
 
     def stop(self):
