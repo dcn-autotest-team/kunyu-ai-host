@@ -45,7 +45,7 @@
     .topline { height: 3px; background: var(--red); }
     .pf-icon { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-    .pf-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .pf-header { background: var(--card); border-bottom: 1px solid var(--line); }
     .pf-nav { display: flex; align-items: center; justify-content: space-between; gap: 20px 12px; padding: 11px 0; flex-wrap: wrap; }
     .pf-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; min-height: 44px; margin-block: -6px; }
     .pf-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
@@ -57,7 +57,7 @@
     .pf-btn {
         display: inline-flex; align-items: center; justify-content: center; gap: 6px;
         min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
-        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 600;
+        background: var(--card); color: var(--zinc-700); font-size: 12px; font-weight: 600;
         text-decoration: none; cursor: pointer; white-space: nowrap;
     }
     .pf-btn:hover { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
@@ -73,7 +73,7 @@
     .pf-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .pf-select {
         height: 44px; min-width: 220px; max-width: 100%; padding: 0 30px 0 10px;
-        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; color: var(--ink);
+        border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
     }
     .pf-select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
 
@@ -81,7 +81,7 @@
         display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
         margin: 6px 0 16px;
     }
-    .pf-stat { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+    .pf-stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
     .pf-stat-label { color: var(--zinc-500); font-size: 12px; letter-spacing: .1em; font-weight: 650; text-transform: uppercase; }
     .pf-stat-value { margin-top: 2px; font-size: 24px; font-weight: 700; line-height: 1.15; }
     .pf-stat-value.is-ok { color: var(--ok); }
@@ -91,7 +91,7 @@
 
     .pf-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .95fr); gap: 14px; align-items: start; }
     .pf-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-    .pf-card { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+    .pf-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
     .pf-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
     .pf-card-title { margin: 0; font-size: 13px; font-weight: 700; }
     .pf-card-note { color: var(--zinc-500); font-size: 12px; }
@@ -121,13 +121,13 @@
     }
     .pf-tech pre {
         margin: 0 0 4px; padding: 8px 10px; border: 1px solid var(--line);
-        border-radius: 8px; background: #FAFAFA; color: var(--zinc-700);
+        border-radius: 8px; background: var(--bg); color: var(--zinc-700);
         font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
     }
 
     .pf-hint {
         display: flex; gap: 10px; margin: 0 0 14px; padding: 11px 13px;
-        background: #FFFFFF; border: 1px solid var(--line); border-left: 3px solid var(--red);
+        background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--red);
         border-radius: 10px; color: var(--zinc-700); font-size: 12px;
     }
     .pf-hint strong { color: var(--ink); }
@@ -163,7 +163,7 @@
     .pf-row-act {
         display: inline-flex; align-items: center; justify-content: center;
         min-width: 44px; min-height: 44px; padding: 0 10px;
-        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+        border: 1px solid var(--line); border-radius: 8px; background: var(--card);
         color: var(--ink); font-size: 12px; font-weight: 650; text-decoration: none;
         white-space: normal; overflow-wrap: anywhere; cursor: pointer;
     }
@@ -184,7 +184,7 @@
         .pf-select { flex: 1 1 100%; width: 100%; min-width: 0; }
     }
     @media print {
-        body { background: #FFFFFF; font-size: 10pt; }
+        body { background: var(--card); font-size: 10pt; }
         .pf-nav-actions, .pf-controls, .pf-hint, .pf-footer, .pf-btn { display: none !important; }
         .pf-header { border-bottom: 1px solid #999; }
         .pf-grid { grid-template-columns: 1fr 1fr; }
@@ -194,6 +194,23 @@
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
 <link rel="stylesheet" href="/assets/touch-baseline.css">
+<link rel="stylesheet" href="/assets/theme.css?v=20261216-event">
+<script src="/assets/theme.js?v=20261216-event"></script>
+<style>
+html[data-theme="dark"] {
+    --ok: #7EE2A8; --ok-bg: rgba(126,226,168,.12);
+    --warn: #FBBF24; --warn-bg: rgba(251,191,36,.12);
+    --bad: #FF6B78; --bad-bg: rgba(255,107,120,.12);
+    --red-50: rgba(225,29,46,.14);
+}
+@media print {
+    html[data-theme] { --bg:#FFFFFF; --card:#FFFFFF; --ink:#18181B; --line:#E4E4E7; --zinc-700:#3F3F46; --zinc-500:#71717A; --zinc-400:#A1A1AA; --zinc-300:#D4D4D8; }
+    body { background:#FFFFFF !important; color:#18181B !important; }
+}
+@media (max-width: 600px) {
+    .pf-brand-text { display: none; }
+}
+</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
