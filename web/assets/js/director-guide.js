@@ -437,11 +437,24 @@
       if(cancelled&&!full&&focusAvailable()&&!primary.hidden&&!primary.disabled)primary.focus({preventScroll:true});
     }
   }
+  // The shared primary can change from a read-only check to Start while
+  // a finger or mouse button is still down. Only honor a press for this ticket.
+  let pressedOpening=null;
+  $('guideNext').addEventListener('pointerdown',event=>{
+    if(event.isTrusted&&event.isPrimary&&event.button===0)
+      pressedOpening=active==='start'?availability:null;
+  });
+  $('guideNext').addEventListener('pointercancel',()=>{pressedOpening=null;});
   $('guideNext').onclick=async event=>{
+    const press=pressedOpening;pressedOpening=null;
     const old=active;
     if(full||busy||document.querySelector('dialog[open]'))return;
     sync();
     if(old!==active||$('guideNext').disabled)return;
+    const pointer=window.PointerEvent&&event.isTrusted&&(event.detail>0||!!event.pointerType);
+    if(active==='start'&&pointer&&press!==availability){
+      pending='开场条件刚更新。要开会，请再点一次。';sync();return;
+    }
     if(active==='preview'){
       localUntil=performance.now()+400;local('preview',cursor+1);
       setTimeout(sync,405);return;

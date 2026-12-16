@@ -549,6 +549,68 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
         await self.matrix(double_activate, owner='me', saved=True, fault='healthy')
 
+    async def test_stale_check_press_cannot_open_a_new_start_dialog(self):
+        async def check(show, page):
+            from datetime import datetime, timedelta
+            from urllib.parse import urlsplit, parse_qs
+            state_reads=0
+            async def service(route):
+                nonlocal state_reads
+                url=urlsplit(route.request.url)
+                if route.request.method=='GET' and url.path.endswith('/'+START):
+                    state_reads+=1
+                    if state_reads==1:
+                        await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False}})
+                        return
+                await route.fallback()
+            await page.route('**/'+START+'*',service)
+            await page.evaluate('''()=>{
+              window.primaryPressEvents=[];
+              for(const type of ['pointerdown','click']){
+                document.addEventListener(type,e=>{
+                  if(e.target.id==='guideNext')window.primaryPressEvents.push([type,e.isTrusted,e.target.textContent.trim()]);
+                },true);
+              }
+            }''')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            primary=page.locator('#guideNext')
+            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_be_enabled()
+            rect=await primary.bounding_box()
+            x,y=rect['x']+rect['width']/2,rect['y']+rect['height']/2
+            touch=page.viewport_size['width']<660 and self.engine=='chromium'
+            cdp=await page.context.new_cdp_session(page) if touch else None
+            if cdp:
+                await cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[dict(x=x,y=y)]})
+            else:
+                await page.mouse.move(x,y)
+                await page.mouse.down()
+            await page.clock.set_fixed_time(datetime.now()+timedelta(seconds=13))
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(primary).to_have_text('开始会议：开场致辞')
+            await expect(primary).to_be_enabled()
+            if cdp:
+                await cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+            else:
+                await page.mouse.up()
+            await expect(page.locator('#guideStatus')).to_contain_text('请再点一次')
+            self.assertEqual(await page.evaluate('window.primaryPressEvents.slice(-2)'),
+                         [['pointerdown',True,'检查开会服务'],['click',True,'开始会议：开场致辞']])
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes, [])
+
+            await show.click('#guideNext','开始会议：开场致辞')
+            await expect(page.locator('dialog[open] h2')).to_have_text('开始会议：开场致辞？')
+            await page.keyboard.press('Escape')
+            await expect(primary).to_be_focused()
+            await page.keyboard.press('Enter')
+            await expect(page.locator('dialog[open] h2')).to_have_text('开始会议：开场致辞？')
+            await show.click('dialog[open] [data-a=no]')
+            await expect(primary).to_be_focused()
+            self.assertEqual(show.writes, [])
+        await self.matrix(check, owner='me', saved=True, fault='healthy', sizes=[(320,640),(1366,768)])
+
     async def test_opening_dialog_follows_keyboard_focus_without_starting_on_cancel(self):
         async def keyboard(show, page):
             primary=page.locator('#guideNext')
