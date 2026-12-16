@@ -98,8 +98,14 @@ class InstallerTest(unittest.TestCase):
 
 class AppLogUnitTest(unittest.TestCase):
     def test_only_explicit_opt_in_can_rotate_app_log(self):
-        from tests.verify_app_logrotate import isolated_config
-        self.assertTrue(isolated_config().startswith('"app.log" {'))
+        # Keep the static gate independent of the optional logrotate harness.
+        policy = (ROOT / "deploy/logrotate/kunyu-app.conf").read_text(encoding="utf-8")
+        self.assertEqual([line.strip() for line in policy.splitlines()
+                          if line.strip() and not line.lstrip().startswith("#")], [
+            "/root/kunyu-app/logs/app.log {", "daily", "maxsize 40M", "rotate 14",
+            "maxage 14", "compress", "nodelaycompress", "nodateext", "notifempty",
+            "nomissingok", "copytruncate", "}",
+        ])
         name = "kunyu-app-logrotate"
         self.assertNotIn(name, INSTALLER.read_text(encoding="utf-8"))
         timer = _unit(name + ".timer")
