@@ -7,7 +7,7 @@
   desk.id='directorGuide';
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
-    '<div class="dg-head"><div><strong id="guideMode"></strong><span id="guidePlan"></span></div>'+
+    '<div class="dg-head"><div><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><span id="guideSafety"></span><span id="guideExit"></span></div></div>'+
     '<div class="dg-card"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p>'+
       '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
@@ -25,6 +25,7 @@
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
+  let stageOpenUntil=0,stageOpenTimer=0;
   const focusAvailable=()=>!document.hidden&&!document.querySelector('dialog[open]')&&
     [document.body,$('guideNext')].includes(document.activeElement);
   document.addEventListener('focusin',()=>{if(openingFocus&&!focusAvailable())openingFocus=null;});
@@ -144,9 +145,12 @@
     if(s.audio?.muted)return ['sound','恢复大屏声音','大屏已静音。'];
     if(s.program?.scene==='blackout')return ['black','恢复大屏画面','大屏画面已关闭。'];
     const entry=directorStageEntry(st,s);
-    if(entry.open)return $('rbStageOpen')?.hidden?
-      ['check','刷新大屏状态','请在投屏设备把大屏切回前台。']:
-      ['rbStageOpen','打开大屏','请让投屏设备上的大屏保持在前台。'];
+    if(entry.open){
+      if(performance.now()<stageOpenUntil)
+        return ['check','核对大屏状态','大屏页已打开，画面还未确认。请保持投屏窗口在前台，再回这里核对。'];
+      return $('rbStageOpen')?.hidden?['check','刷新大屏状态','请在投屏设备把大屏切回前台。']:
+        ['rbStageOpen','打开大屏','请让投屏设备上的大屏保持在前台。'];
+    }
     if(onAir()){
       // Title cards and slides do not require a live avatar stream mid-meeting.
       return directorSurfaceHint(s)?['check','刷新大屏状态','正在等大屏确认当前画面。']:null;
@@ -197,7 +201,20 @@
       if(!loading&&Date.now()-availabilityAt>=12000)void capability();
       return ['availability','检查开会服务',loading?'正在核对…':'尚未确认开会服务，不会启动会议。'];
     }
-    return ['start','开始会议：'+title(cue),'已确认大屏出画。'];
+    return ['start','开始会议：'+title(cue),'确认后才开始会议。'];
+  }
+  function audiencePicture(s,st,mode){
+    const relevant=mode==='ready'||mode==='live';
+    if(!relevant||!st.writable||!directorStageEntry(st,s).open){
+      clearTimeout(stageOpenTimer);stageOpenTimer=stageOpenUntil=0;
+    }
+    if(!relevant)return '';
+    const scene=s.program?.scene;
+    const viewport=s.stage?.viewport;
+    const ack=st.connected&&!st.lastError&&!st.continuityPending&&!rehearsalSafe()&&!directorSurfaceHint(s)&&
+      Number.isFinite(viewport?.width)&&viewport.width>0&&Number.isFinite(viewport.height)&&viewport.height>0;
+    const drawn=scene==='avatar_live'?directorFrameFresh(s):scene==='lower_third';
+    return ack&&drawn?'观众画面：已确认':'观众画面：未确认';
   }
   function sync(current){
     if(current)phase=current;
@@ -232,6 +249,8 @@
        openGuard?.rundown_id===opened.rundown_id){protect(null);attemptToken='';opened=null;recovery='';}
     text('guideMode',mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排');
     text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
+    const picture=audiencePicture(s,st,mode);
+    show('guideStage',!!picture);text('guideStage',picture);
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
     const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
@@ -432,8 +451,29 @@
     if(active==='panic'){if(rehearsalSafe())panic?.click();return;}
     if(active==='sound'){if(KunyuRehearsal.state?.audio?.muted)document.querySelector('[data-output="舞台声音"]')?.click();return;}
     if(active==='black'){if(KunyuRehearsal.state?.program?.scene==='blackout')$('black')?.click();return;}
-    if(active==='board'){agendaBoard?.guideView?.().run?.();return;}
-    if(active==='rbStageOpen'){$(active)?.onclick?.(event);return;}
+    if(active==='board'){
+      const view=agendaBoard?.guideView?.(),instance=KunyuRehearsal.state?.meeting?.instance_id;
+      view?.run?.(()=>{
+        const at=agendaBoard?.guideView?.();
+        if(!full&&focusAvailable()&&instance&&instance===KunyuRehearsal.state?.meeting?.instance_id&&
+           at?.action==='finish'&&at.cue?.id===view.cue?.id&&!$('guideNext').disabled)
+          $('guideNext').focus({preventScroll:true});
+      });
+      return;
+    }
+    if(active==='rbStageOpen'){
+      // Pass the real gesture through: a synthetic click cannot open the
+      // trusted window or use the existing one-shot connection handoff.
+      $(active)?.onclick?.(event);
+      if(!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      if(event.defaultPrevented){
+        clearTimeout(stageOpenTimer);
+        stageOpenUntil=performance.now()+10000;
+        stageOpenTimer=setTimeout(sync,10050);
+      }else pending='大屏窗口未打开。请允许弹窗，或直接在投屏设备打开大屏。';
+      sync();
+      return;
+    }
     if(active.startsWith('rb')){$(active)?.click();return;}
     if(active==='availability'||active==='check'||active==='review'){
       busy=true;pending='';sync();

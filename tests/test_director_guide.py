@@ -266,7 +266,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             executable_path=os.getenv('KUNYU_TEST_' + self.engine.upper()) or None)
         self.addAsyncCleanup(self.browser.close)
 
-    async def matrix(self, check, *, full=False, **kwargs):
+    async def matrix(self, check, *, full=False, sizes=VIEWS, **kwargs):
         async def run(size):
             show = Show(**kwargs)
             try:
@@ -282,15 +282,101 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         # Keep Firefox touch and desktop pointer sessions in separate foreground
         # windows. The app intentionally stops playback on visibilitychange.
         if self.engine == 'firefox':
-            for size in VIEWS:
+            for size in sizes:
                 with self.subTest(browser=self.engine, size=size, **kwargs):
                     await run(size)
             return
-        results = await asyncio.gather(*(run(size) for size in VIEWS), return_exceptions=True)
-        for size, result in zip(VIEWS, results):
+        results = await asyncio.gather(*(run(size) for size in sizes), return_exceptions=True)
+        for size, result in zip(sizes, results):
             with self.subTest(browser=self.engine, size=size, **kwargs):
                 if isinstance(result, BaseException):
                     raise result
+
+    async def test_desktop_keeps_next_to_card_and_mobile_keeps_thumb_action(self):
+        async def check(show, page):
+            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideStage')).to_be_hidden()
+            await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('预览：季度回顾')
+            metrics = await primary.evaluate('''e=>{
+              const card=e.closest('#directorGuide').querySelector('.dg-card').getBoundingClientRect(),
+                t=e.getBoundingClientRect();
+              return {position:getComputedStyle(e.parentNode).position, gap:t.top-card.bottom,
+                hit:document.elementFromPoint(t.x+t.width/2,t.y+t.height/2)===e,
+                width:innerWidth,height:innerHeight,top:t.top,bottom:t.bottom,
+                buttonHeight:t.height,scrollWidth:document.documentElement.scrollWidth};
+            }''')
+            self.assertTrue(metrics['hit'])
+            self.assertLessEqual(metrics['scrollWidth'], metrics['width'] + 1)
+            self.assertGreaterEqual(metrics['buttonHeight'], 44)
+            if page.viewport_size['width'] >= 900:
+                self.assertEqual(metrics['position'], 'static')
+                self.assertGreaterEqual(metrics['gap'], 0)
+                self.assertLessEqual(metrics['gap'], 28)
+            else:
+                self.assertEqual(metrics['position'], 'fixed')
+                self.assertLessEqual(metrics['height']-metrics['bottom'], 28)
+            await show.click('#guideNext', '预览：季度回顾')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            self.assertEqual(show.writes, [])
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          sizes=[(1366,768),(1093,614),(320,640),(390,844)])
+
+    async def test_open_screen_shows_waiting_then_verifies_the_current_picture(self):
+        async def check(show, page):
+            unacknowledged = True
+            original = show.state
+            def state():
+                s = original()
+                if unacknowledged:
+                    s['stage']['applied_revision'] = s['revision'] - 1
+                return s
+            show.state = state
+            show.disconnected = True
+            opened = 0
+            async def fake_stage(route):
+                nonlocal opened
+                opened += 1
+                await route.fulfill(content_type='text/html; charset=utf-8',
+                    body='<meta charset=utf-8><title>隔离观众屏占位</title>')
+            await show.context.route('**/kunyu/index.html', fake_stage)
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            await expect(page.locator('#directorGuide :is(video,canvas,img):visible')).to_have_count(0)
+            primary = page.locator('#guideNext')
+
+            await page.evaluate('''()=>{window.realOpening=window.open;window.open=()=>null;}''')
+            await show.click('#guideNext','打开大屏')
+            await expect(page.locator('#guideStatus')).to_contain_text('允许弹窗')
+            self.assertEqual(opened, 0)
+            self.assertEqual(show.writes, [])
+            await page.evaluate('''()=>{window.open=window.realOpening;}''')
+
+            async with page.expect_popup() as notice:
+                await show.click('#guideNext','打开大屏')
+            popup = await notice.value
+            await popup.wait_for_url(BASE+'/index.html')
+            self.assertEqual(opened, 1)
+            await expect(primary).to_have_text('核对大屏状态')
+            await expect(page.locator('#guideStatus')).to_contain_text('画面还未确认')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            await popup.close()
+            await page.bring_to_front()
+
+            show.disconnected = False
+            await show.click('#guideNext','核对大屏状态')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            await expect(primary).not_to_contain_text('开始会议')
+            unacknowledged = False
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            await expect(primary).to_have_text('开始会议：开场致辞')
+            self.assertEqual(show.writes, [])
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          sizes=[(1366,768),(1093,614),(320,640),(390,844)])
 
     async def test_local_rehearsal_from_shared_entry(self):
         async def walk(show, page):
@@ -691,10 +777,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             show.release.set()
             await show.click(advance, '总结与闭幕')
             await show.click(finish, '结束')
-            await show.click('dialog[open] [data-a=no]')
+            await expect(page.locator('dialog[open] [data-a=no]')).to_be_focused()
+            await page.keyboard.press('Escape')
             await expect(page.locator('dialog[open]')).to_have_count(0)
+            await expect(button).to_be_focused()
             self.assertEqual(show.writes, [('POST', ADVANCE, '')] * 2)
-            await show.click(finish, '结束')
+            await page.keyboard.press('Enter')
             await show.click('dialog[open] [data-a=yes]')
             await expect(page.locator('a[href$="minutes.html?file=qa-minutes.md"]:visible')).to_have_count(1)
             await expect(page.locator('#directorPhaseClock')).to_be_hidden()

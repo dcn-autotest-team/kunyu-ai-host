@@ -360,6 +360,25 @@
       finally{checking=false;render();}
     }
 
+    function finishHere(target,afterFinish) {
+      if(target.hidden||target.disabled)return;
+      if(!finishing && !advancing && !needsCheck() && snap.last && canWrite() && currentRun(true) && !localNext(cues(),index()) && performance.now()>=unlockAt){
+        const ctx=currentRun(true), from=snap.from;
+        // Revalidate after the confirmation as well. Never end a different or newly opened meeting.
+        const same=data=>{
+          const live=data?.brain, now=currentRun(true);
+          return !destroyed && snap.last && snap.from===from && now &&
+            Object.keys(ctx).every(k=>ctx[k]===now[k]) && live?.state==='discussing' &&
+            live.meeting_key===ctx.meeting_key && !live.standby && !live.speaking &&
+            Array.isArray(live.agenda) && live.current===live.agenda.length-1 && live.agenda[live.current]?.id===from;
+        };
+        finishing=true;render();
+        Promise.resolve(opts.finish(target,same)).finally(async()=>{
+          await poll();finishing=false;render();afterFinish?.();
+        });
+      }
+    }
+
     function onClick(event) {
       if(event.target.closest('[data-v=hostlink]')){
         updateHostLink();
@@ -388,22 +407,7 @@
         }
         return;
       }
-      if(action==='finish'){
-        if(!finishing && !advancing && !needsCheck() && snap.last && canWrite() && currentRun(true) && !localNext(cues(),index()) && performance.now()>=unlockAt){
-          const ctx=currentRun(true), from=snap.from;
-          // Revalidate after the confirmation as well. Never end a different or newly opened meeting.
-          const same=data=>{
-            const live=data?.brain, now=currentRun(true);
-            return !destroyed && snap.last && snap.from===from && now &&
-              Object.keys(ctx).every(k=>ctx[k]===now[k]) && live?.state==='discussing' &&
-              live.meeting_key===ctx.meeting_key && !live.standby && !live.speaking &&
-              Array.isArray(live.agenda) && live.current===live.agenda.length-1 && live.agenda[live.current]?.id===from;
-          };
-          finishing=true;render();
-          Promise.resolve(opts.finish(target,same)).finally(async()=>{await poll();finishing=false;render();});
-        }
-        return;
-      }
+      if(action==='finish'){finishHere(target);return;}
       if (action === 'aside') {
         if(opts.inlineEditor){selectHere(cues()[index()]);return}
         try { opts.toggleAside?.(); } catch (_) { /* 布局开关失败不阻断运行 */ }
@@ -466,8 +470,8 @@
         const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':'';
         return {cue,rundown:opts.runContext?.()?.rundown_id||'',next:valid?liveNext(list,i):null,
           minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:!!snap.busy,notice:problem,
-          run:()=>{
-            if(action==='finish'){if(!finish.hidden&&!finish.disabled)finish.click();}
+          run:afterFinish=>{
+            if(action==='finish')finishHere(finish,afterFinish);
             else if(action&& !advance.hidden&&!advance.disabled)advance.click();
           }};
       },
