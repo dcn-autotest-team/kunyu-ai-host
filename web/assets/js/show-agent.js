@@ -1195,18 +1195,26 @@
     // 租约过期以服务端预检为准（快照可能保留上次租约），不按本机时间或后台可见性猜测。
     function idlePersonalHome(state, scene = 'avatar_live', inherited = false) {
         const {avatar, meeting, stage, preflight} = state || {};
-        // 资料 TAKE 可和黑场一起从盘恢复。必须仍按节目真值隐藏资料；
-        // 仅第一份空场同版快照中的既有资料不作为本机正在输出的证据。
-        const graphic = state?.graphic?.program;
-        const storedGraphic = inherited && scene === 'blackout' && state?.lease === null
-            && meeting?.state === null && !!graphic?.id && Number.isSafeInteger(graphic.taken_at);
         const ended = scene === 'blackout' && (
             (meeting?.state === 'cancelled' && meeting.phase === null) ||
             (['closed', 'ended', 'failed'].includes(meeting?.state)
                 && [null, 'closed', 'ended', 'failed'].includes(meeting.phase)));
-        return personalHomeSurface() && meeting?.running === false
-            && (ended || (meeting.state === null && meeting.phase === null
-                && meeting.starts_at === null && meeting.program_session_id === null))
+        const emptyMeeting = meeting?.state === null && meeting.phase === null
+            && meeting.starts_at === null && meeting.program_session_id === null;
+        // 预备会保留以 instance_id 占位的节目号，即使取消也不代表真的开过场。
+        // 其他节目 ID、缺少开场证明、已有开场时间则不能推定只是预约。
+        const cancelledBeforeStart = meeting?.state === 'cancelled' && meeting.phase === null
+            && meeting.started_at === null
+            && (meeting.program_session_id === null
+                || (typeof meeting.instance_id === 'string' && meeting.instance_id.length > 0
+                    && meeting.program_session_id === meeting.instance_id));
+        // 只用首次同版的空场基线；旧存档可没有 taken_at。真实黑场继续遮住资料。
+        const graphic = state?.graphic?.program;
+        const storedGraphic = inherited && scene === 'blackout' && state?.lease === null
+            && (emptyMeeting || cancelledBeforeStart)
+            && typeof graphic?.id === 'string' && graphic.id.length > 0
+            && (graphic.taken_at === undefined || Number.isSafeInteger(graphic.taken_at));
+        return personalHomeSurface() && meeting?.running === false && (ended || emptyMeeting)
             && state.program?.scene === scene && (graphic === null || storedGraphic)
             && avatar?.desired === 'disconnected' && avatar.conn === 'idle' && avatar.sessionid === null
             && avatar.speaking === false && avatar.recording === false && avatar.video?.presented === false

@@ -373,6 +373,42 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         await self.page.wait_for_function('ShowAgent.status().accepted')
         self.assertTrue(await self.page.locator('#showBlackout').is_visible())
 
+    async def test_idle_cancelled_appointment_cannot_trap_home_behind_old_material(self):
+        await self._issue('lease_acquire')
+        await self._issue('display_set', bigscreen=True)
+        await self._issue('graphic_preview', text='PRIVATE-CANCELLED-FIXTURE', title='Fixture', layout='full')
+        await self._issue('graphic_take')
+        await self._issue('program_set', scene='blackout')
+        await self._issue('lease_release')
+        self.state.update_meeting({'running': False, 'state': 'cancelled', 'phase': None,
+                                   'starts_at': 1899999999999, 'started_at': None,
+                                   'instance_id': 'prepared-local', 'program_session_id': 'prepared-local'})
+        # Older on-disk graphic snapshots may predate the timestamp.
+        prior = self.state._graphic['program']
+        self.assertIsNotNone(prior.pop('taken_at'))
+        retained = self.state.snapshot()
+        bridge = self.app[SHOW_STAGE]
+        await self.open_home(self.server_url('/index.html'))
+        await self.page.wait_for_function('ShowAgent.status().accepted')
+        await self._use_home()
+        self.assertNotIn('PRIVATE-CANCELLED-FIXTURE', await self.page.locator('body').inner_text())
+        self.assertFalse((await bridge.push_confirmed_output(retained))['acked'])
+
+        # Local projection owns the same blackout; simply leaving it cannot
+        # reveal the underlay. Real same-version takeover still paints it.
+        await self.page.locator('button.brand').click()
+        await self.page.locator('#showBlackout').wait_for()
+        self.assertTrue((await bridge.push_confirmed_output(retained))['acked'])
+        await self.page.keyboard.press('Escape')
+        await self._use_home()
+        self.assertNotIn('PRIVATE-CANCELLED-FIXTURE', await self.page.locator('body').inner_text())
+        await self._issue('lease_acquire', deliver=bridge)
+        await self.page.locator('#showBlackout').wait_for()
+        await self.open_home(self.server_url('/index.html?show_control=1'))
+        await self.page.locator('#showBlackout').wait_for()
+        self.assertNotIn('PRIVATE-CANCELLED-FIXTURE', await self.page.locator('body').inner_text())
+        self.assertEqual(self.state.snapshot()['graphic']['program'], retained['graphic']['program'])
+
     async def test_refused_home_not_assigned_to_missing_stage(self):
         await self._issue('lease_acquire', ttl_sec=90)
         await self._issue('display_set', bigscreen=True)
