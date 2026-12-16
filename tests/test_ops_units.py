@@ -96,6 +96,24 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('place_env_template "$REPO_DIR/deploy/systemd/storage.env.example"', text)
 
 
+class AppLogUnitTest(unittest.TestCase):
+    def test_only_explicit_opt_in_can_rotate_app_log(self):
+        from tests.verify_app_logrotate import isolated_config
+        self.assertTrue(isolated_config().startswith('"app.log" {'))
+        name = "kunyu-app-logrotate"
+        self.assertNotIn(name, INSTALLER.read_text(encoding="utf-8"))
+        timer = _unit(name + ".timer")
+        self.assertIn("OnUnitInactiveSec=15min", timer)
+        self.assertIn("Unit=kunyu-app-logrotate.service", timer)
+        service = _unit(name + ".service")
+        self.assertIn("StateDirectory=kunyu-app-logrotate", service)
+        self.assertIn("ReadWritePaths=/root/kunyu-app/logs", service)
+        self.assertEqual([s.strip() for s in service.splitlines() if s.strip().startswith("Exec")], [
+            "ExecStart=/usr/sbin/logrotate --state /var/lib/kunyu-app-logrotate/status "
+            "/etc/kunyu-ops/kunyu-app-logrotate.conf",
+        ])
+
+
 class PublicEntryCheckUnitTest(unittest.TestCase):
     """#256：自环探针接进现有 ops timer，跳闸口径与 RUNBOOK 入口一起钉住。"""
 
