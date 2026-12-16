@@ -1820,16 +1820,15 @@
                     </div>
                     <div class="kt-hint">现场用麦克风，线上选电脑声音。也可<button type="button" class="kt-link kt-link-btn" onclick="document.getElementById('testFile').click()">用一段录音试一遍</button>。</div>
                     <details class="kt-host-fold" id="offlineWavTrial" hidden>
-                        <summary>录音试跑<span>检查能否区分发言人</span></summary>
+                        <summary>录音试跑<span>按发言人转写</span></summary>
                         <p id="offlineWavNote" class="kt-hint" role="status" aria-live="polite"></p>
-                        <button id="offlineWavRetry" class="kt-btn kt-btn-secondary" type="button" hidden>重新检查</button>
                         <template>
                             <div id="offlineWavOptions">
                                 <label class="kt-hint" for="offlineWavFile">选择 WAV（16 kHz、单声道、16 位 PCM，最多 10 MB，约 5 分钟）</label>
                                 <input id="offlineWavFile" type="file" accept=".wav,audio/wav,audio/x-wav">
                                 <p class="kt-hint">只选有权处理的录音。确认后上传到本系统服务器离线处理，不外发、不保存原音、不写入会议纪要。</p>
                                 <p class="kt-hint">发言人只显示匿名编号；短句或连续发言可能只转写文字。</p>
-                                <button id="offlineWavRun" class="kt-btn kt-btn-secondary" type="button" disabled>同意上传并试跑</button>
+                                <button id="offlineWavRun" class="kt-btn kt-btn-secondary" type="button" disabled>选择录音并试跑</button>
                             </div>
                         </template>
                         <pre id="offlineWavResult" aria-label="本次试跑文字记录" hidden></pre>
