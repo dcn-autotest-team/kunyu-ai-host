@@ -11,29 +11,39 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 PAGES = ("index-en.html", "admin-en.html", "avatar-en.html", "avatars-en.html", "tts/index-en.html")
 
 # Check actual boxes, not theoretical ::after areas that can overlap a neighbour.
+# The native checkbox itself may stay small: its 44×44 label is the real target.
 AUDIT = """() => {
     const visible = el => el.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) &&
         el.getBoundingClientRect().width && el.getBoundingClientRect().height;
-    const small = el => {
-        const {width, height} = el.getBoundingClientRect();
-        return width < 44 || height < 44;
-    };
-    const issues = [];
+    const result = {total: 0, lt44: 0, lt24: 0, minTextPx: 12, issues: [], overflow: []};
     for (const el of document.querySelectorAll(
         'button, a[href], input:not([type=hidden]), select, textarea, [role=button], label[for], summary'
     )) {
-        if (!visible(el) || !small(el)) continue;
+        if (!visible(el)) continue;
+        result.total++;
+        const {width, height} = el.getBoundingClientRect();
         const label = el.type === 'checkbox' && el.closest('label');
-        if (!label || small(label)) issues.push(el.outerHTML.slice(0, 90));
+        if (label && label.getBoundingClientRect().width >= 44 &&
+            label.getBoundingClientRect().height >= 44) continue;
+        if (width < 24 || height < 24) result.lt24++;
+        if (width < 44 || height < 44) {
+            result.lt44++;
+            result.issues.push('target: ' + el.outerHTML.slice(0, 90));
+        }
     }
     for (const el of document.body.querySelectorAll('*')) {
-        if (visible(el) && parseFloat(getComputedStyle(el).fontSize) < 12 &&
+        if (!visible(el)) continue;
+        const fs = parseFloat(getComputedStyle(el).fontSize);
+        if (fs < result.minTextPx &&
             [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
-            issues.push('small text: ' + el.outerHTML.slice(0, 90));
+            result.minTextPx = fs;
+        if (fs < 12 && [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
+            result.issues.push('small text: ' + el.outerHTML.slice(0, 90));
     }
     for (const el of document.querySelectorAll('html, #voiceListContainer'))
-        if (el.scrollWidth > el.clientWidth + 1) issues.push('overflow: ' + (el.id || el.tagName));
-    return issues;
+        if (el.scrollWidth > el.clientWidth + 1)
+            result.overflow.push('overflow: ' + (el.id || el.tagName));
+    return result;
 }"""
 
 
@@ -58,8 +68,9 @@ class EnglishTouchBrowser(unittest.TestCase):
             return route.fulfill(json={"voices": ["Preset"], "uploaded_voices": [
                 {"name": f"Voice-{i}", "ref_text": "Sample" * 12} for i in range(16)]})
         if path.startswith("api/"):
-            data = {"avatars": [{"avatar_id": "test", "name": "Sample", "status": "completed"}],
-                    "tasks": [{"task_id": "1", "avatar_id": "test", "model_type": "wav2lip",
+            data = {"avatars": [{"avatar_id": f"avatar-{i}", "name": f"Sample {i}",
+                                 "status": "completed"} for i in range(14)],
+                    "tasks": [{"task_id": "1", "avatar_id": "avatar-0", "model_type": "wav2lip",
                                "status": "completed", "created_at": 1700000000}]}
             return route.fulfill(json={"code": 0, "data": data})
         if path == "VERSION":
@@ -84,7 +95,7 @@ class EnglishTouchBrowser(unittest.TestCase):
                             page.goto(base + name + "?theme=" + theme)
                             expect(page.locator("html")).to_have_attribute("data-theme", theme)
                             if name == "avatars-en.html":
-                                expect(page.locator("#avatarGrid .card-actions")).to_be_visible()
+                                expect(page.locator("#avatarGrid .card-actions")).to_have_count(14)
                             if name == "avatar-en.html":
                                 expect(page.locator("#taskList .badge")).to_be_visible()
                             if name == "tts/index-en.html":
@@ -92,10 +103,37 @@ class EnglishTouchBrowser(unittest.TestCase):
                                 page.select_option("#synthTaskType", "VoiceDesign")
                                 page.select_option("#synthTaskType", "Base")
                             page.evaluate("document.fonts.ready")
-                            self.assertEqual([], page.evaluate(AUDIT))
+                            self.assert_baseline(page, name)
+                            self.check_known_text(page, name)
+                            if name == "avatar-en.html":
+                                page.locator('a[data-bs-toggle="collapse"]').click()
+                                expect(page.locator("#advancedParams")).to_be_visible()
+                                self.assert_baseline(page, name + " (advanced open)")
                             if name == "tts/index-en.html":
                                 self.check_voice_actions(page, width == 390)
                             self.assertEqual([], self.unexpected)
+
+    def assert_baseline(self, page, label):
+        res = page.evaluate(AUDIT)
+        self.assertGreater(res["total"], 0, label)
+        self.assertEqual([], res["issues"], label)
+        self.assertEqual(0, res["lt44"], label)
+        self.assertEqual(0, res["lt24"], label)
+        self.assertEqual([], res["overflow"], label)
+        self.assertGreaterEqual(res["minTextPx"], 12, label)
+
+    def check_known_text(self, page, name):
+        # #493: these were the 11px/11.2px status labels called out by QA.
+        selectors = {".session-badge", ".en-sid"} if name == "index-en.html" else set()
+        if name == "tts/index-en.html":
+            sizes = page.locator(".badge-uploaded").evaluate_all(
+                "els => els.map(e => parseFloat(getComputedStyle(e).fontSize))")
+            self.assertEqual(16, len(sizes))
+            self.assertTrue(min(sizes) >= 12, sizes)
+        for selector in selectors:
+            loc = page.locator(selector).first
+            self.assertGreaterEqual(
+                float(loc.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")), 12, selector)
 
     def check_voice_actions(self, page, touch):
         row = page.locator(".voice-table tbody tr").last
