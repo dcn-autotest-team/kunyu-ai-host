@@ -30,11 +30,14 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import math
 import re
 import statistics
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable, Optional
@@ -51,7 +54,7 @@ _YIELD = re.compile(r"\[HOST\] yield floor: (.*)")
 _TTS_POST = re.compile(r"OmniTTS POST .*?text=(.*)")
 _NOTIFY = re.compile(r"notify:(\{.*\})")
 _RESYNC = re.compile(r"video resync drops=(\d+)/(\d+) lag>")
-_FPS = re.compile(r"actual avg final fps:(\d+\.\d+)")
+_FPS = re.compile(r"actual avg final fps:([0-9]{1,16}\.[0-9]{1,12})(?=\s|fps\b|$)")
 _MEETING_START = re.compile(r"\[HOST\] runner started.*?session=([^\s]+)")
 _MEETING_STOP = re.compile(r"\[HOST\] runner stopped")
 # 门禁/E2E 用的合成会议 run_id；这些会话不算“真实使用”，统计时排除。
@@ -67,6 +70,47 @@ RESYNC_DROPS_ALERT = 30
 
 
 @dataclass
+class FpsStats:
+    """每条发送端日志是 100 帧/耗时；累积耗时而非保存所有帧率。"""
+    count: int = 0
+    invalid: int = 0
+    minimum: Optional[float] = None
+    rate_sum: Decimal = Decimal(0)
+    seconds: Decimal = Decimal(0)
+
+    def append(self, rate: Optional[float]) -> None:
+        if rate is None or not math.isfinite(rate) or rate < 0:
+            self.invalid += 1
+            return
+        self.count += 1
+        self.minimum = rate if self.minimum is None else min(self.minimum, rate)
+        # 按日志十进制精度累加，避免同一批样本因排列顺序导致末位取整反转。
+        value = Decimal(str(rate))
+        with localcontext() as ctx:
+            ctx.prec, ctx.rounding = 56, ROUND_HALF_EVEN
+            self.rate_sum += value
+            if rate:
+                self.seconds += 100 / value
+
+    def average(self) -> Optional[float]:
+        if not self.count:
+            return None
+        # 零速率保留为掉帧，不可跳过它后再计算出健康的平均值。
+        if self.minimum == 0:
+            return 0.0
+        # 先去除循环除法的末尾误差；否则精确落在第 5 位半数的值会翻边。
+        with localcontext() as ctx:
+            ctx.prec, ctx.rounding = 56, ROUND_HALF_EVEN
+            rate = 100 * self.count / self.seconds
+            return float(round(round(rate, 18), 4))
+
+    def sample_mean(self) -> Optional[float]:
+        with localcontext() as ctx:
+            ctx.prec, ctx.rounding = 56, ROUND_HALF_EVEN
+            return float(round(self.rate_sum / self.count, 4)) if self.count else None
+
+
+@dataclass
 class WindowStats:
     start: datetime
     end: datetime
@@ -78,7 +122,7 @@ class WindowStats:
     notify_start: list[tuple] = field(default_factory=list)  # (ts, speech_id)
     notify_end: list[tuple] = field(default_factory=list)
     resync_drops: list[int] = field(default_factory=list)
-    fps: list[float] = field(default_factory=list)
+    fps: FpsStats = field(default_factory=FpsStats)
     gate_windows: int = 0
 
     # ── 派生指标 ─────────────────────────────────────────────
@@ -136,8 +180,10 @@ class WindowStats:
             bad = [g for g in gaps if g > NOTIFY_GAP_ALERT_SEC]
             if bad:
                 out.append(f"播报段间停顿 >{NOTIFY_GAP_ALERT_SEC}s：{len(bad)} 次，最大 {max(bad):.1f}s")
-        if self.fps and min(self.fps) < MIN_FPS_ALERT:
-            out.append(f"渲染掉帧：最低 {min(self.fps):.1f}fps")
+        if self.fps.minimum is not None and self.fps.minimum < MIN_FPS_ALERT:
+            out.append(f"渲染掉帧：最低 {self.fps.minimum:.1f}fps")
+        if self.fps.invalid:
+            out.append(f"帧率样本异常：{self.fps.invalid} 条，不可据此验收")
         if self.resync_drops and max(self.resync_drops) >= RESYNC_DROPS_ALERT:
             out.append(f"画面追帧丢帧：单次最多 {max(self.resync_drops)} 帧")
         return out
@@ -170,7 +216,11 @@ class WindowStats:
             "playback": {
                 "speech_gaps_gt_0_5s": sum(1 for g in gaps if g > NOTIFY_GAP_ALERT_SEC),
                 "speech_gap_max_s": round(max(gaps), 3) if gaps else 0.0,
-                "fps_min": min(self.fps) if self.fps else None,
+                "fps_min": self.fps.minimum,
+                "fps_avg": self.fps.average(),
+                "fps_sample_mean": self.fps.sample_mean(),
+                "fps_samples": self.fps.count,
+                "fps_invalid": self.fps.invalid,
                 "resync_drops_max": max(self.resync_drops) if self.resync_drops else 0,
             },
             "alerts": self.alerts(),
@@ -178,8 +228,12 @@ class WindowStats:
         }
 
 
-def _parse_ts(raw: str) -> datetime:
-    return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S,%f")
+def _parse_ts(raw: str) -> Optional[datetime]:
+    # _TS 已限定固定格式。3.10 只接受小数点，不能直接传毫秒逗号。
+    try:
+        return datetime.fromisoformat(raw.replace(",", "."))
+    except ValueError:
+        return None  # 日志损坏，不能借用上一条的时间，也不能中断整轮。
 
 
 def _log_files(log_dir: Path) -> list[Path]:
@@ -201,7 +255,7 @@ def clock_offset(log_dir: Path) -> timedelta:
     for path in list(reversed(_log_files(log_dir)))[:2]:
         try:
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
-                tail_lines = handle.readlines()[-400:]
+                tail_lines = deque(handle, maxlen=400)
         except OSError:
             continue
         for line in tail_lines:
@@ -209,6 +263,8 @@ def clock_offset(log_dir: Path) -> timedelta:
             if not m:
                 continue
             ts = _parse_ts(m.group(1))
+            if ts is None:
+                continue
             hours = round((ts - now_utc).total_seconds() / 3600.0)
             if -14 <= hours <= 14:
                 votes[hours] += 1
@@ -254,8 +310,9 @@ def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
                 yield ts, "notify", event
         elif m_resync := _RESYNC.search(body):
             yield ts, "resync", int(m_resync.group(1))
-        elif m_fps := _FPS.search(body):
-            yield ts, "fps", float(m_fps.group(1))
+        elif "actual avg final fps:" in body:
+            m_fps = _FPS.search(body)
+            yield ts, "fps", float(m_fps.group(1)) if m_fps else None
 
 
 def _gate_windows(log_dir: Path, start: datetime, until: datetime,
@@ -277,6 +334,11 @@ def _gate_windows(log_dir: Path, start: datetime, until: datetime,
                 continue
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
                 for line in handle:
+                    # 四小时回看只用于识别会话边界和门禁标记。其余行留给
+                    # iter_events 按原窗口解析，不要为它们再次构造 datetime。
+                    if "[HOST] runner " not in line and not (
+                            current and any(mark in line for mark in _GATE_MARKERS)):
+                        continue
                     m = _TS.match(line)
                     ts = _parse_ts(m.group(1)) if m else None
                     if ts is None or ts > until or ts < boundary_floor:
@@ -359,10 +421,15 @@ def print_report(stats: WindowStats) -> None:
     tts = summary["tts"]
     print(f"  播报：TTS 请求 {tts['requests']} 次，请求间隔中位 {tts['request_gap_p50_s']}s")
     play = summary["playback"]
+    fps_min = f"{play['fps_min']}fps" if play["fps_min"] is not None else "n/a"
+    fps_avg = f"{play['fps_avg']}fps" if play["fps_avg"] is not None else "n/a"
     print(f"  音轨：段间停顿 >0.5s {play['speech_gaps_gt_0_5s']} 次（最大 {play['speech_gap_max_s']}s）"
-          f"；最低 {play['fps_min'] or 'n/a'}fps；追帧丢帧最多 {play['resync_drops_max']} 帧")
+          f"；最低 {fps_min}；按时长加权 {fps_avg}（{play['fps_samples']} 个样本）"
+          f"；追帧丢帧最多 {play['resync_drops_max']} 帧")
     if summary["alerts"]:
         print("  ⚠ " + "；".join(summary["alerts"]))
+    elif not play["fps_samples"]:
+        print("  本窗口无发帧样本，不能判断是否掉帧")
     else:
         print("  ✓ 本窗口未发现切段/接话/掉帧异常")
 
@@ -408,6 +475,9 @@ def run_follow(window: int, out_dir: Path, log_dir: Path,
                              f"，TTS {summary['tts']['requests']} 请求"
                              f"，停顿>0.5s {summary['playback']['speech_gaps_gt_0_5s']}"
                              f"，fps_min {summary['playback']['fps_min']}"
+                             f"，fps_avg {summary['playback']['fps_avg']}"
+                             f"，fps_samples {summary['playback']['fps_samples']}"
+                             f"，fps_invalid {summary['playback']['fps_invalid']}"
                              f"，alerts {len(summary['alerts'])}\n")
                 for alert in summary["alerts"]:
                     handle.write(f"  ⚠ {alert}\n")
