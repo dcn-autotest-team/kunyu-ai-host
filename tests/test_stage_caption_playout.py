@@ -62,6 +62,20 @@ class StageCaptionPlayout(unittest.TestCase):
             window.say=(status,text,id,more={})=>displaySubtitle({status,text,_remote_speech_id:id,...more});
         }""")
 
+    def test_xiaotai_aliases_share_one_presenter_without_rewriting_user_words(self):
+        p = self.p
+        result = p.evaluate("""() => {
+            const aliases = ['host', 'assistant', 'tts', '鲲语', '小泰'];
+            for (const name of aliases) recordCaption('鲲语是什么？', name);
+            recordCaption('小泰和鲲语是什么关系？', '张鲲语');
+            return {labels: aliases.map(n => [KunyuCaption.speakerName(n),
+                        captionSpeakerInitial(n), captionSpeakerColor(n)]),
+                    entries: _capHistory.map(e => [e.speaker, e.text])};
+        }""")
+        self.assertEqual(result["labels"], [["小泰", "泰", "#E11D2E"]] * 5)
+        self.assertEqual(result["entries"], [
+            ["小泰", "鲲语是什么？"], ["张鲲语", "小泰和鲲语是什么关系？"]])
+
     def test_queued_cancel_late_and_project_do_not_commit_unplayed_tail(self):
         p=self.p
         p.evaluate("""() => {openCaptionDrawer();say('queued','尚未开始',3);
@@ -290,7 +304,7 @@ class StageCaptionPlayout(unittest.TestCase):
             return {speaker:el.querySelector('.bc-speaker')?.textContent,visible:getComputedStyle(el).display!=='none',
             lines:text?Math.round(text.getBoundingClientRect().height/parseFloat(getComputedStyle(text).lineHeight)):0,
             width:document.documentElement.scrollWidth};}""")
-        self.assertEqual(report["speaker"],"鲲语")
+        self.assertEqual(report["speaker"],"小泰")
         self.assertTrue(report["visible"])
         self.assertIn(report["lines"],(1,2))
         self.assertLessEqual(report["width"],w)
@@ -343,7 +357,7 @@ class StageCaptionPlayout(unittest.TestCase):
             displaySubtitle({speaker:'host',text:'仅供资料',_display_full:true});
             displaySubtitle({speaker:'host',text:'无起点的新版稿',_remote_speech_id:41});}""")
         self.assertEqual(p.evaluate("_capHistory.map(e=>[e.speaker,e.text])"),
-                         [["说话人 2","老协议的定稿"],["鲲语","同样应该进历史"]])
+                         [["说话人 2","老协议的定稿"],["小泰","同样应该进历史"]])
         self.assertEqual(p.locator("#bigscreenCaption .bc-text").text_content(),"仍在说")
         self.assertTrue(p.evaluate("ShowAgent.status().speaking"))
 

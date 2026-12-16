@@ -1661,7 +1661,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261215-entry-gate">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261216-tai-silver">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 <style>
@@ -1806,7 +1806,7 @@
                         <span class="kt-vs-alert" id="videoStatusAlert" aria-hidden="true">
                             <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
                         </span>
-                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒鲲语</div>
+                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒小泰</div>
                         <div class="kt-vs-sub" id="videoStatusSub">正在连接画面…</div>
                         <div class="kt-vs-wait" id="videoStatusWait"></div>
                         <div class="kt-vs-bar" id="videoStatusBar" aria-hidden="true"><i></i></div>
@@ -1919,7 +1919,7 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
-    <script src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
+    <script src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
     <header class="home-voice-header">
         <h2 id="homeVoiceTitle">和 AI 对话</h2>
         <div class="home-voice-header-actions">
@@ -1931,36 +1931,13 @@
     </header>
     <div class="home-voice-stage">
         <div class="home-voice-avatar">
-            <!-- 立体主梁与栅片在画布中旋转；站内原字标单独定位，始终正对观众。 -->
             <div class="home-voice-wings" aria-hidden="true">
                 <canvas class="home-voice-wing hv-rig" width="1" height="1"></canvas>
-                <svg viewBox="0 0 720 344" focusable="false">
-                    <path class="hv-still" d="M19 89C77 151 230 100 310 166C209 126 81 188 19 89ZM701 89C643 151 490 100 410 166C511 126 639 188 701 89Z" fill="url(#hvBadge)"/>
-                    <defs>
-                        <linearGradient id="hvBadge" x2=".18" y2="1">
-                            <stop stop-color="#e9edf3"/><stop offset=".31" stop-color="#7f8c9f"/>
-                            <stop offset=".68" stop-color="#242d3a"/><stop offset="1" stop-color="#a6b3bb"/>
-                        </linearGradient>
-                        <linearGradient id="hvEnamel" x2=".06" y2="1">
-                            <stop stop-color="#495460"/><stop offset=".5" stop-color="#161b23"/>
-                            <stop offset=".55" stop-color="#070b14"/><stop offset="1" stop-color="#252b35"/>
-                        </linearGradient>
-                    </defs>
-                    <path d="M305 147Q360 143 415 147L410 185Q360 191 310 185Z" fill="url(#hvBadge)"/>
-                    <path d="M307 149Q360 145 413 149L409 181Q360 186 311 181Z" fill="url(#hvEnamel)"/>
-                    <svg x="315" y="156" width="90" height="17" viewBox="0 0 1188 223" overflow="hidden">
-                        <image href="assets/kutai-logo-white.png" width="2221" height="223"/>
-                    </svg>
-                </svg>
-                <svg class="hv-crest hv-voice" viewBox="0 0 720 344" focusable="false">
-                    <path d="M312 221v6m12-14v22m12-26v30m12-25v20m12-42v64m12-42v20m12-25v30m12-26v22m12-14v6"
-                        fill="none" stroke-linecap="round" stroke="var(--kt-red-ink,#e32336)" stroke-width="6"/>
-                </svg>
             </div>
-            <script src="assets/js/home-voice-wings.js?v=20261213-a924-shot2" async fetchpriority="low"></script>
+            <script src="assets/js/home-voice-wings.js?v=20261216-tai-silver" async fetchpriority="low"></script>
             <button type="button" data-next-turn hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>点一下开始说话</span></button>
             <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点一下即可打断</span></button>
-            <p class="home-voice-brand">神州鲲泰</p>
+            <p class="home-voice-brand">T・AI · 小泰</p>
         </div>
         <p role="status"></p>
     </div>
@@ -1976,7 +1953,7 @@
         </button>
     </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261215-transcript&amp;outloud=1&amp;idle_home=1&amp;feedback=1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261215-transcript&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
     <div class="meeting-phase-card">
@@ -2138,7 +2115,7 @@
 </aside>
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
-<script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
+<script src="/assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="/assets/js/stage-https-media.js?v=5&source_frames=1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
@@ -2231,7 +2208,7 @@ function beginOpening(audience = !window.__kunyuStandalone) {
     if (empty) empty.classList.toggle('hide', !audience);
     const status = document.getElementById('videoStatus');
     if (status) { status.classList.remove('is-hiding', 'is-error'); status.classList.toggle('is-on', !audience); }
-    setStatusCopy('正在唤醒鲲语', '正在连接画面…');
+    setStatusCopy('正在唤醒小泰', '正在连接画面…');
     const wait = document.getElementById('videoStatusWait');
     if (wait) { wait.textContent = ''; wait.classList.remove('is-on'); }
     const retry = document.getElementById('videoStatusRetry');
@@ -3256,7 +3233,7 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         if (pc === myPc) { try { myPc.close(); } catch (_) {} pc = null; }
         updateStatus(false);
         setSessionId(null);
-        // 失败后画面区不能继续挂着「正在唤醒鲲语」的等待动效
+        // 失败后画面区不能继续挂着「正在唤醒小泰」的等待动效
         _frameGen++;
         // 冷启动的瞬态失败自动退避重试；终端拒绝/人工断开不重试。
         const coldRetry = !resumeOnlySid && !manualDisconnect && !everConnected && !terminal;
@@ -4098,7 +4075,7 @@ function subtitlePlain(text) {
     return (window.KunyuCaption ? KunyuCaption.toPlain(text) : String(text || ''));
 }
 
-function publicCaptionSpeaker(speaker) { return speaker === '你' ? '会场发言人' : speaker || '鲲语'; }
+function publicCaptionSpeaker(speaker) { return speaker === '你' ? '会场发言人' : KunyuCaption.speakerName(speaker); }
 
 // 显式节目输出与日常监看是不同入口；不能把普通远程观众页变成锁屏。
 const programOutputRequested = new URLSearchParams(location.search).get('program_output') === '1';
@@ -4310,11 +4287,10 @@ function captionSpeakerName(data) {
         const s = String(raw).trim();
         if (s) {
             if (s === 'user' || s === 'guest' || s === '会场' || s === '你') return '你';
-            if (s === 'host' || s === 'assistant' || s === 'tts' || s === '鲲语') return '鲲语';
-            return s;
+            return KunyuCaption.speakerName(s);
         }
     }
-    return KunyuCaption.isAudience(data) ? '你' : '鲲语';
+    return KunyuCaption.isAudience(data) ? '你' : KunyuCaption.presenterName;
 }
 
 // ─── 屏幕资料侧栏（对外统一称会议资料）：数字人读不出来的表格/框图/代码 ─────────
@@ -4878,7 +4854,7 @@ function displaySubtitle(data) {
             recordCaption(text, speaker);
             return;
         }
-        showSubtitleCue(text, speaker, speaker !== '鲲语');
+        showSubtitleCue(text, speaker, !KunyuCaption.isPresenter(speaker));
         recordCaption(text, speaker);
         holdSubtitle(4000);
     } else {
@@ -4913,7 +4889,7 @@ function loadCaptionHistory() {
         return arr.filter(x => x && typeof x.text === 'string' && x.text)
             .map(x => ({
                 t: Number(x.t) || Date.now(),
-                speaker: String(x.speaker || '鲲语'),
+                speaker: KunyuCaption.speakerName(x.speaker),
                 text: String(x.text),
             }))
             .slice(-CAP_HISTORY_MAX);
@@ -4931,7 +4907,7 @@ function saveCaptionHistory() {
 function recordCaption(text, speaker, distinctPlayback = false) {
     const clean = subtitlePlain(text);
     if (!clean) return;
-    const name = String(speaker || '鲲语');
+    const name = KunyuCaption.speakerName(speaker);
     const last = _capHistory[_capHistory.length - 1];
     if (!distinctPlayback && last && last.text === clean && last.speaker === name && Date.now() - last.t < 2000) {
         last.t = Date.now();
@@ -4951,7 +4927,7 @@ function recordCaption(text, speaker, distinctPlayback = false) {
 // 主持人固定品牌红，观众用蓝色；未知/后排发言人从冷色系里哈希取色。
 function captionSpeakerColor(name) {
     const s = String(name || '');
-    if (s === '鲲语') return '#E11D2E';
+    if (KunyuCaption.isPresenter(s)) return '#E11D2E';
     if (s === '你') return '#2563EB';
     let hash = 0;
     for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
@@ -4961,7 +4937,7 @@ function captionSpeakerColor(name) {
 function captionSpeakerInitial(name) {
     const s = String(name || '').trim();
     if (!s) return '?';
-    if (s === '鲲语') return '鲲';
+    if (KunyuCaption.isPresenter(s)) return '泰';
     if (s === '你') return '你';
     const m = s.match(/^说话人\s*(\d+)/);
     if (m) return m[1];
@@ -5248,7 +5224,7 @@ function updateCaptionDraft() {
     if (!list) return;
     let row = document.getElementById('captionDraft');
     const q = (document.getElementById('captionSearch')?.value || '').trim();
-    const speaker = _asrDraft?.speaker || _subSpeaker || '鲲语';
+    const speaker = KunyuCaption.speakerName(_asrDraft?.speaker || _subSpeaker);
     const text = (!_capDrawerOpen || q || _capSpeakerFilter)
         ? '' : (_asrDraft?.text || subtitlePlain(_subChunkRaw.slice(0, Math.max(0, _subVisible))));
     if (!text.trim()) {
@@ -6105,12 +6081,12 @@ initCaptionUi();
 
 </script>
 
-<script src="assets/js/a924-stage-presenter.js?v=20261215-wings"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
-    var legacySrc = '/assets/js/stage-control.js?v=20261209-listen-1';
+    var legacySrc = '/assets/js/stage-control.js?v=20261209-listen-1&xiaotai=1';
     var standalone = forced === '0';
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
@@ -6136,7 +6112,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1&title_cards=1';
+    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

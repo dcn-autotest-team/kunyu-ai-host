@@ -339,6 +339,15 @@ a:hover { color: var(--kt-red-ink); }
 .screens .stage-hidden { margin:0; }
 .screens .stage-hidden[data-pending] { color:var(--kt-text-2); font-weight:400; }
 .screens .live .output-strip { grid-row:1; grid-column:3; }
+/* A 601px tablet can have less room per monitor than a phone. Keep all four
+   touch targets; move the source below them rather than clipping 小泰 to "T…". */
+@media (max-width:820px) {
+ .screens .bar.live { container-type:inline-size; }
+ @container (max-width:330px) {
+  .screens .live .monitor-detail { grid-row:2; grid-column:1 / -1; }
+  .screens .live .monitor-source { white-space:normal; overflow-wrap:anywhere; }
+ }
+}
 .screens .pic.avatar > :is(span,b) { display:none; }
 .screens .pic.avatar { background-color:#121316; }
 .screens .pic:is(.card,.material)::before { display:none; }
@@ -435,8 +444,8 @@ a:hover { color: var(--kt-red-ink); }
 </style>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
-<script defer src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
-<script defer data-director-preview src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
+<script defer src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
+<script defer data-director-preview src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
 <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
 <style id="kt-touch-351">
 /* #351：手机档可点控件命中区 ≥44×44；视觉仍是原来的小药丸/图标，
@@ -538,8 +547,9 @@ a:hover { color: var(--kt-red-ink); }
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
+<script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&amp;pair=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1&amp;pair=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1&amp;pair=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -949,7 +959,7 @@ function paintProgramCaption(){
  const on=!override&&!!c.visible&&String(c.mode||'all')!=='off';
  const age=Date.now()-last?.t;
  clearTimeout(captionTimer);
- const text=on&&age>=0&&age<CAPTION_HOLD_MS&&last?.text?((last.speaker?last.speaker+'：':'')+last.text):'';
+ const text=on&&age>=0&&age<CAPTION_HOLD_MS&&last?.text?((last.speaker?KunyuCaption.speakerName(last.speaker)+'：':'')+last.text):'';
  if(!text){if(box)box.remove();return}
  if(!box){box=el('div','');box.className='prog-caption';n.append(box)}
  if(box.textContent!==text)box.textContent=text;
@@ -964,7 +974,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
  const named=o.kind==='avatar'&&o.avatar;
  const source=$(id+'Source');
  const title=String(o.text||'').trim();
- const label=wings?(id==='program'?'鲲泰双翼':'鲲泰双翼 · 预览'):o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
+ const label=wings?(id==='program'?'T・AI · 小泰':'T・AI · 小泰 · 预览'):o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
  if(source.textContent!==label)source.textContent=source.title=label;
  // 草稿里指定了形象就用它；否则用节目当前启用的形象，不能回退到固定宣传图。
  const avatar=o.kind==='avatar'?(o.avatar||activeAvatar):null;
@@ -979,7 +989,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
  }
  if(o.kind!=='guest'||!o.photo)img?.remove();
  n.setAttribute('aria-label',wings?label:o.text);
- n.style.backgroundImage=wings?'url("assets/a924-stage-poster.webp")':(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
+ n.style.backgroundImage=wings?'url("assets/a924-stage-poster.webp?v=20261216-tai-silver")':(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
 }
 paintDeckMonitor();
  const deckReady=rehearsalOn()&&deckTakeReady();
@@ -1608,7 +1618,7 @@ function selectSource(kind){
        const wrap=el('section',''),head=el('h4','舞台主持画面'),select=el('select',''),commit=button('确认切换',applyPresenter),
          hint=el('small',''),label=el('label','主持画面');
        select.id='stagePresenterChoice';label.htmlFor=select.id;
-       for(const [id,name] of [['native','真人'],[procedural.id,procedural.name]]){
+       for(const [id,name] of [['native','真人'],[procedural.id,'T・AI · 小泰']]){
          const option=el('option',name);option.value=id;select.append(option);
        }
        const planId=rundownId;
@@ -1636,7 +1646,7 @@ function selectSource(kind){
          face.hidden=profileHint.hidden=wings;
          if(avatarDraft&&$('preview').hasAttribute('data-a924-preview')!==wings)paint();
          if(wings&&avatarDraft&&hiddenProfileWouldApply())$('take').disabled=true;
-         const enabled=authorized(),active=current==='native'?'真人':procedural.name;
+         const enabled=authorized(),active=current==='native'?'真人':'T・AI · 小泰';
          select.disabled=busy;
          commit.disabled=busy||reviewing||select.value===current||!enabled;
          // Keep the server's confirmed choice distinct from the operator's retry target.
@@ -1657,7 +1667,7 @@ function selectSource(kind){
              if(r.state?.display&&(r.state.display.presenter||procedural.id)===previous)failedAt=previous;
              throw Error('未收到主舞台画面确认');
            }
-           rememberChoice(presenter);touched=!!expected;note(presenter==='native'?'已切回真人':'鲲泰双翼已上屏','stage');
+           rememberChoice(presenter);touched=!!expected;note(presenter==='native'?'已切回真人':'T・AI · 小泰已上屏','stage');
          }catch(err){failedAt||='unknown';note(err.message,'error',err.name==='AbortError'||/Failed to fetch|NetworkError|network error|Load failed/i.test(err.message)?'切换未确认，请先核对大屏':err.message)}finally{busy=false;syncPresenter();}}
        select.onchange=()=>{
          failedAt='';touched=true;
@@ -1665,7 +1675,7 @@ function selectSource(kind){
          syncPresenter();paint();refreshGraphicGate();syncPresenter();
        };select.onfocus=syncPresenter;
        wrap.className='host-surface-choice';
-       const poster=el('img','');poster.src='assets/a924-stage-poster.webp';poster.alt='鲲泰双翼';poster.width=144;poster.height=81;
+       const poster=el('img','');poster.src='assets/a924-stage-poster.webp?v=20261216-tai-silver';poster.alt='T・AI · 小泰';poster.width=144;poster.height=81;
        hint.setAttribute('role','status');wrap.append(head,poster,label,select,commit,hint);
        library.prepend(wrap);
        syncPresenter();
@@ -1718,7 +1728,7 @@ function selectSource(kind){
          JSON.stringify(preparedHost())===JSON.stringify(saved)?saved:null;
        voice.select.dispatchEvent(new Event('change'));
        choose(preset,false);
-       const summary=el('strong','已沿用彩排：'+(wings?'鲲泰双翼':preset.name)+' · '+voiceLabel);
+       const summary=el('strong','已沿用彩排：'+(wings?'T・AI · 小泰':preset.name)+' · '+voiceLabel);
        summary.id='rehearsalHostSummary';tools.prepend(summary);
        const more=el('details',''),caption=el('summary','更多 · 临时更换');
        more.append(caption,face,voice.group,library);tools.append(more);

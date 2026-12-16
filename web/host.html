@@ -1648,7 +1648,7 @@
                     <div class="kt-section-title">
                         <span class="kt-icon-tile"><svg class="kt-icon" aria-hidden="true"><use href="#i-video"/></svg></span>
                         <div>
-                            <div class="kt-card-title">鲲语画面</div>
+                            <div class="kt-card-title">小泰画面</div>
                             <div class="kt-card-sub">实时画面</div>
                         </div>
                     </div>
@@ -1715,7 +1715,7 @@
                         <span class="kt-vs-alert" id="videoStatusAlert" aria-hidden="true">
                             <svg class="kt-icon" aria-hidden="true"><use href="#i-alert"/></svg>
                         </span>
-                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒鲲语</div>
+                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒小泰</div>
                         <div class="kt-vs-sub" id="videoStatusSub">正在连接画面…</div>
                         <div class="kt-vs-wait" id="videoStatusWait"></div>
                         <div class="kt-vs-bar" id="videoStatusBar" aria-hidden="true"><i></i></div>
@@ -2105,7 +2105,7 @@
         <span class="hmb-more" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></span>
     </button>
     <div class="hmb-actions">
-        <button type="button" class="hmb-btn" id="hostMobileInterrupt" aria-label="打断鲲语发言">
+        <button type="button" class="hmb-btn" id="hostMobileInterrupt" aria-label="打断小泰发言">
             <svg class="kt-icon" aria-hidden="true"><use href="#i-hand"/></svg><span class="hmb-btn-label">打断</span>
         </button>
         <button type="button" class="hmb-btn is-primary" id="hostMobileAdvance" aria-label="推进到下一项议程">
@@ -2135,14 +2135,14 @@
         <div class="host-mobile-drawer-body" id="hostMobileDrawerBody"></div>
     </section>
 </div>
-<script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
+<script src="/assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
-<script src="/assets/minutes-doc.js"></script>
+<script src="/assets/minutes-doc.js?v=20261216-xiaotai-1"></script>
 <script src="/assets/js/host-brief.js?v=20261215-333"></script>
 <script src="/assets/js/wav-rehearsal.js?v=20261216-492"></script>
-<script src="assets/js/kickoff-core.js"></script>
+<script src="assets/js/kickoff-core.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
@@ -2483,18 +2483,17 @@ function holdStageCaption(ms) {
     _capTimer = setTimeout(clearStageCaptionNow, ms);
 }
 
-// 说话人：事件里带 speaker/source 就用它，用户声道回落“会场”，其余按鲲语
+// 说话人：事件里带 speaker/source 就用它，用户声道回落“会场”，其余按小泰
 function captionSpeakerLabel(d) {
     const raw = d && (d.speaker || d.source);
     if (raw) {
         const s = String(raw).trim();
         if (s) {
             if (s === 'user' || s === 'guest' || s === '会场') return '会场';
-            if (s === 'host' || s === 'assistant' || s === 'tts' || s === '鲲语') return '鲲语';
-            return s;
+            return KunyuCaption.speakerName(s);
         }
     }
-    return d && d.from === 'user' ? '会场' : '鲲语';
+    return d && d.from === 'user' ? '会场' : KunyuCaption.presenterName;
 }
 
 // 字幕槽位固定：final 常驻一条，partial 单独一行；字号不做动态缩放
@@ -2559,7 +2558,7 @@ function renderStageCaption() {
     fin.textContent = '';
     const by = document.createElement('span');
     by.className = 'caption-speaker';
-    by.textContent = _capSpeaker || '鲲语';
+    by.textContent = KunyuCaption.speakerName(_capSpeaker);
     const body = document.createElement('span');
     body.className = 'caption-text';
     body.textContent = layout.text;
@@ -2628,7 +2627,7 @@ function appendStageCaption(text, speaker) {
         _capBuf += '\n';
     }
     _capBuf = (_capBuf + String(text)).slice(-800);
-    _capSpeaker = speaker || _capSpeaker || '鲲语';
+    _capSpeaker = KunyuCaption.speakerName(speaker || _capSpeaker);
     _capAt = now;
     clearTimeout(_capTimer);
     _capTimer = null;
@@ -2637,7 +2636,7 @@ function appendStageCaption(text, speaker) {
 }
 
 // 整句替换（轮询兜底、用户 final 用）：清掉上一条再上屏
-// 旧轮询只传固定的“会场”/“鲲语”；媒体事件显式传来源，不按姓名推断。
+// 旧轮询只传固定的“会场”/“小泰”；媒体事件显式传来源，不按姓名推断。
 function showStageCaption(text, speaker, fromUser = speaker === '会场') {
     const cap = stageCaptionEl();
     if (cap) cap.dataset.captionSource = fromUser ? 'user' : 'host';
@@ -2647,7 +2646,7 @@ function showStageCaption(text, speaker, fromUser = speaker === '会场') {
         return;
     }
     _capBuf = String(text);
-    _capSpeaker = speaker || '鲲语';
+    _capSpeaker = KunyuCaption.speakerName(speaker);
     _capAt = Date.now();
     _capVisible = _capBuf.length;
     clearTimeout(_capTimer);
@@ -3376,7 +3375,7 @@ function beginOpening(silent) {
     const status = document.getElementById('videoStatus');
     status.classList.remove('is-hiding', 'is-error');
     status.classList.add('is-on');
-    setStatusCopy(silent ? '正在重新连接画面' : '正在唤醒鲲语',
+    setStatusCopy(silent ? '正在重新连接画面' : '正在唤醒小泰',
         silent ? '会议不会中断，转写和议程都会保留' : '正在连接画面…');
     const wait = document.getElementById('videoStatusWait');
     if (wait) { wait.textContent = ''; wait.classList.remove('is-on'); }
@@ -5292,9 +5291,9 @@ function runStateText(brain, data) {
     if (!brain) return '还没开始主持';
     if (data.mode === 'wav' && data.wav_completed && !data.running) return '本场会议已结束';
     if (brain.state === 'discussing') {
-        if (data.capture === 'none') return brain.speaking ? '鲲语正在说话' : '会议进行中';
+        if (data.capture === 'none') return brain.speaking ? '小泰正在说话' : '会议进行中';
         if (!data.running) return '会议进行中 · 听会中断';
-        return brain.speaking ? '鲲语正在说话' : 'AI 正在主持';
+        return brain.speaking ? '小泰正在说话' : 'AI 正在主持';
     }
     if (brain.state === 'closing') return '正在收尾，准备出纪要';
     if (brain.state === 'closed') return '本场会议已结束';
@@ -5390,7 +5389,7 @@ function updateAiState(brain, data) {
         setAiState('interrupted');
         return;
     }
-    // 先记录新的用户 final（即使鲲语正在说话也要推进 key，避免播完后误判新输入）
+    // 先记录新的用户 final（即使小泰正在说话也要推进 key，避免播完后误判新输入）
     const tr = brain.transcript || [];
     const lastTr = tr[tr.length - 1];
     const trKey = lastTr ? String(lastTr.t || '') + '|' + String(lastTr.text || '') : '';
@@ -6184,7 +6183,7 @@ function renderStatus(data) {
         nowEl.style.display = 'none';
         timeEl.style.display = 'none';
         mini.style.display = 'none';
-        hl.innerHTML = logEmpty('i-bot', '鲲语还没有开口');
+        hl.innerHTML = logEmpty('i-bot', '小泰还没有开口');
         renderTranscript([], '');
         trCount.textContent = '0';
         hlCount.textContent = '0';
@@ -6236,7 +6235,7 @@ function renderStatus(data) {
     const hlNear = !_hlInitialized || isNearBottom(hl);
     hl.innerHTML = '';
     if (hostlog.length === 0) {
-        hl.innerHTML = logEmpty('i-bot', '鲲语还没有开口');
+        hl.innerHTML = logEmpty('i-bot', '小泰还没有开口');
     } else {
         hostlog.forEach(x => {
             const div = document.createElement('div');
@@ -6249,7 +6248,7 @@ function renderStatus(data) {
     _hlInitialized = true;
     hlCount.textContent = String((brain.host_log || []).length);
     // 字幕：优先走 DataChannel 的 TTS start/end；通道未建立时才用轮询兜底。
-    // 轮询兜底时会同时取“鲲语最后一句”和“会场最后一句”，按时间取更晚的一条。
+    // 轮询兜底时会同时取“小泰最后一句”和“会场最后一句”，按时间取更晚的一条。
     const lastHost = (brain.host_log || []).slice(-1)[0];
     const lastUser = stageCaptionEl()?.classList.contains('is-host-only') ? null : (brain.transcript || []).slice(-1)[0];
     const dcOpen = !!(dc && dc.readyState === 'open');
@@ -6257,13 +6256,13 @@ function renderStatus(data) {
         let latest = null;
         if (data.running) {
             if (brain.speaking && lastHost && lastHost.text) {
-                latest = { line: lastHost, speaker: '鲲语' };
+                latest = { line: lastHost, speaker: KunyuCaption.presenterName };
             } else if (lastHost && lastUser) {
                 latest = Number(lastUser.t || 0) >= Number(lastHost.t || 0)
                     ? { line: lastUser, speaker: '会场' }
-                    : { line: lastHost, speaker: '鲲语' };
+                    : { line: lastHost, speaker: KunyuCaption.presenterName };
             } else if (lastHost && lastHost.text) {
-                latest = { line: lastHost, speaker: '鲲语' };
+                latest = { line: lastHost, speaker: KunyuCaption.presenterName };
             } else if (lastUser && lastUser.text) {
                 latest = { line: lastUser, speaker: '会场' };
             }
@@ -7417,7 +7416,7 @@ if (!referenceMode) startPolling();
 <script>
 if (baselineMode) {
     const player = document.createElement('script');
-    player.src = '/baseline/player.js?v=20261214-opt-in';
+    player.src = '/baseline/player.js?v=20261214-opt-in&xiaotai=1';
     document.head.appendChild(player);
 }
 </script>
@@ -7432,8 +7431,8 @@ window.addEventListener('pagehide', function () {
     } catch (e) { /* ignore */ }
 });
 </script>
-<script src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
-<script src="assets/js/a924-stage-presenter.js?v=20261215-wings"></script>
+<script src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
 <script>window.KunyuStagePresenter?.standalone();</script>
 </body>
 </html>

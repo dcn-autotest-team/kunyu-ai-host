@@ -120,10 +120,10 @@ class StageEntryBrowser(unittest.TestCase):
                             r.right <= innerWidth && r.bottom <= innerHeight;
                     })"""))
                     actions.nth(0).click()
-                    self.assertIn("鲲语：验证触控", p.evaluate("clipboardText"))
+                    self.assertIn("小泰：验证触控", p.evaluate("clipboardText"))
                     with p.expect_download() as export:
                         actions.nth(1).click()
-                    self.assertIn("鲲语：验证触控", export.value.path().read_text(encoding="utf-8"))
+                    self.assertIn("小泰：验证触控", export.value.path().read_text(encoding="utf-8"))
                     actions.nth(2).click()
                     p.get_by_role("button", name="取消", exact=True).click()
                     self.assertIn("验证触控", p.locator("#captionDrawer").inner_text())

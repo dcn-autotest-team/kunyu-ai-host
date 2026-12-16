@@ -152,15 +152,55 @@
         stable(record.plan) !== stable(plan)) return null;
     return record.host;
   }
+  // Only a genuinely new, unbound rundown can acquire the default voice.
+  // Programme settings, imported/old plans and explicit choices remain authoritative.
+  const TAI_VOICE = 'zh_meet_f01';
+  const freshTai = id => {
+    const current=validId(id)&&mirror(id);
+    return !!(current?.newTai&&current.version===0&&current.meeting_key===''&&
+      current.presenter==='a924-glide-b'&&!current.host);
+  };
+  let taiVoiceProbe=null;
+  function checkDefaultTaiVoice(){
+    if(taiVoiceProbe)return taiVoiceProbe;
+    if(typeof AbortSignal.timeout!=='function')return Promise.resolve(false);
+    const signal=AbortSignal.timeout(1250);
+    const read=async path=>{
+      const resp=await fetch('api/'+path,{cache:'no-store',redirect:'error',signal});
+      const json=resp.ok&&await resp.json();
+      return json?.code===0?json.data:null;
+    };
+    taiVoiceProbe=Promise.all([read('programme'),read('host/voices')]).then(([active,catalogue])=>
+      !!(active&&typeof active.voice==='string'&&!active.voice.trim()&&
+        Array.isArray(catalogue?.voices)&&catalogue.voices.includes(TAI_VOICE))
+    ).catch(()=>false).finally(()=>{taiVoiceProbe=null});
+    return taiVoiceProbe;
+  }
   function seedPresenter(id) {
     if (validId(id) && !mirror(id)) {
       // A collision must be a v0 conflict, not a GET followed by an overwrite.
-      setMirror(id, {version:0, meeting_key:'', updated_at:'', presenter:'a924-glide-b'});
+      setMirror(id, {version:0, meeting_key:'', updated_at:'', presenter:'a924-glide-b',newTai:true});
     }
+  }
+  async function completeTaiHandoff(id, plan){
+    const state=stateFor(id);
+    if(!freshTai(id)||state.running||state.pending||state.blocked||plan?.schema!=='kunyu-kickoff-plan/1')return;
+    // The previous page never waits more than 700ms. Re-read once in this
+    // same-tab handoff; never overwrite an existing draft or higher revision.
+    const stored=await peek(id);
+    if(!freshTai(id)||state.running||state.pending||state.blocked)return;
+    if(stored){
+      if(stored.meeting_key===''&&stored.updated_by===actor()&&stable(stored.plan)===stable(plan))
+        setMirror(id,{version:stored.version,meeting_key:'',updated_at:stored.updated_at,
+          presenter:stored.presenter,host:stored.host});
+      return;
+    }
+    save(id,'',plan);
+    await flushOne(id);
   }
   function choosePresenter(id, value) {
     if (!asPresenter(value) || !presenterFor(id) || stateFor(id).blocked) return false;
-    setMirror(id, {...mirror(id), presenter:value, host:asHost(mirror(id)?.host, value)});
+    setMirror(id, {...mirror(id), presenter:value, newTai:value==='a924-glide-b'&&freshTai(id), host:asHost(mirror(id)?.host, value)});
     return presenterFor(id) === value;
   }
   // Store metadata alongside the persisted cues (same PUT and CAS), never in the
@@ -376,7 +416,15 @@
         ? fresh.version : 0;
     }
     const draft = !meetingKey && plan.schema === 'kunyu-kickoff-plan/1';
-    const host = draft && (selectedHost || hostFor(id));
+    let host = draft && (selectedHost || hostFor(id));
+    if (draft && !host && version===0 && !Number.isSafeInteger(retryVersion) && freshTai(id) &&
+        !window.KunyuRehearsal?.state?.meeting?.running) {
+      const supported=await checkDefaultTaiVoice();
+      // A slow result cannot override a concurrent selection, handoff or restore.
+      if(supported&&freshTai(id)&&!state.pending?.host&&!state.pending?.meetingKey&&
+          !state.blocked&&!window.KunyuRehearsal?.state?.meeting?.running)
+        host={avatar_id:'a924-glide-b',voice:TAI_VOICE};
+    }
     const choice = draft && (host ? presenterOf(host) : presenterFor(id));
     if (choice) plan = {...plan, stage_presenter:choice};
     if (host) plan = {...plan, stage_host:host};
@@ -384,15 +432,15 @@
       const result = await call('PUT', {
         rundown_id: id, meeting_key: String(meetingKey || ''), actor: actor(), version, plan,
       }, '', true);
-      if (selectedHost && (!Number.isSafeInteger(result.version) || result.version < 1))
+      if (host && (!Number.isSafeInteger(result.version) || result.version < 1))
         throw Error('未收到本场主持人的保存确认。');
       setMirror(id, {
         version: Number.isSafeInteger(result.version) ? result.version : version + 1,
         meeting_key: String(meetingKey || ''),
         updated_at: String(result.updated_at || ''),
         // An older response must not reset a newer local choice queued during PUT.
-        presenter: selectedHost ? choice : !meetingKey ? presenterFor(id) : '',
-        host: selectedHost || (!meetingKey ? hostFor(id) : null),
+        presenter: host ? choice : !meetingKey ? presenterFor(id) : '',
+        host: host || null,
       });
       state.blocked = false; lastConflict = null;
       try {
@@ -618,7 +666,7 @@
 
   window.KunyuRehearsalPlan = {
     load, save, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
-    seedPresenter, presenterFor, choosePresenter, hostFor, confirmHost, verifyHost,
+    seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
     conflict: () => lastConflict,
     unsynced: unsyncedOnExit,

@@ -14,7 +14,9 @@ GitHub 静态门因此可以直接校验覆盖关系，不需要 TTS/渲染服�
 * ``empty_meeting`` —— 整场没有发言（静态）
 """
 
-CLOSING_HEAD = "今天的会议到这里，我是鲲语，"
+from utils.presenter_identity import PRESENTER_NAME
+
+CLOSING_HEAD = f"今天的会议到这里，我是{PRESENTER_NAME}，"
 
 NO_ITEMS_WITH_TRANSCRIPT = (
     CLOSING_HEAD + "纪要里已记录讨论过程，没有识别到明确的结论或待办。散会。")

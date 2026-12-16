@@ -1,6 +1,7 @@
 /* Private homepage conversation. No show, host, meeting or audience-output commands. */
 (() => {
   'use strict';
+  const presenterName = window.KunyuCaption?.presenterName || '小泰';
   const entry = document.getElementById('homeVoiceStart'), dlg = document.getElementById('homeVoiceChat');
   if (!entry || !dlg) return;
   const status = dlg.querySelector('[role=status]'), log = dlg.querySelector('[role=log]');
@@ -247,12 +248,12 @@
     return {item, body};
   }
   function say(turn, text) {
-    if (!turn.line) turn.line = line('鲲语', '');
+    if (!turn.line) turn.line = line(presenterName, '');
     turn.line.body.append(text);
     log.scrollTop = log.scrollHeight;
   }
   function mark(turn, label) {
-    if (!turn.line) turn.line = line('鲲语', '');
+    if (!turn.line) turn.line = line(presenterName, '');
     if (turn.line.mark === label) return;
     turn.line.mark = label;
     turn.line.item.append(statusBadge(label));
@@ -988,7 +989,7 @@
     out.connect(s.input, 0, 1);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
-    phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续' : s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
+    phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续' : s.tapOnly ? presenterName + '正在回答，点按打断' : presenterName + '正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
     say(turn, text);
     s.reference = {audio, start:s.ctx.currentTime, offset:0, rms:0};
     const ended = new Promise(resolve => {
@@ -1055,7 +1056,7 @@
         turn.finish = () => { previous?.(); finish(); };
         prior.then(() => {
           if (!active() || s.play !== player) return;
-          phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话',
+          phase(s, 'reply', s.tapOnly ? presenterName + '正在回答，点按打断' : presenterName + '正在回答，可直接插话',
             35000, '音频未能播放，麦克风已关闭。');
           say(turn, text);
         });

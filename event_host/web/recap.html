@@ -438,7 +438,7 @@
         if (skipped) {
             var note = document.createElement('div');
             note.className = 'rc-footer-note';
-            note.textContent = '本简报由鲲语自动整理，请人工复核。';
+            note.textContent = '本简报由小泰自动整理，请人工复核。';
             var last = container.lastElementChild;
             if (!last || last.textContent.indexOf('请人工复核') === -1) {
                 container.appendChild(note);
@@ -460,7 +460,7 @@
         if (typeof pack.host === 'string') host = pack.host;
         else if (pack.host && pack.host.name) host = pack.host.name;
         if (!host && pack.operator && pack.operator.host) host = pack.operator.host;
-        byId('chipHost').textContent = '主持人 ' + (host || '鲲语 AI 主持');
+        byId('chipHost').textContent = '主持人 ' + (host || '小泰 AI 主持');
     }
 
     async function loadPacks() {

@@ -326,7 +326,7 @@ async def list_avatars(request):
                 item['poster'] = f"{origin}/api/avatar/{safe_id}/poster?v={version}"
         # Browser presenters are not trainable human templates, GPU IDs or upload jobs.
         return json_ok(data={"avatars": avatars, "procedural_presenters": [
-            {"id": "a924-glide-b", "name": "鲲泰双翼", "kind": "procedural-stage"}
+            {"id": "a924-glide-b", "name": "T・AI · 小泰", "kind": "procedural-stage"}
         ]})
     except Exception as e:
         logger.exception("list_avatars error:")

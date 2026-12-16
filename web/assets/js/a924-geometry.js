@@ -1,167 +1,73 @@
-// A924 glide-b. One geometry implementation for both the on-air and private-call surfaces.
-// No media, DOM, event dispatch or network. A painter belongs to ONE caller's Canvas2D.
-(() => {
-  'use strict';
-  if(window.KunyuA924Geometry)return;
-  const {sin,cos,PI,abs,min,max,pow} = Math;
-  const d2r=PI/180;
-  // A target change never resets the lens, light, or velocity. This is the closed
-  // form of a critically damped spring; the same timing works at 60 or 120 Hz.
-  function spring() {
-    let position=0, speed=0;
-    return {
-      step(target, rate, dt){
-        const dx=position-target, c=speed+rate*dx, decay=Math.exp(-rate*dt);
-        position=target+(dx+c*dt)*decay;
-        speed=(speed-c*rate*dt)*decay;
-        if(abs(position-target)<.00045 && abs(speed)<.004){
-          position=target; speed=0;
-        }
-        return position;
-      },
-      get moving(){return speed!==0;}
-    };
-  }
-  // A clock and three critically damped springs per surface. Share the shot,
-  // not the media, credentials, speaking state or lifetime of another surface.
-  const wavePath='M312 221v6m12-14v22m12-26v30m12-25v20m12-42v64m12-42v20m12-25v30m12-26v22m12-14v6';
-  function motion(settled=false) {
-    const talk=spring(), focus=spring(), voice=spring();
-    let clock=settled?2.08:0, thought=0;
-    return function step(phase, meter, seconds) {
-      if(phase==='still')return {pose:[-3,9,22,0,0,0],crest:[1,1,1],kind:'still',moving:false};
-      const dt=min(.042,max(0,seconds));
-      clock+=dt;
-      const active=phase==='reply', thinking=phase==='think';
-      thought=thinking?thought+dt:0;
-      const t=min(1,clock/2.08), opening=t*t*(3-2*t);
-      const response=talk.step(active?1:0,active?6.4:8.6,dt);
-      const hold=focus.step(thinking?1:0,7.2,dt);
-      const level=voice.step(meter,24,dt);
-      const drift=sin(clock*2.55), breathe=sin(clock*4.12-.3);
-      const yaw=-45+40.5*opening+response*(2.6+drift)-hold*3.4;
-      const pitch=16.5-7.5*opening+hold*4.5+response*(2+drift*1.6);
-      const lift=8+opening*12+response*(19+breathe*6)-hold*9+level*11;
-      const flex=response*4*sin(clock*4.12+1.18)+hold*3+level*1.6;
-      const beam=(clock/2.58)%1;
-      const intensity=1-opening+opening*(response*.87+hold*.46+level*.24);
-      const pulse=(1-cos(2*PI*thought/1.38))*.5;
-      const crest=thinking?[1-.19*pulse,.42-.18*pulse,1-.36*pulse]:[1,.33+.9*max(0,level-.075),1];
-      const moving=opening<1 || active || thinking || talk.moving || focus.moving || voice.moving ||
-        level!==meter || response!==Number(active) || hold!==Number(thinking);
-      const kind=active?'speaking':thinking?'thinking':opening<1?'opening':moving?'settling':'still';
-      return {pose:[yaw,pitch,lift,beam,intensity,flex],crest,kind,moving};
-    };
-  }
-  function painter(ctx){
-  const stripes = {
-    brushed:['#475668','#b6c6d4','#faffff','#919faf','#424958','#657181','#f5faff','#c8d1db','#566576'],
-    bright:['#b5c5d3','#faffff','#f6faff','#d5dfec','#8a99ad','#dbe4ef','#fff','#f6fcff','#d5dde4'],
-    black:['#0b0f14','#1c2630','#425363','#111822','#070a10','#232937','#52606e','#151922','#080b11'],
-    charcoal:['#222935','#384351','#758596','#222b36','#0d111a','#39414d','#7d8799','#293541','#151922'],
-    red:['#641020','#b0001c','#f41b31','#ff6b74','#990012','#d7001b','#ff223b','#a90016','#640717'],
-    rim:['#838c96','#fff','#fff','#dedee3','#747d8e','#fafcfd','#fff','#fff','#727f95']
-  };
-  function fill(poly,style,stroke) {
-    ctx.beginPath();
-    ctx.moveTo(poly[0][0],poly[0][1]);
-    for(let i=1;i<poly.length;i++) ctx.lineTo(poly[i][0],poly[i][1]);
-    ctx.closePath();
-    ctx.fillStyle=style;
-    ctx.fill();
-    if(stroke){ctx.lineWidth=.8;ctx.strokeStyle=stroke;ctx.stroke()}
-  }
-  function grade(p,q,stops) {
-    const g=ctx.createLinearGradient(p[0],p[1],q[0],q[1]);
-    stops.forEach((c,i)=>g.addColorStop(i/(stops.length-1),c));
-    return g;
-  }
-  function draw(yaw,pitch,lift,beam,intensity,flex=0) {
-    const a=yaw*d2r, b=pitch*d2r;
-    const cy=cos(a),sy=sin(a),cx=cos(b),sx=sin(b);
-    const scale=.995-.26*(Math.sqrt(sy*sy+.005)-.07);
-    for(const dir of (yaw>0?[1,-1]:[-1,1])){
-      // +z points towards the camera. Each rail revolves around the root of the badge.
-      function section(u){
-        const w=pow(max(0,sin(PI*u)),.68);
-        const x=dir*(289*u), y=-12-32*(1-pow(1-u,3.7))-51*pow(u,7)-lift*u-flex*sin(PI*u);
-        const z=20*w+9*pow(u,1.5);
-        const h=33*w+9*(1-u), d=55*w+13*(1-u);
-        return (dy=0,dz=0,offset=0) => {
-          const xx=x+dir*offset, yy=y+dy*h, zz=z+d*dz;
-          const depth=zz*cy-xx*sy;
-          const k=scale*1020/(1020-depth*cx-yy*sx);
-          return [360+dir*51+(xx*cy+zz*sy)*k,181+(yy*cx-depth*sx*.7)*k];
-        };
-      }
-      const sweep=-.32*cos(2*PI*beam)*intensity + sy*dir*.28;
-      const sections=Array.from({length:24},(_,i)=>section(i/23));
-      let previousEdge;
-      function rail(y1,z1,y2,z2,type){
-        const edge=previousEdge?.y===y1 && previousEdge.z===z1
-          ?previousEdge.points:sections.map(f=>f(y1,z1));
-        const nextEdge=sections.map(f=>f(y2,z2));
-        previousEdge={y:y2,z:z2,points:nextEdge};
-        const points=edge.concat(nextEdge.slice().reverse());
-        const g=ctx.createLinearGradient(edge[0][0],edge[0][1],edge[23][0],edge[23][1]);
-        stripes[type].forEach((c,i)=>{
-          const t=i/8;
-          g.addColorStop(t+.9*sweep*t*(1-t),c);
-        });
-        fill(points,g);
-      }
-      // Front edge, inner wall and bevel on each blade are real projected planes.
-      for(let i=0;i<16;i++){
-        const n=(dir*sy>0?15-i:i),u=.046+.0589*n;
-        const top=section(u);
-        const bottom=section(u-(.047+.044*u)*sin(PI*u));
-        const length=1.46+1.84*sin(PI*(u*.83));
-        const spread=5.5, back=-.66,front=.25;
-        const t=top(.78,front),l=top(.78,front,-spread),r=top(.78,front,spread);
-        const bl=bottom(length,-.08,-spread),br=bottom(length,-.08,spread);
-        const vl=top(.75,back,-spread),vr=top(.75,back,spread);
-        const dl=bottom(length,-.63,-spread),dr=bottom(length,-.63,spread);
-        const inner=dir*(vl[0]-l[0])<0;
-        fill(inner?[l,vl,dl,bl]:[r,vr,dr,br],'#202a37');
-        fill([dl,dr,br,bl],'#262c39','#717b88');
-        const s=.5+.5*cos((u*1.9-sweep+sy*dir)*PI);
-        const light=Math.round(81+88*s);
-        fill([l,r,br,bl],grade(t,br,['#06090e','#303847','rgb('+light+','+(light+10)+','+(light+21)+')','#414c5a','#161c29','#818d9e']));
-        fill([l,top(.78,front,-2.5),bottom(length,-.08,-2.75),bl],'#b2c0cf');
-      }
-      // Distinct joined faces avoid gaps even when the far wing turns away.
-      rail(1.2,-.73,1.17,.34,'black');
-      rail(-.16,-.74,1.2,-.73,'charcoal');
-      rail(-.16,-.74,-.23,-.64,'rim');
-      rail(-.23,-.64,-.22,.1,'charcoal');
-      rail(-.22,.1,-.08,.42,'brushed');
-      rail(-.08,.42,.01,.51,'rim');
-      rail(.01,.51,.49,.56,'bright');
-      rail(.49,.56,.61,.45,'brushed');
-      rail(.61,.45,.82,.27,'black');
-      rail(.69,.37,.87,.44,'red');
-      rail(.86,.44,1.03,.48,'charcoal');
-      rail(1.03,.48,1.15,.39,'brushed');
-      rail(1.15,.39,1.17,.34,'rim');
-      if(intensity>.001 && beam>0 && beam<1) {
-        const f=section(beam), edge=f(.1,.45);
-        const upper=sections.map(f=>f(-.22,-.6));
-        const lower=sections.map(f=>f(1.15,.39)).reverse();
-        const light=grade([edge[0]-54,edge[1]-22],[edge[0]+54,edge[1]+22],
-                         ['#fff0','#fff3','#ffffffe8','#fff4','#fff0']);
-        ctx.globalAlpha=min(1,beam*6,(1-beam)*7)*.85*min(1,intensity);
-        fill(upper.concat(lower),light);
-        const p=f(.77,.45);
-        const halo=ctx.createRadialGradient(...p,0,...p,23);
-        halo.addColorStop(0,'#fff');halo.addColorStop(.13,'#ffe4ce');
-        halo.addColorStop(.34,'#ff675c80');halo.addColorStop(1,'#ff001000');
-        ctx.globalAlpha=min(1,beam*5,(1-beam)*5)*min(1,intensity);
-        ctx.fillStyle=halo;ctx.fillRect(p[0]-23,p[1]-23,46,46);
-        ctx.globalAlpha=1;
-      }
-    }
-  }
-    return Object.freeze({draw,fill,grade});
-  }
-  window.KunyuA924Geometry=Object.freeze({painter,spring,motion,wavePath});
-})();
+/*
+ * T·AI | Silver-wing signature. Uses the original user-supplied JPEG, not
+ * the motion reference. One halo; no floor, louvers, lens flares or labels.
+ * Canvas only: no DOM, I/O, audio handles or timers.
+ */
+(function(scope){
+ 'use strict';
+ if(scope.KunyuA924Geometry) return;
+ const {abs,max,min,pow,sqrt,exp}=Math;
+ const cap=(x)=>max(0,min(1,Number(x)||0));
+ const center={x:960,y:546};
+ function draw(c,art,o={}){
+   if(!c||!art||art.complete===false||!(art.naturalWidth||art.width)||!(art.naturalHeight||art.height))return false;
+   const w=Number(o.width)||c.canvas.width,h=Number(o.height)||c.canvas.height;
+   const scale=min(w/1920,h/1080), still=!!o.reducedMotion;
+   if(!(scale>0))return false;
+   const a=still?0:cap(o.rms),l=still?0:cap(o.low==null?a:o.low);
+   const warm=still?0:cap(o.presence==null?l*.62+a*.38:o.presence);
+   const r=115+32*warm+32*pow(a,.75), y=center.y;
+   c.save();c.translate(w/2,h/2);c.scale(scale,scale);
+   c.translate(-960,-540);
+   if(o.background!==false){
+     c.fillStyle='#030304';c.fillRect(960-w/(scale*2),540-h/(scale*2),w/scale,h/scale);
+   }
+   // One soft annular gradient plus its faint spill, driven by real input only.
+   // Counts as one ring in both the film and the browser asset.
+   const g=c.createRadialGradient(center.x,y,0,center.x,y,r*1.86);
+   const s=(q)=>'rgba(217,224,238,'+(q*(.15+.85*max(a,warm*.82)))+')';
+   const crest=1/1.86;
+   g.addColorStop(0,s(.085));
+   g.addColorStop(.20,s(.032));
+   g.addColorStop(crest-.084,s(.004));
+   g.addColorStop(crest-.027,s(.080));
+   g.addColorStop(crest,s(.43));
+   g.addColorStop(crest+.015,s(.18));
+   g.addColorStop(crest+.058,s(.058));
+   g.addColorStop(.81,s(.013));
+   g.addColorStop(1,s(0));
+   c.fillStyle=g;c.fillRect(center.x-r*1.86,y-r*1.86,r*3.72,r*3.72);
+   // The approved original has a black matte. Screen preserves the fine silver
+   // edges and fresh brand pixels without re-creating the text or importing
+   // a single pixel from the new video reference.
+   c.globalCompositeOperation='screen';
+   c.drawImage(art,317,493,1414,171,253,y-138,1414,171);
+   c.restore();
+   return true;
+ }
+ // Per-surface envelope; no red accents, geometric animation or phantom
+ // speech. Render the same halo as the approved film and stop when at rest.
+ function motion(){
+   let level=0;
+   return function step(phase, input, dt){
+     const target=phase==='reply'?cap(input):0;
+     if(phase==='still')level=0;
+     else {
+       level+=(target-level)*(1-exp(-max(.012,min(.25,dt))*(target>level?22:13)));
+       if(abs(level-target)<.002)level=target;
+     }
+     const moving=level!==target;
+     return {level,moving,kind:phase==='reply'?'speaking':phase==='think'?'thinking':moving?'settling':'still'};
+   };
+ }
+ const normalize=rms=>cap(sqrt(max(0,rms-.003)*3.2));
+ function poster(c,img,w,h){
+   if(!img?.naturalWidth)return false;
+   const k=min(w/img.naturalWidth,h/img.naturalHeight);
+   const sw=img.naturalWidth*k,sh=img.naturalHeight*k;
+   c.fillStyle='#030304';c.fillRect(0,0,w,h);
+   c.drawImage(img,(w-sw)/2,(h-sh)/2,sw,sh);
+   return true;
+ }
+ scope.KunyuA924Geometry=Object.freeze({draw,motion,normalize,poster});
+})(typeof window==='object'?window:globalThis);

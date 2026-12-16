@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from utils.logger import logger
+from utils.presenter_identity import PRESENTER_NAME
 from utils.llm_compat import thinking_off_extra_body
 
 from host import vocab
@@ -298,7 +299,7 @@ def _strip_tags(text: str) -> str:
 def build_messages(question: str, evidence: List[Evidence], brief: str,
                    transcript: str = "") -> List[Dict]:
     system = (
-        "你是会议 AI 主持鲲语。只依据 <资料> 回答，不使用资料之外的知识。\n"
+        f"你是会议 AI 主持{PRESENTER_NAME}。只依据 <资料> 回答，不使用资料之外的知识。\n"
         "规则：\n"
         "1. 每条事实后标 [资料n]，n 是资料编号；没有资料依据的句子不要写。\n"
         "2. 资料没有答案就说「资料里没有提到，我先记下来，会后确认」。\n"

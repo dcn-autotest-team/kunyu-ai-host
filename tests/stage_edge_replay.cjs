@@ -143,7 +143,7 @@ test('after leaving projection, host-only hides the local guest turn without can
     assert.equal(f.ctx.tally(),true); assert.deepEqual(f.history,['会场发言']);
     assert.equal(captionAnnounce.textContent,''); end(100); end(100);
     assert.deepEqual(f.history,['会场发言','主持的整句']);
-    assert.equal(captionAnnounce.textContent,'鲲语：主持的整句'); assert.equal(f.ctx.tally(),false);
+    assert.equal(captionAnnounce.textContent,'小泰：主持的整句'); assert.equal(f.ctx.tally(),false);
     assert.deepEqual(f.messages.filter(x=>x.type==='caption').map(x=>x.data.text),f.history);
     assert.equal(hidden('videoCaption'),false);
 });

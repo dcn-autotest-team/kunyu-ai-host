@@ -26,7 +26,7 @@
         if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
         return new Promise(resolve => {
             const script = document.createElement('script');
-            script.src = 'assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan&pair=1';
+            script.src = 'assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&pair=1';
             script.defer = true;
             script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
             script.onerror = () => resolve(null);
@@ -313,14 +313,18 @@
     function voiceText() {
         const id = programme.voice || programme.defaultVoice || '';
         const label = programme.voiceLabel;
+        const seed = programme.wings && window.KunyuRehearsalHost?.taiVoiceLabel?.(id);
+        if (seed) return label && label !== id ? label : seed;
         if (label && id && label !== id) return label + '（' + id + '）';
         return id || '服务端默认音色';
     }
 
     function renderProgramme() {
         if (!programme.loaded) return;
-        const avatar = programme.wings ? {name:'鲲泰双翼', image:'assets/a924-stage-poster.webp'} : programme.avatar;
+        const avatar = programme.wings ? {name:'T・AI · 小泰', image:'assets/a924-stage-poster.webp?v=20261216-tai-silver'} : programme.avatar;
         avatarName.textContent = avatar && avatar.name ? avatar.name : '节目未启用形象';
+        const name = document.querySelector('#agendaProgrammeCaption .agenda-caption-name');
+        if (name) name.textContent = '小泰';
         voiceName.textContent = '音色：' + voiceText();
         if (avatar && avatar.image) {
             if (avatarImage.getAttribute('src') !== avatar.image) avatarImage.src = avatar.image;
@@ -581,18 +585,21 @@
     }
 
     // Drive the local presenter from actual clip playback, not caption visibility.
-    function wingsPhase(phase, element) {
-        if (programme.wings) window.KunyuRehearsalWings?.phase?.(phase, element);
+    function wingsPhase(phase, element, clip) {
+        if (programme.wings) window.KunyuRehearsalWings?.phase?.(phase, element, clip);
     }
-    function watchWings(el) {
+    function watchWings(el, blob) {
         if (!programme.wings) return () => {};
-        const playing = () => wingsPhase('reply', el);
+        const playing = () => wingsPhase('reply', el, blob);
         const waiting = () => wingsPhase('prepare');
+        const pause = () => wingsPhase('idle');
         el.addEventListener('playing', playing);
         el.addEventListener('waiting', waiting);
+        el.addEventListener('pause', pause);
         return () => {
             el.removeEventListener('playing', playing);
             el.removeEventListener('waiting', waiting);
+            el.removeEventListener('pause', pause);
             wingsPhase('idle');
         };
     }
@@ -600,7 +607,7 @@
         const showVideo = el === stageVideo;
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
-            const unwatch = watchWings(el);
+            const unwatch = watchWings(el, blob);
             let done = false, raf = 0;
             // A 200 response, an online stage and even an advancing audio clock are
             // not proof of a video frame. Keep the poster until this clip paints.
@@ -837,7 +844,7 @@
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
             const el = new Audio(url);
-            const unwatch = watchWings(el);
+            const unwatch = watchWings(el, blob);
             let done = false;
             const finish = (error) => {
                 if (done) return;
@@ -1213,7 +1220,11 @@
                 }
                 desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(initialCues));
                 if (serverVersion) showRestoreBanner(serverVersion);
-                if (mayChoose()) planClientReady.then(() => {
+                if (mayChoose()) planClientReady.then(client => {
+                    if(location.hash==='#handoff'&&planText&&client?.freshTai?.(pageRundown)){
+                        void client.completeTaiHandoff?.(pageRundown,JSON.parse(planText))
+                            ?.then(syncPresenter).catch(()=>{ /* offline draft remains usable */ });
+                    }
                     syncPresenter();
                     window.KunyuRehearsalHost?.mount(hostEdit, {
                         context:hostContext,

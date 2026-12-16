@@ -359,10 +359,10 @@ test('normal SSE answer renders one labelled line and TTS gets clean text', asyn
     'event: sentence\ndata: {"text":"你好，很高兴见到你！"}\n\n',
     'event: done\ndata: {}\n\n',
   ]).response);
-  try { await until(() => f.rows().some(row => row.speaker === '鲲语' && row.body)); } catch(e) { console.log('NORMAL DEBUG', f.status.textContent, JSON.stringify(f.rows()), f.tts, f.log.children.length); throw e; }
+  try { await until(() => f.rows().some(row => row.speaker === '小泰' && row.body)); } catch(e) { console.log('NORMAL DEBUG', f.status.textContent, JSON.stringify(f.rows()), f.tts, f.log.children.length); throw e; }
   await until(() => f.status.textContent.includes('正在听'));
   const rows = f.rows();
-  assert.deepEqual(rows.map(row => row.speaker), ['你', '鲲语']);
+  assert.deepEqual(rows.map(row => row.speaker), ['你', '小泰']);
   assert.equal(rows[1].body, '你好，很高兴见到你！');
   assert.equal(rows[1].status, '');
   noRawJson(rows);
@@ -375,7 +375,7 @@ test('nested JSON is unwrapped before render and TTS; interruption is a badge', 
     'event: sentence\ndata: {"text":"{\\"text\\":\\"哈哈，也许吧。\\"}"}\n\n',
   ], 'text/event-stream', true);
   const f = await talk(() => held.response, {playbackMs:2000});
-  await until(() => f.rows().some(row => row.speaker === '鲲语' && row.body));
+  await until(() => f.rows().some(row => row.speaker === '小泰' && row.body));
   f.interrupt.dispatchEvent(new Event('click'));
   await until(() => f.rows()[1]?.status === '（已打断）');
   const rows = f.rows();
@@ -404,7 +404,7 @@ test('legacy non-SSE JSON fallback is sanitized before render and TTS', async ()
   for (const field of ['text', 'content']) {
     const body = JSON.stringify({[field]:'{"text":"旧版回答"}'});
     const f = await talk(() => turnResponse(body, 'application/json'));
-    await until(() => f.rows().some(row => row.speaker === '鲲语' && row.body));
+    await until(() => f.rows().some(row => row.speaker === '小泰' && row.body));
     const rows = f.rows();
     assert.equal(rows[1].body, '旧版回答', field);
     noRawJson(rows);
@@ -432,7 +432,7 @@ test('unknown events are skipped and multi-line SSE data still renders', async (
     'event: sentence\ndata: {"text":\ndata: "多行回答"}\n\n',
     'event: done\ndata: {}\n\n',
   ]).response);
-  await until(() => f.rows().some(row => row.speaker === '鲲语' && row.body));
+  await until(() => f.rows().some(row => row.speaker === '小泰' && row.body));
   const rows = f.rows();
   assert.equal(rows[1].body, '多行回答');
   assert.deepEqual(f.tts, ['多行回答']);

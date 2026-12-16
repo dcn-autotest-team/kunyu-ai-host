@@ -33,20 +33,11 @@
   background:radial-gradient(ellipse at 50% 41%,var(--kt-red-soft,#e11d2e14),transparent 67%);
 }
 #homeVoiceChat .home-voice-avatar {position:relative;width:100%}
-#homeVoiceChat .home-voice-wings {position:relative;display:block;width:100%;aspect-ratio:720/344;pointer-events:none}
-#homeVoiceChat .home-voice-wings > :is(svg,canvas) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-#homeVoiceChat .hv-rig[data-ready] + svg .hv-still {display:none}
-#homeVoiceChat :is(.hv-rig,details, footer, header) {--voice-level:0}
-#homeVoiceChat .hv-voice {transform-origin:50% 65.1%;transform:scaleY(.42);transition:transform .14s cubic-bezier(.28,.52,.29,1)}
-#homeVoiceChat:is([data-call-phase="listen"],[data-call-phase="reply"]) .hv-voice {
-  transform:scaleY(calc(.33 + .9 * max(0,var(--voice-level,0) - .075)));
-}
-#homeVoiceChat:is([data-call-phase="recognize"],[data-call-phase="think"],[data-call-phase="prepare"]) .hv-voice {
-  animation:hvConsider 1.38s ease-in-out infinite;
-}
-@keyframes hvConsider {50% {transform:scale(.81,.24);opacity:.64}}
-#homeVoiceChat :is(.home-voice-brand,:is([data-interrupt],[data-next-turn]) span) {animation:hvReveal .25s ease-out}
-#homeVoiceChat :is([data-interrupt],[data-next-turn]):not([hidden]) ~ .home-voice-brand {animation:none}
+#homeVoiceChat .home-voice-wings {position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;pointer-events:none;background:#030304}
+#homeVoiceChat[open] .home-voice-wings {background-image:url("../a924-stage-poster.webp?v=20261216-tai-silver");background-size:contain;background-position:center;background-repeat:no-repeat}
+#homeVoiceChat .home-voice-wings > canvas {position:absolute;inset:0;width:100%;height:100%;visibility:hidden}
+#homeVoiceChat .hv-rig[data-ready] {visibility:visible}
+#homeVoiceChat :is(.hv-rig,details,footer,header) {--voice-level:0}
 #homeVoiceChat[data-call-phase="drain"] .home-voice-brand {animation:none;letter-spacing:0;text-indent:0}
 #homeVoiceChat[data-call-phase="drain"] .home-voice-brand::after {
   content:"";display:block;margin:-2px auto 0;width:60px;height:2px;background:var(--kt-red,#d7001b);

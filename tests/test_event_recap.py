@@ -113,7 +113,7 @@ class RecapBuildTest(unittest.TestCase):
             self.assertIn(item["title"], text)
         self.assertIn("## 主持过程（最近 40 条）", text)
         self.assertIn("## 关键发言（最近 40 条）", text)
-        self.assertIn("本简报由鲲语自动整理，请人工复核。", text)
+        self.assertIn("本简报由小泰自动整理，请人工复核。", text)
 
     def test_recap_without_live_is_static_skeleton(self):
         text = build_recap(sample_pack(), None)
@@ -164,7 +164,7 @@ class RecapBuildTest(unittest.TestCase):
     def test_recap_tolerates_odd_live_values(self):
         text = build_recap(mini_pack(), {"current": "not-a-number", "brain": "bad"})
         self.assertIn("测试大会", text)
-        self.assertIn("本简报由鲲语自动整理", text)
+        self.assertIn("本简报由小泰自动整理", text)
 
 
 class BackupBuildTest(unittest.TestCase):
@@ -418,7 +418,7 @@ class RecapRoutesTest(unittest.IsolatedAsyncioTestCase):
         text = await response.text()
         self.assertIn("# 2026 神州鲲泰生态大会 · 大会复盘简报", text)
         self.assertIn("总时长：150 分钟", text)
-        self.assertIn("本简报由鲲语自动整理，请人工复核。", text)
+        self.assertIn("本简报由小泰自动整理，请人工复核。", text)
 
     async def test_recap_without_live_still_returns_skeleton(self):
         host_runner_module.runner = None

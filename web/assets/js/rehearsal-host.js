@@ -2,6 +2,13 @@
 (() => {
   'use strict';
   const WINGS = 'a924-glide-b';
+  // These are two existing, local Qwen voice IDs, not new TTS profiles.
+  // The actual catalogue decides availability; never add an unregistered ID.
+  const voicesForTai = new Map([
+    ['zh_meet_f01', '苏清和 · 清亮女声'],
+    ['zh_meet_m01', '周明远 · 清朗男声']
+  ]);
+  const taiVoiceLabel = id => voicesForTai.get(id) || '';
   async function read(path) {
     const r = await fetch('api/' + path, {cache:'no-store',redirect:'error',signal:AbortSignal.timeout(9000)});
     if (r.status === 401 || r.status === 403) throw Error('auth');
@@ -39,22 +46,40 @@
         const items = catalog.avatars.filter(a => a?.status === 'completed' && /^(tpl_[A-Za-z0-9_]+|wave_stage_man)$/.test(a.avatar_id));
         const modes = catalog.procedural_presenters || [];
         if (modes.some(a => a?.kind === 'procedural-stage' && a.id === WINGS))
-          items.unshift({avatar_id:WINGS,name:'鲲泰双翼'});
+          items.unshift({avatar_id:WINGS,name:'T・AI · 小泰'});
         if (!items.length || !Array.isArray(voices.voices) || !voices.voices.length) throw Error();
         for (const a of items) face.add(new Option(a.name || a.avatar_id, a.avatar_id));
-        for (const v of voices.voices) if (typeof v === 'string' && v.trim())
-          voice.add(new Option(voices.display_names?.[v] || v, v));
         const wings = (client.presenterFor(id) || WINGS) === WINGS;
         face.value = previous?.avatar_id || (wings && items[0].avatar_id === WINGS ? WINGS : items.find(a=>a.in_use)?.avatar_id || '');
-        voice.value = previous?.voice || current.voice || current.default_voice || voices.default || '';
-        for (const field of [face, voice]) {
-          if (!field.value) { field.add(new Option('请选择',''),0); field.value=''; }
-          field.disabled = false;
+        if (!face.value) { face.add(new Option('请选择',''),0); face.value=''; }
+        face.disabled = false;
+        const available = voices.voices.filter(v => typeof v === 'string' && v.trim());
+        const first = [...voicesForTai.keys()].filter(v => available.includes(v));
+        function voiceOptions(selected) {
+          voice.replaceChildren();
+          const section = (parent, label, ids) => {
+            if (!ids.length) return;
+            const group = document.createElement('optgroup');
+            group.label = label;
+            for (const id of ids) group.append(new Option(voices.display_names?.[id] || taiVoiceLabel(id) || id, id));
+            parent.append(group);
+          };
+          if (face.value === WINGS && first.length) {
+            section(voice, '小泰 · 系统音色', first);
+            section(voice, '其他音色', available.filter(v => !voicesForTai.has(v)));
+          } else {
+            for (const v of available) voice.add(new Option(voices.display_names?.[v] || v, v));
+          }
+          voice.value = selected;
+          if (!voice.value) { voice.add(new Option('请选择',''),0); voice.value=''; }
+          voice.disabled = false;
         }
+        const suggested=face.value===WINGS&&client.freshTai?.(id)&&available.includes('zh_meet_f01')?'zh_meet_f01':'';
+        voiceOptions(previous?.voice || current.voice || suggested || current.default_voice || voices.default || '');
         function preview() {
           const a = items.find(item => item.avatar_id === face.value);
           const kind = a?.stage ? 'stage' : a?.poster ? 'poster' : a?.thumbnail ? 'thumbnail' : '';
-          const src = a?.avatar_id === WINGS ? 'assets/a924-stage-poster.webp' :
+          const src = a?.avatar_id === WINGS ? 'assets/a924-stage-poster.webp?v=20261216-tai-silver' :
             kind ? 'api/avatar/' + encodeURIComponent(a.avatar_id) + '/' + kind : '';
           image.hidden = !src;
           if (src) image.src = src;
@@ -62,7 +87,9 @@
           status.textContent = confirm.disabled ? '请选择可用的形象和音色。' : '只保存到本场，正式上屏仍需确认。';
         }
         image.onerror = () => { image.hidden = true; };
-        face.onchange = voice.onchange = preview; preview();
+        face.onchange = () => { voiceOptions(voice.value); preview(); };
+        voice.onchange = preview;
+        preview();
         confirm.onclick = async () => {
           if (confirm.disabled) return;
           confirm.disabled = cancel.disabled = face.disabled = voice.disabled = true;
@@ -86,5 +113,5 @@
       }
     });
   }
-  window.KunyuRehearsalHost = {mount};
+  window.KunyuRehearsalHost = {mount, taiVoiceLabel};
 })();

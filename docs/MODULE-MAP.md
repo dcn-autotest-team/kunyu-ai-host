@@ -240,6 +240,7 @@ streamout/base_output.py     输出基类
 capture_app/capture_app.py   Windows 外挂采集（59KB，麦克风 + WASAPI + 自动重连）
 capture_app/aec.py           纯 numpy 回声消除与语音活动检测
 utils/logger.py              统一日志
+utils/presenter_identity.py  数字人小泰的称谓、兼容唤醒词和旧字幕角色（不改用户原文或产品名）
 utils/recording.py           录制错误、帧率、临时空间与只读查找
 utils/storage.py             部署数据根与独立录像目录（见 deploy/docs/STORAGE-ROOTS.md）
 utils/sensetime.py           商汤 TTS/ASR 客户端 + 本地加密凭据
@@ -264,6 +265,12 @@ history.html               会议历史：完整列表（分页）/ 日期·标�
 templates.html / virtualcam.html / voice_ab.html / index-en.html / *-en.html
 assets/js/       caption-text / show-agent / stage-control / stage-sidebar / voiceprint / voiceprint-enroll
 ```
+
+### 小泰默认形象与音色
+
+- 形象标识保留 `a924-glide-b`；`web/assets/js/a924-geometry.js` 用原品牌图绘制极简银翼及单道银光环，画面层不读取麦克风、不创建音频回路。
+- `a924-stage-presenter.js` 只在可见的节目媒体上合成，资料全屏和黑场优先；取不到安全音量时回到静止图，不拿字幕冒充发声。首页私聊由 `home-voice-wings.js` 独立读本机语音播放电平。
+- 新建未绑定的节目单在音色库明确提供苏清和、且没有显式节目音色时，写入本场推荐音色 `zh_meet_f01`（不覆盖旧场、已选的形象或音色）。演出仍走原确认与媒体回执；不因创建、彩排、刷新自动上屏。
 
 ## 环境与运行事实
 

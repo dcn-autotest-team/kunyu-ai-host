@@ -33,6 +33,7 @@ from aiohttp import web
 
 from server.session_manager import session_manager
 from utils.logger import logger
+from utils.presenter_identity import caption_speaker
 
 CONTROL_HUB = web.AppKey("control_hub", "StageHub")
 MAX_TEXT = 6000
@@ -239,7 +240,7 @@ class StageHub:
             stamp = time.time() * 1000
         item = {
             "t": stamp,
-            "speaker": str(data.get("speaker") or "鲲语")[:40],
+            "speaker": caption_speaker(str(data.get("speaker") or "")[:40]),
             "text": text[:1200],
             "final": bool(data.get("final", True)),
         }

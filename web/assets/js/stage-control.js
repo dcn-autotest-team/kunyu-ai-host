@@ -410,7 +410,7 @@
         if (!force && text === st.lastCaptionText && Date.now() - st.lastCaptionAt < 5000) return;
         st.lastCaptionText = text;
         st.lastCaptionAt = Date.now();
-        const payload = {speaker: item.speaker || '鲲语', text: text, t: Date.now(), final: true};
+        const payload = {speaker: window.KunyuCaption?.speakerName?.(item.speaker) || item.speaker || '小泰', text: text, t: Date.now(), final: true};
         send({type: 'caption', data: payload});
         patchCaptionTranslation(payload);
     }
@@ -436,7 +436,7 @@
             st.speaking = false;
             const text = String(fullText || data.text || '').trim();
             if (text) {
-                st.pendingCaption = {speaker: speaker || '鲲语', text: text};
+                st.pendingCaption = {speaker: speaker || '小泰', text: text};
                 if (st.captionTimer) clearTimeout(st.captionTimer);
                 st.captionTimer = setTimeout(function () { flushCaption(true); }, 900);
             }
@@ -446,7 +446,7 @@
             st.speaking = false;
             const text = String(fullText || data.text || '').trim();
             if (text) {
-                st.pendingCaption = {speaker: speaker || '鲲语', text: text};
+                st.pendingCaption = {speaker: speaker || '小泰', text: text};
                 flushCaption(true);
             }
         }

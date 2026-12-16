@@ -268,7 +268,7 @@
         if (model.date) meta.appendChild(el("span", "md-date", model.date));
         const dur = durationText(model);
         if (dur) meta.appendChild(el("span", "", dur));
-        meta.appendChild(el("span", "", "AI 主持 · 鲲语"));
+        meta.appendChild(el("span", "", "AI 主持 · 小泰"));
         meta.appendChild(el("span", "", "发言人身份：纪要原文未标注"));
         left.appendChild(meta);
         wrap.appendChild(left);
@@ -416,7 +416,7 @@
             root.appendChild(ev);
         }
 
-        root.appendChild(el("div", "md-foot", "AI 生成，建议人工复核 · 由鲲语 AI 主持自动整理"));
+        root.appendChild(el("div", "md-foot", "AI 生成，建议人工复核 · 由小泰 AI 主持自动整理"));
         return root;
     }
 
@@ -429,7 +429,7 @@
         const meta = el("div", "md-meta");
         if (model.date) meta.appendChild(el("span", "md-date", model.date));
         meta.appendChild(el("span", "", model.transcript.length + " 条发言"));
-        meta.appendChild(el("span", "", "AI 主持 · 鲲语"));
+        meta.appendChild(el("span", "", "AI 主持 · 小泰"));
         left.appendChild(meta);
         compact.appendChild(left);
         root.appendChild(compact);
