@@ -38,7 +38,7 @@
     .rc-shell { max-width: 1080px; margin: 0 auto; padding: 0 24px 34px; }
     .topline { height: 3px; background: var(--red); }
 
-    .rc-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .rc-header { background: var(--card); border-bottom: 1px solid var(--line); }
     .rc-nav { display: flex; align-items: center; justify-content: space-between; gap: 20px 12px; padding: 11px 0; flex-wrap: wrap; }
     .rc-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; min-height: 44px; margin-block: -6px; }
     .rc-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
@@ -50,7 +50,7 @@
     .rc-btn {
         display: inline-flex; align-items: center; justify-content: center; gap: 6px;
         min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
-        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 600;
+        background: var(--card); color: var(--zinc-700); font-size: 12px; font-weight: 600;
         text-decoration: none; cursor: pointer; white-space: nowrap;
     }
     .rc-btn:hover { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
@@ -66,12 +66,12 @@
     .rc-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .rc-chip {
         display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
-        border: 1px solid var(--line); border-radius: 999px; background: #FFFFFF;
+        border: 1px solid var(--line); border-radius: 999px; background: var(--card);
         color: var(--zinc-700); font-size: 12px; font-weight: 600;
     }
     .rc-select {
         height: 44px; min-width: 220px; max-width: 100%; padding: 0 30px 0 10px;
-        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; color: var(--ink);
+        border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
     }
     .rc-select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
 
@@ -100,13 +100,13 @@
     .rc-paper ol { margin: 6px 0 10px; padding-left: 22px; }
     .rc-paper hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 12px; }
     .rc-paper strong { font-weight: 700; }
-    .rc-paper code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; background: #F4F4F5; padding: 1px 4px; border-radius: 4px; }
+    .rc-paper code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--zinc-100); padding: 1px 4px; border-radius: 4px; }
     .rc-paper table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 12px; }
     .rc-paper th, .rc-paper td {
         padding: 7px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top;
     }
-    .rc-paper th { background: #FAFAFA; color: var(--zinc-700); font-weight: 650; white-space: nowrap; }
-    .rc-paper tbody tr:nth-child(even) { background: #FCFCFC; }
+    .rc-paper th { background: var(--bg); color: var(--zinc-700); font-weight: 650; white-space: nowrap; }
+    .rc-paper tbody tr:nth-child(even) { background: var(--card); }
     .rc-paper .rc-footer-note { margin-top: 18px; color: var(--zinc-500); font-size: 12px; }
     .rc-loading { color: var(--zinc-500); font-size: 12.5px; padding: 18px 0; }
     .rc-count { margin-top: 10px; color: var(--zinc-400); font-size: 12px; }
@@ -123,7 +123,7 @@
         .rc-paper th, .rc-paper td { white-space: nowrap; }
     }
     @media print {
-        body { background: #FFFFFF; font-size: 10pt; }
+        body { background: var(--card); font-size: 10pt; }
         .rc-nav-actions, .rc-toolbar, .rc-footer, .rc-btn, .rc-select { display: none !important; }
         .rc-header { border-bottom: 1px solid #999; }
         .rc-paper { border: none; box-shadow: none; padding: 0; }
@@ -133,6 +133,23 @@
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
 <link rel="stylesheet" href="/assets/touch-baseline.css">
+<link rel="stylesheet" href="/assets/theme.css?v=20261216-event">
+<script src="/assets/theme.js?v=20261216-event"></script>
+<style>
+html[data-theme="dark"] {
+    --ok: #7EE2A8; --ok-bg: rgba(126,226,168,.12);
+    --warn: #FBBF24; --warn-bg: rgba(251,191,36,.12);
+    --bad: #FF6B78; --bad-bg: rgba(255,107,120,.12);
+    --red-50: rgba(225,29,46,.14);
+}
+@media print {
+    html[data-theme] { --bg:#FFFFFF; --card:#FFFFFF; --ink:#18181B; --line:#E4E4E7; --zinc-700:#3F3F46; --zinc-500:#71717A; --zinc-400:#A1A1AA; --zinc-300:#D4D4D8; }
+    body { background:#FFFFFF !important; color:#18181B !important; }
+}
+@media (max-width: 600px) {
+    .rc-brand-text { display: none; }
+}
+</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">

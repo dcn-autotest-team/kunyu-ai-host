@@ -42,7 +42,7 @@
     .rd-icon { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
     /* 页头 */
-    .rd-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .rd-header { background: var(--card); border-bottom: 1px solid var(--line); }
     .rd-nav { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; flex-wrap: wrap; }
     .rd-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; min-height: 44px; margin-block: -6px; }
     .rd-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
@@ -54,7 +54,7 @@
     .rd-btn {
         display: inline-flex; align-items: center; justify-content: center; gap: 6px;
         min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
-        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 600;
+        background: var(--card); color: var(--zinc-700); font-size: 12px; font-weight: 600;
         text-decoration: none; cursor: pointer; white-space: nowrap;
     }
     .rd-btn:hover { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
@@ -82,7 +82,7 @@
     }
     .rd-live-pill {
         display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 10px;
-        border: 1px solid var(--line); border-radius: 999px; background: #FFFFFF;
+        border: 1px solid var(--line); border-radius: 999px; background: var(--card);
         color: var(--zinc-500); font-size: 12px; font-weight: 650; white-space: nowrap;
     }
     .rd-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-400); flex: 0 0 auto; }
@@ -99,7 +99,7 @@
     .rd-chips { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
     .rd-chip {
         display: inline-flex; align-items: center; height: 26px; padding: 0 10px;
-        border: 1px solid var(--line); border-radius: 999px; background: #FFFFFF;
+        border: 1px solid var(--line); border-radius: 999px; background: var(--card);
         color: var(--zinc-500); font-size: 12px; white-space: nowrap;
     }
     .rd-chip.is-red { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); font-weight: 650; }
@@ -111,7 +111,7 @@
     .rd-banner {
         display: flex; align-items: flex-start; gap: 9px; margin-bottom: 14px;
         padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--red);
-        border-radius: 8px; background: #FFFFFF; color: var(--zinc-700); font-size: 12px; line-height: 1.55;
+        border-radius: 8px; background: var(--card); color: var(--zinc-700); font-size: 12px; line-height: 1.55;
     }
     .rd-banner[hidden] { display: none; }
     .rd-banner strong { color: var(--ink); font-weight: 700; white-space: nowrap; }
@@ -120,7 +120,7 @@
 
     .rd-current {
         display: grid; grid-template-columns: minmax(0, 1fr) 318px; gap: 20px;
-        padding: 18px 20px; background: #FFFFFF; border: 1px solid var(--line);
+        padding: 18px 20px; background: var(--card); border: 1px solid var(--line);
         border-left: 4px solid var(--red); border-radius: var(--radius); box-shadow: var(--shadow);
         margin-bottom: 16px;
     }
@@ -135,7 +135,7 @@
         color: var(--zinc-500); font-size: 12px; font-weight: 650; white-space: nowrap; flex: 0 0 auto;
     }
     .rd-status.is-running { background: var(--red); border-color: var(--red); color: #FFFFFF; }
-    .rd-status.is-completed { background: #F4F4F5; border-color: var(--line); color: var(--ink); }
+    .rd-status.is-completed { background: var(--zinc-100); border-color: var(--line); color: var(--ink); }
     .rd-status.is-skipped { color: var(--zinc-400); text-decoration: line-through; }
     .rd-speaker { margin-top: 5px; color: var(--zinc-700); font-size: 14px; font-weight: 600; line-height: 1.45; }
     .rd-speaker-title { color: var(--zinc-500); font-size: 12px; font-weight: 500; }
@@ -167,12 +167,12 @@
     .rd-progress.is-over .rd-progress-fill { background: var(--red-dark); }
     .rd-overrun { color: var(--red-dark); font-size: 12px; font-weight: 650; text-align: right; }
     .rd-overrun[hidden] { display: none; }
-    .rd-next-box { padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; min-width: 0; }
+    .rd-next-box { padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); min-width: 0; }
     .rd-next-title { margin-top: 3px; font-size: 13px; font-weight: 650; color: var(--ink); line-height: 1.4; }
     .rd-next-meta { margin-top: 2px; color: var(--zinc-500); font-size: 12px; line-height: 1.45; }
 
     /* 全议程 */
-    .rd-timeline { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+    .rd-timeline { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
     .rd-timeline-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 15px 18px 12px; flex-wrap: wrap; }
     .rd-timeline-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
     .rd-timeline-sub { margin-top: 2px; color: var(--zinc-500); font-size: 12px; }
@@ -193,10 +193,10 @@
     .rd-table td { padding: 10px 9px; border-bottom: 1px solid var(--line-soft); vertical-align: top; color: var(--ink); font-size: 12px; line-height: 1.5; }
     .rd-table tbody tr:last-child td { border-bottom: 0; }
     .rd-table tbody tr.is-running { background: #FFF8F8; }
-    .rd-table tbody tr.is-completed { background: #FFFFFF; }
+    .rd-table tbody tr.is-completed { background: var(--card); }
     .rd-table tbody tr.is-skipped { opacity: .6; }
     .rd-table tbody tr.is-current { background: var(--red-50); box-shadow: inset 3px 0 0 var(--red); }
-    .rd-table tbody tr:hover { background: #FAFAFA; }
+    .rd-table tbody tr:hover { background: var(--bg); }
     .rd-table tbody tr.is-current:hover { background: var(--red-50); }
     .rd-col-no { width: 4%; }
     .rd-col-time { width: 9%; }
@@ -231,7 +231,7 @@
     /* inline-flex 会把 ::before 里 "▸ " 的尾随空格收掉，补一个等量右边距保住原文间距。 */
     .rd-details summary::before { margin-right: .28em; }
 
-    .rd-details-body { margin-top: 6px; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 7px; background: #FAFAFA; }
+    .rd-details-body { margin-top: 6px; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--bg); }
     .rd-detail-part + .rd-detail-part { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
     .rd-detail-label { color: var(--zinc-500); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
     .rd-detail-text { margin: 2px 0 0; color: var(--zinc-700); font-size: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
@@ -269,7 +269,7 @@
 
     @media print {
         @page { size: A4 portrait; margin: 10mm 9mm; }
-        html, body { background: #FFFFFF !important; }
+        html, body { background: var(--card) !important; }
         body { font-size: 9.5pt; }
         .topline { height: 2px; }
         .rd-shell { max-width: none; padding: 0; }
@@ -313,6 +313,23 @@
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
 <link rel="stylesheet" href="/assets/touch-baseline.css">
+<link rel="stylesheet" href="/assets/theme.css?v=20261216-event">
+<script src="/assets/theme.js?v=20261216-event"></script>
+<style>
+html[data-theme="dark"] {
+    --ok: #7EE2A8; --ok-bg: rgba(126,226,168,.12);
+    --warn: #FBBF24; --warn-bg: rgba(251,191,36,.12);
+    --bad: #FF6B78; --bad-bg: rgba(255,107,120,.12);
+    --red-50: rgba(225,29,46,.14);
+}
+@media print {
+    html[data-theme] { --bg:#FFFFFF; --card:#FFFFFF; --ink:#18181B; --line:#E4E4E7; --zinc-700:#3F3F46; --zinc-500:#71717A; --zinc-400:#A1A1AA; --zinc-300:#D4D4D8; }
+    body { background:#FFFFFF !important; color:#18181B !important; }
+}
+@media (max-width: 600px) {
+    .rd-brand-text { display: none; }
+}
+</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
