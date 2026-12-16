@@ -1386,19 +1386,25 @@ function mountHostVoice(panel,refreshApply){
    hint.textContent=listen.disabled?'暂无本机样音':'仅本机试听';
    refreshApply();
  }
- function options(ids,names,def){
-   programmeDefault=def;const saved=sourceVoice?.id||'';select.replaceChildren(new Option('选择主持音色',''),new Option('保留当前节目音色','__keep_programme_voice__'));
+ function options(ids,names,def,current){
+   programmeDefault=(current&&ids.includes(current))?current:def;
+   const saved=sourceVoice?.id||'';select.replaceChildren(new Option('选择主持音色',''),new Option('保留当前节目音色','__keep_programme_voice__'));
    for(const id of ids)select.append(new Option(names[id]||voiceSamples[id]||id,id));
    select.value=(ids.includes(saved)||saved==='__keep_programme_voice__')?saved:'';
-   if(def&&ids.includes(def))select.options[0].textContent='选择主持音色（默认：'+(names[def]||def)+'）';
+   if(current)select.options[0].textContent='选择主持音色（当前节目：'+(names[current]||current)+'）';
+   else if(def&&ids.includes(def))select.options[0].textContent='选择主持音色（默认：'+(names[def]||def)+'）';
    sync()
  }
- options(Object.keys(voiceSamples),{},'');
+ options(Object.keys(voiceSamples),{},'','');
  select.onchange=()=>{stop();sync()};
  const ready=(async()=>{try{
    const r=await fetch('/api/host/voices');if(!r.ok)throw Error();
    const result=await r.json(),data=result.data;if(!Array.isArray(data?.voices))throw Error();
-   if(group.isConnected)options(data.voices,data.display_names||{},data.default);
+   let current='';
+   try{
+     const pr=await fetch('/api/programme');if(pr.ok){const pj=await pr.json();const pd=pj?.data||pj||{};current=pd.voice||''}
+   }catch(_){}
+   if(group.isConnected)options(data.voices,data.display_names||{},data.default,current);
    return data;
  }catch{if(group.isConnected)group.prepend(el('small','音色库暂不可用，仅列出本机样音。'))}})();
  return {select,stop,ready,group,reset:()=>{stop();select.value='';sync()}}
