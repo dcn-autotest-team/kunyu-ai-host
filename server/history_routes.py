@@ -58,8 +58,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from aiohttp import web
 
-from host.minutes.meeting_titles import first_agenda_title
-from host.minutes.store import connect, init_db, meeting_db_path
+from host.minutes.meeting_titles import first_agenda_title, read_title
+from host.minutes.store import (
+    _minutes_date_needle, connect, init_db, meeting_db_path, minutes_title_matcher,
+)
 from host.minutes.timebase import (
     display_cst, normalize_window, seconds_between, sql_cst_date, sql_start_epoch,
     sql_stamp_epoch,
@@ -75,6 +77,13 @@ MAX_QUERY_CHARS = 200
 MAX_INSTANCE_ID_CHARS = 128
 INSTANCE_ID_RE = re.compile(r"[A-Za-z0-9._:-]{1,%d}" % MAX_INSTANCE_ID_CHARS)
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+# 「测试」分类口径（#494）：来源/命名里的明确测试痕迹，或批量脚本默认标题
+# （且注册表没有会议名）。只认明确信号，不按时长/纪要有无猜测。
+KINDS = ("all", "official", "test")
+_TEST_MARK = re.compile(
+    r"host-baseline|m-test|baseline|\btest\b|冒烟|测试|qa|smoke|e2e|verify", re.I)
+_BATCH_TITLES = frozenset({"a", "开场与议程说明"})
 
 HISTORY_DB = web.AppKey("history_db", object)
 HISTORY_AUTH = web.AppKey("history_authorized", object)
@@ -232,9 +241,38 @@ def _host_matches(query: str, host: Optional[str]) -> bool:
         return False
     return query.casefold() in host.casefold()
 
+def _registry_root(request: web.Request) -> Optional[Path]:
+    """注册表根：app 注入的 registry 优先，否则留给 read_title 的默认根。"""
+    registry = request.app.get(REGISTRY_APP_KEY)
+    return getattr(registry, "root", None)
+
+
+def _title_reader(registry_root: Optional[Path]) -> Callable[[Any], str]:
+    return lambda mid: read_title(mid, registry_root)
+
+
+def _display_title(row: Dict[str, Any], title_of: Callable[[Any], str]) -> str:
+    """会议名口径（#491）：库标题 → 注册表标题 → 议程首项，与纪要页一致。"""
+    title = str(row.get("title") or "").strip()
+    if title:
+        return title
+    return title_of(row.get("meeting_id")) or first_agenda_title(row.get("agenda_json"))
+
+
+def _is_test_row(row: Dict[str, Any], title_of: Callable[[Any], str]) -> bool:
+    """#494 分类：明确测试痕迹，或批量脚本默认标题且注册表没有会议名。"""
+    registered = title_of(row.get("meeting_id"))
+    markers = " ".join([
+        str(row.get("meeting_id") or ""), str(row.get("meeting_key") or ""),
+        _display_title(row, title_of)])
+    if _TEST_MARK.search(markers):
+        return True
+    return _display_title(row, title_of) in _BATCH_TITLES and not registered
+
 
 def _meeting_item(row: Dict[str, Any],
-                  host_index: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                  host_index: Optional[Dict[str, str]] = None,
+                  title_of: Optional[Callable[[Any], str]] = None) -> Dict[str, Any]:
     meeting_key = str(row.get("meeting_key") or "")
     # 对外 instance_id：服务端权威 meeting_id 优先；历史/测试行可能为空，回退 key。
     instance_id = str(row.get("meeting_id") or "").strip() or meeting_key
@@ -245,7 +283,7 @@ def _meeting_item(row: Dict[str, Any],
     ended_at = display_cst(end_utc) if end_utc else str(row.get("ended_at") or "")
     md_size = int(row.get("md_size") or 0)
     has_minutes = md_size > 0
-    title = str(row.get("title") or "").strip() or first_agenda_title(row.get("agenda_json"))
+    title = _display_title(row, title_of or _title_reader(None))
     minute_ref = _doc_ref(row.get("md_name"))
     if has_minutes and minute_ref is None:
         minute_ref = instance_id
@@ -265,23 +303,50 @@ def _meeting_item(row: Dict[str, Any],
     }
 
 
-def _escape_like(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+def _query_conn(db_path: Path, q: str, registry_root: Optional[Path]):
+    """打开只读连接；q 非空时注册 ``history_title_match``（覆盖注册表标题）。"""
+    conn = connect(db_path)
+    if q:
+        title_match, _ = minutes_title_matcher(q.lower(), registry_root)
+        conn.create_function("history_title_match", 3, title_match)
+    return conn
 
 
 def _where_clause(q: str, day: str) -> Tuple[str, List[Any]]:
     clauses: List[str] = []
     params: List[Any] = []
     if q:
-        pattern = "%" + _escape_like(q) + "%"
-        # 标题补全来自 agenda_json，所以搜索同时覆盖标题列与议程（否则界面
-        # 显示了“议程标题”却搜不到，语义不一致）。
-        clauses.append("(m.title LIKE ? ESCAPE '\\' OR m.agenda_json LIKE ? ESCAPE '\\')")
-        params.extend([pattern, pattern])
+        # #491：q 覆盖会议名（库标题/注册表/议程标题）、会议编号与 CST 日期；
+        # 日期复用纪要目录的归一（20261208 / 2026/12/08 → 2026-12-08）。
+        needle = q.lower()
+        clauses.append(
+            "(instr(lower(COALESCE(m.title, '')), ?) > 0"
+            " OR instr(lower(COALESCE(m.meeting_id, '')), ?) > 0"
+            " OR instr(lower(m.meeting_key), ?) > 0"
+            f" OR instr({sql_cst_date(_START_EPOCH)}, ?) > 0"
+            " OR history_title_match(m.title, m.meeting_id, m.agenda_json))")
+        params.extend([needle, needle, needle, _minutes_date_needle(needle)])
     if day:
         clauses.append(f"{sql_cst_date(_START_EPOCH)} = ?")
         params.append(day)
     return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+
+def _filtered_items(rows: List[Dict[str, Any]],
+                    host_index: Optional[Dict[str, str]],
+                    title_of: Callable[[Any], str], host: str, applied: bool,
+                    kind: str) -> List[Dict[str, Any]]:
+    """host/kind 都依赖 SQLite 外的数据（注册表/分类规则），内存里同一套过滤。"""
+    items: List[Dict[str, Any]] = []
+    want_test = kind == "test"
+    for row in rows:
+        item = _meeting_item(row, host_index, title_of)
+        if applied and not _host_matches(host, item["host"]):
+            continue
+        if kind != "all" and _is_test_row(row, title_of) != want_test:
+            continue
+        items.append(item)
+    return items
 
 
 def _int_param(request: web.Request, name: str, default: int, low: int, high: int) -> int:
@@ -327,9 +392,10 @@ _DETAIL_BY_KEY = _DETAIL_SELECT + " WHERE m.meeting_key = ? LIMIT 1"
 _DETAIL_BY_ID = _DETAIL_SELECT + " WHERE m.meeting_id = ?" + _ORDER
 
 
-def _list_rows(db_path: Path, limit: int, offset: int, q: str, day: str):
-    """SQL 侧分页（不按 host 过滤；host 在 registry，需要全量后 Python 过滤）。"""
-    conn = connect(db_path)
+def _list_rows(db_path: Path, limit: int, offset: int, q: str, day: str,
+               registry_root: Optional[Path]):
+    """SQL 侧分页（不按 host/kind 过滤；它们依赖注册表，全量后 Python 过滤）。"""
+    conn = _query_conn(db_path, q, registry_root)
     try:
         where, params = _where_clause(q, day)
         total_row = conn.execute("SELECT COUNT(*) AS n FROM meetings m" + where, params).fetchone()
@@ -352,9 +418,9 @@ def _probe_meta_host(db_path: Path) -> bool:
         conn.close()
 
 
-def _all_rows(db_path: Path, q: str, day: str):
-    """q/date 命中的全部行（host 过滤/CSV 导出用；host 不在 SQLite）。"""
-    conn = connect(db_path)
+def _all_rows(db_path: Path, q: str, day: str, registry_root: Optional[Path]):
+    """q/date 命中的全部行（host/kind 过滤与 CSV 导出用）。"""
+    conn = _query_conn(db_path, q, registry_root)
     try:
         where, params = _where_clause(q, day)
         rows = conn.execute(_SELECT + where + _ORDER, params).fetchall()
@@ -440,15 +506,21 @@ def _minutes_payload(row: Dict[str, Any], item: Dict[str, Any]):
 
 # ── handlers ────────────────────────────────────────────────
 async def history_meetings(request: web.Request) -> web.Response:
-    """``GET /api/history/meetings?limit=&offset=&q=&date=&host=[&format=csv]``"""
+    """``GET /api/history/meetings?limit=&offset=&q=&date=&host=&kind=[&format=csv]``"""
     if not _is_authorized(request):
         return _unauthorized()
     q = str(request.query.get("q") or "").strip()[:MAX_QUERY_CHARS]
     day = str(request.query.get("date") or "").strip()
     host = str(request.query.get("host") or "").strip()[:MAX_QUERY_CHARS]
+    raw_kind = str(request.query.get("kind") or "").strip().lower()
+    kind = raw_kind or "all"
     if day and not _valid_day(day):
         return _error(400, "date 需为 YYYY-MM-DD", "invalid")
+    if kind not in KINDS:
+        return _error(400, "kind 仅支持 all/official/test", "invalid")
     db_path = _db_path(request)
+    registry_root = _registry_root(request)
+    title_of = _title_reader(registry_root)
     host_index = _host_index(request)
     recorded = bool(host_index)
     if not recorded:
@@ -458,6 +530,7 @@ async def history_meetings(request: web.Request) -> web.Response:
             logger.exception("[HISTORY] host probe failed")
             return _error(500, "读取会议历史失败", "internal")
     applied = bool(host) and recorded
+    filtered = applied or kind != "all"
     fmt = str(request.query.get("format") or "").strip().lower()
     if fmt:
         if fmt != "csv":
@@ -468,18 +541,16 @@ async def history_meetings(request: web.Request) -> web.Response:
         except ValueError as exc:
             return _error(400, str(exc), "invalid")
         try:
-            rows = await asyncio.to_thread(_all_rows, db_path, q, day)
+            rows = await asyncio.to_thread(_all_rows, db_path, q, day, registry_root)
         except Exception:  # noqa: BLE001 - 数据库异常统一 500，不泄露路径
             logger.exception("[HISTORY] csv failed")
             return _error(500, "导出会议历史失败", "internal")
-        items = [_meeting_item(row, host_index) for row in rows]
-        if applied:
-            items = [item for item in items if _host_matches(host, item["host"])]
+        items = _filtered_items(rows, host_index, title_of, host, applied, kind)
         total_items = len(items)
         sliced = items[offset:offset + limit]
         body = _csv_text(sliced)
-        logger.info("[HISTORY] csv rows=%d total=%d host_recorded=%s",
-                    len(sliced), total_items, recorded)
+        logger.info("[HISTORY] csv rows=%d total=%d kind=%s host_recorded=%s",
+                    len(sliced), total_items, kind, recorded)
         stamp = day.replace("-", "") if day else datetime.now().strftime("%Y%m%d")
         headers = {
             **_NO_STORE,
@@ -504,22 +575,26 @@ async def history_meetings(request: web.Request) -> web.Response:
     except ValueError as exc:
         return _error(400, str(exc), "invalid")
     try:
-        if applied:
-            # host 在 registry（不在 SQLite）：先按 q/date 取全部 → enrich → 过滤 → 切片。
-            rows = await asyncio.to_thread(_all_rows, db_path, q, day)
-            items = [_meeting_item(row, host_index) for row in rows]
-            filtered = [item for item in items if _host_matches(host, item["host"])]
-            total = len(filtered)
-            meetings = filtered[offset:offset + limit]
+        if filtered:
+            # host 在注册表、kind 依赖注册表标题（都不在 SQLite）：
+            # 先按 q/date 取全部 → enrich → 过滤 → 切片。
+            rows = await asyncio.to_thread(_all_rows, db_path, q, day, registry_root)
+            items = _filtered_items(rows, host_index, title_of, host, applied, kind)
+            total = len(items)
+            meetings = items[offset:offset + limit]
         else:
             rows, total = await asyncio.to_thread(
-                _list_rows, db_path, limit, offset, q, day)
-            meetings = [_meeting_item(row, host_index) for row in rows]
+                _list_rows, db_path, limit, offset, q, day, registry_root)
+            meetings = [_meeting_item(row, host_index, title_of) for row in rows]
     except Exception:  # noqa: BLE001 - 数据库异常统一 500，不泄露路径
         logger.exception("[HISTORY] list failed")
         return _error(500, "读取会议历史失败", "internal")
-    logger.info("[HISTORY] list limit=%d offset=%d total=%d host_recorded=%s applied=%s",
-                limit, offset, total, recorded, applied)
+    logger.info("[HISTORY] list limit=%d offset=%d total=%d kind=%s host_recorded=%s applied=%s",
+                limit, offset, total, kind, recorded, applied)
+    filters = {"q": q, "date": day, "host": host}
+    if raw_kind:
+        # 无 kind 参数时保持原响应形状；显式传参才回显分类。
+        filters["kind"] = kind
     return _json({
         "meetings": meetings,
         "total": total,
@@ -527,7 +602,7 @@ async def history_meetings(request: web.Request) -> web.Response:
         "offset": offset,
         "host_recorded": recorded,
         "host_filter_applied": applied,
-        "filters": {"q": q, "date": day, "host": host},
+        "filters": filters,
     })
 
 
@@ -539,6 +614,7 @@ async def history_meeting(request: web.Request) -> web.Response:
     if not INSTANCE_ID_RE.fullmatch(instance_id):
         return _error(400, "instance_id 格式不正确", "invalid")
     host_index = _host_index(request)
+    title_of = _title_reader(_registry_root(request))
     try:
         rows = await asyncio.to_thread(_detail_rows, _db_path(request), instance_id)
     except Exception:  # noqa: BLE001
@@ -550,7 +626,7 @@ async def history_meeting(request: web.Request) -> web.Response:
         # meeting_id 跨场复用：拒绝静默取最近一场，让调用方用唯一 meeting_key。
         candidates = []
         for row in rows:
-            item = _meeting_item(row, host_index)
+            item = _meeting_item(row, host_index, title_of)
             candidates.append({
                 "meeting_key": item["meeting_key"],
                 "instance_id": item["instance_id"],
@@ -568,7 +644,7 @@ async def history_meeting(request: web.Request) -> web.Response:
             "candidates": candidates,
         }, 409)
     row = rows[0]
-    item = _meeting_item(row, host_index)
+    item = _meeting_item(row, host_index, title_of)
     minutes = _minutes_payload(row, item)
     if minutes is None:
         # 有会议无纪要：404 + 会议元数据（页面据此显示空态），绝不返回别的场次。

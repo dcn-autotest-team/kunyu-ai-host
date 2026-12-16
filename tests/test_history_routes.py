@@ -212,6 +212,65 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 400)
         self.assertIn("YYYY-MM-DD", bad_date["message"])
 
+    # ── 4b. #491 q 覆盖名称 / 编号 / 三形态日期 ────────────────
+    async def test_query_covers_registry_title_key_id_and_date_forms(self):
+        registry = await self.use_registry()
+        registry.create(instance_id=M2, title="qa6-r6-remind", state="closed")
+        self.seed_meeting(K1, meeting_id=M1, title="产品评审会",
+                          started="2026-12-08T09:00:00", ended="2026-12-08T10:00:00")
+        self.seed_meeting(K2, meeting_id=M2, agenda_title="QA提醒-甲",
+                          started="2026-12-09T14:00:00", ended="2026-12-09T15:00:00",
+                          markdown=MD2)
+        # 库 title 为空时按注册表标题命中（历史页此前只认 title/agenda_json）
+        _, by_name = await self.get_json("/api/history/meetings?q=qa6-r6-remind")
+        self.assertEqual([m["meeting_key"] for m in by_name["meetings"]], [K2])
+        self.assertEqual(by_name["meetings"][0]["title"], "qa6-r6-remind")
+        # 会议编号：meeting_key 与 meeting_id 都能命中
+        _, by_key = await self.get_json("/api/history/meetings?q=" + quote(K1))
+        self.assertEqual([m["meeting_key"] for m in by_key["meetings"]], [K1])
+        _, by_id = await self.get_json("/api/history/meetings?q=" + quote(M2[:12]))
+        self.assertEqual([m["meeting_key"] for m in by_id["meetings"]], [K2])
+        # 8 位 / 横线 / 斜线日期同一集合；反例 0
+        for term in ("20261208", "2026-12-08", "2026/12/08"):
+            _, by_day = await self.get_json("/api/history/meetings?q=" + quote(term))
+            self.assertEqual([m["meeting_key"] for m in by_day["meetings"]], [K1], term)
+            self.assertEqual(by_day["total"], 1, term)
+        _, none = await self.get_json("/api/history/meetings?q=no-such-meeting")
+        self.assertEqual(none["meetings"], [])
+        self.assertEqual(none["total"], 0)
+
+    # ── 4c. #494 分类下沉服务端：total 与列表同源 ──────────────
+    async def test_kind_filter_uses_server_side_classification(self):
+        registry = await self.use_registry()
+        registry.create(instance_id=M1, title="产品评审会", state="closed")
+        self.seed_meeting(K1, meeting_id=M1, agenda_title="开场与议程说明",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:30:00",
+                          markdown=MD1)                       # 注册表有名字 → 正式
+        self.seed_meeting(K2, meeting_id="m1", title="a",
+                          started="2026-12-10T09:00:00", ended="2026-12-10T10:00:00")
+        self.seed_meeting(K3, meeting_id="host-baseline-v1", title="项目进展",
+                          started="2026-12-11T09:00:00", ended="2026-12-11T10:00:00")
+        self.seed_meeting(K4, meeting_id="default", title="营销方案",
+                          started="2026-12-11T12:00:00", ended="2026-12-11T13:00:00")
+        _, all_body = await self.get_json("/api/history/meetings")
+        self.assertEqual(all_body["total"], 4)
+        # 无 kind 参数时响应形状不变
+        self.assertEqual(set(all_body["filters"]), {"q", "date", "host"})
+        _, test_body = await self.get_json("/api/history/meetings?kind=test&limit=1")
+        self.assertEqual(test_body["total"], 2)                 # 批量默认「a」+ baseline
+        self.assertEqual(len(test_body["meetings"]), 1)         # total 与切片独立
+        self.assertEqual(test_body["filters"]["kind"], "test")
+        _, official_body = await self.get_json("/api/history/meetings?kind=official")
+        self.assertEqual(official_body["total"], 2)
+        self.assertEqual({m["meeting_key"] for m in official_body["meetings"]},
+                         {K1, K4})
+        csv_response = await self.client.get(
+            "/api/history/meetings?format=csv&kind=test")
+        self.assertEqual(csv_response.headers.get("X-Kunyu-Export-Rows"), "2")
+        response, bad = await self.get_json("/api/history/meetings?kind=unknown")
+        self.assertEqual(response.status, 400)
+        self.assertIn("kind", bad["message"])
+
     # ── 5. 单场纪要 ────────────────────────────────────────
     async def test_detail_with_minutes(self):
         self.seed_three()
