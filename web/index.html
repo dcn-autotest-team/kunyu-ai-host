@@ -2301,6 +2301,7 @@ function videoAdvancingSince(video, startedAt) {
 const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
     gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
 window.__kunyuIceDiag = iceDiag;
+window.__kunyuIceRole = (typeof isDisplayPage === 'function' && isDisplayPage()) ? '大屏' : '播控';
 function safeIceUrl(value) {
     return String(value || '').replace(/\/\/[^@/]*@/, '//');
 }
