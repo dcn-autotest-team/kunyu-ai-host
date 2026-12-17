@@ -10,10 +10,13 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
+
+import numpy as np
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -21,6 +24,12 @@ from aiohttp.test_utils import TestClient, TestServer
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+try:  # Windows 开发机没有 fcntl；fixed cache 的写锁只在 Linux 真实生效
+    import fcntl  # noqa: F401
+except ImportError:  # pragma: no cover - only on Windows dev boxes
+    sys.modules["fcntl"] = types.SimpleNamespace(
+        LOCK_EX=1, LOCK_UN=2, flock=lambda *args, **kwargs: None)
 
 from server import programme_state
 from server.programme_routes import setup_programme_routes
@@ -262,8 +271,12 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "show" / "programme.json"
+        self.cache_dir = Path(self._tmp.name) / "cache"
         self.env = mock.patch.dict(
-            os.environ, {"KUNYU_PROGRAMME_PATH": str(self.path)}, clear=False)
+            os.environ, {"KUNYU_PROGRAMME_PATH": str(self.path),
+                         "HOST_FIXED_CACHE_DIR": str(self.cache_dir),
+                         "HOST_FIXED_CACHE_KINDS": "opening,advance,closing"},
+            clear=False)
         self.env.start()
         self.calls, self.tts_down = [], False
 
@@ -283,6 +296,8 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
         self.app = web.Application()
         self.app["opt"] = SimpleNamespace(
             REF_FILE="zh_meet_m01",
+            avatar_id="a36",
+            tts="omnitts",
             TTS_SERVER=str(self.tts_server.make_url("/")),
         )
         from server.rehearsal_plan import setup_rehearsal_plan_routes
@@ -297,6 +312,14 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.env.stop()
         self._tmp.cleanup()
+
+    def _write_clip(self, *, kind, text, voice, avatar="a36"):
+        from avatars.fixed_cache_store import ClipStore, SAMPLE_RATE
+        from tests.test_fixed_cache import _make_mp4
+        store = ClipStore(self.cache_dir)
+        store.write(kind=kind, text=text, avatar_id=avatar, voice=voice,
+                    audio16k=np.zeros(SAMPLE_RATE, dtype=np.float32),
+                    mp4_bytes=_make_mp4(SAMPLE_RATE))
 
     async def _save_voice(self, voice):
         async with self.client.post("/api/programme", json={"voice": voice}) as resp:
@@ -367,6 +390,64 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status, 502)
             payload = await resp.json()
         self.assertEqual(payload["code"], "tts_error")
+
+    async def test_fixed_cache_hit_returns_cached_audio_without_synthesis(self):
+        self._write_clip(kind="opening", text="各位好，现在开始。", voice="zh_meet_m01")
+        async with self.client.post("/api/tts/preview",
+                                    json={"text": "各位好，现在开始。"}) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("X-Fixed-Cache"), "hit")
+            self.assertEqual(resp.content_type, "audio/wav")
+            body = await resp.read()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(body[:4], b"RIFF")
+        self.assertGreater(len(body), 0)
+
+    async def test_fixed_cache_miss_synthesizes_and_says_so(self):
+        async with self.client.post("/api/tts/preview",
+                                    json={"text": "没有缓存的一句串词"}) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("X-Fixed-Cache"), "miss")
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_fixed_cache_never_hits_on_text_voice_avatar_or_kind_mismatch(self):
+        self._write_clip(kind="opening", text="原句", voice="zh_meet_m01")
+        self._write_clip(kind="prompt", text="提示句", voice="zh_meet_m01")
+        self._write_clip(kind="opening", text="换个形象", voice="zh_meet_m01",
+                         avatar="a37")
+        cases = [
+            ("换一字", "zh_meet_m01", "a36"),   # text 不同
+            ("原句", "zh_spark_yanglan", "a36"),  # voice 不同
+            ("换个形象", "zh_meet_m01", "a36"),  # avatar 不同
+            ("提示句", "zh_meet_m01", "a36"),  # kind 不在 HOST_FIXED_CACHE_KINDS
+        ]
+        for text, voice, _avatar in cases:
+            if voice != "zh_meet_m01":
+                await self._save_voice(voice)
+            else:
+                await self._save_voice("zh_meet_m01")
+            async with self.client.post("/api/tts/preview",
+                                        json={"text": text}) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("X-Fixed-Cache"), "miss")
+        self.assertEqual(len(self.calls), len(cases))
+
+    async def test_rehearsal_preview_hits_the_saved_avatar_and_voice(self):
+        plan = {"schema": "kunyu-kickoff-plan/1", "cues": [],
+                "stage_presenter": "native",
+                "stage_host": {"avatar_id": "a37", "voice": "zh_spark_yanglan"}}
+        await self.plans.save(rundown_id="room", meeting_key="", actor="tester",
+                              version=0, plan=plan)
+        self._write_clip(kind="opening", text="彩排串词",
+                         voice="zh_spark_yanglan", avatar="a37")
+        async with self.client.post(
+                "/api/tts/preview",
+                headers={"X-Control-Token": "fixture"},
+                json={"text": "彩排串词",
+                      "rehearsal": {"rundown_id": "room", "version": 1}}) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("X-Fixed-Cache"), "hit")
+        self.assertEqual(self.calls, [])
 
 
 class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):

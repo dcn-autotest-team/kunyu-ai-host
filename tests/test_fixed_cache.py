@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import queue
 import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -171,6 +174,53 @@ class ClipStoreTest(unittest.TestCase):
         time.sleep(0.01)
         res = self.store.prune(max_clips=1)
         self.assertEqual(res["remaining"], 1)
+
+    def _fake_clip_dirs(self, count, *, prefix, start_mtime):
+        """Metadata-only clip dirs: prune reads meta.json mtime/size, no media."""
+        base = self.store.root / "clips" / "a36"
+        base.mkdir(parents=True, exist_ok=True)
+        made = []
+        for i in range(count):
+            d = base / f"{prefix}{i:04d}"
+            d.mkdir()
+            meta = d / "meta.json"
+            meta.write_text(json.dumps({"prefix": prefix, "index": i}), "utf-8")
+            os.utime(meta, (start_mtime + i, start_mtime + i))
+            made.append(str(d))
+        return made
+
+    def test_default_max_clips_is_256(self):
+        from inspect import signature
+        from avatars.fixed_cache_build import _env_max_clips
+        saved = os.environ.pop("HOST_FIXED_CACHE_MAX_CLIPS", None)
+        try:
+            self.assertEqual(_env_max_clips(), 256)
+        finally:
+            if saved is not None:
+                os.environ["HOST_FIXED_CACHE_MAX_CLIPS"] = saved
+        self.assertEqual(
+            signature(ClipStore.prune).parameters["max_clips"].default, 256)
+
+    def test_prune_at_256_keeps_all_ninety_fixed_lines(self):
+        old = self._fake_clip_dirs(167, prefix="old", start_mtime=1_000)
+        fixed = self._fake_clip_dirs(90, prefix="fixed", start_mtime=10_000)
+        self.assertEqual(len(old) + len(fixed), 257)
+        res = self.store.prune(max_clips=256)
+        self.assertEqual(res["remaining"], 256)
+        self.assertEqual(len(res["removed"]), 1)
+        self.assertTrue(res["removed"][0].endswith("old0000"))
+        for path in fixed:
+            self.assertTrue(Path(path).is_dir())
+        # 正好 256 条（90 条固定台词 + 166 条旧条目）：再 prune 一条也不删
+        res = self.store.prune(max_clips=256)
+        self.assertEqual((res["remaining"], res["removed"]), (256, []))
+
+    def test_prune_boundary_rejects_257th_clip(self):
+        made = self._fake_clip_dirs(257, prefix="k", start_mtime=5_000)
+        res = self.store.prune(max_clips=256)
+        self.assertEqual(res["remaining"], 256)
+        self.assertEqual(res["removed"], [made[0]])
+        self.assertTrue(all(Path(p).is_dir() for p in made[1:]))
 
 
 class VoiceAvailabilityTest(unittest.TestCase):

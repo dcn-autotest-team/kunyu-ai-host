@@ -36,6 +36,20 @@
 .meeting-agenda :where(button,summary,select,input,textarea):focus-visible{outline:2px solid var(--kt-red-ink);outline-offset:2px}
 @media(max-width:660px){.meeting-agenda .ma-grid{grid-template-columns:1fr}.meeting-agenda .ma-main{grid-row:1}.meeting-agenda ol{max-height:none}.meeting-agenda .ma-top{position:sticky;top:0;z-index:2;background:var(--s-panel-solid,var(--kt-surface-solid));padding:.35rem 0}}
 
+/* #644: give the controls themselves room; overlapping hit areas in a dialog
+   can move or remove the wrong agenda item. Keep desktop layout unchanged. */
+@media (max-width: 660px) {
+    .meeting-agenda .ma-editor :is(button, input, select, textarea) {
+        box-sizing: border-box;
+        min-height: 44px;
+        min-width: 44px;
+    }
+    .meeting-agenda .ma-editor .ma-edit-tools {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 /* ── 工艺打磨：列表行分隔/悬停、浅色卡片层次、嵌入态不内滚 ── */
 .meeting-agenda [data-v=list] button{border-bottom:1px solid var(--kt-border-2);border-radius:0}
 .meeting-agenda [data-v=list] button:last-child{border-bottom:0}

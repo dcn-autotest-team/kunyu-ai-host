@@ -22,7 +22,9 @@ from deploy.relay.kunyu_path_proxy import rewrite_text
 WEB = Path(__file__).resolve().parents[1] / 'web'
 ORIGIN = 'https://novice.test'
 BASE = ORIGIN + '/kunyu'
-ENTRY = BASE + '/console-next.html?rehearsal=1&remote=1'
+DEFAULT_ENTRY = BASE + '/console-next.html?rehearsal=1&remote=1'
+# Existing one-window/same-device regressions explicitly select that supported mode.
+ENTRY = DEFAULT_ENTRY + '&output=local'
 VIEWS = [(320, 640), (390, 844), (1366, 768)]
 RUN, MEETING, LEASE = 'qa-program', 'qa-meeting', 'qa-lease'
 ACTOR, CONTROL = 'qa-director', 'qa-control'
@@ -191,7 +193,7 @@ class Show:
             body = rewrite_text(body, '/kunyu', mime, BASE)
         await route.fulfill(content_type=mime, body=body)
 
-    async def open(self, browser, size, *, full=False):
+    async def open(self, browser, size, *, full=False, entry=ENTRY):
         width, height = size
         options = dict(viewport=dict(width=width, height=height), has_touch=width < 660,
                        locale='zh-CN')
@@ -215,7 +217,7 @@ class Show:
         page = self.page = await ctx.new_page()
         page.on('pageerror', lambda e: self.errors.append(str(e)))
         page.on('console', lambda m: self.errors.append(m.text) if m.text.startswith('Forbidden:') else None)
-        await page.goto(ENTRY + ('&workspace=full' if full else ''),
+        await page.goto(entry + ('&workspace=full' if full else ''),
                         referer=BASE + '/console.html' if self.owner == 'me' else None)
         await self.settled()
         return page
@@ -248,11 +250,13 @@ MOCK_SAMPLE = """() => {
   HTMLMediaElement.prototype.play = function(...args) {
     if (!this.src.includes('/assets/demo-voice-samples/')) return play.apply(this, args);
     const clip = this;
-    let progress = 0;
+    let progress = 0, ended = false;
     Object.defineProperty(clip, 'currentTime', { get: () => progress });
+    Object.defineProperty(clip, 'ended', { get: () => ended });
     Object.defineProperty(clip, 'paused', { get: () => false });
     window.sampleClips.push({
       advance(at) { progress = at; clip.dispatchEvent(new Event('timeupdate')); },
+      end() { ended = true; clip.dispatchEvent(new Event('ended')); },
       fail() { clip.dispatchEvent(new Event('error')); },
     });
     clip.dispatchEvent(new Event('playing'));
@@ -557,6 +561,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 s = original()
                 s['program']['scene'] = 'lower_third'
                 s['avatar']['speaking'] = active
+                # Global caption history is intentionally not cue-bound. This
+                # fixture also serves it fresh after the next cue takes over.
+                s['captions']['recent'] = [
+                    dict(t=int(time.time() * 1000), text='开场最后一句', speaker='主持人')]
                 if not media_session:
                     s['avatar'].update(conn='idle',sessionid=None)
                 return s
@@ -598,6 +606,9 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(voice).to_have_text('会场未静音')
             await show.click('#guideNext', '进入：季度回顾')
             await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
+            await expect(page.locator('#guideCaption')).to_be_hidden()
+            await expect(page.locator('#guideCaption')).to_be_empty()
             self.assertEqual(show.writes, [('POST',ADVANCE,'')])
         await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
 
@@ -695,7 +706,15 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await expect(page.locator(selector)).to_be_in_viewport(ratio=1)
             await show.click('#guideNext','连接主持人画面')
             await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(page.locator('#guideNext')).to_have_text('试听本机声音')
+            skip=page.locator('#guideOpeningSkip')
+            await expect(skip).to_be_visible()
+            await skip.focus()
+            await page.keyboard.press('Enter')
             await expect(page.locator('#guideNext')).to_have_text('开始会议：开场致辞')
+            await expect(page.locator('#guideNext')).to_be_focused()
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[('POST','api/show/command','lease_acquire'),('POST','api/show/command','avatar_start')])
             await show.click('#guideNext')
             self.assertFalse(show.live)
             show.allow_opening.set()
@@ -830,7 +849,20 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.clicks'),1)
             self.assertEqual(show.writes,[])
             await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(primary).to_have_text('试听本机声音')
+            await page.evaluate(MOCK_SAMPLE)
+            await show.click('#guideNext','试听本机声音')
+            await expect(primary).to_have_text('停止本机试听')
+            await expect(page.locator('#guideOpeningSkip')).to_be_hidden()
+            await page.evaluate('sampleClips[0].end()')  # A bare ended event is not a trial.
+            await expect(primary).to_have_text('重试本机试听')
+            await expect(page.locator('#guideOpeningSkip')).to_be_visible()
+            await show.click('#guideNext','重试本机试听')
+            await page.evaluate("sampleClips[1].advance(0.23);sampleClips[1].end()")
             await expect(primary).to_contain_text('开始会议')
+            await expect(page.locator('#guideOpeningSkip')).to_be_hidden()
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[])
             await expect(page.locator('#guideSurface')).to_be_hidden()
             # A local native pause is not a disconnect. Resume requires the
             # same stage, session and live video track, plus a fresh gesture.

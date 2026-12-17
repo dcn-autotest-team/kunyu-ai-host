@@ -645,9 +645,12 @@ def _sse_response():
     })
 
 
-async def _write_event(response, name, data):
+async def _write_event(response, name, data, *, then_done=False):
     packet = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    await response.write(f"event: {name}\ndata: {packet}\n\n".encode())
+    wire = f"event: {name}\ndata: {packet}\n\n".encode()
+    if then_done:
+        wire += b"event: done\ndata: {}\n\n"
+    await response.write(wire)
 
 
 async def stream_preview(request, text, voice):
@@ -658,14 +661,25 @@ async def stream_preview(request, text, voice):
     """
     response = _sse_response()
     started = time.monotonic()
+    declared_duration = sent_done = False
 
     async def event(name, **data):
+        nonlocal declared_duration, sent_done
         if name == "synthesizing":
             return
         if name == "opening":
+            declared_duration = data.get("seconds", 0) > 0
             await response.prepare(request)
         if name == "audio-end":
             data["synthesis_ms"] = round((time.monotonic() - started) * 1000)
+            if declared_duration:
+                # _opening_audio only emits audio-end after the declared WAV
+                # byte count is verified and conversion has finished. Older
+                # clients still get done in the very same response write.
+                data["final_pcm"] = "verified-v1"
+                await _write_event(response, name, data, then_done=True)
+                sent_done = True
+                return
         await _write_event(response, name, data)
 
     async with aiohttp.ClientSession() as client:
@@ -681,7 +695,8 @@ async def stream_preview(request, text, voice):
                     await response.write(b": keepalive\n\n")
             if not await task:
                 return None
-            await event("done")
+            if not sent_done:
+                await event("done")
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError):
             if not response.prepared:
                 raise web.HTTPBadGateway(text="语音暂时不可用。")

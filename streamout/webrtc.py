@@ -7,6 +7,8 @@ from registry import register
 from utils.logger import logger
 from typing import TYPE_CHECKING, Optional
 
+from server import frame_source, show_audio
+
 if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
 
@@ -25,11 +27,15 @@ class WebRTCOutput(BaseOutput):
         pass
 
     def push_video_frame(self, frame) -> bool:
+        # 旁路取最新帧：舞台无回传时 /api/show/frame 用它兜底（2–5fps 节流）。
+        frame_source.SOURCE.observe(frame)
         if self._player:
             return self._player.push_video(frame)
         return False
 
     def push_audio_frame(self, frame, eventpoint=None):
+        # 旁路取本场 20ms PCM：/api/show/audio 的无 TURN 兜底（不参与 RTP）。
+        show_audio.SOURCE.observe(frame)
         if self._player:
             return self._player.push_audio(frame, eventpoint)
         return False

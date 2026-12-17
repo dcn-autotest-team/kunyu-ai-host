@@ -11,8 +11,9 @@ deploy/
 │   ├── deploy.sh          # 入口：bootstrap/preflight/init/up/down/status/verify/logs/backup/rollback/seed-voices/prebuild-cache
 │   └── contract.json      # Agent 可解析的命令/输出/退出码契约
 ├── cache/
-│   ├── seed_wave_m01.json # 默认音色 9 条固定话术（prebuild-cache 输入）
-│   └── seed_wave_m02.json # 回退音色缓存种子
+│   ├── seed_wave_m01.json # 默认音色固定话术（prebuild-cache 输入）
+│   ├── seed_wave_m02.json # 回退音色缓存种子
+│   └── seed_rundown_annual180.json # 内置「年度启动会·180 分钟」节目单串词
 ├── docker/
 │   ├── compose.yaml       # app + asr + render + tts + llm，profiles: core/full/tts/llm
 │   ├── config.example.yaml # init 复制到 state/config.yaml（容器内路径）

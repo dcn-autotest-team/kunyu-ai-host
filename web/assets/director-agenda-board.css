@@ -10,7 +10,10 @@
 .director-agenda [data-v=list] button{gap:.55rem;padding:.5em .55em}
 .director-agenda .da-idx{flex:none;font:12px/1 ui-monospace,monospace;color:var(--soft)}
 .director-agenda .da-name{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
-.director-agenda .da-state{flex:none;font:12px/1.45 system-ui,sans-serif;font-style:normal;color:var(--soft);white-space:nowrap}
+/* Keep scheduled minutes readable even when a live/preview status is shown. */
+.director-agenda .da-meta{flex:none;display:flex;align-items:baseline;gap:.4rem;white-space:nowrap}
+.director-agenda :is(.da-state,.da-duration){font:12px/1.45 system-ui,sans-serif;font-style:normal;color:var(--soft)}
+.director-agenda .da-duration{font-variant-numeric:tabular-nums;text-align:end;min-width:3.25em}
 .director-agenda .da-state[data-tone=current]{color:var(--kt-red-ink);font-weight:700}
 .director-agenda .da-state[data-tone=done]{color:var(--soft);opacity:.7}
 .director-agenda .da-state[data-tone=next]{color:var(--ink);font-weight:650}

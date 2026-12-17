@@ -1130,6 +1130,15 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[FIXEDCACHE] failed to register fixed cache routes: %s", e)
 
+    # 进入彩排/开始听会时预热接下来 N 项固定台词（#615）：独立路由模块，
+    # 复用既有 fixed_cache_prebuild，不往 show_routes.py 加路径。
+    try:
+        from server.prewarm_agenda_routes import setup_prewarm_agenda_routes
+        setup_prewarm_agenda_routes(app)
+        logger.info("[PREWARM-AGENDA] enabled at /api/show/prewarm-agenda")
+    except Exception as e:
+        logger.warning("[PREWARM-AGENDA] failed to register routes: %s", e)
+
     # 音色 A/B 样本刷新持久化（#446）：合成走 8002，写 GET /api/tts/ab 读的 manifest。
     try:
         from server.tts_ab_routes import setup_tts_ab_routes

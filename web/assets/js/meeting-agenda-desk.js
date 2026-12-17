@@ -65,10 +65,26 @@
       <input data-v="file" type="file" accept=".json,application/json" hidden>`;
     const el = (name) => host.querySelector('[data-v="' + name + '"]');
     const bt = (name) => host.querySelector('[data-a="' + name + '"]');
-    const editor = host.querySelector('.ma-editor'), form = el('form');
+    const editor = host.querySelector('.ma-editor'), form = el('form'), cueName = el('name');
     const ask = (...args) => !detached && confirmAction(...args);
     const text = (name, val) => { const e = el(name); if(e.textContent!==val)e.textContent=val; };
     const note = (msg, inEditor=false) => text(inEditor?'editorNote':'notice', msg || '');
+    const nameRequired = '环节名称不能为空（不能只有空格）。';
+    const nameTooLong = '环节名称不能超过 ' + cueName.maxLength + ' 字符。';
+    function syncCueNameValidity() {
+      // Check whitespace without normalizing an accepted name.
+      const value = cueName.value;
+      cueName.setCustomValidity(!value.trim() ? nameRequired : value.length > cueName.maxLength ? nameTooLong : '');
+    }
+    function clearCueNameError() {
+      cueName.removeAttribute('aria-invalid');
+      const previous = el('editorNote').textContent;
+      if (previous === nameRequired || previous === nameTooLong) note('', true);
+    }
+    function onCueNameInvalid() {
+      cueName.setAttribute('aria-invalid', 'true');
+      note(cueName.validationMessage, true);
+    }
     const cueBy = id => plan.cues.find(c => c.id === id);
     const editable = () => !pending && (!controller || ['idle','complete'].includes(snap.phase));
     const editing = () => editor.open && editable();
@@ -147,7 +163,7 @@
       chosen=cueBy(id)?id:plan.cues[0].id;
       const c=cueBy(chosen), idx=plan.cues.indexOf(c), picker=el('choose');picker.replaceChildren();
       plan.cues.forEach((x,i)=>labelOption(picker,x.id,(i+1)+'. '+x.title));
-      picker.value=c.id;el('name').value=c.title;el('kind').value=c.kind;el('minutes').value=c.minutes;
+      picker.value=c.id;cueName.value=c.title;clearCueNameError();syncCueNameValidity();el('kind').value=c.kind;el('minutes').value=c.minutes;
       el('titleStyle').value=c.titleStyle||'';showTitleEdit();
       el('owner').value=c.owner;el('content').value=c.content;dirty=false;
       bt('up').disabled=idx===0;bt('down').disabled=idx===plan.cues.length-1;
@@ -214,6 +230,7 @@
     function onInput(e){
       if(['name','kind','minutes','owner','content','titleStyle'].includes(e.target.dataset.v)&&editing()){
         dirty=true;draftEpoch++;bt('save').disabled=false;
+        if(e.target===cueName){syncCueNameValidity();clearCueNameError();}
         if(['name','kind','titleStyle'].includes(e.target.dataset.v))showTitleEdit();
       }
     }
@@ -227,8 +244,9 @@
         .catch(err=>{if(id===fileVersion&&editing())note(err.message||'无法读取节目单。',true);});
     }
     function onSubmit(e){
-      e.preventDefault();if(!editing()||!dirty||!form.reportValidity())return;
-      const patch={title:el('name').value,kind:el('kind').value,minutes:el('minutes').valueAsNumber,owner:el('owner').value,content:el('content').value};
+      e.preventDefault();if(!editing()||!dirty)return;
+      syncCueNameValidity();if(!form.reportValidity())return;
+      const patch={title:cueName.value,kind:el('kind').value,minutes:el('minutes').valueAsNumber,owner:el('owner').value,content:el('content').value};
       if(cards)patch.titleStyle=el('titleStyle').value;
       if(action({type:'edit',id:chosen,patch},chosen))note('本环节已更新。',true);
     }
@@ -294,10 +312,12 @@
       if(detached)return;root.KunyuDialog?.dismiss(owner);onPageHide();detached=true;serial++;fileVersion++;
       root.removeEventListener('pagehide',onPageHide);host.removeEventListener('click',onClick);host.removeEventListener('input',onInput);
       host.removeEventListener('change',onChange);form.removeEventListener('submit',onSubmit);editor.removeEventListener('cancel',onCancel);
+      cueName.removeEventListener('invalid',onCueNameInvalid);
       host.replaceChildren();delete host.dataset.meetingAgendaMounted;host.classList.remove('meeting-agenda');
     }
     root.addEventListener('pagehide',onPageHide);host.addEventListener('click',onClick);host.addEventListener('input',onInput);
     host.addEventListener('change',onChange);form.addEventListener('submit',onSubmit);editor.addEventListener('cancel',onCancel);
+    cueName.addEventListener('invalid',onCueNameInvalid);
     render();return {getCues:()=>core.importPlan(core.exportPlan(plan.cues)),getState:()=>controller?.getState()||{phase:'idle'},hasUnsaved:()=>dirty,takeover:onPageHide,refresh:render,destroy};
   }
   root.KunyuMeetingAgendaDesk=Object.freeze({mount,confirmAction});
