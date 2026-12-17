@@ -122,6 +122,7 @@ rtc_manager.py               RTC 实例管理
 session_manager.py           会话表：同一时间一个活跃页面
 show_state.py                演出控制面 v1 权威状态机：revision/租约/幂等/审计（55KB）
 frame_source.py              服务端帧源兜底：渲染线程旁路最新帧 + 形象包待机静帧（舞台无回传时喂 /api/show/frame）
+frame_ws.py                  低带宽推流：/api/show/frame/ws 以最高 30fps 推 640×360 JPEG（按帧 ts 去重、编码共享；无帧源 4404 no_frame_source）
 show_audio.py                无 TURN 兜底：/api/show/audio WS 推送本场 20ms PCM（渲染旁路，非二次合成；不替代 WebRTC）
 rundown_start.py             显式开场：核对当前租约、彩排版本、现役大屏和节目会话；单次确认、只读核对
 rundown_advance.py           节目单单步串场：精确会议与环节、主舞台画面回执、主持推进防重播

@@ -55,6 +55,20 @@ class StageFrameSourceTest(unittest.TestCase):
         self.assertTrue(source.observe(_frame(color=(9, 9, 9))))
         self.assertEqual(source.encoded, 2)
 
+    def test_streaming_encodes_every_offered_frame_until_the_last_client_leaves(self):
+        clock = [0.0]
+        source = StageFrameSource(fps=3, clock=lambda: clock[0])
+        source.stream(True)
+        for i in range(5):
+            clock[0] += 0.002
+            self.assertTrue(source.observe(_frame(color=(i, i, i))))
+        self.assertEqual(source.encoded, 5)
+        source.stream(False)
+        self.assertFalse(source.observe(_frame()))  # 最后一个客户端离开后回到节流
+        clock[0] += 0.5
+        self.assertTrue(source.observe(_frame()))
+        self.assertEqual(source.encoded, 6)
+
     def test_fps_env_is_clamped_to_2_5(self):
         with patch.dict(os.environ, {"SHOW_FRAME_FALLBACK_FPS": "0.5"}, clear=False):
             self.assertEqual(frame_source.fallback_fps(), 2.0)

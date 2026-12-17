@@ -1191,29 +1191,40 @@ async def show_audit_get(request: web.Request) -> web.Response:
     return _no_store({"code": 0, "data": page})
 
 
-async def show_frame_get(request: web.Request) -> web.Response:
-    state = get_show_state(request.app)
+# WS 推流用 stage/render/still；HTTP 头的 live/avatar-still 保持不变。
+_FRAME_SOURCE = {"live": "render", "avatar-still": "still"}
+_FRAME_KIND = {value: key for key, value in _FRAME_SOURCE.items()}
+
+
+def pick_frame(app: web.Application):
+    """与 ``GET /api/show/frame`` 同优先级：舞台帧 → 渲染旁路 → 形象待机静帧。"""
+    state = get_show_state(app)
     blob, ts, size = state.frame()
-    kind = "stage"
-    if not blob:
-        # 舞台页没有回传帧（手机单设备、没有别的舞台在上报）：改用服务端
-        # 帧源兜底——渲染线程旁路的 live 帧，或当前形象包的待机静帧。
-        opt = request.app.get("opt")
-        picked = frame_source.SOURCE.fallback(getattr(opt, "avatar_id", "") or "")
-        if picked is not None:
-            blob, ts, size, kind = picked
-    if not blob:
+    if blob:
+        return blob, ts, size, "stage"
+    opt = app.get("opt")
+    picked = frame_source.SOURCE.fallback(getattr(opt, "avatar_id", "") or "")
+    if picked is None:
+        return None
+    blob, ts, size, kind = picked
+    return blob, ts, size, _FRAME_SOURCE.get(kind, kind)
+
+
+async def show_frame_get(request: web.Request) -> web.Response:
+    picked = pick_frame(request.app)
+    if picked is None:
         return web.Response(status=404, text="no frame yet",
                             headers={"Cache-Control": "no-store",
                                      "X-Frame-Source": "none"})
+    blob, ts, size, source = picked
     headers = {
         "Cache-Control": "no-store",
         "X-Frame-Ts": str(ts or 0),
         "X-Frame-Width": str(size[0]),
         "X-Frame-Height": str(size[1]),
     }
-    if kind != "stage":
-        headers["X-Frame-Source"] = kind
+    if source != "stage":
+        headers["X-Frame-Source"] = _FRAME_KIND.get(source, source)
     return web.Response(body=blob, content_type="image/jpeg", headers=headers)
 
 
@@ -1559,6 +1570,9 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
         state = ShowState(state_path=state_path, audit_path=audit_path)
     app[SHOW_STATE] = state
     app[SHOW_STAGE] = bridge = StageBridge(state)
+    # stage.mode 与开场判定共用同一传输判据（show_routes 注入，rundown_start 实现）。
+    from server.rundown_start import stage_mode
+    state.stage_mode_provider = lambda snapshot: stage_mode(app, snapshot)
     rtc = app.get("rtc_manager")
     if rtc is not None:
         rtc.stage_hold_marker = lambda sid: _stage_hold_marker(state, bridge, sid)
@@ -1644,6 +1658,9 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)
     app.router.add_get("/api/show/frame", show_frame_get)
+    from server import frame_ws
+    frame_ws.setup(app, _authorized, lambda: pick_frame(app),
+                   on_client=lambda on: frame_source.SOURCE.stream(on))
     show_audio.setup(app, _authorized)
     app.router.add_get("/api/show/materials", show_materials)
     app.router.add_post("/api/show/materials", show_materials)
