@@ -580,6 +580,20 @@
             }
         } catch (_) { /* 预取失败不阻塞主流程，后续播放仍按 miss 现场合成 */ }
     }
+    // 动态彩排台词（开场后的下 N 条）由后端按当前节目单排队预热；页面只触发，
+    // 不等待、不轮询首屏，也不会因为 API 尚未部署而阻塞。
+    let agendaWarmStarted = false;
+    async function warmAgendaCache() {
+        if (agendaWarmStarted) return;
+        agendaWarmStarted = true;
+        try {
+            await api('./api/show/prewarm-agenda', {
+                method: 'POST', timeout: 6000,
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({count: 3}),
+            });
+        } catch (_) { /* 404/会议中/失败都不阻塞彩排 */ }
+    }
     async function prepareStageNotice() {
         const st = status();
         if (!st.writable || !st.stageOnline || !state || state.audio?.muted || pendingNotice) return false;
@@ -641,6 +655,7 @@
         leaseFrom(readStore((k) => sessionStorage.getItem(k), LEASE_KEY));
         refresh().catch(() => {});
         warmFixedCache();
+        warmAgendaCache();
         clearInterval(pollTimer);
         pollTimer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL_MS);
         clearInterval(renewTimer);
