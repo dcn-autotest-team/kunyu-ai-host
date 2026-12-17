@@ -200,10 +200,13 @@ class OmniStatusBehaviourTest(unittest.TestCase):
 
     def test_total_failure_with_empty_stream_leaves_error(self):
         tts, tts_status = self._make()
-        tts.fallback = mock.Mock(txt_to_audio=lambda msg: None)  # 兜底也失败
+        # 兜底也失败时由兜底自己报错（真实 KuntaiTTS 写“主语音与兜底全部失败”）；
+        # OmniTTS 不再在成功兜底后伪报“全部失败”。
+        tts.fallback = mock.Mock(
+            txt_to_audio=lambda msg: tts_status.mark_error("兜底也失败"))
         with mock.patch("tts.omnitts.requests.post", return_value=self._Resp([])):
             tts.txt_to_audio(("你好。", {}))
-        self.assertIsNotNone(tts_status.last_error())
+        self.assertEqual(tts_status.last_error(), "兜底也失败")
 
 
 class SessionManagerIntegrationTest(unittest.TestCase):

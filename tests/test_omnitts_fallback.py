@@ -73,12 +73,16 @@ class OmniFallbackTest(unittest.TestCase):
 
 
 def _wav_bytes(samples=12000, sample_rate=24000):
+    # 非零波形：全零音频现在按“静音/坏响应”处理（不播、走兜底），
+    # 这些用例要验的是真实音频的送达与不重播，不能用零填充当样本。
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(sample_rate)
-        w.writeframes(np.zeros(samples, dtype=np.int16).tobytes())
+        wave_data = ((np.arange(samples, dtype=np.int32) * 7) % 30000
+                     - 15000).astype(np.int16)
+        w.writeframes(wave_data.tobytes())
     return buf.getvalue()
 
 
