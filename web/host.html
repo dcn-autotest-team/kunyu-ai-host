@@ -3366,7 +3366,8 @@ function updateSessionBadge() {
     const badgeDot = badge ? badge.querySelector('.kt-dot') : null;
     let text = '画面未连接', on = false, busy = false;
     const pictureLost = pictureUnavailable();
-    if (pictureLost) { text = '画面暂不可用'; busy = true; }
+    if (hostLowFallback.active) { text = '低带宽画面'; busy = true; }
+    else if (pictureLost) { text = '画面暂不可用'; busy = true; }
     else if (stagePhase === 'live') { text = '画面已连接'; on = true; }
     else if (stagePhase === 'opening') { text = '正在连接画面'; busy = true; }
     else if (stagePhase === 'delayed') { text = '未收到画面首帧'; }
@@ -3381,6 +3382,8 @@ function updateSessionBadge() {
     if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'delayed' ? '未收到首帧' : stagePhase === 'opening' ? '正在连接' : '未连接')
         : statusUnavailable ? '会议状态待确认' : pictureLost ? '画面暂不可用' : !liveMeeting ? '画面已连接'
         : pendingRebind ? '正在接回会议' : spectatorTab ? '未接管' : 'AI 主持中';
+
+    if (hostLowFallback.active && stageText) stageText.textContent = '低带宽模式';
     const stageDot = document.getElementById('stageDot');
     if (stageDot) stageDot.style.opacity = on ? '1' : busy ? '.7' : '.4';
 }
@@ -3437,6 +3440,7 @@ function tickOpening() {
 }
 
 function beginOpening(silent) {
+    stopHostLowBandwidth();
     clearFrameWatch();
     clearTimeout(openingHideTimer);
     autoStartAfterFrame = null;
@@ -3462,6 +3466,10 @@ function beginOpening(silent) {
     clearInterval(openingTicker);
     openingTicker = setInterval(tickOpening, 500);
     tickOpening();
+    clearTimeout(hostFallbackTimer);
+    hostFallbackTimer = setTimeout(() => {
+        if (awaitingPicture() && !videoPlaybackLikely(document.getElementById('video'))) startHostLowBandwidth();
+    }, 8000);
     setConnectLoading(true);
     updateButtons();
     updateSessionBadge();
@@ -3469,6 +3477,7 @@ function beginOpening(silent) {
 
 function markStageLive() {
     if (!awaitingPicture()) return;
+    stopHostLowBandwidth();
     clearFrameWatch();
     console.info('[host] first video frame after %dms', Math.round(performance.now() - openingStartedAt));
     stagePhase = 'live';
@@ -3590,9 +3599,239 @@ function postIceFailure() {
 }
 
 
+// 低带宽兜底：WebRTC 失败时在同一「小泰画面」面板显示服务端帧，非实时。
+let hostLowFallback = {active: false, timer: null, inFlight: false, misses: 0, source: '',
+    lastTs: 0, lastFrameAt: 0, canvas: null, badge: null};
+let hostFallbackTimer = null;
+function hostLowBadge() {
+    let el = document.getElementById('hostLowBandwidthBadge');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'hostLowBandwidthBadge';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        el.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147482000;'
+            + 'padding:7px 10px;border-radius:9px;background:rgba(10,11,15,.82);color:#F4F5F7;'
+            + 'border:1px solid rgba(255,255,255,.16);font:600 12px/1.35 system-ui,sans-serif;'
+            + 'max-width:min(92vw,520px);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)';
+        document.body.appendChild(el);
+    }
+    return el;
+}
+let _hostLowAudio = {active: false, connected: false, ws: null, ctx: null, meta: null,
+    retry: 0, retryTimer: null, nextAt: 0, nodes: []};
+function startHostLowAudio() {
+    if (_hostLowAudio.active) return;
+    _hostLowAudio.active = true;
+    _hostLowAudio.retry = 0;
+    connectHostLowAudio();
+}
+function connectHostLowAudio() {
+    if (!_hostLowAudio.active || _hostLowAudio.ws) return;
+    let ws = null;
+    try {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        let url = proto + '//' + location.host + '/api/show/audio';
+        const token = window.KUNYU_CONTROL_TOKEN || '';
+        if (token) url += '?token=' + encodeURIComponent(token);
+        ws = new WebSocket(url);
+    } catch (_) { scheduleHostLowAudioReconnect(); return; }
+    ws.binaryType = 'arraybuffer';
+    _hostLowAudio.ws = ws;
+    ws.onopen = () => { _hostLowAudio.retry = 0; _hostLowAudio.connected = true; };
+    ws.onmessage = event => {
+        if (typeof event.data === 'string') {
+            try {
+                const meta = JSON.parse(event.data);
+                if (meta && (meta.sampleRate || meta.sample_rate)) _hostLowAudio.meta = {
+                    sampleRate: Number(meta.sampleRate || meta.sample_rate) || 48000,
+                    channels: Number(meta.channels) || 1,
+                };
+            } catch (_) {}
+            return;
+        }
+        const handle = data => { if (data && _hostLowAudio.active) playHostLowAudio(data); };
+        if (event.data instanceof ArrayBuffer) handle(event.data);
+        else if (event.data && event.data.arrayBuffer) event.data.arrayBuffer().then(handle).catch(() => {});
+    };
+    ws.onclose = () => {
+        _hostLowAudio.ws = null;
+        _hostLowAudio.connected = false;
+        if (_hostLowAudio.active) scheduleHostLowAudioReconnect();
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) {} };
+}
+function scheduleHostLowAudioReconnect() {
+    if (!_hostLowAudio.active || _hostLowAudio.retryTimer) return;
+    const delay = Math.min(8000, 1000 * Math.pow(2, _hostLowAudio.retry++));
+    _hostLowAudio.retryTimer = setTimeout(() => {
+        _hostLowAudio.retryTimer = null;
+        connectHostLowAudio();
+    }, delay);
+}
+function ensureHostLowAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx || !_hostLowAudio.meta) return null;
+    const rate = _hostLowAudio.meta.sampleRate;
+    if (_hostLowAudio.ctx && _hostLowAudio.ctx.sampleRate === rate) return _hostLowAudio.ctx;
+    if (_hostLowAudio.ctx) { try { _hostLowAudio.ctx.close(); } catch (_) {} }
+    try { _hostLowAudio.ctx = new Ctx({sampleRate: rate}); }
+    catch (_) { _hostLowAudio.ctx = new Ctx(); }
+    _hostLowAudio.ctx.resume?.().catch?.(() => {});
+    _hostLowAudio.nextAt = _hostLowAudio.ctx.currentTime + 0.06;
+    return _hostLowAudio.ctx;
+}
+function playHostLowAudio(data) {
+    const ctx = ensureHostLowAudioContext();
+    if (!ctx || !data) return;
+    const channels = _hostLowAudio.meta.channels;
+    const pcm = new Int16Array(data);
+    const frames = Math.floor(pcm.length / channels);
+    if (!frames) return;
+    const buf = ctx.createBuffer(channels, frames, ctx.sampleRate);
+    for (let c = 0; c < channels; c++) {
+        const out = buf.getChannelData(c);
+        for (let i = 0; i < frames; i++) out[i] = pcm[i * channels + c] / 32768;
+    }
+    if (_hostLowAudio.nextAt > ctx.currentTime + 0.30) {
+        for (const node of _hostLowAudio.nodes) { try { node.stop(); } catch (_) {} }
+        _hostLowAudio.nodes = [];
+        _hostLowAudio.nextAt = ctx.currentTime + 0.04;
+    }
+    if (_hostLowAudio.nextAt < ctx.currentTime + 0.03) _hostLowAudio.nextAt = ctx.currentTime + 0.04;
+    const node = ctx.createBufferSource();
+    node.buffer = buf;
+    node.connect(ctx.destination);
+    node.onended = () => { _hostLowAudio.nodes = _hostLowAudio.nodes.filter(n => n !== node); };
+    _hostLowAudio.nodes.push(node);
+    node.start(_hostLowAudio.nextAt);
+    _hostLowAudio.nextAt += buf.duration;
+}
+function stopHostLowAudio() {
+    _hostLowAudio.active = false;
+    _hostLowAudio.connected = false;
+    clearTimeout(_hostLowAudio.retryTimer); _hostLowAudio.retryTimer = null;
+    if (_hostLowAudio.ws) { try { _hostLowAudio.ws.close(); } catch (_) {} }
+    _hostLowAudio.ws = null;
+    for (const node of _hostLowAudio.nodes) { try { node.stop(); } catch (_) {} }
+    _hostLowAudio.nodes = [];
+    if (_hostLowAudio.ctx) { try { _hostLowAudio.ctx.close(); } catch (_) {} }
+    _hostLowAudio.ctx = null; _hostLowAudio.meta = null; _hostLowAudio.nextAt = 0;
+}
+window.addEventListener('pagehide', stopHostLowAudio);
+function hostLowCopy(delayed, audioAvailable, source) {
+    const audio = audioAvailable ? '音频 WS' : '仅画面';
+    return '低带宽模式 · 非实时 · 画面轮询（' + audio + '）'
+        + (delayed ? ' · 画面延迟' : '') + (source ? ' · 来源：' + source : '');
+}
+function hostLowPoll() {
+    if (!hostLowFallback.active || hostLowFallback.inFlight) return;
+    hostLowFallback.inFlight = true;
+    const target = hostLowFallback.canvas;
+    fetch('/api/show/frame?ts=' + Date.now(), {cache: 'no-store'})
+        .then(async response => {
+            if (response.status === 404) {
+                hostLowFallback.misses += 1;
+                if (hostLowFallback.misses >= 2) disableHostLowBandwidth();
+                return;
+            }
+            hostLowFallback.misses = 0;
+            const source = response.headers.get('X-Frame-Source') || '';
+            if (source) hostLowFallback.source = source;
+            if (!response.ok || !target) return;
+            const ts = Number(response.headers.get('X-Frame-Ts') || 0);
+            if (ts && ts === hostLowFallback.lastTs) return;
+            const blob = await response.blob();
+            const bitmap = await createImageBitmap(blob).catch(() => null);
+            if (!bitmap || !hostLowFallback.active || hostLowFallback.canvas !== target) return;
+            target.width = bitmap.width;
+            target.height = bitmap.height;
+            target.getContext('2d')?.drawImage(bitmap, 0, 0);
+            bitmap.close?.();
+            hostLowFallback.lastTs = ts;
+            hostLowFallback.lastFrameAt = performance.now();
+        })
+        .catch(() => {})
+        .finally(() => {
+            hostLowFallback.inFlight = false;
+            if (!hostLowFallback.active) return;
+            const delayed = hostLowFallback.lastFrameAt > 0
+                && performance.now() - hostLowFallback.lastFrameAt > 3000;
+            const audio = _hostLowAudio.connected || !!document.getElementById('audio')?.srcObject;
+            if (hostLowFallback.badge) hostLowFallback.badge.textContent =
+                hostLowCopy(delayed, audio, hostLowFallback.source);
+            hostLowFallback.timer = setTimeout(hostLowPoll, 400);
+        });
+}
+function startHostLowBandwidth() {
+    if (hostLowFallback.active) return true;
+    clearTimeout(hostFallbackTimer); hostFallbackTimer = null;
+    const video = document.getElementById('video');
+    const stage = video && video.parentElement;
+    if (!video || !stage) return false;
+    hostLowFallback.active = true;
+    hostLowFallback.misses = 0;
+    hostLowFallback.source = '';
+    hostLowFallback.lastTs = 0;
+    hostLowFallback.lastFrameAt = 0;
+    hostLowFallback.canvas = document.createElement('canvas');
+    hostLowFallback.canvas.className = 'frame-fallback-canvas';
+    Object.assign(hostLowFallback.canvas.style, {
+        position: 'absolute', inset: '0', width: '100%', height: '100%',
+        objectFit: 'contain', zIndex: '3', pointerEvents: 'none', background: '#000',
+    });
+    stage.appendChild(hostLowFallback.canvas);
+    const empty = document.getElementById('videoEmpty');
+    if (empty) empty.style.display = 'none';
+    const status = document.getElementById('videoStatus');
+    if (status) status.classList.remove('is-on', 'is-error', 'is-hiding');
+    startHostLowAudio();
+    hostLowFallback.badge = hostLowBadge();
+    hostLowFallback.badge.hidden = false;
+    hostLowFallback.badge.textContent = hostLowCopy(false,
+        _hostLowAudio.connected || !!document.getElementById('audio')?.srcObject, '');
+    updateSessionBadge();
+    hostLowPoll();
+    return true;
+}
+function stopHostLowBandwidth() {
+    stopHostLowAudio();
+    clearTimeout(hostFallbackTimer); hostFallbackTimer = null;
+    clearTimeout(hostLowFallback.timer); hostLowFallback.timer = null;
+    hostLowFallback.active = false;
+    if (hostLowFallback.canvas) hostLowFallback.canvas.remove();
+    if (hostLowFallback.badge) hostLowFallback.badge.hidden = true;
+    hostLowFallback.canvas = hostLowFallback.badge = null;
+    updateSessionBadge();
+}
+function disableHostLowBandwidth() {
+    stopHostLowAudio();
+    clearTimeout(hostLowFallback.timer); hostLowFallback.timer = null;
+    hostLowFallback.active = false;
+    if (hostLowFallback.canvas) hostLowFallback.canvas.remove();
+    if (hostLowFallback.badge) {
+        hostLowFallback.badge.hidden = false;
+        hostLowFallback.badge.textContent =
+            '低带宽模式不可用：当前没有舞台帧（请连内网大屏或恢复实时连接）';
+    }
+    hostLowFallback.canvas = null;
+    updateSessionBadge();
+}
+window.__kunyuHostLowBandwidth = {
+    start: startHostLowBandwidth,
+    stop: stopHostLowBandwidth,
+    get active() { return hostLowFallback.active; },
+};
+
 function failOpening(message, silent) {
     const diagLine = iceFailureLine();
     if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
+    const probeHost = String(location.hostname || '');
+    const probeLan = probeHost === 'localhost' || probeHost === '127.0.0.1'
+        || /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(probeHost);
+    const probeRelay = Number(iceDiag.candidate_types?.relay || 0);
+    if (!probeLan && probeRelay === 0 && (iceDiag.ice_state === 'failed' || iceDiag.ice_state === 'disconnected'))
+        message += '\n本网络无法到达任何 TURN 服务器（可能是运营商限制或 TURN 端口不可达）';
     postIceFailure();
     clearFrameWatch();
     clearTimeout(openingHideTimer);
@@ -3624,6 +3863,7 @@ function mediaNetworkHint(message) {
 }
 
 function resetStageIdle() {
+    stopHostLowBandwidth();
     clearFrameWatch();
     autoStartAfterFrame = null;
     stagePhase = 'idle';
@@ -3851,7 +4091,8 @@ async function connect(silent, recovery = null) {
                 clearStageCaptionNow();
                 setSession(null);
                 reconnectFailed = true;
-                failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
+                const low = startHostLowBandwidth();
+                if (!low) failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
                     : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
                     : mediaNetworkHint('视频连接已断开，请重试'), true);
                 if (ticket) {
@@ -4010,6 +4251,7 @@ async function connect(silent, recovery = null) {
 }
 
 function disconnect() {
+    stopHostLowBandwidth();
     const quiet = !!pictureRecovery;
     pictureOwner = null;
     cancelPictureRecovery();
