@@ -77,6 +77,7 @@ async def _serve(args):
     async def stats(_request):
         return web.json_response({
             "frames_sent": server.frames_sent,
+            "ts_sent": getattr(server, "ts_sent", 0),
             "deduped": server.deduped,
             "encoded": source.encoded,
             "normalized": server.fanout.normalized,
@@ -124,18 +125,45 @@ async def _client(url, ready, stop, out):
         ws = await session.ws_connect(url, compress=False)
         out["hello"] = await ws.receive_json()
         ready.set()
-        stamps, nbytes = [], 0
+        stamps, lags, nbytes, text_bytes = [], [], 0, 0
+        text_frames, pending, last_ts, pair_mismatch, ts_regress = 0, [], None, 0, 0
         while not stop.is_set():
             try:
                 msg = await asyncio.wait_for(ws.receive(), 0.5)
             except asyncio.TimeoutError:
                 continue
+            if msg.type == WSMsgType.TEXT:
+                text_frames += 1
+                text_bytes += len(msg.data.encode("utf-8"))
+                try:
+                    meta = json.loads(msg.data)
+                except Exception:  # noqa: BLE001 - 非 JSON 文本不算帧
+                    continue
+                ts = meta.get("ts")
+                if isinstance(ts, int):
+                    if last_ts is not None and ts <= last_ts:
+                        ts_regress += 1
+                    last_ts = ts
+                    pending.append(ts)
+                continue
             if msg.type != WSMsgType.BINARY:
                 break
+            if not pending:
+                if text_frames:  # 旧协议没有 ts 帧，不算 1:1 违例
+                    pair_mismatch += 1
+            else:
+                lags.append(time.time() * 1000 - pending.pop(0))
             stamps.append(time.perf_counter())
             nbytes += len(msg.data)
         out["frames"] = len(stamps)
         out["bytes"] = nbytes
+        out["text_frames"] = text_frames
+        out["text_bytes"] = text_bytes
+        out["pair_mismatch"] = pair_mismatch
+        out["ts_regress"] = ts_regress
+        out["pending_at_stop"] = len(pending)
+        out["ts_lag_ms"] = _percentiles(lags)
+        out["ts_lag"] = lags
         gaps = [(b - a) * 1000 for a, b in zip(stamps, stamps[1:])]
         out["gaps"] = gaps
         out["inter_ms"] = _percentiles(gaps)
@@ -203,6 +231,10 @@ async def _run(args):
         hellos = {json.dumps(out.get("hello"), sort_keys=True) for out in outs}
         frames = [out.get("frames", 0) for out in outs]
         mbps = [out.get("bytes", 0) * 8 / max(elapsed, 0.001) / 1e6 for out in outs]
+        text_bytes_total = sum(out.get("text_bytes", 0) for out in outs)
+        text_frames_total = sum(out.get("text_frames", 0) for out in outs)
+        total_frames = sum(frames)
+        lags = [lag for out in outs for lag in out.get("ts_lag", [])]
         result = {
             "clients": args.clients,
             "seconds": round(elapsed, 3),
@@ -219,6 +251,18 @@ async def _run(args):
             },
             "inter_ms_per_client": [out.get("inter_ms") for out in outs],
             "bandwidth_total_mbps": round(sum(mbps), 3),
+            "ts": {
+                "frames_total": text_frames_total,
+                "bytes_total": text_bytes_total,
+                "bytes_per_frame": (round(text_bytes_total / total_frames, 1)
+                                    if total_frames else None),
+                "kbps_total": round(text_bytes_total * 8 / max(elapsed, 0.001) / 1e3, 2),
+                "pairs_sent_total": total_frames,
+                "pending_at_stop": sum(out.get("pending_at_stop", 0) for out in outs),
+                "pair_mismatch": sum(out.get("pair_mismatch", 0) for out in outs),
+                "ts_regress": sum(out.get("ts_regress", 0) for out in outs),
+                "client_ts_to_recv_ms": _percentiles(lags),
+            },
             "server": server_stats,
             "cpu": {
                 "cores_pct": (round((cpu_after - cpu_before) / elapsed * 100, 1)

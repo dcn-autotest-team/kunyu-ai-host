@@ -84,15 +84,18 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
     async def _first(self, query=""):
         ws = await self.client.ws_connect(frame_ws.PATH + query)
         hello = await ws.receive_json()
+        text = await ws.receive()
+        self.assertEqual(text.type, WSMsgType.TEXT)
         msg = await ws.receive()
         self.assertEqual(msg.type, WSMsgType.BINARY)
-        return ws, hello, msg.data
+        return ws, hello, json.loads(text.data)["ts"], msg.data
 
     async def test_first_message_fields_and_jpeg(self):
         self._set(41)
-        ws, hello, blob = await self._first()
+        ws, hello, ts, blob = await self._first()
         self.assertEqual(hello, {"fps": 30.0, "width": 640, "height": 360,
-                                 "source": "render"})
+                                 "source": "render", "tsPerFrame": True})
+        self.assertEqual(ts, 41)
         self.assertTrue(blob.startswith(b"\xff\xd8"))
         await ws.close()
 
@@ -106,20 +109,40 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hello["fps"], expect, query)
             await ws.close()
         self._set(42)
-        ws, hello, _ = await self._first("?fps=7")
+        ws, hello, _ts, _ = await self._first("?fps=7")
         self.assertEqual(hello["fps"], 7.0)
         await ws.close()
 
     async def test_same_ts_is_never_resent(self):
         self._set(100)
-        ws, _hello, _blob = await self._first()
+        ws, _hello, first_ts, _blob = await self._first()
+        self.assertEqual(first_ts, 100)
         with self.assertRaises(asyncio.TimeoutError):
             await asyncio.wait_for(ws.receive(), 0.25)
         self.assertGreater(self.server.deduped, 0)
         self._set(101)
+        text = await asyncio.wait_for(ws.receive(), 1.0)
+        self.assertEqual(text.type, WSMsgType.TEXT)
+        self.assertEqual(json.loads(text.data), {"ts": 101})
         msg = await asyncio.wait_for(ws.receive(), 1.0)
         self.assertEqual(msg.type, WSMsgType.BINARY)
         self.assertEqual(msg.data, _jpeg(101))
+        await ws.close()
+
+    async def test_ts_is_one_to_one_with_jpeg(self):
+        self._set(900)
+        ws, _hello, first_ts, first_blob = await self._first()
+        self.assertEqual((first_ts, first_blob), (900, _jpeg(900)))
+        for ts in (901, 902):
+            self._set(ts)
+            text = await asyncio.wait_for(ws.receive(), 1.0)
+            self.assertEqual(text.type, WSMsgType.TEXT)
+            self.assertEqual(json.loads(text.data), {"ts": ts})
+            image = await asyncio.wait_for(ws.receive(), 1.0)
+            self.assertEqual(image.type, WSMsgType.BINARY)
+            self.assertEqual(image.data, _jpeg(ts))
+        self.assertEqual(self.server.ts_sent, 3)
+        self.assertEqual(self.server.ts_sent, self.server.frames_sent)
         await ws.close()
 
     async def test_thirty_fps_intervals(self):
@@ -142,20 +165,25 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
         try:
             ws = await self.client.ws_connect(frame_ws.PATH)
             await ws.receive_json()
-            first = await ws.receive()
-            self.assertEqual(first.type, WSMsgType.BINARY)
             loop = asyncio.get_running_loop()
-            stamps, end = [], loop.time() + 0.7
+            pairs, pending, end = [], None, loop.time() + 0.7
             while loop.time() < end:
                 msg = await asyncio.wait_for(ws.receive(), 0.25)
-                if msg.type != WSMsgType.BINARY:
-                    break
-                stamps.append(loop.time())
+                if msg.type == WSMsgType.TEXT:
+                    pending = json.loads(msg.data)["ts"]
+                    continue
+                self.assertEqual(msg.type, WSMsgType.BINARY)
+                self.assertIsNotNone(pending)
+                pairs.append((pending, loop.time()))
+                pending = None
             await ws.close()
         finally:
             stop.set()
             thread.join(1)
+        stamps = [stamp for _ts, stamp in pairs]
         self.assertGreaterEqual(len(stamps), 10, stamps)
+        ts_values = [ts for ts, _stamp in pairs]
+        self.assertEqual(ts_values, sorted(set(ts_values)))
         gaps = sorted((b - a) * 1000 for a, b in zip(stamps, stamps[1:]))
         self.assertGreaterEqual(gaps[len(gaps) // 2], 20)
         self.assertLessEqual(gaps[len(gaps) // 2], 70)
@@ -174,7 +202,7 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
         self.assertEqual(self.server.connections, 0)
         self.assertEqual(self.streaming, 0)
-        ws2, _hello, _blob = await self._first()
+        ws2, _hello, _ts, _blob = await self._first()
         self.assertEqual(self.server.connections, 1)
         await ws2.close()
 
@@ -223,13 +251,14 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
     async def test_stage_frame_is_normalized_once_for_many_clients(self):
         blob = _jpeg_blob((270, 480))
         self._set(700, blob=blob, size=(480, 270), source="stage")
-        ws, hello, frame = await self._first()
+        ws, hello, ts, frame = await self._first()
+        self.assertEqual(ts, 700)
         self.assertEqual((hello["width"], hello["height"]), (640, 360))
         self.assertEqual(hello["source"], "stage")
         with Image.open(io.BytesIO(frame)) as image:
             self.assertEqual(image.size, (640, 360))
         self.assertEqual(self.server.fanout.normalized, 1)
-        ws2, hello2, frame2 = await self._first()
+        ws2, hello2, _ts2, frame2 = await self._first()
         self.assertEqual(self.server.fanout.normalized, 1)  # 共用同一份转码
         self.assertEqual(frame2, frame)
         await ws.close()
