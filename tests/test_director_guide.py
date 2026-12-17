@@ -22,7 +22,9 @@ from deploy.relay.kunyu_path_proxy import rewrite_text
 WEB = Path(__file__).resolve().parents[1] / 'web'
 ORIGIN = 'https://novice.test'
 BASE = ORIGIN + '/kunyu'
-ENTRY = BASE + '/console-next.html?rehearsal=1&remote=1'
+DEFAULT_ENTRY = BASE + '/console-next.html?rehearsal=1&remote=1'
+# Existing one-window/same-device regressions explicitly select that supported mode.
+ENTRY = DEFAULT_ENTRY + '&output=local'
 VIEWS = [(320, 640), (390, 844), (1366, 768)]
 RUN, MEETING, LEASE = 'qa-program', 'qa-meeting', 'qa-lease'
 ACTOR, CONTROL = 'qa-director', 'qa-control'
@@ -191,7 +193,7 @@ class Show:
             body = rewrite_text(body, '/kunyu', mime, BASE)
         await route.fulfill(content_type=mime, body=body)
 
-    async def open(self, browser, size, *, full=False):
+    async def open(self, browser, size, *, full=False, entry=ENTRY):
         width, height = size
         options = dict(viewport=dict(width=width, height=height), has_touch=width < 660,
                        locale='zh-CN')
@@ -215,7 +217,7 @@ class Show:
         page = self.page = await ctx.new_page()
         page.on('pageerror', lambda e: self.errors.append(str(e)))
         page.on('console', lambda m: self.errors.append(m.text) if m.text.startswith('Forbidden:') else None)
-        await page.goto(ENTRY + ('&workspace=full' if full else ''),
+        await page.goto(entry + ('&workspace=full' if full else ''),
                         referer=BASE + '/console.html' if self.owner == 'me' else None)
         await self.settled()
         return page
@@ -559,6 +561,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 s = original()
                 s['program']['scene'] = 'lower_third'
                 s['avatar']['speaking'] = active
+                # Global caption history is intentionally not cue-bound. This
+                # fixture also serves it fresh after the next cue takes over.
+                s['captions']['recent'] = [
+                    dict(t=int(time.time() * 1000), text='开场最后一句', speaker='主持人')]
                 if not media_session:
                     s['avatar'].update(conn='idle',sessionid=None)
                 return s
@@ -600,6 +606,9 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(voice).to_have_text('会场未静音')
             await show.click('#guideNext', '进入：季度回顾')
             await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
+            await expect(page.locator('#guideCaption')).to_be_hidden()
+            await expect(page.locator('#guideCaption')).to_be_empty()
             self.assertEqual(show.writes, [('POST',ADVANCE,'')])
         await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
 

@@ -63,6 +63,27 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .safety-actions .danger{color:var(--live);border-color:color-mix(in srgb,var(--live) 45%,transparent)}
 @media(max-width:600px){.monitor-actions{flex-wrap:wrap;gap:4px}.safety-actions{width:100%}.safety-actions button{flex:1;min-height:36px;font-size:13px}}.deck svg,.monitor-actions svg,.avatar-options svg{width:16px;height:16px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.avatar-options button{position:relative}.avatar-options svg{display:none;position:absolute;right:5px;top:5px;background:var(--kt-red);color:white;border-radius:50%;padding:2px}.avatar-options button[aria-pressed=true] svg{display:block}.output-strip button[data-output="录制"][aria-pressed=true] svg{background:radial-gradient(circle at center,currentColor 0 3px,transparent 3.5px)}
 @media(max-width:600px){.screens{grid-template-columns:1fr}.screens .pic{height:clamp(128px,36vw,200px)}.deck .actions{gap:5px}.deck .actions:last-child{padding-left:6px}}
+/* #643: Keep the existing cut and safety groups reachable without adding controls. */
+@media(max-width:600px){
+  .mobile-cut-strip>.safety-actions{padding-top:8px;border-top:1px solid var(--line)}
+}
+@media(max-width:380px) and (max-height:720px), (max-width:600px) and (max-height:650px){
+  .screens .mobile-cut-strip{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:8px}
+  .screens .mobile-cut-strip>:is(.cut-actions,.safety-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-row:1;width:100%;gap:4px!important}
+  .screens .mobile-cut-strip>.safety-actions{padding:0 0 0 6px;border:0;border-inline-start:1px solid var(--line)}
+  .screens .mobile-cut-strip>:is(.cut-actions,.safety-actions) button{min-width:0;padding-inline:3px;font-size:12px;white-space:normal}
+  .screens .mobile-cut-strip #back svg{display:none}
+  .screens .mobile-cut-strip #takeOutcome{grid-column:1 / -1}
+}
+@media(max-width:380px) and (max-height:720px), (max-width:600px) and (max-height:650px){
+  .screens .mobile-cut-strip{
+    position:fixed;inset-inline:0;bottom:0;z-index:5;
+    background:var(--card);border-top:1px solid var(--line);
+    padding-block-end:max(8px,env(safe-area-inset-bottom));
+  }
+  #studioLayout:has(.mobile-cut-strip){padding-bottom:calc(106px + env(safe-area-inset-bottom))}
+  #studioLayout .draft-actions{position:static}
+}
 .host-voice{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.host-voice .actions{margin:6px 0}.host-voice select{min-width:0;max-width:100%}.host-voice>small{display:block;color:var(--soft)}
 #message[data-tone=error]{background:var(--live);color:#1a1a1a}
 #message:not(:empty){position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10;width:max-content;max-width:calc(100% - 32px);padding:7px 13px;background:var(--ink);color:var(--bg);border-radius:6px;pointer-events:none}
@@ -298,7 +319,7 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 #localStage{display:block;width:100%;aspect-ratio:16/9;border:0;background:#111}
 #program:has(+ #localStage){display:none!important}
 #localStageButton:not([hidden]){margin:6px 12px;align-self:center;min-height:40px}
-</style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261213-next-step&amp;inline=2&amp;materials=1"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
+</style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261213-next-step&amp;inline=2&amp;materials=1&amp;row_duration=1"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
 <style id="kv-polish-v4">
 /* 编导台 · 工艺打磨：面板层次 / 侧栏交互反馈（只做质感，不改布局与逻辑） */
 .panel { box-shadow: inset 0 1px 0 rgba(255,255,255,.03), 0 20px 40px -32px rgba(0,0,0,.6); }
@@ -548,6 +569,11 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   const program=document.getElementById('programMonitorName').closest('section');
   const preview=document.getElementById('previewMonitorName').closest('section');
   const screens=program.parentElement;
+  const safety=program.querySelector('.safety-actions');
+  const safetyHome=document.createComment('safety controls');
+  safety.before(safetyHome);
+  const mobileActions=preview.querySelector('.monitor-actions');
+  mobileActions.classList.add('mobile-cut-strip');
   const templates=document.getElementById('templateName').closest('.template-bar');
   const templateHome=document.createComment('template bar');
   templates.before(templateHome);
@@ -556,13 +582,18 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
     const first=mobile.matches?preview:program;
     if(screens.firstElementChild===first)return;
     const focused=document.activeElement;
+    // 旋转时放弃没完成的长按；不模拟点击，也不重新绑定播控处理。
+    const panic=safety.querySelector('#panic.is-holding');
+    if(panic)panic.dispatchEvent(new Event('pointercancel'));
     // 不重新挂载播出节点；旋转屏幕不能打断正在播放的媒体。
     if(mobile.matches)screens.insertBefore(preview,program);
     else screens.append(preview);
+    if(mobile.matches)mobileActions.append(safety);
+    else safetyHome.after(safety);
     // 模板复用不是切播前置条件；小屏把配置放到两个监视器之后。
     if(mobile.matches)screens.after(templates);
     else templateHome.after(templates);
-    if((preview.contains(focused)||templates.contains(focused))&&focused!==document.activeElement)focused.focus({preventScroll:true});
+    if((preview.contains(focused)||templates.contains(focused)||safety.contains(focused))&&focused!==document.activeElement)focused.focus({preventScroll:true});
   }
   layout();
   mobile.addEventListener('change',layout);
@@ -607,7 +638,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong id="planDeskName">编辑与彩排</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -3763,7 +3794,9 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
  // 接管播控后数字人自动上线：这是产品要求（2026-12-11）——只要拿到控制权，
  // 舞台页在线且还没有在连/已连的媒体，就立刻写连接意图。
  let autoConnectingAvatar=false,firstStageGrant=null,setupEpoch=0;
+ window.KunyuDirectorMediaBusy=()=>preparingAvatar||autoConnectingAvatar;
  const localGuide=()=>document.body.dataset.guide==='local';
+ const guidedOpening=()=>document.body.dataset.guide==='ready'&&new URLSearchParams(location.search).get('output')!=='local';
  // Leaving preparation revokes both a pending window and a late acquisition.
  // A later visit to the same meeting must not make either old grant usable again.
  document.addEventListener('kunyu:director-local-preview',()=>{
@@ -3779,6 +3812,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
  }
  // 另一台设备打开大屏时没有窗口句柄，按主舞台回执确认，只消费一次授权。
  function prepareRemoteStage(s){
+   if(guidedOpening()){firstStageGrant=null;return;}
    const grant=firstStageGrant;
    if(!grant)return;
    if(grant!==stageSetupKey()){firstStageGrant=null;return}
@@ -3827,6 +3861,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    }catch{if(grant===stageSetupKey())note('连接未确认，请核对大屏状态。','error')}
  }
  async function connectAvatarAfterTakeover(){
+   if(guidedOpening()){firstStageGrant=null;return false;}
    if(localGuide())return false;
    const ticket=setupEpoch;
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
@@ -4316,5 +4351,6 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
-<script src="assets/js/director-guide.js?v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1"></script>
+<script src="assets/js/director-audience-opening.js?v=1"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1"></script>
 </body></html>

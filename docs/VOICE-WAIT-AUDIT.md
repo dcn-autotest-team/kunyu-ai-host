@@ -19,3 +19,22 @@ miss 时的“准备中”提示，不用删提示的方式掩盖等待。
 - 预取失败、401、404、会议中拒绝全部 catch，不影响页面主流程。
 - 同一页面进程只发起一次预取；不新增后端接口、不改缓存格式、不碰 8002。
 - 真实首声仍需 150 会话 trace：命中/未命中分别按 `host_line_queued → render_first_video` 打点；本机只验证“不再重复请求/不阻塞”。
+
+## 低带宽帧轮询的依赖（不要误报）
+
+`index.html` 的 ICE 失败降级 `GET /api/show/frame` **依赖另一块舞台页在线并上报帧**（`state.frame()` 只在舞台帧到达后才存在）。因此：
+
+- 舞台页离线时 `/api/show/frame` 返回 404；轮询连续 2 次 404（约 4s）后停止，角标显示「低带宽模式不可用：当前没有舞台帧（请连内网大屏或恢复实时连接）」，不再显示「画面轮询」。
+- **手机单设备当大屏时该降级无效**：没有第二块舞台页提供帧，必须走 UDP TURN 或内网/Tailscale 的 WebRTC；不要把它宣传成 5G 可出画。
+- 真实验收必须等舞台在线且有帧时采；无源不测、不造 fps/首帧数字。
+
+## 低带宽音频 WS（`/api/show/audio`）
+
+WebRTC 失败后页面同时进入帧轮询与音频 WS：
+
+- `new WebSocket((https? wss/ws)://同源/api/show/audio)`，首包是 JSON `sampleRate/channels/format`，其后为 binary PCM16 20ms 帧；
+- `AudioContext({sampleRate})` + `AudioBufferSourceNode` 顺序调度，目标起点为 `currentTime+0.06s`；
+- 落后于 `currentTime+0.03s` 时重锚，超前 `currentTime+0.30s` 时停止已排队节点并丢积压，避免延迟越滚越大；
+- 断线 1s 起指数退避（上限 8s），页面 `pagehide` 关闭；
+- WebRTC 恢复或帧源 404 停止轮询时，同时关闭 WS 音频并切回实时；
+- 角标明确写「低带宽模式 · 画面轮询（音频 WS/仅画面） · 来源：render/stage/still」，不冒充直播。

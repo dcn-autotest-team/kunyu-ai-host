@@ -121,6 +121,8 @@ webrtc.py                    PeerConnection 与轨道收发
 rtc_manager.py               RTC 实例管理
 session_manager.py           会话表：同一时间一个活跃页面
 show_state.py                演出控制面 v1 权威状态机：revision/租约/幂等/审计（55KB）
+frame_source.py              服务端帧源兜底：渲染线程旁路最新帧 + 形象包待机静帧（舞台无回传时喂 /api/show/frame）
+show_audio.py                无 TURN 兜底：/api/show/audio WS 推送本场 20ms PCM（渲染旁路，非二次合成；不替代 WebRTC）
 rundown_start.py             显式开场：核对当前租约、彩排版本、现役大屏和节目会话；单次确认、只读核对
 rundown_advance.py           节目单单步串场：精确会议与环节、主舞台画面回执、主持推进防重播
 show_routes.py               控制面 HTTP 与 WS 路由
@@ -146,6 +148,7 @@ programme_routes.py          节目设置 API
 studio_routes.py             HTTPS 音色管理同源接口，固定连接本机 Base 服务
 voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
 fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
+prewarm_agenda_routes.py     开始听会/彩排时预热接下来 N 项固定台词（#615，/api/show/prewarm-agenda）
 tts_ab_routes.py             音色 A/B 样本刷新持久化（#446）：POST /api/tts/ab/refresh + 轮询，只调 8002
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话

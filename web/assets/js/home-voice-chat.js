@@ -1102,7 +1102,7 @@
     if (!item || typeof item !== 'object') throw Error('没有收到有效回复。');
     return {event, item};
   }
-  async function* sentences(response, allowOpening) {
+  async function* sentences(response, allowOpening, source = '') {
     // A relay may rewrite Content-Type. Do not buffer a whole SSE turn in
     // response.text() or drop its inline audio. Only the legacy JSON object
     // waits for EOF; both SSE paths use the same limits and mandatory done.
@@ -1113,9 +1113,25 @@
     let pending = '', bytes = 0, packets = 0, clauses = 0, legacyBytes = 0;
     try {
       while (true) {
-        const {value, done} = await reader.read();
+        let packet;
+        try { packet = await reader.read(); }
+        catch (error) {
+          // A failed read is distinct from an application error event, and
+          // from user-abort/role-loss. No response contents in diagnostics.
+          if (source && format === 'sse' && error.name === 'TypeError')
+            error.streamTransport = {source, clauses};
+          throw error;
+        }
+        const {value, done} = packet;
         if (done) {
-          if (format !== 'json') throw Error('回答中途断开，请重试。');
+          if (format !== 'json') {
+            const error = Error('回答中途断开，请重试。');
+            if (source && format === 'sse') {
+              error.streamEof = {source, clauses};
+              if (source === 'reply' && clauses) error.mainReplyEndedEarly = true;
+            }
+            throw error;
+          }
           let legacy;
           try { legacy = JSON.parse(pending + utf8.decode()); }
           catch (_) { throw Error('回复格式异常，请重试。'); }
@@ -1406,23 +1422,34 @@
         // faster successor can receive headers but cannot overtake this one.
         if (s.play && !s.play.nodes) await playing;
         if (!active()) return;
-        let ended = false;
-        for await (const part of sentences(audio.response, true)) {
-          if (!active()) return;
-          if (ended) throw Error('语音数据无效。');
-          if (part.event === 'synthesizing' && !followup) continue;
-          if (part.event === 'opening' && !followup && part.text === reply) {
-            followup = pairedPlayer(s, turn, reply, part.channels, part.seconds, playing);
-          } else if (part.event === 'audio' && followup) {
-            followup.append(part.samples, part.pace);
-          } else if (part.event === 'audio-end' && followup) {
-            playing = followup.end();
-            if (Number.isFinite(part.synthesis_ms)) {
-              audioTiming(turn, 'synthesis', {durationMs:part.synthesis_ms});
-            }
-            followup = null;
-            ended = true;
-          } else throw Error('语音数据无效。');
+        let ended = false, hasDeclaredDuration = false;
+        try {
+          for await (const part of sentences(audio.response, true, 'tts')) {
+            if (!active()) return;
+            if (ended) throw Error('语音数据无效。');
+            if (part.event === 'synthesizing' && !followup) continue;
+            if (part.event === 'opening' && !followup && part.text === reply) {
+              followup = pairedPlayer(s, turn, reply, part.channels, part.seconds, playing);
+              hasDeclaredDuration = part.seconds > 0;
+            } else if (part.event === 'audio' && followup) {
+              followup.append(part.samples, part.pace);
+            } else if (part.event === 'audio-end' && followup) {
+              playing = followup.end();
+              if (Number.isFinite(part.synthesis_ms)) {
+                audioTiming(turn, 'synthesis', {durationMs:part.synthesis_ms});
+              }
+              followup = null;
+              ended = true;
+            } else throw Error('语音数据无效。');
+          }
+        } catch (error) {
+          // A preview describes exactly one bounded clause. A valid audio-end
+          // with the declared PCM duration already verified is authoritative
+          // for that clause, even if only its trailing done frame is lost.
+          // The model's full reply still requires its own explicit done.
+          const fault = error.streamEof || error.streamTransport;
+          if (!ended || !hasDeclaredDuration || fault?.source !== 'tts' || !active()) throw error;
+          audioTiming(turn, 'tts-trailer-missing', {source:'tts', transport:!!error.streamTransport});
         }
         if (!ended) throw Error('语音中途断开，请重试。');
         return;
@@ -1448,7 +1475,7 @@
       turn.pendingGate = false;
       if (s.candidate) openCandidate(s);
       let length = 0, inline = stream ? 2 : 0;
-      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream)) {
+      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream, 'reply')) {
         if (!active()) return;
         if (opening) {
           if (event === 'audio') opening.append(samples, pace);
@@ -1519,14 +1546,20 @@
       const partial = opening || followup;
       await (partial ? partial.drain() : playing);
       if (!active()) return;
-      // Only an explicit upstream length/continuation signal is resumable.
-      // Network, authorization and synthesis failures still close capture.
-      if (error.incomplete && !partial && turn.heard) {
+      // A complete spoken clause is a safe handoff point after an explicit
+      // incomplete reply or an early EOF on the main reply stream. A broken
+      // audio stream, partial clause, and auth/network errors still fail closed.
+      const fault = error.streamEof || error.streamTransport;
+      if (fault) audioTiming(turn, error.streamTransport ? 'stream-read-fault' : 'stream-eof',
+        {...fault, heardCompleteClause: !!turn.heard, hasPartialAudio: !!partial});
+      const endedEarly = error.mainReplyEndedEarly === true;
+      if ((error.incomplete || endedEarly) && !partial && turn.heard) {
         mark(turn, '未说完');
         s.history = [...turn.history,{role:'assistant', content:turn.heard}];
         s.turn = null;
         handoff(s, '回答未说完，麦克风已暂停');
-        if (!turnDemo && !s.candidate && !s.recovering) status.textContent = '回答未说完，可以说“继续”';
+        if (!turnDemo && !s.candidate && !s.recovering) status.textContent =
+          endedEarly ? '回答中途断开，可以说“继续”' : '回答未说完，可以说“继续”';
         return;
       }
       if (turn.line && !turn.line.mark) mark(turn, '未播完');

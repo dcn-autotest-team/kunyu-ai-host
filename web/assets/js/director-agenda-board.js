@@ -139,7 +139,7 @@
     function rowState(cue, j, current, next) {
       if (!cue) return '';
       if (!Number(cue.minutes)) return '跳过';
-      if (!snap.live) return j === current ? '预览' : cue.minutes + ' 分';
+      if (!snap.live) return j === current ? '预览' : '';
       if (current < 0) return '未核对';
       if (j < current) return '已过';
       if (j === current) return '当前';
@@ -190,16 +190,25 @@
           const name = document.createElement('span'); name.className = 'da-name';
           const mark = document.createElement('small'); mark.className = 'rundown-cue-mark'; mark.hidden = true;
           const state = document.createElement('em'); state.className = 'da-state';
-          b.append(idx, name, mark, state);
+          const meta = document.createElement('span'); meta.className = 'da-meta';
+          const duration = document.createElement('span'); duration.className = 'da-duration';
+          meta.append(state, duration);
+          b.append(idx, name, mark, meta);
           li.append(b);
           nodes.set(c.id, li);
         }
         const b = li.firstElementChild;
         b.firstElementChild.textContent = pad(j + 1);
         b.children[1].textContent = c.title || '未命名环节';
-        const state = b.lastElementChild;
+        const meta = b.lastElementChild;
+        const state = meta.firstElementChild;
+        const duration = meta.lastElementChild;
         const tone = !snap.live ? 'preview' : j < current ? 'done' : j === current ? 'current' : c === next ? 'next' : 'pending';
-        state.textContent = rowState(c, j, current, next);
+        const status = rowState(c, j, current, next);
+        if (state.textContent !== status) state.textContent = status;
+        state.hidden = !status;
+        const minutes = (Number(c.minutes) || 0) + ' 分';
+        if (duration.textContent !== minutes) duration.textContent = minutes;
         state.dataset.tone = tone;
         b.setAttribute('aria-pressed', String(j === shown));
         if(snap.live && j===current)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
