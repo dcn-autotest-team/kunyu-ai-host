@@ -1,0 +1,178 @@
+"""服务端帧源兜底：/api/show/frame 在舞台无回传时给 JPEG，不碰渲染服务。
+
+覆盖：舞台帧优先、live 旁路帧（ts 前进）、2–5fps 节流、形象包待机静帧、
+什么来源都没有时明确 404、编码失败不抛到路由。
+"""
+import asyncio
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from server import frame_source
+from server.frame_source import StageFrameSource
+from server.show_routes import setup_show_routes
+
+
+def _frame(h=720, w=1280, color=(20, 40, 60)):
+    frame = np.zeros((h, w, 3), dtype=np.uint8)
+    frame[:, :] = color
+    return frame
+
+
+def _write_stage(path: Path, size=(1280, 720)):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, (12, 34, 56)).save(path, "JPEG", quality=85)
+
+
+def _is_jpeg(blob: bytes) -> bool:
+    return bool(blob) and blob.startswith(b"\xff\xd8")
+
+
+class StageFrameSourceTest(unittest.TestCase):
+    def test_rate_limit_keeps_one_encode_per_interval(self):
+        clock = [0.0]
+        source = StageFrameSource(fps=3, clock=lambda: clock[0])
+        for _ in range(10):
+            source.observe(_frame(), now=clock[0])
+        self.assertEqual(source.offers, 10)
+        self.assertEqual(source.encoded, 1)
+        self.assertTrue(_is_jpeg(source.live()[0]))
+        clock[0] = 1.0 / 3 + 0.01
+        self.assertTrue(source.observe(_frame(color=(9, 9, 9))))
+        self.assertEqual(source.encoded, 2)
+
+    def test_fps_env_is_clamped_to_2_5(self):
+        with patch.dict(os.environ, {"SHOW_FRAME_FALLBACK_FPS": "0.5"}, clear=False):
+            self.assertEqual(frame_source.fallback_fps(), 2.0)
+        with patch.dict(os.environ, {"SHOW_FRAME_FALLBACK_FPS": "30"}, clear=False):
+            self.assertEqual(frame_source.fallback_fps(), 5.0)
+        with patch.dict(os.environ, {"SHOW_FRAME_FALLBACK_FPS": "nope"}, clear=False):
+            self.assertEqual(frame_source.fallback_fps(), 3.0)
+
+    def test_encode_failure_does_not_raise_or_replace_live(self):
+        source = StageFrameSource(fps=5)
+        self.assertFalse(source.observe("not-a-frame"))
+        self.assertIsNone(source.live())
+
+    def test_live_expires_after_ttl(self):
+        source = StageFrameSource(fps=5, ttl_ms=1000)
+        source._live = (b"\xff\xd8old", int(time.time() * 1000) - 5000, (640, 360))
+        self.assertIsNone(source.live())
+        source._live = (b"\xff\xd8new", int(time.time() * 1000), (640, 360))
+        self.assertEqual(source.live()[0][:2], b"\xff\xd8")
+
+    def test_still_is_cached_by_path_and_mtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_stage(root / "avatars" / "a36" / "stage.jpg")
+            with patch.dict(os.environ, {"KUNYU_DATA_ROOT": str(root)}, clear=False):
+                source = StageFrameSource(fps=3)
+                first = source.still("a36")
+                self.assertTrue(_is_jpeg(first[0]))
+                self.assertEqual(first[2], (640, 360))
+                second = source.still("a36")
+                self.assertIs(second, first)          # 命中缓存，不重复读盘/编码
+                self.assertEqual(source.still("../a36"), None)
+                self.assertEqual(source.still("missing"), None)
+
+
+class ShowFrameFallbackTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        _write_stage(self.root / "avatars" / "a36" / "stage.jpg")
+        self._env = patch.dict(os.environ, {"KUNYU_DATA_ROOT": str(self.root)},
+                               clear=False)
+        self._env.start()
+        self.source = StageFrameSource(fps=3)
+        self._patch = patch.object(frame_source, "SOURCE", self.source)
+        self._patch.start()
+        self.app = web.Application()
+        self.state = setup_show_routes(
+            self.app,
+            state_path=str(self.root / "state.json"),
+            audit_path=str(self.root / "audit.jsonl"),
+        )
+        self.app["opt"] = SimpleNamespace(avatar_id="a36", render_url="",
+                                          model="remote_m150")
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self._patch.stop()
+        self._env.stop()
+        self._tmp.cleanup()
+
+    async def test_stage_frame_still_wins(self):
+        raw = b"\xff\xd8\xff\xe0" + b"stage-jpeg" * 20
+        import base64
+        self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
+                              "w": 480, "h": 270, "ts": 1796550000123})
+        self.source.observe(_frame())
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(await resp.read(), raw)
+        self.assertEqual(resp.headers["X-Frame-Ts"], "1796550000123")
+        self.assertNotIn("X-Frame-Source", resp.headers)
+
+    async def test_live_frame_fallback_advances_ts(self):
+        self.assertTrue(self.source.observe(_frame(), now=0.0))
+        first = await self.client.get("/api/show/frame")
+        self.assertEqual(first.status, 200)
+        self.assertEqual(first.content_type, "image/jpeg")
+        self.assertEqual(first.headers["Cache-Control"], "no-store")
+        self.assertEqual(first.headers["X-Frame-Source"], "live")
+        self.assertEqual(first.headers["X-Frame-Width"], "640")
+        self.assertEqual(first.headers["X-Frame-Height"], "360")
+        self.assertTrue(_is_jpeg(await first.read()))
+        time.sleep(0.01)
+        self.source.observe(_frame(color=(1, 2, 3)))
+        second = await self.client.get("/api/show/frame")
+        self.assertEqual(second.status, 200)
+        self.assertGreater(int(second.headers["X-Frame-Ts"]),
+                           int(first.headers["X-Frame-Ts"]))
+
+    async def test_still_fallback_without_any_render_session(self):
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers["X-Frame-Source"], "avatar-still")
+        self.assertEqual(resp.headers["X-Frame-Width"], "640")
+        self.assertTrue(_is_jpeg(await resp.read()))
+        stamp = Path(self.root / "avatars" / "a36" / "stage.jpg").stat().st_mtime_ns
+        self.assertEqual(resp.headers["X-Frame-Ts"], str(int(stamp // 1000000)))
+
+    async def test_no_source_at_all_is_explicit_404(self):
+        app = web.Application()
+        setup_show_routes(app, state_path=str(self.root / "state2.json"),
+                          audit_path=str(self.root / "audit2.jsonl"))
+        app["opt"] = SimpleNamespace(avatar_id="", render_url="")
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            resp = await client.get("/api/show/frame")
+            body = await resp.text()
+        finally:
+            await client.close()
+        self.assertEqual(resp.status, 404)
+        self.assertEqual(resp.headers["Cache-Control"], "no-store")
+        self.assertEqual(resp.headers["X-Frame-Source"], "none")
+        self.assertEqual(body, "no frame yet")
+
+
+if __name__ == "__main__":
+    unittest.main()
