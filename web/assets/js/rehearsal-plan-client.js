@@ -128,15 +128,93 @@
     const known = mirror(id);
     return known?.meeting_key === '' ? asPresenter(known.presenter) : '';
   };
+  // A saved pair is a rehearsal preference, never an instruction to the renderer.
+  // Only accept an exact pair on a versioned, unbound record for this rundown.
+  const presenterOf = host => host.avatar_id === 'a924-glide-b' ? host.avatar_id : 'native';
+  function asHost(value, presenter) {
+    if (!value || typeof value.avatar_id !== 'string' || !/^(tpl_[A-Za-z0-9_]+|wave_stage_man|a924-glide-b)$/.test(value.avatar_id) ||
+        typeof value.voice !== 'string' || !value.voice || value.voice.length > 200 || value.voice !== value.voice.trim() ||
+        presenterOf(value) !== presenter) return null;
+    return {avatar_id:value.avatar_id, voice:value.voice};
+  }
+  function hostFor(id) {
+    const known = validId(id) && mirror(id);
+    return known?.meeting_key === '' && Number.isSafeInteger(known.version) && known.version > 0
+      ? asHost(known.host, known.presenter) : null;
+  }
+  // A local desk can survive a browser restart while its per-tab presenter
+  // metadata does not. Never use a save (or advance CAS on stale cues) to read it.
+  async function restorePresenter(id, plan, stillCurrent) {
+    if (!validId(id) || plan?.schema !== 'kunyu-kickoff-plan/1') return false;
+    const state = stateFor(id);
+    const allowed = () => !mirror(id) && !state.pending && !state.running && !state.blocked && stillCurrent();
+    if (!allowed()) return false;
+    const record = await peek(id);
+    if (!allowed() || !record?.presenter || record.rundown_id !== id || record.meeting_key !== '' ||
+        !Number.isSafeInteger(record.version) || record.version < 1 || stable(record.plan) !== stable(plan)) return false;
+    setMirror(id, { version: record.version, meeting_key: '', updated_at: String(record.updated_at || ''),
+      presenter: record.presenter, host: record.host || null });
+    return !!presenterFor(id);
+  }
+  async function verifyHost(id, plan) {
+    const state = stateFor(id);
+    if (!hostFor(id) || state.blocked) return null;
+    await flushOne(id);
+    const record = await peek(id);
+    if (state.pending || state.running || state.blocked || !record?.host ||
+        record.version !== mirror(id)?.version || stable(record.host) !== stable(hostFor(id)) ||
+        stable(record.plan) !== stable(plan)) return null;
+    return record.host;
+  }
+  // Only a genuinely new, unbound rundown can acquire the default voice.
+  // Programme settings, imported/old plans and explicit choices remain authoritative.
+  const TAI_VOICE = 'zh_meet_f01';
+  const freshTai = id => {
+    const current=validId(id)&&mirror(id);
+    return !!(current?.newTai&&current.version===0&&current.meeting_key===''&&
+      current.presenter==='a924-glide-b'&&!current.host);
+  };
+  let taiVoiceProbe=null;
+  function checkDefaultTaiVoice(){
+    if(taiVoiceProbe)return taiVoiceProbe;
+    if(typeof AbortSignal.timeout!=='function')return Promise.resolve(false);
+    const signal=AbortSignal.timeout(1250);
+    const read=async path=>{
+      const resp=await fetch('api/'+path,{cache:'no-store',redirect:'error',signal});
+      const json=resp.ok&&await resp.json();
+      return json?.code===0?json.data:null;
+    };
+    taiVoiceProbe=Promise.all([read('programme'),read('host/voices')]).then(([active,catalogue])=>
+      !!(active&&typeof active.voice==='string'&&!active.voice.trim()&&
+        Array.isArray(catalogue?.voices)&&catalogue.voices.includes(TAI_VOICE))
+    ).catch(()=>false).finally(()=>{taiVoiceProbe=null});
+    return taiVoiceProbe;
+  }
   function seedPresenter(id) {
     if (validId(id) && !mirror(id)) {
       // A collision must be a v0 conflict, not a GET followed by an overwrite.
-      setMirror(id, {version:0, meeting_key:'', updated_at:'', presenter:'a924-glide-b'});
+      setMirror(id, {version:0, meeting_key:'', updated_at:'', presenter:'a924-glide-b',newTai:true});
     }
+  }
+  async function completeTaiHandoff(id, plan){
+    const state=stateFor(id);
+    if(!freshTai(id)||state.running||state.pending||state.blocked||plan?.schema!=='kunyu-kickoff-plan/1')return;
+    // The previous page never waits more than 700ms. Re-read once in this
+    // same-tab handoff; never overwrite an existing draft or higher revision.
+    const stored=await peek(id);
+    if(!freshTai(id)||state.running||state.pending||state.blocked)return;
+    if(stored){
+      if(stored.meeting_key===''&&stored.updated_by===actor()&&stable(stored.plan)===stable(plan))
+        setMirror(id,{version:stored.version,meeting_key:'',updated_at:stored.updated_at,
+          presenter:stored.presenter,host:stored.host});
+      return;
+    }
+    save(id,'',plan);
+    await flushOne(id);
   }
   function choosePresenter(id, value) {
     if (!asPresenter(value) || !presenterFor(id) || stateFor(id).blocked) return false;
-    setMirror(id, {...mirror(id), presenter:value});
+    setMirror(id, {...mirror(id), presenter:value, newTai:value==='a924-glide-b'&&freshTai(id), host:asHost(mirror(id)?.host, value)});
     return presenterFor(id) === value;
   }
   // Store metadata alongside the persisted cues (same PUT and CAS), never in the
@@ -145,10 +223,11 @@
     if (!record) return record;
     if (record.rundown_id != null && record.rundown_id !== id) throw new Error('收到的不是本场节目单。');
     if (record.meeting_key || record.plan?.schema !== 'kunyu-kickoff-plan/1') return record;
-    const {stage_presenter, ...plan} = record.plan;
+    const {stage_presenter, stage_host, ...plan} = record.plan;
     const owned = record.rundown_id === id && record.meeting_key === '' &&
       Number.isSafeInteger(record.version) && record.version > 0;
-    return {...record, plan, presenter:owned ? asPresenter(stage_presenter) : ''};
+    return {...record, plan, presenter:owned ? asPresenter(stage_presenter) : '',
+      host:owned ? asHost(stage_host, stage_presenter) : null};
   }
   const dropMirror = id => { try { sessionStorage.removeItem(MIRROR + String(id || '')); } catch { /* ignore */ } };
   const remember = id => {
@@ -159,11 +238,12 @@
     try { const id = localStorage.getItem(LAST) || ''; return validId(id) ? id : ''; } catch { return ''; }
   };
 
-  async function call(method, body, query = '', keepalive = false) {
+  async function call(method, body, query = '', keepalive = false, maxWait=0) {
+    const signal=maxWait>0&&typeof AbortSignal.timeout==='function'?AbortSignal.timeout(maxWait):undefined;
     const headers = { 'Content-Type': 'application/json' };
     if (token()) headers['X-Control-Token'] = token();
     const res = await fetch(BASE + query, {
-      method, cache: 'no-store', keepalive,
+      method, cache: 'no-store', keepalive,signal,
       headers, body: body === undefined ? undefined : JSON.stringify(body),
     });
     let data = null;
@@ -178,11 +258,11 @@
 
   /* GET 一份记录；返回服务端 record（含 plan/version/rundown_id/meeting_key）或 null。
    * 每次 GET 都刷新本标签页的版本镜像；plan=null 表示服务端还没有本场。 */
-  async function load(rundownId, meetingKey = '') {
+  async function load(rundownId, meetingKey = '',maxWait=0) {
     if (!validId(rundownId)) throw new Error('节目单编号不合法');
     const params = new URLSearchParams({ rundown_id: String(rundownId) });
     if (meetingKey) params.set('meeting_key', String(meetingKey));
-    const data = await call('GET', undefined, '?' + params.toString());
+    const data = await call('GET', undefined, '?' + params.toString(),false,maxWait);
     if (!data || typeof data !== 'object' || (!('plan' in data) && !('version' in data))) {
       // 网关/旧安装可能对任意路径回 200 但不认识本接口；不发 PUT，退回本地行为。
       const error = new Error('节目单接口不可用');
@@ -195,7 +275,7 @@
         version: Number.isSafeInteger(record.version) ? record.version : 0,
         meeting_key: String(record.meeting_key || ''),
         updated_at: String(record.updated_at || ''),
-        presenter: asPresenter(record.presenter),
+        presenter: asPresenter(record.presenter), host:record.host || null,
       });
       remember(rundownId);
     } else {
@@ -207,11 +287,11 @@
 
   /* 只读 GET：不更新版本镜像。跨窗口同步用它判断「对方那版是什么」，
      本页不采纳时不至于把自己「假装」成最新版而静默覆盖别人。 */
-  async function peek(rundownId, meetingKey = '') {
+  async function peek(rundownId, meetingKey = '',maxWait=0) {
     if (!validId(rundownId)) throw new Error('节目单编号不合法');
     const params = new URLSearchParams({ rundown_id: String(rundownId) });
     if (meetingKey) params.set('meeting_key', String(meetingKey));
-    const data = await call('GET', undefined, '?' + params.toString());
+    const data = await call('GET', undefined, '?' + params.toString(),false,maxWait);
     if (!data || typeof data !== 'object' || (!('plan' in data) && !('version' in data))) {
       const error = new Error('节目单接口不可用');
       error.status = 404;
@@ -285,7 +365,7 @@
         version: Number.isSafeInteger(record.version) ? record.version : version,
         meeting_key: String(record.meeting_key || key),
         updated_at: String(record.updated_at || ''),
-        presenter: asPresenter(record.presenter),
+        presenter: asPresenter(record.presenter), host:record.host || null,
       });
     }).catch(() => {
       // 读不到服务端也至少让人知道「另一边存了」，别以为本页是最新的。
@@ -307,13 +387,39 @@
     state.timer = setTimeout(() => { state.timer = 0; void flushOne(id); }, DEBOUNCE_MS);
   }
 
-  async function putOnce(id, meetingKey, plan, state) {
+  // Only an explicit confirmation may introduce a pair. Never change the
+  // mirror (or what the next desk will see) before this CAS succeeds.
+  async function confirmHost(id, plan, value) {
+    const host = value && asHost(value, presenterOf(value));
+    if (!host || !validId(id) || plan?.schema !== 'kunyu-kickoff-plan/1') throw Error('请重新选择本场主持人。');
+    const state = stateFor(id);
+    await flushOne(id);
+    if (state.pending || state.running || state.blocked) throw Error('节目单有更新，请核对后重试。');
+    if (!mirror(id)) {
+      // A saved ID from another tab may already belong to a different plan.
+      const rec = await peek(id);
+      if (rec && (rec.meeting_key !== '' || stable(rec.plan) !== stable(plan))) throw Error('请先载入本场最新节目单。');
+      if (state.pending || state.running || state.blocked || mirror(id)) throw Error('节目单有更新，请重试。');
+      setMirror(id, {version:rec?.version || 0, meeting_key:'', presenter:rec?.presenter || '', host:rec?.host || null});
+    }
+    if (mirror(id)?.meeting_key !== '') throw Error('已进入正式会议，不能修改彩排主持人。');
+    state.pending = {meetingKey:'', plan, host};
+    const result = await flushOne(id);
+    if (!Number.isSafeInteger(result?.version) || result.version < 1 || stable(hostFor(id)) !== stable(host))
+      throw Error('主持人尚未保存，请重试。');
+    remember(id);
+    return result;
+  }
+
+  async function putOnce(id, meetingKey, plan, state, selectedHost, retryVersion, observed) {
     // 记下这次要写的内容：409 后横幅要拿它和服务端当前版做差异说明。
-    state.lastAttempt = { meetingKey: String(meetingKey || ''), plan };
+    state.lastAttempt = { meetingKey: String(meetingKey || ''), plan, host:selectedHost };
     const known = mirror(id) || {};
     const sameMeeting = String(known.meeting_key || '') === String(meetingKey || '');
     let version = sameMeeting && Number.isSafeInteger(known.version) ? known.version : null;
-    if (version === 0 && !meetingKey && asPresenter(known.presenter)) {
+    if(observed) version=observed.version;
+    else if (Number.isSafeInteger(retryVersion)) version = retryVersion;
+    else if (version === 0 && !meetingKey && asPresenter(known.presenter)) {
       // The local seed is not proof that the deployment supports persistence.
       // Keep the normal GET probe (including its 404 guard), never adopt a
       // colliding server version before this draft's first CAS.
@@ -325,18 +431,33 @@
       version = String(fresh.meeting_key || '') === String(meetingKey || '') && Number.isSafeInteger(fresh.version)
         ? fresh.version : 0;
     }
-    const choice = !meetingKey && plan.schema === 'kunyu-kickoff-plan/1' && presenterFor(id);
+    const draft = !meetingKey && plan.schema === 'kunyu-kickoff-plan/1';
+    let host = draft && (selectedHost || (observed?.version>0?observed.host:hostFor(id)));
+    if (draft && !host && version===0 && !Number.isSafeInteger(retryVersion) && freshTai(id) &&
+        !window.KunyuRehearsal?.state?.meeting?.running) {
+      const supported=await checkDefaultTaiVoice();
+      // A slow result cannot override a concurrent selection, handoff or restore.
+      if(supported&&freshTai(id)&&!state.pending?.host&&!state.pending?.meetingKey&&
+          !state.blocked&&!window.KunyuRehearsal?.state?.meeting?.running)
+        host={avatar_id:'a924-glide-b',voice:TAI_VOICE};
+    }
+    const choice = draft && (host ? presenterOf(host) :
+      observed?.version>0?observed.presenter:presenterFor(id));
     if (choice) plan = {...plan, stage_presenter:choice};
+    if (host) plan = {...plan, stage_host:host};
     try {
       const result = await call('PUT', {
         rundown_id: id, meeting_key: String(meetingKey || ''), actor: actor(), version, plan,
-      }, '', true);
+      }, '', true, observed?6250:0);
+      if (host && (!Number.isSafeInteger(result.version) || result.version < 1))
+        throw Error('未收到本场主持人的保存确认。');
       setMirror(id, {
         version: Number.isSafeInteger(result.version) ? result.version : version + 1,
         meeting_key: String(meetingKey || ''),
         updated_at: String(result.updated_at || ''),
         // An older response must not reset a newer local choice queued during PUT.
-        presenter: !meetingKey ? presenterFor(id) : '',
+        presenter: observed ? choice||'' : host ? choice : !meetingKey ? presenterFor(id) : '',
+        host: host || null,
       });
       state.blocked = false; lastConflict = null;
       try {
@@ -387,7 +508,7 @@
     if (!item) return Promise.resolve();
     state.pending = null;
     state.running = (async () => {
-      try { return await putOnce(id, item.meetingKey, item.plan, state); }
+      try { return await putOnce(id, item.meetingKey, item.plan, state, item.host,undefined,item.observed); }
       finally {
         state.running = null;
         if (state.pending && !state.blocked) void flushOne(id);
@@ -396,24 +517,50 @@
     return state.running;
   }
 
+  // Same write queue and server CAS. Compact handoff uses the exact read-only
+  // revision it compared, never adopting a different concurrent record.
+  async function saveChecked(id, plan, observed) {
+    if (!validId(id)||!Number.isSafeInteger(observed?.version)||observed.version<0)
+      throw Error('本场版本尚未核对。');
+    const state=stateFor(id);
+    if(state.blocked){const e=Error('节目单版次冲突。');e.status=409;throw e;}
+    if(state.running||state.pending)throw Error('上次同步尚未完成，请稍后重试。');
+    remember(id);
+    state.pending={meetingKey:'',plan,observed};
+    const ack=await flushOne(id);
+    if(!Number.isSafeInteger(ack?.version)||ack.version<1)throw Error('未收到节目单保存确认。');
+    return ack;
+  }
+
   /* 「保留本地」的显式动作：先 GET 服务端最新 version（同一会议记录），
    * 再 PUT 一次（CAS N→N+1）。只允许在用户点击后调用。 */
   async function overwrite(rundownId, meetingKey, plan) {
     const id = String(rundownId || '');
     if (!validId(id) || !plan || typeof plan !== 'object') throw new Error('节目单编号或内容不合法');
     const state = stateFor(id);
+    // A failed host selection was deliberately never published to the mirror.
+    // Only this explicit “keep local” click can retry it against the latest CAS.
+    const attempt = state.blocked && !meetingKey && state.lastAttempt?.host;
+    if (attempt) {
+      const current = await peek(id);
+      if (!current || current.rundown_id !== id || current.meeting_key !== '' ||
+          !Number.isSafeInteger(current.version) || current.version < 1)
+        throw Error('本场状态已变，请先核对节目单。');
+      state.pending = null;
+      return putOnce(id, '', plan, state, attempt, current.version);
+    }
     state.blocked = false; state.pending = null;
     clearTimeout(state.timer); state.timer = 0;
     remember(id);
     if (state.running) await state.running;
-    const localChoice = !meetingKey && presenterFor(id);
+    const localChoice = !meetingKey && presenterFor(id), localHost = !meetingKey && hostFor(id);
     await load(id, meetingKey);
     if (localChoice) choosePresenter(id, localChoice);
     const fresh = mirror(id) || {};
     if (String(fresh.meeting_key || '') !== String(meetingKey || '')) {
       // 服务端当前记录属于别的会议：仍按服务端 0 版本尝试，失败会再次 409。
     }
-    return putOnce(id, meetingKey, plan, state);
+    return putOnce(id, meetingKey, plan, state, localHost);
   }
 
   /* 清空某 rundown 的本地版本镜像（新运行单不继承旧版本号）。 */
@@ -477,15 +624,27 @@
         + 'border:1px solid rgba(255,255,255,' + (primary ? '.3' : '.2') + ')';
       return b;
     };
-    const useServer = make('用服务端', true);
+    const useServer = make(handlers.reviewOnly?'载入新版':'用服务端', true);
     const keepLocal = make('保留本地');
+    const cancel = make('返回本机稿');
+    cancel.addEventListener('click',()=>{try{box.close?.()}catch(_){}box.remove();});
+    if(handlers.reviewOnly)text.textContent='别人已保存新版（v'+v+'）。当前修改未覆盖新版；载入新版前会保留一份本机备份。';
     const note = document.createElement('span');
     note.style.cssText = 'flex-basis:100%;color:#f2b8b5;font-size:13px;min-height:0';
     const run = async (fn, button) => {
       if (typeof fn !== 'function') return;
       useServer.disabled = true; keepLocal.disabled = true;
       note.textContent = '';
-      try { await fn(); try { box.close?.(); } catch { /* ignore */ } box.remove(); }
+      try {
+        await fn();
+        if (button === useServer && detail === lastConflict) {
+          const state = stateFor(detail.rundownId);
+          state.pending = state.lastAttempt = lastConflict = null;
+          state.blocked = false;
+        }
+        try { box.close?.(); } catch { /* ignore */ }
+        box.remove();
+      }
       catch (error) {
         note.textContent = '未完成：' + (error && error.message ? error.message : '稍后再试');
         useServer.disabled = false; keepLocal.disabled = false;
@@ -494,7 +653,12 @@
     };
     useServer.addEventListener('click', () => run(handlers.useServer, useServer));
     keepLocal.addEventListener('click', () => run(handlers.keepLocal, keepLocal));
-    box.append(dot, text, useServer, keepLocal, meta, diffLine, note);
+    box.append(dot, text, useServer, handlers.reviewOnly?cancel:keepLocal, meta, diffLine, note);
+    if(handlers.reviewOnly&&typeof handlers.backup==='function'){
+      const backup=make('下载本机稿');
+      backup.addEventListener('click',handlers.backup);
+      box.append(backup);
+    }
     document.body.appendChild(box);
     if (overDialog) { try { box.showModal(); } catch { /* ignore */ } }
     /* 本页待写/刚失败的那份内容（用户在 409 后又改过就用最新的 pending）。 */
@@ -502,7 +666,7 @@
       const id = String(detail.rundownId);
       const state = queues.get(id);
       const local = state ? (state.pending || state.lastAttempt || {}) : {};
-      const localPlan = local && local.plan;
+      const localPlan = handlers.localPlan || (local && local.plan);
       if (localPlan) {
         peek(id, String((detail && detail.meetingKey) || '')).then(record => {
           if (!record || !record.plan || !box.isConnected) return;
@@ -511,6 +675,8 @@
               + '；服务端已前进到 v' + Number(record.version);
           }
           diffLine.textContent = describePlan(localPlan, record.plan);
+          const host = state.lastAttempt?.host || hostFor(id);
+          if (host && stable(host) !== stable(record.host)) diffLine.textContent += ' 本场主持人或音色也不同。';
         }).catch(() => { /* 读不到就只报版本，不阻塞裁决 */ });
       }
     }
@@ -539,8 +705,8 @@
   }
 
   window.KunyuRehearsalPlan = {
-    load, save, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
-    seedPresenter, presenterFor, choosePresenter,
+    load, save, saveChecked, peek, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
+    seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost, restorePresenter,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
     conflict: () => lastConflict,
     unsynced: unsyncedOnExit,

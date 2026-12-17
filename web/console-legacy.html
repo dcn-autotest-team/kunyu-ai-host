@@ -17,6 +17,31 @@
     <link rel="stylesheet" href="./assets/meeting-agenda-entry.css?v=1">
 <link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
+<style>
+    /* #458：旧版编导台的 10–19px 小控件补到 44 命中区；内边距外扩、等量负外边距抵消，
+       文字位置与栏高不变（这些控件本身无边框、无底色）。 */
+    body.console .monitor-switch { padding-block: 12.5px; margin-block: -12.5px; }
+    body.console .cue-mode { padding-block: 15px; margin-block: -15px; }
+    body.console .rail-link { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding-block: 17px; margin-block: -17px; }
+    body.console .utility > summary { padding-block: 17px; margin-block: -17px; }
+    /* #542：旧版编导台补 44×44 与 12px 基线 */
+    body.console :is(.btn, .top-settings, .status-button, .signal-toggle, #kunyuCmdTrigger, #kunyuThemeToggle) {
+        min-width: 44px; min-height: 44px;
+    }
+    body.console.studio-demo .rack-edit {
+        min-height: 44px !important; height: 44px !important; font-size: 12px !important;
+    }
+    body.console .kunyu-cmd-trigger__kbd { font-size: 12px !important; }
+    /* #566：事件日志头部「详情」只有 24px 宽；真实命中盒补到 44。 */
+    body.console .rail-head .rail-link { min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+    /* #568：浅色主题下禁用主按钮与“播出”徽标不再白字白底 */
+    html[data-theme="light"] body.console .btn.primary:disabled {
+        background: #E4E4E7; border-color: #D4D4D8; color: #3F3F46; opacity: 1;
+    }
+    html[data-theme="light"] body.console .badge.pgm { background: #FEE2E2; color: #B00016; }
+    html[data-theme="dark"] body.console .badge.pgm { background: rgba(225, 29, 46, .18); color: #FF8A94; }
+</style>
+
 </head>
 <body class="console studio-demo" data-concept="space" data-director-view="expert">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -473,7 +498,8 @@
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/console-materials.js?v=20261209-materials-1"></script>
 <script src="/assets/js/presentation-desk.js"></script>
-    <script src="/assets/console.js?v=20261214-programme"></script>
+    <script src="/assets/js/demo-font-floor.js?v=20261216-542"></script>
+<script src="/assets/console.js?v=20261214-programme"></script>
 <script src="./assets/js/meeting-agenda-entry.js?v=20261210d"></script>
 </body>
 </html>

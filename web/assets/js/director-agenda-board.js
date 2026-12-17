@@ -6,6 +6,7 @@
   const KINDS = {fixed: '数字人主持', human: '嘉宾发言', break: '茶歇', qa: '受控问答', buffer: '机动'};
   const POLL_MS = 4000;
   const LIVE = ['discussing', 'closing'];
+  const REVIEWED_NOTICE = '已核对主持进度，未重播。请确认现场画面和声音。';
 
   // Switching to Materials remounts the board, but must never free an in-flight take.
   // One director workspace owns the request, independently of the visible tab.
@@ -83,12 +84,12 @@
     };
 
     // The host owns live order. A missing next ID is not proof of the last cue.
-    function currentRun() {
+    function currentRun(allowMute=false) {
       const ctx = opts.runContext?.();
       if (pendingFollow || !ctx?.meeting_key || ctx.meeting_key !== snap.key || !ctx.rundown_id || !ctx.lease_id ||
           !Number.isSafeInteger(ctx.plan_version) || ctx.plan_version < 1 ||
           !Number.isSafeInteger(ctx.expected_revision) || ctx.expected_revision < 0 ||
-          !snap.ok || !snap.live || snap.state!=='discussing' || snap.standby || snap.busy ||
+          !snap.ok || !snap.live || snap.state!=='discussing' || snap.standby || snap.busy&&!(allowMute&&snap.muted&&!snap.speaking) ||
           !snap.from || selectedId()!==snap.from || !cues().some(c=>c.id===snap.from)) return null;
       return ctx;
     }
@@ -124,7 +125,7 @@
     let linkTarget=null,linkVersion=0;
     function updateHostLink() {
       const link=el('hostlink'), t=opts.hostTarget?.()||{};
-      if(linkTarget && ['id','key','plan','blocked','presenter'].every(k=>t[k]===linkTarget[k]))return;
+      if(linkTarget && ['id','key','plan','blocked','presenter','hostPair'].every(k=>t[k]===linkTarget[k]))return;
       linkTarget=t;const own=++linkVersion;
       link.removeAttribute('href');link.setAttribute('aria-disabled','true');
       link.title=t.blocked?'请先核对本场节目单':'正在准备主持页';
@@ -205,7 +206,10 @@
         if (box.children[j] !== li) box.insertBefore(li, box.children[j] || null);
       });
 
-      text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(shown + 1) + ' / ' + pad(list.length) + ' · ' + kindText(cue) : '暂无环节');
+      // Only the guided desk numbers active cues; the full rundown still lists omitted items.
+      const numbered = snap.live && document.body.dataset.guide && Number(cue?.minutes)>0 ?
+        list.filter(item=>Number(item?.minutes)>0) : list;
+      text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(numbered.indexOf(cue)+1) + ' / ' + pad(numbered.length) + ' · ' + kindText(cue) : '暂无环节');
       text('title', cue ? (cue.title || '未命名环节') : '还没有运行单');
       text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从议程彩排交接运行单。');
       // Zero-minute/omitted programme items may move local row indices. Live identities
@@ -267,13 +271,13 @@
         notice=other?'其他编导正在控制，请先交接。':'先接管播控，才能推进正式会议。';
         point('rbAcquire',other?'去交接控制':'去接管播控');
       } else if(snap.standby) notice = '主持已暂停，恢复后再推进。';
-      else if(snap.busy) notice = snap.busy;
+      else if(last && opts.finish && currentRun(true)){
+        finish.hidden=false;finish.disabled=false;
+        notice='结束前会再次确认。';
+      }else if(snap.busy) notice = snap.busy;
       else if(!currentRun()){
         notice='本场节目单尚未确认，请核对后再推进。';
         point('saveMeetingPlan','去保存节目单');
-      } else if(last && opts.finish) {
-        finish.hidden=false;finish.disabled=false;
-        notice='结束前会再次确认。';
       } else if(!next) notice='下一项与节目单不匹配，请核对环节。';
       else if(opts.blocker?.()){
         const block=opts.blocker();
@@ -289,6 +293,8 @@
       }
       text('notice', notice || (!busy && snap.live ? problem : ''));
 
+      // The guided view follows the same identity-checked poll and transaction as the full desk.
+      opts.onPhase?.(!snap.ok?(snap.live?'uncertain':'unknown'):ended?'ended':snap.live?snap.state:'idle');
       if(opts.inlineEditor)return;
       asideBtn.hidden=false;
       const collapsed = asideCollapsed();
@@ -318,6 +324,7 @@
           key:brain?.meeting_key || '', standby:brain?.standby===true,
           last:valid && active===agenda.length-1,
           minutes:/^[^\x00-\x1F\x7F]+\.md$/i.test(file) ? file : '',
+          muted:brain?.muted===true,speaking:brain?.speaking===true,
           busy:brain?.speaking?'主持正在播报，播完后再推进。':brain?.muted?'主持已静音，请先确认声音设置。':'',
           from:valid?id(agenda[active]):'', to:valid?id(agenda[active+1]):''
         };
@@ -349,9 +356,28 @@
         rejected=item;remember(null);
         const now=cues()[index()];
         if(now && selectedId()===item.from_cue_id && snap.from===item.to_cue_id)opts.onSelect?.(now,true);
-        problem='已核对主持进度，未重播。请确认现场画面和声音。';
+        problem=REVIEWED_NOTICE;
       }catch(_){ /* Keep the check action available. */ }
       finally{checking=false;render();}
+    }
+
+    function finishHere(target,afterFinish) {
+      if(target.hidden||target.disabled)return;
+      if(!finishing && !advancing && !needsCheck() && snap.last && canWrite() && currentRun(true) && !localNext(cues(),index()) && performance.now()>=unlockAt){
+        const ctx=currentRun(true), from=snap.from;
+        // Revalidate after the confirmation as well. Never end a different or newly opened meeting.
+        const same=data=>{
+          const live=data?.brain, now=currentRun(true);
+          return !destroyed && snap.last && snap.from===from && now &&
+            Object.keys(ctx).every(k=>ctx[k]===now[k]) && live?.state==='discussing' &&
+            live.meeting_key===ctx.meeting_key && !live.standby && !live.speaking &&
+            Array.isArray(live.agenda) && live.current===live.agenda.length-1 && live.agenda[live.current]?.id===from;
+        };
+        finishing=true;render();
+        Promise.resolve(opts.finish(target,same)).finally(async()=>{
+          await poll();finishing=false;render();afterFinish?.();
+        });
+      }
     }
 
     function onClick(event) {
@@ -382,22 +408,7 @@
         }
         return;
       }
-      if(action==='finish'){
-        if(!finishing && !advancing && !needsCheck() && snap.last && canWrite() && currentRun() && !localNext(cues(),index()) && performance.now()>=unlockAt){
-          const ctx=currentRun(), from=snap.from;
-          // Revalidate after the confirmation as well. Never end a different or newly opened meeting.
-          const same=data=>{
-            const live=data?.brain, now=currentRun();
-            return !destroyed && snap.last && snap.from===from && now &&
-              Object.keys(ctx).every(k=>ctx[k]===now[k]) && live?.state==='discussing' &&
-              live.meeting_key===ctx.meeting_key && !live.standby && !live.speaking && !live.muted &&
-              Array.isArray(live.agenda) && live.current===live.agenda.length-1 && live.agenda[live.current]?.id===from;
-          };
-          finishing=true;render();
-          Promise.resolve(opts.finish(target,same)).finally(async()=>{await poll();finishing=false;render();});
-        }
-        return;
-      }
+      if(action==='finish'){finishHere(target);return;}
       if (action === 'aside') {
         if(opts.inlineEditor){selectHere(cues()[index()]);return}
         try { opts.toggleAside?.(); } catch (_) { /* 布局开关失败不阻断运行 */ }
@@ -450,6 +461,33 @@
     poll();
 
     return {
+      guideView() {
+        const list=cues(), i=index();
+        const valid=snap.live&&i>=0, cue=valid?list[i]:null;
+        const advance=bt('advance'), finish=bt('finish');
+        const minutes=el('minutes');
+        const action=!advance.hidden&&advance.dataset.check==='1'?'verify':
+          !advance.hidden&&!advance.disabled?'advance':!finish.hidden&&!finish.disabled?'finish':'';
+        const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':'';
+        // The host's live cue and the professional editor's local selection
+        // can diverge. Never follow on a poll or reuse a stage command to align.
+        const ctx=opts.runContext?.();
+        const editable=!!(opts.inlineEditor && cue && snap.ok && snap.state==='discussing' &&
+          snap.key && ctx?.meeting_key===snap.key && !wait && !checking && !needsCheck());
+        const aligned=editable && selectedId()===cue.id;
+        return {cue,rundown:ctx?.rundown_id||'',next:valid?liveNext(list,i):null,aligned,
+          reviewedCue:snap.ok&&snap.live&&problem===REVIEWED_NOTICE?cue?.id:null,
+          align:editable && !aligned ? ()=>{
+            if(destroyed || snap.from!==cue.id || snap.key!==ctx.meeting_key || cues()[index()]!==cue)return false;
+            opts.onSelect?.(cue,true); // edit() saves the draft keyed by the old cue.
+            return selectedId()===cue.id;
+          } : null,
+          minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:snap.ok&&snap.speaking,hostMuted:snap.ok&&snap.muted,notice:problem,
+          run:afterFinish=>{
+            if(action==='finish')finishHere(finish,afterFinish);
+            else if(action&& !advance.hidden&&!advance.disabled)advance.click();
+          }};
+      },
       refresh: poll,
       takeBadge,
       render,

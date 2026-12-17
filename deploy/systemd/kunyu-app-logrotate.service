@@ -1,0 +1,14 @@
+[Unit]
+Description=Rotate KUNYU service stdout/stderr (opt-in, copytruncate)
+Documentation=man:logrotate(8)
+
+[Service]
+Type=oneshot
+UMask=0077
+StateDirectory=kunyu-app-logrotate
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/root/kunyu-app/logs
+PrivateTmp=true
+NoNewPrivileges=true
+ExecStart=/usr/sbin/logrotate --state /var/lib/kunyu-app-logrotate/status /etc/kunyu-ops/kunyu-app-logrotate.conf

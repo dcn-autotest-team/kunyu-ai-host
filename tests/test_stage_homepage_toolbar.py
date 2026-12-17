@@ -120,10 +120,10 @@ class StageEntryBrowser(unittest.TestCase):
                             r.right <= innerWidth && r.bottom <= innerHeight;
                     })"""))
                     actions.nth(0).click()
-                    self.assertIn("鲲语：验证触控", p.evaluate("clipboardText"))
+                    self.assertIn("小泰：验证触控", p.evaluate("clipboardText"))
                     with p.expect_download() as export:
                         actions.nth(1).click()
-                    self.assertIn("鲲语：验证触控", export.value.path().read_text(encoding="utf-8"))
+                    self.assertIn("小泰：验证触控", export.value.path().read_text(encoding="utf-8"))
                     actions.nth(2).click()
                     p.get_by_role("button", name="取消", exact=True).click()
                     self.assertIn("验证触控", p.locator("#captionDrawer").inner_text())
@@ -150,7 +150,8 @@ class StageEntryBrowser(unittest.TestCase):
                 art_box = art.bounding_box()
                 frame = p.locator("#videoFrame").bounding_box()
                 self.assertGreaterEqual(box["height"], 44)
-                self.assertEqual(art.evaluate("el => getComputedStyle(el).backgroundSize"), "contain")
+                # #383：待机封面铺满画面上沿（cover），不再是 contain 的纯色留白。
+                self.assertEqual(art.evaluate("el => getComputedStyle(el).backgroundSize"), "cover")
                 self.assertGreaterEqual(box["y"], art_box["y"] + art_box["height"])
                 self.assertLess(box["y"] + box["height"], frame["y"] + frame["height"])
                 self.assertTrue(p.locator(".player-actions").is_hidden())
@@ -250,6 +251,10 @@ class StageEntryBrowser(unittest.TestCase):
             colors.append(p.locator("#videoEmpty").evaluate("e => getComputedStyle(e).backgroundColor"))
             for selector in (".cover-controls", ".cover-slide.is-active"):
                 self.assertEqual(p.locator(selector).evaluate("e => getComputedStyle(e).backgroundColor"), colors[-1])
+            # 封面盒 / 控件条与页面同色；只有图本身用 cover 铺满，不再出现 contain 的纯色带。
+            art = p.locator(".cover-slide.is-active")
+            self.assertEqual(art.evaluate("e => getComputedStyle(e).backgroundSize"), "cover")
+            self.assertIn("0%", art.evaluate("e => getComputedStyle(e).backgroundPosition"))
         self.assertNotEqual(colors[0], colors[1])
         p.evaluate("stageCoverRender([{url:'assets/templates/stage-covers/cover-1.webp'}])")
         self.assertTrue(p.locator("#coverDots").is_hidden())

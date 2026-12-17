@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import tempfile
@@ -39,6 +40,11 @@ class _ConverterExit(ValueError):
         self.status = status
 
 
+def _linux_arch():
+    """Multiarch triplet used for the sandbox bind. os.uname() is Linux-only (#440)."""
+    return (platform.machine() or "unknown") + "-linux-gnu"
+
+
 async def _run(job, argv, timeout):
     overlay = Path(os.getenv("KUNYU_IMPRESS_ROOT", str(Path.home()/".local/share/kunyu-impress-7.3")))
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -47,7 +53,7 @@ async def _run(job, argv, timeout):
            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(job), "/work",
            "--chdir", "/work", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin",
            "--setenv", "LANG", "C.UTF-8", "--setenv", "SAL_USE_VCLPLUGIN", "svp"]
-    arch = os.uname().machine+"-linux-gnu"
+    arch = _linux_arch()
     cmd.extend(["--ro-bind", "/usr/lib/"+arch, "/usr/lib/"+arch, "--ro-bind", "/usr/lib/locale", "/usr/lib/locale"])
     for loader in Path("/usr/lib").glob("ld-linux*.so*"):
         cmd.extend(["--ro-bind", str(loader.resolve()), str(loader)])
@@ -319,6 +325,14 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
             raise web.HTTPForbidden()
         if lock.locked():
             return web.json_response({"message":"正在转换其他文稿，请稍后重试。"},status=429)
+        # 该接口只接受 multipart 文件上传；JSON 客户端错误应是 415，而不是让
+        # aiohttp 的 multipart 断言落成 500 + traceback（#567）。
+        if (req.content_type or "").split(";")[0].strip().lower() != "multipart/form-data":
+            return web.json_response(
+                {"code": "unsupported_media_type",
+                 "message": "文稿上传请使用 multipart/form-data（表单字段 file）"},
+                status=415,
+            )
         async with lock:
             if await _disk(_library_full, root):
                 return web.json_response({"message":"文稿库空间已满，请联系管理员归档。"},status=507)
@@ -365,6 +379,10 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
             except (ValueError, asyncio.TimeoutError, OSError) as e:
                 msg = str(e) if isinstance(e,ValueError) else "转换超时或本机转换器不可用。"
                 return web.json_response({"message":msg},status=422)
+            except AssertionError:
+                # 请求声明 multipart 但内容不可解析：客户端错误，不写 traceback。
+                return web.json_response(
+                    {"message": "请求体不是有效的 multipart 表单。"}, status=400)
 
     async def image(req):
         deck = req.match_info["deck"]

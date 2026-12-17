@@ -13,7 +13,7 @@
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/console.css?v=20261207-ui2">
-    <link rel="stylesheet" href="/assets/motion-demo.css?v=20261208-responsive">
+    <link rel="stylesheet" href="/assets/motion-demo.css?v=20261217-contrast">
     <style>
     /* 演示页顶部横幅 + 缩略图 hover（仅本页，视觉层） */
     .demo-hero { margin: 0; padding: 12px clamp(14px, 2vw, 30px) 0; }
@@ -66,6 +66,28 @@
         body.motion-demo .viewport .signal-frame { transition: opacity var(--demo-media, 160ms) var(--c-ease, ease); }
         body.motion-demo .viewport:hover .signal-frame { transform: none; }
     }
+    /* #458：演示工具页 10–37px 的现场控件补到 44 命中区。内边距外扩、等量负外边距
+       抵消，文字位置、行距与栏高都不动；预检 GO 的胶囊边框与底色画在 ::before 上，
+       按钮本体撑到 44 而外观逐像素不变。 */
+    .motion-demo .utility > summary { padding-block: 14.5px; margin-block: -14.5px; }
+    .motion-demo .tab { padding-block: 11.5px; margin-block: -3.5px; }
+    .motion-demo .monitor-switch,
+    .motion-demo .speech-options .check { padding-block: 12.5px; margin-block: -12.5px; }
+    /* .activity 原本 overflow: clip，会把 tab / summary 向上外扩的 44px 命中盒裁掉；
+       去掉裁剪让外扩区真正可点，面板内容本身不出界。 */
+    .motion-demo .activity { overflow: visible; }
+    .motion-demo .signal-button {
+        position: relative; z-index: 0;
+        padding-block: 13.85px; margin-block: -11.85px;
+        border: 1px solid transparent; background: transparent;
+    }
+    .motion-demo .signal-button::before {
+        content: "";
+        position: absolute; left: 0; right: 0; top: 11.85px; bottom: 11.85px;
+        border: 1px solid var(--c-line); border-radius: 999px;
+        background: var(--c-surface-2); z-index: -1;
+    }
+
     </style>
 <link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -253,9 +275,9 @@
                 <div class="tab-panels">
                     <div class="tab-panel panel-captions">
                         <div class="feed">
-                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker">鲲语</span><span>14:20:01</span></div><p class="cap-text">各位来宾，大家好。欢迎来到今天的会议现场。</p></div>
+                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker">小泰</span><span>14:20:01</span></div><p class="cap-text">各位来宾，大家好。欢迎来到今天的会议现场。</p></div>
                             <div class="cap-item"><div class="cap-meta"><span class="cap-speaker is-user">你</span><span>14:20:12</span></div><p class="cap-text">今天主要讨论数字人主持在会议场景里的落地。</p></div>
-                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker">鲲语</span><span>14:20:25</span></div><p class="cap-text">我会先介绍整体流程，然后请嘉宾提问。</p></div>
+                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker">小泰</span><span>14:20:25</span></div><p class="cap-text">我会先介绍整体流程，然后请嘉宾提问。</p></div>
                         </div>
                     </div>
                     <div class="tab-panel panel-preflight">
@@ -349,6 +371,7 @@
 
 <div class="toast" id="demoToast" role="status" aria-live="polite"></div>
 
+<script src="/assets/js/demo-font-floor.js?v=20261216-523"></script>
 <script src="/assets/js/motion-demo.js?v=20261213-glass"></script>
 </body>
 </html>

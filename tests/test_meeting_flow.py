@@ -62,7 +62,7 @@ class MeetingFlow(unittest.TestCase):
 
     def test_console_next_has_no_flow_strip_but_keeps_stage_entry(self):
         # 2026-12-11 用户要求：编导台顶部不再挂会议主线流程条，保留自己的舞台入口。
-        page = self.open('console-next.html?rehearsal=1&remote=1')
+        page = self.open('console-next.html?rehearsal=1&remote=1&workspace=full')
         expect(page.locator('nav[data-meeting-flow]')).to_have_count(0)
         expect(page.locator('#directorPhaseClock')).to_be_visible()
         link = page.locator('#rbStageOpen')

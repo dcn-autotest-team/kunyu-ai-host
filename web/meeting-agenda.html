@@ -14,23 +14,25 @@
   <link rel="stylesheet" href="/assets/theme.css">
   <link rel="stylesheet" href="assets/meeting-agenda-desk.css?v=20261213-glass">
   <link rel="stylesheet" href="assets/meeting-agenda-page.css?v=20261214-preview-nav&amp;presenter=1">
-  <link rel="stylesheet" href="assets/meeting-flow.css?v=20261211-progress">
+  <link rel="stylesheet" href="assets/meeting-flow.css?v=20261211-progress&amp;host_pair=1">
   <script src="/assets/theme.js?v=20261210-t1"></script>
   <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
   <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
   <script defer src="assets/js/title-card.js?v=20261213-1"></script>
-  <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script>
+  <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
   <script defer src="assets/js/meeting-agenda-live.js?v=20261211-live1"></script>
   <script defer src="assets/js/meeting-agenda-runner.js?v=2"></script>
-  <script defer src="assets/js/meeting-agenda-desk.js?v=20261214-preview-nav&amp;title_cards=1"></script>
+  <script defer src="assets/js/meeting-agenda-desk.js?v=20261214-preview-nav&amp;title_cards=1&amp;xiaotai=1"></script>
+  <script defer src="assets/js/rehearsal-host.js?v=20261216-tai-silver"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
-  <script defer src="assets/js/console-rehearsal.js?v=20261211-lease-clock"></script>
-  <script defer src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
-  <script defer data-rehearsal-preview src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
-  <script defer src="assets/js/meeting-agenda-page.js?v=20261213-operator-copy-preview1&amp;caption_paint=1&amp;presenter=2"></script>
+  <script defer src="assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;safe_priority=1"></script>
+  <script defer src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
+  <script defer data-rehearsal-preview src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
+  <script defer src="assets/js/meeting-agenda-page.js?v=20261213-operator-copy-preview1&amp;caption_paint=1&amp;presenter=3&amp;host_pair=1&amp;tai=1"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 <main class="agenda-page">
@@ -38,10 +40,10 @@
     <a href="console.html"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"> 鲲语编导台</a>
   </header>
   <nav class="kt-flow" data-meeting-flow="agenda" data-note="按议程逐项走台，确认串词、音色与节奏；完成后交给正式编导台。" aria-label="会议主线" hidden></nav>
-  <section id="agendaLive" class="agenda-live" aria-label="正式播控" hidden>
+  <section id="agendaLive" class="agenda-live" aria-label="播控" hidden>
     <span class="agenda-live-dot" aria-hidden="true"></span>
-    <span id="agendaLiveState" class="agenda-live-state" role="status">隔离彩排 · 未接正式播控</span>
-    <button type="button" id="agendaLiveConnect" class="agenda-live-btn">接管正式播控</button>
+    <span id="agendaLiveState" class="agenda-live-state" role="status">隔离彩排 · 未接播控</span>
+    <button type="button" id="agendaLiveConnect" class="agenda-live-btn">接管播控</button>
     <button type="button" id="agendaLiveRelease" class="agenda-live-btn quiet" hidden>交还播控</button>
   </section>
   <div class="agenda-programme" id="agendaProgramme">
@@ -50,7 +52,7 @@
       <img id="agendaProgrammeImage" alt="节目主持形象" hidden>
       <video id="agendaProgrammeVideo" playsinline preload="auto" hidden></video>
       <div id="agendaProgrammeCaption" class="agenda-caption" aria-live="polite" hidden>
-        <span class="agenda-caption-name">鲲语</span>
+        <span class="agenda-caption-name">小泰</span>
         <span id="agendaProgrammeCaptionText" class="agenda-caption-text"></span>
       </div>
       <span id="agendaProgrammeEmpty">正在同步节目形象…</span>
@@ -60,6 +62,7 @@
       <strong id="agendaProgrammeAvatar">形象读取中…</strong>
       <span id="agendaProgrammeVoice">音色读取中…</span>
       <small id="agendaProgrammeSource">同步自编导台「节目设置」</small>
+      <button id="agendaHostEdit" type="button" class="agenda-live-btn quiet" hidden>更换主持人或音色</button>
     </div>
   </div>
   <div class="agenda-audio">

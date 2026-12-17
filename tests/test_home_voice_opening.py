@@ -127,6 +127,34 @@ class Opening(unittest.IsolatedAsyncioTestCase):
                           ("audio-end", None), ("sentence", "第三句。"), ("done", None)])
         self.assertEqual([p["input"] for _, p in self.requests], ["你好。", "第二句。"])
 
+    async def test_second_synth_starts_before_first_eof_but_never_interleaves(self):
+        self.pause.clear()
+        async with await self.turn(reply_mode="continuous") as response:
+            events = []
+            for _ in range(3):
+                events.append((await asyncio.wait_for(stream.event(response), 2))[0])
+            self.assertEqual(events, ["synthesizing", "opening", "audio"])
+            for _ in range(100):
+                if len(self.requests) == 2:
+                    break
+                await asyncio.sleep(.01)
+            self.assertEqual([p["input"] for _, p in self.requests], ["你好。", "第二句。"])
+            self.pause.set()
+            while events[-1] not in ("done", "error"):
+                events.append((await asyncio.wait_for(stream.event(response), 2))[0])
+            self.assertEqual([e for e in events if e != "audio"], [
+                "synthesizing", "opening", "audio-end", "synthesizing", "opening", "audio-end", "done"])
+
+    async def test_long_second_sentence_uses_one_inline_clause_then_full_preview(self):
+        pause = "再核对每个会场的音频和网络，"
+        rest = "确保所有设备已连接并且可以播放" * 4 + "。"
+        self.tail = [pause, rest]
+        result = await self.collect()
+        self.assertEqual([p["input"] for _, p in self.requests], ["你好。", pause])
+        self.assertEqual([k for k, _ in result].count("audio-end"), 2)
+        self.assertEqual("".join(d["text"] for k, d in result if k == "sentence"), rest)
+        self.assertEqual(result[-1], ("done", {}))
+
     async def test_continuous_resampling_drops_padding_not_samples(self):
         self.tail = []
         for rate, channels in ((16000, 1), (24000, 1), (48000, 2)):

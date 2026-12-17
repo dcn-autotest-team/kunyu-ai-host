@@ -81,7 +81,7 @@
 }
 .kt-monitor-label {
     position: absolute; top: 16px; left: 18px;
-    font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: 600 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
     letter-spacing: .18em; color: rgba(232, 222, 229, .58);
 }
 .kt-frame-corners { position: absolute; inset: 11px; pointer-events: none; }
@@ -104,7 +104,7 @@
 .kt-video-empty .kt-empty-sub { font-size: 13px; color: rgba(214, 204, 212, .78); }
 .kt-monitor-readout {
     position: absolute; left: 18px; bottom: 13px; display: flex;
-    font: 600 9.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
     letter-spacing: .16em; color: rgba(226, 214, 222, .52);
 }
 .kt-monitor-readout span + span::before {
@@ -127,7 +127,7 @@
 #hostlog .kt-log-empty::after { content: "开场、推进、答疑等动作会记录在这里"; }
 #transcript .kt-log-empty::after,
 #hostlog .kt-log-empty::after {
-    display: block; color: var(--zinc-500); opacity: .72; font-size: 11px;
+    display: block; color: var(--zinc-500); opacity: .72; font-size: 12px;
 }
 
 /* ── 记录排版：时间轴式，行间细分隔 ───────────────────────── */
@@ -137,10 +137,10 @@
 .kt-log-line:last-child { padding-bottom: 8px; }
 .kt-tag {
     margin-right: 7px; padding: 0; border-radius: 0; background: none; color: var(--zinc-500);
-    font: 600 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: 600 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums; letter-spacing: .02em;
 }
-.kt-spk { margin-right: 7px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; }
+.kt-spk { margin-right: 7px; padding: 1px 7px; border-radius: 999px; font-size: 12px; }
 .kt-log-text { font-size: 12.5px; }
 .kt-log-partial { color: var(--zinc-500); font-style: italic; }
 .kt-log-partial .kt-tag {
@@ -180,9 +180,9 @@
     .kt-header-actions .kt-btn { padding-inline: 10px; font-size: 12px; }
     .kt-video-actions { justify-content: stretch; }
     .kt-video-actions .kt-btn { flex: 1 1 calc(50% - 4px); }
-    .kt-monitor-label { top: 10px; left: 12px; font-size: 9px; letter-spacing: .14em; }
+    .kt-monitor-label { top: 10px; left: 12px; font-size: 12px; letter-spacing: .14em; }
     .kt-frame-corners { inset: 8px; }
-    .kt-monitor-readout { left: 12px; bottom: 9px; font-size: 8.5px; }
+    .kt-monitor-readout { left: 12px; bottom: 9px; font-size: 12px; }
     .kt-monitor-readout span:nth-child(n + 3) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

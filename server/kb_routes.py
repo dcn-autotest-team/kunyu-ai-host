@@ -23,6 +23,7 @@ from host.kb import (
 )
 from host.kb.answer import answer_with_kb
 from host.kb.local_pack import BuildInProgress, MAX_FILE_BYTES, SUPPORTED_EXT
+from host.kb.refusals import record_refusal
 from host.minutes.store import log_kb_query, read_kb_queries
 from tts.base_tts import has_pronounceable_text
 from utils.logger import logger
@@ -322,6 +323,15 @@ async def ask(request):
         if timings.get("llm_ms") is not None:
             record["llm_ms"] = timings["llm_ms"]
         _log_query(meeting_id, record)
+        if result.refused:
+            # #344: the refusal text promises "记下来"; persist it. A write
+            # failure is logged and never replaces the spoken answer.
+            try:
+                await asyncio.to_thread(
+                    record_refusal, meeting_id, question, result,
+                    getattr(provider, "db_path", None))
+            except Exception:
+                logger.exception("[KB] refused-question record failed:")
         response = {
             "answer": result.text,
             "citations": result.citations,

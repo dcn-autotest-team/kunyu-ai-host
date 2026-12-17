@@ -33,7 +33,7 @@
         .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .brand img { height: 32px; max-width: 100%; object-fit: contain; }
         .brand-title { font-size: 16px; font-weight: 700; }
-        .brand-sub { color: var(--zinc-500); font-size: 11px; }
+        .brand-sub { color: var(--zinc-500); font-size: 12px; }
         .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
         .btn {
             display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
@@ -44,6 +44,7 @@
         .btn svg { display: block; flex: 0 0 auto; }
         .btn:hover { border-color: #D4D4D8; }
         #downloadPdf:disabled, .tab:disabled { opacity: .5; cursor: not-allowed; }
+        #downloadArchive:disabled { opacity: .5; cursor: not-allowed; }
         .btn-icon { width: 32px; padding: 0; justify-content: center; }
         .btn-icon svg { display: block; }
 
@@ -82,16 +83,16 @@
             font-size: 13px; font-weight: 750; letter-spacing: .01em;
         }
         .rail-count {
-            display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+            display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
             border-radius: 999px; background: #FEF2F2; color: var(--red);
-            font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+            font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
             margin-left: auto;
         }
         .rail-count.is-zero { background: var(--bg); color: var(--zinc-400); }
-        .rail-sub { margin-top: 4px; color: var(--zinc-500); font-size: 11px; }
+        .rail-sub { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
         .rail-search { padding: 10px 14px 8px; }
         .rail-search input {
-            width: 100%; height: 30px; padding: 0 10px;
+            width: 100%; height: 44px; padding: 0 10px;
             border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
             color: var(--ink); font: inherit; font-size: 12px;
         }
@@ -107,7 +108,7 @@
         .rail-group {
             position: sticky; top: 0; z-index: 1; padding: 9px 8px 4px;
             background: var(--surface); color: var(--zinc-400);
-            font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+            font-size: 12px; font-weight: 700; letter-spacing: .03em;
         }
         .rail-item {
             display: block; width: 100%; margin-top: 2px; padding: 8px 10px 9px;
@@ -123,23 +124,26 @@
             font-variant-numeric: tabular-nums;
         }
         .rail-item.is-active .rail-time { color: var(--red); }
-        .rail-dur { color: var(--zinc-500); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+        .rail-dur { color: var(--zinc-500); font-size: 12px; font-variant-numeric: tabular-nums; }
         .rail-badge {
-            display: inline-flex; align-items: center; height: 16px; padding: 0 6px; margin-left: auto;
+            display: inline-flex; align-items: center; height: 20px; padding: 0 7px; margin-left: auto;
             border-radius: 999px; background: var(--red); color: #FFFFFF;
-            font-size: 9.5px; font-weight: 700; letter-spacing: .02em;
+            font-size: 12px; font-weight: 700; letter-spacing: .02em;
         }
         .rail-agenda {
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
             overflow: hidden; margin-top: 3px;
-            color: var(--zinc-500); font-size: 11px; line-height: 1.5; word-break: break-word;
+            color: var(--zinc-500); font-size: 12px; line-height: 1.6; word-break: break-word;
         }
-        .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; }
-        .rail-empty a { color: var(--red); }
+        .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; overflow-wrap: anywhere; }
+        /* #458：目录空态里的「打开主持页」是行内文字链，上下内边距把命中区撑到 44，行高不变。 */
+        .rail-empty a { color: var(--red); display: inline-block; padding-block: 14px; margin-block: -14px; }
+        /* #214：服务端筛选时在目录顶部说明 500 份上限。 */
+        .rail-note { padding: 10px 14px 2px; color: var(--zinc-500); font-size: 12px; line-height: 1.6; }
         .rail-foot {
             display: flex; align-items: center; justify-content: space-between; gap: 10px;
             padding: 9px 15px; border-top: 1px solid var(--line);
-            color: var(--zinc-400); font-size: 10.5px;
+            color: var(--zinc-400); font-size: 12px;
         }
 
         .doc { min-width: 0; }
@@ -150,6 +154,19 @@
             cursor: pointer; text-decoration: none; font-family: inherit;
         }
         .tab.is-active { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+        .translation-tools {
+            width: min(920px, 100%); margin: 12px auto 0; display: flex; align-items: center;
+            flex-wrap: wrap; gap: 8px; font-weight: 600;
+        }
+        .translation-tools[hidden], .translation-tools [hidden], #bilingualTab[hidden] { display: none; }
+        .translation-tools .btn { min-height: 44px; font-size: 13px; }
+        .translation-tools select.btn { font-size: 16px; }
+        #translationStatus { color: var(--kt-text-2, var(--zinc-700)); font-weight: 400; }
+        #translationBody { font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+        #translationBody section + section { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 24px; }
+        #translationBody h2 { margin: 0 0 12px; color: var(--kt-red-ink, var(--red)); font-size: 16px; }
+        #translationBody h3 { margin: 18px 0 6px; font-size: 17px; }
+        #translationBody p { margin: 6px 0; white-space: pre-wrap; }
         .paper-wrap { padding: 16px 0 0; }
         .paper {
             position: relative; width: min(920px, 100%); margin: 0 auto; padding: 38px 46px 32px;
@@ -181,6 +198,17 @@
         .empty-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
         .empty-art { width: 100%; max-width: 360px; justify-self: end; color: var(--ink); }
         .empty-art svg { display: block; width: 100%; height: auto; }
+        .filter-empty { padding: 38px 0 28px; max-width: 620px; color: var(--zinc-500); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
+        .filter-empty h3 { margin: 0 0 8px; color: var(--ink); font-size: 18px; line-height: 1.35; }
+
+        /* #340 归档包：404 是“本场没有可下载的归档”的空态，不覆盖正文。 */
+        .archive-state {
+            width: min(920px, 100%); margin: 12px auto 0; padding: 12px 16px;
+            border: 1px dashed var(--line); border-radius: 10px; background: var(--surface);
+        }
+        .archive-state[hidden] { display: none; }
+        .archive-state-title { color: var(--zinc-700); font-size: 13px; font-weight: 750; }
+        .archive-state-note { margin-top: 3px; color: var(--zinc-500); font-size: 12px; line-height: 1.7; }
         /* 空态插画轻浮动 + 纸面淡入；打印与降级环境保持静止。 */
         @keyframes minutes-art-float {
             from { transform: translateY(0); }
@@ -193,6 +221,109 @@
         @keyframes minutes-paper-in {
             from { opacity: 0; transform: translateY(6px); }
             to { opacity: 1; transform: none; }
+        }
+
+        /* ── #326 待办执行表：可指派负责人/截止/状态，改动即时保存 ───── */
+        .act-card {
+            width: min(920px, 100%); margin: 18px auto 0; padding: 20px 22px 18px;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+            box-shadow: 0 18px 45px -32px rgba(24, 24, 27, .35);
+        }
+        .act-card[hidden] { display: none; }
+        .act-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+        .act-head-main { min-width: 0; }
+        .act-title { margin: 0; font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+        .act-sub { margin: 4px 0 0; color: var(--zinc-500); font-size: 12px; }
+        .act-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        #actionsCsv[aria-disabled="true"], #actionsCopy:disabled { opacity: .5; pointer-events: none; }
+        .act-body { margin-top: 14px; }
+        .act-empty { padding: 6px 2px; color: var(--zinc-500); font-size: 12px; line-height: 1.7; }
+        .act-empty .btn { margin-top: 8px; }
+        .act-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        .act-table th {
+            padding: 0 8px 8px; border-bottom: 1px solid var(--line); text-align: left;
+            color: var(--zinc-400); font-size: 12px; font-weight: 700; letter-spacing: .03em;
+            white-space: nowrap;
+        }
+        .act-table th:first-child { width: 42px; }
+        .act-table th:nth-child(3) { width: 152px; }
+        .act-table th:nth-child(4) { width: 146px; }
+        .act-table th:nth-child(5) { width: 158px; }
+        .act-row td { padding: 10px 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+        .act-row:last-child td { border-bottom: 0; }
+        .act-row.is-saving td { opacity: .6; }
+        .act-idx { color: var(--zinc-500); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .act-text { color: var(--ink); font-size: 12.5px; font-weight: 650; line-height: 1.6; word-break: break-word; }
+        .act-meta { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
+        .act-meta span + span::before { content: " · "; }
+        .act-cell-label { display: none; margin-bottom: 4px; color: var(--zinc-400); font-size: 12px; font-weight: 700; }
+        .act-select, .act-date, .act-custom {
+            width: 100%; min-width: 0; height: 32px; padding: 0 8px;
+            border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+            color: var(--ink); font: inherit; font-size: 12px;
+        }
+        .act-select:focus, .act-date:focus, .act-custom:focus {
+            outline: none; border-color: #D4D4D8; box-shadow: 0 0 0 3px rgba(215, 0, 27, .09);
+        }
+        .act-custom { margin-top: 6px; }
+        .act-custom[hidden] { display: none; }
+        .act-due-note { display: block; margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
+        .act-status { display: flex; flex-direction: column; gap: 6px; }
+        .act-check {
+            display: inline-flex; align-items: center; gap: 7px; height: 32px;
+            color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        .act-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
+        .act-block {
+            height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+            background: var(--surface); color: var(--zinc-700); font: inherit; font-size: 12px; font-weight: 600;
+            cursor: pointer;
+        }
+        .act-block[aria-pressed="true"] { background: #FEF2F2; border-color: #F3C4C8; color: var(--red); }
+        .act-block:disabled, .act-check input:disabled, .act-select:disabled, .act-date:disabled { cursor: not-allowed; opacity: .55; }
+        .act-save { display: block; margin-top: 5px; min-height: 16px; color: var(--zinc-500); font-size: 12px; }
+        .act-save.is-bad { color: var(--red); }
+        .act-row.is-done .act-text { color: var(--zinc-500); }
+
+        /* 390 窄屏：表格转成逐条卡片，避免横向溢出；控件按移动规范 ≥44。 */
+        @media (max-width: 640px) {
+            .act-card { padding: 16px 14px; border-radius: 10px; }
+            .act-tools { width: 100%; }
+            .act-tools .btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+            .act-table thead { display: none; }
+            .act-table, .act-table tbody, .act-table tr, .act-table td { display: block; width: 100%; }
+            .act-table tr {
+                margin-bottom: 10px; padding: 4px 0; border: 1px solid var(--line); border-radius: 10px;
+            }
+            .act-row td { padding: 6px 12px; border-bottom: 0; }
+            .act-row.is-saving td { opacity: 1; }
+            .act-idx { display: inline-block; padding-top: 8px; }
+            .act-text { font-size: 13px; }
+            .act-cell-label { display: block; }
+            .act-select, .act-date, .act-custom { min-height: 44px; font-size: 13px; }
+            .act-check { min-height: 44px; }
+            .act-check input { width: 22px; height: 22px; }
+            .act-block { min-height: 44px; font-size: 13px; }
+        }
+
+        @media screen {
+            html[data-theme="dark"] .act-card {
+                background: var(--kt-surface-solid); border-color: var(--kt-border); box-shadow: var(--kt-shadow-card);
+            }
+            html[data-theme="dark"] .act-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .act-sub, html[data-theme="dark"] .act-empty,
+            html[data-theme="dark"] .act-meta, html[data-theme="dark"] .act-due-note,
+            html[data-theme="dark"] .act-save, html[data-theme="dark"] .act-idx { color: var(--kt-text-3); }
+            html[data-theme="dark"] .act-text { color: var(--kt-text-2); }
+            html[data-theme="dark"] .act-table th, html[data-theme="dark"] .act-cell-label { color: var(--kt-text-4); }
+            html[data-theme="dark"] .act-table th, html[data-theme="dark"] .act-row td { border-color: var(--kt-border-2); }
+            html[data-theme="dark"] .act-select, html[data-theme="dark"] .act-date, html[data-theme="dark"] .act-custom {
+                background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-2);
+            }
+            html[data-theme="dark"] .act-check { color: var(--kt-text-2); }
+            html[data-theme="dark"] .act-block { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-2); }
+            html[data-theme="dark"] .act-block[aria-pressed="true"] { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .act-table tr { border-color: var(--kt-border); }
         }
 
         /* 白色横版 Logo 很宽（2221×223），窄屏下会挤掉标题和按钮，改为分行排列 */
@@ -217,14 +348,15 @@
             .empty-actions .btn { min-height: 44px; }
             .empty-art { justify-self: center; max-width: 220px; }
             .tabs { padding: 0 4px; overflow-x: auto; }
-            .tab { flex: 0 0 auto; }
+            .tab { flex: 1 0 auto; height: 44px; padding: 0 6px; }
             /* 顶栏多了一个「复制全文」，窄屏下换行排列，避免横向溢出。 */
             .actions { width: 100%; flex-wrap: wrap; }
             .actions .btn { flex: 1 1 auto; justify-content: center; }
-            .toast { bottom: 16px; font-size: 11.5px; }
+            .toast { bottom: 16px; font-size: 12px; }
         }
         @media print {
-            .topline, .bar, .rail, .tabs, .toast { display: none; }
+            .topline, .bar, .rail, .tabs, .toast, .act-card, .translation-tools { display: none; }
+            #translationBody section + section { break-before: page; border: 0; margin: 0; padding: 0; }
             body { background: #FFFFFF; }
             .shell { display: block; padding: 0; }
             .paper-wrap { padding: 0; }
@@ -252,6 +384,7 @@
             html[data-theme="dark"] .rail-agenda, html[data-theme="dark"] .rail-empty { color: var(--kt-text-3); }
             html[data-theme="dark"] .rail-foot { color: var(--kt-text-4); }
             html[data-theme="dark"] .rail-empty a { color: var(--kt-red-ink); }
+            html[data-theme="dark"] .rail-note { color: var(--kt-text-3); }
             html[data-theme="dark"] .rail-search input {
                 background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-2);
             }
@@ -272,10 +405,21 @@
             html[data-theme="dark"] .empty-actions .btn-primary { background: var(--red); border-color: var(--red); color: #FFF; }
             html[data-theme="dark"] .empty-copy h3 { color: var(--kt-text-1); }
             html[data-theme="dark"] .empty-art { color: var(--kt-text-2); }
+            html[data-theme="dark"] .archive-state { background: var(--kt-surface-solid); border-color: var(--kt-border); }
+            html[data-theme="dark"] .archive-state-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .archive-state-note { color: var(--kt-text-3); }
+        }
+        /* #214：筛选框命中高度 44（全档一致；侧栏头部随内容撑高，不挤纪要正文）。 */
+        /* #594：桌面档操作与视图 tab 曾固定 32px；键盘/鼠标也要 44 命中。 */
+        @media screen and (min-width: 641px) {
+            .btn { min-height: 44px; }
+            .tab { height: 44px; }
+            .btn-icon { min-width: 44px; }
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261211-progress">
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 <div class="topline"></div>
@@ -296,6 +440,10 @@
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             打印 / 另存为 PDF
         </button>
+        <button class="btn" id="downloadArchive" type="button" aria-label="下载归档包" title="把本场纪要、待办与素材打包成 zip 下载" disabled>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
+            <span id="downloadArchiveLabel">下载归档包</span>
+        </button>
         <a class="btn" href="/history.html">全部会议历史 →</a>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>
     </div>
@@ -307,10 +455,12 @@
     <aside class="rail" aria-label="纪要目录">
         <div class="rail-head">
             <div class="rail-title"><span>纪要目录</span><span class="rail-count is-zero" id="railCount">0</span></div>
-            <div class="rail-sub" id="railSub">按会议时间倒序</div>
+            <div class="rail-sub" id="railSub" role="status" aria-live="polite">按会议时间倒序</div>
         </div>
         <div class="rail-search">
-            <input id="railSearch" type="search" autocomplete="off" placeholder="筛选议程 / 时间" aria-label="筛选纪要">
+            <input id="railSearch" type="search" autocomplete="off" spellcheck="false"
+                maxlength="200" enterkeyhint="search" placeholder="搜索全部纪要：标题 / 日期 / 会议编号 / 议程"
+                aria-label="搜索全部纪要（标题、日期、会议编号、议程；另在近 30 份里补匹配时间）">
         </div>
         <div class="rail-list" id="railList"><div class="rail-empty">正在读取纪要目录…</div></div>
         <div class="rail-foot"><span id="railFoot">纪要目录</span><span>只读</span></div>
@@ -321,39 +471,235 @@
             <button type="button" class="tab is-active" data-view="summary" role="tab" disabled aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
             <button type="button" class="tab" data-view="transcript" role="tab" disabled aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
             <button type="button" class="tab" data-view="actions" role="tab" disabled aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
+            <button type="button" class="tab" data-view="bilingual" role="tab" id="bilingualTab" hidden disabled aria-selected="false" onclick="showMinutesView('bilingual')">双语全文</button>
+        </div>
+        <div id="translationTools" class="translation-tools" hidden>
+            <label for="minutesLanguage">译文语言</label>
+            <select id="minutesLanguage" class="btn">
+                <option value="">仅看原文</option>
+                <option value="en">英语 · English</option>
+                <option value="ja">日语 · 日本語</option>
+                <option value="ko">韩语 · 한국어</option>
+            </select>
+            <button type="button" class="btn" id="saveTranslation" hidden>导出双语 TXT</button>
+            <button type="button" class="btn" id="retryTranslation" hidden>重试翻译</button>
+            <span id="translationStatus" role="status"></span>
+        </div>
+        <div class="archive-state" id="archiveState" role="status" aria-live="polite" hidden>
+            <div class="archive-state-title" id="archiveStateTitle"></div>
+            <div class="archive-state-note" id="archiveStateNote"></div>
         </div>
         <div class="paper-wrap">
             <article class="paper" id="paper" aria-live="polite">
-                <div class="empty">正在读取纪要…</div>
+                <div id="paperBody"><div class="empty">正在读取纪要…</div></div>
+                <div id="translationBody" hidden></div>
             </article>
+            <section class="act-card" id="actionsPanel" aria-labelledby="actionsTitle" hidden>
+                <div class="act-head">
+                    <div class="act-head-main">
+                        <h2 class="act-title" id="actionsTitle">待办执行</h2>
+                        <p class="act-sub" id="actionsSub">指派负责人、设截止、勾完成；改动即时保存。</p>
+                    </div>
+                    <div class="act-tools">
+                        <button class="btn" id="actionsCopy" type="button" disabled>复制为待办清单</button>
+                        <a class="btn" id="actionsCsv" aria-disabled="true">导出 CSV</a>
+                    </div>
+                </div>
+                <div class="act-body" id="actionsBody"><div class="act-empty">正在读取待办…</div></div>
+            </section>
         </div>
     </section>
 </main>
 
 <div class="toast" id="copyToast" role="status" aria-live="polite"></div>
 
-<script src="/assets/minutes-doc.js"></script>
+<script src="/assets/minutes-doc.js?v=20261216-xiaotai-1"></script>
+<script src="/assets/minutes-translation.js"></script>
 <script>
 (function () {
     'use strict';
     const paper = document.getElementById('paper');
+    const paperBody = document.getElementById('paperBody');
     const railList = document.getElementById('railList');
     const railCount = document.getElementById('railCount');
     const railSub = document.getElementById('railSub');
     const railFoot = document.getElementById('railFoot');
     const railSearch = document.getElementById('railSearch');
-    const VIEW_TITLES = { summary: '会议纪要', transcript: '文字记录', actions: '主持过程' };
+    const archiveButton = document.getElementById('downloadArchive');
+    const VIEW_TITLES = { summary: '会议纪要', transcript: '文字记录', actions: '主持过程', bilingual: '双语全文' };
+    const translation = window.createMinutesTranslation?.({
+        download: triggerArchiveDownload, clearFeedback: clearCopyFeedback
+    });
     const initialFile = new URLSearchParams(location.search).get('file') || '';
 
-    let items = [];
+    const SEARCH_LIMIT = 500;
+    const SEARCH_MAX_QUERY = 200;
+    const SEARCH_DEBOUNCE_MS = 250;
+
+    let items = [];               // 左栏当前展示的条目
+    let defaultItems = [];        // 无参 /api/host/minutes/list 的最近 30 份
     let currentFile = '';
     let markdown = '';
     let view = 'summary';
     let seq = 0;
     let listFailed = false;
+    // #214/#486 服务端筛选：q 打接口（标题 / 日期 / 会议编号 / 议程），不再只在最近 30 份里本地过滤。
+    let searchState = 'idle';     // idle | pending | loading | ready | error
+    let searchQuery = '';         // 防抖后提交给接口的 q
+    let searchTotal = 0;          // 接口 data.total：全库命中份数
+    let searchLocalHits = 0;      // 近 30 份里只靠议程 / 时间命中、补进结果的份数
+    let searchCapped = false;     // 命中超过 500 份，接口只发前 500
+    let searchError = '';
+    let searchSeq = 0;
+    let searchTimer = null;
+    let searchController = null;
+    // #326 待办执行表状态：接口行、本场发言人、加载结果。
+    let actionRows = [];
+    let actionSpeakers = [];
+    let actionState = 'none';  // none | loading | ready | missing | error
+    let actionError = '';
+    let actionMeetingId = '';
+    let actionToken = 0;
+    // #340 归档包：当前这场会的 meeting_id（列表没有时取自纪要响应头）。
+    let archiveMeetingId = '';
+    let archiveBusy = false;
 
     function docUrl(file) {
         return '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
+    }
+
+    // ── #340 归档包：404/缺件语义见 docs/MEETING-ARCHIVE-340.md ─────
+    function archiveFallbackName(meetingId) {
+        const safe = String(meetingId || '').replace(/[^0-9A-Za-z._-]+/g, '-')
+            .replace(/^[-.]+|[-.]+$/g, '').slice(0, 80);
+        return 'kunyu-archive-' + (safe || 'meeting') + '.zip';
+    }
+
+    function archiveNameFromHeader(header, meetingId) {
+        const fallback = archiveFallbackName(meetingId);
+        const raw = String(header || '');
+        const star = raw.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+        if (star) {
+            try {
+                const decoded = decodeURIComponent(star[1].trim().replace(/^"|"$/g, ''));
+                const name = decoded.split(/[\\/]/).pop();
+                if (name) return name;
+            } catch (err) { /* 编码异常时退回 filename */ }
+        }
+        const plain = raw.match(/filename\s*=\s*"([^"]+)"/i) || raw.match(/filename\s*=\s*([^;]+)/i);
+        if (plain) {
+            const name = plain[1].trim().replace(/^"|"$/g, '').split(/[\\/]/).pop();
+            if (name) return name;
+        }
+        return fallback;
+    }
+
+    function syncArchiveButton() {
+        if (!archiveButton) return;
+        const label = document.getElementById('downloadArchiveLabel');
+        archiveButton.disabled = archiveBusy || !archiveMeetingId;
+        archiveButton.title = archiveBusy
+            ? '正在打包本场归档…'
+            : (archiveMeetingId
+                ? '把本场纪要、待办与素材打包成 zip 下载'
+                : '这场纪要没有关联会议编号，暂时不能下载归档包');
+        if (label) label.textContent = archiveBusy ? '正在打包…' : '下载归档包';
+        if (archiveBusy) archiveButton.setAttribute('aria-busy', 'true');
+        else archiveButton.removeAttribute('aria-busy');
+    }
+
+    function setArchiveMeeting(meetingId) {
+        archiveMeetingId = String(meetingId || '').trim();
+        syncArchiveButton();
+    }
+
+    function hideArchiveState() {
+        const box = document.getElementById('archiveState');
+        if (box) box.hidden = true;
+    }
+
+    function showArchiveState(title, note) {
+        const box = document.getElementById('archiveState');
+        const titleEl = document.getElementById('archiveStateTitle');
+        const noteEl = document.getElementById('archiveStateNote');
+        if (!box || !titleEl || !noteEl) return;
+        titleEl.textContent = title;
+        noteEl.textContent = note;
+        box.hidden = false;
+    }
+
+    function triggerArchiveDownload(blob, name) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    async function startArchiveDownload() {
+        if (archiveBusy || !archiveMeetingId) return;
+        const meetingId = archiveMeetingId;
+        archiveBusy = true;
+        syncArchiveButton();
+        hideArchiveState();
+        try {
+            const response = await fetch(
+                '/api/host/minutes/archive?meeting_id=' + encodeURIComponent(meetingId),
+                { cache: 'no-store' });
+            if (meetingId !== archiveMeetingId) return;
+            if (response.status === 404) {
+                showArchiveState(
+                    '本场没有可下载的归档',
+                    '这场会议没有可打包的纪要或记录；纪要正文仍可正常阅读。');
+                return;
+            }
+            if (!response.ok) {
+                let detail = '';
+                try {
+                    const payload = await response.json();
+                    detail = String((payload && payload.message) || '');
+                } catch (err) { /* 非 JSON 错误体：只用状态码 */ }
+                const tips = {
+                    400: '这场会议的编号不合法，无法打包。',
+                    429: '另一个归档包正在生成，请稍后重试。',
+                };
+                const base = tips[response.status]
+                    || ('生成归档包失败（HTTP ' + response.status + '）。');
+                throw new Error(detail ? base + ' ' + detail : base + ' 请稍后重试。');
+            }
+            const blob = await response.blob();
+            if (meetingId !== archiveMeetingId) return;
+            const missing = Number(response.headers.get('X-Archive-Missing-Items') || 0);
+            triggerArchiveDownload(blob, archiveNameFromHeader(
+                response.headers.get('Content-Disposition'), meetingId));
+            showToast('归档包已开始下载'
+                + (missing > 0 ? '；缺件项已写在包内 README.txt' : '。'));
+        } catch (err) {
+            if (meetingId !== archiveMeetingId) return;
+            const message = err && err.message;
+            showToast(
+                /Failed to fetch|NetworkError|Load failed/i.test(message || '')
+                    ? '连接中断，归档包没有下载成功，请检查网络后重试。'
+                    : (message || '归档包下载失败，请稍后重试。'),
+                'bad');
+        } finally {
+            archiveBusy = false;
+            syncArchiveButton();
+        }
+    }
+
+    // #345：404 错误体的 code 决定它是“本场还没有纪要”还是读取失败。
+    async function minutesErrorCode(response) {
+        try {
+            const payload = await response.json();
+            return String((payload && payload.code) || '');
+        } catch (err) {
+            return '';
+        }
     }
 
     function pad(n) { return String(n).padStart(2, '0'); }
@@ -450,34 +796,65 @@
         return box;
     }
 
-    function renderRail() {
-        const query = railSearch.value.trim().toLowerCase();
-        const visible = query ? items.filter(item => searchText(item).includes(query)) : items.slice();
-        railList.replaceChildren();
-        railCount.textContent = listFailed ? '—' : String(visible.length);
-        railCount.classList.toggle('is-zero', !visible.length);
-        railFoot.textContent = listFailed ? '暂无法统计' : '最近 ' + items.length + ' 份';
+    function normalizeQuery(raw) {
+        return String(raw || '').trim().slice(0, SEARCH_MAX_QUERY);
+    }
 
-        if (!items.length) {
-            railSub.textContent = listFailed ? '纪要目录读取失败' : '结束会议后自动生成';
-            railList.appendChild(railMessage(
-                listFailed ? '目录暂时不可用，仍会尝试读取纪要。' : '还没有纪要。结束一场会议后，鲲语会自动整理摘要、待办和文字记录。',
-                '/host.html', listFailed ? '打开主持页' : '去主持页开一场会'));
-            return;
-        }
-        if (!visible.length) {
-            railSub.textContent = '最近 ' + items.length + ' 份里没有匹配';
-            railList.appendChild(railMessage(
-                '最近 ' + items.length + ' 份里没有议程或时间包含「' + railSearch.value.trim() + '」的纪要。',
-                '/history.html', '打开会议历史搜索'));
-            return;
-        }
-        railSub.textContent = query
-            ? '最近 ' + items.length + ' 份中筛出 ' + visible.length + ' 份'
-            : '最近 ' + items.length + ' 份 · 更早在会议历史';
+    function searchUrl(query) {
+        return '/api/host/minutes/list?q=' + encodeURIComponent(query)
+            + '&limit=' + SEARCH_LIMIT;
+    }
 
+    function searchFailureText(status) {
+        if (status === 400) return '搜索参数不合法，请清空筛选词后重试，或打开会议历史搜索。';
+        if (status === 429) return '同时搜索太多了，请稍等几秒再试，或打开会议历史搜索。';
+        if (status >= 500) return '纪要搜索暂时不可用（HTTP ' + status + '），请稍后重试，或打开会议历史搜索。';
+        if (status) return '纪要搜索失败（HTTP ' + status + '），请稍后重试，或打开会议历史搜索。';
+        return '连接中断，搜索没有完成；请检查网络后重试，或打开会议历史搜索。';
+    }
+
+    function cancelSearch() {
+        ++searchSeq;
+        if (searchTimer) {
+            clearTimeout(searchTimer);
+            searchTimer = null;
+        }
+        if (searchController) {
+            try { searchController.abort(); } catch (err) { /* 请求已结束 */ }
+            searchController = null;
+        }
+    }
+
+    function resetSearchState() {
+        if (searchTimer) {
+            clearTimeout(searchTimer);
+            searchTimer = null;
+        }
+        searchState = 'idle';
+        searchQuery = '';
+        searchTotal = 0;
+        searchLocalHits = 0;
+        searchCapped = false;
+        searchError = '';
+    }
+
+    function searchSummary() {
+        const parts = [];
+        if (searchTotal > 0) {
+            parts.push('全库命中 ' + searchTotal + ' 份');
+            if (items.length !== searchTotal) parts.push('当前显示 ' + items.length + ' 份');
+        }
+        if (searchLocalHits > 0) {
+            parts.push((searchTotal > 0 ? '近 ' + defaultItems.length + ' 份里另 '
+                : '近 ' + defaultItems.length + ' 份里议程/时间匹配 ')
+                + searchLocalHits + ' 份');
+        }
+        return parts.length ? parts.join(' · ') : '没有匹配';
+    }
+
+    function showRailItems(list) {
         let group = '';
-        visible.forEach(item => {
+        list.forEach(item => {
             const label = dayLabel(item.date);
             if (label !== group) {
                 group = label;
@@ -490,6 +867,179 @@
         });
     }
 
+    // 服务端 q 覆盖标题/日期/会议编号/议程；时刻不在库里，仍只在本轮已加载的 30 份中补充（同文件去重）。
+    function mergeSearchItems(remote, query) {
+        const seen = new Set();
+        const merged = [];
+        remote.forEach(item => {
+            if (!item || !item.file || seen.has(item.file)) return;
+            seen.add(item.file);
+            merged.push(item);
+        });
+        searchLocalHits = 0;
+        const needle = query.toLowerCase();
+        defaultItems.forEach(item => {
+            if (!item || !item.file || seen.has(item.file)) return;
+            if (!searchText(item).includes(needle)) return;
+            seen.add(item.file);
+            merged.push(item);
+            searchLocalHits += 1;
+        });
+        const keyOf = item => (item.date || '') + ' ' + (item.time || clockOf(item) || '');
+        merged.sort((a, b) => keyOf(b).localeCompare(keyOf(a)));
+        return merged;
+    }
+
+    function renderRail() {
+        const searching = searchState === 'pending' || searchState === 'loading';
+        const failed = searchState === 'error';
+        railList.replaceChildren();
+        if (searching) railList.setAttribute('aria-busy', 'true');
+        else railList.removeAttribute('aria-busy');
+        railCount.textContent = failed ? '—' : (searching ? '…' : String(items.length));
+        railCount.classList.toggle('is-zero', !failed && !searching && !items.length);
+
+        if (failed) {
+            railSub.textContent = '搜索失败';
+            railFoot.textContent = '暂无法搜索';
+            railList.appendChild(railMessage(searchError, '/history.html', '打开会议历史搜索'));
+            return;
+        }
+        if (searching) {
+            railSub.textContent = '正在搜索全部纪要…';
+            railFoot.textContent = '搜索中';
+        } else if (searchState === 'ready') {
+            railSub.textContent = searchSummary();
+            railFoot.textContent = searchCapped
+                ? '只显示前 ' + SEARCH_LIMIT + ' 份'
+                : '共 ' + items.length + ' 份';
+        } else {
+            railSub.textContent = listFailed
+                ? '纪要目录读取失败'
+                : (items.length ? '最近 ' + items.length + ' 份 · 更早在会议历史' : '结束会议后自动生成');
+            railFoot.textContent = listFailed ? '暂无法统计' : '最近 ' + items.length + ' 份';
+        }
+
+        if (!items.length) {
+            if (searchState === 'ready') {
+                railSub.textContent = '没有匹配';
+                railFoot.textContent = '没有命中';
+                railList.appendChild(railMessage(
+                    '没有标题、日期、会议编号或议程包含「' + searchQuery + '」的纪要。'
+                        + '日期可写 20261208 或 2026-12-08，也可以换关键词。',
+                    '/history.html', '打开会议历史搜索'));
+            } else if (searching) {
+                railList.appendChild(railMessage('正在搜索全部纪要…'));
+            } else {
+                railSub.textContent = listFailed ? '纪要目录读取失败' : '结束会议后自动生成';
+                railList.appendChild(railMessage(
+                    listFailed ? '目录暂时不可用，仍会尝试读取纪要。'
+                        : '还没有纪要。结束一场会议后，小泰会自动整理摘要、待办和文字记录。',
+                    '/host.html', listFailed ? '打开主持页' : '去主持页开一场会'));
+            }
+            return;
+        }
+
+        if (searchCapped) {
+            const note = document.createElement('div');
+            note.className = 'rail-note';
+            note.textContent = '命中超过 ' + SEARCH_LIMIT + ' 份（limit ' + SEARCH_LIMIT
+                + '），只显示最新的 ' + SEARCH_LIMIT + ' 份；可用日期或会议编号收窄。';
+            railList.appendChild(note);
+        }
+        showRailItems(items);
+    }
+
+    function scheduleSearch(raw) {
+        const query = normalizeQuery(raw);
+        if (!query) {
+            cancelSearch();
+            resetSearchState();
+            items = defaultItems;
+            renderRail();
+            highlightRail();
+            if (currentFile && !markdown) openFile(currentFile);
+            return;
+        }
+        if (query.toLowerCase() === searchQuery.toLowerCase()
+                && (searchState === 'pending' || searchState === 'loading' || searchState === 'ready')) {
+            return;
+        }
+        cancelSearch();
+        searchQuery = query;
+        searchState = 'pending';
+        searchError = '';
+        renderRail();
+        searchTimer = setTimeout(() => {
+            searchTimer = null;
+            runSearch(query);
+        }, SEARCH_DEBOUNCE_MS);
+    }
+
+    async function runSearch(query) {
+        cancelSearch();
+        const seq = ++searchSeq;
+        searchQuery = query;
+        searchState = 'loading';
+        searchError = '';
+        renderRail();
+        const controller = new AbortController();
+        searchController = controller;
+        let status = 0;
+        try {
+            const response = await fetch(searchUrl(query),
+                { cache: 'no-store', signal: controller.signal });
+            if (seq !== searchSeq) return;
+            status = response.status;
+            if (!response.ok) {
+                const error = new Error('HTTP ' + status);
+                error.status = status;
+                throw error;
+            }
+            const payload = (await response.json()).data || {};
+            if (seq !== searchSeq) return;
+            const remote = (payload.items || []).filter(item => item && item.file);
+            const total = Number(payload.total);
+            searchTotal = Number.isFinite(total) ? total : remote.length;
+            searchCapped = remote.length >= SEARCH_LIMIT && searchTotal > remote.length;
+            items = mergeSearchItems(remote, query);
+            searchState = 'ready';
+            renderRail();
+            if (!items.length) {
+                markdown = '';
+                setDocReady(false);
+                resetActions('');
+                setArchiveMeeting('');
+                document.title = '会议纪要 · 鲲语';
+                showFilterEmpty('筛选没有命中',
+                    '筛选「' + query + '」没有命中纪要。清空搜索或换关键词；筛选不会删除或改变原有纪要。');
+            } else if (!items.some(item => item.file === currentFile)) {
+                markdown = '';
+                setDocReady(false);
+                resetActions('');
+                setArchiveMeeting('');
+                document.title = '会议纪要 · 鲲语';
+                showFilterEmpty('当前正文不在筛选结果',
+                    '筛选「' + query + '」命中 ' + items.length + ' 份，但当前正文不在结果中。点左侧任一结果查看；清空搜索可回到原纪要。');
+
+            } else {
+                highlightRail();
+            }
+        } catch (err) {
+            if (seq !== searchSeq) return;
+            if (err && err.name === 'AbortError') return;
+            searchState = 'error';
+            searchError = searchFailureText(Number((err && err.status) || status || 0));
+            searchTotal = 0;
+            searchLocalHits = 0;
+            searchCapped = false;
+            items = [];
+            renderRail();
+        } finally {
+            if (seq === searchSeq) searchController = null;
+        }
+    }
+
     function highlightRail() {
         let active = false;
         railList.querySelectorAll('.rail-item').forEach(button => {
@@ -500,7 +1050,9 @@
             else button.removeAttribute('aria-current');
         });
         if (!active && currentFile && items.length) {
-            railSub.textContent = '当前纪要不在最近 ' + items.length + ' 份';
+            railSub.textContent = searchState === 'ready'
+                ? '当前纪要不在这些搜索结果中'
+                : '当前纪要不在最近 ' + items.length + ' 份';
         }
     }
 
@@ -573,10 +1125,458 @@
         if (token === copySeq) return copyFallback(text);
     }
 
+    /* ── #326 待办执行表：GET/PATCH /api/host/minutes/actions ─────────── */
+    function railItemFor(file) {
+        return items.find(entry => entry.file === file)
+            || defaultItems.find(entry => entry.file === file) || null;
+    }
+
+    function meetingIdOf(file) {
+        const item = railItemFor(file);
+        return (item && item.meeting_id) || '';
+    }
+
+    function namesFromLabels(payload) {
+        const rows = payload && payload.data;
+        if (!Array.isArray(rows)) return [];
+        const names = [];
+        rows.forEach(row => {
+            const name = String((row && row.speaker && row.speaker.name) || '').trim();
+            if (name && names.indexOf(name) < 0) names.push(name);
+        });
+        return names;
+    }
+
+    // 抽取原文里的「待确认」不是负责人，下拉要回到未指派，避免把猜测当真。
+    function ownerText(row) {
+        const owner = String((row && row.owner) || '').trim();
+        return owner === '待确认' ? '' : owner;
+    }
+
+    function dueValueOf(row) {
+        const iso = String((row && row.due_iso) || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+        const due = String((row && row.due) || '');
+        return /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : '';
+    }
+
+    function actionMessage(text) {
+        const box = document.createElement('div');
+        box.className = 'act-empty';
+        box.textContent = text;
+        return box;
+    }
+
+    function fillOwnerOptions(select, current) {
+        select.replaceChildren();
+        const names = actionSpeakers.slice();
+        actionRows.forEach(row => {
+            const owner = ownerText(row);
+            if (owner && names.indexOf(owner) < 0) names.push(owner);
+        });
+        if (current && names.indexOf(current) < 0) names.push(current);
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '未指派';
+        select.appendChild(blank);
+        names.forEach(name => {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            select.appendChild(option);
+        });
+        const custom = document.createElement('option');
+        custom.value = '__custom__';
+        custom.textContent = '＋手动输入';
+        select.appendChild(custom);
+        select.value = current || '';
+    }
+
+    function rowNow(row) {
+        if (!row) return null;
+        return actionRows.find(entry => (row.item_id && entry.item_id === row.item_id)
+            || (!row.item_id && entry.index === row.index)) || row;
+    }
+
+    function syncActionRow(tr, row) {
+        const ui = tr && tr._ui;
+        if (!ui || !row) return;
+        const owner = ownerText(row);
+        fillOwnerOptions(ui.owner, owner);
+        ui.custom.value = owner;
+        ui.custom.hidden = true;
+        ui.due.value = dueValueOf(row);
+        const rawDue = String(row.due || '');
+        ui.dueNote.textContent = row.due_unparsed && rawDue ? '原文：' + rawDue : '';
+        ui.done.checked = row.status === 'done';
+        ui.block.setAttribute('aria-pressed', row.status === 'blocked' ? 'true' : 'false');
+        ui.block.textContent = row.status === 'blocked' ? '取消阻塞' : '阻塞';
+        tr.classList.toggle('is-done', row.status === 'done');
+    }
+
+    function setRowSave(tr, text, bad) {
+        if (!tr || !tr._ui) return;
+        tr._ui.save.textContent = text || '';
+        tr._ui.save.classList.toggle('is-bad', Boolean(bad));
+    }
+
+    function actionPayload(row, fields) {
+        const body = { meeting_id: actionMeetingId };
+        if (row.item_id) body.item_id = row.item_id;
+        else body.index = row.index;
+        Object.keys(fields).forEach(key => { body[key] = fields[key]; });
+        return body;
+    }
+
+    async function commitAction(tr, row, fields) {
+        if (!actionMeetingId || !row) return;
+        const token = actionToken;
+        const live = rowNow(row);
+        tr.classList.add('is-saving');
+        setRowSave(tr, '保存中…', false);
+        try {
+            const response = await fetch('/api/host/minutes/actions', {
+                method: 'PATCH',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(actionPayload(live, fields)),
+            });
+            let payload = null;
+            try { payload = await response.json(); } catch (err) { payload = null; }
+            if (token !== actionToken) return;
+            if (!response.ok || !payload || payload.code !== 0) {
+                throw new Error((payload && payload.message)
+                    || ('更新待办失败（HTTP ' + response.status + '）'));
+            }
+            const data = payload.data || {};
+            if (Array.isArray(data.actions)) actionRows = data.actions;
+            syncActionRow(tr, data.item || rowNow(live));
+            setRowSave(tr, data.changed ? '已保存' : '无变化', false);
+        } catch (err) {
+            if (token !== actionToken) return;
+            syncActionRow(tr, rowNow(live));
+            setRowSave(tr, (err && err.message) || '保存失败', true);
+            showToast((err && err.message) || '保存失败', 'bad');
+        } finally {
+            tr.classList.remove('is-saving');
+        }
+    }
+
+    function buildActionRow(row) {
+        const tr = document.createElement('tr');
+        tr.className = 'act-row';
+        tr.dataset.index = String(row.index);
+        tr.dataset.itemId = row.item_id || '';
+        const text = String(row.text || '');
+        const label = text.length > 32 ? text.slice(0, 32) + '…' : text;
+
+        const idxCell = document.createElement('td');
+        idxCell.className = 'act-idx';
+        idxCell.textContent = String(Number(row.index) + 1);
+        tr.appendChild(idxCell);
+
+        const textCell = document.createElement('td');
+        const textLine = document.createElement('div');
+        textLine.className = 'act-text';
+        textLine.textContent = text;
+        textCell.appendChild(textLine);
+        const meta = document.createElement('div');
+        meta.className = 'act-meta';
+        if (row.agenda_title) {
+            const agenda = document.createElement('span');
+            agenda.textContent = '议程：' + row.agenda_title;
+            meta.appendChild(agenda);
+        }
+        if (row.evidence_count) {
+            const evidence = document.createElement('span');
+            evidence.textContent = Number(row.evidence_count) + ' 条依据';
+            meta.appendChild(evidence);
+        }
+        if (row.status === 'disputed') {
+            const disputed = document.createElement('span');
+            disputed.textContent = '有冲突 · 待复核';
+            meta.appendChild(disputed);
+        }
+        if (meta.childElementCount) textCell.appendChild(meta);
+        tr.appendChild(textCell);
+
+        const ownerCell = document.createElement('td');
+        const ownerLabel = document.createElement('span');
+        ownerLabel.className = 'act-cell-label';
+        ownerLabel.textContent = '负责人';
+        ownerCell.appendChild(ownerLabel);
+        const ownerSelect = document.createElement('select');
+        ownerSelect.className = 'act-select';
+        ownerSelect.setAttribute('aria-label', '负责人：' + label);
+        fillOwnerOptions(ownerSelect, ownerText(row));
+        ownerCell.appendChild(ownerSelect);
+        const ownerCustom = document.createElement('input');
+        ownerCustom.className = 'act-custom';
+        ownerCustom.type = 'text';
+        ownerCustom.maxLength = 64;
+        ownerCustom.placeholder = '负责人姓名';
+        ownerCustom.hidden = true;
+        ownerCustom.setAttribute('aria-label', '自定义负责人：' + label);
+        ownerCell.appendChild(ownerCustom);
+        tr.appendChild(ownerCell);
+
+        const dueCell = document.createElement('td');
+        const dueLabel = document.createElement('span');
+        dueLabel.className = 'act-cell-label';
+        dueLabel.textContent = '截止';
+        dueCell.appendChild(dueLabel);
+        const dueInput = document.createElement('input');
+        dueInput.className = 'act-date';
+        dueInput.type = 'date';
+        dueInput.value = dueValueOf(row);
+        dueInput.setAttribute('aria-label', '截止日期：' + label);
+        dueCell.appendChild(dueInput);
+        const dueNote = document.createElement('span');
+        dueNote.className = 'act-due-note';
+        dueCell.appendChild(dueNote);
+        tr.appendChild(dueCell);
+
+        const statusCell = document.createElement('td');
+        const statusLabel = document.createElement('span');
+        statusLabel.className = 'act-cell-label';
+        statusLabel.textContent = '状态';
+        statusCell.appendChild(statusLabel);
+        const statusBox = document.createElement('div');
+        statusBox.className = 'act-status';
+        const checkLabel = document.createElement('label');
+        checkLabel.className = 'act-check';
+        const doneBox = document.createElement('input');
+        doneBox.type = 'checkbox';
+        doneBox.checked = row.status === 'done';
+        doneBox.setAttribute('aria-label', '标记完成：' + label);
+        const doneText = document.createElement('span');
+        doneText.textContent = '已完成';
+        checkLabel.appendChild(doneBox);
+        checkLabel.appendChild(doneText);
+        statusBox.appendChild(checkLabel);
+        const blockBtn = document.createElement('button');
+        blockBtn.type = 'button';
+        blockBtn.className = 'act-block';
+        blockBtn.setAttribute('aria-label', '标记阻塞：' + label);
+        blockBtn.setAttribute('aria-pressed', row.status === 'blocked' ? 'true' : 'false');
+        blockBtn.textContent = row.status === 'blocked' ? '取消阻塞' : '阻塞';
+        statusBox.appendChild(blockBtn);
+        statusCell.appendChild(statusBox);
+        const save = document.createElement('span');
+        save.className = 'act-save';
+        save.setAttribute('aria-live', 'polite');
+        statusCell.appendChild(save);
+        tr.appendChild(statusCell);
+
+        tr._ui = { owner: ownerSelect, custom: ownerCustom, due: dueInput, dueNote,
+            done: doneBox, block: blockBtn, save };
+        syncActionRow(tr, row);
+
+        ownerSelect.addEventListener('change', () => {
+            const value = ownerSelect.value;
+            ownerCustom.hidden = true;
+            if (value === '__custom__') {
+                ownerCustom.value = ownerText(rowNow(row));
+                ownerCustom.hidden = false;
+                ownerCustom.focus();
+                return;
+            }
+            commitAction(tr, rowNow(row), { owner: value });
+        });
+        ownerCustom.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                ownerCustom.blur();
+            }
+        });
+        ownerCustom.addEventListener('blur', () => {
+            if (ownerCustom.hidden) return;
+            const live = rowNow(row);
+            const raw = ownerCustom.value.trim();
+            if (!raw && !ownerText(live)) {
+                ownerCustom.hidden = true;
+                return;
+            }
+            if (raw.length > 64 || /[\r\n]/.test(ownerCustom.value)) {
+                setRowSave(tr, '负责人最长 64 字符且不能换行', true);
+                ownerCustom.focus();
+                return;
+            }
+            commitAction(tr, live, { owner: raw });
+        });
+        dueInput.addEventListener('change', () => {
+            const value = dueInput.value;
+            if (!value) {
+                commitAction(tr, rowNow(row), { due: null });
+                return;
+            }
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                setRowSave(tr, '截止需为 YYYY-MM-DD', true);
+                syncActionRow(tr, rowNow(row));
+                return;
+            }
+            commitAction(tr, rowNow(row), { due: value });
+        });
+        doneBox.addEventListener('change', () => {
+            commitAction(tr, rowNow(row), { status: doneBox.checked ? 'done' : 'open' });
+        });
+        blockBtn.addEventListener('click', () => {
+            commitAction(tr, rowNow(row), { status: rowNow(row).status === 'blocked' ? 'open' : 'blocked' });
+        });
+        return tr;
+    }
+
+    function renderActionTable() {
+        const table = document.createElement('table');
+        table.className = 'act-table';
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        ['序号', '待办', '负责人', '截止', '状态'].forEach(label => {
+            const th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = label;
+            headRow.appendChild(th);
+        });
+        head.appendChild(headRow);
+        table.appendChild(head);
+        const body = document.createElement('tbody');
+        actionRows.forEach(row => body.appendChild(buildActionRow(row)));
+        table.appendChild(body);
+        return table;
+    }
+
+    function renderActionsPanel() {
+        const panel = document.getElementById('actionsPanel');
+        const body = document.getElementById('actionsBody');
+        const sub = document.getElementById('actionsSub');
+        const copyBtn = document.getElementById('actionsCopy');
+        const csv = document.getElementById('actionsCsv');
+        if (!panel || !body) return;
+        const visible = Boolean(markdown) && view === 'summary' && Boolean(actionMeetingId);
+        panel.hidden = !visible;
+        if (!visible) return;
+        let note = '指派负责人、设截止、勾完成；改动即时保存。';
+        if (actionState === 'loading') note = '正在读取待办…';
+        else if (actionState === 'ready') note = actionRows.length ? '共 ' + actionRows.length + ' 项 · 改动即时保存' : '本场没有识别到待办';
+        else if (actionState === 'missing') note = '这场纪要还没有可执行的待办记录';
+        else if (actionState === 'error') note = '待办暂时不可用';
+        else if (actionState === 'none') note = '这场纪要没有关联会议，无法同步待办';
+        if (sub) sub.textContent = note;
+        const csvReady = actionState === 'ready';
+        if (csvReady) {
+            csv.href = '/api/host/minutes/actions.csv?meeting_id=' + encodeURIComponent(actionMeetingId);
+            csv.setAttribute('aria-disabled', 'false');
+        } else {
+            csv.removeAttribute('href');
+            csv.setAttribute('aria-disabled', 'true');
+        }
+        if (copyBtn) copyBtn.disabled = !(actionState === 'ready' && actionRows.length > 0);
+
+        body.replaceChildren();
+        if (actionState === 'loading') {
+            body.appendChild(actionMessage('正在读取待办…'));
+            return;
+        }
+        if (actionState === 'missing') {
+            body.appendChild(actionMessage('这场纪要还没有可执行的待办记录（接口返回 404）。'));
+            return;
+        }
+        if (actionState === 'error') {
+            const box = actionMessage('待办读取失败：' + (actionError || '未知错误'));
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn';
+            retry.textContent = '重试';
+            retry.addEventListener('click', () => loadActions(actionMeetingId));
+            box.appendChild(retry);
+            body.appendChild(box);
+            return;
+        }
+        if (actionState === 'ready' && !actionRows.length) {
+            body.appendChild(actionMessage('本场没有识别到待办；结束会议后可在这里指派与勾选。'));
+            return;
+        }
+        if (actionState === 'ready') {
+            body.appendChild(renderActionTable());
+            return;
+        }
+        body.appendChild(actionMessage('这场纪要没有关联会议，无法同步待办。'));
+    }
+
+    function resetActions(meetingId) {
+        ++actionToken;
+        actionRows = [];
+        actionSpeakers = [];
+        actionState = meetingId ? 'loading' : 'none';
+        actionError = '';
+        actionMeetingId = meetingId || '';
+        renderActionsPanel();
+    }
+
+    async function loadActions(meetingId) {
+        if (!meetingId) return;
+        const token = ++actionToken;
+        actionMeetingId = meetingId;
+        actionState = 'loading';
+        actionError = '';
+        renderActionsPanel();
+        const speakersRequest = fetch('/api/host/speaker-labels?meeting_id=' + encodeURIComponent(meetingId),
+            { cache: 'no-store' })
+            .then(response => response.ok ? response.json() : null)
+            .catch(() => null);
+        try {
+            const response = await fetch('/api/host/minutes/actions?meeting_id=' + encodeURIComponent(meetingId),
+                { cache: 'no-store' });
+            let payload = null;
+            try { payload = await response.json(); } catch (err) { payload = null; }
+            if (token !== actionToken) return;
+            actionSpeakers = namesFromLabels(await speakersRequest);
+            if (token !== actionToken) return;
+            if (response.status === 404) {
+                actionRows = [];
+                actionState = 'missing';
+                renderActionsPanel();
+                return;
+            }
+            if (!response.ok) {
+                throw new Error((payload && payload.message)
+                    || ('读取待办失败（HTTP ' + response.status + '）'));
+            }
+            if (!payload || payload.code !== 0 || !payload.data) throw new Error('待办接口响应无效');
+            actionRows = Array.isArray(payload.data.actions) ? payload.data.actions : [];
+            actionState = 'ready';
+            renderActionsPanel();
+            renderView(view);  // 表格接管后，正文里的只读待办卡片不再重复且不会互相矛盾
+        } catch (err) {
+            if (token !== actionToken) return;
+            actionSpeakers = namesFromLabels(await speakersRequest);
+            if (token !== actionToken) return;
+            actionState = 'error';
+            actionError = (err && err.message) || '读取待办失败';
+            renderActionsPanel();
+        }
+    }
+
+    document.getElementById('actionsCopy').addEventListener('click', () => {
+        if (actionState !== 'ready') return;
+        const text = window.minutesActionMarkdown ? window.minutesActionMarkdown(actionRows) : '';
+        if (!text) return showToast('本场还没有待办', 'bad');
+        const token = ++copySeq;
+        showToast('正在复制待办清单…', 'pending');
+        copyMinutesText(text, token).then(() => {
+            if (token === copySeq) showToast('已复制待办清单 · ' + actionRows.length + ' 项');
+        }).catch(() => {
+            if (token === copySeq) showToast('复制失败，请手动选中待办复制。', 'bad');
+        });
+    });
+
     document.getElementById('copyMinutes').addEventListener('click', () => {
         const token = ++copySeq;
-        const text = (paper.innerText || '').trim();
-        const label = VIEW_TITLES[view];
+        let text = (paper.innerText || '').trim();
+        if (view !== 'bilingual' && actionState === 'ready' && actionRows.length && window.minutesActionMarkdown) {
+            text += '\n\n## 待办（action）\n' + window.minutesActionMarkdown(actionRows);
+        }
+        const label = view === 'bilingual' ? translation.copyLabel() : VIEW_TITLES[view];
         if (!text) return showToast('还没有可复制的内容', 'bad');
         showToast('正在复制' + label + '…', 'pending');
         copyMinutesText(text, token).then(() => {
@@ -586,19 +1586,30 @@
         });
     });
 
+    if (archiveButton) archiveButton.addEventListener('click', startArchiveDownload);
+    syncArchiveButton();
+
     function renderView(next) {
         if (next && next !== view) clearCopyFeedback();
         view = next || view;
         if (!markdown) return;
-        paper.replaceChildren(renderMinutesMarkdown(markdown, { view: view }));
+        const bilingual = view === 'bilingual' && Boolean(translation);
+        translation?.show(bilingual);
+        paperBody.hidden = bilingual;
+        if (!bilingual) {
+            paperBody.replaceChildren(renderMinutesMarkdown(markdown, {
+                view: view,
+                hideTodos: actionState === 'ready',
+            }));
+        }
+        renderActionsPanel();
         document.querySelectorAll('.tab').forEach(tab => {
             const active = tab.dataset.view === view;
             tab.classList.toggle('is-active', active);
             tab.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        const clock = currentFile && items.some(i => i.file === currentFile)
-            ? clockOf(items.find(i => i.file === currentFile))
-            : '';
+        const railItem = currentFile ? railItemFor(currentFile) : null;
+        const clock = railItem ? clockOf(railItem) : '';
         document.title = VIEW_TITLES[view] + (clock ? ' · ' + clock : '') + ' · 鲲语';
     }
 
@@ -612,6 +1623,16 @@
         if (url !== location.pathname + location.search) {
             history.replaceState(null, '', url);
         }
+    }
+
+    function showFilterEmpty(heading, message) {
+        const box = document.createElement('div');
+        box.className = 'filter-empty';
+        const title = document.createElement('h3');
+        title.textContent = heading;
+        box.appendChild(title);
+        box.appendChild(document.createTextNode(message));
+        paperBody.replaceChildren(box);
     }
 
     function showEmpty(heading, message, note, file) {
@@ -637,12 +1658,13 @@
             retry.addEventListener('click', () => openFile(file));
             actions.appendChild(retry);
         }
-        if (file && items.length && items[0].file !== file) {
+        const newest = defaultItems[0] || items[0];
+        if (file && newest && newest.file !== file) {
             const latest = document.createElement('button');
             latest.className = 'btn';
             latest.type = 'button';
             latest.textContent = '打开最新纪要';
-            latest.addEventListener('click', () => openFile(items[0].file));
+            latest.addEventListener('click', () => openFile(newest.file));
             actions.appendChild(latest);
         }
         const back = document.createElement('a');
@@ -661,7 +1683,7 @@
 
         box.appendChild(copy);
         box.appendChild(art);
-        paper.replaceChildren(box);
+        paperBody.replaceChildren(box);
         if (file && window.matchMedia('(max-width: 980px)').matches) {
             actions.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         }
@@ -672,14 +1694,19 @@
         const token = ++seq;
         clearCopyFeedback();
         currentFile = requested;
+        translation?.reset();
+        paperBody.hidden = false;
         highlightRail();
         // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
         markdown = '';
         setDocReady(false);
+        resetActions(meetingIdOf(requested));
+        setArchiveMeeting(meetingIdOf(requested));
+        hideArchiveState();
         document.title = '会议纪要 · 鲲语';
         paper.classList.add('is-busy');
         paper.setAttribute('aria-busy', 'true');
-        paper.textContent = '正在读取纪要…';
+        paperBody.textContent = '正在读取纪要…';
         if (requested && window.matchMedia && window.matchMedia('(max-width: 980px)').matches) {
             paper.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         }
@@ -687,6 +1714,22 @@
             syncUrl(requested);
             const response = await fetch(docUrl(requested), { cache: 'no-store' });
             if (!response.ok) {
+                // #345：无参/缺省纪要的 404 minutes_not_found 是空态，不是错误；
+                // 显式 file 的 404 与其它状态仍然按读取失败处理。
+                if (response.status === 404
+                        && await minutesErrorCode(response) === 'minutes_not_found') {
+                    if (token !== seq) return;
+                    markdown = '';
+                    resetActions('');
+                    setArchiveMeeting('');
+                    showEmpty(
+                        '本场还没有纪要',
+                        '结束会议后，小泰会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
+                        '纪要生成后，这里会显示摘要、待办与文字记录。',
+                        requested);
+                    document.title = '会议纪要 · 鲲语';
+                    return;
+                }
                 throw new Error(response.status === 404
                     ? '这份纪要还没有生成，或已经被移除。'
                     : '读取纪要失败（HTTP ' + response.status + '）。');
@@ -697,13 +1740,24 @@
             const text = await response.text();
             if (token !== seq) return;
             if (!text.trim()) throw new Error('这份纪要暂无正文，请稍后重试。');
+            // 列表缺 meeting_id 时（无参纪要），响应头标明正文属于哪一场会。
+            const headerMeetingId = (response.headers.get('X-Minutes-Meeting-Id') || '').trim();
+            if (headerMeetingId) setArchiveMeeting(headerMeetingId);
             markdown = text;
+            // 缺省入口也固定到本次正文的文件名，不在翻译时重取“最新一场”。
+            const sourceFile = requested || response.headers.get('X-Minutes-File') || '';
+            translation?.setSource({
+                markdown, file: sourceFile, url: docUrl(sourceFile),
+                meetingId: headerMeetingId || meetingIdOf(sourceFile)
+            });
             renderView(view);
             setDocReady(true);
+            if (actionMeetingId) loadActions(actionMeetingId);
         } catch (err) {
             if (token !== seq) return;
             markdown = '';
             const hasDoc = Boolean(requested);
+            resetActions('');
             showEmpty(
                 hasDoc ? '这份纪要读取失败' : '还没有可显示的纪要',
                 /Failed to fetch|NetworkError|Load failed/i.test(err?.message || '')
@@ -711,7 +1765,7 @@
                     : (err && err.message) || '读取失败',
                 hasDoc
                     ? '重新读取不会切换会议。'
-                    : '结束会议后，鲲语会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
+                    : '结束会议后，小泰会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
                 requested);
             document.title = '会议纪要 · 鲲语';
         } finally {
@@ -722,11 +1776,27 @@
         }
     }
 
-    railSearch.addEventListener('input', renderRail);
+    railSearch.addEventListener('input', () => scheduleSearch(railSearch.value));
+    // 浏览器自带的清除按钮（type=search）会发 search 事件，立即回到无参目录。
+    railSearch.addEventListener('search', () => scheduleSearch(railSearch.value));
     railSearch.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const query = normalizeQuery(railSearch.value);
+            if (!query) {
+                scheduleSearch('');
+                return;
+            }
+            if (searchTimer) {
+                clearTimeout(searchTimer);
+                searchTimer = null;
+            }
+            runSearch(query);
+            return;
+        }
         if (event.key === 'Escape') {
             railSearch.value = '';
-            renderRail();
+            scheduleSearch('');
         }
     });
 
@@ -735,9 +1805,11 @@
             const response = await fetch('/api/host/minutes/list', { cache: 'no-store' });
             if (!response.ok) throw new Error('HTTP ' + response.status);
             const payload = (await response.json()).data || {};
-            items = (payload.items || []).filter(item => item && item.file);
+            defaultItems = (payload.items || []).filter(item => item && item.file);
+            items = defaultItems;
         } catch (err) {
             listFailed = true;
+            defaultItems = [];
             items = [];
         }
         renderRail();

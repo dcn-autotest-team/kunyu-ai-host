@@ -12,7 +12,8 @@
 - 同一时间只允许一个舞台 WebSocket；后连的舞台页接管旧的（关闭码 4009），
   旧页停止重连，避免两个投屏页互相抢控制。
 - 控制动作只允许白名单；文本/音频长度有上限。
-- 未设置 KUNYU_CONTROL_TOKEN / EVENT_CONTROL_TOKEN 时沿用内网无鉴权行为；
+- 未设置 KUNYU_CONTROL_TOKEN / EVENT_CONTROL_TOKEN 时沿用内网无鉴权行为，
+  但 `/api/control/state` 只返回脱敏后的业务状态（不含 sessionid / host 明细）；
   设置后，写接口要求 X-Control-Token，舞台 WS 要求 ?token=。
 """
 from __future__ import annotations
@@ -32,6 +33,7 @@ from aiohttp import web
 
 from server.session_manager import session_manager
 from utils.logger import logger
+from utils.presenter_identity import caption_speaker
 
 CONTROL_HUB = web.AppKey("control_hub", "StageHub")
 MAX_TEXT = 6000
@@ -238,7 +240,7 @@ class StageHub:
             stamp = time.time() * 1000
         item = {
             "t": stamp,
-            "speaker": str(data.get("speaker") or "鲲语")[:40],
+            "speaker": caption_speaker(str(data.get("speaker") or "")[:40]),
             "text": text[:1200],
             "final": bool(data.get("final", True)),
         }
@@ -479,6 +481,37 @@ def _target_session(request: web.Request) -> tuple[str, Any]:
     raise ControlError("舞台画面尚未连接：先在舞台页点「开始连接」", 409)
 
 
+def _without_sessionid(value: Any) -> Any:
+    """去掉任意层级里的 sessionid（真实 UUID，可继续撞 /human、/api/rtc/*）。"""
+    if isinstance(value, dict):
+        return {key: _without_sessionid(item)
+                for key, item in value.items() if key != "sessionid"}
+    if isinstance(value, list):
+        return [_without_sessionid(item) for item in value]
+    return value
+
+
+def _anonymous_view(data: Dict[str, Any]) -> Dict[str, Any]:
+    """未配置令牌时的只读投影：保留业务状态，去掉可定位客户端/会议的明细。
+
+    - sessionid（所有层级）：真实 UUID，拿到后可继续撞 /human、/api/rtc/*；
+    - host：会议快照，含 meeting_id、纪要路径、转写尾句与内部错误；
+    - commands[].message/args：失败原因与下发参数（args 可能含播报原文）。
+    """
+    out = _without_sessionid(data)
+    out.pop("host", None)
+    stage = out.get("stage")
+    if isinstance(stage, dict):
+        commands = stage.get("commands")
+        if isinstance(commands, list):
+            stage["commands"] = [
+                {key: item for key, item in cmd.items() if key not in ("message", "args")}
+                if isinstance(cmd, dict) else cmd
+                for cmd in commands
+            ]
+    return out
+
+
 def _stage_snapshot(app: web.Application) -> Dict[str, Any]:
     """只投影主屏在场状态，不让旧动作、截图或会话跨通道。"""
     from server.show_routes import SHOW_STAGE
@@ -514,22 +547,22 @@ def _stage_snapshot(app: web.Application) -> Dict[str, Any]:
 # ─── HTTP handlers ────────────────────────────────────────
 async def control_state(request: web.Request) -> web.Response:
     # 旧控制面是 #177 的漏网组（#232）：状态含 sessionid、音色与历史指令失败
-    # 原因，必须与控制动作同一套令牌校验。
+    # 原因，必须与控制动作同一套令牌校验；未配令牌时只给脱敏后的业务状态。
     if not _authorized(request):
         return _invalid("invalid control token", 401)
     hub: StageHub = request.app[CONTROL_HUB]
     host = await asyncio.to_thread(_host_snapshot)
     snapshot = _stage_snapshot(request.app)
-    return _no_store({
-        "code": 0,
-        "data": {
-            "time": time.time(),
-            "stage": snapshot,
-            "media": _media_snapshot(request, hub) if snapshot["source"] == "control" else None,
-            "sessions": _sessions_snapshot(request),
-            "host": host,
-        },
-    })
+    data = {
+        "time": time.time(),
+        "stage": snapshot,
+        "media": _media_snapshot(request, hub) if snapshot["source"] == "control" else None,
+        "sessions": _sessions_snapshot(request),
+        "host": host,
+    }
+    if not _env_token():
+        data = _anonymous_view(data)
+    return _no_store({"code": 0, "data": data})
 
 
 async def control_frame(request: web.Request) -> web.Response:

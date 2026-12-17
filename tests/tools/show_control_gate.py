@@ -1377,7 +1377,8 @@ async def _fake_stage_frames(base: str, token: str, jpeg_b64: str, count: int) -
         ws_url += "&token=" + urllib.parse.quote(token)
     sent = 0
     async with aiohttp.ClientSession() as session:
-        async with session.ws_connect(ws_url, timeout=5) as ws:
+        async with session.ws_connect(ws_url, timeout=5,
+                                      headers={"X-Kunyu-Stage": "1"}) as ws:
             msg = await ws.receive(timeout=3)
             await ws.send_json({
                 "type": "hello",
@@ -1898,7 +1899,8 @@ async def connect_fake_stage(session, base: str, token: str) -> Tuple[FakeStage,
     ws_url = base.replace("http://", "ws://", 1) + "/api/show/ws?role=stage&page=index"
     if token:
         ws_url += "&token=" + urllib.parse.quote(token)
-    ws = await session.ws_connect(ws_url, timeout=6, heartbeat=2.0)
+    ws = await session.ws_connect(ws_url, timeout=6, heartbeat=2.0,
+                                  headers={"X-Kunyu-Stage": "1"})
     hello = await _recv_json(ws, timeout=4)
     await ws.send_json({
         "type": "hello",

@@ -143,6 +143,13 @@
     .ed-links { display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
     .ed-links a { color: var(--red-dark); font-size: 11px; text-decoration: none; }
     .ed-links a:hover { text-decoration: underline; }
+    /* #458：事件包编辑器的 14.3px 表单标签与 16.5px 快捷链接补到 44 命中区。
+       标签保留原有 5px 下间距，链接保留原有行距，视觉与排版不动。 */
+    .ed-label[for] { padding-block: 15px; margin-block: -15px -10px; }
+    .ed-links a { display: inline-flex; align-items: center; padding-block: 14px; margin-block: -14px; }
+    /* 令牌标签下面的 .ed-token-row 自带 6px 上间距，下外边距要再收 5px 才能保持原位。 */
+    .ed-label[for="tokenInput"] { margin-block: -15px -15px; }
+
     .ed-token-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
     .ed-token-row .ed-input { flex: 1 1 auto; min-width: 0; }
     .ed-token-row .ed-mini-btn { height: 34px; flex: 0 0 auto; }

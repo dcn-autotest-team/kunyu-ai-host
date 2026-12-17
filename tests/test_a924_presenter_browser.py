@@ -42,15 +42,124 @@ class LiveSurface(unittest.TestCase):
         self.pg.route(URL+'**',self.route)
         self.pg.goto(URL); self.pg.wait_for_function("document.querySelector('#video').readyState>=2")
     def route(self,r):
-        name=r.request.url[len(URL):]
+        name=r.request.url[len(URL):].split('?',1)[0]
         if not name: return r.fulfill(body=HTML,content_type='text/html; charset=utf-8')
         if name in ('assets/js/a924-stage-presenter.js','assets/js/a924-geometry.js'):
             return r.fulfill(path=ROOT/'web'/name,content_type='application/javascript; charset=utf-8')
+        if name=='assets/a924-kuntai.jpg':
+            if getattr(self,'missing_art',False):return r.fulfill(status=404,body='')
+            return r.fulfill(path=ROOT/'web'/name,content_type='image/jpeg')
+        if name=='assets/a924-stage-poster.webp':
+            if getattr(self,'missing_poster',False):return r.fulfill(status=404,body='')
+            return r.fulfill(path=ROOT/'web'/name,content_type='image/webp')
         if name=='assets/kutai-logo-white.png':
             return r.fulfill(path=os.getenv('A924_FIXTURE_LOGO') or ROOT/'web'/name,content_type='image/png')
         raise AssertionError(name)
     def ready(self):
         self.pg.wait_for_function("KunyuStagePresenter.ready('a924-glide-b')",timeout=4000)
+        if not getattr(self,'missing_art',False):
+            self.pg.wait_for_selector('.a924-programme-plane[data-tai]',timeout=4000)
+
+    def test_halo_envelope_settles_on_elapsed_time(self):
+        p=self.pg
+        for n in (13,32,132):
+            value=p.evaluate('''n=>{
+                const step=KunyuA924Geometry.motion();
+                const start=step('reply',1,.13);
+                let shot;
+                for(let i=0;i<n;i++)shot=step('listen',0,1.0/n);
+                return [start.level>.7,shot.kind,shot.moving,shot.level];
+            }''',n)
+            self.assertEqual(value,[True,'still',False,0])
+        self.assertFalse(self.events)
+
+    def test_brand_load_failure_keeps_the_selected_static_poster(self):
+        self.missing_art=True
+        p=self.pg;p.emulate_media(reduced_motion='reduce')
+        with p.expect_response("**/a924-kuntai.jpg*") as image:
+            p.evaluate("apply()")
+        self.assertEqual(image.value.status,404)
+        self.ready()
+        self.assertTrue(p.locator('canvas[data-tai][data-still-fallback]').is_visible())
+        self.assertTrue(p.evaluate("img().length>3000"))
+        self.assertFalse(self.events)
+
+    def test_both_art_assets_missing_do_not_mask_the_video_or_ack(self):
+        self.missing_art=self.missing_poster=True
+        p=self.pg
+        with p.expect_response("**/a924-stage-poster.webp*") as image:
+            p.evaluate("apply()")
+        self.assertEqual(image.value.status,404)
+        self.assertFalse(p.evaluate("KunyuStagePresenter.ready('a924-glide-b')"))
+        self.assertFalse(p.locator('.a924-programme-plane').is_visible())
+        self.assertTrue(p.evaluate("document.querySelector('#video').srcObject===feed"))
+        self.assertFalse(self.events)
+
+    def test_rehearsal_voice_energy_comes_from_the_existing_clip(self):
+        # The Firefox/Safari path gets the already-delivered PCM, no external
+        # audio service, separate media stream, decoder, microphone or replay.
+        import io, math, wave
+        from array import array
+        buf=io.BytesIO()
+        with wave.open(buf,'wb') as wav:
+            wav.setparams((1,2,16000,0,'NONE','not compressed'))
+            wav.writeframes(array('h',(int(16000*math.sin(i*.17)) for i in range(16000*8))).tobytes())
+        p=self.pg
+        html='''<!DOCTYPE html><meta charset="utf-8">
+            <button>开始彩排</button><audio></audio>
+            <div id="agendaProgrammeStage" style="position:relative;width:960px;height:540px"></div>
+            <script src="assets/js/a924-geometry.js"></script>
+            <script data-rehearsal-preview src="assets/js/a924-stage-presenter.js"></script>
+            <script>
+              window.MediaStreamTrackProcessor=undefined;
+              window.extras=0;window.playStarts=0;
+              window.AudioContext=class{constructor(){extras++;throw Error('audio graph')}};
+              navigator.mediaDevices.getUserMedia=()=>{extras++;throw Error('microphone')};
+              window.a=document.querySelector('audio');
+              a.captureStream=()=>{extras++;throw Error('extra feed')};
+              const clip=new Blob([Uint8Array.from(atob('CLIP'),c=>c.charCodeAt(0))],{type:'audio/wav'});
+              a.src=URL.createObjectURL(clip);a.loop=true;
+              a.onplaying=()=>{playStarts++;KunyuRehearsalWings.phase('reply',a,clip)};
+              a.onpause=()=>KunyuRehearsalWings.phase('idle');
+              document.querySelector('button').onclick=()=>{a.volume=.06;a.play()};
+              KunyuRehearsalWings.show(true);
+              const halo=c=>{
+          const w=c.width,h=c.height,k=Math.min(w/1920,h/1080);
+          const x=Math.floor(w/2), y=Math.round(h/2+(6+100)*k);
+          const px=c.getContext('2d').getImageData(x-1,y,3,Math.max(1,Math.round(93*k))).data;
+          let peak=0;
+          for(let i=0;i<px.length;i+=4)peak=Math.max(peak,px[i+1]);
+          return peak;
+        };
+              window.light=()=>halo(document.querySelector('canvas'));
+            </script>'''.replace('CLIP',base64.b64encode(buf.getvalue()).decode('ascii'))
+        p.route(URL+'rehearse',lambda r:r.fulfill(body=html,content_type='text/html; charset=utf-8'))
+        p.goto(URL+'rehearse')
+        p.wait_for_selector('canvas[data-tai][data-motion=still]')
+        quiet=p.evaluate('window.light()')
+        self.assertGreater(quiet,6)
+        self.assertLess(quiet,27)
+        p.get_by_role('button',name='开始彩排').click()
+        p.wait_for_function('a.currentTime>.4 && window.light()>=29',timeout=5000)
+        low=p.evaluate('window.light()')
+        p.evaluate('a.volume=1')
+        p.wait_for_function('window.light()>53',timeout=4000)
+        self.assertGreater(p.evaluate('window.light()'),low+12)
+        p.evaluate('a.muted=true')
+        p.wait_for_function('window.light()<27',timeout=3000)
+        p.evaluate('a.muted=false')
+        p.wait_for_function('window.light()>53',timeout=3000)
+        p.emulate_media(reduced_motion='reduce')
+        p.wait_for_selector('canvas[data-motion=still]')
+        self.assertLess(p.evaluate('window.light()'),27)
+        p.emulate_media(reduced_motion='no-preference')
+        p.wait_for_function('window.light()>53',timeout=3000)
+        p.evaluate('a.pause()')
+        p.wait_for_selector('canvas[data-motion=still]')
+        self.assertLess(p.evaluate('window.light()'),27)
+        self.assertEqual(p.evaluate('[playStarts,extras]'),[1,0])
+        self.assertFalse(self.events)
+
     def test_speech_material_and_return(self):
         p=self.pg;p.evaluate("apply()");self.ready();p.wait_for_function("document.querySelector('.a924-programme-plane').dataset.motion==='still'",timeout=8000);
         stable=p.evaluate('img()')
@@ -58,8 +167,9 @@ class LiveSurface(unittest.TestCase):
         self.assertEqual(stable,p.evaluate('img()'))
         p.evaluate("signal('queued',4)");p.wait_for_timeout(130);self.assertEqual(stable,p.evaluate('img()'))
         p.evaluate("signal('start',2)");p.wait_for_timeout(210)
-        self.assertNotEqual(stable,p.evaluate('img()'));a=p.evaluate('img()')
-        p.evaluate("signal('end',1)");p.wait_for_timeout(230);self.assertNotEqual(a,p.evaluate('img()'))
+        self.assertEqual(stable,p.evaluate('img()'));a=p.evaluate('img()')
+        p.evaluate("signal('end',1)");p.wait_for_timeout(230);self.assertEqual(a,p.evaluate('img()'))
+        self.assertEqual(p.locator('.a924-programme-plane').get_attribute('data-motion'),'speaking')
         p.evaluate("signal('end',2)");p.wait_for_function("document.querySelector('.a924-programme-plane').dataset.motion==='still'",timeout=8000);last=p.evaluate('img()');p.wait_for_timeout(220)
         self.assertEqual(last,p.evaluate('img()'))
         p.evaluate("document.querySelector('#video').style.width='62%';document.querySelector('#ppt').hidden=false;s.graphic.program={kind:'material',layout:'side'};apply()")
@@ -96,6 +206,13 @@ class LiveSurface(unittest.TestCase):
             poster=Image.open(BytesIO(base64.b64decode(still.split(',')[1])));poster.thumbnail((640,360));poster.save(os.environ['A924_SAVE_POSTER'],quality=91)
         p.evaluate("document.querySelector('#bigscreen').hidden=false");self.ready()
         self.assertTrue(p.evaluate("document.querySelector('.a924-programme-plane').parentElement.id==='bigscreen'"))
+        p.evaluate("s.program.scene='blackout';apply()")
+        self.assertIsNone(p.query_selector('.a924-programme-plane'))
+        self.assertFalse(p.evaluate("KunyuStagePresenter.ready('a924-glide-b')"))
+        p.evaluate("s.program.scene='avatar_live';apply()");self.ready()
+        p.evaluate("s.graphic.program={kind:'material',layout:'full'};apply()")
+        self.assertIsNone(p.query_selector('.a924-programme-plane'))
+        p.evaluate("s.graphic.program=null;apply()");self.ready()
         p.evaluate("s.graphic.program={kind:'deck',layout:'side'};apply()");self.assertIsNone(p.query_selector('.a924-programme-plane'))
         p.evaluate("s.graphic.program=null;s.program={scene:'lower_third',data:{note:'kunyu:title-card'}};apply()");self.assertIsNone(p.query_selector('.a924-programme-plane'))
         self.assertEqual(self.events,[])

@@ -5,7 +5,7 @@
 .meeting-agenda .ma-top,.meeting-agenda .ma-actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .meeting-agenda .ma-top{justify-content:space-between;margin-bottom:.8rem}
 .meeting-agenda .ma-top h2{font-size:1.15rem}
-.meeting-agenda .ma-top [data-v=summary],.meeting-agenda .ma-next,.meeting-agenda .ma-kicker,.meeting-agenda .ma-note,.meeting-agenda small{color:var(--s-muted,var(--kt-text-3));font-size:.85em}
+.meeting-agenda .ma-top [data-v=summary],.meeting-agenda .ma-next,.meeting-agenda .ma-kicker,.meeting-agenda .ma-note,.meeting-agenda small{color:var(--s-muted,var(--kt-text-3));font-size:12px}
 .meeting-agenda .ma-badge{border:1px solid var(--s-line,var(--kt-border));border-radius:99px;padding:.25em .8em}
 .meeting-agenda .ma-grid{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(0,2fr);gap:.8rem}
 .meeting-agenda .ma-main,.meeting-agenda .ma-listbox{border:1px solid var(--s-line,var(--kt-border));border-radius:var(--s-radius,var(--kt-radius));padding:.8rem;background:var(--s-panel,var(--kt-surface-solid));min-width:0}
@@ -61,3 +61,19 @@ html[data-theme="light"] .meeting-agenda .ma-listbox{box-shadow:0 1px 2px rgba(2
 .meeting-agenda .ma-deck small{color:var(--kt-text-2)}
 .meeting-agenda .ma-deck-nav small{margin-inline-end:auto}
 .meeting-agenda .ma-deck-page img{display:block;max-width:100%;max-height:15rem;margin:.45rem auto;object-fit:contain}
+
+@media (min-width: 821px) {
+    /* #458：议程台的按钮补一层 44×44 透明命中区；列表行直接涨到 44 高，
+       避免相邻行的扩边互相覆盖。 */
+    .meeting-agenda button { position: relative; }
+    .meeting-agenda button::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: max(44px, 100%);
+        height: max(44px, 100%);
+        transform: translate(-50%, -50%);
+    }
+    .meeting-agenda [data-v=list] button { min-height: 44px; }
+}

@@ -29,6 +29,20 @@ class BrainRulesTest(unittest.TestCase):
         brain.on_final("鲲语，还剩几分钟？")
         self.assertEqual(brain.spoken[0][0], "time_check")
 
+    def test_xiaotai_wake_and_handoff_preserve_legacy_words_and_transcript(self):
+        from host.brain import ADDRESS, HANDOFF
+        for name in ("小泰", "鲲语"):
+            with self.subTest(name=name):
+                brain = self._brain()
+                utterance = name + "，还剩几分钟？"
+                brain.on_final(utterance)
+                self.assertEqual(brain.spoken[0][0], "time_check")
+                self.assertEqual(brain.transcript[-1]["text"], utterance)
+                self.assertIsNotNone(HANDOFF.fullmatch("交给" + name))
+                self.assertIsNotNone(HANDOFF.fullmatch("请" + name + "继续主持"))
+        self.assertIsNone(ADDRESS.match("小泰山的历史"))
+        self.assertIsNone(HANDOFF.fullmatch("交给小泰山"))
+
     def test_plain_speech_does_not_reset_prompt_count(self):
         brain = self._brain()
         brain.prompt_count = 2

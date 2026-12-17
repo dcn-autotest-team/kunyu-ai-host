@@ -50,11 +50,21 @@ class BusyPredicateTest(unittest.TestCase):
         self.assertEqual(self.reason(show=base), "stage page visible")
         show = {"meeting": {"running": False},
                 "stage": {"online": True, "viewport": {"visible": False}},
-                "avatar": {"conn": "connected"}}
+                "avatar": {"conn": "connected", "desired": "connected"}}
         self.assertEqual(self.reason(show=show), "stage media connected")
+        # Nobody asked for the avatar: a leftover tab holding the session is not
+        # a viewer we must protect (#309 — it used to defer every deploy tick).
+        show["avatar"] = {"conn": "connected", "desired": "disconnected"}
+        self.assertIsNone(self.reason(show=show))
         # Connected media on an offline stage is a teardown window, not a viewer.
         show["stage"]["online"] = False
         self.assertIsNone(self.reason(show=show))
+        # A closed page leaves viewport.visible=true behind (mobile 390x844 seen
+        # 2026-12-14 with 120s-old heartbeat); that is not a live viewer either.
+        stale = {"meeting": {"running": False},
+                 "stage": {"online": False, "viewport": {"visible": True}},
+                 "avatar": {"conn": "idle", "desired": "disconnected"}}
+        self.assertIsNone(self.reason(show=stale))
 
     def test_unreachable_8010_defers(self):
         def down(_path):
@@ -107,6 +117,11 @@ class ApplyAndReportTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.log = self.root / "restarts.jsonl"
         self.queue = self.root / "queue"
+        # apply()/consume() use the shared gate list; keep them independent of
+        # whatever optimization_gate run happens to be live on this host.
+        patcher = patch.object(gate, "EXTERNAL_GATES", re.compile("(?!)"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def ok_runner(self):
         return SimpleNamespace(returncode=0)

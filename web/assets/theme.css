@@ -19,7 +19,7 @@ html[data-theme="dark"] {
     --kt-text-1: #E8E9EC;
     --kt-text-2: #C9CCD2;
     --kt-text-3: #9AA0AA;
-    --kt-text-4: #6E7480;
+    --kt-text-4: #9AA0AC;
     --kt-border: rgba(255, 255, 255, .10);
     --kt-border-2: rgba(255, 255, 255, .07);
     --kt-red: #D7001B;
@@ -84,8 +84,8 @@ html[data-theme="light"] {
     --kt-surface-3: #E4E4E7;
     --kt-text-1: #18181B;
     --kt-text-2: #3F3F46;
-    --kt-text-3: #71717A;
-    --kt-text-4: #A1A1AA;
+    --kt-text-3: #525965;
+    --kt-text-4: #5F6673;
     --kt-border: #E4E4E7;
     --kt-border-2: #F1F1F3;
     --kt-red: #D7001B;
@@ -128,8 +128,8 @@ html[data-theme="light"] {
     --shadow: var(--kt-shadow-card);
     --zinc-900: #18181B;
     --zinc-700: #3F3F46;
-    --zinc-500: #71717A;
-    --zinc-400: #A1A1AA;
+    --zinc-500: #525965;
+    --zinc-400: #5F6673;
     --zinc-300: #D4D4D8;
     --zinc-200: #E4E4E7;
     --zinc-100: #F4F4F5;
@@ -485,8 +485,8 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #D4D4D8; border
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     /* 倒角 + 半透明玻璃：只留图标，靠 hover 提示功能 */
     border-radius: 11px;
@@ -719,6 +719,17 @@ html[data-theme="light"] .empty-state {
     }
     .kt-agenda-row:has(.kt-agenda-step) .kt-agenda-title-wrap { grid-column: 2 / -1; }
     .kt-agenda .kt-agenda-time { grid-column: 2; justify-self: start; }
+}
+
+/* #347：手机/平板档表单控件字号下限 16px。iOS Safari 聚焦 input/select/textarea
+ * 时只要计算字号 <16px 就整页放大，上一屏被顶走。这里统一兜底，页面自己的
+ * 小字号规则（如 #captionSearch 13px / .rail-search input 12px）在窄屏自动升到
+ * 16px；max() 让父级本来更大的字号不被压小。复选框/单选/滑块/取色/文件与
+ * 按钮类 input 不是文本输入，不参与，避免挤坏紧凑控件。桌面档不生效。 */
+@media screen and (max-width: 980px) {
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, select) {
+        font-size: max(16px, 1em) !important;
+    }
 }
 
 /* 暗色页面的极轻底纹：细颗粒 + 四角暗角

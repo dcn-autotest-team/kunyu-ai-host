@@ -225,6 +225,10 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
         self._prev_db = os.environ.get("MEETING_DB")
         os.environ["MEETING_DB"] = str(self.db)
         self.addCleanup(self._restore_db)
+        self._prev_registry = os.environ.get("KUNYU_SHARE_REGISTRY_DB")
+        os.environ["KUNYU_SHARE_REGISTRY_DB"] = str(
+            Path(self._tmp.name) / "share_links.db")
+        self.addCleanup(self._restore_registry)
         _seed(self.db, "sess-A", MEET_A, "客户 A 会议",
               "# A 纪要\n\n客户 A 的决议正文", "2026-12-10T10:00:00",
               "2026-12-10T10:05:00")
@@ -248,6 +252,12 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             os.environ.pop("MEETING_DB", None)
         else:
             os.environ["MEETING_DB"] = self._prev_db
+
+    def _restore_registry(self):
+        if self._prev_registry is None:
+            os.environ.pop("KUNYU_SHARE_REGISTRY_DB", None)
+        else:
+            os.environ["KUNYU_SHARE_REGISTRY_DB"] = self._prev_registry
 
     async def asyncTearDown(self):
         await self.client.close()
@@ -447,7 +457,7 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             parsed = share_token.parse_share_token(token)
             self.assertEqual(parsed["meeting_id"], MEET_A)
             expected = int(time.time() * 1000)
-            # #182：默认 24 小时（不再是 30 天），最长 7 天。
+            # #182：默认 24 小时，最长 7 天。
             self.assertTrue(
                 23 * 3600 * 1000 < parsed["exp_ms"] - expected <= 24 * 3600 * 1000,
                 parsed,
@@ -455,7 +465,7 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_operator_share_without_public_base_is_refused(self):
-        """#253：未配置公网入口时拒绝签发，而不是把请求 Host 签给客户。"""
+        """#253/#378：未配置公网入口时拒绝签发；错误体不暴露任何环境变量名。"""
         with mock.patch.dict(os.environ, _clean_env(
                 KUNYU_CONTROL_TOKEN=CONTROL_KEY,
                 KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
@@ -464,9 +474,77 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
                 headers={"X-Control-Token": CONTROL_KEY})
             body = await resp.text()
             self.assertEqual(resp.status, 503)
-            self.assertIn("KUNYU_PUBLIC_BASE_URL", body)
+            data = await resp.json()
+            self.assertIs(data["ok"], False)
+            self.assertEqual(data["code"], "share_base_unconfigured")
+            self.assertEqual(data["error"]["code"], "share_base_unconfigured")
+            self.assertEqual(data["message"],
+                             "分享链接未开通：管理员需先配置公网入口")
+            self.assertIs(data["share_base_configured"], False)
+            # #378：终端用户看不到任何 KUNYU_* 配置名（变量名只进服务端日志）。
+            self.assertNotIn("KUNYU_", body)
             self.assertNotIn("share_url", body)
             self.assertNotIn("127.0.0.1", body)
+
+
+    async def test_operator_share_invalid_public_base_keeps_stable_code(self):
+        """#378：非法公网入口（非 http(s)/用户信息/查询/片段）同样稳定拒绝。"""
+        for bad in ("kunyu.example.com/kunyu", "127.0.0.1:8010",
+                    "ftp://meet.example.com",
+                    "https://user:pass@meet.example.com",
+                    "https://meet.example.com/kunyu?x=1",
+                    "https://meet.example.com/kunyu#top"):
+            with mock.patch.dict(os.environ, _clean_env(
+                    KUNYU_CONTROL_TOKEN=CONTROL_KEY,
+                    KUNYU_MINUTES_SHARE_KEY=SHARE_KEY,
+                    KUNYU_PUBLIC_BASE_URL=bad), clear=True):
+                resp = await self.client.get(
+                    f"/api/host/minutes/share?meeting_id={MEET_A}",
+                    headers={"X-Control-Token": CONTROL_KEY})
+                body = await resp.text()
+                self.assertEqual(resp.status, 503, bad)
+                data = await resp.json()
+                self.assertEqual(data["code"], "share_base_unconfigured", bad)
+                self.assertEqual(data["error"]["code"],
+                                 "share_base_unconfigured", bad)
+                self.assertEqual(data["message"],
+                                 "分享链接未开通：管理员需先配置公网入口", bad)
+                self.assertIs(data["share_base_configured"], False, bad)
+                self.assertNotIn("KUNYU_", body, bad)
+                self.assertNotIn("share_url", body, bad)
+
+
+    async def test_operator_share_accepts_internal_http_base_as_configured(self):
+        """现有规则只校验“http(s) 绝对地址”，不判断是否公网：内网地址照发。"""
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_CONTROL_TOKEN=CONTROL_KEY,
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY,
+                KUNYU_PUBLIC_BASE_URL="http://192.168.1.10:8010"), clear=True):
+            resp = await self.client.get(
+                f"/api/host/minutes/share?meeting_id={MEET_A}",
+                headers={"X-Control-Token": CONTROL_KEY})
+            self.assertEqual(resp.status, 200)
+            url = (await resp.json())["data"]["share_url"]
+            self.assertTrue(url.startswith(
+                "http://192.168.1.10:8010/after-meeting.html?t=v1."), url)
+
+
+    async def test_host_status_exposes_share_base_configured(self):
+        """#378：管理面只读状态位，页面/管理员不用猜是不是没配公网入口。"""
+        for base_env, expected in (("", False),
+                                   ("https://meet.example.com/kunyu", True)):
+            env = _clean_env(
+                KUNYU_CONTROL_TOKEN=CONTROL_KEY,
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY)
+            if base_env:
+                env["KUNYU_PUBLIC_BASE_URL"] = base_env
+            with mock.patch.dict(os.environ, env, clear=True):
+                resp = await self.client.get(
+                    "/api/host/status",
+                    headers={"X-Control-Token": CONTROL_KEY})
+                self.assertEqual(resp.status, 200, base_env)
+                data = (await resp.json())["data"]
+                self.assertIs(data["share_base_configured"], expected, base_env)
 
     async def test_operator_share_base_url_and_status_codes(self):
         with mock.patch.dict(os.environ, _clean_env(
@@ -612,6 +690,8 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
         self._env = mock.patch.dict(os.environ, _clean_env(
             KUNYU_MINUTES_SHARE_KEY=SHARE_KEY, MEETING_DB=str(self.db),
             KUNYU_RECORD_DIR=str(self.record_dir),
+            KUNYU_SHARE_REGISTRY_DB=str(
+                Path(self._tmp.name) / "share_links.db"),
         ), clear=True)
         self._env.start()
         self.addCleanup(self._env.stop)

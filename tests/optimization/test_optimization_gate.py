@@ -21,7 +21,7 @@ from scripts import optimization_gate as gate
 # ── fixtures ─────────────────────────────────────────────────────
 
 
-def _tts_baseline(labels=None):
+def _tts_baseline(labels=None, voice="zh_meet_m01"):
     if labels is None:
         labels = {
             "opening": 10.0,
@@ -32,6 +32,7 @@ def _tts_baseline(labels=None):
         }
     return {
         "tts": {
+            "request": {"voice": voice},
             "aggregate": {
                 "first_audio_s": {"p50": 1.0},
                 "prebuffer_ready_s": {"p50": 4.0},
@@ -50,7 +51,7 @@ def _tts_baseline(labels=None):
 
 
 def _tts_meas(scale=1.0, *, supply=1.8, first_audio=0.3, gap=1.5,
-              clipping=0.0, labels=None):
+              clipping=0.0, labels=None, voice="zh_meet_m01"):
     labels = labels or ["opening", "answer", "advance", "time_check", "closing"]
     base = {"opening": 10.0, "answer": 7.0, "advance": 8.0,
             "time_check": 4.0, "closing": 6.0}
@@ -61,6 +62,7 @@ def _tts_meas(scale=1.0, *, supply=1.8, first_audio=0.3, gap=1.5,
                "clipping_ratio": clipping}
         rows.append(row)
     return {
+        "request": {"voice": voice},
         "aggregate": {
             "first_audio_s": {"p50": first_audio},
             "prebuffer_ready_s": {"p50": 4.0},
@@ -220,6 +222,99 @@ class TtsDurationTests(unittest.TestCase):
         check = self._duration_check(1.0, threshold=None)
         self.assertEqual(check["status"], "FAIL")
         self.assertIsNone(check["threshold"])
+
+
+class TtsVoiceAwarenessTests(unittest.TestCase):
+    """tts.duration only judges PASS/FAIL when both sides used the same voice."""
+
+    def _duration(self, *, current, baseline_voice, scale=1.0):
+        baseline = _tts_baseline(voice=baseline_voice)
+        if baseline_voice is None:
+            baseline["tts"].pop("request", None)
+            baseline["tts"].pop("voice", None)
+        meas = _tts_meas(scale=scale, voice=current)
+        checks = gate.evaluate_tts(
+            meas, baseline, {}, roundtrip=_good_roundtrip(),
+            thresholds={"tts": {"duration_delta_pct_max": 0.15}})
+        return checks, _check(checks, "tts.duration")
+
+    def test_same_voice_16_7_percent_still_fails(self):
+        _, check = self._duration(
+            current="zh_meet_m01", baseline_voice="zh_meet_m01", scale=1.167)
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("voice_match=match", check["detail"])
+
+    def test_same_voice_2_percent_passes(self):
+        _, check = self._duration(
+            current="zh_meet_m01", baseline_voice="zh_meet_m01", scale=1.02)
+        self.assertEqual(check["status"], "PASS")
+
+    def test_voice_mismatch_is_warn_with_rebuild_command(self):
+        checks, check = self._duration(
+            current="zh_spark_yanglan", baseline_voice="zh_meet_m01", scale=1.167)
+        self.assertEqual(check["status"], "WARN")
+        self.assertIn("baseline_voice=zh_meet_m01", check["detail"])
+        self.assertIn("current_voice=zh_spark_yanglan", check["detail"])
+        self.assertIn("重建命令", check["detail"])
+        match_checks, _ = self._duration(
+            current="zh_meet_m01", baseline_voice="zh_meet_m01", scale=1.167)
+        self.assertEqual(
+            [c["status"] for c in checks if c["id"] != "tts.duration"],
+            [c["status"] for c in match_checks if c["id"] != "tts.duration"])
+
+    def test_missing_baseline_voice_is_unknown_warn(self):
+        _, check = self._duration(
+            current="zh_meet_m01", baseline_voice=None, scale=1.167)
+        self.assertEqual(check["status"], "WARN")
+        self.assertIn("voice_match=unknown", check["detail"])
+
+    def test_real_baseline_voice_is_m01(self):
+        baseline = gate._load_json(
+            gate.ROOT / "tests/baseline/20261208_t16_30fps/tts.json")
+        voice = gate.tts_voice_status(
+            baseline, {"tts": baseline}, programme="")
+        self.assertEqual(voice["baseline_voice"], "zh_meet_m01")
+        self.assertEqual(voice["current_voice"], "zh_meet_m01")
+        self.assertEqual(voice["voice_match"], "match")
+
+    def test_sidecar_meta_wins_over_tts_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "meta.json").write_text(
+                json.dumps({"voice": "zh_spark_yanglan"}), encoding="utf-8")
+            baseline = _tts_baseline(voice="zh_meet_m01")
+            voice = gate.tts_voice_status(
+                _tts_meas(), baseline, baseline_dir=Path(tmp), programme="")
+            self.assertEqual(voice["baseline_voice"], "zh_spark_yanglan")
+            self.assertIn("meta.json", voice["baseline_voice_source"])
+            self.assertEqual(voice["voice_match"], "mismatch")
+
+    def test_recording_writes_voice_sidecar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = gate.bench.write_baseline_meta(Path(tmp), "zh_meet_m01")
+            self.assertEqual(meta["voice"], "zh_meet_m01")
+            written = json.loads(
+                (Path(tmp) / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(written["voice"], "zh_meet_m01")
+
+    def test_gate_md_reports_voice_fields(self):
+        checks, _ = self._duration(
+            current="zh_spark_yanglan", baseline_voice="zh_meet_m01", scale=1.167)
+        voice = gate.tts_voice_status(
+            _tts_meas(scale=1.167, voice="zh_spark_yanglan"),
+            _tts_baseline(voice="zh_meet_m01"), programme="")
+        doc = {
+            "run": "fixture", "status": "WARN", "generated_at": "fixture",
+            "baseline": {"path": "tests/baseline/fixture", "version": "fixture"},
+            "components": ["tts"], "reps": {}, "targets": {},
+            "tts_profile": gate.BASELINE_TTS_PROFILE,
+            "checks": checks, "component_status": {"tts": "WARN"},
+            "evidence": {"media_dir": "fixture"}, "tts_voice": voice,
+            "outputs": {"json": "fixture.json", "md": "fixture.GATE.md"},
+        }
+        md = gate.render_gate_md(doc)
+        for token in ("current_voice", "baseline_voice", "voice_match",
+                      "zh_spark_yanglan", "zh_meet_m01", "重建命令"):
+            self.assertIn(token, md)
 
 
 # ── other silent-pass audit fixes ────────────────────────────────
@@ -527,6 +622,20 @@ class E2EEvidenceClockTests(unittest.TestCase):
             "sensetime tts stream error: partial stream"))
         self.assertFalse(gate._is_injected_test_error(
             "OmniTTS 服务不可达 http://127.0.0.1:8002"))
+
+    def test_iso_8601_app_log_feeds_the_feeder_line(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from scripts import bench_baseline as bench
+        line = ("2026-12-14T17:33:03.261+00:00 INFO utils.logger: "
+                "WAV feeder completed: /tmp/a.wav (1665 frames)\n")
+        with patch.object(bench, "_LOG_TZ", timezone(timedelta(hours=8))):
+            events = bench.parse_server_log(line)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["level"], "INFO")
+        self.assertIn("WAV feeder completed", events[0]["msg"])
+        expected = datetime(2026, 12, 14, 17, 33, 3, 261000, tzinfo=timezone.utc)
+        self.assertAlmostEqual(events[0]["t"], expected.timestamp(), places=3)
 
 
 if __name__ == "__main__":

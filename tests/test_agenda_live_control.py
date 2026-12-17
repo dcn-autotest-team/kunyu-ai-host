@@ -163,10 +163,10 @@ class AgendaLiveControl(unittest.TestCase):
         p = self.p
         self._open()
         expect(p.locator('#agendaLive')).to_be_visible()
-        expect(p.locator('#agendaLiveState')).to_contain_text('未接管正式播控')
+        expect(p.locator('#agendaLiveState')).to_contain_text('未接管播控')
 
         p.locator('#agendaLiveConnect').click()
-        p.get_by_role('button', name='接管播控', exact=True).click()
+        p.get_by_role('button', name='接管播控', exact=True).last.click()
         expect(p.locator('#agendaLiveState')).to_contain_text('已接管 · 大屏在线')
         expect(p.locator('#agendaLiveConnect')).to_be_hidden()
         expect(p.locator('#agendaLiveRelease')).to_be_visible()
@@ -214,7 +214,7 @@ class AgendaLiveControl(unittest.TestCase):
         p.locator('#agendaLiveConnect').evaluate('b => { b.click(); b.click() }')
         expect(p.locator('dialog[open]')).to_have_count(1)
         p.keyboard.press('Tab')
-        yes = p.get_by_role('button', name='接管播控', exact=True)
+        yes = p.get_by_role('button', name='接管播控', exact=True).last
         expect(yes).to_be_focused()
         yes.evaluate('b => { b.click(); b.click() }')
         release = p.locator('#agendaLiveRelease')
@@ -240,7 +240,7 @@ class AgendaLiveControl(unittest.TestCase):
             self.show['revision'] += 1
         p.evaluate('KunyuRehearsal.refresh()')
         expect(p.locator('#agendaLiveState')).to_contain_text('其他编导')
-        p.get_by_role('button', name='接管播控', exact=True).click()
+        p.get_by_role('button', name='接管播控', exact=True).last.click()
         expect(p.locator('#agendaAudioStatus')).to_contain_text('重新确认')
         self.assertEqual(self.actions, [])
 
@@ -282,7 +282,7 @@ class AgendaLiveControl(unittest.TestCase):
         p.route('**/api/avatar/*/stage', frame)
         self._open()
         p.locator('#agendaLiveConnect').click()
-        p.get_by_role('button', name='接管播控', exact=True).click()
+        p.get_by_role('button', name='接管播控', exact=True).last.click()
         expect(p.locator('#agendaLiveState')).to_contain_text('已接管 · 大屏在线')
         expect(p.locator('#agendaLiveFrame')).to_be_visible()
         p.locator('#agendaAudio').check()
@@ -329,8 +329,8 @@ class AgendaLiveControl(unittest.TestCase):
     def test_without_params_the_page_stays_isolated(self):
         p = self.p
         self._open(query='')
-        expect(p.locator('#agendaLiveState')).to_contain_text('隔离彩排 · 未接正式播控')
-        expect(p.locator('#agendaLiveConnect')).to_have_text('启用正式播控')
+        expect(p.locator('#agendaLiveState')).to_contain_text('隔离彩排 · 未接播控')
+        expect(p.locator('#agendaLiveConnect')).to_have_text('接管播控')
         # No lease/takeover traffic while the page is in isolated mode.
         # (The shared flow strip may still read show state for its status chip.)
         self.assertEqual(self.actions, [])

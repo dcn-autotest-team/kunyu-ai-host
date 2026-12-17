@@ -69,7 +69,7 @@
         .hist-brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
         .hist-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--hist-ink); }
         .hist-rule { display: inline-block; width: 16px; height: 2px; background: var(--hist-red); }
-        .hist-sub { color: var(--hist-ink-3); font-size: 11px; white-space: nowrap; }
+        .hist-sub { color: var(--hist-ink-3); font-size: 12px; white-space: nowrap; }
         .hist-side { margin-left: auto; display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
         .hist-sync { display: inline-flex; align-items: center; gap: 7px; color: var(--hist-ink-3); font-size: 12px; }
         .hist-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--hist-red); box-shadow: 0 0 0 3px var(--hist-red-soft); }
@@ -101,9 +101,9 @@
             flex-wrap: wrap;
         }
         .hist-head h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--hist-ink); }
-        .hist-meta { display: flex; align-items: center; gap: 10px; margin-top: 5px; color: var(--hist-ink-3); font-size: 11px; }
+        .hist-meta { display: flex; align-items: center; gap: 10px; margin-top: 5px; color: var(--hist-ink-3); font-size: 12px; }
         .hist-filters { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
-        .hist-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--hist-ink-3); }
+        .hist-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--hist-ink-3); }
         .hist-field input {
             height: 32px; padding: 0 10px; min-width: 0;
             border: 1px solid var(--hist-line); border-radius: 9px;
@@ -114,7 +114,7 @@
         .hist-field input[type="date"] { width: 148px; }
         .hist-field input::placeholder { color: var(--hist-ink-3); }
         .hist-field input:disabled { opacity: .5; cursor: not-allowed; }
-        .hist-field-note { color: var(--hist-ink-3); font-size: 10px; white-space: nowrap; }
+        .hist-field-note { color: var(--hist-ink-3); font-size: 12px; white-space: nowrap; }
         /* 分类芯片：中性描边药丸，选中只加实底与主文字，不引品牌红。 */
         .hist-kinds { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
         .hist-kind {
@@ -128,7 +128,7 @@
             color: var(--hist-ink); border-color: var(--hist-ink-3); background: var(--hist-input);
         }
         .hist-kind:focus-visible { outline: 2px solid var(--hist-red); outline-offset: 2px; }
-        .hist-export-status { color: var(--hist-ink-3); font-size: 11px; }
+        .hist-export-status { color: var(--hist-ink-3); font-size: 12px; }
         .hist-candidates { display: grid; gap: 8px; margin: 0 0 14px; }
         .hist-candidates[hidden] { display: none; }
         .hist-candidate {
@@ -144,7 +144,7 @@
         .hist-table-wrap { overflow-x: auto; }
         .hist-table { width: 100%; border-collapse: collapse; min-width: 720px; }
         .hist-table th {
-            padding: 12px 14px; text-align: left; font-size: 11px; font-weight: 600;
+            padding: 12px 14px; text-align: left; font-size: 12px; font-weight: 600;
             color: var(--hist-ink-3); letter-spacing: .02em;
             border-bottom: 1px solid var(--hist-line); white-space: nowrap;
         }
@@ -159,16 +159,16 @@
         .hist-row:hover, .hist-row:focus-visible { background: var(--hist-hover); }
         .hist-date { display: flex; flex-direction: column; gap: 1px; }
         .hist-date strong { color: var(--hist-ink); font-weight: 600; font-size: 12px; }
-        .hist-date span { color: var(--hist-ink-3); font-size: 11px; }
+        .hist-date span { color: var(--hist-ink-3); font-size: 12px; }
         /* 手机端把「时长」折叠进日期第二行小字，桌面端仍用独立「时长」列（这里隐藏）。 */
         .hist-date .hist-dur { display: none; }
         .hist-name { color: var(--hist-ink); font-weight: 600; font-size: 13px; }
         .hist-name.is-empty { color: var(--hist-ink-3); font-weight: 500; }
-        .hist-host { display: block; color: var(--hist-ink-3); font-size: 11px; margin-top: 2px; }
+        .hist-host { display: block; color: var(--hist-ink-3); font-size: 12px; margin-top: 2px; }
         .hist-chip {
             display: inline-flex; align-items: center; gap: 6px;
             padding: 2px 9px; border: 1px solid var(--hist-line); border-radius: 999px;
-            background: var(--hist-input); color: var(--hist-ink-2); font-size: 11px; font-weight: 600;
+            background: var(--hist-input); color: var(--hist-ink-2); font-size: 12px; font-weight: 600;
             white-space: nowrap;
         }
         .hist-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--hist-ink-3); }
@@ -187,7 +187,7 @@
         .hist-footbar {
             display: flex; align-items: center; justify-content: space-between; gap: 14px;
             padding: 14px 26px; border-top: 1px solid var(--hist-hair);
-            color: var(--hist-ink-3); font-size: 11px;
+            color: var(--hist-ink-3); font-size: 12px;
         }
 
         /* ── 加载 / 空态 / 错误态 ── */
@@ -212,7 +212,7 @@
         .hist-detail-head { display: flex; align-items: center; gap: 14px; padding: 20px 26px 14px; border-bottom: 1px solid var(--hist-hair); flex-wrap: wrap; }
         .hist-detail-title { min-width: 0; flex: 1 1 320px; }
         .hist-detail-title h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; color: var(--hist-ink); }
-        .hist-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--hist-ink-3); font-size: 11px; }
+        .hist-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--hist-ink-3); font-size: 12px; }
         .hist-detail-meta .hist-sep { width: 1px; height: 11px; background: var(--hist-line); }
         .hist-detail-body { padding: 26px; }
         .hist-detail-body .md-doc { margin: 0; }
@@ -237,7 +237,7 @@
             .hist-table th:nth-child(3), .hist-table td:nth-child(3),
             .hist-table th:nth-child(6), .hist-table td:nth-child(6) { display: none; }
             .hist-date .hist-dur { display: block; margin-top: 2px; color: var(--hist-ink-3);
-                font-size: 10.5px; font-variant-numeric: tabular-nums; }
+                font-size: 12px; font-variant-numeric: tabular-nums; }
             .hist-table { table-layout: fixed; }
             .hist-table th, .hist-table td { padding: 11px 8px; }
             .hist-table th:first-child, .hist-table td:first-child { padding-left: 14px; width: 31%; }
@@ -245,8 +245,8 @@
             .hist-table th:nth-child(4), .hist-table td:nth-child(4) { width: 20%; }
             .hist-table th:last-child, .hist-table td:last-child { padding-right: 14px; width: 16%; }
             .hist-name { font-size: 12.5px; overflow-wrap: anywhere; }
-            .hist-host { font-size: 10.5px; overflow-wrap: anywhere; }
-            .hist-chip { padding: 2px 7px; font-size: 10.5px; }
+            .hist-host { font-size: 12px; overflow-wrap: anywhere; }
+            .hist-chip { padding: 2px 7px; font-size: 12px; }
             .hist-field input[type="search"] { width: 100%; }
             .hist-field { flex: 1 1 100%; }
             .hist-detail-body { padding: 18px; }
@@ -254,14 +254,26 @@
         @media (prefers-reduced-motion: reduce) {
             .hist-row, .hist-state-mark::after { transition: none; animation: none; }
         }
-        /* #234：手机档输入 16px（iOS 聚焦不放大），触控目标 ≥40 */
+        /* #234：手机档输入 16px（iOS 聚焦不放大），触控目标 ≥44（#351） */
         @media (max-width: 820px) {
             input:not([type="checkbox"]):not([type="radio"]), textarea, select {
-                font-size: 16px !important; min-height: 40px !important;
+                font-size: 16px !important; min-height: 44px !important;
             }
-            button, a[role="button"], [role="button"], .kt-btn { min-height: 40px; min-width: 40px; }
+            button, a[role="button"], [role="button"], .kt-btn, .kt-link,
+            .hist-back { min-height: 44px !important; min-width: 44px !important; }
+            .hist-kinds { gap: 8px; }
+        }
+        /* #458/#594：桌面档筛选输入与常用操作补到 44 命中高度。 */
+        @media (min-width: 821px) {
+            input:not([type="checkbox"]):not([type="radio"]), textarea, select,
+            .hist-btn, .hist-kind, .hist-back, .hist-link, #moreBtn { min-height: 44px; }
+            .hist-btn, .hist-kind, .hist-back, .hist-link {
+                display: inline-flex; align-items: center; justify-content: center;
+            }
+            .hist-kinds { gap: 8px; }
         }
     </style>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 <header class="hist-top">
@@ -308,7 +320,7 @@
                         <button class="hist-kind" id="kindTest" type="button" data-kind="test" aria-pressed="false">测试</button>
                     </div>
                 </div>
-                <span class="hist-field-note" id="kindNote">按来源/编号命名近似分类，可能漏判 · 仅筛当前列表</span>
+                <span class="hist-field-note" id="kindNote">按来源/编号命名归类，可能漏判 · 与搜索/分页/导出同源</span>
                 <button class="hist-btn" id="clearBtn" type="button">清除</button>
             </div>
         </div>
@@ -365,7 +377,7 @@
     </section>
 </main>
 
-<script src="/assets/minutes-doc.js"></script>
+<script src="/assets/minutes-doc.js?v=20261216-xiaotai-1"></script>
 <script>
     (function () {
         'use strict';
@@ -377,9 +389,8 @@
             starting: '准备中', live: '进行中', closing: '收尾中',
             closed: '已结束', failed: '失败'
         };
-        // 分类口径（主控批准）：来源/命名里的明确测试标记判为「测试」，其余「正式」。
-        // 只认整词标记，避免把「测试组周会」这类真实会议误判成测试数据。
-        var TEST_MARK = /host-baseline|\bm-test|\bbaseline\b|\btest\b|冒烟/i;
+        // 分类由服务端判定：kind=all|official|test 与 q/date/host 一起下发，
+        // total/列表/分页/导出同源；页面不再本地过滤已载的 50 条。
         var KIND_LABELS = {all: '全部', official: '正式', test: '测试'};
 
         var listView = document.getElementById('listView');
@@ -416,7 +427,7 @@
         var docBox = document.getElementById('doc');
 
         var view = {
-            items: [], total: 0, baseTotal: 0, offset: 0, ready: false, seq: 0,
+            items: [], total: 0, baseTotals: {}, offset: 0, ready: false, seq: 0,
             q: '', date: '', host: '', detailId: '', detailSeq: 0, kind: 'all'
         };
 
@@ -504,11 +515,6 @@
             if (kind !== 'none') tableWrap.hidden = true;
         }
 
-        function isTestMeeting(item) {
-            var text = [item.instance_id, item.meeting_key, item.title].join(' ');
-            return TEST_MARK.test(text);
-        }
-
         // 「无标题记录」：标题为空或去空格后只有 1 个字（如「a」）。
         // 只描述标题状态这个事实，不推断来源（instance_id=default 但标题完整的不算），
         // 不参与「全部/正式/测试」分类，也不改分页/详情/导出。
@@ -516,48 +522,38 @@
             return String(item.title || '').trim().length <= 1;
         }
 
-        function visibleItems() {
-            if (view.kind === 'all') return view.items;
-            var wantTest = view.kind === 'test';
-            return view.items.filter(function (item) {
-                return isTestMeeting(item) === wantTest;
-            });
-        }
-
         function updateFoot() {
-            var shown = visibleItems().length;
-            if (hasFilter() && view.baseTotal) {
+            var base = view.baseTotals[view.kind] || 0;
+            if (hasFilter() && base) {
                 countText.textContent = '共 ' + view.total + ' 场（筛选自 '
-                    + view.baseTotal + ' 场）';
+                    + base + ' 场）';
             } else {
-                countText.textContent = view.total || hasFilter() ? '共 ' + view.total + ' 场会议' : '会议记录';
+                countText.textContent = view.total || hasFilter() || view.kind !== 'all'
+                    ? '共 ' + view.total + ' 场会议' : '会议记录';
             }
             if (!view.items.length) {
                 footText.textContent = '';
-            } else if (view.kind === 'all') {
-                footText.textContent = '已显示 ' + view.items.length + ' / ' + view.total + ' 场';
             } else {
-                footText.textContent = '已载 ' + view.items.length + ' 场 · ' + KIND_LABELS[view.kind] +
-                    ' ' + shown + ' 场';
+                footText.textContent = '已显示 ' + view.items.length + ' / ' + view.total + ' 场';
             }
             moreBtn.hidden = !view.items.length || view.items.length >= view.total;
         }
 
         function renderListState() {
             if (!view.items.length) {
-                if (hasFilter()) {
-                    setListState('empty', '没有匹配的会议',
-                        '当前筛选条件没有匹配的会议。可清除条件或换一个关键词。');
+                var kindName = KIND_LABELS[view.kind];
+                if (view.kind !== 'all' && !hasFilter()) {
+                    // 服务端口径下 total 就是该分类的总数：这里就是「这类没有记录」。
+                    setListState('empty', '还没有「' + kindName + '」分类的会议',
+                        '当前档案里没有归入「' + kindName + '」的会议；可切回「全部」查看其余记录。');
+                } else if (hasFilter()) {
+                    setListState('empty', view.kind === 'all' ? '没有匹配的会议'
+                        : '「' + kindName + '」分类里没有匹配的会议',
+                        '当前筛选条件没有匹配的会议。可清除条件、换一个关键词，或切回「全部」。');
                 } else {
                     setListState('empty', '还没有会议记录',
                         '结束一场会议后，这里会自动出现会议时间、时长与纪要入口。');
                 }
-                return;
-            }
-            if (!visibleItems().length) {
-                // 分类只筛当前已载列表：不能把「这类为 0」说成「没有历史」。
-                setListState('empty', '当前列表里没有「' + KIND_LABELS[view.kind] + '」会议',
-                    '已载 ' + view.items.length + ' 场中没有匹配项；可加载更多，或切回「全部」。');
                 return;
             }
             setListState('none');
@@ -566,7 +562,7 @@
 
         function renderRows() {
             rowsBody.replaceChildren();
-            visibleItems().forEach(function (item) {
+            view.items.forEach(function (item) {
                 var row = node('tr', 'hist-row');
                 row.tabIndex = 0;
                 row.setAttribute('aria-label', (item.title || '未命名会议') + '，' + fmtRange(item) + '，查看纪要');
@@ -632,17 +628,18 @@
             });
         }
 
-        // 链接与列表、导出共享三个服务端条件；分类只筛已载记录，不传给接口。
+        // 链接、列表、分页与导出共用同一组服务端条件：q/date/host/kind。
+        // 分类不再在本地筛已载记录，导出也按当前分类。
         function filterParams() {
             var params = new URLSearchParams();
             FILTERS.forEach(function (key) { if (view[key]) params.set(key, view[key]); });
+            if (view.kind !== 'all') params.set('kind', view.kind);
             return params;
         }
 
         function writeAddress(pushDetail) {
             if (dateInput.validity.badInput) return;
             var params = filterParams();
-            if (view.kind !== 'all') params.set('kind', view.kind);
             if (view.detailId) params.set('id', view.detailId);
             var theme = new URLSearchParams(location.search).get('theme');
             if (theme === 'dark' || theme === 'light') params.set('theme', theme);
@@ -714,9 +711,13 @@
                     if (hasFilter() && FILTERS.some(function (key) {
                         return view[key] && (!payload.filters || payload.filters[key] !== view[key]);
                     })) return blockList('未能确认筛选条件，请刷新重试。');
+                    if (view.kind !== 'all' &&
+                        (!payload.filters || payload.filters.kind !== view.kind)) {
+                        return blockList('未能确认分类条件，请刷新重试。');
+                    }
                     var items = (payload && payload.meetings) || [];
                     view.total = Number((payload && payload.total) || 0);
-                    if (!hasFilter()) view.baseTotal = view.total;
+                    if (!hasFilter()) view.baseTotals[view.kind] = view.total;
                     view.items = view.items.concat(items);
                     view.offset = view.items.length;
                     renderRows();
@@ -744,6 +745,7 @@
             load(true, debounce);
         }
 
+        // 换分类 = 按新 kind 重新拉第一页，绝不再本地筛已载的 50 条。
         function setKind(kind, restoring) {
             if (view.kind === kind) return;
             view.kind = kind;
@@ -751,12 +753,9 @@
             kindButtons.forEach(function (btn) {
                 btn.setAttribute('aria-pressed', btn.dataset.kind === kind ? 'true' : 'false');
             });
-            if (!restoring) writeAddress(false);
-            if (view.ready) {
-                renderRows();
-                renderListState();
-                updateFoot();
-            }
+            if (restoring) return;
+            writeAddress(false);
+            load(true);
         }
 
         // 主持人字段当前没有写入来源：API 报 host_recorded=false 时禁用筛选并写明
@@ -965,7 +964,7 @@
 
         function showList() {
             ++view.detailSeq;
-            var selected = visibleItems().findIndex(function (item) {
+            var selected = view.items.findIndex(function (item) {
                 return (item.meeting_key || item.instance_id) === view.detailId;
             });
             view.detailId = '';
@@ -1000,7 +999,6 @@
             var day = (params.get('date') || '').trim();
             var kind = params.get('kind') || 'all';
             var wanted = (params.get('id') || '').trim();
-            var changed = !view.seq || linkError || view.q !== q || view.host !== host || view.date !== day;
             qInput.value = q;
             hostInput.value = host;
             dateInput.value = day;
@@ -1021,11 +1019,14 @@
             }
             guardLink(error);
             if (error) hostInput.disabled = true;
+            var changed = !view.seq || linkError ||
+                view.q !== q || view.date !== day || view.host !== host ||
+                view.kind !== (error ? 'all' : kind);
             view.q = q;
             view.date = day;
             view.host = host;
             setKind(error ? 'all' : kind, true);
-            if (error || changed) load(true);
+            if (changed) load(true);
             if (wanted && !error) openDetail(wanted, true);
             else if (view.detailId) showList();
         }

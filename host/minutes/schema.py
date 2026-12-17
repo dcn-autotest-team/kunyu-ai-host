@@ -200,46 +200,98 @@ def find_due_text(text):
     return ""
 
 
-_OWNER_PATTERNS = [
-    re.compile(r"(?:由|请|让|叫)([\u4e00-\u9fff·]{2,6})(?:负责|跟进|推进|对接|确认|完成|提交|处理|落实|安排|牵头)"),
-    re.compile(r"([\u4e00-\u9fff·]{2,4})(?:来)?(?:负责|跟进|推进|对接|牵头)(?!人)"),
-    re.compile(r"负责人(?:是|为|：|:)?([\u4e00-\u9fff·]{2,4})"),
-    re.compile(r"([\u4e00-\u9fff·]{2,4})老师(?:负责|跟进|确认)"),
-]
+_NAME = r"([\u4e00-\u9fff·]{2,6}?|[A-Za-z][A-Za-z0-9_.-]{1,30})"
+_WHEN = "|".join(pattern.pattern for pattern in _DATE_PATTERNS)
+_LEAD = rf"\s*(?:老师)?(?:在?(?:{_WHEN})前?)?(?:将|会)?(?:来|继续|先|尽快|按时)?\s*"
+_ACTION = r"(?:负责(?!人(?!员|事|力|才|数))|跟进|推进|对接|牵头)"
+_OTHER_ACTION = r"(?:确认|完成|提交|处理|落实|安排)"
+_OWNER_PATTERNS = (
+    re.compile(rf"(?:由|(?:请|麻烦)(?:安排|让|由)?|让|叫|安排)\s*{_NAME}{_LEAD}(?:{_ACTION}|{_OTHER_ACTION})"),
+    re.compile(rf"^(?:改为|是)?{_NAME}{_LEAD}{_ACTION}"),
+    re.compile(rf"^{_NAME}老师确认"),
+    # "负责人" can be a job title ("由部门负责人审核"), not a name field.
+    re.compile(rf"负责人\s*(?:是|为|:)\s*{_NAME}$"),
+)
+# A direct request ("张三明天提交") can support a proposed model owner;
+# avoid guessing owners for generic fallback text such as "方案完成".
+_MODEL_PATTERNS = _OWNER_PATTERNS + (re.compile(rf"^{_NAME}{_LEAD}{_OTHER_ACTION}"),)
+# A name before the verb is not enough if the sentence leaves the assignment
+# open or withdraws it. Choices between objects ("设备表或纪要") are fine.
+_UNRESOLVED_ASSIGNMENT = re.compile(
+    rf"\?|还是|或.{{0,12}}(?:负责人|{_ACTION})|(?:吗|呢|吧|么)\s*(?:[,。!;]|$)|"
+    r"(?:负责人|人选)\s*(?:是|为|:)?\s*(?:还|尚)?[暂未没待另](?:定|确定|确认|指定|安排|分配)|"
+    r"(?:已|被)(?:撤回|撤销|取消|作废)了?\s*(?:[,。!;]|$)"
+)
+_UNCERTAIN_OWNER = re.compile(
+    r"并非|无需|避免|禁止|严禁|拒绝|撤回|建议|可能|考虑|能否|是否|假如|如果|或|谁|待定|待确认|待分配|尚无|暂无|空缺|没定|没选"
+)
+_NON_NAME = re.compile(
+    r"我|你|您|他|她|咱|自己|大家|各位|某人|这项|这件|这次|说|^请|..[和与及]..|"
+    r"会后|之后|后续|稍后|下次|需要|必须|决定|继续|尽快|及时|抓紧|有人|专人|相关人员|负责人|"
+    r"配合|协助|协调|通知|指定|安排|认真|悉心|密切|直接|统一"
+)
 
 
-def find_owner_text(text):
-    value = norm_text(text)
-    for pattern in _OWNER_PATTERNS:
-        match = pattern.search(value)
-        if match:
-            candidate = re.sub(
-                r"(?:负责|跟进|推进|对接|牵头|确认|完成|提交|处理|落实|安排)$", "", match.group(1)
-            ).strip()
-            if candidate and candidate not in PRONOUN_OWNERS:
-                return candidate
+def _owner_context(text, quote):
+    """Keep negation before a shortened quote and punctuation after it."""
+    if text == quote:
+        return text
+    start = text.find(quote)
+    if start < 0 or text.find(quote, start + 1) >= 0:
+        return ""  # A repeated fragment may refer to opposite assignments.
+    end = start + len(quote)
+    boundaries = ",，。!?！？;；\n"
+    if quote[-1] not in "。!?！？;；\n":
+        tail = re.split(r"[。!！;；\n]", text[end:], maxsplit=1)[0]
+        if _UNRESOLVED_ASSIGNMENT.search(norm_text(tail)):
+            return ""  # "小王负责，还是小林负责" clipped before the comma.
+    if quote[0] not in boundaries:
+        while start and text[start - 1] not in boundaries:
+            start -= 1
+    if quote[-1] not in boundaries:
+        while end < len(text) and text[end] not in boundaries:
+            end += 1
+        end += 1
+    return text[start:end]
+
+
+def _owner_in_clause(clause, patterns):
+    for pattern in patterns:
+        match = pattern.search(clause)
+        if not match:
+            continue
+        name = match.group(1)
+        # Negation in the task itself ("李娜负责处理未完成的任务") is fine.
+        lead = clause[:match.end()]
+        if (_NEGATION_RE.search(lead) or _UNCERTAIN_OWNER.search(lead)
+                or name in PRONOUN_OWNERS or _NON_NAME.search(name) or find_due_text(name)):
+            return ""
+        return name
     return ""
 
 
+def _named_owners(text, patterns=_OWNER_PATTERNS):
+    value = norm_text(str(text or "").replace("\n", "。"))
+    for sentence in re.split(r"(?<=[。!?;])", value):
+        sentence = sentence.strip().rstrip("。!;")
+        if _UNRESOLVED_ASSIGNMENT.search(sentence):
+            continue
+        for clause in sentence.split(","):
+            name = _owner_in_clause(clause.strip(), patterns)
+            if name:
+                yield name
+
+
+def find_owner_text(text):
+    names = set(_named_owners(text))
+    return names.pop() if len(names) == 1 else ""
+
+
 def resolve_owner(raw, source_texts):
-    """Owner must literally appear in the cited source; otherwise 待确认."""
-    owner = norm_text(raw)
-    if owner in PRONOUN_OWNERS or owner == PENDING_OWNER:
-        return PENDING_OWNER
-    if not owner:
-        return PENDING_OWNER
-    candidates = [owner]
-    stripped = re.sub(r"[（(].*?[）)]", "", owner).strip()
-    if stripped and stripped != owner:
-        candidates.append(stripped)
-    for part in re.split(r"[、,，/和及]", owner):
-        part = part.strip()
-        if part and part not in PRONOUN_OWNERS:
-            candidates.append(part)
-    haystack = "\n".join(source_texts or [])
-    for candidate in candidates:
-        if candidate and candidate in haystack:
-            return owner if candidate == owner else candidate
+    """Both model and local candidates need an explicit assignment, not a mention."""
+    owner = re.sub(r"\(.*?\)", "", norm_text(raw)).strip()
+    if owner and any(owner in _named_owners(text, _MODEL_PATTERNS) for text in source_texts or []):
+        return owner
     return PENDING_OWNER
 
 
@@ -376,7 +428,7 @@ def build_item(raw, turns_by_id, agenda_item=None, now=None):
     for ev in evidence:
         turn = turns_by_id.get(str(ev.get("turn_id")))
         if turn:
-            source_texts.append(turn.get("text") or "")
+            source_texts.append(_owner_context(turn.get("text"), ev["quote"]))
     owner = resolve_owner(raw.get("owner") or raw.get("assignee"), source_texts)
     due, due_iso, due_unparsed = parse_due(raw.get("due") or raw.get("deadline"), now=now)
     agenda = agenda_item

@@ -16,15 +16,25 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
-from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
+from host.runner import devices, runner, MINUTES_DIR, LIVE_STATES
 from host.tts_probe import probe_tts
 from host.last_chat import read_last_chat
+from host import translate as caption_translate
 from host.minutes.store import (
-    connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
+    REASON_MAX, close_meeting_row_by_ref, connect, count_minutes_docs,
+    find_minutes_docs, latest_minutes_doc, list_minutes_docs, lookup_markdown,
+    meeting_db_path,
 )
-from server import deck_routes, share_token
-from server import meeting_reconcile
+from host.minutes.timebase import (
+    CST, normalize_window, seconds_between, sql_stamp_epoch, utc_epoch,
+)
+from host.minutes.meeting_titles import agenda_titles, read_title, read_titles
+from server import deck_routes, share_registry, share_token
+from server import meeting_reconcile, wav_rehearsal_routes
+from server.minutes_actions_routes import setup_minutes_actions_routes
 from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
+from server.meeting_routes import _error as _meeting_error
+from server.meeting_routes import _error_summary as _short_error
 from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
 from tts.voice_switch import get_gate as get_voice_switch_gate
@@ -108,6 +118,17 @@ async def _meeting_closed(app: web.Application, sessionid=None,
         except Exception:  # noqa: BLE001
             logger.warning("[HOST] publish closed meeting failed", exc_info=True)
 
+
+async def _finalize_legacy_failed_start(instance_id, was_live, error):
+    """#600: an old-page start that failed must not leave a live meetings row."""
+    if was_live or not instance_id:
+        return
+    try:
+        await asyncio.to_thread(
+            close_meeting_row_by_ref, instance_id,
+            ended_reason=("start_failed: " + _short_error(error))[:REASON_MAX])
+    except Exception as exc:  # noqa: BLE001 — closing the row must not hide the start error
+        logger.warning("[HOST] close failed-start row failed: %s", exc)
 
 
 def _serialize_lifecycle(handler):
@@ -205,11 +226,19 @@ async def start(request):
             event=event,
             start_at=start_at,
         )
-    except ValueError as e:
-        return web.json_response({"code": "invalid", "message": str(e)}, status=400)
-    except Exception as e:
-        logger.exception("[HOST] start failed:")
-        return web.json_response({"code": "internal", "message": str(e)}, status=500)
+    except ValueError as exc:
+        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        logger.warning("[HOST] start rejected error=%s", _short_error(exc))
+        return _meeting_error("invalid", _short_error(exc), 400)
+    except TimeoutError as exc:
+        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        logger.warning("[HOST] start timed out error=%s", _short_error(exc))
+        return _meeting_error("unavailable", "meeting start timed out", 504,
+                              detail=_short_error(exc))
+    except Exception as exc:
+        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        logger.warning("[HOST] start failed error=%s", _short_error(exc))
+        return _meeting_error("internal", _short_error(exc), 500)
     await _meeting_started(request.app, status, params)
     if was_live and old and status.get("sessionid") and status["sessionid"] != old:
         await _cleanup_old_session(request, old)
@@ -364,6 +393,13 @@ async def status(request):
     data = await asyncio.to_thread(runner.status)
     # 换音色请求随状态一起下发：页面 1s 轮询即可弹出确认条，无需另开 SSE。
     data["tts_voice_switch"] = get_voice_switch_gate().snapshot()
+    # #378：管理面可见性——公网入口没配时整条客户分享链路不可用，页面不必猜。
+    data["share_base_configured"] = share_token.public_base_url() is not None
+    # #328 双语字幕：熔断/限额/缓存状态必须在控制面可见，不能只写日志。
+    try:
+        data["translation_circuit"] = caption_translate.get_engine().circuit_status()
+    except Exception:
+        logger.exception("[HOST] translation status unavailable")
     return web.json_response(
         {"code": 0, "data": data},
         headers={"Cache-Control": "no-store"},
@@ -627,8 +663,18 @@ async def last_chat(request):
                              headers={"Cache-Control": "no-store"})
 
 
-@_serialize_lifecycle
 async def feed(request):
+    if request.query.get("mode") == wav_rehearsal_routes.MODE:
+        # Upload/inference has its own lock. Never hold the shared meeting
+        # lifecycle lock while waiting for the optional offline worker.
+        return await wav_rehearsal_routes.upload(request, meeting_live=lambda: bool(
+            runner.brain and runner.brain.state in LIVE_STATES
+        ))
+    return await _feed_legacy(request)
+
+
+@_serialize_lifecycle
+async def _feed_legacy(request):
     """Upload a WAV and start a WAV-mode host run (requires sessionid)."""
     try:
         form = await request.post()
@@ -689,46 +735,32 @@ async def agenda_update(request):
 
 
 MINUTES_LIST_LIMIT = 30
+MINUTES_LIST_MAX_LIMIT = 500     # 单次最多发 500 份；更早的用 q 精确检索
+MINUTES_LIST_MAX_QUERY = 200     # 与 /api/history/meetings 的 q 上限一致
 _MINUTES_FILENAME_BYTES = 255
 
 
-def _minutes_when(text):
-    """把 ISO 串或旧数据里的 Unix 时间戳串解析成 datetime；解析不了返回 None。"""
-    raw = str(text or "").strip()
-    if not raw:
-        return None
-    try:
-        if raw.replace(".", "", 1).isdigit():
-            return datetime.fromtimestamp(float(raw))
-        return datetime.fromisoformat(raw)
-    except (TypeError, ValueError, OSError, OverflowError):
-        return None
-
-
 def _minutes_stamp(row):
-    """纪要排序时间：优先结束时间，其次开始/更新时间。"""
-    for key in ("ended_at", "started_at", "updated_at"):
-        when = _minutes_when(row.get(key))
-        if when:
-            return when.timestamp()
-    return 0.0
+    """纪要排序时间：结束时间 → 生成时间 → 开始时间 → 更新时间。
+
+    与 store._MINUTES_DOC_SOURCE 的 ORDER BY 逐键一致（同一套 UTC epoch 口径），
+    保证目录 latest 与 /api/host/minutes 解析到同一份纪要。
+    """
+    start, end = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+    if end:
+        return end.timestamp()
+    generated = utc_epoch(row.get("generated_at"))
+    if generated:
+        return generated
+    if start:
+        return start.timestamp()
+    return utc_epoch(row.get("updated_at")) or 0.0
 
 
 def _minutes_agenda(raw):
-    """议程标题（来自 meetings.agenda_json），给目录做副标题。"""
-    try:
-        data = json.loads(raw or "[]")
-    except (TypeError, ValueError):
-        return []
-    if not isinstance(data, list):
-        return []
-    titles = []
-    for item in data:
-        title = item.get("title") if isinstance(item, dict) else item
-        text = str(title or "").strip()
-        if text:
-            titles.append(text[:80])
-    return titles
+    """目录副标题单项最多 80 字；搜索始终匹配完整标题。"""
+    return [title[:80] for title in agenda_titles(raw)]
 
 
 def _minutes_item(row):
@@ -737,14 +769,11 @@ def _minutes_item(row):
     if not file_name:
         return None
     ts = _minutes_stamp(row)
-    when = datetime.fromtimestamp(ts) if ts else None
-    started = _minutes_when(row.get("started_at"))
-    ended = _minutes_when(row.get("ended_at"))
-    duration = 0
-    if started and ended:
-        span = (ended - started).total_seconds()
-        if 0 <= span <= 86400:
-            duration = int(span)
+    when = datetime.fromtimestamp(ts, CST) if ts else None
+    start, end = normalize_window(
+        row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+    span = seconds_between(start, end)
+    duration = span if span is not None and span <= 86400 else 0
     return {
         "meeting_id": row.get("meeting_id") or "",
         "title": row.get("title") or "",
@@ -778,14 +807,63 @@ def _minutes_items(rows, limit=MINUTES_LIST_LIMIT):
     return items
 
 
+def _minutes_limit_param(raw):
+    """``limit``：缺省/空白 → (30, False)；1–500 → (n, True)；其余 ValueError。"""
+    text = str(raw).strip() if raw is not None else ""
+    if not text:
+        return MINUTES_LIST_LIMIT, False
+    if not re.fullmatch(r"[0-9]+", text):
+        raise ValueError(f"limit 必须是 1–{MINUTES_LIST_MAX_LIMIT} 的整数")
+    value = int(text)
+    if not 1 <= value <= MINUTES_LIST_MAX_LIMIT:
+        raise ValueError(f"limit 必须是 1–{MINUTES_LIST_MAX_LIMIT} 的整数")
+    return value, True
+
+
+def _minutes_query_param(raw):
+    """``q``：去首尾空白、ASCII 转小写、最多 200 字符；空/全空白 → None。"""
+    text = str(raw or "").strip()[:MINUTES_LIST_MAX_QUERY].lower()
+    return text or None
+
+
 async def minutes_list(request):
-    """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。"""
+    """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。
+
+    ``q`` / ``limit`` 都可选；都不带时响应与旧版逐字节一致（页面现有调用不变）。
+    带任一参数时 data 多一个 ``total``（匹配份数），其余字段与旧版相同。
+    """
     try:
-        rows = await asyncio.to_thread(list_minutes_docs, MINUTES_LIST_LIMIT)
-        items = _minutes_items(rows)
-        return web.json_response({"code": 0, "data": {
-            "dir": str(meeting_db_path()), "items": items,
-        }}, headers={"Cache-Control": "no-store"})
+        limit, limit_given = _minutes_limit_param(request.query.get("limit"))
+    except ValueError as exc:
+        return _minutes_error(400, str(exc))
+    needle = _minutes_query_param(request.query.get("q"))
+    try:
+        if needle is not None:
+            registry = _meeting_registry(request.app)
+            rows = await asyncio.to_thread(
+                find_minutes_docs, needle, registry_root=getattr(registry, "root", None))
+            total = len({str(row.get("md_name") or "") for row in rows})
+        else:
+            rows = await asyncio.to_thread(
+                list_minutes_docs, limit if limit_given else MINUTES_LIST_LIMIT)
+            total = (await asyncio.to_thread(count_minutes_docs)
+                     if limit_given else None)
+        items = _minutes_items(rows, limit)
+        # 历史纪要行的 title 是空串：按 meeting_id 批量读注册表合成（只读，不改库）。
+        missing = [item["meeting_id"] for item in items
+                   if not item["title"] and item["meeting_id"]]
+        if needle is None and missing:
+            registry = _meeting_registry(request.app)
+            root = getattr(registry, "root", None) if registry is not None else None
+            titles = await asyncio.to_thread(read_titles, missing, root)
+            for item in items:
+                if not item["title"]:
+                    item["title"] = titles.get(item["meeting_id"]) or ""
+        data = {"dir": str(meeting_db_path()), "items": items}
+        if needle is not None or limit_given:
+            data["total"] = total
+        return web.json_response({"code": 0, "data": data},
+                                 headers={"Cache-Control": "no-store"})
     except Exception as e:
         logger.exception("[HOST] minutes list failed:")
         return web.json_response(
@@ -801,13 +879,20 @@ def _minutes_error(status, message, code="invalid"):
     )
 
 
+def _minutes_markdown(text, *, meeting_id="", file="", generated_at=""):
+    """纪要正文响应；带来源头，调用方不必再猜正文属于哪一场会。"""
+    headers = {"Cache-Control": "no-store"}
+    if file or meeting_id or generated_at:
+        headers["X-Minutes-Meeting-Id"] = str(meeting_id or "")
+        headers["X-Minutes-File"] = str(file or "")
+        headers["X-Minutes-Generated-At"] = str(generated_at or "")
+    return web.Response(text=text, content_type="text/markdown", headers=headers)
+
+
 async def minutes(request):
     # 指定文件优先：页面从纪要列表点进来时不再只拿“最新一份”
     file_name = request.query.get("file")
-    meeting_id = request.query.get("meeting_id")
-    # 调用方是否显式提供了 meeting_id：显式提供但查不到时必须 404，
-    # 绝不能回退到“最新一份”，否则会跨会议泄漏纪要。
-    explicit_meeting_id = bool(str(meeting_id or "").strip())
+    meeting_id = str(request.query.get("meeting_id") or "").strip()
     if file_name is not None:
         # 显式空值不能回退到最新一场。上限按含扩展名的 UTF-8 字节数计算。
         if (not file_name or any(unicodedata.category(ch) in {"Cc", "Cs"} for ch in file_name)
@@ -816,42 +901,46 @@ async def minutes(request):
             return _minutes_error(400, "invalid file")
         if len(file_name.encode("utf-8")) > _MINUTES_FILENAME_BYTES:
             return _minutes_error(400, f"纪要文件名不能超过 {_MINUTES_FILENAME_BYTES} 字节")
-    else:
-        if not explicit_meeting_id and runner.brain and runner.brain.meeting_id:
-            meeting_id = runner.brain.meeting_id
-        if not explicit_meeting_id and not meeting_id:
-            # 服务重启后 brain 已清空：用库里最新一场会
-            rows = await asyncio.to_thread(list_meetings, 1)
-            if rows:
-                meeting_id = rows[0]["meeting_id"]
+    # default 是历史遗留的共享键（线上实测一个键下 8170 场会），不能当会话标识：
+    # 它与缺省一样，只能解析目录里 latest 的那份“真纪要”。其它显式 meeting_id 语义不变。
+    latest_only = file_name is None and meeting_id in ("", "default")
+    if latest_only:
+        try:
+            doc = await asyncio.to_thread(latest_minutes_doc)
+        except Exception as exc:
+            logger.warning("[HOST] minutes latest read failed: %s", exc)
+            return _minutes_error(503, "纪要暂时不可用", "unavailable")
+        if doc:
+            return _minutes_markdown(
+                str(doc.get("markdown") or ""),
+                meeting_id=doc.get("meeting_id") or "",
+                file=doc.get("md_name") or "",
+                generated_at=doc.get("generated_at") or "",
+            )
+        # 没有任何纪要：明确 404，绝不退回磁盘上的历史 Markdown。
+        return _minutes_error(404, "还没有已生成纪要的会议", "minutes_not_found")
+    if file_name is None:
+        # 显式非 default 的 meeting_id：只认这一场，查不到必须 404。
+        try:
+            text = await asyncio.to_thread(lookup_markdown, meeting_id=meeting_id)
+        except Exception as exc:
+            logger.warning("[HOST] minutes db read failed: %s", exc)
+            text = ""
+        if text:
+            return _minutes_markdown(text)
+        return _minutes_error(404, "minutes not found", "not_found")
+    # 显式 file：先查库，再兼容改造前留下的 Markdown 文件。
     try:
-        text = await asyncio.to_thread(
-            lookup_markdown,
-            md_name=file_name or None,
-            meeting_id=None if file_name else meeting_id,
-        )
+        text = await asyncio.to_thread(lookup_markdown, md_name=file_name)
     except Exception as exc:
         logger.warning("[HOST] minutes db read failed: %s", exc)
         text = ""
     if text:
-        return web.Response(
-            text=text, content_type="text/markdown",
-            headers={"Cache-Control": "no-store"},
-        )
-    # 显式指定了 meeting_id 却查不到纪要：直接 404，不回退最新一份。
-    if explicit_meeting_id and not file_name:
-        return _minutes_error(404, "minutes not found", "not_found")
-    # 兼容改造前留下的 Markdown 文件。直接读，避免先检查存在性再读取。
+        return _minutes_markdown(text)
     try:
-        if file_name:
-            path = MINUTES_DIR / file_name
-            if path.resolve().parent != MINUTES_DIR.resolve():
-                return _minutes_error(400, "invalid file")
-        else:
-            latest = latest_minutes_path()
-            if not latest:
-                return _minutes_error(404, "minutes not ready")
-            path = Path(latest)
+        path = MINUTES_DIR / file_name
+        if path.resolve().parent != MINUTES_DIR.resolve():
+            return _minutes_error(400, "invalid file")
         text = await asyncio.to_thread(path.read_text, encoding="utf-8")
     except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
         return _minutes_error(404, "minutes not ready")
@@ -860,10 +949,7 @@ async def minutes(request):
             return _minutes_error(400, "纪要文件名过长")
         logger.warning("[HOST] minutes file read failed: %s", type(exc).__name__)
         return _minutes_error(503, "纪要暂时不可用", "unavailable")
-    return web.Response(
-        text=text, content_type="text/markdown",
-        headers={"Cache-Control": "no-store"},
-    )
+    return _minutes_markdown(text)
 
 
 # ── 会后客户查看：单场只读分享 ───────────────────────────────────
@@ -899,11 +985,13 @@ _PAGE_RE = re.compile(r"[1-9][0-9]?")
 _MEDIA_HEADERS = {**_SHARE_PAGE_HEADERS, "X-Content-Type-Options": "nosniff"}
 
 
-def _share_error(code: str, message: str, status: int, meeting=None) -> web.Response:
+def _share_error(code: str, message: str, status: int, meeting=None,
+                 extra: dict | None = None) -> web.Response:
     """公开分享错误体：同时给 ok/error 与既有 code/message，客户端契约统一。
 
     meeting 只用于 minutes_not_found：调用方仅回显 title/started_at/ended_at/host
-    这四个只读字段，绝不带正文、转写或路径。
+    这四个只读字段，绝不带正文、转写或路径。extra 用于只读状态位（如
+    ``share_base_configured``），不得带配置值或凭证。
     """
     body = {
         "ok": False,
@@ -911,6 +999,8 @@ def _share_error(code: str, message: str, status: int, meeting=None) -> web.Resp
         "message": message,
         "error": {"code": code, "message": message},
     }
+    if extra:
+        body.update(extra)
     if meeting is not None:
         body["meeting"] = meeting
     return web.json_response(
@@ -918,20 +1008,55 @@ def _share_error(code: str, message: str, status: int, meeting=None) -> web.Resp
     )
 
 
-def _share_token_meeting(request):
-    """公开媒体共用 token 前置：返回 (meeting_id, None) 或 (None, error)。
+def _share_actor(request) -> str:
+    """管理动作的凭据来源（#182 的审计口径）；不记录 IP 或令牌本身。"""
+    if request.headers.get("X-Control-Token"):
+        return "token-header"
+    if request.query.get("token"):
+        return "token-query"
+    if request.cookies.get("kunyu_control_token_v1"):
+        return "token-cookie"
+    return "no-token-intranet"
 
-    与 public_minutes 同语义：无效/过期/篡改统一 404，不泄露会议是否存在。
-    """
+
+def _share_registry_unavailable(message: str = "分享管理暂时不可用") -> web.Response:
+    """注册表故障的显式 503：绝不降级成“空列表/未撤销”。"""
+    return _share_error("share_registry_unavailable", message, 503)
+
+
+def _share_token_parsed(request):
+    """公开 token 的验签前置：返回 (parsed, None) 或 (None, error)。"""
     if not share_token.configured():
         return None, _share_error("share_unavailable", "分享链接未配置", 503)
     parsed = share_token.parse_share_token(request.match_info.get("token", ""))
     if not parsed:
+        # 无效/过期/篡改统一同一句，不泄露失败原因或会议是否存在。
         return None, _share_error("invalid_token", "链接无效或已过期", 404)
-    return parsed["meeting_id"], None
+    return parsed, None
 
 
-def _share_meeting(meeting_id: str):
+async def _share_token_access(request):
+    """公开页面与单场媒体共用：验签 + 查注册表撤销状态（不计数）。
+
+    返回 (parsed, None) 或 (None, error)。注册表不可用 fail closed（503），
+    不把“查不到”当成“未撤销”。
+    """
+    parsed, err = _share_token_parsed(request)
+    if err is not None:
+        return None, err
+    token = request.match_info.get("token", "")
+    try:
+        revoked = await asyncio.to_thread(share_registry.is_revoked, token)
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] share registry revoked check failed: %s", exc)
+        return None, _share_registry_unavailable("分享链接暂时不可用")
+    if revoked:
+        return None, _share_error(
+            "share_revoked", "链接已失效，请联系主持人重新获取", 410)
+    return parsed, None
+
+
+def _share_meeting(meeting_id: str, registry_root=None):
     """读单场：Markdown + 该场元信息（同一 meeting_id 只取最新一次运行）。"""
     text = lookup_markdown(meeting_id=meeting_id)
     meta = {}
@@ -950,10 +1075,13 @@ def _share_meeting(meeting_id: str):
             meta = dict(row)
     except Exception:  # noqa: BLE001 - 元信息缺失不影响正文分享
         logger.warning("[HOST] share minutes meta read failed", exc_info=True)
+    if meta and not meta.get("title"):
+        # 历史行 title 为空串：只读合成注册表标题，不改库、不编造。
+        meta["title"] = read_title(meeting_id, registry_root)
     return meta, text
 
 
-def _share_meeting_echo(meeting_id: str):
+def _share_meeting_echo(meeting_id: str, registry_root=None):
     """minutes_not_found 的只读回显：meetings 表最近一次运行的 title/起止时间。
 
     只查 meetings 元数据（不碰 minutes_docs/turns/items/markdown、不拼路径）；
@@ -965,20 +1093,26 @@ def _share_meeting_echo(meeting_id: str):
             row = conn.execute(
                 "SELECT title, started_at, ended_at FROM meetings "
                 "WHERE meeting_id=? "
-                "ORDER BY COALESCE(updated_at, created_at, '') DESC, meeting_key DESC "
+                f"ORDER BY COALESCE({sql_stamp_epoch('updated_at')}, "
+                f"{sql_stamp_epoch('created_at')}) DESC, meeting_key DESC "
                 "LIMIT 1", (meeting_id,),
             ).fetchone()
         finally:
             conn.close()
-        return dict(row) if row else None
+        if not row:
+            return None
+        meta = dict(row)
+        if not meta.get("title"):
+            meta["title"] = read_title(meeting_id, registry_root)
+        return meta
     except Exception:  # noqa: BLE001 - 回显元信息失败不影响错误码与隐私边界
         logger.warning("[HOST] share minutes 404 meta read failed", exc_info=True)
         return None
 
 
-def _share_expires_iso(exp_ms: int) -> str:
+def _share_iso(ms: int) -> str:
     return (
-        datetime.fromtimestamp(exp_ms / 1000, tz=timezone.utc)
+        datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
         .isoformat(timespec="seconds")
         .replace("+00:00", "Z")
     )
@@ -990,23 +1124,20 @@ async def public_minutes(request):
     200 带 meeting.title（无标题给空串，不伪造）；minutes_not_found 404 只对
     已验签 token 回显该 meeting_id 的 title/started_at/ended_at/host，不带正文。
     """
-    if not share_token.configured():
-        return _share_error(
-            "share_unavailable", "分享链接未配置", 503,
-        )
-    parsed = share_token.parse_share_token(request.match_info.get("token", ""))
-    if not parsed:
-        # 无效/过期/篡改统一同一句，不泄露失败原因或会议是否存在。
-        return _share_error("invalid_token", "链接无效或已过期", 404)
+    parsed, err = await _share_token_access(request)
+    if err is not None:
+        return err
     try:
-        meta, text = await asyncio.to_thread(_share_meeting, parsed["meeting_id"])
+        meta, text = await asyncio.to_thread(
+            _share_meeting, parsed["meeting_id"], _share_meetings_root(request.app))
     except Exception:  # noqa: BLE001 - DB 暂不可用时给受控 503，不回显异常
         logger.exception("[HOST] public minutes read failed")
         return _share_error("unavailable", "纪要暂时不可用", 503)
     if not text:
         # 只回显会议元信息；没有 meetings 行时保持原 404 体（不伪造标题/时间）。
         echo_meta = await asyncio.to_thread(
-            _share_meeting_echo, parsed["meeting_id"])
+            _share_meeting_echo, parsed["meeting_id"],
+            _share_meetings_root(request.app))
         echo = None
         if echo_meta:
             try:
@@ -1028,6 +1159,16 @@ async def public_minutes(request):
             _share_meeting_host, request.app, parsed["meeting_id"])
     except Exception:  # noqa: BLE001 - 主持人缺失不影响纪要正文
         host = None
+    try:
+        visit = await asyncio.to_thread(
+            share_registry.record_visit, request.match_info.get("token", ""),
+            parsed["meeting_id"], parsed["exp_ms"])
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] share registry visit failed: %s", exc)
+        return _share_registry_unavailable("分享链接暂时不可用")
+    if not visit["allowed"]:
+        return _share_error(
+            "share_revoked", "链接已失效，请联系主持人重新获取", 410)
     return web.json_response({"ok": True, "code": 0, "data": {
         "meeting": {
             "id": parsed["meeting_id"],
@@ -1164,9 +1305,10 @@ async def public_minutes_recording(request):
     只认 registry 里本场的 program_session_id；文件尚未落盘（录制中或失败）一律
     404，不等待、不新建录制。响应不回显路径/会话 id/其它会议信息。
     """
-    meeting_id, err = _share_token_meeting(request)
+    parsed, err = await _share_token_access(request)
     if err is not None:
         return err
+    meeting_id = parsed["meeting_id"]
     path = None
     try:
         pid = await asyncio.to_thread(
@@ -1186,9 +1328,10 @@ async def public_minutes_recording(request):
 
 async def public_minutes_deck(request):
     """GET .../deck：本场 PPT 元信息 + token 作用域内的页图地址。"""
-    meeting_id, err = _share_token_meeting(request)
+    parsed, err = await _share_token_access(request)
     if err is not None:
         return err
+    meeting_id = parsed["meeting_id"]
     try:
         deck = await asyncio.to_thread(_share_deck_meta, meeting_id)
     except Exception:  # noqa: BLE001 - DB 暂不可用：受控 503，不回显异常
@@ -1206,9 +1349,10 @@ async def public_minutes_deck(request):
 
 async def public_minutes_deck_page(request):
     """GET .../deck/<n>.jpg：按同一 token→deck 映射校验页码后服务页图。"""
-    meeting_id, err = _share_token_meeting(request)
+    parsed, err = await _share_token_access(request)
     if err is not None:
         return err
+    meeting_id = parsed["meeting_id"]
     page = request.match_info.get("page", "")
     if not _PAGE_RE.fullmatch(page):
         return _share_error("deck_page_not_found", "演示资料页不存在", 404)
@@ -1249,59 +1393,149 @@ async def public_bgm(request):
 
 
 async def minutes_share(request):
-    """GET /api/host/minutes/share?meeting_id=...：操作员签发单场分享链接。"""
+    """GET /api/host/minutes/share?meeting_id=...&expires_days=1|7。
+
+    签发时登记进分享注册表（撤销/访问统计从此可用）；返回 share_url、
+    expires_at 与 share_id（id 只用于管理接口，不是凭证）。
+    """
     meeting_id = str(request.query.get("meeting_id") or "").strip()
     if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
-        return web.json_response(
-            {"ok": False, "code": "invalid", "message": "meeting_id 无效",
-             "error": {"code": "invalid", "message": "meeting_id 无效"}}, status=400,
-            headers={"Cache-Control": "no-store"},
-        )
+        return _share_error("invalid", "meeting_id 无效", 400)
+    raw_days = request.query.get("expires_days")
+    ttl_sec = None
+    if raw_days is not None:
+        presets = {str(day) for day in share_token.EXPIRY_PRESETS_DAYS}
+        if raw_days not in presets:
+            return _share_error(
+                "invalid_expiry", "expires_days 只支持 1 / 7 天", 400)
+        ttl_sec = int(raw_days) * 24 * 3600
     if not share_token.configured():
-        return web.json_response(
-            {"ok": False, "code": "share_unavailable", "message": "分享链接未配置",
-             "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
-            headers={"Cache-Control": "no-store"},
-        )
+        return _share_error("share_unavailable", "分享链接未配置", 503)
     text = await asyncio.to_thread(lookup_markdown, meeting_id=meeting_id)
     if not text:
-        return web.json_response(
-            {"ok": False, "code": "minutes_not_found", "message": "纪要不存在或尚未生成",
-             "error": {"code": "minutes_not_found", "message": "纪要不存在或尚未生成"}}, status=404,
-            headers={"Cache-Control": "no-store"},
+        return _share_error(
+            "minutes_not_found", "纪要不存在或尚未生成", 404)
+    # #253：分享链接必须基于显式配置的公网入口；绝不回退请求 Host，也不借用
+    # 入口来源配置。在 mint/登记之前检查，避免列表里出现从未交付的“幽灵链接”。
+    # #378：对终端用户只给稳定 code + 面向用户文案；变量名进服务端 WARNING，
+    # 状态位让页面/管理员判断“是不是没配”。
+    base, base_problem = share_token.public_base()
+    if not base:
+        share_token.warn_public_base_once(base_problem or "invalid")
+        return _share_error(
+            "share_base_unconfigured",
+            "分享链接未开通：管理员需先配置公网入口",
+            503,
+            extra={"share_base_configured": False},
         )
-    token = share_token.mint_share_token(meeting_id)
+    token = share_token.mint_share_token(meeting_id, ttl_sec=ttl_sec)
     parsed = share_token.parse_share_token(token) if token else None
     if not token or not parsed:
-        return web.json_response(
-            {"ok": False, "code": "share_unavailable", "message": "分享链接未配置",
-             "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
-            headers={"Cache-Control": "no-store"},
-        )
-    # #253：分享链接必须基于显式配置的公网入口；绝不回退到请求 Host
-    # （内网/回环签发会把 127.0.0.1:8010 发给客户，链接必然打不开）。
-    base = share_token.public_base_url()
-    if not base:
-        return _share_error(
-            "share_unavailable",
-            "分享链接未配置公网入口 KUNYU_PUBLIC_BASE_URL，拒绝签发",
-            503,
-        )
-    # #182：签发是把纪要送出内网的动作，必须能追溯是谁签的。没有用户体系时
-    # 记录凭据来源与来源地址，便于审计；令牌本身不落日志。
-    if request.headers.get("X-Control-Token"):
-        actor = "token-header"
-    elif request.query.get("token"):
-        actor = "token-query"
-    elif request.cookies.get("kunyu_control_token_v1"):
-        actor = "token-cookie"
-    else:
-        actor = "no-token-intranet"
-    logger.warning("[HOST] minutes share issued meeting_id=%s actor=%s peer=%s expires=%s",
-                   meeting_id, actor, request.remote, _share_expires_iso(parsed["exp_ms"]))
+        return _share_error("share_unavailable", "分享链接未配置", 503)
+    actor = _share_actor(request)
+    try:
+        record = await asyncio.to_thread(
+            share_registry.register, token, meeting_id, parsed["exp_ms"],
+            created_by=actor)
+    except share_registry.ShareRegistryError as exc:
+        # 登记失败就不交付链接：不能给出一张撤销不了的分享链接。
+        logger.warning("[HOST] minutes share register failed: %s", exc)
+        return _share_registry_unavailable("分享链接暂时不可用，未签发")
+    # #182：签发是把纪要送出内网的动作，必须能追溯是谁签的；令牌本身不落日志。
+    logger.warning(
+        "[HOST] minutes share issued meeting_id=%s share_id=%s actor=%s "
+        "peer=%s expires=%s", meeting_id, record["share_id"], actor,
+        request.remote, _share_iso(parsed["exp_ms"]))
     return web.json_response({"ok": True, "code": 0, "data": {
         "share_url": f"{base}/after-meeting.html?t={quote(token, safe='')}",
-        "expires_at": _share_expires_iso(parsed["exp_ms"]),
+        "expires_at": _share_iso(parsed["exp_ms"]),
+        "id": record["share_id"],
+    }}, headers={"Cache-Control": "no-store"})
+
+
+_SHARE_LIST_LIMIT = 50
+
+
+def _share_link_item(record: dict, now_ms: int) -> dict:
+    """注册表行 → 管理接口字段（不回传 token_hash，页面拿不到凭证）。"""
+    revoked_at = record.get("revoked_at_ms")
+    expires_at = record.get("expires_at_ms")
+    if revoked_at is not None:
+        status = "revoked"
+    elif expires_at is not None and expires_at <= now_ms:
+        status = "expired"
+    else:
+        status = "active"
+    last_visit = record.get("last_visit_at_ms")
+    return {
+        "id": record["share_id"],
+        "meeting_id": record["meeting_id"],
+        "created_at": _share_iso(record["created_at_ms"]),
+        "expires_at": _share_iso(expires_at) if expires_at is not None else None,
+        "created_by": record.get("created_by") or "",
+        "origin": record.get("origin") or "issued",
+        "revoked_at": _share_iso(revoked_at) if revoked_at is not None else None,
+        "visits": int(record.get("visits") or 0),
+        "last_visit_at": _share_iso(last_visit) if last_visit is not None else None,
+        "status": status,
+    }
+
+
+async def minutes_share_list(request):
+    """GET /api/host/minutes/share/list?meeting_id=...：本场链接与访问统计。"""
+    meeting_id = str(request.query.get("meeting_id") or "").strip()
+    if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
+        return _share_error("invalid", "meeting_id 无效", 400)
+    try:
+        rows = await asyncio.to_thread(
+            share_registry.list_links, meeting_id, _SHARE_LIST_LIMIT)
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] minutes share list failed: %s", exc)
+        return _share_registry_unavailable()
+    now_ms = int(time.time() * 1000)
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "meeting_id": meeting_id,
+        "items": [_share_link_item(row, now_ms) for row in rows],
+    }}, headers={"Cache-Control": "no-store"})
+
+
+async def minutes_share_revoke(request):
+    """POST /api/host/minutes/share/revoke {"meeting_id","id"}：立即失效。
+
+    重复撤销幂等：第二次仍 200，already_revoked=true，revoked_at 保持第一次。
+    """
+    try:
+        raw = await request.text()
+        body = json.loads(raw) if raw.strip() else None
+    except (ValueError, TypeError):
+        body = None
+    if not isinstance(body, dict):
+        return _share_error("invalid", "请求体必须是 JSON 对象", 400)
+    meeting_id = str(body.get("meeting_id") or "").strip()
+    share_id = str(body.get("id") or "").strip()
+    if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
+        return _share_error("invalid", "meeting_id 无效", 400)
+    if not share_registry.SHARE_ID_RE.fullmatch(share_id):
+        return _share_error("invalid", "分享链接 id 无效", 400)
+    try:
+        result = await asyncio.to_thread(
+            share_registry.revoke, share_id, meeting_id)
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] minutes share revoke failed: %s", exc)
+        return _share_registry_unavailable()
+    if not result["found"]:
+        return _share_error("share_not_found", "分享链接不存在", 404)
+    record = result["record"]
+    logger.warning(
+        "[HOST] minutes share revoked meeting_id=%s share_id=%s actor=%s "
+        "already=%s", meeting_id, share_id, _share_actor(request),
+        result["already_revoked"])
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "id": share_id,
+        "meeting_id": meeting_id,
+        "revoked_at": _share_iso(record["revoked_at_ms"]),
+        "already_revoked": result["already_revoked"],
+        "status": "revoked",
     }}, headers={"Cache-Control": "no-store"})
 
 
@@ -1574,6 +1808,7 @@ async def cache_coverage(request):
 
 
 def setup_host_routes(app):
+    wav_rehearsal_routes.setup(app)
     app.setdefault(_lifecycle_lock, asyncio.Lock())
     app.router.add_get("/api/host/voices", voices)
     app.router.add_get("/api/host/tts-probe", tts_probe)
@@ -1596,9 +1831,13 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/agenda", agenda_update)
     app.router.add_get("/api/host/devices", list_devices)
     app.router.add_get("/api/host/audio", audio_ws)
+    app.router.add_get("/api/host/feed", wav_rehearsal_routes.availability)
     app.router.add_post("/api/host/feed", feed)
     app.router.add_get("/api/host/minutes/list", minutes_list)
     app.router.add_get("/api/host/minutes/share", minutes_share)
+    app.router.add_get("/api/host/minutes/share/list", minutes_share_list)
+    app.router.add_post("/api/host/minutes/share/revoke", minutes_share_revoke)
+    setup_minutes_actions_routes(app)
     app.router.add_get("/api/host/minutes", minutes)
     app.router.add_get("/api/public/minutes/{token}", public_minutes)
     app.router.add_get("/api/public/minutes/{token}/recording",

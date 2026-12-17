@@ -57,6 +57,7 @@ except Exception:
     pass
 
 from utils.llm_compat import thinking_off_extra_body  # noqa: E402
+from scripts.gate_log_parse import parse_log_line  # noqa: E402
 
 API = os.getenv("BENCH_API", "https://127.0.0.1:8010").rstrip("/")
 ASR_URL = os.getenv("HOST_ASR_URL", "http://127.0.0.1:18800").rstrip("/")
@@ -80,6 +81,22 @@ def read_config() -> dict:
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def baseline_voice(cfg: dict) -> str:
+    """Voice used by every TTS baseline call (same fallback as the request body)."""
+    return str(cfg.get("REF_FILE") or "zh_female_ref1").strip()
+
+
+def write_baseline_meta(report_dir: Path, voice: str | None) -> dict:
+    """Write the baseline voice sidecar next to the component JSONs."""
+    meta = {
+        "schema": "kunyu.baseline_meta.v1",
+        "voice": str(voice).strip() if voice else None,
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    write_json(Path(report_dir) / "meta.json", meta)
+    return meta
 
 
 def stats(values) -> dict:
@@ -431,9 +448,10 @@ def parse_wav_stream(header: bytes, fallback_rate: int):
 
 
 def tts_stream(text: str, cfg: dict, save_24k: Path | None = None) -> dict:
+    voice = baseline_voice(cfg)
     body = {
         "input": text,
-        "voice": cfg.get("REF_FILE") or "zh_female_ref1",
+        "voice": voice,
         "response_format": cfg.get("omni_tts_format", "wav"),
         "speed": 1.0,
         "language": cfg.get("omni_tts_language", "Chinese"),
@@ -513,6 +531,7 @@ def tts_stream(text: str, cfg: dict, save_24k: Path | None = None) -> dict:
 
 def run_tts(reps: int = 3) -> dict:
     cfg = read_config()
+    voice = baseline_voice(cfg)
     media = MEDIA / "tts"
     # warmup, not measured
     warm = tts_stream("预热。", cfg)
@@ -555,7 +574,8 @@ def run_tts(reps: int = 3) -> dict:
     return {
         "endpoint": f"{TTS_URL}/v1/audio/speech",
         "model_health": current_env().get("health", {}).get("tts_8002"),
-        "request": {"voice": cfg.get("REF_FILE"), "task_type": cfg.get("omni_tts_task_type"),
+        "voice": voice,
+        "request": {"voice": voice, "task_type": cfg.get("omni_tts_task_type"),
                     "language": cfg.get("omni_tts_language"),
                     "initial_codec_chunk_frames": cfg.get("omni_tts_initial_codec_chunk_frames"),
                     "prebuffer_sec": cfg.get("omni_tts_prebuffer_sec")},
@@ -768,12 +788,10 @@ def ensure_idle() -> dict:
     return status
 
 
-TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d+) - .* - (INFO|WARNING|ERROR) - (.*)$")
-
-
 def _server_log_tz():
     """kunyu-app 用 TZ=Asia/Shanghai 写日志，门禁进程通常跑在 UTC。
 
+    只用于无时区的旧格式时间戳；ISO-8601 行自带偏移，不经过这里。
     不显式换算会把日志 epoch 当成 UTC，和录屏/feed 的客户端 epoch 差 8 小时
     （2026-12-08 e2e.opening_audio 报 28801s 就是这个原因）。
     """
@@ -791,14 +809,11 @@ _LOG_TZ = _server_log_tz()
 def parse_server_log(text: str) -> list[dict]:
     events = []
     for line in text.splitlines():
-        m = TS_RE.match(line)
-        if not m:
+        parsed = parse_log_line(line, default_tz=_LOG_TZ)
+        if parsed is None:
             continue
-        ts_s, level, msg = m.groups()
-        dt = datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S,%f")
-        if _LOG_TZ is not None:
-            dt = dt.replace(tzinfo=_LOG_TZ)
-        epoch = dt.timestamp()
+        level, msg = parsed.level, parsed.msg
+        epoch = parsed.t
         ev = {"t": round(epoch, 3), "level": level, "msg": msg}
         mm = re.match(r"OmniTTS first chunk latency: (\d+\.\d+)s", msg)
         if mm:
@@ -840,6 +855,80 @@ def _first_audio_after(rms_per_sec: list[dict], record_start_epoch: float, after
     return None, None
 
 
+RTP_TIMESTAMP_MODULUS = 1 << 32
+
+
+def _frame_seconds(frame: dict) -> float:
+    rate = float(frame.get("sample_rate") or 0)
+    samples = float(frame.get("samples") or 0)
+    return samples / rate if rate > 0 and samples > 0 else 0.02
+
+
+def _silent_frame(frame: dict) -> bool:
+    """rms==0 and no sample above the threshold: the stale drain signature."""
+    return (frame.get("first_above_threshold_sample") is None
+            and float(frame.get("rms") or 0.0) == 0.0)
+
+
+def _receiver_onset(frames: list[dict], start_ns: int, end_ns: int) -> dict:
+    """Audible onset in one receiver speech interval, with its stale head.
+
+    A sentence can open with the previous line's tail drain: frames the receiver
+    still holds whose RTP pts belongs to the previous grid. aiortc
+    (JitterBuffer capacity=16, prefetch=4) replays them before this sentence's
+    packets, so 0.02-0.32 s of the previous line's silence sits inside this
+    interval's clock. That silence is not this response's audio: onset is the
+    first audible sample, ``head_ns`` reports the stale playout so callers
+    charge latency to the response itself, and ``speech_start_to_first_audible``
+    keeps the raw interval visible.
+
+    Attribution: RTP pts decides which frames belong to this sentence when every
+    frame in the interval carries one (the stale head ends at the grid jump).
+    Otherwise the contiguous inaudible prefix is the head (drain frames have
+    rms==0 and no sample above the threshold).
+    """
+    span = [f for f in frames if start_ns <= f["received_ns"] < end_ns]
+
+    onset = None
+    for f in span:
+        sample = f.get("first_above_threshold_sample")
+        rate = f.get("sample_rate") or 0
+        if sample is None or rate <= 0 or not 0 <= sample < (f.get("samples") or 0):
+            continue
+        candidate = f["received_ns"] + round(sample / rate * 1e9)
+        if candidate < end_ns:
+            onset = candidate
+            break
+
+    pts_ok = bool(span) and all(
+        isinstance(f.get("pts"), int) and (f.get("sample_rate") or 0) > 0 for f in span)
+    head, head_pts = [], "none"
+    if pts_ok:
+        prev = None
+        for index, f in enumerate(span):
+            if prev is not None:
+                ticks = round(_frame_seconds(prev) * prev["sample_rate"])
+                if (f["pts"] - prev["pts"]) % RTP_TIMESTAMP_MODULUS > ticks:
+                    head, head_pts = span[:index], "previous_grid"
+                    break
+            prev = f
+        else:
+            head_pts = "current_grid"
+    else:
+        prefix = []
+        for f in span:
+            if not _silent_frame(f):
+                break
+            prefix.append(f)
+        if prefix:
+            head, head_pts = prefix, "unknown"
+
+    head_ns = 0
+    if head:
+        head_ns = int(round(head[-1]["received_ns"] - start_ns + _frame_seconds(head[-1]) * 1e9))
+    return {"onset_ns": onset, "head_ns": head_ns, "head_frames": len(head), "head_pts": head_pts}
+
+
 def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
     """Attribute an onset only inside a unique, closed receiver speech interval."""
     feed = int(cap["feed_sent_ns"])
@@ -861,18 +950,6 @@ def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
                 intervals[tid] = (a, b["received_ns"])
 
     frames = sorted(cap.get("frames") or [], key=lambda f: f["received_ns"])
-    def first_audio(start, end):
-        for f in frames:
-            t, sample = f["received_ns"], f.get("first_above_threshold_sample")
-            rate = f.get("sample_rate") or 0
-            if t >= end:
-                break
-            if t < start or sample is None or not 0 <= sample < (f.get("samples") or 0) or rate <= 0:
-                continue
-            onset = t + round(sample / rate * 1e9)
-            if onset < end:
-                return onset
-        return None
 
     # A receiver start for a different trace invalidates the attribution from
     # that point, even if the second trace never delivered an end marker.
@@ -889,6 +966,9 @@ def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
         src = max(prev, key=lambda x: float(x["t"])) if prev and kind != "opening" else None
         src_time = to_ns(src["t"]) if src else feed
         row = {"kind": kind, "final_to_audio_s": None, "speech_start_to_audio_s": None,
+               "speech_start_to_first_audible_s": None, "final_to_speech_start_s": None,
+               "stale_head_s": None, "stale_head_frames": None, "stale_head_pts": None,
+               "onset_missing": False,
                "transcript": ((src or {}).get("text") or "")[:30]}
         if kind != "opening":
             rows.append(row)
@@ -923,16 +1003,36 @@ def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
             continue
         tid, start, end = candidates[0]
         used.add(tid)
-        onset = first_audio(start, end)
-        if onset is None:
+        onset_info = _receiver_onset(frames, start, end)
+        if onset_info["onset_ns"] is None:
+            if kind != "opening":
+                row["onset_missing"] = True
             continue
+        onset = onset_info["onset_ns"]
+        head_ns = onset_info["head_ns"]
         if kind == "opening":
             opening = {"first_audio_s": round((onset - feed) / 1e9, 3)}
         else:
-            row.update(final_to_audio_s=round((onset - src_time) / 1e9, 3),
-                       speech_start_to_audio_s=round((onset - start) / 1e9, 3))
+            row.update(
+                # 上一句 tail drain 的数字静音停在本句头部（pts 属上句网格、
+                # rms==0），不是本句的音频：从首个可听帧起算，并把这段静音
+                # 单独报出来，原始区间仍可在 speech_start_to_first_audible_s 看到。
+                final_to_audio_s=round((onset - src_time - head_ns) / 1e9, 3),
+                speech_start_to_audio_s=round((onset - start - head_ns) / 1e9, 3),
+                speech_start_to_first_audible_s=round((onset - start) / 1e9, 3),
+                final_to_speech_start_s=round((start - src_time) / 1e9, 3),
+                stale_head_s=round(head_ns / 1e9, 3),
+                stale_head_frames=onset_info["head_frames"],
+                stale_head_pts=onset_info["head_pts"],
+            )
     return {"clock": "receiver_monotonic_ns", "opening_from_feed_s": opening,
-            "final_to_audio_s": stats(r["final_to_audio_s"] for r in rows), "per_action": rows}
+            "final_to_audio_s": stats(r["final_to_audio_s"] for r in rows),
+            "speech_start_to_audio_s": stats(r["speech_start_to_audio_s"] for r in rows),
+            "speech_start_to_first_audible_s": stats(r["speech_start_to_first_audible_s"] for r in rows),
+            "final_to_speech_start_s": stats(r["final_to_speech_start_s"] for r in rows),
+            "stale_head_s": stats(r["stale_head_s"] for r in rows),
+            "missing_onset": sum(1 for r in rows if r["onset_missing"]),
+            "per_action": rows}
 
 
 def run_e2e(reps: int = 1) -> dict:
@@ -1302,6 +1402,15 @@ def main() -> int:
 
     aggregate = {"run": args.run, "env": env, "results": results}
     write_json(REPORT / "baseline.json", aggregate)
+    tts_result = results.get("tts") if isinstance(results.get("tts"), dict) else None
+    recorded_voice = (tts_result or {}).get("request", {}).get("voice")
+    if not recorded_voice:
+        try:
+            recorded_voice = baseline_voice(read_config())
+        except Exception:
+            recorded_voice = None
+    meta = write_baseline_meta(REPORT, recorded_voice)
+    print(f"[bench] baseline voice: {meta.get('voice') or 'unknown'}")
     (REPORT / "summary.md").write_text(build_summary(env, results), encoding="utf-8")
     print(f"[bench] summary: {REPORT/'summary.md'}")
     return 0 if not any(v.get("error") for v in results.values() if isinstance(v, dict)) else 1

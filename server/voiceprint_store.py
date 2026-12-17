@@ -22,6 +22,7 @@ import uuid
 from pathlib import Path
 
 from host.minutes.store import connect, init_db, meeting_db_path, now_iso
+from host.minutes.timebase import sql_stamp_epoch
 from utils.logger import logger
 
 EMBEDDING_DIM = 192
@@ -198,8 +199,8 @@ def _resolve_meeting_key(conn, meeting_key: str, meeting_id: str) -> str:
         return str(meeting_key)
     if meeting_id:
         row = conn.execute(
-            "SELECT meeting_key FROM meetings WHERE meeting_id=? "
-            "ORDER BY updated_at DESC LIMIT 1",
+            f"SELECT meeting_key FROM meetings WHERE meeting_id=? "
+            f"ORDER BY {sql_stamp_epoch('updated_at')} DESC LIMIT 1",
             (str(meeting_id),),
         ).fetchone()
         if row:

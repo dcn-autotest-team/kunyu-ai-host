@@ -31,6 +31,9 @@ from server.show_routes import (
 )
 from server.show_state import ShowState
 
+# #428：舞台 WS 的非浏览器客户端必须显式声明身份；测试客户端不带 Origin。
+STAGE_WS_HEADERS = {"X-Kunyu-Stage": "1"}
+
 
 class MeetingEndWatcherTest(unittest.TestCase):
     """会议结束一次清理：进行中不动，收盘/换会才复位。"""
@@ -152,7 +155,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         url = "/api/show/ws?role=stage&page=index"
         if owner:
             url += "&owner=" + owner
-        ws = await client.ws_connect(url)
+        ws = await client.ws_connect(url, headers=STAGE_WS_HEADERS)
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -272,6 +275,28 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
             close = await ws_bad.receive()
             self.assertEqual(close.data, 4401)
             await ws_bad.close()
+
+
+    async def test_ws_role_required_and_stage_origin(self):
+        """#285：缺省 role 不再被当成 stage；无令牌时跨源浏览器不能点亮舞台。"""
+        with patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": ""}, clear=False):
+            ws = await self.client.ws_connect("/api/show/ws")
+            msg = await ws.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "error")
+            self.assertIn("role is required", msg["message"])
+            close = await ws.receive()
+            self.assertEqual(close.type, web.WSMsgType.CLOSE)
+            self.assertEqual(close.data, 4400)
+            await ws.close()
+
+            ws = await self.client.ws_connect(
+                "/api/show/ws?role=stage", headers={"Origin": "https://evil.example"})
+            msg = await ws.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "error")
+            self.assertIn("same-origin", msg["message"])
+            close = await ws.receive()
+            self.assertEqual(close.data, 4403)
+            await ws.close()
 
     async def test_command_validation_and_lease_required(self):
         resp, body = await self._post("preview_set",
@@ -405,6 +430,76 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(audit_file.exists())
 
     # ─── 舞台 WS / state 推送 / ack ────────────────────────────────
+    async def test_blackout_expiry_resync_is_primary_only_and_edge_triggered(self):
+        now = int(time.time() * 1000)
+        self.state._clock = lambda: now
+        lease = await self._acquire(ttl=300)
+        resp, body = await self._post("program_set", {"scene": "blackout"}, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        primary = await self._stage(sessionid=None, conn="idle", owner="active")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        self._websockets.append(viewer)
+        self.assertTrue((await viewer.receive_json(timeout=2))["data"]["viewer"])
+        revision = self.state.snapshot()["revision"]
+        heartbeat = {"type": "status", "data": {"page": "index.html", "conn": "idle"}}
+
+        # Neither a countdown nor repeated healthy heartbeats are new programme events.
+        self.state.update_meeting({"remaining_sec": 90})
+        await primary.send_json(heartbeat)
+        with self.assertRaises(asyncio.TimeoutError):
+            await primary.receive_json(timeout=0.15)
+
+        now += 300_001
+        self.assertIsNone(self.state.active_lease())
+        await primary.send_json(heartbeat)
+        sync = await primary.receive_json(timeout=2)
+        self.assertEqual(set(sync), {"type", "data"})
+        self.assertEqual(sync["type"], "state")
+        self.assertEqual(sync["data"]["revision"], revision)
+        self.assertEqual(sync["data"]["lease"]["id"], lease)
+        checks = {c["id"]: c["ok"] for c in sync["data"]["preflight"]["checks"]}
+        self.assertFalse(checks["lease"])
+        for _ in range(3):
+            await primary.send_json(heartbeat)
+        with self.assertRaises(asyncio.TimeoutError):
+            await primary.receive_json(timeout=0.15)
+
+        self.state.update_meeting({"running": False, "state": "starting", "phase": "starting"})
+        await primary.send_json(heartbeat)
+        prepared = await primary.receive_json(timeout=2)
+        self.assertEqual(prepared["data"]["meeting"]["state"], "starting")
+        self.assertNotIn("confirm_output", prepared)
+        self.assertEqual(self.state.snapshot()["revision"], revision)
+        self.assertEqual(self.bridge.stage_owner, "active")
+        with self.assertRaises(asyncio.TimeoutError):
+            await viewer.receive_json(timeout=0.15)
+
+    async def test_blackout_resync_does_not_compete_with_output_receipts(self):
+        now = int(time.time() * 1000)
+        self.state._clock = lambda: now
+        primary = await self._stage(sessionid=None, conn="idle", owner="active")
+        lease = await self._acquire(ttl=300)
+        resp, body = await self._post("program_set", {"scene": "blackout"}, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        pushed = await primary.receive_json(timeout=2)
+        self.assertEqual(pushed["data"]["program"]["scene"], "blackout")
+        revision = pushed["data"]["revision"]
+        confirmation = asyncio.create_task(self.bridge.push_confirmed_output(self.state.snapshot()))
+        self.assertTrue((await primary.receive_json(timeout=2))["confirm_output"])
+
+        now += 300_001
+        heartbeat = {"type": "status", "data": {"page": "index.html", "conn": "idle"}}
+        await primary.send_json(heartbeat)
+        with self.assertRaises(asyncio.TimeoutError):
+            await primary.receive_json(timeout=0.15)
+        self.assertFalse(confirmation.done())
+        await primary.send_json({"type": "output_applied", "revision": revision})
+        self.assertTrue((await confirmation)["acked"])
+        await primary.send_json(heartbeat)
+        correction = await primary.receive_json(timeout=2)
+        self.assertNotIn("confirm_output", correction)
+        self.assertEqual(correction["data"]["revision"], revision)
+
     async def test_stage_command_ack_and_full_state_push(self):
         ws = await self._stage(sessionid="sid-stage")
         lease = await self._acquire()
@@ -503,7 +598,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(snap["stage"]["online"])
 
         # 重连：服务端 hello 直接带全量 state，且不重放旧 command
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -534,7 +629,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_second_stage_takes_over(self):
         ws1 = await self._stage(sessionid="sid-1")
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -547,7 +642,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         # 会场大屏（owner=pg-a）在线时，另一个标签页（pg-b）只能待命，
         # 绝不能把大屏踢成离线。
         ws1 = await self._stage(owner="pg-a")
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -568,7 +663,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         stale_ms = int(time.time() * 1000) - 60_000
         self.state.update_stage_status({"page": "index.html"}, now_ms=stale_ms)
         self.assertTrue(self.state.stage_heartbeat_stale())
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -589,7 +684,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.stage_viewport_zero())
         self.assertFalse(self.state.stage_heartbeat_stale())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -627,7 +723,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         await self._prime_live_presented("sid-a", {"width": 0, "height": 0})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -643,7 +740,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         await self._prime_live_presented("sid-a", {"width": 0, "height": 0})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -657,7 +755,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
             "sid-a", {"width": 1920, "height": 1080, "visible": False})
         self.assertTrue(self.state.stage_viewport_hidden())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -672,7 +771,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await self._prime_live_presented(
             "sid-a", {"width": 1920, "height": 1080, "visible": True})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -684,7 +784,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         ws1 = await self._stage(owner="pg-a")
         self.assertFalse(self.state.stage_viewport_zero())
         self.assertFalse(self.state.stage_viewport_hidden())
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -701,7 +801,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                                     "visible": False}})
         self.assertTrue(self.state.stage_viewport_hidden())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -718,7 +819,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                        "viewport": {"width": 1595, "height": 736,
                                                     "visible": False}})
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -734,7 +836,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                                     "visible": True}})
         self.assertFalse(self.state.stage_viewport_hidden())
         ws2 = await self.client.ws_connect(
-            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1",
+            headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         error = await ws2.receive_json(timeout=2)
         self.assertEqual(error["type"], "error")
@@ -771,7 +874,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_owner_refresh_takes_over(self):
         ws1 = await self._stage(owner="pg-a")
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-a")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-a", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -838,6 +941,31 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["captions"]["recent"][0]["text"], "各位来宾，大家好。")
 
     # ─── 监看音频 ─────────────────────────────────────────────────
+    async def test_monitor_changes_cannot_start_a_weaker_presenter_receipt(self):
+        stage = await self._stage()
+        frame = dict(self.state.snapshot(), confirm_presenter=True)
+        wait = asyncio.create_task(self.bridge.push_confirmed_output(frame))
+        try:
+            first = await stage.receive_json(timeout=2)
+            self.assertTrue(first["confirm_output"])
+            self.assertTrue(first["data"]["confirm_presenter"])
+            monitor = await self._monitor()
+            on = await stage.receive_json(timeout=2)
+            await monitor.close()
+            off = await stage.receive_json(timeout=2)
+            for seq, message in enumerate((on, off), 1):
+                self.assertEqual(message["data"]["revision"], frame["revision"])
+                self.assertEqual(message["data"]["stage"]["monitor_seq"], seq)
+                # A monitor transition is delivered normally, not another request
+                # for a vanilla receipt using a frame that predates the switch.
+                self.assertFalse(message.get("confirm_output"))
+            self.assertFalse(wait.done())
+        finally:
+            await stage.close()
+            result = await wait
+        self.assertFalse(result["acked"])
+        self.assertFalse(self.bridge._output_receipts)
+
     async def test_monitor_audio_forwarding(self):
         stage = await self._stage(sessionid="sid-stage")
         monitor = await self._monitor()
@@ -1057,6 +1185,69 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         resp, body = await self._post("audio_set", {"muted": True},
                                        lease=lease2, revision=0)
         self.assertEqual(resp.status, 200)
+
+
+    async def test_audit_endpoint_restores_file_rows_and_validates_query(self):
+        audit_path = self.tmpdir / "restore-audit.jsonl"
+        rows = [{"ts": 1000 + i, "revision": i, "action": "lease_renew",
+                 "actor": "tester", "command_id": "cmd-%04d" % i,
+                 "status": "ok", "duplicate": False} for i in range(120)]
+        audit_path.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        app = web.Application()
+        setup_show_routes(app, state_path="", audit_path=str(audit_path))
+        server = TestServer(app)
+        client = TestClient(server)
+        await client.start_server()
+        try:
+            resp = await client.get("/api/show/audit?limit=3")
+            self.assertEqual(resp.status, 200)
+            items = (await resp.json())["data"]["items"]
+            self.assertEqual([item["ts"] for item in items], [1119, 1118, 1117])
+
+            # 早于内存窗口的游标仍从文件补齐，且不标注降级
+            resp = await client.get("/api/show/audit?limit=50&before=1050")
+            page = (await resp.json())["data"]
+            self.assertNotIn("degraded", page)
+            self.assertEqual([item["ts"] for item in page["items"]],
+                             list(range(1049, 999, -1)))
+
+            # 超大 limit 按 500 截断，不越过磁盘行数
+            resp = await client.get("/api/show/audit?limit=100000")
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(len((await resp.json())["data"]["items"]), 120)
+
+            for query in ("limit=abc", "limit=-1", "limit=1.5",
+                          "before=abc", "before=-1"):
+                resp = await client.get("/api/show/audit?" + query)
+                self.assertEqual(resp.status, 400, query)
+                self.assertEqual((await resp.json())["code"], "invalid")
+
+            # 不存在的游标（早于所有记录）→ 空集 200，不报 500
+            resp = await client.get("/api/show/audit?before=1")
+            self.assertEqual(resp.status, 200)
+            self.assertEqual((await resp.json())["data"]["items"], [])
+        finally:
+            await client.close()
+
+    async def test_audit_endpoint_reports_degraded_instead_of_fake_empty(self):
+        audit_path = self.tmpdir / "audit-unreadable"
+        audit_path.mkdir()
+        app = web.Application()
+        setup_show_routes(app, state_path="", audit_path=str(audit_path))
+        server = TestServer(app)
+        client = TestClient(server)
+        await client.start_server()
+        try:
+            resp = await client.get("/api/show/audit?limit=5")
+            self.assertEqual(resp.status, 200)
+            data = (await resp.json())["data"]
+            self.assertEqual(data["items"], [])
+            self.assertTrue(data["degraded"])
+            self.assertEqual(data["degraded_reason"], "audit_read_failed")
+            self.assertEqual(data["source"], "memory")
+        finally:
+            await client.close()
 
 
 class MonitorRelayFailureTest(unittest.IsolatedAsyncioTestCase):

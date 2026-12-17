@@ -8,6 +8,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>
+    <script src="assets/js/home-nav-links.js?v=20261215-nav1"></script>
     <script src="/assets/theme.js?v=20261210-t1"></script>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <!-- 2026-12-11 用户要求：大屏页不再挂会议主线流程条；仍占窗口名，供编导台/纪要页「打开或聚焦舞台页」复用已有标签页。 -->
@@ -77,7 +78,7 @@
             padding: 10px var(--stage-pad);
             display: flex; align-items: center; gap: 14px;
         }
-        .brand { border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; border-radius: 8px; transition: opacity .15s ease; }
+        .brand { border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; min-height: 44px; border-radius: 8px; transition: opacity .15s ease; }
         .brand:hover { opacity: .82; }
         .brand:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 4px; }
         .brand img { height: 29px; width: auto; display: block; }
@@ -89,7 +90,7 @@
             width: 102px;
             height: auto;
         }
-        html[data-theme="dark"] .brand { min-height: 34px; }
+        html[data-theme="dark"] .brand { min-height: 44px; }
         .brand-divider { width: 1px; height: 22px; flex: none; }
         .brand-product { font-size: 13px; line-height: 1.25; white-space: nowrap; }
         html[data-theme] .site-header .brand-product { color: var(--kt-text-2) !important; }
@@ -97,7 +98,7 @@
         .nav-menu { position: relative; }
         .nav-trigger {
             display: inline-flex; align-items: center; justify-content: center;
-            width: 38px; height: 38px; min-height: 38px;
+            width: 44px; height: 44px; min-height: 44px;
             padding: 0; border: 1px solid var(--kt-border); border-radius: 11px;
             background: var(--kt-surface-2); color: var(--kt-text-2);
             cursor: pointer; font-size: 13px; line-height: 1.4;
@@ -132,6 +133,8 @@
             background: var(--kt-red-soft); color: var(--kt-red-ink); outline: none;
         }
         .nav-dropdown a small { font-size: 12px; }
+        /* #353：内部工具只给显式内部信号；hidden 必须压过上面的 display:flex。 */
+        #manageDropdown [data-internal][hidden] { display: none; }
 
         .session-badge {
             display: inline-flex; align-items: center; gap: 6px;
@@ -155,12 +158,38 @@
         .stage-foot {
             display: flex; align-items: center; justify-content: space-between;
             gap: 6px 20px; padding: 16px 2px 0;
-            font-size: 11px; line-height: 1.5; letter-spacing: .03em;
+            font-size: 12px; line-height: 1.6; letter-spacing: .03em;
             color: var(--kt-text-3);
         }
+
+        /* 浅色主题的页脚次要字：theme.css 给 footer 设了 --kt-text-4(#A1A1AA) 且带 !important，
+           压在页面浅底只有 2.46:1（#382）。这里用同样重要的声明换成 #5F6673（≥5.2:1）。 */
+        html[data-theme="light"] .stage-foot,
+        html[data-theme="light"] .stage-foot-brand,
+        html[data-theme="light"] .stage-foot-hint { color: #5F6673 !important; }
         .stage-foot-brand { color: var(--kt-text-4); letter-spacing: .08em; }
         .stage-foot-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
         .stage-foot-hint .icon { width: 12px; height: 12px; opacity: .8; }
+
+        /* 手机竖屏的会议主线入口（≤640 才显示）：把待机页下半屏的空白换成真入口（#356）。 */
+        .home-steps { display: none; }
+        .home-step {
+            display: flex; align-items: center; gap: 11px;
+            min-height: 56px; padding: 10px 14px;
+            border: 1px solid var(--kt-border); border-radius: 12px;
+            background: var(--kt-surface-solid); color: var(--kt-text-1);
+            transition: border-color .15s ease, background .15s ease;
+        }
+        .home-step:hover { border-color: var(--kt-red-line); background: var(--kt-red-soft); }
+        .home-step:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; }
+        .home-step-no {
+            flex: none; font-size: 12px; font-weight: 650; letter-spacing: .08em;
+            color: var(--kt-red-ink); font-variant-numeric: tabular-nums;
+        }
+        .home-step-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+        .home-step-copy b { font-size: 14px; font-weight: 600; line-height: 1.3; }
+        .home-step-copy small { font-size: 12px; line-height: 1.35; color: var(--kt-text-3); }
+        .home-step::after { content: "→"; flex: none; color: var(--kt-text-3); }
         /* ── 通用按钮：尺寸 + 共享配色 ───────────────────────── */
         .stage-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -223,6 +252,53 @@
         .stage-layout > #stageSidebar .ss-title { overflow: hidden; text-overflow: ellipsis; }
         .stage-layout > #stageSidebar .ss-close { width: 44px; height: 44px; }
         .stage-layout > #stageSidebar .ss-cites { max-height: 10vh; padding: 6px 16px; overflow-y: auto; }
+
+        /* 浅色主题：盖在画面上的「会议资料」仍是深色玻璃（#382）。
+           舞台监视器在两种主题下都固定近黑，浅色玻璃透上画面会变成一块灰面板，
+           而 stage-sidebar.css 的浅色档把正文/标题设成近黑字（实测 1.02:1）。
+           这里只把“浮在画面上”这一种状态换回深色玻璃的令牌，实体面板
+           （is-full / 已连画面的 is-docked）仍是页面卡片色，深色主题完全不动。 */
+        html[data-theme="light"] #videoFrame .stage-sidebar.is-over,
+        html[data-theme="light"] #videoFrame:has(.video-empty:not(.hide)) .stage-sidebar.is-docked {
+            --ss-o-surface: linear-gradient(180deg, rgba(255, 255, 255, .17) 0%,
+                                            rgba(255, 255, 255, .06) 20%,
+                                            rgba(255, 255, 255, 0) 44%,
+                                            rgba(6, 7, 10, .20) 76%,
+                                            rgba(6, 7, 10, .38) 100%);
+            --ss-o-panel: rgba(13, 14, 18, .65);
+            --ss-o-border: rgba(255, 255, 255, .20);
+            --ss-o-th: rgba(17, 18, 23, .78);
+            --ss-o-zebra: rgba(255, 255, 255, 0);
+            --ss-o-sunken: rgba(255, 255, 255, .07);
+            --ss-o-shadow: 0 1px 0 rgba(255, 255, 255, .30) inset,
+                           0 0 0 1px rgba(0, 0, 0, .24) inset,
+                           0 44px 96px -42px rgba(0, 0, 0, .82),
+                           0 18px 40px -26px rgba(0, 0, 0, .58);
+            --ss-o-ts: 0 1px 2px rgba(0, 0, 0, .26);
+            --ss-head-sheen: linear-gradient(180deg, rgba(255, 255, 255, .03),
+                                             rgba(255, 255, 255, 0) 100%);
+            --ss-hair: rgba(255, 255, 255, .26);
+            --ss-focus-ring: #FF8A99;
+            --ss-rule: rgba(255, 255, 255, .16);
+            --ss-fg: #E9EAEE;
+            --ss-fg-strong: #FFFFFF;
+            --ss-fg-2: #C7CAD1;
+            --ss-o-fg-3: rgba(255, 255, 255, .72);
+            --ss-fg-3: var(--ss-o-fg-3);
+            --ss-fg-4: rgba(255, 255, 255, .42);
+            --ss-border-soft: rgba(255, 255, 255, .09);
+            --ss-sunken-2: rgba(255, 255, 255, .09);
+            --ss-accent: #D7001B;
+            --ss-accent-ink: #FF8A99;
+            --ss-accent-soft: rgba(215, 0, 27, .14);
+            --ss-accent-line: rgba(215, 0, 27, .42);
+            --ss-scrollbar: rgba(255, 255, 255, .26);
+            --ss-scrollbar-track: rgba(255, 255, 255, .04);
+            --ss-blur-val: blur(16px) saturate(1.15) brightness(.94);
+            --ss-cites-fg: rgba(255, 255, 255, .82);
+            --ss-cites-bg: linear-gradient(180deg, rgba(8, 9, 12, .04), rgba(8, 9, 12, .24));
+            --ss-noise-opacity: .50;
+        }
         @media (max-height: 500px) {
             .stage-layout > #stageSidebar .ss-scroll-hint { display: none; }
         }
@@ -230,6 +306,8 @@
             #btnStageSidebar { padding-inline: 4px; }
             .stage-layout > #stageSidebar .ss-auto { display: none; }
             .header-inner:has(#btnStageSidebar:not([hidden])) { padding-inline: 10px; }
+            /* 会议资料按钮出现时（会议中/有人看大屏），把引导位让出来，顶部才排得下一行。 */
+            .header-inner:has(#btnStageSidebar:not([hidden])) .kon-launcher { display: none; }
         }
         @media (max-width: 385px) {
             .header-inner:has(#btnStageSidebar:not([hidden])) #homeVoiceStart { padding-inline: 6px; }
@@ -367,7 +445,7 @@
             height: 22px; padding: 0 8px; border-radius: 999px;
             border: 1px solid var(--kt-red-line);
             background: var(--kt-red-soft); color: var(--kt-red-ink);
-            font-size: 11px; font-variant-numeric: tabular-nums; letter-spacing: .04em;
+            font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: .04em;
         }
         .monitor-rec::before {
             content: ''; width: 6px; height: 6px; border-radius: 50%;
@@ -392,6 +470,12 @@
             overflow: hidden;
             background: #050506;
         }
+        /* 待机卡片里没有控制条和提示行，把那一截高度还给封面：
+           1440 的封面才能顶到屏宽 88%，而不是被 220px 的预留压到 680 高（#383）。 */
+        .stage-card[data-connection="idle"] .kt-video-frame {
+            max-height: calc(100vh - 180px);
+            max-height: calc(100svh - 180px);
+        }
         #video {
             position: absolute; inset: 0;
             width: 100%; height: 100%; object-fit: contain;
@@ -415,15 +499,16 @@
         }
         .video-empty.hide { display: none; }
         .cover-slide {
-            position: absolute; inset: clamp(12px, 1.2vw, 18px) clamp(12px, 1.2vw, 18px) var(--cover-controls-h, 56px); opacity: 0;
-            background: center / contain no-repeat;
-            border-radius: clamp(6px, .7vw, 10px);
-            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+            /* 封面铺满画面上沿，控件条留在下方：素材 2.16:1，用 cover 只裁右侧装饰，
+               左侧标题始终完整。contain 会在画面上下/左右留纯色带（#383），
+               旧版 2.5:1 的压扁感也来自那个 1.23:1 的 contain 框（#356）。 */
+            position: absolute; inset: 0 0 var(--cover-controls-h, 56px); opacity: 0;
+            background: left center / cover no-repeat var(--kt-surface-solid);
             overflow: hidden;
             transform: scale(.98) translateX(-.25%);
             transition: opacity 1.4s ease-in-out, transform 9.4s linear;
         }
-        /* 极轻的暗角：让 contain 的黑边和画面边缘融在一起，不像贴上去的图。 */
+        /* 极轻的暗角：让裁切边缘和画面边缘融在一起，不像贴上去的图。 */
         .cover-slide::after {
             content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
             background: radial-gradient(115% 115% at 50% 44%, transparent 60%, rgba(0, 0, 0, .16) 100%);
@@ -432,13 +517,19 @@
         html[data-theme="light"] .cover-slide::after {
             background: radial-gradient(115% 115% at 50% 44%, transparent 64%, rgba(24, 24, 27, .05) 100%);
         }
+        .cover-fallback:not([hidden]) {
+            position: absolute; inset: 0; z-index: 2; display: grid; place-items: center;
+            color: var(--kt-text-1); font: 600 clamp(18px, 3vw, 44px)/1.25 var(--stage-font);
+            background: radial-gradient(ellipse at center, rgb(215 0 27 / 9%), transparent 70%) var(--kt-surface-solid);
+        }
+        #videoEmpty .cover-fallback { bottom: var(--cover-controls-h, 56px); }
         .cover-slide.is-active { opacity: 1; z-index: 1; transform: none; }
         .cover-slide.is-leaving { opacity: 1; z-index: 0; }
         /* 观众屏只看已选待机图，不需要操作说明或翻图控件。 */
         body.audience-standby #videoEmpty .cover-controls,
         body.audience-standby #bigscreenEmpty .cover-dots,
         body.audience-standby #bigscreenEmpty .be-label { display: none; }
-        body.audience-standby #videoEmpty .cover-slide { inset: 0; border-radius: inherit; }
+        /* 观众屏沿用同一张满幅待机封面，只是收起操作说明与翻图控件。 */
         .cover-slide.is-active, .cover-slide.is-leaving { background-color: var(--kt-surface-solid); }
         .cover-controls {
             position: absolute; inset: auto 0 0; z-index: 3;
@@ -452,7 +543,7 @@
         /* 待机标签：沿用字幕抽屉的红色短线眉标，给空底栏一个视觉锚点。 */
         .cover-meta {
             display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto;
-            min-width: 0; font-size: 11px; line-height: 1;
+            min-width: 0; font-size: 12px; line-height: 1.2;
             letter-spacing: .10em; color: var(--kt-text-3); white-space: nowrap;
         }
         .cover-meta::before {
@@ -460,7 +551,7 @@
             background: var(--kt-red); flex: none;
         }
         .cover-meta-en {
-            font-size: 9px; font-weight: 650; letter-spacing: .18em;
+            font-size: 12px; font-weight: 650; letter-spacing: .14em;
             color: var(--kt-text-4);
         }
         .cover-controls:has(#btnStart:not([hidden]), #coverExperience:not([hidden])) .cover-meta { display: none; }
@@ -481,9 +572,9 @@
         .cover-slide:has(.cover-printed) { container-type: size; }
         .cover-printed { display: none; }
         #videoEmpty:has(#coverExperience:not([hidden])) .cover-slide.is-active .cover-printed {
-            --scale: min(100cqw / 1852, 100cqh / 849);
+            --scale: max(100cqw / 1852, 100cqh / 849);
             position: absolute; display: block; cursor: pointer; pointer-events: auto;
-            left: calc(50% - 717 * var(--scale)); top: calc(50% + 246.5 * var(--scale));
+            left: calc(209 * var(--scale)); top: calc(50% + 246.5 * var(--scale));
             transform: translate(-50%, -50%); border-radius: 10px;
             width: max(44px, 224 * var(--scale)); height: max(44px, 64 * var(--scale));
         }
@@ -510,7 +601,7 @@
             box-shadow: 0 0 10px -1px rgba(225, 29, 46, .55);
         }
         .cover-dot:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; border-radius: 8px; }
-        .cover-dots[hidden] { display: none; }
+        .cover-dots[hidden], .cover-dot[hidden] { display: none; }
         @media (prefers-reduced-motion: reduce) { .cover-slide, .cover-slide.is-active { transition: none; transform: none; } }
 
         .empty-text:empty { display: none; }
@@ -732,7 +823,7 @@
         .picker-tag {
             flex: none; padding: 2px 5px; border-radius: 4px;
             border: 1px solid var(--kt-border-2); background: var(--kt-surface-2);
-            font-size: 10px; line-height: 1.3; letter-spacing: .04em;
+            font-size: 12px; line-height: 1.4; letter-spacing: .04em;
             color: var(--kt-text-3); white-space: nowrap;
         }
         .picker-tag.is-warn { color: var(--kt-warning); border-color: var(--kt-border-2); }
@@ -766,9 +857,9 @@
         .picker-menu-head {
             display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
             padding: 6px 10px 6px; border-bottom: 1px solid var(--kt-border-2);
-            font-size: 11px; letter-spacing: .06em; color: var(--kt-text-4);
+            font-size: 12px; letter-spacing: .06em; color: var(--kt-text-4);
         }
-        .picker-menu-head small { font-size: 10px; letter-spacing: 0; color: var(--kt-text-4); }
+        .picker-menu-head small { font-size: 12px; letter-spacing: 0; color: var(--kt-text-4); }
         .picker-menu-list {
             max-height: 322px; overflow-y: auto; overscroll-behavior: contain;
             margin-top: 4px;
@@ -779,11 +870,11 @@
         .picker-menu-note {
             margin-top: 4px; padding: 7px 10px 3px;
             border-top: 1px solid var(--kt-border-2);
-            font-size: 11px; line-height: 1.45; color: var(--kt-text-4);
+            font-size: 12px; line-height: 1.55; color: var(--kt-text-4);
         }
         .picker-group-label {
             padding: 8px 10px 3px;
-            font-size: 10px; letter-spacing: .06em; color: var(--kt-text-4);
+            font-size: 12px; letter-spacing: .06em; color: var(--kt-text-4);
             white-space: nowrap;
         }
         .picker-option {
@@ -816,12 +907,12 @@
         .picker-option-tags { display: inline-flex; gap: 4px; flex: none; }
         .picker-option-meta {
             display: flex; align-items: center; gap: 6px; min-width: 0;
-            font-size: 11px; line-height: 1.35; color: var(--kt-text-3);
+            font-size: 12px; line-height: 1.45; color: var(--kt-text-3);
         }
         .picker-option-meta .po-id {
             min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 10px; color: var(--kt-text-4);
+            font-size: 12px; color: var(--kt-text-4);
         }
         .picker-option-meta .po-note { flex: none; }
         .picker-option-meta .po-note.is-warn { color: var(--kt-warning); }
@@ -906,7 +997,7 @@
         }
         .cd-eyebrow {
             display: flex; align-items: center; gap: 7px;
-            font-size: 10px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase;
+            font-size: 12px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase;
             color: var(--kt-text-4);
         }
         .cd-eyebrow::before { content: ""; width: 14px; height: 2px; background: var(--kt-red); flex: none; }
@@ -914,9 +1005,9 @@
         .cd-title { margin: 0; font-size: 18px; line-height: 1.2; font-weight: 650; letter-spacing: -.015em; color: var(--kt-text-1); }
         .cd-live {
             display: inline-flex; align-items: center; gap: 5px;
-            height: 20px; padding: 0 8px 0 7px; border-radius: 999px;
+            height: 22px; padding: 0 8px 0 7px; border-radius: 999px;
             border: 1px solid var(--kt-border); background: var(--kt-surface-2);
-            color: var(--kt-text-3); font-size: 10px; font-weight: 600; letter-spacing: .06em;
+            color: var(--kt-text-3); font-size: 12px; font-weight: 600; letter-spacing: .06em;
         }
         .cd-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--kt-text-4); flex: none; }
         .cd-live[data-state="live"] {
@@ -928,12 +1019,12 @@
         }
         .cd-sub {
             display: flex; align-items: center; gap: 6px; margin-top: 6px;
-            font-size: 11.5px; line-height: 1.5; color: var(--kt-text-3);
+            font-size: 12px; line-height: 1.6; color: var(--kt-text-3);
             font-variant-numeric: tabular-nums;
         }
         .cd-sub .cd-dot { color: var(--kt-text-4); opacity: .55; }
         .cd-close {
-            width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+            width: 44px; height: 44px; flex: none; display: grid; place-items: center;
             border: 1px solid var(--kt-border); border-radius: 9px;
             background: var(--kt-surface-2); color: var(--kt-text-2); cursor: pointer;
             transition: color .15s ease, border-color .15s ease, background .15s ease;
@@ -972,12 +1063,12 @@
             display: inline-flex; align-items: center; gap: 6px; flex: none;
             height: 27px; padding: 0 10px; border-radius: 999px;
             border: 1px solid var(--kt-border); background: transparent;
-            color: var(--kt-text-3); font-size: 11.5px; font-weight: 500; white-space: nowrap;
+            color: var(--kt-text-3); font-size: 12px; font-weight: 500; white-space: nowrap;
             cursor: pointer; transition: color .15s ease, border-color .15s ease, background .15s ease;
         }
         .cd-chip:hover { color: var(--kt-text-1); background: var(--kt-hover-bg); }
         .cd-chip .cd-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cd-color, var(--kt-text-4)); flex: none; }
-        .cd-chip .cd-chip-count { color: var(--kt-text-4); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+        .cd-chip .cd-chip-count { color: var(--kt-text-4); font-size: 12px; font-variant-numeric: tabular-nums; }
         .cd-chip[aria-pressed="true"] {
             color: color-mix(in srgb, var(--cd-color, var(--kt-red-ink)) 62%, var(--kt-text-1));
             border-color: color-mix(in srgb, var(--cd-color, var(--kt-red)) 46%, transparent);
@@ -1022,13 +1113,13 @@
             font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
             color: color-mix(in srgb, var(--cd-color, var(--kt-red)) 58%, var(--kt-text-1));
         }
-        .cd-time { font-size: 10.5px; color: var(--kt-text-4); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-        .cd-now { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; color: var(--kt-red-ink); }
+        .cd-time { font-size: 12px; color: var(--kt-text-4); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+        .cd-now { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--kt-red-ink); }
         .cd-now::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--kt-red-bright); }
         .cd-copy {
             margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
             border: 0; background: none; padding: 2px 4px; border-radius: 5px;
-            color: var(--kt-text-4); font-size: 10.5px; cursor: pointer;
+            color: var(--kt-text-4); font-size: 12px; cursor: pointer;
             opacity: 0; transition: opacity .15s ease, color .15s ease;
         }
         .cd-copy svg { width: 12px; height: 12px; }
@@ -1104,7 +1195,7 @@
         .cd-empty-icon svg { width: 21px; height: 21px; }
         .cd-empty-title { font-size: 14px; font-weight: 600; color: var(--kt-text-2); }
         .cd-empty-text { margin: 0; max-width: 280px; font-size: 12px; line-height: 1.7; color: var(--kt-text-3); }
-        .cd-empty-hint { margin: 5px 0 0; max-width: 280px; font-size: 11px; line-height: 1.6; color: var(--kt-text-4); }
+        .cd-empty-hint { margin: 5px 0 0; max-width: 280px; font-size: 12px; line-height: 1.7; color: var(--kt-text-4); }
 
         .cd-foot {
             display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
@@ -1123,7 +1214,13 @@
         .cd-link:focus-visible { outline: 2px solid var(--kt-red-ink); outline-offset: 2px; }
         .cd-link:hover { color: var(--kt-text-1); text-decoration: underline; text-underline-offset: 2px; }
         .cd-link.is-danger:hover { color: var(--kt-red-ink); }
-        .cd-foot-note { font-size: 10.5px; color: var(--kt-text-4); white-space: nowrap; }
+        .cd-foot-note { font-size: 12px; color: var(--kt-text-4); white-space: nowrap; }
+
+        /* 浅色主题的发言记录次要字：#A1A1AA 压在白底 2.46:1，同样换成 #5F6673（#382）。
+           .cd-sub 原本 4.57，在抽屉顶部的红色渐层上只剩 4.5 边缘，一起提上来。 */
+        html[data-theme="light"] :is(.cd-eyebrow, .cd-sub, .cd-time, .cd-copy, .cd-foot-note, .cd-empty-hint) {
+            color: #5F6673;
+        }
 
         @keyframes cd-dot-pulse {
             0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 46, .30); }
@@ -1226,6 +1323,67 @@
             .kt-video-frame { min-height: 180px; }
             .stage-foot { flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 14px; }
             .stage-foot-hint { white-space: normal; }
+            /* 手机竖屏（#356）：页面拉满一屏——封面 → 主线入口 → 页脚贴底，
+               不再出现“上面 40% 内容、下面 60% 黑屏”。 */
+            body { display: flex; flex-direction: column; min-height: 100svh; }
+            .page { flex: 1 1 auto; width: 100%; min-height: 0; justify-content: space-between; }
+            .stage-layout { flex: 1 1 auto; align-content: center; row-gap: 14px; }
+            /* 竖屏封面改成长竖版海报（1:1.15）：16:9 的横图放进 356 宽只剩 180 高，
+               图内标题只剩 21px。按 cover + 左对齐裁到素材左 40%（标题 + 四个卖点），
+               标题 51px、副标题 17px、卖点 14px，100% 缩放都读得出来。
+               只在待机态生效，连上画面后仍是 16:9 视频框。 */
+            .stage-card[data-connection="idle"] .kt-video-frame { aspect-ratio: 1 / 1.15; }
+            .header-inner { flex-wrap: nowrap; gap: 6px; padding: 8px 14px; }
+            .site-header .brand img[data-brand-theme] { max-width: 88px; }
+            #homeVoiceStart { font-size: 12px; padding-inline: 10px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            /* 触摸屏没有键盘快捷键，把这一格让给主题切换与新手引导，顶部才排得下一行。 */
+            #kunyuCmdTrigger { display: none; }
+            .home-steps { display: grid; gap: 8px; }
+        }
+        @media (max-width: 430px) {
+            .header-inner { gap: 4px; padding: 8px 10px; }
+            .site-header .brand img[data-brand-theme] { max-width: 64px; }
+            #homeVoiceStart { font-size: 12px; padding-inline: 8px; }
+            /* 顶部控件排成一行后，管理工作台菜单不能再按触发器右缘对齐（320 会顶出屏幕左边），
+               手机上改成贴着顶栏的全宽浮层。 */
+            #manageDropdown {
+                position: fixed; left: 10px; right: 10px; top: 62px;
+                width: auto; min-width: 0; max-height: calc(100svh - 74px);
+            }
+            /* 新手引导在 44×44 命中区内显示完整 12px 文案（#459）。 */
+            html[data-theme] .kon-launcher {
+                width: auto; min-width: 44px; min-height: 44px; padding: 0 10px;
+                font-size: 12px; line-height: 1; border-radius: 12px;
+            }
+            /* 轮播圆点补到 44×44 命中区（#351）；自定义封面很多时允许按需收窄，
+               不吃掉主按钮的宽度（3 张内置封面时仍是 44×44）。 */
+            .cover-dots { min-width: 0; flex: 0 1 auto; }
+            .cover-dot { width: 44px; height: 44px; flex: 0 0 44px; min-width: 44px; }
+        }
+        /* 320 档（iPhone SE）：五个入口 + 一行字标仍要排在一行，语音入口按需截断。 */
+        @media (max-width: 370px) {
+            .header-inner { padding: 8px 8px; }
+            .site-header .brand img[data-brand-theme] { max-width: 48px; }
+            .nav { min-width: 0; }
+            #homeVoiceStart { flex: 0 1 auto; max-width: 100px; }
+        }
+        /* 大屏待机页：封面跟着屏幕放大，不再锁在 1320 的阅读宽度里（#383）。
+           1440 下不加（版式保持），1600 起按屏宽 92%；封面铺满后，封面上的按钮、
+           说明和页脚也跟着字号放大，否则 4K 投影上等于没有。 */
+        @media (min-width: 1600px) {
+            :root { --stage-max: 92vw; }
+            /* 控件条按画面高度取 7%（1440 时是 56/654），4K 才不会被压成一条细缝。 */
+            .stage-card[data-connection="idle"] { --cover-controls-h: clamp(56px, 7vh, 160px); }
+            #coverExperience {
+                font-size: clamp(14px, .95vw, 38px);
+                padding-inline: clamp(16px, 1.1vw, 44px);
+                min-height: clamp(44px, 2.4vh, 84px);
+            }
+            .cover-meta { font-size: clamp(12px, .6vw, 24px); }
+            .cover-dot { width: clamp(44px, 1.7vw, 68px); height: clamp(44px, 2.6vh, 96px); }
+            .cover-dot::before { width: clamp(6px, .45vw, 18px); height: clamp(6px, .45vw, 18px); }
+            .cover-dot[aria-selected="true"]::before { width: clamp(20px, 1.4vw, 56px); }
+            .stage-foot { font-size: clamp(12px, .6vw, 20px); }
         }
 
         /* ── 会议大屏投屏模式 ─────────────────────────────── */
@@ -1315,7 +1473,7 @@
         .bigscreen-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-top: 1px solid rgba(255, 255, 255, .10); padding-top: clamp(10px, 1.4vw, 18px); }
         .bigscreen-eyebrow { margin-bottom: 6px; font-size: 12px; color: #A1A1AA; }
         .bigscreen-eyebrow span { display: block; }
-        .bigscreen-eyebrow span + span { margin-top: 3px; color: #71717A; font-size: 11px; letter-spacing: .06em; }
+        .bigscreen-eyebrow span + span { margin-top: 3px; color: #71717A; font-size: 12px; letter-spacing: .06em; }
         .bigscreen-title { font-size: clamp(20px, 2.6vw, 36px); font-weight: 700; letter-spacing: -.02em; }
         .bigscreen-meta { display: flex; align-items: center; gap: clamp(14px, 2vw, 28px); }
         .bigscreen-clock { text-align: right; }
@@ -1373,7 +1531,7 @@
         .guest-standby .show-standby-cover { width: 100%; height: 100%; object-fit: contain; opacity: 1; }
         .guest-standby-title { font-size: clamp(28px, 5vw, 68px); line-height: 1.15; font-weight: 700; letter-spacing: .01em; }
         .guest-standby-text { max-width: min(78vw, 900px); font-size: clamp(14px, 1.7vw, 26px); line-height: 1.6; color: #D4D4D8; }
-        .guest-standby-brand { position: absolute; bottom: clamp(18px, 3vh, 42px); left: 0; right: 0; font-size: clamp(11px, .9vw, 14px); color: #71717A; }
+        .guest-standby-brand { position: absolute; bottom: clamp(18px, 3vh, 42px); left: 0; right: 0; font-size: clamp(12px, .95vw, 14px); color: #71717A; }
         body.guest-standby-on { overflow: hidden; }
 
         /* ── 会议阶段覆盖层：观众可见的开始态 / 结束态（安全画面优先） ── */
@@ -1467,7 +1625,7 @@
         }
         .show-overlay[hidden] { display: none !important; }
         .show-blackout { background: #000000; }
-        #showBlackoutNote { position: absolute; bottom: 12px; font-size: 11px; color: #1A1A1A; pointer-events: none; }
+        #showBlackoutNote { position: absolute; bottom: 12px; font-size: 12px; color: #1A1A1A; pointer-events: none; }
         .show-qa { background: #050506; }
         .show-qa img { height: clamp(38px, 5vw, 74px); width: auto; opacity: .96; }
         .show-qa-label { font-size: clamp(12px, 1vw, 14px); color: #A1A1AA; }
@@ -1503,7 +1661,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261213-turn3">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261216-conversation">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 <style>
@@ -1516,6 +1674,21 @@
 </style>
 <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
 <script defer src="assets/js/title-card.js?v=20261213-1"></script>
+<style>
+/* #458 桌面档：发言记录抽屉的搜索框补到 44 命中高度（关闭按钮由共享基线外扩）。 */
+@media (min-width: 821px) {
+    #captionSearch { height: 44px; }
+    /* #566：首页顶栏语音入口真实命中高度 36 → 44。 */
+    #homeVoiceStart { min-height: 44px; }
+    /* 待机画面轮播圆点：真正的命中盒涨到 44×44，可见圆点仍是 6px（::before），
+       间距补到 8px，相邻命中区不重叠。圆点不参与 flex 收缩，否则 1440 下会被挤到 40。 */
+    .cover-dots { gap: 8px; }
+    .cover-dot { width: 44px; height: 44px; min-width: 44px; flex: none; }
+    /* 大屏资料侧栏关闭键：侧栏有 0.985 缩放，46px 布局盒保证 DOMRect ≥44。 */
+    :is(.bigscreen-sidebar, .stage-sidebar, .host-sidebar) .ss-close { width: 46px; height: 46px; }
+}
+</style>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -1563,18 +1736,19 @@
                 <div class="nav-dropdown" id="manageDropdown" role="menu" aria-labelledby="manageTrigger" hidden>
                     <a role="menuitem" href="./kickoff.html?edit=1" target="_blank" rel="noopener noreferrer" data-kon="kickoff">编排节目单<small>第 1 步 · 准备文稿与台词</small></a>
                     <a role="menuitem" href="./meeting-agenda.html" target="_blank" rel="noopener" data-kon="agenda">会议议程<small>第 2 步 · 议程串讲彩排</small></a>
-                    <a role="menuitem" href="/console.html" target="_blank" rel="noopener" data-console-link data-kon="console">远程编导台<small>第 3 步 · 接管播控</small></a>
-                    <a role="menuitem" href="/host.html" target="_blank">会议主持<small>主持控制 · 听会、答疑与结束（辅助）</small></a>
-                    <a role="menuitem" href="/minutes.html" target="_blank" rel="noopener" data-kon="minutes">会议纪要<small>第 5 步 · 阅读与导出</small></a>
-                    <a role="menuitem" href="/event/preflight.html" target="_blank" rel="noopener">会前预检<small>现场工具（内部）· 开播前检查</small></a>
-                    <a role="menuitem" href="/event/rundown.html" target="_blank" rel="noopener">运行单<small>现场工具（内部）· 执行流程</small></a>
-                    <a role="menuitem" href="/event/recap.html" target="_blank" rel="noopener">会后复盘<small>现场工具（内部）· 数据与行动项</small></a>
-                    <a role="menuitem" href="/manage.html" target="_blank">管理工作台<small>形象 · 音色 · 运行监控</small></a>
+                    <a role="menuitem" href="./console.html" target="_blank" rel="noopener" data-console-link data-kon="console">远程编导台<small>第 3 步 · 接管播控</small></a>
+                    <a role="menuitem" href="./host.html" target="_blank">会议主持<small>辅助入口 · 听会、答疑与结束（不计入主线五步）</small></a>
+                    <a role="menuitem" href="./minutes.html" target="_blank" rel="noopener" data-kon="minutes">会议纪要<small>第 5 步 · 阅读与导出</small></a>
+                    <a role="menuitem" href="./event/preflight.html" target="_blank" rel="noopener" data-internal="1" hidden>会前预检<small>现场工具（内部）· 开播前检查</small></a>
+                    <a role="menuitem" href="./event/rundown.html" target="_blank" rel="noopener" data-internal="1" hidden>运行单<small>现场工具（内部）· 执行流程</small></a>
+                    <a role="menuitem" href="./event/recap.html" target="_blank" rel="noopener" data-internal="1" hidden>会后复盘<small>现场工具（内部）· 数据与行动项</small></a>
+                    <a role="menuitem" href="./manage.html" target="_blank">管理工作台<small>形象 · 音色 · 运行监控</small></a>
                     <a role="menuitem" href="./templates.html" target="_blank" rel="noopener">数字人模板<small>形象模板库与启用</small></a>
-                    <a role="menuitem" href="/docs.html" target="_blank" rel="noopener">使用文档<small>接口与运维速查</small></a>
+                    <a role="menuitem" href="./docs.html" target="_blank" rel="noopener" data-internal="1" hidden>使用文档<small>接口与运维速查（内部）</small></a>
                 </div>
             </div>
         </nav>
+    <span id="homeVoiceNotice" class="home-voice-notice" role="status" aria-live="polite" hidden></span>
     </div>
 </header>
 
@@ -1613,6 +1787,7 @@
                         <div class="cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                         <div class="cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                         <div class="cover-slide" data-printed-entry style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                        <span class="cover-fallback" hidden>鲲语 · AI 会议主持</span>
                         <p class="empty-text" id="videoEmptyText"></p>
                         <div class="cover-controls">
                             <button type="button" class="stage-btn" id="btnStart" hidden onclick="start()" aria-label="开始连接" title="开始连接">
@@ -1635,7 +1810,7 @@
                         <span class="kt-vs-alert" id="videoStatusAlert" aria-hidden="true">
                             <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
                         </span>
-                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒鲲语</div>
+                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒小泰</div>
                         <div class="kt-vs-sub" id="videoStatusSub">正在连接画面…</div>
                         <div class="kt-vs-wait" id="videoStatusWait"></div>
                         <div class="kt-vs-bar" id="videoStatusBar" aria-hidden="true"><i></i></div>
@@ -1714,6 +1889,24 @@
             <audio id="audio"></audio>
             <div id="offerError" class="error-box" style="display:none;"></div>
         </article>
+
+        <!-- 手机竖屏的会议主线入口（≤640 才显示）：主菜单在 390 宽里要两步才展开，
+            这里把待机页下半屏的空白换成三步直达入口（#356）。 -->
+        <nav class="home-steps" aria-label="会议主线直达：三步精简">
+            <a class="home-step" href="./kickoff.html?edit=1" target="_blank" rel="noopener noreferrer">
+                <span class="home-step-no">01</span>
+                <span class="home-step-copy"><b>编排节目单</b><small>准备文稿与台词</small></span>
+            </a>
+            <a class="home-step" href="./meeting-agenda.html" target="_blank" rel="noopener">
+                <span class="home-step-no">02</span>
+                <span class="home-step-copy"><b>议程彩排</b><small>议程串讲彩排</small></span>
+            </a>
+            <a class="home-step" href="./minutes.html" target="_blank" rel="noopener">
+                <span class="home-step-no">03</span>
+                <span class="home-step-copy"><b>纪要</b><small>阅读与导出</small></span>
+            </a>
+        </nav>
+
     </section>
 
     <footer class="stage-foot">
@@ -1731,59 +1924,42 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
-    <script src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
+    <script src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
     <header class="home-voice-header">
         <h2 id="homeVoiceTitle">和 AI 对话</h2>
-        <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>仅本机播放</span>
+        <div class="home-voice-header-actions">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>声音只在本机播放</span>
+            <button type="button" class="home-voice-close" data-close aria-label="关闭对话" title="关闭对话">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </div>
     </header>
     <div class="home-voice-stage">
         <div class="home-voice-avatar">
-            <!-- 立体主梁与栅片在画布中旋转；站内原字标单独定位，始终正对观众。 -->
             <div class="home-voice-wings" aria-hidden="true">
                 <canvas class="home-voice-wing hv-rig" width="1" height="1"></canvas>
-                <svg viewBox="0 0 720 344" focusable="false">
-                    <path class="hv-still" d="M19 89C77 151 230 100 310 166C209 126 81 188 19 89ZM701 89C643 151 490 100 410 166C511 126 639 188 701 89Z" fill="url(#hvBadge)"/>
-                    <defs>
-                        <linearGradient id="hvBadge" x2=".18" y2="1">
-                            <stop stop-color="#e9edf3"/><stop offset=".31" stop-color="#7f8c9f"/>
-                            <stop offset=".68" stop-color="#242d3a"/><stop offset="1" stop-color="#a6b3bb"/>
-                        </linearGradient>
-                        <linearGradient id="hvEnamel" x2=".06" y2="1">
-                            <stop stop-color="#495460"/><stop offset=".5" stop-color="#161b23"/>
-                            <stop offset=".55" stop-color="#070b14"/><stop offset="1" stop-color="#252b35"/>
-                        </linearGradient>
-                    </defs>
-                    <path d="M305 147Q360 143 415 147L410 185Q360 191 310 185Z" fill="url(#hvBadge)"/>
-                    <path d="M307 149Q360 145 413 149L409 181Q360 186 311 181Z" fill="url(#hvEnamel)"/>
-                    <svg x="315" y="156" width="90" height="17" viewBox="0 0 1188 223" overflow="hidden">
-                        <image href="assets/kutai-logo-white.png" width="2221" height="223"/>
-                    </svg>
-                </svg>
-                <svg class="hv-crest hv-voice" viewBox="0 0 720 344" focusable="false">
-                    <path d="M312 221v6m12-14v22m12-26v30m12-25v20m12-42v64m12-42v20m12-25v30m12-26v22m12-14v6"
-                        fill="none" stroke-linecap="round" stroke="var(--kt-red-ink,#e32336)" stroke-width="6"/>
-                </svg>
             </div>
-            <script src="assets/js/home-voice-wings.js?v=20261213-a924-shot2" async fetchpriority="low"></script>
-            <button type="button" data-next-turn hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>点双翼说话</span></button>
-            <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按双翼打断</span></button>
-            <p class="home-voice-brand">神州鲲泰</p>
+            <script src="assets/js/home-voice-wings.js?v=20261216-tai-silver" async fetchpriority="low"></script>
+            <button type="button" data-next-turn hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg>点一下开始说话</span></button>
+            <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按打断</span></button>
+            <p class="home-voice-brand">T・AI · 小泰</p>
         </div>
         <p role="status"></p>
     </div>
+    <div class="home-voice-caption" data-caption aria-hidden="true"></div>
     <details class="home-voice-transcript">
-        <summary>对话记录</summary>
+        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3Z"/><path d="M8 9h8m-8 4h5"/></svg>本次对话</summary>
         <div role="log" aria-label="本次对话"></div>
     </details>
     <footer>
-        <button type="button" data-retry hidden>重新开始</button>
-        <button type="button" data-stop>
+        <button type="button" data-retry hidden disabled>重新开始</button>
+        <button type="button" data-stop disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c4.5-5.5 15.5-5.5 20 0v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-2c-3-1.3-7-1.3-10 0v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z"/></svg>
             结束对话
         </button>
     </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261214-voice-opening-turn-gain&amp;outloud=1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
     <div class="meeting-phase-card">
@@ -1844,6 +2020,7 @@
                 <div class="bs-cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
+                <span class="cover-fallback" hidden>鲲语 · AI 会议主持</span>
                 <span class="be-label">画面准备中，马上开始</span>
                 <div class="cover-dots" role="tablist" aria-label="大屏待机画面切换">
                     <button type="button" class="cover-dot" role="tab" aria-selected="true" aria-label="第 1 张待机画面" data-cover="0"></button>
@@ -1944,8 +2121,8 @@
 </aside>
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
-<script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
-<script src="/assets/js/stage-https-media.js?v=5"></script>
+<script src="/assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
+<script src="/assets/js/stage-https-media.js?v=5&source_frames=1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script>
@@ -2037,7 +2214,7 @@ function beginOpening(audience = !window.__kunyuStandalone) {
     if (empty) empty.classList.toggle('hide', !audience);
     const status = document.getElementById('videoStatus');
     if (status) { status.classList.remove('is-hiding', 'is-error'); status.classList.toggle('is-on', !audience); }
-    setStatusCopy('正在唤醒鲲语', '正在连接画面…');
+    setStatusCopy('正在唤醒小泰', '正在连接画面…');
     const wait = document.getElementById('videoStatusWait');
     if (wait) { wait.textContent = ''; wait.classList.remove('is-on'); }
     const retry = document.getElementById('videoStatusRetry');
@@ -2102,7 +2279,96 @@ function restoreAudienceStandby() {
     syncBigscreenVideo();
 }
 
+function pictureInPictureActive(video) {
+    return !!video && (document.pictureInPictureElement === video
+        || video.webkitPresentationMode === 'picture-in-picture');
+}
+
+function videoPlaybackLikely(video) {
+    return !!video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+}
+
+function videoAdvancingSince(video, startedAt) {
+    return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+// 客户端 ICE 现场：只用于失败诊断，不影响主链路。
+const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
+    gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+function safeIceUrl(value) {
+    return String(value || '').replace(/\/\/[^@/]*@/, '//');
+}
+function resetIceDiagnostics(servers) {
+    Object.assign(iceDiag, {peer: null, candidate_types: {}, candidates: [], urls: [],
+        gathering_state: '', ice_state: '', conn_state: '', postedAt: 0});
+    for (const server of (servers || [])) {
+        const values = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+        for (const value of values) if (value) iceDiag.urls.push(safeIceUrl(value));
+    }
+    iceDiag.urls = iceDiag.urls.filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
+}
+function trackIceDiagnostics(peer) {
+    if (!peer) return;
+    iceDiag.peer = peer;
+    const sync = () => {
+        iceDiag.gathering_state = peer.iceGatheringState || '';
+        iceDiag.ice_state = peer.iceConnectionState || '';
+        iceDiag.conn_state = peer.connectionState || '';
+    };
+    peer.addEventListener('icecandidate', event => {
+        const candidate = event.candidate;
+        if (!candidate) return;
+        const raw = String(candidate.candidate || '');
+        const type = (raw.match(/ typ ([a-z]+)/i) || [])[1] || 'unknown';
+        iceDiag.candidate_types[type] = (iceDiag.candidate_types[type] || 0) + 1;
+        if (iceDiag.candidates.length < 40) iceDiag.candidates.push({
+            type, address: candidate.address || '', port: candidate.port || null,
+            protocol: candidate.protocol || '',
+        });
+        sync();
+    });
+    for (const type of ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange'])
+        peer.addEventListener(type, sync);
+    sync();
+}
+function iceDiagnosticsSnapshot() {
+    const peer = iceDiag.peer;
+    if (peer) {
+        iceDiag.gathering_state = peer.iceGatheringState || iceDiag.gathering_state;
+        iceDiag.ice_state = peer.iceConnectionState || iceDiag.ice_state;
+        iceDiag.conn_state = peer.connectionState || iceDiag.conn_state;
+    }
+    return {
+        candidate_types: iceDiag.candidate_types,
+        candidates: iceDiag.candidates.slice(0, 40),
+        ice_state: iceDiag.ice_state, gathering_state: iceDiag.gathering_state,
+        conn_state: iceDiag.conn_state, urls: iceDiag.urls,
+    };
+}
+function iceFailureLine() {
+    const counts = iceDiag.candidate_types;
+    if (!counts.relay && !counts.host && !iceDiag.ice_state) return '';
+    return `候选：relay=${counts.relay || 0} host=${counts.host || 0} · ICE=${iceDiag.ice_state || 'unknown'}`;
+}
+function postIceFailure() {
+    const now = performance.now();
+    if (now - iceDiag.postedAt < 3000) return;
+    iceDiag.postedAt = now;
+    const diagnostics = iceDiagnosticsSnapshot();
+    fetch('/api/host/webrtc-stats', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            sessionid: typeof sessionid !== 'undefined' ? sessionid : null,
+            connection_state: diagnostics.conn_state, diagnostics,
+        }),
+        keepalive: true,
+    }).catch(() => {});
+}
+
+
 function failOpening(message) {
+    const diagLine = iceFailureLine();
+    if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
+    postIceFailure();
     clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
     drivingState = 'error';
     clearInterval(_openingTicker); _openingTicker = null;
@@ -2417,7 +2683,7 @@ function setVideoEmpty(msg) {
 // 舞台小窗与大屏共用同一份封面与节奏；只在未连接时转动。
 // 悬停、键盘聚焦或切到后台时暂停，减少动态偏好下不自动播放。
 const STAGE_COVER_MS = 8000;
-const stageCover = { index: 0, timer: null, paused: false, surfaces: [], ready: false };
+const stageCover = { index: 0, timer: null, paused: false, surfaces: [], items: [], ready: false };
 
 function stageCoverCollect() {
     return Array.from(document.querySelectorAll('[data-cover-host]')).map((host) => {
@@ -2456,6 +2722,42 @@ function linkPrintedEntry(slide) {
     image.src = stageCoverAsset('builtin-3');
 }
 
+// CSS 背景即便 404 或尚未解码也会淡入，导致原来的封面被空底色替掉。
+// 两个画面共用一份就绪状态。自定义首张可用之前保留内置轮播，不让坏图抢占画面。
+function prepareStageCovers(list, custom = false) {
+    if (!custom) stageCover.items = list;
+    function refresh() {
+        if (stageCover.items !== list) {
+            if (!custom) return;  // 内置图迟到，不覆盖已启用的自定义列表。
+            const first = list.findIndex(item => item.ready !== false);
+            if (!list[first]?.ready) return;
+            stageCover.items = list;
+            stageCoverRender(list);
+            stageCoverShow(first);
+        }
+        const available = list.some(item => item.ready);
+        const single = list.filter(item => item.ready !== false).length < 2;
+        for (const surface of stageCover.surfaces) {
+            surface.host.querySelector('.cover-fallback').hidden = available;
+            surface.host.querySelector('.cover-dots').hidden = single;
+            surface.dots.forEach((dot, i) => {
+                dot.disabled = !list[i]?.ready;
+                dot.hidden = list[i]?.ready === false;
+            });
+        }
+        // 首图可能一直不返回。其余只剩一张时也要立即出图，不依赖轮播计时器。
+        if (!list[stageCover.index]?.ready) stageCoverShow(0);
+        if (!stageCover.timer) stageCoverRestart();
+    }
+    list.forEach(item => {
+        const image = new Image();
+        const settle = ok => { item.ready = ok; refresh(); };
+        image.src = item.url;
+        image.decode().then(() => settle(true), () => settle(false));
+    });
+    refresh();
+}
+
 function stageCoverRender(list) {
     stageCover.surfaces.forEach((surface) => {
         surface.host.querySelectorAll('.cover-slide, .bs-cover-slide').forEach((node) => node.remove());
@@ -2491,8 +2793,10 @@ function stageCoverRender(list) {
 
 function stageCoverShow(next, opts) {
     if (!stageCover.surfaces.length) return;
-    const total = Math.max(1, Math.max.apply(null, stageCover.surfaces.map((s) => s.slides.length)));
-    const index = ((next % total) + total) % total;
+    let index = stageCover.items.findIndex((item, i) => i >= next && item.ready);
+    if (index < 0) index = stageCover.items.findIndex(item => item.ready);
+    // 首次加载期间保留原图位置；全部失败才清空选中态，由本地品牌字兜底。
+    if (index < 0 && stageCover.items.some(item => item.ready !== false)) return;
     stageCover.index = index;
     stageCover.surfaces.forEach((surface) => {
         surface.slides.forEach((el, i) => el.classList.toggle('is-active', i === index));
@@ -2502,8 +2806,8 @@ function stageCoverShow(next, opts) {
 }
 function stageCoverRestart() {
     stageCoverClear();
-    const total = stageCover.surfaces.reduce((n, surface) => Math.max(n, surface.slides.length), 0);
-    if (stageCover.paused || total < 2 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    const total = stageCover.items.filter(item => item.ready).length;
+    if (connState !== 'idle' || stageCover.paused || total < 2 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
     stageCover.timer = setInterval(() => stageCoverShow(stageCover.index + 1, { restart: false }), STAGE_COVER_MS);
 }
 function stageCoverClear() {
@@ -2522,8 +2826,7 @@ function loadStageCoverConfig() {
         .then((payload) => {
             const slides = (payload && payload.data && payload.data.slides) || [];
             if (!slides.length) return;
-            stageCoverRender(slides.map((slide) => ({ url: stageCoverUrl(slide.url) })));
-            stageCoverShow(0);
+            prepareStageCovers(slides.map((slide) => ({ url: stageCoverUrl(slide.url) })), true);
         })
         .catch(() => { /* 保留内置封面 */ });
 }
@@ -2546,6 +2849,7 @@ function initStageCovers() {
     if (!surfaces.length) return;
     stageCover.surfaces = surfaces;
     stageCover.ready = true;
+    prepareStageCovers(surfaces[0].slides.map((_, i) => ({ url: stageCoverAsset('builtin-' + (i + 1)) })));
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
     if (reduce && reduce.matches) stageCover.paused = true;
     // 服务端替换封面会重建圆点，统一用容器事件委托。
@@ -2750,20 +3054,34 @@ function stageHasProgrammePixels(video) {
         video.videoWidth > 2 && video.videoHeight > 2 &&
         !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
 }
+// Firefox reports zero quality counters for a playing MediaStream. Use the
+// active compositor's own counter, scoped to this exact receiver and surface.
+function sameStageFrameTarget(s, video) {
+    return !!s && s.video === video && s.stream === video.srcObject && s.link === pc &&
+        s.generation === connectSeq && s.sid === sessionid && s.remote === _remoteVideoStream &&
+        s.mode === drivingState && s.connection === connState &&
+        s.width === video.videoWidth && s.height === video.videoHeight &&
+        s.track === s.stream.getVideoTracks().find(t => t.readyState === 'live' && !t.muted);
+}
+function stagePresentedFrameCount(video) {
+    const s = stageFrameWatch;
+    return sameStageFrameTarget(s, video) && s.observed && video === activeStageVideo() &&
+        video.srcObject === _remoteVideoStream && connState === 'connected' && drivingState === 'live' &&
+        stageHasProgrammePixels(video) && stageSurfaceCanPresent(video) ? s.composited : 0;
+}
 function stagePresentedFrameAgeMs() {
     const s = stageFrameWatch, video = activeStageVideo();
     // PPT and fullscreen transitions can retire the observer just after the
     // 2 s watchdog tick. Re-arm it on demand before the 1.8 s output deadline;
     // only a subsequent compositor callback can prove the new surface.
-    if (!s || s.video !== video || s.stream !== video?.srcObject) {
+    if (!sameStageFrameTarget(s, video) || !stageHasProgrammePixels(video) || !stageSurfaceCanPresent(video)) {
+        resetStageFrameWatch();
         if (!manualDisconnect && connState === 'connected' && drivingState === 'live' &&
             video?.srcObject === _remoteVideoStream && stageHasProgrammePixels(video) &&
             typeof video.requestVideoFrameCallback === 'function') visibleStageVideoStalled();
         return null;
     }
-    if (!s.observed
-        || !stageSurfaceCanPresent(s.video) || s.video.paused || s.video.ended
-        || !s.stream?.getVideoTracks?.().some(track => track.readyState === 'live')) return null;
+    if (!s.observed) return null;
     return Math.max(0, Math.round(performance.now() - s.at));
 }
 function visibleStageVideoStalled() {
@@ -2778,21 +3096,39 @@ function visibleStageVideoStalled() {
         return false;  // 不把「还没有首帧」误判为播放中冻结，避免重拨风暴
     }
     const now = performance.now();
-    if (!stageFrameWatch || stageFrameWatch.video !== video || stageFrameWatch.stream !== video.srcObject) {
+    if (!sameStageFrameTarget(stageFrameWatch, video)) {
         resetStageFrameWatch();
-        stageFrameWatch = {video, stream: video.srcObject, at: now, count: null, callback: null, observed: false};
+        stageFrameWatch = {video, stream: video.srcObject, link: pc, generation: connectSeq, sid: sessionid,
+            remote: _remoteVideoStream, mode: drivingState, connection: connState,
+            width: video.videoWidth, height: video.videoHeight,
+            track: video.srcObject.getVideoTracks().find(t => t.readyState === 'live' && !t.muted),
+            at: now, count: null, composited: 0, source: null, callback: null, observed: false};
     }
     const state = stageFrameWatch;
     if (typeof video.requestVideoFrameCallback === 'function') {
         // One observer on the active surface shared by the watchdog and console.
         if (state.callback == null) {
-            const onFrame = () => {
+            const onFrame = (now, meta) => {
                 if (stageFrameWatch !== state) return;
-                if (stageHasProgrammePixels(video)) {
-                    state.observed = true;
-                    state.at = performance.now();
+                if (!sameStageFrameTarget(state, activeStageVideo()) || !stageSurfaceCanPresent(video)) {
+                    resetStageFrameWatch();
+                    return;
                 }
                 state.callback = video.requestVideoFrameCallback(onFrame);
+                if (!stageHasProgrammePixels(video) || !(meta?.width > 2 && meta.height > 2) ||
+                    !Number.isSafeInteger(meta.presentedFrames) || meta.presentedFrames <= state.composited) return;
+                // A relay can keep painting the last image. Require upstream
+                // decoder progress before refreshing the frame timestamp too.
+                if (state.link?.transport === 'https') {
+                    const n = state.link.sourceFrames?.(video);
+                    if (!Number.isSafeInteger(n) || n <= 0 || n <= state.source) return;
+                    const baseline = state.source;
+                    state.source = n;
+                    if (baseline == null) return;  // First count after a switch may be frozen.
+                }
+                state.composited = meta.presentedFrames;
+                state.observed = true;
+                state.at = Number.isFinite(meta.presentationTime) ? Math.min(meta.presentationTime, now) : now;
             };
             state.callback = video.requestVideoFrameCallback(onFrame);
         }
@@ -3024,7 +3360,7 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         if (pc === myPc) { try { myPc.close(); } catch (_) {} pc = null; }
         updateStatus(false);
         setSessionId(null);
-        // 失败后画面区不能继续挂着「正在唤醒鲲语」的等待动效
+        // 失败后画面区不能继续挂着「正在唤醒小泰」的等待动效
         _frameGen++;
         // 冷启动的瞬态失败自动退避重试；终端拒绝/人工断开不重试。
         const coldRetry = !resumeOnlySid && !manualDisconnect && !everConnected && !terminal;
@@ -3263,8 +3599,10 @@ async function start(resumeOnlySid = '') {
     if (iceServers.length) config.iceServers = iceServers;
     let myPc, myChannel;
     try {
+        resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
         myChannel = myPc.createDataChannel('chat');
+        trackIceDiagnostics(myPc);
     } catch (e) {
         if (myPc) { try { myPc.close(); } catch (_) {} }
         myAbort.abort(); connectAbort = null;
@@ -3314,24 +3652,52 @@ async function start(resumeOnlySid = '') {
             interruptedSid = null;
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
-            if (myPc.connectionState === 'failed' && _answerAppliedAt !== null &&
+            const state = myPc.connectionState;
+            if (state === 'failed' && _answerAppliedAt !== null &&
                 !resumeOnlySid && drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
-            if (myPc.connectionState === 'disconnected' && sessionid) interruptedSid = sessionid;
-            clearSubtitles();
-            updateStatus(false);
-            setSessionId(null);
-            if (myPc.connectionState === 'failed') {
-                // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
-                // （disconnected 可能自动恢复，保持原样不动）
-                if (pc === myPc) pc = null;
-                myAbort.abort();
-                try { myPc.close(); } catch (_) {}
-                _frameGen++;   // 让旧流迟到的首帧回调全部失效
-                failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
-                resetRecording();
+            const videoEl = document.getElementById('video');
+            const playing = () => pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl);
+            const finish = () => {
+                if (myPc !== pc) return;
+                if (state === 'disconnected' && sessionid) interruptedSid = sessionid;
+                clearSubtitles();
+                updateStatus(false);
+                setSessionId(null);
+                if (state === 'failed') {
+                    // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
+                    if (pc === myPc) pc = null;
+                    myAbort.abort();
+                    try { myPc.close(); } catch (_) {}
+                    _frameGen++;   // 让旧流迟到的首帧回调全部失效
+                    failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
+                    resetRecording();
+                }
+                // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
+                scheduleAutoReconnect(state);
+            };
+            // 手机 Safari 画中画/后台/中继抖动时 PC 可能先 failed，但主视频
+            // 仍在出帧；不能直接判“画面没有打开”（#571/#572/#574）。
+            if (playing()) {
+                const startedAt = Number(videoEl.currentTime || 0);
+                const status = document.getElementById('videoStatus');
+                if (status) {
+                    status.classList.remove('is-hiding', 'is-error');
+                    status.classList.add('is-on');
+                }
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                const watch = () => {
+                    if (myPc !== pc) return;
+                    if (pictureInPictureActive(videoEl) || videoAdvancingSince(videoEl, startedAt)) {
+                        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                        setTimeout(watch, 1500);
+                        return;
+                    }
+                    finish();
+                };
+                setTimeout(watch, 1500);
+                return;
             }
-            // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
-            scheduleAutoReconnect(myPc.connectionState);
+            finish();
         }
     });
 
@@ -3720,7 +4086,9 @@ async function beginDisplayMedia() {
             && Array.isArray(window.KUNYU_ICE_SERVERS))
             ? window.KUNYU_ICE_SERVERS : defaultIceServers;
         if (iceServers.length) config.iceServers = iceServers;
+        resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
+        trackIceDiagnostics(myPc);
         // 只收：显式 recvonly 收发器，服务端才能复用同一路节目媒体。
         if (typeof myPc.addTransceiver === 'function') {
             myPc.addTransceiver('video', {direction: 'recvonly'});
@@ -3769,6 +4137,12 @@ async function beginDisplayMedia() {
             return;
         }
         if (state === 'failed' || state === 'closed' || state === 'disconnected') {
+            // 主画面仍在画中画/持续出帧时，PC 状态抖动不能把画面收掉。
+            const videoEl = document.getElementById('video');
+            if (pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl)) {
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                return;
+            }
             // 3/6/12/24→30s 退避重新订阅；会议已结束则不再重试（watcher 也会拦）。
             stopDisplayMedia('pc-' + state, true);
         }
@@ -3866,7 +4240,7 @@ function subtitlePlain(text) {
     return (window.KunyuCaption ? KunyuCaption.toPlain(text) : String(text || ''));
 }
 
-function publicCaptionSpeaker(speaker) { return speaker === '你' ? '会场发言人' : speaker || '鲲语'; }
+function publicCaptionSpeaker(speaker) { return speaker === '你' ? '会场发言人' : KunyuCaption.speakerName(speaker); }
 
 // 显式节目输出与日常监看是不同入口；不能把普通远程观众页变成锁屏。
 const programOutputRequested = new URLSearchParams(location.search).get('program_output') === '1';
@@ -4078,11 +4452,10 @@ function captionSpeakerName(data) {
         const s = String(raw).trim();
         if (s) {
             if (s === 'user' || s === 'guest' || s === '会场' || s === '你') return '你';
-            if (s === 'host' || s === 'assistant' || s === 'tts' || s === '鲲语') return '鲲语';
-            return s;
+            return KunyuCaption.speakerName(s);
         }
     }
-    return KunyuCaption.isAudience(data) ? '你' : '鲲语';
+    return KunyuCaption.isAudience(data) ? '你' : KunyuCaption.presenterName;
 }
 
 // ─── 屏幕资料侧栏（对外统一称会议资料）：数字人读不出来的表格/框图/代码 ─────────
@@ -4646,7 +5019,7 @@ function displaySubtitle(data) {
             recordCaption(text, speaker);
             return;
         }
-        showSubtitleCue(text, speaker, speaker !== '鲲语');
+        showSubtitleCue(text, speaker, !KunyuCaption.isPresenter(speaker));
         recordCaption(text, speaker);
         holdSubtitle(4000);
     } else {
@@ -4681,7 +5054,7 @@ function loadCaptionHistory() {
         return arr.filter(x => x && typeof x.text === 'string' && x.text)
             .map(x => ({
                 t: Number(x.t) || Date.now(),
-                speaker: String(x.speaker || '鲲语'),
+                speaker: KunyuCaption.speakerName(x.speaker),
                 text: String(x.text),
             }))
             .slice(-CAP_HISTORY_MAX);
@@ -4699,7 +5072,7 @@ function saveCaptionHistory() {
 function recordCaption(text, speaker, distinctPlayback = false) {
     const clean = subtitlePlain(text);
     if (!clean) return;
-    const name = String(speaker || '鲲语');
+    const name = KunyuCaption.speakerName(speaker);
     const last = _capHistory[_capHistory.length - 1];
     if (!distinctPlayback && last && last.text === clean && last.speaker === name && Date.now() - last.t < 2000) {
         last.t = Date.now();
@@ -4719,7 +5092,7 @@ function recordCaption(text, speaker, distinctPlayback = false) {
 // 主持人固定品牌红，观众用蓝色；未知/后排发言人从冷色系里哈希取色。
 function captionSpeakerColor(name) {
     const s = String(name || '');
-    if (s === '鲲语') return '#E11D2E';
+    if (KunyuCaption.isPresenter(s)) return '#E11D2E';
     if (s === '你') return '#2563EB';
     let hash = 0;
     for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
@@ -4729,7 +5102,7 @@ function captionSpeakerColor(name) {
 function captionSpeakerInitial(name) {
     const s = String(name || '').trim();
     if (!s) return '?';
-    if (s === '鲲语') return '鲲';
+    if (KunyuCaption.isPresenter(s)) return '泰';
     if (s === '你') return '你';
     const m = s.match(/^说话人\s*(\d+)/);
     if (m) return m[1];
@@ -5016,7 +5389,7 @@ function updateCaptionDraft() {
     if (!list) return;
     let row = document.getElementById('captionDraft');
     const q = (document.getElementById('captionSearch')?.value || '').trim();
-    const speaker = _asrDraft?.speaker || _subSpeaker || '鲲语';
+    const speaker = KunyuCaption.speakerName(_asrDraft?.speaker || _subSpeaker);
     const text = (!_capDrawerOpen || q || _capSpeakerFilter)
         ? '' : (_asrDraft?.text || subtitlePlain(_subChunkRaw.slice(0, Math.max(0, _subVisible))));
     if (!text.trim()) {
@@ -5106,6 +5479,11 @@ function renderCaptionHistory(forceScroll) {
     updateCaptionDraft();
 
     updateCaptionMeta(items, total);
+    // #308：空记录时复制/导出/清空没有任何意义，整排操作收起；抽屉本身默认
+    // 收起由 aria-hidden/inert 与 _capDrawerOpen=false 保证。
+    const foot = document.querySelector('#captionDrawer .cd-foot-actions');
+    if (foot) foot.hidden = total === 0;
+
 
     if (following && !q) {
         list.scrollTop = list.scrollHeight;
@@ -5823,6 +6201,32 @@ setInterval(() => {
     }
 }, 2000);
 initCaptionUi();
+// #353：菜单 href 一律相对路径；公网 /kunyu/ 反代注入 base path 后再改成站点根路径。
+// 内部工具（会前预检/运行单/会后复盘/运维速查）只在 ?internal=1 或控制令牌下出现。
+(function applyHomeNav() {
+    const nav = window.KunyuHomeNav;
+    if (!nav) return;
+    const baseMeta = document.querySelector('meta[name="kunyu-base-path"]');
+    const base = nav.basePath(baseMeta && baseMeta.content);
+    document.querySelectorAll('#manageDropdown a[role="menuitem"]').forEach((link) => {
+        const href = link.getAttribute('href');
+        if (href) link.setAttribute('href', nav.resolveHref(href, base));
+    });
+    let stored = false;
+    try { stored = sessionStorage.getItem(nav.STORAGE_KEY) === '1'; } catch (e) { /* 隐私模式 */ }
+    let token = '';
+    try { token = localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* 隐私模式 */ }
+    const q = new URLSearchParams(location.search);
+    const internal = nav.internalEnabled({search: location.search, stored, tokens: [
+        q.get('token'), q.get('control_token'), q.get('show_token'), token,
+    ]});
+    if (internal && !stored) {
+        try { sessionStorage.setItem(nav.STORAGE_KEY, '1'); } catch (e) { /* 隐私模式 */ }
+    }
+    document.querySelectorAll('#manageDropdown [data-internal]').forEach((entry) => {
+        entry.hidden = !internal;
+    });
+})();
 // 舞台页 URL 带了 control_token 时，把令牌带到编导台入口，免得再手动粘贴
 (function syncConsoleLinks() {
     const q = new URLSearchParams(location.search);
@@ -5842,12 +6246,12 @@ initCaptionUi();
 
 </script>
 
-<script src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261217-programme-plane"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
-    var legacySrc = '/assets/js/stage-control.js?v=20261209-listen-1';
+    var legacySrc = '/assets/js/stage-control.js?v=20261209-listen-1&xiaotai=1';
     var standalone = forced === '0';
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
@@ -5855,6 +6259,7 @@ initCaptionUi();
         window.__kunyuShowControl = !!on;
         document.body.classList.toggle('directed-stage', on || !standalone);
         window.__kunyuStandalone = !on && standalone;
+        if (window.__kunyuStandalone) window.KunyuStagePresenter?.standalone();
         document.getElementById('btnStart').hidden = on || !standalone;
         renderStageMediaState();
         applyStageCaptionPolicy(!on && standalone ? 'local' : 'pending');
@@ -5862,7 +6267,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。
@@ -5872,7 +6277,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1&title_cards=1';
+    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

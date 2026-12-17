@@ -247,6 +247,21 @@
         @media (prefers-reduced-motion: reduce) {
             .hero-banner img { animation: none; transform: none; }
         }
+
+        /* ========== #458：两个文字入口补足 44px 命中区 ==========
+           「返回形象管理」(84×21)、「高级参数 (可选)」(134×21) 是行内文字链接，
+           1440 与 390 都够不到 44×44。padding-block 把命中盒外扩到 45px，
+           负外边距让页头与表单排版不动，文字位置与字号也保持原样。 */
+        .kt-touch-link {
+            padding-block: 12px;
+            margin-block: -12px;
+        }
+
+        /* #566：页面主入口与表单控件的真实命中盒 ≥44。 */
+        .navbar-brand { min-height: 44px; }
+        .btn-outline-custom { min-height: 44px; padding-block: 0; display: inline-flex; align-items: center; }
+        #modelSelect, .form-control, .form-select, .btn-sm { min-height: 44px; }
+
         </style>
     <link rel="stylesheet" href="/assets/brand.css">
     <link rel="stylesheet" href="/assets/theme.css">
@@ -262,7 +277,7 @@
             <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
             <span class="kt-nav-title">形象创建</span>
         </a>
-        <a href="/manage.html#avatars" class="text-white-50 small text-decoration-none">返回形象管理</a>
+        <a href="/manage.html#avatars" class="text-white-50 small text-decoration-none kt-touch-link">返回形象管理</a>
     </div>
 </nav>
 
@@ -308,7 +323,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <a class="text-decoration-none" data-bs-toggle="collapse" href="#advancedParams" role="button">
+                            <a class="text-decoration-none kt-touch-link" data-bs-toggle="collapse" href="#advancedParams" role="button">
                                 <i class="bi bi-gear me-1"></i> 高级参数 (可选)
                             </a>
                             <div class="collapse mt-2" id="advancedParams">

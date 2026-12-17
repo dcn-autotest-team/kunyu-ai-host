@@ -1,0 +1,11 @@
+[Unit]
+Description=Check KUNYU app.log daily/size policy every 15 min (opt-in)
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=15min
+AccuracySec=1min
+Unit=kunyu-app-logrotate.service
+
+[Install]
+WantedBy=timers.target

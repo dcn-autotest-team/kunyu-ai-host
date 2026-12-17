@@ -35,7 +35,7 @@
         const body = line.replace(/^-\s+/, "").trim();
         if (!body || /^未识别/.test(body)) return null;
         const parts = body.split("｜").map(x => x.trim());
-        const item = { text: parts[0] || "", owner: "", due: "", evidence: "", disputed: false };
+        const item = { text: parts[0] || "", owner: "", due: "", evidence: "", status: "", disputed: false };
         parts.slice(1).forEach(p => {
             const m = p.match(/^(负责人|截止|依据|状态)\s*[：:]\s*(.*)$/);
             if (!m) return;
@@ -44,7 +44,12 @@
             if (m[1] === "负责人") item.owner = val;
             else if (m[1] === "截止") item.due = val;
             else if (m[1] === "依据") item.evidence = val;
-            else if (m[1] === "状态") item.disputed = /^有冲突(?:（|$)/.test(val);
+            else if (m[1] === "状态") {
+                // #326 后端把操作员的 done/blocked 覆写进 Markdown 的「状态」列。
+                if (/^有冲突(?:（|$)/.test(val)) item.disputed = true;
+                else if (val === "已完成") item.status = "done";
+                else if (val === "阻塞") item.status = "blocked";
+            }
         });
         return item;
     }
@@ -199,6 +204,8 @@
     function structuredChips(item, isTodo = false) {
         const meta = el("div", "md-todo-meta");
         if (item.disputed) meta.appendChild(badge("有冲突 · 待复核", "is-active"));
+        if (item.status === "done") meta.appendChild(badge("已完成", "is-done"));
+        else if (item.status === "blocked") meta.appendChild(badge("阻塞", "is-active"));
         if (isTodo || item.owner) meta.appendChild(el("span", "md-chip", "责任人 " + (item.owner || "待确认")));
         if (isTodo || item.due) meta.appendChild(el("span", item.due ? "md-chip md-chip-due" : "md-chip", "截止 " + (item.due || "待确认")));
         if (item.evidence) meta.appendChild(el("span", "md-chip", "依据 " + item.evidence));
@@ -261,7 +268,7 @@
         if (model.date) meta.appendChild(el("span", "md-date", model.date));
         const dur = durationText(model);
         if (dur) meta.appendChild(el("span", "", dur));
-        meta.appendChild(el("span", "", "AI 主持 · 鲲语"));
+        meta.appendChild(el("span", "", "AI 主持 · 小泰"));
         meta.appendChild(el("span", "", "发言人身份：纪要原文未标注"));
         left.appendChild(meta);
         wrap.appendChild(left);
@@ -274,7 +281,7 @@
         return wrap;
     }
 
-    function summaryView(model) {
+    function summaryView(model, options) {
         currentModel = model;
         const root = el("article", "md-doc");
         root.appendChild(hero(model));
@@ -307,28 +314,30 @@
         summary.appendChild(stats);
         root.appendChild(summary);
 
-        // 待办事项
-        const todoSec = el("section", "md-section md-todos");
-        const th = el("h2", "", "待办事项");
-        th.appendChild(el("span", "md-section-note", todos.length ? todos.length + " 项 · 结构化抽取" : (model.hasStructured ? "未识别到明确待办" : "旧版未单列")));
-        todoSec.appendChild(th);
-        if (todos.length) {
-            const list = el("div", "md-todo-list");
-            todos.forEach(todo => {
-                const item = el("div", "md-todo-item");
-                item.appendChild(el("span", "md-todo-check"));
-                const main = el("div", "md-todo-main");
-                main.appendChild(el("div", "md-todo-text", todo.text));
-                main.appendChild(structuredChips(todo, true));
-                item.appendChild(main);
-                list.appendChild(item);
-            });
-            todoSec.appendChild(list);
-            todoSec.appendChild(el("p", "md-note", "责任人是原文提到的任务承接人，不一定是发言人。发布前请核对所列依据。"));
-        } else {
-            todoSec.appendChild(el("p", "md-empty", model.hasStructured ? "本场没有识别到明确待办；可在「文字记录」里查看原始发言。" : "这份旧版纪要没有独立的待办清单，不从发言推定分工。"));
+        // 待办事项。纪要页传入 hideTodos，用可指派/可勾选的执行表格替代这批只读卡片。
+        if (!(options && options.hideTodos)) {
+            const todoSec = el("section", "md-section md-todos");
+            const th = el("h2", "", "待办事项");
+            th.appendChild(el("span", "md-section-note", todos.length ? todos.length + " 项 · 结构化抽取" : (model.hasStructured ? "未识别到明确待办" : "旧版未单列")));
+            todoSec.appendChild(th);
+            if (todos.length) {
+                const list = el("div", "md-todo-list");
+                todos.forEach(todo => {
+                    const item = el("div", "md-todo-item");
+                    item.appendChild(el("span", "md-todo-check"));
+                    const main = el("div", "md-todo-main");
+                    main.appendChild(el("div", "md-todo-text", todo.text));
+                    main.appendChild(structuredChips(todo, true));
+                    item.appendChild(main);
+                    list.appendChild(item);
+                });
+                todoSec.appendChild(list);
+                todoSec.appendChild(el("p", "md-note", "责任人是原文提到的任务承接人，不一定是发言人。发布前请核对所列依据。"));
+            } else {
+                todoSec.appendChild(el("p", "md-empty", model.hasStructured ? "本场没有识别到明确待办；可在「文字记录」里查看原始发言。" : "这份旧版纪要没有独立的待办清单，不从发言推定分工。"));
+            }
+            root.appendChild(todoSec);
         }
-        root.appendChild(todoSec);
 
         // Keep legacy source lines visible without declaring a decision or assigning an owner.
         if (!model.hasStructured && model.conclusions.length) {
@@ -407,7 +416,7 @@
             root.appendChild(ev);
         }
 
-        root.appendChild(el("div", "md-foot", "AI 生成，建议人工复核 · 由鲲语 AI 主持自动整理"));
+        root.appendChild(el("div", "md-foot", "AI 生成，建议人工复核 · 由小泰 AI 主持自动整理"));
         return root;
     }
 
@@ -420,7 +429,7 @@
         const meta = el("div", "md-meta");
         if (model.date) meta.appendChild(el("span", "md-date", model.date));
         meta.appendChild(el("span", "", model.transcript.length + " 条发言"));
-        meta.appendChild(el("span", "", "AI 主持 · 鲲语"));
+        meta.appendChild(el("span", "", "AI 主持 · 小泰"));
         left.appendChild(meta);
         compact.appendChild(left);
         root.appendChild(compact);
@@ -470,15 +479,29 @@
         return root;
     }
 
+    // 「复制为待办清单」的唯一格式来源：纪要页读接口行、主持页读 Markdown 投影，两边一致。
+    function actionListMarkdown(items) {
+        return (items || []).filter(it => it && it.text).map(it => {
+            const box = it.status === "done" ? "[x]" : "[ ]";
+            let line = "- " + box + " " + it.text;
+            line += "｜负责人：" + (it.owner || "待确认");
+            if (it.due) line += "｜截止：" + it.due;
+            if (it.status === "blocked") line += "｜状态：阻塞";
+            else if (it.disputed || it.status === "disputed") line += "｜状态：有冲突";
+            return line;
+        }).join("\n");
+    }
+
     function renderMinutesMarkdown(markdown, options) {
         const model = parseMinutes(markdown);
         const view = (options && options.view) || "summary";
         if (view === "transcript") return transcriptView(model);
         if (view === "actions") return actionsView(model);
-        return summaryView(model);
+        return summaryView(model, options);
     }
 
     window.parseMinutesMarkdown = parseMinutes;
     window.renderMinutesMarkdown = renderMinutesMarkdown;
+    window.minutesActionMarkdown = actionListMarkdown;
     window.fillMinutesArt = fillArt;
 })();

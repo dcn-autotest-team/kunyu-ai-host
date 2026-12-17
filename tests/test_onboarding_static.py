@@ -36,7 +36,7 @@ class OnboardingAutoGuardTest(unittest.TestCase):
         for token in ("function canAutoStart", "/api/host/status", "/api/show/state",
                       "viewport", "baseline", "fullscreen", "AbortController"):
             self.assertIn(token, js)
-        self.assertIn("if (!viewportKnown || stageVisible)", js)
+        self.assertIn("if (!viewportKnown || projecting)", js)
         self.assertIn("kunyu_onboarding_v1", js)
 
     def test_boot_is_fail_safe_and_never_auto_jumps(self):

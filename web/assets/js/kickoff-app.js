@@ -13,7 +13,7 @@
       if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
       return new Promise(resolve => {
         const script = document.createElement('script');
-        script.src = './assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan';
+        script.src = './assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&pair=1';
         script.defer = true;
         script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
         script.onerror = () => resolve(null);
@@ -110,6 +110,38 @@
     const canEdit = () => editing && state.mode !== 'program';
     const locked = cue => cue.minutes === 0 ? '已跳过' : state.interruptedIds.includes(cue.id) ? '已中断' : '';
     const dirty = id => edits.has(id);
+    /* 本机未保存的环节修改只存在这个标签页：离开前拦一次（#371）。
+       beforeunload 负责关页/刷新等浏览器原生路径；页面内换页先用应用内确认，
+       确认离开后放行，避免同一个离开动作弹两次。 */
+    let leaving = false;
+    const unsavedLeaveText = () => compactDesk?'还有未保存的修改，离开后会丢失。请先点「保存并返回」。':
+      '编排模式还有未保存的环节修改，离开后会丢失。请先点「保存环节修改」，或导出节目单备份。';
+    window.addEventListener('beforeunload', event => {
+      if (leaving || !edits.size) return;
+      event.preventDefault();
+      event.returnValue = unsavedLeaveText();
+    });
+    document.addEventListener('click', event => {
+      if (leaving || !edits.size || event.defaultPrevented || event.button !== 0
+          || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+          || typeof globalThis.KunyuDialog?.ask !== 'function') return;
+      const link = event.target.closest?.('a[href]');
+      if (!link || (link.target && link.target !== '_self')) return;
+      let url;
+      try { url = new URL(link.href, location.href); } catch (_) { return; }
+      // 同页锚点不离开；指向其他页面的链接才需要确认。
+      if (url.origin !== location.origin
+          || (url.pathname === location.pathname && url.search === location.search)) return;
+      // 「带去议程彩排」走交接：会校验并确认整份节目单，不算丢弃修改。
+      if (link.matches('.kt-flow-next,[data-next-key]')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      globalThis.KunyuDialog.ask('离开当前页面？', unsavedLeaveText(), '仍要离开').then(ok => {
+        if (!ok) return;
+        leaving = true;
+        location.assign(url.href);
+      });
+    }, true);
     const cueWord = window.KunyuCueWord?.({get:el,script:inputs.content,notify:say}) ||
       {sync(){},remove(){},clear(){},firstPending(){return null;}};
     function materialStatus(cue) {
@@ -440,7 +472,12 @@
     list.addEventListener('click',e => {
       const button = e.target.closest('button[data-cue-id]'); if (!button || button.disabled || !list.contains(button)) return;
       const id = button.dataset.cueId;
-      if (canEdit()) { editorId = id; bumpRevision(); render(); say(dirty(id)?'已恢复此环节尚未保存的修改。':'已选择：'+original(id).title); }
+      if (canEdit()) {
+        editorId=id;bumpRevision();render();
+        say(dirty(id)?'已恢复此环节尚未保存的修改。':'已选择：'+original(id).title);
+        if(embeddedDesk&&matchMedia('(max-width:700px)').matches)
+          form.scrollIntoView({block:'start',behavior:'auto'});
+      }
       else act({type:'preview',id},()=>{armed=true;});
     });
     form.addEventListener('input',e => {
@@ -456,10 +493,12 @@
         else {clearTimeout(draftTimer);draftTimer=setTimeout(storeDraft,300);}
       }
       drawList(core.layout(state.cues).rows); controls();
+      if(compactDesk&&!firstCompactChange){firstCompactChange=true;parent.postMessage({type:'agenda:changed'},location.origin);}
       say(dirty(editorId)?'当前环节有未保存的修改。':'编辑内容与已保存的节目单一致。');
     });
     form.addEventListener('submit',e => {
-      e.preventDefault(); if (save.disabled || !canEdit() || !form.reportValidity()) return;
+      e.preventDefault(); if(compactDesk)return;
+      if (save.disabled || !canEdit() || !form.reportValidity()) return;
       const patch = values(); patch.minutes = inputs.minutes.valueAsNumber;
       act({type:'edit',id:editorId,patch},()=>{edits.delete(editorId); shownId=null;armed=false;},
         patch.minutes === 0 ? '已保存为 0 分钟，播出时会跳过。':'已保存修改，节目单和时间已更新。');
@@ -696,6 +735,7 @@
     });
     const deskParam = new URLSearchParams(location.search).has('desk');
     const embeddedDesk = window.parent !== window && deskParam;
+    const compactDesk=embeddedDesk&&new URLSearchParams(location.search).get('compact')==='1';
     const handoff = el('plan-handoff');
     const toAgenda = el('plan-to-agenda');
     if ((embeddedDesk || deskParam) && toAgenda) toAgenda.hidden = true;
@@ -757,6 +797,7 @@
         sessionStorage.setItem('kunyu.meeting-agenda.incoming', plan);
         if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
         // 交接跳转前把挂起的保存发出去；服务端不可达时最多等 700ms，不阻塞进入议程页。
+        leaving = true;
         flushThen(() => location.assign('./meeting-agenda.html#handoff'));
         return true;
       } catch (error) {
@@ -777,12 +818,13 @@
       if (embeddedDesk) list.after(operations); else list.before(operations);
       el('tool-cue-title').closest('section').hidden = true;
     }
-    let receivedPlan = false;
+    let receivedPlan = false, deskBaseline = '', savePending=false,firstCompactChange=false;
     if (embeddedDesk) {
       handoff.textContent = '保存并返回编导台';
       handoff.className = 'take';
       handoff.disabled = true;
       document.body.classList.add('embedded-desk');
+      if(compactDesk){handoff.hidden=true;el('edit-form').querySelector('.cue-save').hidden=true;}
       const drawer = el('desk-tools-disclosure');
       drawer.append(el('plan-tools'));
       // In the modal the parent already has a title, close button and the real monitors.
@@ -796,18 +838,30 @@
         try { incoming = core.create(core.importPlan(event.data.plan)); }
         catch (_) { say('本场节目单未载入。请关闭后重新打开。'); return; }
         window.removeEventListener('message', receive);
-        state = incoming; receivedPlan = true; grid.hidden = false; drawer.hidden = false;
+        state = incoming; receivedPlan = true; deskBaseline = core.exportPlan(state.cues); grid.hidden = false; drawer.hidden = false;
         identity.hidden = false; handoff.disabled = false;
         editorId = state.cues.find(c=>c.id===event.data.selected)?.id || state.cues[0].id; editing = true;
         render(); say('修改不会上屏。');
+        if(compactDesk)parent.postMessage({type:'agenda:initialized'},location.origin);
+      });
+      window.addEventListener('message', event => {
+        if(event.origin!==location.origin||event.source!==parent)return;
+        if(compactDesk&&event.data?.type==='agenda:request-save'){void finishHandoff();return;}
+        if(event.data?.type!=='agenda:query-dirty')return;
+        let dirty = true;
+        try { dirty = !receivedPlan || edits.size > 0 || core.exportPlan(state.cues) !== deskBaseline; } catch (_) { dirty = true; }
+        parent.postMessage({ type: 'agenda:dirty', id: event.data.id, dirty }, location.origin);
       });
       parent.postMessage({type:'agenda:ready'}, location.origin);
     }
-    handoff.addEventListener('click', async () => {
-      if (embeddedDesk && !receivedPlan) return;
+    async function finishHandoff(){
+      if (embeddedDesk && !receivedPlan || savePending) return;
+      savePending=true;
+      let sent=false,problem='';
       try {
         const plan = outgoingPlan();
         if (!await confirmHandoff(plan,embeddedDesk ? '' : '将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
+        sent=true; leaving = !compactDesk;
         if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, filePlan, selected:editorId}, location.origin);
         else {
           const id = saveRehearsalPlan(plan);
@@ -816,26 +870,33 @@
           if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
           flushThen(() => location.assign('./console.html?agenda=loaded#meetingAgenda'));
         }
-      } catch (error) { say('交接未完成，可导出节目单：'+error.message); }
-    });
+      } catch (error) { problem=error.message||'请核对节目单。';say('交接未完成，可导出节目单：'+problem); }
+      finally{
+        savePending=false;
+        if(compactDesk&&!sent)parent.postMessage({type:'agenda:save-stopped',problem},location.origin);
+      }
+    }
+    handoff.addEventListener('click',finishHandoff);
     exportButton.addEventListener('click',() => {
       if (!canEdit()) return;
       if(batch){say('请先完成或取消文稿归属核对。');revealBatch();return;}
       if(pendingDecks.size){say('文稿正在转换，请稍候或取消上传。');return;}
-      if (edits.size) {say('还有未保存的环节。请先保存标有“未保存”的环节，再导出节目单。');return;}
+      if (edits.size&&!compactDesk) {say('还有未保存的环节。请先保存标有“未保存”的环节，再导出节目单。');return;}
       try {
-        const text = core.exportPlan(state.cues);
-        const sameScope=boundScope && draftScope()===boundScope;
-        saveRehearsalPlan(text);
-        // The first explicit backup can assign a rundown id to this editor.
-        if(sameScope)boundScope=draftScope();
-        storeDraft();
+        const text = compactDesk?outgoingPlan():core.exportPlan(state.cues);
+        if(!compactDesk){
+          const sameScope=boundScope && draftScope()===boundScope;
+          saveRehearsalPlan(text);
+          // The first explicit backup can assign a rundown id to this editor.
+          if(sameScope)boundScope=draftScope();
+          storeDraft();
+        }
         const blob=new Blob([text],{type:'application/json;charset=utf-8'});
         if (exportURL) URL.revokeObjectURL(exportURL);
         exportURL=URL.createObjectURL(blob);
         const link=make('a');link.href=exportURL;link.download='鲲语-节目单.json';
         document.body.append(link);link.click();link.remove();
-        say('已生成节目单文件，只含已保存的安排，不含本场问答或操作记录。');
+        say(compactDesk?'已导出本机节目单，不会替换已同步版本。':'已生成节目单文件，只含已保存的安排，不含本场问答或操作记录。');
       } catch(error) {say('未能导出节目单：'+error.message);}
     });
     window.addEventListener('pagehide',()=>{flushDraft();clearBatch();aiRequest?.abort();dropUploads();if(exportURL) URL.revokeObjectURL(exportURL);exportURL=null;});
@@ -874,6 +935,25 @@
     if (resumedFromBack) say('已从议程彩排返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
     restoreDraft();
     render();
+    if (standalone && !params.get('meeting_key')) {
+      const current = () => JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || 'null');
+      const existing = () => current()?.rundownId || params.get('rundown') || sessionStorage.getItem('kunyu.rehearsal.rundown.v1') || '';
+      const hostButton = el('planHostEdit');
+      try {
+        if (!current()?.meetingWorkspaceKey) window.KunyuRehearsalHost?.mount(hostButton, {
+          context(save) {
+            if (current()?.meetingWorkspaceKey || state.mode === 'program') throw Error('请先结束模拟播出。');
+            if (!save) return {id:existing()};
+            const plan = JSON.parse(outgoingPlan());
+            const id = planRundown();
+            boundScope = draftScope();
+            storeDraft();
+            return {id, plan};
+          },
+          saved(name, voice) { hostButton.textContent = name+' · '+voice; say('本场主持人已保存，可带去彩排。'); }
+        });
+      } catch { /* Limited storage: keep the original local-only editor. */ }
+    }
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();

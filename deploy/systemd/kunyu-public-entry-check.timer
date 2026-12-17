@@ -1,0 +1,11 @@
+[Unit]
+Description=Probe the public entry from the origin host every 15 minutes (self-loop 000 != failure)
+
+[Timer]
+OnActiveSec=3min
+OnUnitInactiveSec=15min
+AccuracySec=1min
+Unit=kunyu-public-entry-check.service
+
+[Install]
+WantedBy=timers.target

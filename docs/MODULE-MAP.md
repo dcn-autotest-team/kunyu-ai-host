@@ -43,7 +43,7 @@ parent: /root/kunyu-app/AGENTS.md
 | `capture_app/` | Windows 外挂采集客户端（麦克风 + WASAPI 回环 + AEC） | 独立进程，推 `/api/host/audio` |
 | `utils/` | 日志、商汤客户端、LLM 兼容件、会议追踪、音频与图像工具 | 全仓（71 处 logger、17 处 registry） |
 | `web/` | 页面与前端脚本 | 用户浏览器 |
-| `scripts/` | 性能门禁、基准测量、音色种子、150 同步、本机启动 | 人 / CI |
+| `scripts/` | 性能门禁、基准测量、音色种子、150 同步、本机启动、磁盘归档/清理（`archive-optimization-cleanup.sh`、`storage_ops.py`） | 人 / CI |
 | `tests/` | 单测与门禁工具（240+ 个顶层测试文件 + `tests/tools/` 10 个门禁脚本） | 人 / CI |
 | `deploy/`、`deploy150/`、`optimization/` | 一键部署包、150 一次性改造脚本、优化实验资产 | 人 |
 | `data/`、`meeting_host/`、`logs/`、`certs/` | 运行数据：admin.db、纪要、缓存、KB、自签证书 | 运行时写入 |
@@ -64,11 +64,14 @@ llm.py                       LLM 客户端（OpenAI 兼容）
 ```
 runner.py                    会话生命周期：收音→ASR→brain→avatar，WAV/回环两种源
 brain.py                     议程驱动主持大脑：转写进、主持话术出（最大单文件 89KB）
+closing_lines.py             收尾话术模板唯一源（#425）：分支口径 + 固定台词种子覆盖
 hybrid_asr.py                Qwen3-ASR 主 + 既有降级链的包装，含主恢复探测
 failover_asr.py              150 SenseVoice → 商汤 VAD → 本地 funasr 三层降级
 qwen_asr.py                  Qwen3-ASR 后端：与 KuntaiASR 同切句，OpenAI 式 HTTP
 kuntai_asr.py                150 ASR 客户端：本地能量 VAD + /asr（sensevoice-int8）
 local_asr.py                 进程内 funasr，走 /api/asr WebSocket
+vocab.py                     会议术语表（#324）：全局 + 会级 JSON，ASR 请求字段 hotwords 与 KB 查询同义词
+translate.py                 双语字幕增量翻译（#328）：复用 3425 LLM、术语表锁定译法、词表版本缓存、200 句/场、3 次失败熔断 60s
 sensetime_asr.py             商汤 VAD 分段识别 WebSocket（seed-asr-2.0）
 recovery_probe.py            单向降级后的周期性恢复探测（主链路回切用）
 engine_health.py             引擎可达性：按 HOST_ASR_BACKEND 探生效后端（#233 共用实现）
@@ -86,7 +89,9 @@ kb/answer.py                 KB 命中后的应答组织
 kb/base.py                   知识库抽象基类
 kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
-kb/pack_db.py                知识包索引库
+kb/pack_db.py                知识包索引库（kb_chunks 的 pack/memory 两分区）
+kb/memory.py                 会议记忆（#332）：会后沉淀、两路召回、软删/恢复
+kb/refusals.py               拒答问题台账（#344）：按 meeting_id 去重落库与只读查询
 kb/relevance.py              编导查资料与主持问答共用的证据筛选
 minutes/engine.py            纪要生成编排
 minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
@@ -94,21 +99,32 @@ minutes/extractor.py         从转写抽摘要与待办
 minutes/prompts.py           纪要提示词
 minutes/schema.py            纪要结构校验
 minutes/store.py             纪要落盘与检索（meeting_host/minutes）
+minutes/timebase.py          会议时间口径（#435）：库内 UTC 写入、历史 CST/UTC 混排一次性推断
+minutes/meeting_titles.py    只读读取会议注册表标题（#380：目录/分享按 meeting_id 合成）
+minutes/actions.py           纪要待办的人工负责人/截止/状态覆写 + CSV 导出（#326）
+minutes/doc_ref.py           场次标识：actions 的 `file=` 校验（#390，纯 stdlib）
 minutes/summarizer.py        摘要器
+minutes/wav_rehearsal.py     显式授权的本机 WAV 试跑：同一音频按样本时间绑定转写与匿名分组（#330）
 ```
 
 ### server/ · 路由与媒体层
 
 ```
 host_routes.py               主持控制 API：start/stop/status/speak/interrupt/audio WS/feed/minutes/voices
+wav_rehearsal_routes.py      默认关闭的私有 WAV 试跑分支：现有控制授权、使用声明、文件/并发限制
+wav_rehearsal_worker.py      本机 WAV 试跑独立子进程：有界协议、模型预检、父进程控制超时与回收
                              以及换音色确认 POST /api/host/tts-voice-switch
 routes.py                    基础路由：/offer、/whep、/sse、/human、/record、/is_speaking 等 + 静态
+static_artifacts.py          静态文件保护：主站/活动页/彩排不发布备份和临时文件（盘点：python scripts/rules_gate.py --only static_artifacts）
+static_dir_routes.py         目录入口：有 index 的目录（/tts、/tts/）301 到 index.html，否则仍 403
 webrtc.py                    PeerConnection 与轨道收发
 rtc_manager.py               RTC 实例管理
 session_manager.py           会话表：同一时间一个活跃页面
 show_state.py                演出控制面 v1 权威状态机：revision/租约/幂等/审计（55KB）
+rundown_start.py             显式开场：核对当前租约、彩排版本、现役大屏和节目会话；单次确认、只读核对
 rundown_advance.py           节目单单步串场：精确会议与环节、主舞台画面回执、主持推进防重播
 show_routes.py               控制面 HTTP 与 WS 路由
+stage_client_header.py       舞台脚本客户端的来源声明：X-Kunyu-Stage 判据（#428，纯 stdlib）
 auth_middleware.py           统一鉴权：/api/host/* 与 /api/admin/* 的令牌中间件
 director_resume_routes.py    编导台返回通道：与通用 show 命令缓存分开
 director_resume_store.py     运行级编导返回凭证（存 KUNYU minutes SQLite）
@@ -116,11 +132,21 @@ control_routes.py            编导台 /console.html 的服务端控制通道
 meeting_registry.py          会议实例注册表
 meeting_routes.py            会议实例生命周期 API（/api/meeting/*）
 meeting_reconcile.py         登记记录孤儿对账：runner 已停/换场/进程启动时收盘（#261）
-share_token.py               单场纪要分享令牌：HMAC 签发/校验、过期与撤销
+share_token.py               单场纪要分享令牌：HMAC 签发/校验、过期、expires_days 预设（1/7 天，上限 7 天）
+share_registry.py            分享注册表（#323）：token hash 登记、单条撤销、访问计数；独立 SQLite meeting_host/minutes/share_links.db
 meeting_session.py           活跃会议的编导私有数据；不控制舞台
 rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
+template_store.py            会议模板持久化（#338）：data/templates/<uuid4>.json，只存环节/时长/要点
+template_routes.py           会议模板 API（#338）：GET/POST /api/templates、GET /api/templates/{id}
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
+minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
+archive_routes.py             会议归档包（#340）：GET /api/host/minutes/archive，zip 流式下载 + README 缺件说明
+archive_ids.py               归档 meeting_id 解析（#427，纯逻辑免 aiohttp）：语法净化 + 拒绝共享键 default（400 meeting_id_default）
 programme_routes.py          节目设置 API
+studio_routes.py             HTTPS 音色管理同源接口，固定连接本机 Base 服务
+voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
+fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
+tts_ab_routes.py             音色 A/B 样本刷新持久化（#446）：POST /api/tts/ab/refresh + 轮询，只调 8002
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
@@ -128,8 +154,16 @@ metrics_store.py             监控历史与时序存储
 metrics_params.py            metrics/history 查询参数校验：非法即 400，不回默认窗口
 monitor_routes.py            监控 API + 后台采样
 client_abort.py              客户端断开日志降噪：断开类 WARNING，真错误仍 ERROR
+parse_errors.py              解析层畸形请求（#524）：400 JSON + 单行 WARNING，不回显解析器原文
 probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
+kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资料简报 + 文档清单，不写盘）
+kb_memory_routes.py          会议记忆管理 API（#332）：GET /api/kb/memory、软删/恢复、结构化写入
+kb_open_question_routes.py   拒答问题清单只读 API（#344）：GET /api/kb/open-questions
+vocab_routes.py              术语表 API（#324）：GET/PUT/DELETE /api/vocab（全局 + 会级覆盖）
+translate_routes.py          双语字幕翻译 API：POST /api/host/caption/translate（#328）
+minutes_lang_routes.py       会后双语纪要：GET /api/host/minutes?lang= 的最内层中间件（#328 后半）
+public_minutes_lang_routes.py 公开分享纪要译文：GET /api/public/minutes/{token}?lang= 中间件（#328）
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）
@@ -137,6 +171,7 @@ stage_cover_routes.py        待机轮播图：观众只读，编导可上传/�
 stage_media.py               WebRTC 不通时的同源舞台媒体传输
 copy_assist.py               草稿式写作助手：不碰会议/媒体/播控
 home_voice_chat.py           首页语音对话的开麦权限与限流模型问答；不写会议、不发舞台指令
+home_chat_entry.py           首页语音对话入口判据：Sec-Fetch-Site/Referer/Origin；仅标准库，静态门覆盖
 voiceprint_routes.py         声纹与说话人标签 HTTP API
 voiceprint_store.py          声纹与标签服务端持久化
 avatar_routes.py             形象管理 API
@@ -147,6 +182,7 @@ task_manager.py              异步任务（形象生成等）
 asr_server.py                进程内 ASR WebSocket 服务
 asr_server_qwen3.py          Qwen3-ASR WebSocket 适配器的兼容导入
 sensetime_routes.py          本地 OpenAI 兼容适配器：商汤 TTS/ASR
+tts_params.py                商汤 TTS 数值参数解析与区间校验（仅标准库，静态门覆盖）
 webrtc_stats.py              浏览器侧链路统计短缓存
 admin_db.py                  管理后台库（data/admin.db）
 app_logging.py               应用日志初始化：ISO 毫秒时间戳、50MB×7 轮转、stderr 只留 WARNING
@@ -176,6 +212,7 @@ fixed_cache_store.py         固定话术音视频缓存：key 方案、原子�
 fixed_cache_player.py        命中的缓存片段直接播放
 fixed_cache_build.py         单条缓存片段构建（TTS WAV + MuseTalk MP4）
 fixed_cache_prebuild.py      批量重建某形象+音色的全部缓存
+fixed_cache_admin.py         固定话术缓存状态（已预热/期望/失败原因）与异步手动预热（#346）
 audio_first.py               音画优先与计时纯函数
 base_avatar.py               形象基类
 musetalk_avatar.py / wav2lip_avatar.py / ultralight_avatar.py   其他渲染后端
@@ -205,6 +242,7 @@ streamout/base_output.py     输出基类
 capture_app/capture_app.py   Windows 外挂采集（59KB，麦克风 + WASAPI + 自动重连）
 capture_app/aec.py           纯 numpy 回声消除与语音活动检测
 utils/logger.py              统一日志
+utils/presenter_identity.py  数字人小泰的称谓、兼容唤醒词和旧字幕角色（不改用户原文或产品名）
 utils/recording.py           录制错误、帧率、临时空间与只读查找
 utils/storage.py             部署数据根与独立录像目录（见 deploy/docs/STORAGE-ROOTS.md）
 utils/sensetime.py           商汤 TTS/ASR 客户端 + 本地加密凭据
@@ -229,6 +267,12 @@ history.html               会议历史：完整列表（分页）/ 日期·标�
 templates.html / virtualcam.html / voice_ab.html / index-en.html / *-en.html
 assets/js/       caption-text / show-agent / stage-control / stage-sidebar / voiceprint / voiceprint-enroll
 ```
+
+### 小泰默认形象与音色
+
+- 形象标识保留 `a924-glide-b`；`web/assets/js/a924-geometry.js` 用原品牌图绘制极简银翼及单道银光环，画面层不读取麦克风、不创建音频回路。
+- `a924-stage-presenter.js` 只在可见的节目媒体上合成，资料全屏和黑场优先；取不到安全音量时回到静止图，不拿字幕冒充发声。首页私聊由 `home-voice-wings.js` 独立读本机语音播放电平。
+- 新建未绑定的节目单在音色库明确提供苏清和、且没有显式节目音色时，写入本场推荐音色 `zh_meet_f01`（不覆盖旧场、已选的形象或音色）。演出仍走原确认与媒体回执；不因创建、彩排、刷新自动上屏。
 
 ## 环境与运行事实
 

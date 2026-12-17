@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,10 @@ from playwright.async_api import async_playwright, expect
 from server import deck_routes
 from server.show_routes import setup_show_routes
 from server.show_state import ShowState
+
+# 文稿转换走 bwrap + LibreOffice + Poppler 的 Linux 沙箱；桌面没有 bwrap 时
+# 上传按设计返回 422（不是崩），用例只在具备沙箱的机器上验真实转换。
+CONVERTER_ONLY = unittest.skipUnless(shutil.which("bwrap"), "本机没有 bwrap：文稿转换只在 Linux/150 运行")
 
 
 def pdf():
@@ -48,6 +53,7 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         self.browser = await pw.chromium.launch(args=['--no-sandbox'])
         self.addAsyncCleanup(self.browser.close)
 
+    @CONVERTER_ONLY
     async def test_prepare_present_and_switch(self):
         ctx = await self.browser.new_context(viewport={'width':1440,'height':1000})
         p = await ctx.new_page()
@@ -98,6 +104,7 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await expect(slide).to_be_visible(timeout=10000)
         await expect(slide).to_have_attribute('alt','乙 · 问答 · 第 1 页')
 
+    @CONVERTER_ONLY
     async def test_screen_type_deck_goes_to_stage_and_pages_from_console(self):
         p = await self.browser.new_page(viewport={'width': 1600, 'height': 1000})
         stage = await self.browser.new_page()
@@ -145,7 +152,7 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.add_init_script(f"""if (window === top)
             sessionStorage.setItem('kunyu.demo.plan', JSON.stringify({json.dumps(plan)}))""")
         await stage.goto(self.base+'index.html?show_control=1')
-        await p.goto(self.base+'console-next.html?rehearsal=1&remote=1')
+        await p.goto(self.base+'console-next.html?rehearsal=1&remote=1&workspace=full')
         await p.locator('#directorConsentAllow').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
         slide = stage.locator('#stageDeckPage')
@@ -167,6 +174,7 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
             await stage.wait_for_function("""s=>{const i=document.querySelector('#stageDeckPage');
                 return i.src.endsWith(s)&&i.complete&&i.naturalWidth>0}""", arg=f"{deck['id']}/{page}.jpg")
 
+    @CONVERTER_ONLY
     async def test_upload_from_empty_cue(self):
         p = await self.browser.new_page(viewport={'width':390,'height':844})
         await p.add_init_script("""sessionStorage.setItem('kunyu.console.agenda',JSON.stringify({
@@ -186,6 +194,27 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await expect(p.locator('#liveDeckTitle')).to_have_text('报告')
         await expect(p.locator('#takeDeck')).to_be_disabled()
 
+
+    async def test_delete_library_deck_from_console(self):
+        from aiohttp import ClientSession
+        deck='a'*32;folder=deck_routes.ROOT/deck;folder.mkdir(parents=True)
+        Image.new('RGB',(320,180),'red').save(folder/'1.jpg')
+        (folder/'meta.json').write_text(json.dumps({
+            'title':'报告','pages':1,'created_at':'2026-12-14T00:00:00Z'}),encoding='utf-8')
+        p = await self.browser.new_page(viewport={'width':1280,'height':900})
+        await p.add_init_script("""sessionStorage.setItem('kunyu.console.agenda',JSON.stringify({
+          cues:[{id:'first',title:'开场'}]
+        })); window.confirm=()=>true""")
+        await p.goto(self.base+'console-next.html')
+        await p.locator('[data-tab=materials]').click()
+        await expect(p.locator('#list .deck-file')).to_have_count(1)
+        await p.locator('#list .doc-delete').click()
+        await expect(p.locator('#list .deck-file')).to_have_count(0)
+        await expect(p.get_by_text('已删除《报告》')).to_be_visible()
+        async with ClientSession() as client:
+            async with client.get(self.base+'api/show/decks') as res:
+                self.assertEqual((await res.json())['decks'], [])
+
     async def test_reject_bad_file(self):
         from aiohttp import ClientSession, FormData
         async with ClientSession() as client:
@@ -194,3 +223,16 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
             async with client.post(self.base+'api/show/decks',data=form) as res:
                 self.assertEqual(res.status,422)
         self.assertFalse(list(deck_routes.ROOT.glob('*/meta.json')))
+
+
+class SandboxArchTest(unittest.TestCase):
+    """#440: 桌面根本没有 os.uname；沙箱多架构串必须在 Windows 上也能算出来。"""
+
+    def test_linux_arch_never_depends_on_os_uname(self):
+        with patch.object(deck_routes.platform, "machine", return_value="x86_64"):
+            self.assertEqual(deck_routes._linux_arch(), "x86_64-linux-gnu")
+        with patch.object(deck_routes.platform, "machine", return_value=""):
+            self.assertEqual(deck_routes._linux_arch(), "unknown-linux-gnu")
+        real = deck_routes._linux_arch()
+        self.assertIsInstance(real, str)
+        self.assertTrue(real.endswith("-linux-gnu") and len(real) > len("-linux-gnu"))

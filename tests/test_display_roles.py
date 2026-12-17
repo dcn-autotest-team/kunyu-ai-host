@@ -152,7 +152,8 @@ class ShowSocketRoles(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.bridge.viewers), 1)
 
     async def test_operator_role_attaches_as_the_single_stage(self):
-        ws = await self.client.ws_connect("/api/show/ws?role=operator&page=index")
+        ws = await self.client.ws_connect("/api/show/ws?role=operator&page=index",
+                                          headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")

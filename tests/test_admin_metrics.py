@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from server import admin_metrics  # noqa: E402
 from server.admin_metrics import _eval_asr_models, _link_specs, parse_npu_info  # noqa: E402
 from server import webrtc_stats  # noqa: E402
 
@@ -109,6 +110,93 @@ class EngineLinkSpecsTest(unittest.TestCase):
         self.assertIn("qwen3-asr", detail)
         self.assertEqual(_eval_asr_models({"data": []})[0], "degraded")
 
+
+class SamplerIntervalTest(unittest.TestCase):
+    """#384：采样间隔可配置且默认不变；npu-smi 超时/失败不抛出采样循环。"""
+
+    ENV_KEYS = (
+        "KUNYU_METRICS_INTERVAL_SEC",
+        "KUNYU_METRICS_NPU_INTERVAL_SEC",
+        "KUNYU_METRICS_NPU_TIMEOUT_SEC",
+    )
+
+    def _build(self):
+        return admin_metrics._SystemSampler(), admin_metrics._NpuSampler()
+
+    def test_defaults_keep_current_intervals(self):
+        with mock.patch.dict(os.environ):
+            for key in self.ENV_KEYS:
+                os.environ.pop(key, None)
+            system, npu = self._build()
+        self.assertEqual(system.interval, 2.0)
+        self.assertEqual(npu.interval, 10.0)
+        self.assertEqual(npu.timeout, 8.0)
+
+    def test_env_overrides_intervals(self):
+        with mock.patch.dict(os.environ, {
+            "KUNYU_METRICS_INTERVAL_SEC": "30",
+            "KUNYU_METRICS_NPU_INTERVAL_SEC": "60",
+            "KUNYU_METRICS_NPU_TIMEOUT_SEC": "3",
+        }):
+            system, npu = self._build()
+        self.assertEqual(system.interval, 30.0)
+        self.assertEqual(npu.interval, 60.0)
+        self.assertEqual(npu.timeout, 3.0)
+
+    def test_invalid_env_falls_back_to_defaults(self):
+        with mock.patch.dict(os.environ, {
+            "KUNYU_METRICS_INTERVAL_SEC": "abc",
+            "KUNYU_METRICS_NPU_INTERVAL_SEC": "0",
+            "KUNYU_METRICS_NPU_TIMEOUT_SEC": "-5",
+        }):
+            system, npu = self._build()
+        self.assertEqual(system.interval, 2.0)
+        self.assertEqual(npu.interval, 10.0)
+        self.assertEqual(npu.timeout, 8.0)
+
+    def test_system_sampler_uses_configured_cpu_interval(self):
+        sampler = admin_metrics._SystemSampler(interval=7.0)
+        calls = []
+
+        def fake_cpu_percent(interval=None, percpu=False):
+            calls.append(interval)
+            raise SystemExit  # 让无限循环在第一轮退出
+
+        fake_psutil = mock.MagicMock()
+        fake_psutil.cpu_percent.side_effect = fake_cpu_percent
+        with mock.patch.object(admin_metrics, "psutil", fake_psutil), \
+                mock.patch.object(admin_metrics.logger, "exception"):
+            with self.assertRaises(SystemExit):
+                sampler._run()
+        self.assertEqual(calls, [7.0])
+
+    def test_npu_loop_survives_failure_and_uses_configured_interval(self):
+        sampler = admin_metrics._NpuSampler(interval=45.0, timeout=2.0)
+        with mock.patch.object(sampler, "_refresh",
+                               side_effect=RuntimeError("boom")), \
+                mock.patch.object(admin_metrics.logger, "exception"), \
+                mock.patch.object(admin_metrics.time, "sleep",
+                                  side_effect=SystemExit) as sleeper:
+            with self.assertRaises(SystemExit):
+                sampler._run()
+        sleeper.assert_called_once_with(45.0)
+
+    def test_npu_timeout_keeps_last_snapshot_and_does_not_raise(self):
+        sampler = admin_metrics._NpuSampler(interval=10.0, timeout=1.5)
+        with sampler._lock:
+            sampler._data = {"available": True, "loading": False,
+                             "cards": [{"id": 6}], "processes": [],
+                             "ts": 100.0, "error": None}
+        timed_out = admin_metrics.subprocess.TimeoutExpired(["npu-smi", "info"], 1.5)
+        with mock.patch.object(admin_metrics, "_NPU_EXE",
+                               "/usr/local/bin/npu-smi"), \
+                mock.patch.object(admin_metrics.subprocess, "run",
+                                  side_effect=timed_out) as run:
+            sampler._refresh()  # 不得抛出
+        self.assertEqual(run.call_args.kwargs["timeout"], 1.5)
+        self.assertFalse(sampler._data["available"])
+        self.assertEqual(sampler._data["cards"], [{"id": 6}])
+        self.assertIn("timeout", sampler._data["error"])
 
 if __name__ == "__main__":
     unittest.main()

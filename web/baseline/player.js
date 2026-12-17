@@ -42,7 +42,7 @@ if (baselineMode) {
         action('重试本轮', () => location.reload());
     }
     function showChecks() {
-        rows = [{title:'鲲语开场', expect:'看到数字人开口，听到本场三项议程。'}, ...spec.segments];
+        rows = [{title:'小泰开场', expect:'看到数字人开口，听到本场三项议程。'}, ...spec.segments];
         el('baselineChecks').replaceChildren(...rows.map(step => {
             const li = document.createElement('li');
             const heading = document.createElement('span');
@@ -81,7 +81,7 @@ if (baselineMode) {
         if (!brain) return;
         if (data.source_error || data.asr_error && !data.asr_connected) {
             state.textContent = '输入异常 · ' + (data.source_error || data.asr_error);
-        } else state.textContent = origin ? '现场回归 · ' + Math.floor(clock) + ' / ' + Math.ceil(spec.duration) + ' 秒' : '鲲语正在开场，开场结束后两位参会者加入。';
+        } else state.textContent = origin ? '现场回归 · ' + Math.floor(clock) + ' / ' + Math.ceil(spec.duration) + ' 秒' : '小泰正在开场，开场结束后两位参会者加入。';
         if (origin && !data.wav_completed && !audioBlocked) {
             if (Math.abs(guests.currentTime - clock) > 0.65) guests.currentTime = clock;
             if (guests.paused) guests.play().catch(() => {
@@ -99,12 +99,12 @@ if (baselineMode) {
             const transcript = (brain.transcript || []).filter(inWindow);
             const active = clock >= start && clock < end;
             step.li.classList.toggle('current', active && !done);
-            if (active) cue.textContent = !i ? '鲲语 · 开场并介绍议程' : clock <= step.end ? step.speaker + ' · ' + step.text : '观察 · ' + step.expect;
+            if (active) cue.textContent = !i ? '小泰 · 开场并介绍议程' : clock <= step.end ? step.speaker + ' · ' + step.text : '观察 · ' + step.expect;
             const finished = clock >= end || done;
             const pass = check(step,log,transcript,brain,i);
             if (finished && !pass) missed.push(step.title);
             if (finished || active) {
-                const evidence = [...transcript.map(x => '听到“' + x.text + '”'), ...log.map(x => '鲲语 ' + x.text)];
+                const evidence = [...transcript.map(x => '听到“' + x.text + '”'), ...log.map(x => '小泰 ' + x.text)];
                 step.actual.textContent = (finished ? pass ? '符合' : '待复核' : '进行中') +
                     (evidence.length ? ' · ' + evidence.join(' / ') : ' · 尚无记录');
             }
@@ -181,7 +181,7 @@ if (baselineMode) {
                 const index = rows.findLastIndex((row,i) => !i || row.start <= clock);
                 rows.forEach((r,i) => r.li.classList.toggle('current', i === index));
                 const current = rows[index];
-                cue.textContent = index ? clock <= current.end ? current.speaker + ' · ' + current.text : current.expect : '鲲语 · 开场并介绍本场议程';
+                cue.textContent = index ? clock <= current.end ? current.speaker + ' · ' + current.text : current.expect : '小泰 · 开场并介绍本场议程';
             };
             const link = el('baselineCompare');
             link.hidden = false; link.href = '?baseline=1'; link.textContent = '用当前代码再跑一轮';
@@ -202,7 +202,7 @@ if (baselineMode) {
             action('重新检查', () => location.reload());
             return;
         }
-        state.textContent = '正在连接鲲语画面…';
+        state.textContent = '正在连接小泰画面…';
         guests.src = '/baseline/meeting.wav'; guests.preload = 'auto';
         await connect(true);
         if (!sessionid) throw new Error('数字人连接失败，请检查渲染服务');

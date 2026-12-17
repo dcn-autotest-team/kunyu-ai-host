@@ -96,7 +96,7 @@ async def scroll(page):
 
 async def measure(base, browser):
     output = {"scope": SCOPE, "browser": browser.version, "pages": {}}
-    for path in ["console-next.html?rehearsal=1&remote=1", "meeting-agenda.html"]:
+    for path in ["console-next.html?rehearsal=1&remote=1&workspace=full", "meeting-agenda.html"]:
         errors = []
         page = await browser.new_page(viewport={"width": 390, "height": 844},
                                       is_mobile=True, has_touch=True)

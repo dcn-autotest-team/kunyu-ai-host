@@ -41,7 +41,7 @@ class Browser(DraftRelay):
                 return await r.continue_()
 
             await p.route("**/*", route)
-            await p.goto(base + "/console-next.html?rehearsal=1&remote=1&theme=light")
+            await p.goto(base + "/console-next.html?rehearsal=1&remote=1&workspace=full&theme=light")
             await p.locator(".da-editor #speech").wait_for()
             if await p.locator("#directorConsentSkip").is_visible():
                 await p.locator("#directorConsentSkip").click()

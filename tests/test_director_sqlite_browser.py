@@ -44,7 +44,7 @@ class SqliteBrowser(unittest.IsolatedAsyncioTestCase):
                     headers={k:v for k,v in response.headers.items() if k.lower() in ('content-type','cache-control')})
         app=web.Application();app.router.add_route('*','/{path:.*}',proxy)
         proxy_server=TestServer(app);await proxy_server.start_server();self.addAsyncCleanup(proxy_server.close)
-        self.url=str(proxy_server.make_url('/kunyu/console-next.html?rehearsal=1&remote=1'))
+        self.url=str(proxy_server.make_url('/kunyu/console-next.html?rehearsal=1&remote=1&workspace=full'))
         # A fake fixture token models the operator's already configured client, not a login workaround.
         await self.context.add_init_script("if(location.pathname.includes('console-next'))localStorage.setItem('kunyu_control_token_v1','isolated-fixture-token')")
         await self.page.goto(self.url)
@@ -90,7 +90,7 @@ class SqliteBrowser(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator('#pgNum')).to_contain_text('第 2 / 2 页')
         await expect(self.page.locator('[data-rundown-cue=c-b] .rundown-cue-mark')).to_have_attribute('data-mode','program')
         self.assertEqual(set(self.paths),{('GET','/kunyu/api/show/meeting-session')})
-        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
+        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1&workspace=full')
         await expect(self.page.locator('#list')).to_contain_text('经营分析：甲场定稿')
         await expect(self.page.locator('#pgNum')).to_contain_text('第 2 / 2 页')
         self.assertFalse(set(self.stage_writes)-{'lease_release','lease_renew'})  # baseline lease client is owned separately

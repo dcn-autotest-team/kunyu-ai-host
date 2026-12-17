@@ -75,10 +75,14 @@ def item_lines(items, kind):
                 line += f"｜截止：{item['due']}（原文未解析）"
             else:
                 line += f"｜截止：{item['due']}"
-        if item.get("status") == "disputed":
+        status = item.get("status")
+        if status == "disputed":
             line += "｜状态：有冲突"
             if item.get("conflicts_with"):
                 line += f"（conflicts_with: {', '.join(item['conflicts_with'])}）"
+        elif status in ("done", "blocked"):
+            # Operator state from #326; "open" keeps the rendered bytes unchanged.
+            line += f"｜状态：{'已完成' if status == 'done' else '阻塞'}"
         evidence = item.get("evidence") or []
         if evidence:
             quotes = "；".join(f'{fmt_time(x.get("t"))} “{x.get("quote")}”' for x in evidence[:2])
@@ -123,5 +127,10 @@ def render_minutes(meeting, agenda, items, summaries, sections=None, meta=None):
     ]
     if meta.get("fallback"):
         lines.append("- 说明：LLM 抽取曾失败，已使用本地规则回退，建议人工复核。")
-    lines.append("- 说话人：本场 ASR 未区分说话人，owner 仅在原文点名时保留，否则标「待确认」。")
+    if meta.get("wav_trial_speakers") == "grouped":
+        lines.append("- 说话人：本次 WAV 试跑仅显示匿名分组；未标注的发言需人工确认，分组不决定负责人。")
+    elif meta.get("wav_trial_speakers") in ("unlabeled", "speaker_unavailable"):
+        lines.append("- 说话人：本次 WAV 试跑没有可用的说话人分组，仍保留逐段转写。")
+    else:
+        lines.append("- 说话人：本场 ASR 未区分说话人，owner 仅在原文点名时保留，否则标「待确认」。")
     return "\n".join(lines) + "\n"

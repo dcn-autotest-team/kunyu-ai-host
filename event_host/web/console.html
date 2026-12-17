@@ -558,6 +558,7 @@
     @media (max-width: 720px) {
         .shell { padding: 0 12px; }
         .hdr-row { align-items: flex-start; padding-top: 11px; padding-bottom: 8px; }
+        .brand { min-height: 44px; }
         .brand img { height: 29px; }
         .brand-divider { display: none; }
         .brand-title { font-size: 18px; }
@@ -565,8 +566,8 @@
         .hdr-tools { width: 100%; gap: 8px 10px; }
         .pack-pick { flex: 1 1 100%; width: 100%; }
         .pack-pick-label { font-size: 10.5px; }
-        .pack-select { flex: 1 1 auto; width: 100%; max-width: none; height: 42px; }
-        .conn-pill { order: 2; }
+        .pack-select { flex: 1 1 auto; width: 100%; max-width: none; height: 44px; }
+        .conn-pill { order: 2; min-height: 44px; }
         .clock { order: 3; margin-left: auto; }
         .clock-time { font-size: 18px; }
         .event-name { font-size: 16.5px; }
@@ -614,10 +615,22 @@
     @media (prefers-reduced-motion: reduce) {
         *, .progress-fill, .summary-chevron, .toast { animation: none !important; transition: none !important; }
     }
+
+    /* #458：桌面档命中区补到 44×44；状态胶囊与刷新按钮用透明伪元素外扩，视觉不变。 */
+    @media (min-width: 821px) {
+        .conn-pill, .refresh-btn { position: relative; }
+        .conn-pill::after, .refresh-btn::after {
+            content: ""; position: absolute; left: 50%; top: 50%;
+            width: max(44px, 100%); height: max(44px, 100%);
+            transform: translate(-50%, -50%);
+        }
+        .pack-select { min-height: 44px; }
+    }
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
 <link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 

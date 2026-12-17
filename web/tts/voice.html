@@ -188,7 +188,7 @@
         .badge-preset {
             background: #dbeafe;
             color: #1e40af;
-            font-size: 0.7rem;
+            font-size: 0.75rem;
             padding: 3px 8px;
             border-radius: 12px;
         }
@@ -196,7 +196,7 @@
         .badge-uploaded {
             background: #d1fae5;
             color: #065f46;
-            font-size: 0.7rem;
+            font-size: 0.75rem;
             padding: 3px 8px;
             border-radius: 12px;
         }
@@ -474,8 +474,151 @@
         @media (prefers-reduced-motion: reduce) {
             .hero-banner img { animation: none; transform: none; }
         }
+
+        /* ========== #445 触控命中区 / 字号下限 ==========
+           390/844 下所有可见可点元素（按钮、链接、输入框、选择器、滑块、开关）
+           命中区 ≥44×44；桌面档同样达标，不靠缩小周边留白。 */
+        .navbar-brand { min-height: 44px; }
+
+        .nav-sub-link {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+            color: #71717A;
+            font-size: 14px;
+            text-decoration: none;
+        }
+
+        .nav-sub-link:hover { color: #D7001B; }
+
+        html[data-theme="dark"] .nav-sub-link { color: var(--kt-text-3) !important; }
+
+        html[data-theme="dark"] .nav-sub-link:hover { color: var(--kt-red-ink) !important; }
+
+        .kt-header-actions > a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 44px;
+            min-height: 44px;
+        }
+
+        .btn-primary-custom,
+        .btn-outline-custom,
+        .btn-danger-custom {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+        }
+
+        input.form-control,
+        input.form-control-sm,
+        select.form-select,
+        select.form-select-sm,
+        .form-range {
+            min-height: 44px;
+            height: 44px;
+        }
+
+        /* 行内动作按钮：图标保持 18px 视觉，命中盒 44×44；负外边距抵消表格行高增长。 */
+        .voice-act {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--accent-primary);
+            line-height: 1;
+        }
+
+        .voice-act i { font-size: 18px; }
+
+        .voice-act:hover {
+            background: rgba(67, 97, 238, 0.12);
+            color: var(--accent-secondary);
+        }
+
+        .voice-act-danger { color: var(--danger-color); }
+
+        .voice-act-danger:hover {
+            background: rgba(239, 68, 68, 0.12);
+            color: #b91c1c;
+        }
+
+        html[data-theme="dark"] .voice-act { color: var(--kt-red-ink) !important; }
+
+        html[data-theme="dark"] .voice-act:hover {
+            background: var(--kt-surface-2) !important;
+            color: var(--kt-red-bright) !important;
+        }
+
+        /* 开关：保留 Bootstrap 的外观，把命中盒放大到 44×44。 */
+        .form-switch {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 44px;
+            padding-left: 0;
+        }
+
+        .form-switch .form-check-input {
+            float: none;
+            width: 44px;
+            height: 44px;
+            margin: 0;
+            flex: 0 0 auto;
+            border: 0;
+            border-radius: 0;
+            background: transparent no-repeat center / 38px 22px;
+        }
+
+        .form-switch .form-check-input:not(:checked) {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='22'%3E%3Crect width='38' height='22' rx='11' fill='%23d4d4d8'/%3E%3Ccircle cx='11' cy='11' r='8' fill='%23ffffff'/%3E%3C/svg%3E");
+        }
+
+        .form-switch .form-check-input:checked {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='22'%3E%3Crect width='38' height='22' rx='11' fill='%23D7001B'/%3E%3Ccircle cx='27' cy='11' r='8' fill='%23ffffff'/%3E%3C/svg%3E");
+            background-position: center;
+        }
+
+        html[data-theme="dark"] .form-switch .form-check-input:not(:checked) {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='22'%3E%3Crect width='38' height='22' rx='11' fill='%233F3F46'/%3E%3Ccircle cx='11' cy='11' r='8' fill='%23ffffff'/%3E%3C/svg%3E");
+        }
+
+        .form-switch .form-check-input:focus-visible {
+            outline: 2px solid var(--kt-red-bright);
+            outline-offset: 2px;
+        }
+
+        /* 窄屏：压缩单元格留白与动作按钮间隔，两个动作按钮并排仍不撑宽表格。 */
+        @media (max-width: 767.98px) {
+            .voice-table th,
+            .voice-table td { padding-left: 4px; padding-right: 4px; }
+            .voice-table td strong,
+            .voice-table td .small { overflow-wrap: anywhere; }
+            .voice-table td:last-child {
+                padding-right: 2px;
+                white-space: nowrap;
+            }
+            .voice-act.tap-tight + .voice-act.tap-tight { margin-left: 2px; }
+        }
     </style>
+    <link rel="stylesheet" href="/assets/touch-baseline.css">
     <link rel="stylesheet" href="/assets/theme.css">
+    <style>
+        /* #458：服务器地址标签只有 21.6px 高，点击只是聚焦输入框。
+           上下内边距把命中盒撑到 44，再按 Bootstrap 的 8px 下间距抵消外边距。 */
+        .form-label[for] {
+            display: inline-flex;
+            align-items: center;
+            padding-block: 11.5px;
+            margin-block: -11.5px -3.5px;
+        }
+    </style>
+
 <link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
 <script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
@@ -501,6 +644,7 @@
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="kt-nav-title">TTS 语音管理</span>
             </a>
+            <a class="nav-sub-link" href="../manage.html#tts">声音设计与配音</a>
             <div class="kt-header-actions d-flex align-items-center gap-3">
                 <a href="/tts/index-en.html" class="text-white-50 small text-decoration-none">English</a>
                 <span class="server-status text-white-50">
@@ -532,7 +676,7 @@
                         <button class="btn-primary-custom flex-grow-1" onclick="checkServer()">
                             <i class="bi bi-plug"></i> 连接测试
                         </button>
-                        <button class="btn-outline-custom" onclick="saveConfig()" title="保存配置">
+                        <button class="btn-outline-custom tap" onclick="saveConfig()" title="保存配置">
                             <i class="bi bi-floppy"></i>
                         </button>
                     </div>
@@ -678,7 +822,6 @@
                             <label class="form-label">任务类型</label>
                             <select class="form-select form-select-sm" id="synthTaskType">
                                 <option value="CustomVoice">CustomVoice</option>
-                                <option value="VoiceDesign">VoiceDesign</option>
                                 <option value="Base" selected>Base（需克隆语音）</option>
                             </select>
                         </div>
@@ -754,6 +897,7 @@
             let audioUrl = null;
             const {loadConfig, saveConfig, getBaseUrl, checkServerOnInit, checkServer,
                 refreshVoices, ttsFetch} = voiceEngine;
+            Object.assign(window, {checkServer, saveConfig, refreshVoices});
 
             function showSpinner(text = '处理中...') {
                 document.getElementById('spinnerText').textContent = text;
@@ -830,7 +974,7 @@
                                     <td><span class="badge-preset">预设</span></td>
                                     <td><span class="text-muted small">—</span></td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v)}')" title="选用此语音">
+                                        <button class="btn btn-sm voice-act tap-icon tap-tight" onclick="selectVoice('${voiceArg(v)}')" title="选用此语音">
                                             <i class="bi bi-check2"></i>
                                         </button>
                                     </td>
@@ -850,10 +994,10 @@
                                         ${created ? `<br><span class="param-hint">${created}</span>` : ''}
                                     </td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v.name)}')" title="选用此语音">
+                                        <button class="btn btn-sm voice-act tap-icon tap-tight" onclick="selectVoice('${voiceArg(v.name)}')" title="选用此语音">
                                             <i class="bi bi-check2"></i>
                                         </button>
-                                        <button class="btn btn-sm text-danger py-0 px-1" onclick="deleteVoice('${voiceArg(v.name)}')" title="删除此语音">
+                                        <button class="btn btn-sm voice-act voice-act-danger tap-icon tap-tight" onclick="deleteVoice('${voiceArg(v.name)}')" title="删除此语音">
                                             <i class="bi bi-trash3"></i>
                                         </button>
                                     </td>

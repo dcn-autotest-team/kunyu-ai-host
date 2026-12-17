@@ -1,0 +1,21 @@
+[Unit]
+# 源站自环探活（#256）。只有公网与内网直连都失败才退出 2（供 OnFailure 告警）；
+# 自环 000/0 字节 + 内网正常 = inconclusive，退出 0，不得判失败。
+Description=Public entry self-loop probe (non-empty 2xx only; exit 2 = both paths dead)
+Documentation=file:///root/kunyu-app/deploy/docs/RUNBOOK-SELF-LOOP.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/kunyu-app
+# 探针只依赖标准库，不用仓库 venv（与 engines/branch-watch 一致）。
+Environment=KUNYU_PYTHON=/usr/bin/python3
+Environment=KUNYU_PROBE_TIMEOUT=8
+Environment=KUNYU_PROBE_RETRIES=2
+EnvironmentFile=-/etc/kunyu-ops/public-entry.env
+# 未配置 KUNYU_PUBLIC_PROBE_URL 时 --url 为空 → 探针输出 {"verdict":"skip"}、退出 0。
+ExecStart=/bin/sh -c 'exec "$${KUNYU_PYTHON}" -I -u /root/kunyu-app/scripts/public_entry_probe.py --url "$${KUNYU_PUBLIC_PROBE_URL}" --fallback-url "$${KUNYU_PUBLIC_PROBE_FALLBACK_URL}" --auth-env KUNYU_PUBLIC_PROBE_AUTH --timeout "$${KUNYU_PROBE_TIMEOUT}" --retries "$${KUNYU_PROBE_RETRIES}" --json'
+TimeoutStartSec=120
+Nice=10

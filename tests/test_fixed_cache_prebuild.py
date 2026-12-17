@@ -160,6 +160,15 @@ class PrebuildTest(unittest.TestCase):
         self.assertEqual(len(result["failed"]), 2, result)
         self.assertIn("aborted", result)
 
+    def test_progress_callback_reports_every_item(self):
+        events = []
+        first = self._run(progress_fn=events.append)
+        self.assertEqual([e["done"] for e in events], [1, 2], first)
+        self.assertEqual([e["status"] for e in events], ["built", "built"], first)
+        events.clear()
+        self._run(progress_fn=events.append)
+        self.assertEqual([e["status"] for e in events], ["skipped", "skipped"])
+
     def test_main_dry_run_json_and_exit_zero(self):
         seed = Path(self.root) / "seed.json"
         seed.write_text(json.dumps(_seed([("opening", "各位好")]),

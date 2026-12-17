@@ -1,16 +1,27 @@
-// A924 Glide B. Browser stage composition only; the original media element stays attached.
-// Same lofted rail/grille geometry as the A924 home-voice design. No new media source.
+// Xiaotai stage composition. The original media elements and broadcaster stay attached.
 (() => {
   'use strict';
   if (window.KunyuStagePresenter) return;
-  const id='a924-glide-b', logoURL=new URL('../kutai-logo-white.png',document.currentScript.src);
-  let ctx,canvas,video,logo,lastState=null,spoken=null,frame=0,last=0,preparing=false;
-  let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
-  const geometry=window.KunyuA924Geometry; if(!geometry?.motion||typeof Path2D!=='function')return;
-  const wave=new Path2D(geometry.wavePath);
-  let step=geometry.motion();
+  const id='a924-glide-b',src=document.currentScript.src;
+  const geometry=window.KunyuA924Geometry;if(!geometry?.draw)return;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-  let draw,fill,grade;
+  const artURL=new URL('../a924-kuntai.jpg?v=20261216-tai-silver',src);
+  const stillURL=new URL('../a924-stage-poster.webp?v=20261216-tai-silver',src);
+  let ctx,canvas,video,art,poster,lastState=null,spoken=null,frame=0,last=0,preparing=false;
+  let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
+  let step=geometry.motion(),paintLevel=-1;
+  // Load only when this composition is visible, never while the home page is idle.
+  function prepareArt(){
+    if(art)return;
+    art=new Image();
+    art.onload=()=>{force=true;request()};
+    art.onerror=()=>{
+      poster=new Image();
+      poster.onload=()=>{force=true;request()};
+      poster.src=stillURL.href;
+    };
+    art.src=artURL.href;
+  }
   function selected(){return lastState?.display?.presenter===id}
   function hostScene(){return ['avatar_live','lower_third'].includes(lastState?.program?.scene) &&
     lastState?.program?.data?.note!=='kunyu:title-card' && lastState?.graphic?.program?.kind!=='deck' && lastState?.graphic?.program?.layout!=='full'}
@@ -24,7 +35,7 @@
     sourceWatch?.abort();sourceWatch=null;
     if(sourceTrack&&sourceTrack!==track){
       // A new receiver must not replay a retired cue. A fullscreen transition reuses the track.
-      clearSpeech();step=geometry.motion(true);painted=false;
+      clearSpeech();step=geometry.motion();painted=false;
     }
     sourceTrack=track;sourceStream=stream;
     if(!stream)return;
@@ -32,6 +43,12 @@
     const options={signal:sourceWatch.signal};
     for(const event of ['inactive','addtrack','removetrack'])stream.addEventListener(event,align,options);
     for(const event of ['ended','mute','unmute'])track?.addEventListener(event,align,options);
+  }
+  function liveProgramme(v){
+    if(typeof stageHasProgrammePixels==='function')return stageHasProgrammePixels(v);
+    const track=videoTrack(v);
+    return !!v&&v.readyState>=2&&!v.paused&&!v.ended&&v.videoWidth>=16&&v.videoHeight>=16
+      &&!!track&&track.readyState==='live'&&!track.muted&&track.enabled;
   }
   function measured(v){if(!v||document.hidden||v.paused||v.ended)return false;
     if(typeof stageHasProgrammePixels==='function'&&!stageHasProgrammePixels(v))return false;
@@ -48,14 +65,47 @@
   function detach(){
     sleep();releaseMeter();observer?.disconnect();observer=null;
     if(canvas){canvas.remove();canvas.width=canvas.height=1;}
-    draw=fill=grade=ctx=canvas=video=null;painted=activeSurface=false;
+    ctx=canvas=video=null;painted=activeSurface=false;paintLevel=-1;
   }
   function request(){if(activeSurface&&!frame)frame=requestAnimationFrame(paint)}
-  function board(c,w,h){const g=c.createRadialGradient(w*.5,h*.47,0,w*.5,h*.48,w*.62);
-    g.addColorStop(0,'#242933');g.addColorStop(.65,'#171a20');g.addColorStop(1,'#14161b');c.fillStyle=g;c.fillRect(0,0,w,h);}
   // Read existing programme audio only. No microphone, AudioContext, media rerouting,
-  // or extra playback. Missing/suspended sources leave the crest at its neutral height.
-  let meter=null, rehearsalAudio=null;
+  // or extra playback. Missing/suspended sources leave the halo at its neutral height.
+  let meter=null, rehearsalAudio=null, rehearsalClip=null;
+  // Firefox may have neither an audio TrackProcessor nor a safe captureStream.
+  // Read a short RMS window from the WAV already returned for this rehearsal,
+  // timed to actual playback. No second fetch, decoder graph, device or play().
+  // Unsupported formats and malformed chunks degrade to a neutral meter.
+  function waveMeter(bytes){
+    const view=new DataView(bytes), size=view.byteLength;
+    if(size<44 || view.getUint32(0)!==0x52494646 || view.getUint32(8)!==0x57415645)return;
+    let rate=0,channels=0;
+    for(let p=12;p+8<=size;){
+      const tag=view.getUint32(p),length=view.getUint32(p+4,true);
+      p+=8;
+      if(p+length>size)return;
+      if(tag===0x666d7420){
+        if(length<16 || view.getUint16(p,true)!==1 || view.getUint16(p+14,true)!==16)return;
+        channels=view.getUint16(p+2,true);
+        rate=view.getUint32(p+4,true);
+        if(![1,2].includes(channels) || rate<8000 || rate>96000 ||
+           view.getUint16(p+12,true)!==channels*2)return;
+      }else if(tag===0x64617461 && rate){
+        const start=p,end=p+length, stride=channels*2;
+        return time=>{
+          const at=start+Math.floor(time*rate)*stride;
+          const until=Math.min(end,at+Math.ceil(.025*rate)*stride);
+          if(!Number.isFinite(at)||at<start||at>=end)return 0;
+          let sum=0,n=0;
+          for(let i=at;i+2<=until;i+=2){
+            const x=view.getInt16(i,true)/32768;
+            sum+=x*x;n++;
+          }
+          return n?Math.sqrt(sum/n):0;
+        };
+      }
+      p+=length+(length&1);
+    }
+  }
   function releaseMeter(){
     const old=meter;meter=null;
     if(!old)return;
@@ -66,11 +116,25 @@
   function readLevel(now){
     const element=rehearsalAudio||document.getElementById('audio');
     if(!element||element.ended||element.paused||element.readyState<2){releaseMeter();return 0}
+    // A muted local monitor can still show the programme's level. A real
+    // programme mute or silent local rehearsal must not show speech energy.
+    if(rehearsalAudio ? element.muted||element.volume===0 :
+        typeof programAudioMuted==='function' && programAudioMuted()){
+      releaseMeter();return 0;
+    }
     const owner=rehearsalAudio||element.srcObject;
     if(!owner){releaseMeter();return 0}
     if(meter?.owner!==owner||(!rehearsalAudio&&meter.track!==owner.getAudioTracks?.()[0])){
       releaseMeter();
       meter={owner,level:0,at:0};
+      if(rehearsalAudio && rehearsalClip && (!window.MediaStreamTrackProcessor||!element.captureStream)){
+        const m=meter;
+        if(rehearsalClip.size<=12*1024*1024 && rehearsalClip.arrayBuffer)
+          rehearsalClip.arrayBuffer().then(bytes=>{
+            if(meter===m)m.atTime=waveMeter(bytes);
+          }).catch(()=>{ /* Audio playback remains independent of the visual meter. */ });
+        return 0;
+      }
       try{
         if(rehearsalAudio)meter.localStream=element.captureStream?.();
         const track=(meter.localStream||element.srcObject)?.getAudioTracks?.()[0];
@@ -81,6 +145,7 @@
       }catch(_){/* Firefox/Safari or a restricted browser: use RTC levels if available. */}
     }
     const m=meter;
+    if(m.atTime)return m.atTime(element.currentTime)*element.volume;
     if(!m.track||m.track.readyState!=='live'||!m.track.enabled||m.track.muted)return 0;
     if(!m.reader){
       if(rehearsalAudio)return 0;
@@ -112,32 +177,30 @@
     }
     return now-m.at<180?m.level:0;
   }
-  function badge([x,y,opacity]){
-
-    fill([[305,147],[360,144],[415,147],[410,185],[360,189],[310,185]],grade([305,144],[313,189],['#e9edf3','#7f8c9f','#242d3a','#a6b3bb']));
-    fill([[307,149],[360,146],[413,149],[409,181],[360,185],[311,181]],grade([307,147],[310,185],['#495460','#161b23','#070b14','#252b35']));
-    if(logo?.naturalWidth)
-      ctx.drawImage(logo,0,0,Math.min(1188,logo.naturalWidth),logo.naturalHeight,315,156,90,17);
-    ctx.translate(360,224);ctx.scale(x,y);ctx.translate(-360,-224);
-    ctx.globalAlpha=opacity;ctx.lineCap='round';ctx.lineWidth=6;ctx.strokeStyle='#ff6879';ctx.stroke(wave);
-  }
   function paint(now){
     frame=0;
     if(!activeSurface||!ctx||document.hidden)return;
     if(video&&(sourceTrack?.readyState!=='live'||video.srcObject!==sourceStream)){align();return}
-    if(!force&&last&&now-last<15){request();return}
-    const dt=last?(now-last)/1000:0;last=now;force=false;
     const phase=reduce.matches?'still':spoken!==null?'reply':preparing?'think':'listen';
+    if(!force&&last&&now-last<15){request();return}
+    const dt=last?(now-last)/1000:0;last=now;
     const rms=phase==='reply'?readLevel(now):0;
-    const level=Math.min(1,rms*8);
-    const shot=step(phase,level<.075?0:level,dt);
-    const w=canvas.width,h=canvas.height,k=Math.min(w/752,h/368);
-    ctx.setTransform(1,0,0,1,0,0);board(ctx,w,h);
-    ctx.save();ctx.translate((w-720*k)/2,(h-344*k)/2);ctx.scale(k,k);
-    draw(...shot.pose);
-    badge(shot.crest);ctx.restore();painted=!!logo?.naturalWidth;
+    const shot=step(phase,geometry.normalize(rms),dt);
+    const level=Math.round(shot.level*256)/256;
+    if(force||paintLevel!==level){
+      force=false;paintLevel=level;
+      const width=canvas.width,height=canvas.height;
+      const ready=geometry.draw(ctx,art,{width,height,rms:level,reducedMotion:reduce.matches});
+      const fallback=!ready&&geometry.poster(ctx,poster,width,height);
+      painted=ready||fallback;
+      canvas.style.visibility=painted?'visible':'hidden';
+      canvas.toggleAttribute('data-tai',painted);
+      canvas.toggleAttribute('data-still-fallback',fallback);
+    }
     if(canvas.dataset.motion!==shot.kind)canvas.dataset.motion=shot.kind;
-    if(shot.moving)request();else last=0;
+    // Keep sampling only for actual programme speech. No permanent redraw while
+    // waiting, silent at rest, on the background tab or on reduced motion.
+    if(shot.moving||phase==='reply')request();else last=0;
   }
   // Preview-only surfaces have no stage API, no ACK path and never read stage audio.
   const director=document.currentScript.hasAttribute('data-director-preview');
@@ -154,15 +217,14 @@
       canvas.width=w;canvas.height=h;force=true;request();
     }
     function show(visible){
-      if(!visible){spoken=rehearsalAudio=null;preparing=false;detach();return}
+      if(!visible){spoken=rehearsalAudio=rehearsalClip=null;preparing=false;detach();return}
       if(canvas)return;
       const plane=document.createElement('canvas');
       ctx=plane.getContext('2d',{alpha:false});if(!ctx)return;
       canvas=plane;canvas.width=800;canvas.height=450;
       canvas.setAttribute('aria-hidden','true');
-      Object.assign(canvas.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
-      ({draw,fill,grade}=geometry.painter(ctx));
-      if(!logo){logo=new Image();logo.onload=()=>{force=true;request()};logo.src=logoURL.href}
+      Object.assign(canvas.style,{position:'absolute',visibility:'hidden',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
+      prepareArt();
       surface.append(canvas);activeSurface=true;force=true;step=geometry.motion();
       if(window.ResizeObserver){observer=new ResizeObserver(resizePreview);observer.observe(surface)}
       resizePreview();request();
@@ -175,10 +237,10 @@
     }
     else window.KunyuRehearsalWings=Object.freeze({
       show,
-      phase(state,element=null){
+      phase(state,element=null,clip=null){
         if(!canvas)return;
-        if(element!==rehearsalAudio)releaseMeter();
-        rehearsalAudio=element;
+        if(element!==rehearsalAudio||clip!==rehearsalClip)releaseMeter();
+        rehearsalAudio=element;rehearsalClip=clip;
         spoken=state==='reply'&&element?'rehearsal':null;
         preparing=state==='prepare';
         force=true;request();
@@ -193,17 +255,21 @@
   function align(){
     const v=currentVideo();
     if(!selected()||!hostScene()){watchSource(null);detach();return}
+    // 视频已经有真实节目帧时，直接让 video 显示；不透明的黑底台标平面
+    // 不能盖在已连接的小泰画面上（#571/#572/#574）。
+    if(v && liveProgramme(v)){
+      watchSource(v);detach();return
+    }
     watchSource(v);
     if(!measured(v)){detach();return}
     const b=v.getBoundingClientRect(),parent=v.parentElement.getBoundingClientRect();
     if(video!==v||!canvas){
       detach();video=v;canvas=document.createElement('canvas');canvas.className='a924-programme-plane';
-      canvas.setAttribute('aria-label','鲲泰双翼主持');canvas.setAttribute('role','img');
-      Object.assign(canvas.style,{position:'absolute',pointerEvents:'none',display:'block',borderRadius:getComputedStyle(v).borderRadius,zIndex:'1'});
+      canvas.setAttribute('aria-label','T・AI · 小泰，鲲泰双翼主持');canvas.setAttribute('role','img');
+      Object.assign(canvas.style,{position:'absolute',visibility:'hidden',pointerEvents:'none',display:'block',borderRadius:getComputedStyle(v).borderRadius,zIndex:'1'});
       v.insertAdjacentElement('afterend',canvas);ctx=canvas.getContext('2d',{alpha:false});
       if(!ctx){detach();return}
-      ({draw,fill,grade}=geometry.painter(ctx));
-      if(!logo){logo=new Image();logo.onload=()=>{force=true;request()};logo.src=logoURL.href;}
+      prepareArt();
       if(window.ResizeObserver){observer=new ResizeObserver(align);observer.observe(v);}
       activeSurface=true;force=true;
     }
@@ -243,7 +309,24 @@
       expiry=setTimeout(clearSpeech,Math.max(15000,Math.min(180000,String(text).length*900)));
     }else if(data.status==='end'&&(key===spoken||(data._remote_speech_id==null&&spoken?.startsWith('text:'))))clearSpeech();
   });
+  // Standalone monitors have their own video, without the directed stage's WebSocket.
+  function standalone(){
+    const video=document.getElementById('video');
+    const show=presenter=>api.apply({program:{scene:'avatar_live'},display:{presenter}});
+    show(id);
+    async function refresh(){
+      if(document.hidden||video.paused)return;
+      try{
+        const response=await fetch('/api/show/state',{cache:'no-store'});
+        if(response.ok)show((await response.json()).data?.display?.presenter==='native'?'native':id);
+      }catch{/* Keep the last known composition during reconnects. */}
+    }
+    video.addEventListener('playing',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    refresh();
+  }
   const api={
+    standalone,
     apply(state){const prev=selected()&&hostScene();lastState=state;
       if(!selected()||!hostScene()){watchSource(null);clearSpeech();detach();return}
       bind();if(!prev)step=geometry.motion();align();},
@@ -259,7 +342,7 @@
       }
       if(want==='native')return !selected()&&!canvas;
       if(videoTrack(v)!==sourceTrack||v.srcObject!==sourceStream)return false;
-      if(want!==id||!selected()||!painted||!canvas?.isConnected||!logo?.naturalWidth||!activeSurface||video!==currentVideo())return false;
+      if(want!==id||!selected()||!painted||!canvas?.isConnected||!activeSurface||video!==currentVideo())return false;
       const b=canvas.getBoundingClientRect(); return b.width>0&&b.height>0;},
     copyFrame(c,w,h){if(!api.ready(id))return false;c.drawImage(canvas,0,0,w,h);return true;}
   };

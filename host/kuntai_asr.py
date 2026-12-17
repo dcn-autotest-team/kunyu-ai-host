@@ -15,6 +15,7 @@ import wave
 import numpy as np
 import requests
 
+from host import vocab
 from utils.logger import logger
 
 ASR_URL = os.getenv("HOST_ASR_URL", "http://127.0.0.1:18800").rstrip("/")
@@ -250,9 +251,15 @@ class KuntaiASR:
         )
 
     def _transcribe(self, wav: bytes) -> str:
+        # 18800 /asr 只收 file（+lang 查询参数），没有 hotwords/prompt 通道；
+        # prompt/off 模式下不携带任何词表字段。
+        mode = vocab.hotwords_mode()
+        hotwords = vocab.hotwords_param() if mode == "field" else ""
         resp = requests.post(
             f"{ASR_URL}/asr",
             files={"file": ("utterance.wav", wav, "audio/wav")},
+            # 只有词表非空才带 data：空词表时请求体与改动前一致。
+            data={"hotwords": hotwords} if hotwords else None,
             timeout=(2, 10),
         )
         data = resp.json()

@@ -6,7 +6,7 @@
 职责：
 - ``GET  /api/show/state``      权威状态快照（no-store）
 - ``GET  /api/show/preflight``  Go/No-Go 预检
-- ``GET  /api/show/audit``      最近审计
+- ``GET  /api/show/audit``      最近审计（内存 + JSONL 尾部回填；``limit`` ≤ 500，``before``=ts 毫秒）
 - ``GET  /api/show/frame``      舞台最新 JPEG
 - ``POST /api/show/command``    幂等命令（revision/租约校验）
 - ``POST /api/show/audio``      multipart 音频上送（返回同 command 结果）
@@ -28,14 +28,16 @@ import asyncio
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 import uuid
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from server import meeting_session, director_resume_routes
+from server import meeting_session, director_resume_routes, stage_client_header
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
 from server.show_materials import MaterialReader, index_blocks, index_check, probe_index
@@ -82,6 +84,102 @@ def _authorized(request: web.Request, ws: bool = False) -> bool:
     return hmac.compare_digest(str(provided), token)
 
 
+_LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})
+# 受信分支只接受 http(s)/ws(s) Origin；默认端口按 scheme 对齐。
+_DEFAULT_ORIGIN_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
+_AUTHORITY_RE = re.compile(r"^(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::([0-9]{1,5}))?$")
+
+
+def _loopback_peer(request: web.Request) -> bool:
+    """直连 TCP 对端是否为回环地址（公网路径中继到 8010 的唯一受信连接）。"""
+    transport = request.transport
+    if transport is None:
+        return False
+    try:
+        peer = transport.get_extra_info("peername")
+    except Exception:  # noqa: BLE001 - 已关闭/不可读的传输一律不采信
+        return False
+    if isinstance(peer, (tuple, list)):
+        peer = peer[0] if peer else None
+    return isinstance(peer, str) and peer in _LOOPBACK_PEERS
+
+
+def _parse_authority(value: str):
+    """``host[:port]`` → ``(小写 host, port|None)``；userinfo/空值/坏端口返回 None。"""
+    match = _AUTHORITY_RE.fullmatch((value or "").strip())
+    if match is None:
+        return None
+    host = (match.group(1) or match.group(2) or "").lower()
+    if not host:
+        return None
+    raw_port = match.group(3)
+    if raw_port is None:
+        return host, None
+    port = int(raw_port)
+    return (host, port) if 0 < port <= 65535 else None
+
+
+def _trusted_forwarded_host(request: web.Request) -> Optional[str]:
+    """仅当 peer 是回环、且恰好一条格式合法的 X-Forwarded-Host 时采信它。
+
+    8010 同时监听内网网卡；内网客户端直连时 peer 不是回环，带的同名头一律
+    忽略，退回原判据。
+    """
+    if not _loopback_peer(request):
+        return None
+    values = request.headers.getall("X-Forwarded-Host", [])
+    if len(values) != 1 or _parse_authority(values[0]) is None:
+        return None
+    return values[0].strip()
+
+
+def _forwarded_origin_matches(origin: str, forwarded_host: str) -> bool:
+    """Origin 与受信 X-Forwarded-Host 同源；忽略大小写，默认端口 80/443 等价。"""
+    parsed = urlsplit(origin)
+    if parsed.username is not None or parsed.password is not None or not parsed.netloc:
+        return False
+    scheme = parsed.scheme.lower()
+    default_port = _DEFAULT_ORIGIN_PORTS.get(scheme)
+    expected = _parse_authority(forwarded_host)
+    actual = _parse_authority(parsed.netloc)
+    if default_port is None or expected is None or actual is None:
+        return False
+    expected_port = expected[1] if expected[1] is not None else default_port
+    actual_port = actual[1] if actual[1] is not None else default_port
+    return actual[0] == expected[0] and actual_port == expected_port
+
+
+def _same_origin(request: web.Request) -> bool:
+    """舞台角色的来源判据：浏览器带 Origin，脚本客户端须显式声明身份。
+
+    无令牌的内网演示部署（#177 尚未切换默认鉴权）不能靠 token 区分匿名连接，
+    但浏览器跨站脚本一定会带 Origin，这条挡掉"任意网页借访客浏览器点亮舞台"。
+    带 token 的合法跨源控制不在此限制内。
+
+    没有 Origin 的请求不再无条件放行（#428）：脚本/运维客户端须带
+    ``X-Kunyu-Stage: 1``，否则拒绝。Origin 优先——带了 Origin 但不同源时，
+    声明头也救不回来。
+
+    公网 ``/kunyu`` 路径中继把 Host 改写成回环上游，舞台页的 document origin
+    是中继的公网地址。中继只在 WS 握手写入自己的 ``X-Forwarded-Host``（来源
+    是它配置的公网 origin）；这里只在 peer 是回环、且该头格式合法时改用它，
+    其余情况退回「Origin netloc == request.host」原判据（#358）。
+    """
+    origin = (request.headers.get("Origin") or "").strip()
+    if not origin:
+        return stage_client_header.declared(
+            request.headers.getall(stage_client_header.HEADER, []))
+    if origin.lower() == "null":
+        return False
+    try:
+        forwarded = _trusted_forwarded_host(request)
+        if forwarded is not None:
+            return _forwarded_origin_matches(origin, forwarded)
+        return (urlsplit(origin).netloc or "").lower() == request.host.lower()
+    except ValueError:
+        return False
+
+
 def _no_store(payload: Dict[str, Any], status: int = 200) -> web.Response:
     # Lease expiry uses the origin server's clock, not the operator workstation's.
     # Stamp delivery (not snapshot creation): cached duplicate command results retain their old expiry.
@@ -117,6 +215,7 @@ class StageBridge:
         self.state = state
         self.stage_ws: Optional[web.WebSocketResponse] = None
         self.media_key = ""
+        self.opening_ack = None
         self.stage_audio = StageAudio(self)
         self.media_viewer = None
         self._media_hold = None
@@ -125,7 +224,7 @@ class StageBridge:
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
-        self._output_receipts = {}  # revision -> (original primary socket, future)
+        self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None)
         self.monitors: set = set()
         # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
         self._reject_log: Dict[str, float] = {}
@@ -140,6 +239,7 @@ class StageBridge:
         # 现役页身份下有效：attach 换人、页面离开、视口恢复可呈现都清零。
         self._unpresentable_since: Optional[float] = None
         self._presence_decoded = None
+        self._sent_blackout = None
 
     # ─── 在线判定 / 下发 ────────────────────────────────────────────
     def online(self) -> bool:
@@ -308,6 +408,7 @@ class StageBridge:
         if self._media_hold is None and self.media_viewer is not None:
             await self.media_viewer.close()
         self.media_key = secrets.token_urlsafe(32)
+        self.opening_ack = None
         self.stage_ws = ws
         self.stage_audio.rotate(online=True)
         self.stage_owner = owner
@@ -436,6 +537,20 @@ class StageBridge:
         return bool(self.state.stage_viewport_zero()
                     or self.state.stage_viewport_hidden())
 
+    def note_opening_ack(self, ws, data):
+        """Do not infer an opening from a prior primary's sticky revision."""
+        if ws is not self.stage_ws:
+            return
+        self.opening_ack = None
+        if (isinstance(data, dict) and data.get("program_scene") == "avatar_live"
+                and data.get("muted") is False and data.get("output_local_muted") is False
+                and type(data.get("applied_revision")) is int and data.get("sessionid")
+                and isinstance(data.get("viewport"), dict) and data["viewport"].get("visible") is True
+                and isinstance(data.get("video"), dict) and data["video"].get("presented") is True
+                and all(type(data["video"].get(name)) is int for name in
+                        ("width", "height", "frames", "last_frame_age_ms"))):
+            self.opening_ack = (self.media_key, data["sessionid"], data["applied_revision"])
+
     def note_stage_status(self, ws: web.WebSocketResponse) -> None:
         """收到现役页的 hello/status 后校准不可呈现计时（只认现役 ws）。"""
         if ws is not self.stage_ws:
@@ -522,6 +637,26 @@ class StageBridge:
             except Exception:  # noqa: BLE001
                 logger.exception("[SHOW] stage presence watch failed")
 
+    def note_blackout_snapshot(self, snapshot: Dict[str, Any]) -> None:
+        self._sent_blackout = self.state.blackout_boundary(snapshot)
+
+    async def reconcile_blackout(self, ws: web.WebSocketResponse) -> None:
+        # 租约自然过期、会况变化可能没有节目推送。仅在现役主台原有心跳
+        # 上补一次等版本快照；不重放命令、不请求回执、不广播给观众。
+        if ws is not self.stage_ws or ws.closed or self._sent_blackout is None:
+            return
+        boundary = self.state.blackout_boundary()
+        if boundary is None or boundary == self._sent_blackout:
+            return
+        revision = self._sent_blackout[0]
+        if boundary[0] != revision or revision in self._output_receipts:
+            return
+        snapshot = self.state.snapshot()
+        if snapshot["revision"] != revision or snapshot["program"]["scene"] != "blackout":
+            return
+        self.note_blackout_snapshot(snapshot)
+        await ws.send_json({"type": "state", "data": snapshot})
+
     async def push_state(self, state: Optional[Dict[str, Any]] = None) -> bool:
         payload = state if state is not None else self.state.snapshot()
         hold = self._media_hold
@@ -535,8 +670,12 @@ class StageBridge:
             try:
                 message = {"type": "state", "data": payload}
                 waiting = self._output_receipts.get(payload.get("revision"))
-                if waiting and waiting[0] is ws:
+                # Monitor joins/leaves also publish this revision. They must not
+                # start a second, ordinary receipt while we await a fresh host frame.
+                if (waiting and waiting[0] is ws and not waiting[1].done()
+                        and (waiting[2] is None or waiting[2] is payload)):
                     message["confirm_output"] = True
+                self.note_blackout_snapshot(payload)
                 await ws.send_json(message)
                 delivered = True
             except Exception as exc:  # noqa: BLE001
@@ -553,8 +692,10 @@ class StageBridge:
         ws = self.stage_ws
         revision = state["revision"]
         future = asyncio.get_running_loop().create_future()
+        protected = state if state.get("confirm_presenter") is True else None
+        receipt = (ws, future, protected)
         if ws and self.online():
-            self._output_receipts[revision] = (ws, future)
+            self._output_receipts[revision] = receipt
         started = time.monotonic()
         try:
             pushed = await self.push_state(state)  # viewers are always updated, even with no primary
@@ -568,9 +709,15 @@ class StageBridge:
                     "effect_ms": int((time.monotonic() - started) * 1000) if pushed else None,
                     "error": None if confirmed or not pushed else "主舞台未确认当前画面"}
         finally:
-            self._output_receipts.pop(revision, None)
+            if self._output_receipts.get(revision) is receipt:
+                self._output_receipts.pop(revision, None)
             if not future.done():
                 future.cancel()
+
+    def awaiting_presenter_output(self, revision):
+        receipt = self._output_receipts.get(revision)
+        return bool(receipt and receipt[0] is self.stage_ws and receipt[2] is not None
+                    and not receipt[1].done())
 
     def confirm_output(self, ws, revision):
         if type(revision) is not int or ws is not self.stage_ws:
@@ -656,7 +803,7 @@ class StageBridge:
         })
 
     def _fail_pending(self, message: str) -> None:
-        for _, future in self._output_receipts.values():
+        for _, future, _ in self._output_receipts.values():
             if not future.done():
                 future.set_result(False)
         for entry in list(self.pending.values()):
@@ -914,6 +1061,36 @@ _ENGINE_LINKS = {
     "render": ("画面渲染", "出画"),
 }
 
+# #329：诊断不能只说哪里不行。每项检查带一个静态动作入口，前端逐条渲染。
+# 只放真实页面/面板；未知检查与引擎探活默认「重新预检」，避免出现死链。
+_PREFLIGHT_ACTIONS = {
+    "stage": {"kind": "open", "label": "打开舞台页", "href": "/index.html"},
+    "avatar": {"kind": "open", "label": "打开编导台接画面",
+               "href": "/console.html?panel=avatar&host_library=1"},
+    "frame": {"kind": "open", "label": "打开舞台预览", "href": "/event/stage-preview.html"},
+    "lease": {"kind": "open", "label": "打开编导台接管播控", "href": "/console.html"},
+    "audio": {"kind": "open", "label": "打开编导台恢复声音", "href": "/console.html"},
+    "captions": {"kind": "open", "label": "打开编导台字幕设置", "href": "/console.html"},
+    "meeting": {"kind": "open", "label": "打开会议主持", "href": "/host.html"},
+    "kb": {"kind": "open", "label": "选择资料包",
+           "href": "/console.html?panel=materials"},
+}
+_PREFLIGHT_ACTION_RETRY = {"kind": "retry", "label": "重新预检"}
+_PREFLIGHT_ACTION_ENGINE = {"kind": "open", "label": "打开服务监控", "href": "/admin.html"}
+
+
+def annotate_preflight_actions(checks):
+    """Attach a copy of the static action hint to each check (never mutates the map)."""
+    for check in checks:
+        if not isinstance(check, dict):
+            continue
+        action = _PREFLIGHT_ACTIONS.get(check.get("id"))
+        if action is None:
+            action = (_PREFLIGHT_ACTION_ENGINE if check.get("scope") == "engine_link"
+                      else _PREFLIGHT_ACTION_RETRY)
+        check["action"] = dict(action)
+    return checks
+
 
 def _engine_link_state(item, max_age):
     age = item.get("age_sec")
@@ -981,16 +1158,36 @@ async def show_preflight_get(request: web.Request) -> web.Response:
     # for anonymous traffic, including installations without a control token.
     if _env_token() and _authorized(request):
         data["checks"].extend(_engine_checks(request.app.get("probe_manager")))
+    # #329：逐项修复入口。动作只是页面/面板跳转，不携带任何私密数据。
+    data["checks"] = annotate_preflight_actions(data["checks"])
     return _no_store({"code": 0, "data": data})
 
 
 async def show_audit_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
+    raw_limit = request.query.get("limit")
     try:
-        limit = int(request.query.get("limit") or 100)
+        limit = 100 if raw_limit is None else int(raw_limit)
     except (TypeError, ValueError):
-        limit = 100
-    return _no_store({"code": 0, "data": {"items": state.audit_items(limit)}})
+        return _no_store({"code": "invalid",
+                          "message": "limit must be an integer"}, 400)
+    if limit < 0:
+        return _no_store({"code": "invalid",
+                          "message": "limit must be >= 0"}, 400)
+    raw_before = request.query.get("before")
+    before: Optional[int] = None
+    if raw_before is not None:
+        try:
+            before = int(raw_before)
+        except (TypeError, ValueError):
+            return _no_store({"code": "invalid",
+                              "message": "before must be an integer (audit ts in ms)"}, 400)
+        if before < 0:
+            return _no_store({"code": "invalid",
+                              "message": "before must be >= 0"}, 400)
+    page = (state.audit_page(limit, before) if before is not None
+            else state.audit_page(limit))
+    return _no_store({"code": 0, "data": page})
 
 
 async def show_frame_get(request: web.Request) -> web.Response:
@@ -1137,22 +1334,30 @@ async def show_audio_post(request: web.Request) -> web.Response:
 
 # ─── WebSocket handlers ─────────────────────────────────────────────
 async def show_ws(request: web.Request) -> web.WebSocketResponse:
-    role = str(request.query.get("role") or "stage").strip().lower()
+    role = str(request.query.get("role") or "").strip().lower()
     # operator/display 是控制面/媒体面的新名字；旧 stage/viewer 继续可用。
     display = role == "display"
     role = {"operator": "stage", "display": "viewer"}.get(role, role)
-    if role not in {"stage", "viewer"}:
+    if not role or role not in {"stage", "viewer"}:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         await ws.send_json({"type": "error",
-                            "message": "only role=operator|display（兼容 stage|viewer）"})
-        await ws.close(code=4400, message=b"unexpected role")
+                            "message": "role is required (operator|display, stage|viewer aliases)"})
+        await ws.close(code=4400, message=b"role required or unexpected")
         return ws
     if not _authorized(request, ws=True):
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
+        return ws
+    if role == "stage" and not _env_token() and not _same_origin(request):
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        await ws.send_json({"type": "error",
+                            "message": "stage role requires a same-origin Origin"
+                                       " or X-Kunyu-Stage: 1"})
+        await ws.close(code=4403, message=b"origin rejected")
         return ws
 
     if role == "viewer":
@@ -1178,6 +1383,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
         from server.stage_media import enabled
         if enabled():
             hello["media_key"] = bridge.media_key
+    bridge.note_blackout_snapshot(hello["state"])
     await ws.send_json({"type": "hello", "data": hello})
     logger.info("[SHOW] stage websocket connected from %s page=%s owner=%s",
                 request.remote, page, owner or "-")
@@ -1201,9 +1407,11 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
                 # 计时（进宽限期或恢复可呈现时清零），比 5s 轮询更跟手。
                 bridge.note_stage_status(ws)
-            elif kind == "status":
+            elif kind == "status" and ws is bridge.stage_ws:
                 state.update_stage_status(data if isinstance(data, dict) else {})
+                bridge.note_opening_ack(ws, data)
                 bridge.note_stage_status(ws)
+                await bridge.reconcile_blackout(ws)
             elif kind == "caption":
                 state.add_caption(data if isinstance(data, dict) else {})
             elif kind == "frame":
@@ -1420,6 +1628,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     setup_stage_audio(app, app[SHOW_STAGE], _authorized)
     from server.rehearsal_plan import setup_rehearsal_plan_routes
     setup_rehearsal_plan_routes(app, _authorized)
+    from server.rundown_start import setup as setup_rundown_start
+    setup_rundown_start(app)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)

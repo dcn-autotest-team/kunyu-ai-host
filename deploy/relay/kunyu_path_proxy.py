@@ -105,6 +105,7 @@ _PATH_TOKENS = (
     b"/avatars.html",
     b"/admin.html",
     b"/minutes.html",
+    b"/meetings.html",
     b"/data/",
     b"/favicon",
     b"/logo.png",
@@ -236,6 +237,88 @@ def _header_lookup(headers, name):
     return ""
 
 
+# WS 握手转发给上游时丢弃的逐跳/客户端头。X-Forwarded-* 必须由中继自己写：
+# 客户端自带的值既不能透传，也不能拿来推导公网 origin（#358）。
+_WS_DROPPED_REQUEST_HEADERS = frozenset({
+    "host", "authorization", "connection", "upgrade", "content-length",
+    "x-kunyu-voice-proof", "sec-websocket-extensions",
+    "x-forwarded-host", "x-forwarded-proto", "x-forwarded-for",
+})
+
+
+def public_forward_headers(public_origin):
+    """中继写给上游的受信转发头；来源只能是 ProxyConfig 的公网 origin。
+
+    未配置或格式不合法时返回空：应用侧保持原判据（公网舞台 WS 仍被 4403
+    拒绝），不会因为中继配置缺失而放宽。
+    """
+    if not public_origin:
+        return []
+    parsed = urlsplit(public_origin)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.path or parsed.query or parsed.fragment
+            or public_origin != "%s://%s" % (parsed.scheme, parsed.netloc)):
+        return []
+    return [("X-Forwarded-Host", parsed.netloc),
+            ("X-Forwarded-Proto", parsed.scheme)]
+
+
+def websocket_handshake_headers(upstream_path, upstream_host_header, client_headers,
+                                public_origin):
+    """上游 WS 握手头：剥离客户端 Host/X-Forwarded-*，再写中继自己的。"""
+    lines = ["GET %s HTTP/1.1" % upstream_path, "Host: %s" % upstream_host_header]
+    for key, value in client_headers:
+        if key.lower() in _WS_DROPPED_REQUEST_HEADERS:
+            continue
+        lines.append("%s: %s" % (key, value))
+    for name, value in public_forward_headers(public_origin):
+        lines.append("%s: %s" % (name, value))
+    lines.extend(["Upgrade: websocket", "Connection: Upgrade", "", ""])
+    return lines
+
+
+# 公网分享只读路径：中继唯一允许跳过 Basic Auth 的 GET/HEAD 请求（#253）。
+# token 仍由应用验签；静态资产表由 tests/test_relay_share_whitelist.py 解析
+# web/after-meeting.html 的实际 /assets 引用逐条比对，页面新增资源而这里没
+# 跟上时用例直接红。
+_SHARE_API_SEGMENTS = ("api", "public", "minutes")
+_SHARE_ASSET_PATHS = frozenset({
+    "/assets/favicon.svg",
+    "/assets/favicon-32.png",
+    "/assets/favicon-16.png",
+    "/assets/apple-touch-icon.png",
+    "/assets/theme.js",
+    "/assets/theme.css",
+    "/assets/minutes-doc.css",
+    "/assets/after-meeting.css",
+    "/assets/minutes-doc.js",
+    "/assets/js/after-meeting.js",
+})
+
+
+def is_public_share_path(path, prefix):
+    """仅匹配 ``<prefix>/after-meeting.html``、其实际引用的静态资产，以及
+    ``<prefix>/api/public/minutes/<token>[/...]``。
+
+    调用方负责限定 GET/HEAD。点段、空段（``//``）、百分号编码和反斜杠一律
+    不命中，避免 ``..``/``%2e``/大小写变体借用放行；其余路径仍走 Basic Auth。
+    """
+    if not path or "%" in path or "\\" in path:
+        return False
+    if not path.startswith(prefix + "/"):
+        return False
+    rest = path[len(prefix) + 1:]
+    segments = rest.split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
+        return False
+    if rest == "after-meeting.html":
+        return True
+    if "/" + rest in _SHARE_ASSET_PATHS:
+        return True
+    return len(segments) >= 4 and tuple(segments[:3]) == _SHARE_API_SEGMENTS
+
+
 def rewrite_origins(body, public_base):
     return ORIGIN_RE.sub(public_base.encode(), body)
 
@@ -313,8 +396,13 @@ class Handler(BaseHTTPRequestHandler):
     config = None
 
     def log_message(self, fmt, *args):
-        # Keep a short access log; no Authorization header, query tokens, or credentials.
+        # Keep a short access log: no Authorization header, no query tokens, and
+        # no share token even though the bearer credential travels in the path.
         path = urlsplit(self.path).path
+        share_api = self.config.prefix + "/api/public/minutes/"
+        if path.startswith(share_api):
+            token, sep, tail = path[len(share_api):].partition("/")
+            path = share_api + ("<token>" + sep + tail if token else "")
         sys.stderr.write("[%s] %s %s\n" % (time.strftime("%H:%M:%S"), self.command, path))
 
     def _authorized(self):
@@ -406,15 +494,9 @@ class Handler(BaseHTTPRequestHandler):
         cfg = self.config
         host, port = upstream
         scheme = cfg.tts_scheme if upstream == cfg.tts else cfg.app_scheme
-        host_header = "%s:%d" % (host, port)
-        lines = ["GET %s HTTP/1.1" % upstream_path, "Host: %s" % host_header]
-        for key, value in self.headers.items():
-            lower = key.lower()
-            if lower in ("host", "authorization", "connection", "upgrade", "content-length",
-                         "x-kunyu-voice-proof", "sec-websocket-extensions"):
-                continue
-            lines.append("%s: %s" % (key, value))
-        lines.extend(["Upgrade: websocket", "Connection: Upgrade", "", ""])
+        lines = websocket_handshake_headers(
+            upstream_path, "%s:%d" % (host, port), self.headers.items(),
+            cfg.deck_public_origin)
         request_bytes = "\r\n".join(lines).encode("latin-1", "replace")
 
         raw = None
@@ -540,9 +622,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "HEAD" or status == 304:
             return
         # http.client.read(n) combines small HTTP chunks until n bytes or EOF.
-        # The private chat relay must forward a sentence before the next arrives.
+        # Forward chat text and follow-up audio packets as soon as they arrive.
         streaming_turn = (not is_tts and self.command == "POST" and
-                          upstream_path == "/api/home-chat/turn" and
+                          upstream_path in ("/api/home-chat/turn", "/api/tts/preview") and
                           _header_lookup(resp_headers, "content-type").split(";")[0].strip().lower()
                           == "text/event-stream")
         try:
@@ -570,11 +652,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _proxy(self):
         cfg = self.config
-        if not self._authorized():
-            self._unauthorized()
-            return
         split = urlsplit(self.path)
         path = split.path
+        upgrade = self.headers.get("Upgrade", "").lower() == "websocket"
+        public_read = (self.command in ("GET", "HEAD") and not upgrade
+                       and is_public_share_path(path, cfg.prefix))
+        if not public_read and not self._authorized():
+            self._unauthorized()
+            return
         if "\x00" in path or ".." in path or "%2e%2e" in path.lower():
             self.send_response(400)
             self.send_header("Content-Type", "text/plain; charset=utf-8")

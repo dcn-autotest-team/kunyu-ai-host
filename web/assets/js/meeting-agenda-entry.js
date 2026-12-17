@@ -55,7 +55,7 @@
             const live = window.KunyuRehearsal?.state;
             const payload = {
                 presenter: live?.meeting?.running ? live.display?.presenter :
-                    window.KunyuRehearsalPlan?.presenterFor?.(plan),
+                    window.KunyuRehearsalPlan?.presenterFor?.(plan) || live?.display?.presenter || 'a924-glide-b',
                 supportsWings: aJson?.code === 0 && Array.isArray(aJson.data?.procedural_presenters) &&
                     aJson.data.procedural_presenters.some(p => p?.kind === 'procedural-stage' && p.id === 'a924-glide-b'),
                 voice,

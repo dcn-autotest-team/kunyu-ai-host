@@ -32,6 +32,11 @@
         }
 
         * { box-sizing: border-box; }
+        #offlineWavTrial { margin-block-start: 6px; }
+        #offlineWavTrial [hidden] { display: none !important; }
+        #offlineWavFile { display: block; max-width: 100%; margin-block: 5px 8px; }
+        #offlineWavResult { max-height: 15rem; overflow: auto; white-space: pre-wrap;
+            overflow-wrap: anywhere; font: inherit; font-size: 14px; }
         html, body { min-width: 0; }
         body {
             margin: 0;
@@ -61,7 +66,7 @@
         .kt-brand-divider { width: 1px; height: 34px; background: var(--line); flex: 0 0 auto; }
         .kt-brand-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
         .kt-eyebrow {
-            font-size: 10px; line-height: 1.2; letter-spacing: .18em;
+            font-size: 12px; line-height: 1.2; letter-spacing: .18em;
             color: var(--zinc-500); font-weight: 650; text-transform: uppercase;
         }
         .kt-title {
@@ -106,7 +111,8 @@
             transition: color .16s ease;
         }
         .kt-link:hover { color: var(--red); }
-        .kt-link-btn { background: none; border: 0; padding: 0; cursor: pointer; font-size: 11px; }
+        /* #458：文字按钮用上下内边距 + 等量负外边距把命中区补到 44×44，字号与行高不变。 */
+        .kt-link-btn { background: none; border: 0; padding: 13px 10px; margin: -13px -10px; cursor: pointer; font-size: 12px; }
 
         .kt-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -149,7 +155,7 @@
             font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
             font-size: 12px;
         }
-        .kt-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+        .kt-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
 
         /* ── 页面主体 / 卡片 ─────────────────────────────── */
         .kt-main { padding-top: 20px; padding-bottom: 32px; }
@@ -177,17 +183,48 @@
         }
         .kt-icon-tile .kt-icon { width: 15px; height: 15px; }
         .kt-card-title { font-size: 13px; font-weight: 650; line-height: 1.3; color: var(--ink); }
-        .kt-card-sub { margin-top: 1px; font-size: 11px; color: var(--zinc-500); }
-        .kt-card-meta { font-size: 11px; color: var(--zinc-500); white-space: nowrap; }
+        .kt-card-sub { margin-top: 1px; font-size: 12px; color: var(--zinc-500); }
+        .kt-card-meta { font-size: 12px; color: var(--zinc-500); white-space: nowrap; }
         .kt-count {
             min-width: 26px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px;
-            color: var(--zinc-500); font-size: 11px; text-align: center; white-space: nowrap;
+            color: var(--zinc-500); font-size: 12px; text-align: center; white-space: nowrap;
         }
 
         /* ── 视频 ─────────────────────────────────────────── */
         .kt-video-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+        /* #328 字幕模式/语言：紧凑一行，触屏 44px 命中区；窄屏整组换行，
+           不占用字幕坞，也不会盖住画面控制条。 */
+        .kt-caption-ctrls {
+            display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px;
+            min-width: 0; max-width: 100%;
+        }
+        .kt-caption-ctrls-label { font-size: 12px; color: var(--zinc-500); white-space: nowrap; }
+        .kt-caption-seg {
+            display: inline-flex; align-items: center; padding: 2px;
+            border: 1px solid var(--kt-border, var(--line)); border-radius: 8px; background: var(--kt-input-bg, #FFFFFF);
+        }
+        .kt-caption-seg button {
+            min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px;
+            background: transparent; color: var(--kt-text-2, var(--zinc-500)); font-size: 12px; font-weight: 600;
+            cursor: pointer; white-space: nowrap;
+        }
+        .kt-caption-seg button.is-active {
+            background: var(--kt-red-soft, var(--red-50)); color: var(--kt-red-ink, var(--red-dark));
+            box-shadow: inset 0 0 0 1px var(--kt-red-line, var(--red-100));
+        }
+        .kt-caption-ctrls .kt-caption-lang {
+            display: inline-flex; align-items: center; gap: 6px;
+            min-width: 0; max-width: 100%; font-size: 12px; color: var(--zinc-500);
+        }
+        .kt-caption-lang select {
+            width: auto; max-width: 100%; min-height: 44px; padding: 0 8px; font-size: 12px;
+        }
+        @media (max-width: 560px) {
+            .kt-caption-ctrls { flex: 1 1 100%; }
+            .kt-caption-ctrls-label { display: none; }
+        }
         .kt-voice-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
-        .kt-voice-pick label { font-size: 11px; color: var(--zinc-500); white-space: nowrap; }
+        .kt-voice-pick label { font-size: 12px; color: var(--zinc-500); white-space: nowrap; }
         .kt-voice-value {
             font-size: 12px; color: inherit; max-width: 190px;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -219,8 +256,8 @@
         }
         .kt-empty-icon .kt-icon { width: 22px; height: 22px; }
         .kt-empty-title { font-size: 13px; font-weight: 600; color: #FFFFFF; }
-        .kt-empty-sub { font-size: 11px; color: var(--zinc-400); }
-        .kt-session-line { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--zinc-500); font-size: 11px; }
+        .kt-empty-sub { font-size: 12px; color: var(--zinc-400); }
+        .kt-session-line { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--zinc-500); font-size: 12px; }
 
         /* ── 打开画面：等待加载 / 首帧过场 ────────────────── */
         #video {
@@ -270,7 +307,7 @@
         .kt-vs-title { position: relative; font-size: 14px; font-weight: 650; letter-spacing: .01em; }
         .kt-vs-sub { position: relative; max-width: 340px; font-size: 12px; line-height: 1.6; color: var(--zinc-400); }
         .kt-vs-wait {
-            position: relative; font-size: 11px; color: var(--zinc-400);
+            position: relative; font-size: 12px; color: var(--zinc-400);
             font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s ease;
         }
         .kt-vs-wait.is-on { opacity: 1; }
@@ -283,11 +320,30 @@
             background: linear-gradient(90deg, transparent, #FF4D63, transparent);
             animation: kt-slide 1.5s cubic-bezier(.45, 0, .55, 1) infinite;
         }
-        .kt-vs-retry { position: relative; margin-top: 4px; height: 30px; }
+        .kt-vs-retry {
+            position: relative; margin-top: 4px; flex: none;
+            min-height: 44px; height: auto; padding-block: 8px; max-width: 100%; white-space: normal;
+        }
+        /* 等待首帧和连接失败时，提示与重试按钮撑开画框；出画后仍是原来的 16:9。 */
+        .kt-video-frame:is(.is-opening, .is-error):not(:fullscreen) {
+            display: grid; grid-template-columns: minmax(0, 1fr); aspect-ratio: auto;
+        }
+        .kt-video-frame:is(.is-opening, .is-error):not(:fullscreen) #video {
+            grid-area: 1 / 1; min-width: 0; height: auto; aspect-ratio: 16 / 9;
+        }
+        .kt-video-frame:is(.is-opening, .is-error):not(:fullscreen) .kt-video-status {
+            grid-area: 1 / 1; position: relative; overflow-wrap: anywhere;
+        }
+        .kt-video-status .kt-vs-wait:not(.is-on) { display: none; }
+        #stage:fullscreen .kt-video-status { overflow-y: auto; justify-content: safe center; }
         .kt-video-status.is-error .kt-vs-eq,
         .kt-video-status.is-error .kt-vs-bar { display: none; }
         .kt-video-status.is-error .kt-vs-alert { display: inline-flex; }
         .kt-video-status.is-error .kt-vs-halo { display: none; }
+        @container (max-width: 440px) {
+            .kt-video-status { padding: 12px 16px; gap: 6px; }
+            .kt-video-status.is-error .kt-vs-alert { display: none; }
+        }
         .kt-spin {
             width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto;
             border: 2px solid rgba(255, 255, 255, .35); border-top-color: #FFFFFF;
@@ -339,7 +395,7 @@
         }
         .stage-top, .stage-bottom { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
         .stage-top img { height: clamp(24px, 2.4vw, 38px); width: auto; opacity: .95; }
-        .stage-live { display: inline-flex; align-items: center; gap: 8px; color: #FFFFFF; font-size: clamp(11px, 1vw, 15px); letter-spacing: .06em; }
+        .stage-live { display: inline-flex; align-items: center; gap: 8px; color: #FFFFFF; font-size: clamp(12px, 1vw, 15px); letter-spacing: .06em; }
         .stage-live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(215, 0, 27, .22); }
         /* 字幕坞浮在画面底部：常态与大屏共用，大屏时上移到标题/时钟栏上方 */
         .stage-lower { display: flex; flex-direction: column; gap: clamp(10px, 1.4vw, 20px); min-width: 0; }
@@ -376,11 +432,35 @@
         .stage-caption .caption-partial {
             margin-top: 2px; color: rgba(255, 255, 255, .72); font-size: .82em;
         }
-        .stage-eyebrow { font-size: clamp(9px, .9vw, 13px); letter-spacing: .18em; color: var(--zinc-400); margin-bottom: 4px; }
-        .stage-now { letter-spacing: .02em; font-size: clamp(11px, 1vw, 15px); color: rgba(255, 255, 255, .78); }
+        /* #328 双语字幕：原文下方第二行译文。译文缺失或后端不可用时退化成一行
+           轻提示「译文暂不可用」，原文照出，不弹错误、不阻塞播放。 */
+        .stage-caption .caption-translation {
+            margin-top: 5px; color: rgba(255, 255, 255, .82);
+            font-size: .84em; line-height: 1.4; font-weight: 500;
+            white-space: pre-line; word-break: break-word;
+        }
+        .stage-caption .caption-translation[hidden] { display: none; }
+        .stage-caption .caption-translation.is-unavailable {
+            color: rgba(255, 255, 255, .58); font-size: .76em; font-weight: 400;
+        }
+        /* 常态最多 2 行译文，避免双语句把人物盖住；大屏不受限制 */
+        #stage:not(:fullscreen) .stage-caption .caption-translation:not([hidden]) {
+            display: -webkit-box; -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2; overflow: hidden;
+        }
+        /* #328 字幕模式：译文-only 时原文只做视觉隐藏，DOM 保留给读屏；
+           未返回译文/降级时不会加这个类，原文照出。 */
+        .stage-caption.is-translation-only .caption-final {
+            position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+            overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+            white-space: nowrap; border: 0;
+        }
+        .stage-caption.is-translation-only .caption-partial { display: none; }
+        .stage-eyebrow { font-size: clamp(12px, .9vw, 13px); letter-spacing: .18em; color: var(--zinc-400); margin-bottom: 4px; }
+        .stage-now { letter-spacing: .02em; font-size: clamp(12px, 1vw, 15px); color: rgba(255, 255, 255, .78); }
         .stage-title { color: #FFFFFF; font-size: clamp(18px, 2.2vw, 32px); font-weight: 700; letter-spacing: -.02em; }
         .stage-clock { text-align: right; color: #FFFFFF; }
-        .stage-date { display: block; font-size: clamp(10px, .9vw, 13px); color: var(--zinc-400); letter-spacing: .08em; }
+        .stage-date { display: block; font-size: clamp(12px, .9vw, 13px); color: var(--zinc-400); letter-spacing: .08em; }
         .stage-time { font-size: clamp(24px, 3vw, 44px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
         .stage-hint {
             position: relative; z-index: 3;
@@ -484,9 +564,9 @@
         }
         .kt-agenda-meta .kt-count {
             min-width: 0; padding: 0; border: 0; background: transparent;
-            color: var(--ink); font-size: 11px; font-weight: 650; letter-spacing: .01em;
+            color: var(--ink); font-size: 12px; font-weight: 650; letter-spacing: .01em;
         }
-        .kt-agenda-total { font-size: 11px; color: var(--zinc-500); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .kt-agenda-total { font-size: 12px; color: var(--zinc-500); white-space: nowrap; font-variant-numeric: tabular-nums; }
         .kt-agenda-total::before {
             content: ""; display: inline-block; width: 1px; height: 9px; margin: 0 8px;
             background: var(--line); vertical-align: -1px;
@@ -557,14 +637,14 @@
             width: 22px; flex: 0 0 auto; padding: 0;
             display: inline-flex; align-items: center; justify-content: center;
             background: transparent; color: var(--zinc-500);
-            font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+            font: 600 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
             letter-spacing: .05em; font-variant-numeric: tabular-nums;
         }
         .kt-agenda-no.is-active { color: var(--red-dark); }
 
         .kt-agenda-title-wrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
         .kt-agenda-window {
-            padding: 0 6px; font: 500 9.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+            padding: 0 6px; font: 500 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
             letter-spacing: .02em; color: var(--zinc-400); font-variant-numeric: tabular-nums;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
@@ -599,7 +679,7 @@
         .kt-agenda-step .kt-icon { width: 13px; height: 13px; }
         .kt-agenda-min {
             display: inline-flex; align-items: center; gap: 2px; padding: 0 2px;
-            font-size: 10px; color: var(--zinc-400); white-space: nowrap;
+            font-size: 12px; color: var(--zinc-400); white-space: nowrap;
         }
         .kt-agenda-min input {
             width: 18px; padding: 0; border: 0; background: transparent; color: var(--ink);
@@ -655,12 +735,12 @@
         .kt-agenda-row.is-skipped .kt-agenda-name { color: var(--zinc-400); }
         .kt-agenda-plan {
             flex: 0 0 auto; padding-right: 2px;
-            font-size: 11px; color: var(--zinc-500); white-space: nowrap; font-variant-numeric: tabular-nums;
+            font-size: 12px; color: var(--zinc-500); white-space: nowrap; font-variant-numeric: tabular-nums;
         }
         .kt-agenda-state {
             flex: 0 0 auto; min-width: 52px; padding-right: 4px;
             display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px;
-            font-size: 11px; color: var(--zinc-400); white-space: nowrap;
+            font-size: 12px; color: var(--zinc-400); white-space: nowrap;
         }
         .kt-agenda-state.is-active { color: var(--red-dark); font-weight: 600; }
         .kt-agenda-state.is-done { color: var(--zinc-500); }
@@ -671,7 +751,7 @@
         .kt-agenda-progress-label {
             display: flex; align-items: center; justify-content: space-between;
             padding-top: 9px; border-top: 1px solid var(--line-soft);
-            font-size: 11px; color: var(--zinc-500); font-variant-numeric: tabular-nums;
+            font-size: 12px; color: var(--zinc-500); font-variant-numeric: tabular-nums;
         }
 
         .kt-toolbar {
@@ -685,7 +765,7 @@
         .kt-segmented button {
             display: inline-flex; align-items: center; gap: 5px;
             height: 26px; padding: 0 10px; border: 0; border-radius: 6px;
-            background: transparent; color: var(--zinc-500); font-size: 11px; font-weight: 600;
+            background: transparent; color: var(--zinc-500); font-size: 12px; font-weight: 600;
             cursor: pointer; white-space: nowrap; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
         }
         .kt-segmented button .kt-icon { width: 14px; height: 14px; }
@@ -693,7 +773,7 @@
             background: var(--red-50); color: var(--red-dark);
             box-shadow: inset 0 0 0 1px var(--red-100);
         }
-        .kt-hint { margin-top: 8px; font-size: 11px; line-height: 1.6; color: var(--zinc-500); }
+        .kt-hint { margin-top: 8px; font-size: 12px; line-height: 1.7; color: var(--zinc-500); }
         .kt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
         .kt-manual { display: flex; gap: 8px; margin-top: 10px; }
         .kt-manual .kt-input { flex: 1 1 auto; min-width: 0; }
@@ -707,13 +787,13 @@
         }
         .kt-schedule.is-off { opacity: .55; }
         .kt-schedule-label {
-            font-size: 11px; font-weight: 600; color: var(--zinc-500);
+            font-size: 12px; font-weight: 600; color: var(--zinc-500);
             margin-right: 2px; white-space: nowrap;
         }
         .kt-schedule-chip {
             height: 26px; padding: 0 9px; border-radius: 999px;
             border: 1px solid var(--line); background: var(--card);
-            color: var(--zinc-700); font-size: 11px; font-weight: 600;
+            color: var(--zinc-700); font-size: 12px; font-weight: 600;
             white-space: nowrap; cursor: pointer;
             transition: border-color .16s ease, background-color .16s ease, color .16s ease;
         }
@@ -726,13 +806,13 @@
             width: auto; min-width: 168px; height: 26px; padding: 0 8px;
             border: 1px solid var(--line); border-radius: 8px;
             background: var(--card); color: var(--ink);
-            font-size: 11px; font-variant-numeric: tabular-nums;
+            font-size: 12px; font-variant-numeric: tabular-nums;
             outline: none; transition: border-color .16s ease, box-shadow .16s ease;
         }
         .kt-schedule-input:focus { border-color: #F3A9A9; box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
         .kt-schedule-input:disabled { opacity: .45; }
         .kt-schedule-value {
-            margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums;
+            margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums;
             color: var(--zinc-500); white-space: nowrap;
         }
         .kt-schedule-value.is-set { color: var(--red-dark); font-weight: 600; white-space: normal; }
@@ -783,12 +863,12 @@
             display: flex; align-items: center; gap: 8px; margin-top: 14px;
             padding-top: 12px; border-top: 1px solid var(--line-soft);
         }
-        .kt-sound-label { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--zinc-500); }
+        .kt-sound-label { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--zinc-500); }
         .kt-sound-label .kt-icon { width: 12px; height: 12px; }
         .kt-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
         .kt-meter i { width: 3px; border-radius: 2px; background: var(--line); transition: background-color .12s ease; }
         .kt-meter i.is-on { background: var(--red); }
-        .kt-sound-text { font-size: 11px; color: var(--zinc-500); }
+        .kt-sound-text { font-size: 12px; color: var(--zinc-500); }
         .kt-sound-text.is-warn { color: var(--red-dark); font-weight: 600; }
 
         /* ── 会议资料（本地资料包）────────────────────────── */
@@ -798,14 +878,14 @@
         }
         .kt-kb-drop:hover { border-color: var(--red); background: var(--red-50); }
         .kt-kb-drop-title { font-size: 12px; font-weight: 600; color: var(--zinc-700); }
-        .kt-kb-drop-sub { margin-top: 3px; font-size: 11px; color: var(--zinc-500); }
+        .kt-kb-drop-sub { margin-top: 3px; font-size: 12px; color: var(--zinc-500); }
         .kt-kb-docs { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
         .kt-kb-doc {
             display: flex; align-items: center; gap: 8px; padding: 7px 9px;
             border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; font-size: 12px;
         }
         .kt-kb-doc-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--zinc-700); }
-        .kt-kb-doc-state { flex: 0 0 auto; font-size: 11px; color: var(--zinc-500); }
+        .kt-kb-doc-state { flex: 0 0 auto; font-size: 12px; color: var(--zinc-500); }
         .kt-kb-doc-state.is-ok { color: #15803D; }
         .kt-kb-doc-state.is-fail { color: var(--red-dark); }
         .kt-kb-manual { display: flex; gap: 8px; margin-top: 10px; }
@@ -821,7 +901,7 @@
         .kt-cite-chip {
             display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
             padding: 2px 7px; border: 1px solid var(--red-100); border-radius: 999px;
-            background: var(--red-50); color: var(--red-dark); font-size: 10px; cursor: pointer;
+            background: var(--red-50); color: var(--red-dark); font-size: 12px; cursor: pointer;
         }
         .kt-cite-chip:hover { border-color: var(--red); }
         .kt-cite-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -837,7 +917,7 @@
         }
         .kt-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
         .kt-drawer-title { font-size: 14px; font-weight: 700; color: var(--ink); }
-        .kt-drawer-sub { margin-top: 2px; font-size: 11px; color: var(--zinc-500); }
+        .kt-drawer-sub { margin-top: 2px; font-size: 12px; color: var(--zinc-500); }
         .kt-drawer-body { margin-top: 12px; font-size: 12px; line-height: 1.7; color: var(--zinc-700); white-space: pre-wrap; word-break: break-word; }
         /* 结束会议确认：页内非阻塞磨砂弹层（§6 极简磨砂，替代原生 confirm 阻塞主线程） */
         .kt-confirm-mask { padding: 20px; background: rgba(24, 24, 27, .32); }
@@ -850,7 +930,7 @@
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .72), 0 36px 90px -44px rgba(24, 24, 27, .58);
         }
         .kt-confirm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-        .kt-confirm-eyebrow { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--zinc-500); }
+        .kt-confirm-eyebrow { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--zinc-500); }
         .kt-confirm-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--red); flex: 0 0 auto; }
         .kt-confirm-title { margin-top: 8px; font-size: 17px; line-height: 1.35; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
         .kt-confirm-rule { width: 16px; height: 2px; margin-top: 7px; background: var(--red); }
@@ -888,8 +968,8 @@
         }
         .kt-minutes-tab:hover { color: var(--ink); }
         .kt-minutes-tab.is-active { background: #FFFFFF; color: var(--ink); box-shadow: 0 1px 2px rgba(24, 24, 27, .08); }
-        .kt-minutes-tools { display: flex; align-items: center; gap: 12px; font-size: 11px; }
-        .kt-minutes-more { position: relative; color: var(--zinc-500); font-size: 11px; }
+        .kt-minutes-tools { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+        .kt-minutes-more { position: relative; color: var(--zinc-500); font-size: 12px; }
         .kt-minutes-more summary { padding: 2px 4px; list-style: none; cursor: pointer; }
         .kt-minutes-more summary::-webkit-details-marker { display: none; }
         .kt-minutes-more[open] summary { color: var(--ink); }
@@ -914,11 +994,11 @@
         }
         .kt-minutes-history-head {
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
-            padding: 2px 8px 8px; color: var(--zinc-500); font-size: 10px; font-weight: 700; letter-spacing: .08em;
+            padding: 2px 8px 8px; color: var(--zinc-500); font-size: 12px; font-weight: 700; letter-spacing: .08em;
         }
         .kt-minutes-history-head span { color: var(--zinc-400); font-weight: 500; letter-spacing: 0; }
         .kt-minutes-list { display: flex; flex-direction: column; gap: 2px; }
-        .kt-minutes-group-label { margin: 10px 8px 4px; color: var(--zinc-400); font-size: 10px; font-weight: 600; }
+        .kt-minutes-group-label { margin: 10px 8px 4px; color: var(--zinc-400); font-size: 12px; font-weight: 600; }
         .kt-minutes-item {
             display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px;
             border: 1px solid transparent; border-radius: 7px; background: transparent;
@@ -930,9 +1010,9 @@
         .kt-minutes-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
         .kt-minutes-item-time { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--zinc-700); }
         .kt-minutes-item.is-active .kt-minutes-item-time { color: var(--ink); }
-        .kt-minutes-item-sub { color: var(--zinc-500); font-size: 11px; max-width: 13em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .kt-minutes-item-sub { color: var(--zinc-500); font-size: 12px; max-width: 13em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .kt-minutes-item.is-active .kt-minutes-item-dot { background: var(--red); }
-        .kt-minutes-item-badge { flex: 0 0 auto; color: var(--red); font-size: 10px; font-weight: 700; }
+        .kt-minutes-item-badge { flex: 0 0 auto; color: var(--red); font-size: 12px; font-weight: 700; }
         .kt-minutes-main { min-height: 0; overflow: auto; padding: 20px 26px 30px; }
         .kt-minutes-body {
             max-height: none; overflow: visible; padding: 0; border: 0; background: #FFFFFF;
@@ -970,7 +1050,7 @@
         }
 
         /* ── 状态 / 日志 ─────────────────────────────────── */
-        .kt-meta-line { margin-top: 6px; font-size: 11px; line-height: 1.6; color: var(--zinc-500); }
+        .kt-meta-line { margin-top: 6px; font-size: 12px; line-height: 1.7; color: var(--zinc-500); }
         .kt-meta-line.is-danger { color: var(--red-dark); font-weight: 600; }
         .kt-abnormal-banner {
             display: none;
@@ -999,7 +1079,7 @@
         .kt-log-jump {
             position: absolute; right: 10px; bottom: 10px; height: 24px; padding: 0 9px;
             border: 1px solid var(--red-100); border-radius: 999px; background: #FFFFFF;
-            color: var(--red-dark); font-size: 11px; font-weight: 600; cursor: pointer;
+            color: var(--red-dark); font-size: 12px; font-weight: 600; cursor: pointer;
             box-shadow: 0 2px 8px rgba(11, 11, 12, .12);
         }
         .kt-log-jump[hidden] { display: none; }
@@ -1008,7 +1088,7 @@
         .kt-ai-state {
             display: inline-flex; align-items: center; gap: 6px; margin-top: 6px;
             padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px;
-            background: var(--bg); color: var(--zinc-500); font-size: 11px; font-weight: 600;
+            background: var(--bg); color: var(--zinc-500); font-size: 12px; font-weight: 600;
         }
         .kt-ai-state .kt-ai-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-400); }
         .kt-ai-state[data-state="listening"] { color: var(--red-dark); border-color: var(--red-100); background: var(--red-50); }
@@ -1025,21 +1105,21 @@
         .kt-log-tab {
             display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px;
             border: 0; border-radius: 6px; background: transparent; color: var(--zinc-500);
-            font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+            font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
         }
         .kt-log-tab.is-active { background: var(--red-50); color: var(--red-dark); box-shadow: inset 0 0 0 1px var(--red-100); }
-        .kt-log-tab .kt-count { padding: 0 5px; border-radius: 999px; background: var(--line-soft); color: var(--zinc-500); font-size: 10px; }
+        .kt-log-tab .kt-count { padding: 0 5px; border-radius: 999px; background: var(--line-soft); color: var(--zinc-500); font-size: 12px; }
         .kt-log-tab.is-active .kt-count { background: #FFFFFF; color: var(--red-dark); }
 
         .kt-sound-bar {
             display: flex; align-items: center; gap: 8px; margin-top: 10px;
             padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
         }
-        .kt-sound-bar-text { flex: 1 1 auto; min-width: 0; font-size: 11px; color: var(--zinc-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .kt-sound-bar-text { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--zinc-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .kt-sound-bar-text.is-warn { color: var(--red-dark); font-weight: 600; }
         .kt-sound-toggle {
             flex: 0 0 auto; height: 26px; padding: 0 8px; border: 0; border-radius: 6px;
-            background: transparent; color: var(--zinc-500); font-size: 11px; font-weight: 600; cursor: pointer;
+            background: transparent; color: var(--zinc-500); font-size: 12px; font-weight: 600; cursor: pointer;
         }
         .kt-sound-toggle:hover { color: var(--red-dark); background: var(--red-50); }
         .kt-sound-settings { display: none; }
@@ -1049,14 +1129,14 @@
         .kt-tag {
             display: inline-block; margin-right: 5px; padding: 1px 5px; border-radius: 5px;
             background: var(--red-50); color: var(--red-dark);
-            font-size: 10px; font-weight: 600; vertical-align: 1px;
+            font-size: 12px; font-weight: 600; vertical-align: 1px;
         }
         /* 声纹标注：转写行里的说话人 chip */
         .kt-spk {
             display: inline-flex; align-items: center; gap: 4px;
             margin-right: 6px; padding: 0 6px; border-radius: 5px;
             background: var(--line-soft); color: var(--zinc-700);
-            font-size: 10px; font-weight: 600; vertical-align: 1px;
+            font-size: 12px; font-weight: 600; vertical-align: 1px;
             max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
         .kt-spk::before {
@@ -1351,6 +1431,7 @@
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t14">
     <link rel="stylesheet" href="/assets/host-studio.css?v=20261210-motion1" media="screen">
+    <link rel="stylesheet" href="/assets/host-brief.css?v=20261215-333">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
     <style media="screen">
         .kt-header-inner { flex-wrap: wrap; }
@@ -1400,15 +1481,36 @@
             #agendaList .kt-agenda-time { grid-column: 1 / 4; justify-self: center; }
             #agendaList .kt-agenda-del { grid-column: 4; opacity: .8; }
         }
-        /* #234：手机/平板输入 16px（iOS 聚焦不放大），触控目标 ≥40 */
+        /* #234：手机/平板输入 16px（iOS 聚焦不放大），触控目标 ≥44（#351） */
         @media (max-width: 820px) {
             input:not([type="checkbox"]):not([type="radio"]), textarea, select {
-                font-size: 16px !important; min-height: 40px !important;
+                font-size: 16px !important; min-height: 44px !important;
             }
-            button, a[role="button"], [role="button"], .kt-btn { min-height: 40px; min-width: 40px; }
+            button, a[role="button"], [role="button"], .kt-btn { min-height: 44px; min-width: 44px; }
+        }
+        /* #458：桌面档把三个文本输入框补到 44 命中高度。议程标题是透明内联输入框，
+           加高后用等量负外边距抵消，行高与面板高度不变；另外两个只加 min-height。 */
+        @media (min-width: 821px) {
+            #agendaList .kt-agenda-title { height: 44px; margin-block: -6px; }
+            .kt-schedule-input, .kt-input { min-height: 44px; }
+            /* 纪要原行高 18px；上下各扩 13px，不挤动卡片。 */
+            #btnMinutes { min-height: 44px; margin-block: -13px; }
+            /* #566：桌面档工具条/日志/定时/收音/简报控件真实命中盒 ≥44×44。
+               高度由 min-height 抬起，原有 padding 与字号不变。 */
+            :is(.kt-btn, .kt-log-tab, .kt-schedule-chip, .kt-sound-toggle,
+                .kt-brief-copy, .kt-brief-collapse, .kt-link) {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #hostMoreActions .kt-link { min-width: 44px; min-height: 44px; }
+            /* host-brief.css 用 #hostBrief 提高优先级，这里同样带 id 压回 44。 */
+            #hostBrief :is(.kt-brief-copy, .kt-brief-collapse) { min-height: 44px; }
+            :is(.host-sidebar, .stage-sidebar, .bigscreen-sidebar) .ss-close { width: 46px; height: 46px; }
         }
     </style>
+<link rel="stylesheet" href="assets/host-mobile-bar.css?v=20261215-issue343">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
+<link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body>
 <div id="ttsVoiceSwitchBar" role="status" aria-live="polite" style="display:none;position:sticky;top:0;z-index:99;background:#fdf6ec;border-bottom:1px solid #f0e2c8;color:#37352f;padding:10px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1463,6 +1565,10 @@
                 <span id="sessionBadgeText">画面未连接</span>
             </span>
             <div class="kt-header-actions">
+                <button type="button" class="kt-btn kt-btn-secondary" id="briefReopen" hidden
+                        aria-controls="hostBrief" title="重新打开会前 Brief">
+                    <svg class="kt-icon" aria-hidden="true"><use href="#i-list"/></svg><span id="briefReopenText">会前 Brief</span>
+                </button>
                 <button type="button" class="kt-btn kt-btn-secondary" onclick="openKbManage()">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-file"/></svg>会议资料
                 </button>
@@ -1489,6 +1595,82 @@
 
 <main class="kt-shell kt-main">
     <div id="abnormalBanner" class="kt-abnormal-banner" role="status" aria-live="polite"></div>
+    <section id="hostBrief" class="kt-card kt-brief" aria-labelledby="briefTitle">
+        <header class="kt-brief-head">
+            <div class="kt-brief-head-main">
+                <span class="kt-brief-mark" aria-hidden="true">BRIEF</span>
+                <div style="min-width:0">
+                    <h2 class="kt-brief-title" id="briefTitle" tabindex="-1">会前 Brief</h2>
+                    <div class="kt-brief-sub">上场承接 · 本场议程 · 关键数字/人名 · 建议开场</div>
+                </div>
+            </div>
+            <div class="kt-brief-tools">
+                <span class="kt-brief-status" id="briefStatus" role="status" aria-live="polite">正在读取…</span>
+                <button type="button" class="kt-btn kt-btn-secondary kt-brief-collapse" id="briefCollapse"
+                        aria-expanded="true" aria-controls="briefBody">收起</button>
+            </div>
+        </header>
+        <div class="kt-brief-body" id="briefBody">
+            <div class="kt-brief-grid">
+                <section class="kt-brief-block is-skeleton" id="briefPrior" aria-labelledby="briefPriorTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefPriorTitle">上场承接</h3>
+                        <span id="briefPriorSource" hidden></span>
+                    </div>
+                    <div class="kt-brief-subhead">结论</div>
+                    <ul class="kt-brief-list" id="briefConclusions">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                    <div class="kt-brief-subhead">未完成待办</div>
+                    <ul class="kt-brief-list" id="briefActions">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                </section>
+                <section class="kt-brief-block is-skeleton" id="briefAgenda" aria-labelledby="briefAgendaTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefAgendaTitle">本场议程</h3>
+                        <span id="briefAgendaSource" hidden></span>
+                    </div>
+                    <ul class="kt-brief-agenda" id="briefAgendaList">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                    <button type="button" class="kt-brief-more" id="briefAgendaMore" hidden aria-expanded="false">展开全部</button>
+                </section>
+                <section class="kt-brief-block is-skeleton" id="briefFacts" aria-labelledby="briefFactsTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefFactsTitle">关键数字/人名</h3>
+                        <span id="briefFactsSource" hidden></span>
+                    </div>
+                    <ul class="kt-brief-list" id="briefFactsList">
+                        <li class="kt-brief-skel"></li>
+                        <li class="kt-brief-skel is-short"></li>
+                        <li class="kt-brief-skel is-tiny"></li>
+                    </ul>
+                </section>
+                <section class="kt-brief-block" id="briefOpening" aria-labelledby="briefOpeningTitle">
+                    <div class="kt-brief-block-head">
+                        <h3 id="briefOpeningTitle">建议开场</h3>
+                        <span id="briefOpeningSource" class="kt-brief-opening-source"></span>
+                    </div>
+                    <div class="kt-brief-opening">
+                        <p class="kt-brief-opening-text" id="briefOpeningText">正在生成开场建议…</p>
+                        <div class="kt-brief-opening-foot">
+                            <span class="kt-brief-opening-source">一句话，可直接复制</span>
+                            <button type="button" class="kt-brief-copy" id="briefCopyOpening" disabled>复制给主持</button>
+                        </div>
+                    </div>
+                    <span class="kt-brief-copy-note" id="briefCopyNote" role="status" aria-live="polite"></span>
+                </section>
+            </div>
+        </div>
+    </section>
     <div class="kt-grid">
         <section class="kt-col-main">
             <article class="kt-card kt-reveal" style="--d:0ms">
@@ -1496,11 +1678,28 @@
                     <div class="kt-section-title">
                         <span class="kt-icon-tile"><svg class="kt-icon" aria-hidden="true"><use href="#i-video"/></svg></span>
                         <div>
-                            <div class="kt-card-title">鲲语画面</div>
+                            <div class="kt-card-title">小泰画面</div>
                             <div class="kt-card-sub">实时画面</div>
                         </div>
                     </div>
                     <div class="kt-video-actions">
+                        <div class="kt-caption-ctrls" id="captionControls">
+                            <span class="kt-caption-ctrls-label" id="captionControlsLabel">字幕</span>
+                            <div class="kt-caption-seg" role="group" aria-labelledby="captionControlsLabel">
+                                <button type="button" data-caption-mode="original" aria-pressed="false">原文</button>
+                                <button type="button" data-caption-mode="translation" aria-pressed="false">译文</button>
+                                <button type="button" data-caption-mode="bilingual" class="is-active" aria-pressed="true">双语</button>
+                            </div>
+                            <label class="kt-caption-lang" for="captionLangSelect">译文语言
+                                <select class="kt-select" id="captionLangSelect">
+                                    <option value="en">English</option>
+                                    <option value="ja">日本語</option>
+                                    <option value="ko">한국어</option>
+                                    <option value="zh-Hans">简体中文</option>
+                                    <option value="zh-Hant">繁體中文</option>
+                                </select>
+                            </label>
+                        </div>
                         <div class="kt-voice-pick" title="主持音色由编导台「节目设置」统一管理；保存后下一次打开/重连画面生效。">
                             <label>音色</label>
                             <span class="kt-voice-value" id="hostVoiceApplied" role="status" aria-live="polite">读取中…</span>
@@ -1546,7 +1745,7 @@
                         <span class="kt-vs-alert" id="videoStatusAlert" aria-hidden="true">
                             <svg class="kt-icon" aria-hidden="true"><use href="#i-alert"/></svg>
                         </span>
-                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒鲲语</div>
+                        <div class="kt-vs-title" id="videoStatusTitle">正在唤醒小泰</div>
                         <div class="kt-vs-sub" id="videoStatusSub">正在连接画面…</div>
                         <div class="kt-vs-wait" id="videoStatusWait"></div>
                         <div class="kt-vs-bar" id="videoStatusBar" aria-hidden="true"><i></i></div>
@@ -1555,6 +1754,7 @@
                     <div class="stage-caption-dock">
                         <div class="stage-caption is-empty" id="stageCaption">
                             <div class="caption-final" id="captionFinal"></div>
+                            <div class="caption-translation" id="captionTranslation" hidden></div>
                             <div class="caption-partial" id="captionPartial" aria-hidden="true"></div>
                         </div>
                     </div>
@@ -1649,6 +1849,21 @@
                         </button>
                     </div>
                     <div class="kt-hint">现场用麦克风，线上选电脑声音。也可<button type="button" class="kt-link kt-link-btn" onclick="document.getElementById('testFile').click()">用一段录音试一遍</button>。</div>
+                    <details class="kt-host-fold" id="offlineWavTrial" hidden>
+                        <summary>录音试跑<span>按发言人转写</span></summary>
+                        <p id="offlineWavNote" class="kt-hint" role="status" aria-live="polite"></p>
+                        <template>
+                            <div id="offlineWavOptions">
+                                <label class="kt-hint" for="offlineWavFile">选择 WAV（16 kHz、单声道、16 位 PCM，最多 10 MB，约 5 分钟）</label>
+                                <input id="offlineWavFile" type="file" accept=".wav,audio/wav,audio/x-wav">
+                                <p class="kt-hint">只选有权处理的录音。确认后上传到本系统服务器离线处理，不外发、不保存原音、不写入会议纪要。</p>
+                                <p class="kt-hint">发言人只显示匿名编号；短句或连续发言可能只转写文字。</p>
+                                <button id="offlineWavRun" class="kt-btn kt-btn-secondary" type="button" disabled>选择录音并试跑</button>
+                            </div>
+                        </template>
+                        <pre id="offlineWavResult" aria-label="本次试跑文字记录" hidden></pre>
+                        <a id="offlineWavDownload" class="kt-btn kt-btn-secondary" download="本机试跑纪要.md" hidden>下载试跑纪要</a>
+                    </details>
                 </div>
                 <div class="kt-hint" id="appCaptureStatus" style="display:none">外挂采集：未开始</div>
                 <div class="kt-hint" id="startHint">连接画面不会收音或开会。</div>
@@ -1816,6 +2031,7 @@
                     <details class="kt-minutes-more">
                         <summary>更多</summary>
                         <div class="kt-minutes-menu">
+                            <button type="button" id="minutesActionsCopyBtn" onclick="copyMinutesActions()" disabled>复制待办清单</button>
                             <button type="button" id="minutesShareBtn" onclick="copyMinutesShareLink()" disabled>复制客户链接</button>
                             <button type="button" id="minutesPathBtn" onclick="copyMinutesPath()" disabled>复制文件路径</button>
                             <span class="kt-hint" id="minutesHint"></span>
@@ -1908,13 +2124,56 @@
     </div>
 </div>
 
-<script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
+<nav class="host-mobile-bar" id="hostMobileBar" hidden aria-label="会中快捷操作">
+    <button type="button" class="hmb-status" id="hostMobileStatus" aria-controls="hostMobileDrawer"
+            aria-expanded="false" aria-label="打开发言记录">
+        <span class="hmb-dot" aria-hidden="true"></span>
+        <span class="hmb-copy">
+            <span class="hmb-state" id="hostMobileState">正在听会</span>
+            <span class="hmb-cue" id="hostMobileCue">会议进行中</span>
+        </span>
+        <span class="hmb-more" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></span>
+    </button>
+    <div class="hmb-actions">
+        <button type="button" class="hmb-btn" id="hostMobileInterrupt" aria-label="打断小泰发言">
+            <svg class="kt-icon" aria-hidden="true"><use href="#i-hand"/></svg><span class="hmb-btn-label">打断</span>
+        </button>
+        <button type="button" class="hmb-btn is-primary" id="hostMobileAdvance" aria-label="推进到下一项议程">
+            <svg class="kt-icon" aria-hidden="true"><path d="m5 4 10 8-10 8"/><path d="M19 5v14"/></svg><span class="hmb-btn-label">推进</span>
+        </button>
+        <button type="button" class="hmb-btn is-danger" id="hostMobileEnd" aria-label="结束会议">
+            <svg class="kt-icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="hmb-btn-label">结束</span>
+        </button>
+    </div>
+    <div class="hmb-bar-feedback" id="hostMobileFeedback" role="status" aria-live="polite" hidden></div>
+</nav>
+
+<div class="host-mobile-drawer" id="hostMobileDrawer" aria-hidden="true">
+    <button type="button" class="host-mobile-drawer-backdrop" aria-label="关闭发言记录"></button>
+    <section class="host-mobile-drawer-panel" role="dialog" aria-modal="false"
+             aria-labelledby="hostMobileDrawerTitle">
+        <button type="button" class="host-mobile-drawer-grip" id="hostMobileDrawerGrip"
+                aria-label="向下拖动关闭发言记录"><i aria-hidden="true"></i></button>
+        <header class="host-mobile-drawer-head">
+            <div class="host-mobile-drawer-head-copy">
+                <div class="host-mobile-drawer-title" id="hostMobileDrawerTitle">发言记录</div>
+                <div class="host-mobile-caption" id="hostMobileCaption" aria-live="polite">暂无发言字幕</div>
+            </div>
+            <button type="button" class="host-mobile-drawer-close" id="hostMobileDrawerClose"
+                    aria-label="关闭发言记录">×</button>
+        </header>
+        <div class="host-mobile-drawer-body" id="hostMobileDrawerBody"></div>
+    </section>
+</div>
+<script src="/assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
-<script src="/assets/minutes-doc.js"></script>
-<script src="assets/js/kickoff-core.js"></script>
-<script src="assets/js/host-rundown.js?v=20261213-presenter-plan"></script>
+<script src="/assets/minutes-doc.js?v=20261216-xiaotai-1"></script>
+<script src="/assets/js/host-brief.js?v=20261215-333"></script>
+<script src="/assets/js/wav-rehearsal.js?v=20261216-492"></script>
+<script src="assets/js/kickoff-core.js?v=20261216-xiaotai-1"></script>
+<script src="assets/js/host-rundown.js?v=20261213-presenter-plan&amp;pair=1"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
 let meetingInstance = '';
@@ -2000,6 +2259,234 @@ function stageCaptionEl() { return document.getElementById('stageCaption'); }
 function captionFinalEl() { return document.getElementById('captionFinal'); }
 function captionPartialEl() { return document.getElementById('captionPartial'); }
 
+// ── #328 双语字幕：只对定稿句请求翻译，译文作为原文下方第二行 ──
+// partial/interim 不翻译；失败、超时、400/500 或 translation_unavailable
+// 都退化成「译文暂不可用」轻提示，原文照出，不弹错误、不阻塞播放。
+const CAPTION_TRANSLATE_API = '/api/host/caption/translate';
+const CAPTION_LANG_DEFAULT = 'en';
+const CAPTION_LANGS = ['en', 'ja', 'ko', 'zh-Hans', 'zh-Hant'];
+const CAPTION_LANG_KEY = 'kunyu_caption_lang_v1';
+const CAPTION_MODE_DEFAULT = 'bilingual';
+const CAPTION_MODES = ['bilingual', 'original', 'translation'];
+const CAPTION_MODE_KEY = 'kunyu_caption_mode_v1';
+const CAPTION_TRANSLATION_NOTICE = '译文暂不可用';
+const CAPTION_TRANSLATE_TIMEOUT_MS = 5000;
+let _capTrSeq = 0, _capTrAbort = null, _capTrSource = '', _capTrDone = false, _capTrLang = '';
+let _capMode = '', _capLang = '';
+
+function captionTranslationEl() { return document.getElementById('captionTranslation'); }
+
+// 目标语言：UI 选择优先；其次 window / URL / localStorage 覆盖，缺省 en。
+// 切换语言只改后续定稿的请求，不回头重译已经上屏的句子。
+function normalizeCaptionLang(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const lower = raw.toLowerCase();
+    if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-hans') return 'zh-Hans';
+    if (lower === 'zh-tw' || lower === 'zh-hant' || lower === 'zh-hk') return 'zh-Hant';
+    return CAPTION_LANGS.find(item => item.toLowerCase() === lower) || '';
+}
+
+function captionTargetLang() {
+    if (_capLang) return _capLang;
+    try {
+        const forced = normalizeCaptionLang(window.KUNYU_CAPTION_LANG);
+        if (forced) return forced;
+        const fromQuery = normalizeCaptionLang(new URLSearchParams(location.search).get('caption_lang'));
+        if (fromQuery) return fromQuery;
+        const saved = normalizeCaptionLang(localStorage.getItem(CAPTION_LANG_KEY));
+        if (saved) return saved;
+    } catch (e) { /* 隐私模式 / 无 location */ }
+    return CAPTION_LANG_DEFAULT;
+}
+
+function setCaptionLang(lang, persist) {
+    const next = normalizeCaptionLang(lang);
+    if (!next) return captionTargetLang();
+    _capLang = next;
+    if (persist !== false) {
+        try { localStorage.setItem(CAPTION_LANG_KEY, next); } catch (e) { /* 隐私模式 */ }
+    }
+    const sel = document.getElementById('captionLangSelect');
+    if (sel) sel.value = next;
+    return next;
+}
+
+// 显示模式：原文 / 译文 / 双语（默认双语）。双语=原文一行+译文一行；
+// 译文=只显示译文，原文保留在 DOM 里做视觉隐藏，读屏仍能读到（不是 display:none）；
+// 若当前句没有可用译文（未返回/降级），译文模式回落到原文，不出现空字幕。
+function normalizeCaptionMode(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw) return '';
+    if (raw === 'both' || raw === 'bilingual' || raw === '双语') return 'bilingual';
+    if (raw === 'original' || raw === 'source' || raw === '原文') return 'original';
+    if (raw === 'translation' || raw === 'target' || raw === '译文') return 'translation';
+    return CAPTION_MODES.includes(raw) ? raw : '';
+}
+
+function captionMode() {
+    if (_capMode) return _capMode;
+    try {
+        const forced = normalizeCaptionMode(window.KUNYU_CAPTION_MODE);
+        if (forced) return forced;
+        const fromQuery = normalizeCaptionMode(new URLSearchParams(location.search).get('caption_mode'));
+        if (fromQuery) return fromQuery;
+        const saved = normalizeCaptionMode(localStorage.getItem(CAPTION_MODE_KEY));
+        if (saved) return saved;
+    } catch (e) { /* 隐私模式 / 无 location */ }
+    return CAPTION_MODE_DEFAULT;
+}
+
+function captionTranslationReady() {
+    const el = captionTranslationEl();
+    return !!(el && el.textContent && !el.classList.contains('is-unavailable'));
+}
+
+function syncCaptionControls() {
+    const mode = captionMode();
+    document.querySelectorAll('[data-caption-mode]').forEach(btn => {
+        const on = btn.dataset.captionMode === mode;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const sel = document.getElementById('captionLangSelect');
+    if (sel) sel.value = captionTargetLang();
+}
+
+// 模式只改排列：立即作用于当前字幕，不重新请求翻译；后续定稿才用新语言/新模式。
+function refreshStageCaptionMode() {
+    const cap = stageCaptionEl();
+    const el = captionTranslationEl();
+    if (!cap || !el) return;
+    const mode = captionMode();
+    const ready = captionTranslationReady();
+    el.hidden = mode === 'original' || !el.textContent;
+    cap.classList.toggle('is-translation-only', mode === 'translation' && ready);
+    cap.classList.toggle('is-original-only', mode === 'original');
+}
+
+function setCaptionMode(mode, persist) {
+    const next = normalizeCaptionMode(mode);
+    if (!next) return captionMode();
+    _capMode = next;
+    if (persist !== false) {
+        try { localStorage.setItem(CAPTION_MODE_KEY, next); } catch (e) { /* 隐私模式 */ }
+    }
+    refreshStageCaptionMode();
+    syncCaptionControls();
+    return next;
+}
+
+function initCaptionControls() {
+    document.querySelectorAll('[data-caption-mode]').forEach(btn => {
+        btn.addEventListener('click', () => setCaptionMode(btn.dataset.captionMode));
+    });
+    const sel = document.getElementById('captionLangSelect');
+    if (sel) sel.addEventListener('change', () => setCaptionLang(sel.value));
+    syncCaptionControls();
+    refreshStageCaptionMode();
+}
+
+function clearStageCaptionTranslation() {
+    _capTrSeq += 1;
+    if (_capTrAbort) {
+        try { _capTrAbort.abort(); } catch (e) { /* 已结束 */ }
+        _capTrAbort = null;
+    }
+    _capTrSource = '';
+    _capTrDone = false;
+    _capTrLang = '';
+    const cap = stageCaptionEl();
+    if (cap) cap.classList.remove('is-translation-only', 'is-original-only');
+    const el = captionTranslationEl();
+    if (!el) return;
+    el.textContent = '';
+    el.removeAttribute('lang');
+    el.classList.remove('is-unavailable');
+    el.hidden = true;
+}
+
+function showStageCaptionTranslation(text, lang) {
+    const el = captionTranslationEl();
+    if (!el || !text) return;
+    el.textContent = text;
+    el.classList.remove('is-unavailable');
+    el.lang = String(lang || captionTargetLang());
+    stageCaptionEl()?.classList.remove('is-empty');
+    refreshStageCaptionMode();
+}
+
+function showStageCaptionTranslationNotice() {
+    const el = captionTranslationEl();
+    if (!el) return;
+    el.textContent = CAPTION_TRANSLATION_NOTICE;
+    el.removeAttribute('lang');
+    el.classList.add('is-unavailable');
+    stageCaptionEl()?.classList.remove('is-empty');
+    refreshStageCaptionMode();
+}
+
+function requestStageCaptionTranslation(text) {
+    const el = captionTranslationEl();
+    const source = captionPlain(text).trim();
+    if (!el || !source) return;
+    // 原文模式不需要译文：不请求，避免为看不见的行付翻译成本。
+    if (captionMode() === 'original') return;
+    const lang = captionTargetLang();
+    if (_capTrDone && source === _capTrSource && lang === _capTrLang) return;   // 同一句同语言已译好，不重复请求
+    const seq = ++_capTrSeq;
+    _capTrSource = source;
+    _capTrDone = false;
+    _capTrLang = lang;
+    if (_capTrAbort) {
+        try { _capTrAbort.abort(); } catch (e) { /* 已结束 */ }
+        _capTrAbort = null;
+    }
+    let ctrl = null;
+    try { ctrl = new AbortController(); _capTrAbort = ctrl; } catch (e) { ctrl = null; }
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(function () {
+        timedOut = true;
+        try { ctrl.abort(); } catch (e) { /* 已结束 */ }
+    }, CAPTION_TRANSLATE_TIMEOUT_MS) : null;
+    const body = {text: source, lang: lang, final: true};
+    if (meetingInstance) body.meeting_id = meetingInstance;
+    const finish = function (translation, targetLang) {
+        clearTimeout(timer);
+        if (_capTrAbort === ctrl) _capTrAbort = null;
+        if (seq !== _capTrSeq) return;   // 已关闭、换句或更新请求：旧响应直接丢弃
+        if (translation) {
+            _capTrDone = true;
+            showStageCaptionTranslation(translation, targetLang || lang);
+        } else {
+            showStageCaptionTranslationNotice();
+        }
+    };
+    fetch(CAPTION_TRANSLATE_API, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined,
+    }).then(function (resp) {
+        if (!resp || !resp.ok) return null;
+        return resp.json().catch(function () { return null; });
+    }).then(function (payload) {
+        const data = payload && payload.code === 0 && payload.data ? payload.data : null;
+        const translation = data && !data.translation_unavailable
+            ? String(data.translation || '').trim() : '';
+        finish(translation, data && data.lang);
+    }).catch(function (err) {
+        if (seq !== _capTrSeq) { clearTimeout(timer); return; }
+        if (timedOut || (err && err.name !== 'AbortError')) {
+            finish('');
+        } else {
+            clearTimeout(timer);
+            if (_capTrAbort === ctrl) _capTrAbort = null;
+        }
+    });
+}
+
 function setStageCaptionEmpty() {
     const cap = stageCaptionEl();
     if (!cap) return;
@@ -2007,6 +2494,7 @@ function setStageCaptionEmpty() {
     const par = captionPartialEl();
     if (fin) fin.textContent = '';
     if (par) par.textContent = '';
+    clearStageCaptionTranslation();
     cap.classList.add('is-empty');
 }
 
@@ -2025,18 +2513,17 @@ function holdStageCaption(ms) {
     _capTimer = setTimeout(clearStageCaptionNow, ms);
 }
 
-// 说话人：事件里带 speaker/source 就用它，用户声道回落“会场”，其余按鲲语
+// 说话人：事件里带 speaker/source 就用它，用户声道回落“会场”，其余按小泰
 function captionSpeakerLabel(d) {
     const raw = d && (d.speaker || d.source);
     if (raw) {
         const s = String(raw).trim();
         if (s) {
             if (s === 'user' || s === 'guest' || s === '会场') return '会场';
-            if (s === 'host' || s === 'assistant' || s === 'tts' || s === '鲲语') return '鲲语';
-            return s;
+            return KunyuCaption.speakerName(s);
         }
     }
-    return d && d.from === 'user' ? '会场' : '鲲语';
+    return d && d.from === 'user' ? '会场' : KunyuCaption.presenterName;
 }
 
 // 字幕槽位固定：final 常驻一条，partial 单独一行；字号不做动态缩放
@@ -2080,6 +2567,7 @@ function resetStageCaptionBuffer() {
     _capPlayed = null;
     _capChunkStart = 0;
     _capVisible = 0;
+    clearStageCaptionTranslation();
 }
 
 function renderStageCaption() {
@@ -2100,7 +2588,7 @@ function renderStageCaption() {
     fin.textContent = '';
     const by = document.createElement('span');
     by.className = 'caption-speaker';
-    by.textContent = _capSpeaker || '鲲语';
+    by.textContent = KunyuCaption.speakerName(_capSpeaker);
     const body = document.createElement('span');
     body.className = 'caption-text';
     body.textContent = layout.text;
@@ -2169,7 +2657,7 @@ function appendStageCaption(text, speaker) {
         _capBuf += '\n';
     }
     _capBuf = (_capBuf + String(text)).slice(-800);
-    _capSpeaker = speaker || _capSpeaker || '鲲语';
+    _capSpeaker = KunyuCaption.speakerName(speaker || _capSpeaker);
     _capAt = now;
     clearTimeout(_capTimer);
     _capTimer = null;
@@ -2178,7 +2666,7 @@ function appendStageCaption(text, speaker) {
 }
 
 // 整句替换（轮询兜底、用户 final 用）：清掉上一条再上屏
-// 旧轮询只传固定的“会场”/“鲲语”；媒体事件显式传来源，不按姓名推断。
+// 旧轮询只传固定的“会场”/“小泰”；媒体事件显式传来源，不按姓名推断。
 function showStageCaption(text, speaker, fromUser = speaker === '会场') {
     const cap = stageCaptionEl();
     if (cap) cap.dataset.captionSource = fromUser ? 'user' : 'host';
@@ -2188,12 +2676,14 @@ function showStageCaption(text, speaker, fromUser = speaker === '会场') {
         return;
     }
     _capBuf = String(text);
-    _capSpeaker = speaker || '鲲语';
+    _capSpeaker = KunyuCaption.speakerName(speaker);
     _capAt = Date.now();
     _capVisible = _capBuf.length;
     clearTimeout(_capTimer);
     _capTimer = null;
     renderStageCaption();
+    // 定稿整句才翻译；partial 走 showStagePartial，不触发请求。
+    requestStageCaptionTranslation(_capBuf);
 }
 
 function showStagePartial(text) {
@@ -2242,6 +2732,8 @@ function handleCaptionEvent(d) {
             retireHostCue(_hostCue.id);
             _hostCue = null;
             finishCaptionReveal();
+            // 定稿句才翻译；译文随字幕显示，不阻塞后续播放/收尾。
+            requestStageCaptionTranslation(_capBuf);
             _capAt = Date.now();
             _ttsSpeaking = false;
             if (_aiData && _aiData.running && _aiBrain && _aiBrain.state === 'discussing') {
@@ -2406,6 +2898,9 @@ function applyViewerAudio() {
     const audio = document.getElementById('audio');
     if (!audio) return;
     audio.muted = !viewerAudioOwner && !viewerAudioOverride;
+    // 只有静音时才需要“开启声音”，且不能出现 muted=true 但按钮隐藏的组合。
+    const btn = document.getElementById('btnAudio');
+    if (btn) btn.style.display = (audio.muted && audio.srcObject) ? 'inline-flex' : 'none';
 }
 function applyViewerState(data) {
     if (!data || typeof data !== 'object') return;
@@ -2438,20 +2933,64 @@ const LS_KB_MANUAL = 'kunyu_host_kb_manual_v1';
 const LS_HOST_VOICE_LEGACY = 'kunyu_host_voice_v1';
 
 // 主持音色统一由编导台「节目设置」（/api/programme）管理：本页只显示，真正
-// 应用在 /offer 建会话时由服务端读取；保存后下一次打开/重连画面生效。
+// 应用在 /offer 建会话时由服务端读取；显示用户可读名，不直接暴露原始 ID。
+let hostVoiceNames = {};
+let fixedCachePrefetched = false;
+async function prefetchFixedCache() {
+    if (fixedCachePrefetched) return;
+    fixedCachePrefetched = true;
+    const auth = window.KunyuControlToken?.get() || '';
+    const headers = auth ? {'X-Control-Token': auth} : {};
+    try {
+        const status = await fetch('/api/show/fixed-cache', {cache: 'no-store', headers});
+        if (!status.ok) return;
+        const data = (await status.json())?.data || {};
+        if (data.state === 'ready' || data.running) return;
+        if (data.state === 'empty' || data.state === 'partial') {
+            await fetch('/api/show/fixed-cache/prewarm', {
+                method: 'POST', headers: {...headers, 'Content-Type': 'application/json'},
+                body: '{}', cache: 'no-store',
+            });
+        }
+    } catch (_) { /* 预取失败不阻塞主持流程 */ }
+}
+let agendaPrefetched = false;
+async function prefetchAgenda() {
+    if (agendaPrefetched) return;
+    agendaPrefetched = true;
+    const auth = window.KunyuControlToken?.get() || '';
+    const headers = {...(auth ? {'X-Control-Token': auth} : {}), 'Content-Type': 'application/json'};
+    try {
+        await fetch('/api/show/prewarm-agenda', {
+            method: 'POST', headers, body: JSON.stringify({count: 3}),
+            keepalive: true, cache: 'no-store',
+        });
+    } catch (_) { /* 404/会议中/失败都不阻塞主持流程 */ }
+}
 async function loadProgrammeVoice() {
     const el = document.getElementById('hostVoiceApplied');
     try {
-        const resp = await fetch('/api/programme', { cache: 'no-store' });
+        const [resp, voiceResp] = await Promise.all([
+            fetch('/api/programme', { cache: 'no-store' }),
+            fetch('/api/host/voices', { cache: 'no-store' }).catch(() => null),
+        ]);
         const payload = await resp.json();
         const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
         const saved = String(data.voice || '').trim();
         const fallback = String(data.default_voice || '').trim();
+        if (voiceResp && voiceResp.ok) {
+            try {
+                const v = await voiceResp.json();
+                hostVoiceNames = (v && v.data && v.data.display_names) || {};
+            } catch (e) { hostVoiceNames = {}; }
+        }
+        const nameOf = id => hostVoiceNames[id] || id;
         if (el) {
-            el.textContent = saved || fallback || '服务端默认';
+            const shown = saved ? nameOf(saved) : (fallback ? nameOf(fallback) : '服务端默认');
+            el.textContent = shown;
             el.title = saved
-                ? `节目音色：${saved}（编导台 → 节目设置 修改）`
-                : `节目音色：服务端默认${fallback ? ` ${fallback}` : ''}（编导台 → 节目设置 修改）`;
+                ? `节目音色：${shown}（编导台 → 节目设置 修改）`
+                : `节目音色：服务端默认${fallback ? ` ${shown}` : ''}（编导台 → 节目设置 修改）`;
         }
         try { localStorage.removeItem(LS_HOST_VOICE_LEGACY); } catch (e) { /* 隐私模式 */ }
     } catch (e) {
@@ -2469,8 +3008,8 @@ function showAppliedVoice(answer) {
     const el = document.getElementById('hostVoiceApplied');
     if (!el) return;
     const voice = String(answer.voice || '').trim();
-    el.textContent = voice || '服务端默认';
-    el.title = `本节目实际音色：${voice || '服务端默认'}（编导台 → 节目设置 修改）`;
+    el.textContent = voice ? (hostVoiceNames[voice] || voice) : '服务端默认';
+    el.title = `本节目实际音色：${el.textContent}（编导台 → 节目设置 修改）`;
 }
 
 function newUuid() {
@@ -2584,6 +3123,41 @@ function kbMeetingId() {
         try { localStorage.setItem(LS_MEETING, value); } catch (e) {}
     }
     return value;
+}
+
+// 会前 Brief 的单一上下文：会中优先真实议程，其次节目单，最后本页草稿。
+function hostBriefAgendaSource() {
+    const brain = lastBrain;
+    if (brain && Array.isArray(brain.agenda) && brain.agenda.length && brain.state !== 'closed') {
+        return { source: '主持状态', items: brain.agenda };
+    }
+    if (eventPackCache && Array.isArray(eventPackCache.agenda) && eventPackCache.agenda.length) {
+        return { source: '节目单', items: eventPackCache.agenda };
+    }
+    if (boundShow && Array.isArray(boundShow.agenda) && boundShow.agenda.length) {
+        return { source: '编导台节目单', items: boundShow.agenda };
+    }
+    return { source: '本页议程', items: agendaItems };
+}
+
+function hostBriefContext() {
+    const live = !!(lastBrain && ['discussing', 'closing'].includes(lastBrain.state));
+    const running = !!(lastStatusData && lastStatusData.running) || live;
+    const agenda = hostBriefAgendaSource();
+    // 只排除“当前/正在开”的实例；刚结束的会议要能作为上场承接。
+    const ended = !!(lastBrain && lastBrain.state === 'closed') && !lastStatusData.running;
+    const currentIds = [];
+    if (meetingInstance && !ended) currentIds.push(meetingInstance);
+    if (live) currentIds.push(lastBrain.meeting_id);
+    if (lastStatusData.running) currentIds.push(lastStatusData.meeting_id);
+    const ids = currentIds.filter(Boolean);
+    return {
+        running,
+        meetingId: kbMeetingId(),
+        currentIds: ids,
+        agenda: agenda.items,
+        agendaSource: agenda.source,
+    };
 }
 
 // ── 事件包直播叠加（大会名称/倒计时/演讲者名牌/下一项/字幕范围）──
@@ -2878,7 +3452,7 @@ function beginOpening(silent) {
     const status = document.getElementById('videoStatus');
     status.classList.remove('is-hiding', 'is-error');
     status.classList.add('is-on');
-    setStatusCopy(silent ? '正在重新连接画面' : '正在唤醒鲲语',
+    setStatusCopy(silent ? '正在重新连接画面' : '正在唤醒小泰',
         silent ? '会议不会中断，转写和议程都会保留' : '正在连接画面…');
     const wait = document.getElementById('videoStatusWait');
     if (wait) { wait.textContent = ''; wait.classList.remove('is-on'); }
@@ -2915,7 +3489,109 @@ function markStageLive() {
     if (start) start();
 }
 
+function pictureInPictureActive(video) {
+    return !!video && (document.pictureInPictureElement === video
+        || video.webkitPresentationMode === 'picture-in-picture');
+}
+
+function videoPlaybackLikely(video) {
+    return !!video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+}
+
+function videoAdvancingSince(video, startedAt) {
+    return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+ // 客户端 ICE 现场：只用于失败诊断，不影响主链路。
+const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
+    gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+function safeIceUrl(value) {
+    return String(value || '').replace(/\/\/[^@/]*@/, '//');
+}
+function resetIceDiagnostics(servers) {
+    iceDiag.peer = null;
+    iceDiag.candidate_types = {};
+    iceDiag.candidates = [];
+    iceDiag.urls = [];
+    iceDiag.gathering_state = '';
+    iceDiag.ice_state = '';
+    iceDiag.conn_state = '';
+    iceDiag.postedAt = 0;
+    for (const server of (servers || [])) {
+        const values = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+        for (const value of values) if (value) iceDiag.urls.push(safeIceUrl(value));
+    }
+    iceDiag.urls = iceDiag.urls.filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
+}
+function trackIceDiagnostics(peer) {
+    if (!peer) return;
+    iceDiag.peer = peer;
+    const sync = () => {
+        if (!peer) return;
+        iceDiag.gathering_state = peer.iceGatheringState || '';
+        iceDiag.ice_state = peer.iceConnectionState || '';
+        iceDiag.conn_state = peer.connectionState || '';
+    };
+    peer.addEventListener('icecandidate', event => {
+        const candidate = event.candidate;
+        if (!candidate) return;
+        const raw = String(candidate.candidate || '');
+        const type = (raw.match(/ typ ([a-z]+)/i) || [])[1] || 'unknown';
+        iceDiag.candidate_types[type] = (iceDiag.candidate_types[type] || 0) + 1;
+        if (iceDiag.candidates.length < 40) iceDiag.candidates.push({
+            type,
+            address: candidate.address || '',
+            port: candidate.port || null,
+            protocol: candidate.protocol || '',
+        });
+        sync();
+    });
+    for (const type of ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange'])
+        peer.addEventListener(type, sync);
+    sync();
+}
+function iceDiagnosticsSnapshot() {
+    const peer = iceDiag.peer;
+    if (peer) {
+        iceDiag.gathering_state = peer.iceGatheringState || iceDiag.gathering_state;
+        iceDiag.ice_state = peer.iceConnectionState || iceDiag.ice_state;
+        iceDiag.conn_state = peer.connectionState || iceDiag.conn_state;
+    }
+    return {
+        candidate_types: iceDiag.candidate_types,
+        candidates: iceDiag.candidates.slice(0, 40),
+        ice_state: iceDiag.ice_state,
+        gathering_state: iceDiag.gathering_state,
+        conn_state: iceDiag.conn_state,
+        urls: iceDiag.urls,
+    };
+}
+function iceFailureLine() {
+    const counts = iceDiag.candidate_types;
+    if (!counts.relay && !counts.host && !iceDiag.ice_state) return '';
+    return `候选：relay=${counts.relay || 0} host=${counts.host || 0} · ICE=${iceDiag.ice_state || 'unknown'}`;
+}
+function postIceFailure() {
+    const now = performance.now();
+    if (now - iceDiag.postedAt < 3000) return;
+    iceDiag.postedAt = now;
+    const diagnostics = iceDiagnosticsSnapshot();
+    fetch('/api/host/webrtc-stats', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            sessionid: typeof sessionid !== 'undefined' ? sessionid : null,
+            connection_state: diagnostics.conn_state,
+            diagnostics,
+        }),
+        keepalive: true,
+    }).catch(() => {});
+}
+
+
 function failOpening(message, silent) {
+    const diagLine = iceFailureLine();
+    if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
+    postIceFailure();
     clearFrameWatch();
     clearTimeout(openingHideTimer);
     autoStartAfterFrame = null;
@@ -2936,14 +3612,13 @@ function failOpening(message, silent) {
     updateSessionBadge();
 }
 
-// 外网入口（218 等）只代理 HTTP/WS，WebRTC 媒体走 UDP，必须能直连服务器。
-// 失败时把原因说清楚，避免用户只看到“连接不上”。
+// 网页可达不等于媒体可达。勿把一次失败直接归因于未配置 TURN。
 function mediaNetworkHint(message) {
     const host = String(location.hostname || '');
     const isLan = host === 'localhost' || host === '127.0.0.1'
         || /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(host);
     if (isLan) return message;
-    return message + '（外网入口只转发页面/接口，数字人视频需要浏览器能直连服务器媒体端口；请改用内网地址/公司 VPN，或在服务器侧配置 TURN 中继）';
+    return message + '。若仍失败，请换用公司内网或 VPN，或联系管理员检查视频中继。';
 }
 
 function resetStageIdle() {
@@ -2962,7 +3637,75 @@ function resetStageIdle() {
     updateSessionBadge();
 }
 
+// 仅记录本页成功开会或手动接管的回执。刷新继承的 SS_ATTACHED 不是控制权。
+let pictureOwner = null, pictureRecovery = null;
+function rememberPictureOwner(status) {
+    pictureOwner = status?.sessionid && status.sessionid === sessionid && status.meeting_id
+        ? {sid: sessionid, id: status.meeting_id} : null;
+}
+
+function samePictureRun(owner, data = lastStatusData) {
+    return !!owner && liveMeeting && !starting && !stopping && !statusUnavailable
+        && !pendingRebind && !rebindFailed && !baselineMode && !boundRundown
+        && wasAttachedToMeeting() && storedStageSession() === owner.sid
+        && (!meetingInstance || meetingInstance === owner.id)
+        && data?.sessionid === owner.sid && data.meeting_id === owner.id
+        && data.brain?.sessionid === owner.sid && data.brain.meeting_id === owner.id
+        && data.brain.state === 'discussing';
+}
+
+// 画面掉线不应改变后台会议。只允许同一实例、同一节目，且服务端仍确认正在运行。
+async function verifyPictureRun(ticket, signal) {
+    const current = () => pictureRecovery === ticket && samePictureRun(ticket) && !signal.aborted;
+    if (!current()) throw Error('picture recovery cancelled');
+    const r = await fetch('/api/meeting/state?instance_id=' + encodeURIComponent(ticket.id),
+        {cache: 'no-store', redirect: 'error', signal});
+    const payload = await r.json(), d = payload?.data;
+    if (!r.ok || payload?.code !== 0 || !current() || d?.instance_id !== ticket.id
+            || d.meeting?.state !== 'live' || d.meeting.instance_id !== ticket.id
+            || d.meeting.program_session_id !== ticket.sid || d.runner?.sessionid !== ticket.sid
+            || d.runner.meeting_id !== ticket.id || d.runner.brain_state !== 'discussing')
+        throw Error('picture recovery no longer confirmed');
+}
+
+function cancelPictureRecovery() {
+    const ticket = pictureRecovery;
+    if (!ticket) return;
+    pictureRecovery = null;
+    clearTimeout(ticket.timer);
+    if (ticket.started) {
+        ++frameGen;
+        connectAbort?.abort();
+        connecting = false;
+        const peer = pc; pc = null;
+        if (peer) { try { peer.close(); } catch (e) {} }
+        document.getElementById('video').srcObject = null;
+    }
+    failOpening('画面未自动恢复，请核对本场会议后手动连接。', true);
+    updateButtons();
+}
+
+function startPictureRecovery(ticket) {
+    if (ticket !== pictureRecovery || ticket.started) return;
+    clearTimeout(ticket.timer);
+    if (!samePictureRun(ticket) || ticket.gen !== frameGen || pc || connecting || sessionid
+            || (ticket.expires && performance.now() > ticket.expires))
+        return cancelPictureRecovery();
+    ticket.started = true;
+    connect(true, ticket);
+}
+
+function retryQuietPicture() {
+    const t = pictureRecovery;
+    if (!t.started) return startPictureRecovery(t);  // 人工点击与定时器只取先到者。
+    if (stagePhase !== 'delayed') return;
+    cancelPictureRecovery();
+    pictureRecovery = {sid: t.sid, id: t.id, gen: frameGen};
+    startPictureRecovery(pictureRecovery);
+}
+
 function retryOpen() {
+    if (pictureRecovery) return retryQuietPicture();
     disconnect();
     // 旧的 connect 还挂起时 connecting 仍为 true；先释放，再重新连接，
     // 否则「重新打开」会被 connect() 开头的 connecting 判断直接挡回。
@@ -3019,8 +3762,9 @@ function iceGatherMaxMs() {
     return isPrivateLanHost(location.hostname) ? 600 : 5000;
 }
 
-async function connect(silent) {
+async function connect(silent, recovery = null) {
     if (connecting) return;
+    if (!recovery && pictureRecovery) return retryQuietPicture();
     connecting = true;
     const gen = ++frameGen;
     const t0 = performance.now();
@@ -3045,17 +3789,20 @@ async function connect(silent) {
         const iceServers = (typeof window.KUNYU_ICE_SERVERS !== 'undefined'
             && Array.isArray(window.KUNYU_ICE_SERVERS))
             ? window.KUNYU_ICE_SERVERS : defaultIceServers;
+        resetIceDiagnostics(iceServers);
         myPc = pc = new RTCPeerConnection({
             sdpSemantics: 'unified-plan',
             ...(iceServers.length ? { iceServers } : {}),
         });
+        trackIceDiagnostics(myPc);
         myPc.addTransceiver('video', { direction: 'recvonly' });
         myPc.addTransceiver('audio', { direction: 'recvonly' });
-        attachCaptionChannel(myPc);
+        if (!recovery) attachCaptionChannel(myPc);
         myPc.addEventListener('track', evt => {
             if (myPc !== pc || gen !== frameGen) return;
             if (evt.track.kind === 'video') {
                 const video = document.getElementById('video');
+                if (recovery) video.muted = true;
                 videoTrackSeen = true;
                 firstFrameHint = '';
                 if (stagePhase === 'delayed') showDelayedPicture();
@@ -3065,12 +3812,18 @@ async function connect(silent) {
                 console.info('[host] video track after %dms', Math.round(performance.now() - t0));
                 watchFirstVideoFrame(video, gen);
             } else {
+                if (recovery) return;   // 只恢复静音画面，不争用其他屏幕的声音。
                 const audio = document.getElementById('audio');
                 audio.srcObject = evt.streams[0] || new MediaStream([evt.track]);
                 applyViewerAudio();
                 audio.volume = 1.0;
-                audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; })
-                    .catch(() => { document.getElementById('btnAudio').style.display = 'inline-flex'; });
+                const played = audio.play();
+                const btnAudio = document.getElementById('btnAudio');
+                if (played && played.then) played.then(() => {
+                    if (!audio.muted && btnAudio) btnAudio.style.display = 'none';
+                }).catch(() => {
+                    if (btnAudio) btnAudio.style.display = 'inline-flex';
+                });
             }
         });
         // 画面建立后底层连接被断开（服务重启/网络掉线）：不能继续显示
@@ -3078,25 +3831,60 @@ async function connect(silent) {
         myPc.addEventListener('connectionstatechange', () => {
             if (myPc !== pc || gen !== frameGen) return;
             if (myPc.connectionState !== 'failed' && myPc.connectionState !== 'closed') return;
-            // 先摘掉全局引用再 close：某些实现会同步再发一次 closed 事件，
-            // 否则 handler 会重入自己
-            if (pc === myPc) pc = null;
-            try { myPc.close(); } catch (e) {}
-            if (dc) { try { dc.close(); } catch (e) {} dc = null; }
-            clearStageCaptionNow();
-            setSession(null);
-            reconnectFailed = true;
-            failOpening(
-                liveMeeting
-                    ? '画面连接已断开，会议仍在后台继续；正在自动重连，也可点「重新连接画面」'
-                    : mediaNetworkHint('连接已断开，点「重新连接画面」再试一次'),
-                true);
-            if (liveMeeting && !stopping && !spectatorTab && !autoReconnectTried) {
-                autoReconnectTried = true;
-                setTimeout(() => {
-                    if (liveMeeting && !pc && !connecting) connect(true);
-                }, 1500);
+            const video = document.getElementById('video');
+            const playing = () => pictureInPictureActive(video) || videoPlaybackLikely(video);
+            const finish = () => {
+                if (myPc !== pc || gen !== frameGen) return;
+                // 先摘掉全局引用再 close：某些实现会同步再发一次 closed 事件，
+                // 否则 handler 会重入自己
+                if (pc === myPc) pc = null;
+                try { myPc.close(); } catch (e) {}
+                if (dc) { try { dc.close(); } catch (e) {} dc = null; }
+                // setSession(null) 会切为旁观；先判断断开前本页是否真的有主持回执。
+                const retry = !recovery && !spectatorTab && !autoReconnectTried && stagePhase === 'live'
+                    && samePictureRun(pictureOwner) && sessionid === pictureOwner.sid;
+                const ticket = retry ? {...pictureOwner, gen, expires: performance.now() + 5000} : null;
+                pictureOwner = null;
+                pictureRecovery = ticket;
+                clearStageCaptionNow();
+                setSession(null);
+                reconnectFailed = true;
+                failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
+                    : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
+                    : mediaNetworkHint('视频连接已断开，请重试'), true);
+                if (ticket) {
+                    document.getElementById('video').srcObject = null;
+                    autoReconnectTried = true;
+                    const audio = document.getElementById('audio');
+                    audio.muted = true;
+                    audio.srcObject = null;
+                    document.getElementById('btnAudio').style.display = 'none';
+                    ticket.timer = setTimeout(() => startPictureRecovery(ticket), 1500);
+                }
+            };
+            // 手机 Safari 切画中画/后台/中继抖动时 pc 可能先报 failed，但 video
+            // 仍在出帧。此时不能把“PC 失败”等同“画面没有打开”（#571）。
+            if (playing()) {
+                const startedAt = Number(video.currentTime || 0);
+                const status = document.getElementById('videoStatus');
+                if (status) {
+                    status.classList.remove('is-hiding', 'is-error');
+                    status.classList.add('is-on');
+                }
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                const watch = () => {
+                    if (myPc !== pc || gen !== frameGen) return;
+                    if (pictureInPictureActive(video) || videoAdvancingSince(video, startedAt)) {
+                        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                        setTimeout(watch, 1500);
+                        return;
+                    }
+                    finish();
+                };
+                setTimeout(watch, 1500);
+                return;
             }
+            finish();
         });
         const offer = await myPc.createOffer();
         await myPc.setLocalDescription(offer);
@@ -3138,23 +3926,41 @@ async function connect(silent) {
         // 音色由编导台「节目设置」统一管理：/offer 不传 refaudio，服务端按节目
         // 设置建会话；设置变了会重建节目（下一次打开/重连画面生效）。
         const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer', role: 'host' };
-        const tabViewerId = stageViewerId();
-        if (tabViewerId) offerBody.viewer_id = tabViewerId;
-        const resumeSid = storedStageSession();
-        if (resumeSid) offerBody.resume = resumeSid;
-        else if (meetingInstance) offerBody.resume = meetingInstance;   // 会话被清掉后按实例重接
-        if (meetingInstance) offerBody.meeting = meetingInstance;
+        if (recovery) {
+            await verifyPictureRun(recovery, abort.signal);
+            // viewer 只订阅现有节目；不带 viewer_id，不替换任何其他连接。
+            offerBody.role = 'viewer';
+            offerBody.meeting = recovery.id;
+        } else {
+            const tabViewerId = stageViewerId();
+            if (tabViewerId) offerBody.viewer_id = tabViewerId;
+            const resumeSid = storedStageSession();
+            if (resumeSid) offerBody.resume = resumeSid;
+            else if (meetingInstance) offerBody.resume = meetingInstance;   // 会话被清掉后按实例重接
+            if (meetingInstance) offerBody.meeting = meetingInstance;
+        }
         showOpeningStep('正在等待数字人服务应答…');
         const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offerBody), signal: abort.signal });
         const answer = await resp.json();
         if (answer.code && answer.code !== 0) throw new Error(answer.msg || 'offer failed');
         // 这次连接已被关闭/替代：answer 整条作废，绝不能落到新 pc 上
         if (gen !== frameGen || myPc !== pc || myPc.signalingState !== 'have-local-offer') return;
+        if (recovery) {
+            if (!resp.ok || answer.sessionid !== recovery.sid) throw Error('picture programme changed');
+            await verifyPictureRun(recovery, abort.signal);
+            if (gen !== frameGen || myPc !== pc) return;
+        }
         console.info('[host] offer answered after %dms', Math.round(performance.now() - t0));
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
         if (gen !== frameGen || myPc !== pc) return;   // 已关闭的会话不能被重新登记
         mediaAnswerAt = performance.now();
         if (!videoTrackSeen) showOpeningStep('服务已应答，正在等待视频轨道…');
+        if (recovery) {
+            // 只读订阅不是重新接管，绝不能写 sessionid、授权、收音或自动 rebind。
+            reconnectFailed = false;
+            updateButtons();
+            return;
+        }
         setSession(answer.sessionid);
         showAppliedVoice(answer);
         viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
@@ -3182,13 +3988,14 @@ async function connect(silent) {
         // 已被新的连接/关闭操作取代（含主动 abort 的 AbortError）：不算错误，静默退出
         if (gen !== frameGen) return;
         console.error(e);
+        if (recovery) { cancelPictureRecovery(); return; }
         if (pc === myPc) { try { myPc.close(); } catch (err) {} pc = null; }
         setSession(null);
         if (silent) {
             reconnectFailed = true;
             failOpening('会议仍在后台继续，点「重新连接画面」再试一次', true);
         } else {
-            failOpening(mediaNetworkHint('请检查网络后重试，或稍后再打开'), false);
+            failOpening('请检查网络后重试。若仍失败，请联系管理员检查画面服务。', false);
         }
     } finally {
         clearTimeout(abortTimer);
@@ -3201,9 +4008,12 @@ async function connect(silent) {
 }
 
 function disconnect() {
+    const quiet = !!pictureRecovery;
+    pictureOwner = null;
+    cancelPictureRecovery();
     frameGen++;
     // 浏览器采集随连接一起收掉，避免摄像头/麦克风指示灯常亮
-    stopBrowserCapture();
+    if (!quiet) stopBrowserCapture();
     // 在途 connect() 的 finally 只在代次一致时才释放 connecting；这里必须主动清，
     // 否则「连接中」点关闭画面后按钮永久停在「正在打开…」，再点打开也进不来。
     connecting = false;
@@ -3356,6 +4166,7 @@ function updateAgendaMeta() {
     document.getElementById('agendaTotal').textContent = '共 ' + agendaTotal() + ' 分钟';
     saveAgendaDraft();
     renderAgendaRhythm();
+    if (window.KunyuHostBrief) window.KunyuHostBrief.refreshAgenda();
 }
 
 /* 节奏条 + 时间轴刻度：每段宽度按分钟数分配；实时模式下按状态着色 */
@@ -3718,6 +4529,7 @@ function renderAgendaLive(brain) {
 
     // 会议结束后回到编辑态时，沿用本场实际议程，而不是本地旧稿
     agendaItems = agenda.map(x => ({ title: String(x.title || ''), minutes: clampMinutes(x.minutes) }));
+    if (window.KunyuHostBrief) window.KunyuHostBrief.refreshAgenda();
 
     const list = document.getElementById('agendaList');
     list.innerHTML = '';
@@ -4193,6 +5005,7 @@ async function startLoopback(retried = false) {
                 saveMeetingInstance(id);
                 // instance 是会议身份，sessionid 是节目媒体会话；录音/收音/纪要都用后者。
                 setSession(programSid);
+                rememberPictureOwner(created.data.status);
                 hostSession = programSid;
                 try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
                 await connect(false);
@@ -4243,6 +5056,7 @@ async function startLoopback(retried = false) {
             meetingStarted = true;
             // 保留画面再开时，节目 sessionid 不变，但会议实例必须换新。
             if (!meetingInstance && hostSession) saveMeetingInstance(data.data?.instance_id || hostSession);
+            rememberPictureOwner(data.data);
         }
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         if (cap) {
@@ -4792,9 +5606,9 @@ function runStateText(brain, data) {
     if (!brain) return '还没开始主持';
     if (data.mode === 'wav' && data.wav_completed && !data.running) return '本场会议已结束';
     if (brain.state === 'discussing') {
-        if (data.capture === 'none') return brain.speaking ? '鲲语正在说话' : '会议进行中';
+        if (data.capture === 'none') return brain.speaking ? '小泰正在说话' : '会议进行中';
         if (!data.running) return '会议进行中 · 听会中断';
-        return brain.speaking ? '鲲语正在说话' : 'AI 正在主持';
+        return brain.speaking ? '小泰正在说话' : 'AI 正在主持';
     }
     if (brain.state === 'closing') return '正在收尾，准备出纪要';
     if (brain.state === 'closed') return '本场会议已结束';
@@ -4890,7 +5704,7 @@ function updateAiState(brain, data) {
         setAiState('interrupted');
         return;
     }
-    // 先记录新的用户 final（即使鲲语正在说话也要推进 key，避免播完后误判新输入）
+    // 先记录新的用户 final（即使小泰正在说话也要推进 key，避免播完后误判新输入）
     const tr = brain.transcript || [];
     const lastTr = tr[tr.length - 1];
     const trKey = lastTr ? String(lastTr.t || '') + '|' + String(lastTr.text || '') : '';
@@ -5626,6 +6440,7 @@ function renderStatus(data) {
     renderAppCaptureStatus(data, brain);
     renderAbnormalBanner(data);
     lastBrain = brain || null;
+    if (window.KunyuHostMobile) window.KunyuHostMobile.sync(data || {}, brain || null);
     renderStageOverlay(data);
     renderHostStageSidebar(brain);
     updateAiState(brain, data);
@@ -5634,6 +6449,7 @@ function renderStatus(data) {
         adjustBtn.style.display = (brain && data.agenda_editable && !agendaEditLive) ? '' : 'none';
     }
     if (Object.keys(data).length) updateAgendaView(data);
+    if (window.KunyuHostBrief) window.KunyuHostBrief.tick(hostBriefContext());
     const dot = document.getElementById('dotASR');
     const asrPill = document.getElementById('asrPill');
     // 仅播放时服务端 running=true 表示正在主持，不代表麦克风在收音。
@@ -5682,7 +6498,7 @@ function renderStatus(data) {
         nowEl.style.display = 'none';
         timeEl.style.display = 'none';
         mini.style.display = 'none';
-        hl.innerHTML = logEmpty('i-bot', '鲲语还没有开口');
+        hl.innerHTML = logEmpty('i-bot', '小泰还没有开口');
         renderTranscript([], '');
         trCount.textContent = '0';
         hlCount.textContent = '0';
@@ -5734,7 +6550,7 @@ function renderStatus(data) {
     const hlNear = !_hlInitialized || isNearBottom(hl);
     hl.innerHTML = '';
     if (hostlog.length === 0) {
-        hl.innerHTML = logEmpty('i-bot', '鲲语还没有开口');
+        hl.innerHTML = logEmpty('i-bot', '小泰还没有开口');
     } else {
         hostlog.forEach(x => {
             const div = document.createElement('div');
@@ -5747,7 +6563,7 @@ function renderStatus(data) {
     _hlInitialized = true;
     hlCount.textContent = String((brain.host_log || []).length);
     // 字幕：优先走 DataChannel 的 TTS start/end；通道未建立时才用轮询兜底。
-    // 轮询兜底时会同时取“鲲语最后一句”和“会场最后一句”，按时间取更晚的一条。
+    // 轮询兜底时会同时取“小泰最后一句”和“会场最后一句”，按时间取更晚的一条。
     const lastHost = (brain.host_log || []).slice(-1)[0];
     const lastUser = stageCaptionEl()?.classList.contains('is-host-only') ? null : (brain.transcript || []).slice(-1)[0];
     const dcOpen = !!(dc && dc.readyState === 'open');
@@ -5755,13 +6571,13 @@ function renderStatus(data) {
         let latest = null;
         if (data.running) {
             if (brain.speaking && lastHost && lastHost.text) {
-                latest = { line: lastHost, speaker: '鲲语' };
+                latest = { line: lastHost, speaker: KunyuCaption.presenterName };
             } else if (lastHost && lastUser) {
                 latest = Number(lastUser.t || 0) >= Number(lastHost.t || 0)
                     ? { line: lastUser, speaker: '会场' }
-                    : { line: lastHost, speaker: '鲲语' };
+                    : { line: lastHost, speaker: KunyuCaption.presenterName };
             } else if (lastHost && lastHost.text) {
-                latest = { line: lastHost, speaker: '鲲语' };
+                latest = { line: lastHost, speaker: KunyuCaption.presenterName };
             } else if (lastUser && lastUser.text) {
                 latest = { line: lastUser, speaker: '会场' };
             }
@@ -6103,7 +6919,7 @@ function setMinutesReady(ready) {
     if (ready) open.href = '/minutes.html?file=' + encodeURIComponent(minutesCurrentFile);
     else open.removeAttribute('href');
     open.setAttribute('aria-disabled', String(!ready));
-    document.querySelectorAll('#minutesCopyBtn, #minutesShareBtn, #minutesPathBtn, .kt-minutes-tab')
+    document.querySelectorAll('#minutesCopyBtn, #minutesActionsCopyBtn, #minutesShareBtn, #minutesPathBtn, .kt-minutes-tab')
         .forEach(el => { el.disabled = !ready; });
 }
 
@@ -6209,6 +7025,32 @@ async function copyMinutesText() {
     try {
         await navigator.clipboard.writeText(minutesLastText);
         if (request === minutesRequest) setMinutesHint('已复制全文');
+    } catch (e) {
+        if (request === minutesRequest) setMinutesHint('复制失败，请打开「阅读与导出」手动复制。');
+    } finally {
+        if (request === minutesRequest) btn.disabled = false;
+    }
+}
+
+// #326 待办区：负责人/截止/状态来自后端重写的 Markdown，复制格式与纪要页共用 minutes-doc.js。
+async function copyMinutesActions() {
+    if (!minutesLastText) return;
+    const btn = document.getElementById('minutesActionsCopyBtn');
+    if (btn.disabled) return;
+    const request = minutesRequest;
+    document.querySelector('.kt-minutes-more').open = false;
+    const model = window.parseMinutesMarkdown ? window.parseMinutesMarkdown(minutesLastText) : null;
+    const todos = (model && model.structuredTodos) || [];
+    const text = window.minutesActionMarkdown ? window.minutesActionMarkdown(todos) : '';
+    if (!text) {
+        setMinutesHint('这场纪要没有待办。');
+        return;
+    }
+    btn.disabled = true;
+    setMinutesHint('正在复制待办…');
+    try {
+        await navigator.clipboard.writeText(text);
+        if (request === minutesRequest) setMinutesHint('已复制待办清单 · ' + todos.length + ' 项');
     } catch (e) {
         if (request === minutesRequest) setMinutesHint('复制失败，请打开「阅读与导出」手动复制。');
     } finally {
@@ -6326,6 +7168,8 @@ document.addEventListener('keydown', e => {
             closeMinutesDrawer(); closeKbDrawer(); closeKbManage();
             return;
         }
+        if (!document.fullscreenElement && window.KunyuHostBrief
+                && window.KunyuHostBrief.collapseOnEsc()) return;
         exitStage();
     }
 });
@@ -6488,6 +7332,8 @@ async function refreshStatus() {
         if (seq < statusApplied) return;
         statusApplied = seq;
         statusUnavailable = true;  // Unknown is not a confirmed empty meeting.
+        pictureOwner = null;
+        cancelPictureRecovery();
         const hostStatus = document.getElementById('hostStatus');
         if (hostStatus) hostStatus.dataset.phase = 'unknown';
         document.getElementById('asrText').textContent = '状态待确认';
@@ -6523,6 +7369,7 @@ async function takeoverMeeting(automatic = false) {
         // Ignore status requests started before this acknowledgement.
         statusApplied = ++statusRequest;
         spectatorTab = false;
+        if (!automatic) rememberPictureOwner(result.data);
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         refreshStatus();
     } catch (e) {
@@ -6587,7 +7434,9 @@ function updateButtons() {
         connectButton.classList.toggle('kt-btn-secondary', pictureReady);
     }
     const disconnectButton = document.getElementById('btnDisconnect');
-    if (disconnectButton) disconnectButton.style.display = sessionid || awaitingPicture() ? '' : 'none';
+    const quietLive = pictureRecovery && stagePhase === 'live';
+    if (connectButton) connectButton.style.display = quietLive ? 'none' : '';
+    if (disconnectButton) disconnectButton.style.display = sessionid || awaitingPicture() || quietLive ? '' : 'none';
     if (!liveMeeting && !starting && !pictureReady) btnStart.style.display = 'none';
     const options = document.getElementById('hostStartOptions');
     if (options) options.hidden = showLiveActions || starting;
@@ -6654,6 +7503,7 @@ function updateButtons() {
         if (startHint) {
             startHint.style.display = '';
             startHint.textContent = statusUnavailable ? '会议状态暂时无法确认。'
+                : pictureRecovery ? (stagePhase === 'live' ? '仅恢复了静音画面，未接管会议。' : '正在尝试恢复静音画面。')
                 : pendingRebind ? '正在将会议接回本页…'
                 : rebindFailed ? '会议未接回本页，后台会议未被结束。点「接管会议」重试。'
                 : '会议正在另一个页面进行中；要切到本页请点「接管会议」。';
@@ -6718,6 +7568,8 @@ function wasAttachedToMeeting() {
 }
 
 function clearAttached() {
+    pictureOwner = null;
+    cancelPictureRecovery();
     try { sessionStorage.removeItem(SS_ATTACHED); } catch (e) {}
 }
 
@@ -6736,6 +7588,9 @@ function trackLive(data) {
         resetPreparedSchedule();
     }
     inputRunning = !!data.running;
+    if (pictureRecovery && !samePictureRun(pictureRecovery, data)) cancelPictureRecovery();
+    if (pictureOwner && (!liveMeeting || pictureOwner.sid !== data.sessionid
+            || pictureOwner.id !== data.meeting_id)) pictureOwner = null;
     if (liveMeeting && !baselineMode && (firstPoll || (sessionid && data.sessionid
             && String(sessionid) !== String(data.sessionid)))) spectatorTab = true;
     if (liveMeeting && !pc) {
@@ -6772,10 +7627,13 @@ function startPolling() {
 
 restoreInputMode();
 initDevicePersistence();
+initCaptionControls();
 renderAgendaEditor();
 if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
+prefetchFixedCache();
+prefetchAgenda();
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadProgrammeVoice();
@@ -6787,6 +7645,19 @@ try {
     const savedManual = localStorage.getItem(LS_KB_MANUAL);
     if (savedManual) document.getElementById('kbManual').value = savedManual;
 } catch (e) {}
+if (window.KunyuHostBrief) {
+    window.KunyuHostBrief.init({
+        getContext: hostBriefContext,
+        openMinutes: file => openMinutesDrawer(file),
+        openMaterials: () => openKbManage(),
+        focusAgenda: () => {
+            const list = document.getElementById('agendaList');
+            if (list) list.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const add = document.querySelector('.kt-agenda-add');
+            if (add && agendaMode === 'edit') add.focus();
+        },
+    });
+}
 const initialHostStatus = referenceMode ? null : refreshStatus();
 if (!referenceMode) refreshKb();
 if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode && !boundRundown) {
@@ -6869,16 +7740,19 @@ if (EVENT_PACK_ID && !boundRundown) {
 vpBootstrap();
 if (!referenceMode) startPolling();
 </script>
+<script src="assets/js/host-mobile-bar.js?v=20261215-issue343"></script>
 <script>
 if (baselineMode) {
     const player = document.createElement('script');
-    player.src = '/baseline/player.js?v=20261214-opt-in';
+    player.src = '/baseline/player.js?v=20261214-opt-in&xiaotai=1';
     document.head.appendChild(player);
 }
 </script>
 
 <script>
 window.addEventListener('pagehide', function () {
+    pictureOwner = null;
+    if (pictureRecovery) { cancelPictureRecovery(); return; }
     try {
         const sid = (typeof sessionid !== 'undefined' && sessionid) || storedStageSession();
         if (!sid || !navigator.sendBeacon) return;
@@ -6887,5 +7761,8 @@ window.addEventListener('pagehide', function () {
     } catch (e) { /* ignore */ }
 });
 </script>
+<script src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261217-programme-plane"></script>
+<script>window.KunyuStagePresenter?.standalone();</script>
 </body>
 </html>

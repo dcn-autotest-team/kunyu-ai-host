@@ -10,10 +10,12 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from host.kb.local_pack import LocalPackProvider
+from host import vocab
+from host.kb.local_pack import LocalPackProvider, invalidate_query_cache
 from host.kb.relevance import retrieve_evidence
 from server.show_materials import _spoken_excerpt
 
@@ -62,6 +64,72 @@ class DirectorRelevanceGateTest(unittest.TestCase):
         hits = retrieve_evidence(self.provider, "m1", "联调验收定在哪一天？")
         self.assertTrue(hits)
         self.assertIn("周三", _spoken_excerpt("联调验收定在哪一天？", hits[0].text))
+
+
+GLOSSARY_DOC = """# 客户
+鲲泰是本项目的最终客户，负责年度维保验收。
+"""
+
+
+class MaterialGlossaryAliasTest(unittest.TestCase):
+    """#419: /api/show/materials must expand the glossary before the excerpt filter.
+
+    The evidence gate is shared with the ask path (#416); this module pins the
+    material path itself: variant question -> the same hit and a spoken excerpt,
+    empty glossary -> the pre-#324 behaviour byte for byte.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="show-materials-vocab-")
+        root = pathlib.Path(self.tmp.name)
+        self.provider = LocalPackProvider(root=root, enable_brief=False,
+                                          db_path=root / "meetings.db")
+        src = root / "client.md"
+        src.write_text(GLOSSARY_DOC, encoding="utf-8")
+        self.assertTrue(self.provider.build("client", [str(src)])["ready"])
+        self.vocab_patch = mock.patch.object(vocab, "VOCAB_DIR", root / "vocab")
+        self.vocab_patch.start()
+        invalidate_query_cache(None)
+
+    def tearDown(self):
+        invalidate_query_cache(None)
+        self.vocab_patch.stop()
+        self.tmp.cleanup()
+
+    def test_variant_hits_and_excerpts_the_canonical_material(self):
+        variant = "昆泰是谁"
+        self.assertEqual(retrieve_evidence(self.provider, "client", variant), [])
+        self.assertEqual(_spoken_excerpt(variant, GLOSSARY_DOC), "")
+
+        vocab.save_meeting("client", [{"term": "鲲泰", "synonyms": ["昆泰"]}])
+        invalidate_query_cache("client")
+        aliases = vocab.aliases("client")
+        hits = retrieve_evidence(self.provider, "client", variant, aliases=aliases)
+        self.assertTrue(hits)
+        self.assertIn("鲲泰", hits[0].text)
+        excerpt = _spoken_excerpt(variant, hits[0].text, aliases)
+        self.assertIn("鲲泰是本项目的最终客户", excerpt)
+
+    def test_empty_glossary_keeps_the_canonical_query_unchanged(self):
+        canonical = "鲲泰是谁？"
+        before = retrieve_evidence(self.provider, "client", canonical)
+        before_excerpt = _spoken_excerpt(canonical, before[0].text) if before else ""
+        self.assertTrue(before)
+
+        vocab.save_meeting("client", [{"term": "鲲泰", "synonyms": ["昆泰"]}])
+        invalidate_query_cache("client")
+        aliases = vocab.aliases("client")
+        after = retrieve_evidence(self.provider, "client", canonical, aliases=aliases)
+        self.assertEqual(after, before)
+        after_excerpt = _spoken_excerpt(canonical, after[0].text, aliases)
+        self.assertEqual(after_excerpt, before_excerpt)
+
+    def test_unrelated_question_does_not_hitch_a_ride_on_the_alias(self):
+        vocab.save_meeting("client", [{"term": "鲲泰", "synonyms": ["昆泰"]}])
+        invalidate_query_cache("client")
+        aliases = vocab.aliases("client")
+        self.assertEqual(
+            retrieve_evidence(self.provider, "client", "预算总额是多少", aliases=aliases), [])
 
 
 if __name__ == "__main__":

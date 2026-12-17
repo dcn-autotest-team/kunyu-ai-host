@@ -244,7 +244,7 @@ def _host_name(pack: Dict[str, Any]) -> str:
         value = operator.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
-    return "鲲语 AI 主持"
+    return "小泰 AI 主持"
 
 
 def load_minutes_source(meeting_id: Any = "", db_path: Any = None) -> Dict[str, Any]:
@@ -595,7 +595,7 @@ def build_recap(pack: Any, live: Any = None, minutes: Any = None) -> str:
 
     lines.append("---")
     lines.append("")
-    lines.append("本简报由鲲语自动整理，请人工复核。")
+    lines.append("本简报由小泰自动整理，请人工复核。")
     lines.append("")
     return "\n".join(lines)
 

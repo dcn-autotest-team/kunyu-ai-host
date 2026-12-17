@@ -195,8 +195,30 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
                 payload = await resp.json()
             self.assertEqual(payload["data"]["voice"], "zh_meet_m01")
 
+    async def test_post_without_actor_attributes_to_request_source(self):
+        async with self.client.post("/api/programme",
+                                    json={"voice": "zh_meet_m01"}) as resp:
+            self.assertEqual(resp.status, 200)
+            payload = await resp.json()
+        self.assertEqual(payload["data"]["updated_by"], "ip:127.0.0.1")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["updated_by"], "ip:127.0.0.1")
+
+    async def test_show_actor_header_is_used_when_body_omits_actor(self):
+        async with self.client.post(
+                "/api/programme", json={"voice": "zh_meet_m01"},
+                headers={"X-Show-Actor": "desk-7"}) as resp:
+            self.assertEqual(resp.status, 200)
+            payload = await resp.json()
+        self.assertEqual(payload["data"]["updated_by"], "desk-7")
+
+    def test_save_rejects_blank_actor(self):
+        with self.assertRaises(ValueError):
+            programme_state.save("zh_meet_m01", "   ")
+        self.assertFalse(self.path.exists())
+
     async def test_unavailable_library_preserves_settings_but_allows_explicit_clear(self):
-        programme_state.save("zh_meet_m01")
+        programme_state.save("zh_meet_m01", "fixture")
         original = self.path.read_bytes()
         with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
             async with self.client.post("/api/programme", json={"voice": "clone_1"}) as resp:
@@ -263,6 +285,9 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             REF_FILE="zh_meet_m01",
             TTS_SERVER=str(self.tts_server.make_url("/")),
         )
+        from server.rehearsal_plan import setup_rehearsal_plan_routes
+        self.plans = setup_rehearsal_plan_routes(
+            self.app, lambda r: r.headers.get("X-Control-Token") == "fixture", root=Path(self._tmp.name) / "plans")
         setup_programme_routes(self.app)
         self.server = TestServer(self.app)
         self.client = TestClient(self.server)
@@ -301,6 +326,25 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             async with self.client.post("/api/tts/preview", json={"text": "开场"}) as resp:
                 self.assertEqual(resp.status, 200)
         self.assertEqual([call["voice"] for call in self.calls], ["zh_spark_yanglan", "zh_meet_m01"])
+
+    async def test_rehearsal_preview_is_bound_to_the_saved_version_and_never_sets_the_programme(self):
+        plan = {"schema": "kunyu-kickoff-plan/1", "cues": [], "stage_presenter": "native",
+                "stage_host": {"avatar_id": "tpl_t13", "voice": "zh_spark_yanglan"}}
+        await self.plans.save(rundown_id="room", meeting_key="", actor="tester", version=0, plan=plan)
+        ref = {"rundown_id": "room", "version": 1}
+        headers = {"X-Control-Token": "fixture"}
+        for key, auth, code in [(ref, {}, 403), ({**ref, "version": 2}, headers, 409),
+                                ({**ref, "rundown_id": "other"}, headers, 409), (ref, headers, 200)]:
+            async with self.client.post("/api/tts/preview", headers=auth,
+                                        json={"text": "彩排", "rehearsal": key, "voice": "zh_meet_m01"}) as resp:
+                self.assertEqual(resp.status, code)
+        self.assertEqual([c["voice"] for c in self.calls], ["zh_spark_yanglan"])
+        self.assertFalse(self.path.exists())
+        await self.plans.save(rundown_id="room", meeting_key="now-live", actor="tester", version=1, plan=plan)
+        async with self.client.post("/api/tts/preview", headers=headers,
+                                    json={"text": "彩排", "rehearsal": {**ref, "version": 2}}) as resp:
+            self.assertEqual(resp.status, 409)
+        self.assertEqual(len(self.calls), 1)
 
     async def test_ignores_page_selected_voice(self):
         await self._save_voice("zh_spark_yanglan")
@@ -403,7 +447,7 @@ class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):
         # 旧的坏覆盖不能悄悄换人；清除覆盖后也不能把空默认值交给引擎。
         for saved, default, reason in (("vivian", "zh_meet_m01", "占位音色"),
                                        ("", "  ", "音色为空"), ("", "auto", "占位音色")):
-            programme_state.save(saved)
+            programme_state.save(saved, "fixture")
             self.app["opt"].REF_FILE = default
             with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
                 for path in ("/api/tts/preview", "/api/agenda/video"):

@@ -22,7 +22,7 @@ class ConverterMounts(unittest.IsolatedAsyncioTestCase):
         self.overlay.mkdir()
 
     def install_overlay(self):
-        arch = os.uname().machine + "-linux-gnu"
+        arch = deck._linux_arch()
         for path in ("etc/libreoffice", "usr/lib/libreoffice/program", "usr/lib/" + arch):
             (self.overlay / path).mkdir(parents=True)
         for name in ("soffice", "soffice.bin"):
@@ -94,3 +94,10 @@ class ConverterMounts(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(captured.output), 1)
                 self.assertIn("phase=" + phase + " reason=" + reason, captured.output[0])
                 self.assertNotIn("leak-me-not", captured.output[0] + str(error.exception))
+
+    def test_overlay_arch_matches_platform_uname_without_os_uname(self):
+        """#440: 测试算架构与生产同源；桌面没有 os.uname 时也必须建出依赖目录。"""
+        self.install_overlay()
+        arch = deck._linux_arch()
+        self.assertTrue((self.overlay / "usr/lib" / arch).is_dir(), arch)
+        self.assertEqual(arch, (deck.platform.uname().machine or "unknown") + "-linux-gnu")

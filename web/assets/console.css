@@ -2610,3 +2610,13 @@ body.console.studio-demo .rack-source#btnGraphicSource[aria-pressed="true"] .rac
         gap: .9rem; min-width: 8.5rem;
     }
 }
+
+/* #347：编导台窄屏表单控件字号下限 16px（iOS 聚焦不放大）。编导台以桌面为主，
+ * 这里只在 ≤980 兜底，桌面字号与密度完全不变。没引 theme.css 的编导台页（如
+ * console-rehearsal）也靠这条覆盖 #kind / .field input 等 11–13px 规则；
+ * 与 theme.css 里那条通用兜底保持一致。 */
+@media screen and (max-width: 980px) {
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, select) {
+        font-size: max(16px, 1em) !important;
+    }
+}

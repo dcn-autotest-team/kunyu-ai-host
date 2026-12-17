@@ -26,8 +26,11 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / 'meetings.db'
-        for k in ('runA','runB'):
-            store.touch_meeting(k, 'shared-browser', db_path=self.path)
+        # 同一客户端的两场会必须有不同的 started_at（#511 按秒判重）。
+        for k, started in (('runA', '2026-12-16T09:00:00'),
+                           ('runB', '2026-12-16T09:05:00')):
+            store.touch_meeting(k, 'shared-browser', started_at=started,
+                                db_path=self.path)
         self.ctx = (object(),self.path,'runA')
         # Python 3.10 没有 TestCase.enterContext（3.11 才有）
         for patcher in (

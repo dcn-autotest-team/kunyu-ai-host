@@ -1,0 +1,408 @@
+/* ============================================================
+ * 鲲语 · 全站命令面板（⌘K / Ctrl+K）
+ * 只使用 theme.css 的 --kt-* 变量（带兜底），深浅色共用一套结构。
+ * 375/390 宽：面板铺满视口，关闭按钮与列表项触控目标 ≥ 44px。
+ * ============================================================ */
+
+.kunyu-cmd[hidden],
+.kunyu-cmd__note[hidden],
+.kunyu-cmd-toast[hidden] { display: none !important; }
+
+/* 只在本组件内归一盒模型：真实手机安全区内边距不能把全屏面板撑出视口。 */
+.kunyu-cmd,
+.kunyu-cmd *,
+.kunyu-cmd-trigger,
+.kunyu-cmd-trigger *,
+.kunyu-cmd-toast { box-sizing: border-box; }
+
+html.kunyu-cmd-open,
+html.kunyu-cmd-open body {
+    overflow: hidden !important;
+}
+
+/* ---------- 顶栏入口按钮 ---------- */
+.kunyu-cmd-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, .06);
+    backdrop-filter: blur(10px) saturate(130%);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    color: var(--kt-text-2, #C9CCD2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color .15s ease, border-color .15s ease, background .15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+html[data-theme="light"] .kunyu-cmd-trigger {
+    border-color: rgba(24, 24, 27, .10);
+    background: rgba(255, 255, 255, .72);
+    color: #52525B;
+}
+.kunyu-cmd-trigger:hover,
+.kunyu-cmd-trigger:focus-visible {
+    color: var(--kt-red-ink, #FF6B78);
+    border-color: var(--kt-red-line, rgba(225, 29, 46, .42));
+    background: var(--kt-red-soft, rgba(225, 29, 46, .14));
+}
+.kunyu-cmd-trigger:focus-visible {
+    outline: 2px solid var(--kt-red-bright, #E11D2E);
+    outline-offset: 2px;
+}
+.kunyu-cmd-trigger svg { width: 17px; height: 17px; flex: none; }
+.kunyu-cmd-trigger__label { font-size: 13px; line-height: 1; }
+.kunyu-cmd-trigger__kbd {
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 3px 5px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
+    border-radius: 5px;
+    /* 管理工作台加载 Bootstrap，kbd 默认 #212529 深底；这里交还原生背景，只留描边。 */
+    background: transparent;
+    color: var(--kt-text-3, #9AA0AA);
+}
+.kunyu-cmd-trigger.is-floating {
+    position: fixed;
+    top: 14px;
+    right: 64px;
+    z-index: 1200;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .6);
+}
+@media (max-width: 640px) {
+    .kunyu-cmd-trigger {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        gap: 0;
+    }
+    .kunyu-cmd-trigger__label,
+    .kunyu-cmd-trigger__kbd { display: none; }
+    .kunyu-cmd-trigger.is-floating { right: 66px; }
+}
+
+/* ---------- 遮罩与面板 ---------- */
+.kunyu-cmd {
+    position: fixed;
+    inset: 0;
+    z-index: 2100;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: clamp(24px, 11vh, 110px) 16px 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--kt-text-1, #E8E9EC);
+}
+.kunyu-cmd__backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--kt-overlay, rgba(0, 0, 0, .58));
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+.kunyu-cmd__dialog {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(680px, 100%);
+    max-height: min(72vh, 640px);
+    min-height: 0;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
+    border-radius: 16px;
+    background: var(--kt-surface-solid, #14161B);
+    color: var(--kt-text-1, #E8E9EC);
+    box-shadow: var(--kt-shadow-pop, 0 32px 64px -28px rgba(0, 0, 0, .9)), inset 0 1px 0 rgba(255, 255, 255, .06);
+    overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .kunyu-cmd__dialog { animation: kunyu-cmd-in 140ms cubic-bezier(.2, .7, .3, 1); }
+}
+
+/* ---------- 搜索行 ---------- */
+.kunyu-cmd__search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    padding: 10px 10px 10px 16px;
+    border-bottom: 1px solid var(--kt-border-2, rgba(255, 255, 255, .07));
+}
+.kunyu-cmd__search:focus-within {
+    box-shadow: inset 0 -2px 0 var(--kt-red-bright, #E11D2E);
+}
+.kunyu-cmd__search-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    color: var(--kt-text-3, #9AA0AA);
+}
+.kunyu-cmd__search-icon svg { width: 20px; height: 20px; display: block; }
+.kunyu-cmd__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    outline: none;
+    box-shadow: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+/* 页面级表单皮肤（theme.css !important）不应把输入框画成独立灰块。 */
+html[data-theme] #kunyuCmdInput,
+html #kunyuCmdInput {
+    border: 0 !important;
+    background: transparent !important;
+    color: inherit !important;
+    color-scheme: inherit;
+}
+/* 页面级 input:focus-visible 统一红框会框住整行输入框，面板内改用底边提示。 */
+html[data-theme] #kunyuCmdInput:focus,
+html[data-theme] #kunyuCmdInput:focus-visible,
+html #kunyuCmdInput:focus,
+html #kunyuCmdInput:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
+.kunyu-cmd__input::placeholder { color: var(--kt-text-3, #9AA0AA); opacity: 1; }
+.kunyu-cmd__esc,
+.kunyu-cmd__kbd {
+    flex: none;
+    padding: 3px 6px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
+    border-radius: 6px;
+    color: var(--kt-text-3, #9AA0AA);
+    font-size: 11px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+.kunyu-cmd__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--kt-text-3, #9AA0AA);
+    cursor: pointer;
+}
+.kunyu-cmd__close:hover,
+.kunyu-cmd__close:focus-visible {
+    color: var(--kt-red-ink, #FF6B78);
+    background: var(--kt-hover-bg, rgba(255, 255, 255, .06));
+}
+.kunyu-cmd__close:focus-visible {
+    outline: 2px solid var(--kt-red-bright, #E11D2E);
+    outline-offset: -4px;
+}
+.kunyu-cmd__close svg { width: 18px; height: 18px; }
+
+/* ---------- 状态与列表 ---------- */
+.kunyu-cmd__note {
+    flex: none;
+    padding: 7px 16px;
+    border-bottom: 1px solid var(--kt-border-2, rgba(255, 255, 255, .07));
+    background: var(--kt-hover-bg, rgba(255, 255, 255, .05));
+    color: var(--kt-text-3, #9AA0AA);
+    font-size: 12px;
+}
+.kunyu-cmd__note.is-warn { color: var(--kt-warning, #FBBF24); }
+.kunyu-cmd__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px 8px 8px;
+    scrollbar-width: thin;
+}
+.kunyu-cmd__group {
+    padding: 10px 10px 4px;
+    color: var(--kt-text-3, #9AA0AA);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .08em;
+}
+.kunyu-cmd__item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.kunyu-cmd__item:hover,
+.kunyu-cmd__item.is-active {
+    background: var(--kt-hover-bg, rgba(255, 255, 255, .06));
+    box-shadow: inset 0 0 0 1px var(--kt-red-line, rgba(225, 29, 46, .36));
+}
+.kunyu-cmd__item:active { background: var(--kt-red-soft, rgba(225, 29, 46, .14)); }
+.kunyu-cmd__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--kt-surface-2, rgba(255, 255, 255, .055));
+    color: var(--kt-text-2, #C9CCD2);
+}
+.kunyu-cmd__icon svg { width: 17px; height: 17px; }
+.kunyu-cmd__main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.kunyu-cmd__title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--kt-text-1, #E8E9EC);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.kunyu-cmd__meta {
+    font-size: 12px;
+    color: var(--kt-text-3, #9AA0AA);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+.kunyu-cmd__badge {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.5;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
+    color: var(--kt-text-3, #9AA0AA);
+}
+.kunyu-cmd__badge.is-ok {
+    border-color: rgba(34, 197, 94, .32);
+    background: rgba(34, 197, 94, .12);
+    color: var(--kt-success, #7EE2A8);
+}
+.kunyu-cmd__enter {
+    flex: none;
+    color: var(--kt-text-4, #9AA0AC);
+    font-size: 13px;
+}
+.kunyu-cmd__empty {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 30px 20px 36px;
+    text-align: center;
+    color: var(--kt-text-3, #9AA0AA);
+    font-size: 13px;
+}
+.kunyu-cmd__empty strong {
+    color: var(--kt-text-1, #E8E9EC);
+    font-size: 15px;
+}
+.kunyu-cmd__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex: none;
+    padding: 8px 14px;
+    border-top: 1px solid var(--kt-border-2, rgba(255, 255, 255, .07));
+    color: var(--kt-text-4, #9AA0AC);
+    font-size: 11px;
+}
+.kunyu-cmd__kbd { border-color: var(--kt-border-2, rgba(255, 255, 255, .07)); }
+
+/* ---------- 提示 ---------- */
+.kunyu-cmd-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    z-index: 2200;
+    max-width: min(520px, calc(100vw - 32px));
+    padding: 10px 16px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
+    border-radius: 12px;
+    background: var(--kt-surface-solid, #14161B);
+    color: var(--kt-text-1, #E8E9EC);
+    box-shadow: var(--kt-shadow-pop, 0 20px 48px -20px rgba(0, 0, 0, .85));
+    font-size: 13px;
+    transform: translateX(-50%);
+}
+.kunyu-cmd-toast.is-bad { border-color: var(--kt-red-line, rgba(225, 29, 46, .42)); }
+
+/* ---------- 375 / 390：铺满视口 ---------- */
+@media (max-width: 640px), (max-height: 520px) {
+    .kunyu-cmd {
+        padding: 0;
+        align-items: stretch;
+    }
+    .kunyu-cmd__backdrop { display: none; }
+    .kunyu-cmd__dialog {
+        width: 100%;
+        height: 100%;
+        max-height: none;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .kunyu-cmd__search {
+        padding: 8px 6px 8px 14px;
+        gap: 8px;
+    }
+    .kunyu-cmd__esc { display: none; }
+    .kunyu-cmd__body { padding: 4px 6px 10px; }
+    .kunyu-cmd__group { padding: 10px 12px 2px; }
+    .kunyu-cmd__item {
+        min-height: 52px;
+        padding: 8px 12px;
+        gap: 10px;
+    }
+    .kunyu-cmd__enter { display: none; }
+    .kunyu-cmd__foot { display: none; }
+    .kunyu-cmd__empty { padding: 44px 20px; }
+}
+
+@media (max-width: 400px) {
+    .kunyu-cmd__title { font-size: 13.5px; }
+    .kunyu-cmd__meta { font-size: 11.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kunyu-cmd__dialog { animation: none; }
+}
+
+@keyframes kunyu-cmd-in {
+    from { opacity: .7; transform: translateY(-6px) scale(.985); }
+}

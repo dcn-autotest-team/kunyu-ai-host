@@ -1,4 +1,7 @@
-"""Chromium with the real index/ShowAgent and a local canvas track. No remote service or PA."""
+"""Real index/ShowAgent and a local canvas track. No remote service or PA.
+
+Run also with KUNYU_STAGE_SURFACE_ENGINE=firefox to exercise native MediaStream counters.
+"""
 import os
 import threading
 import unittest
@@ -26,8 +29,12 @@ class Surface(unittest.TestCase):
         cls.base = 'http://127.0.0.1:'+str(srv.server_port)
         pw = sync_playwright().start()
         cls.addClassCleanup(pw.stop)
-        cls.browser = pw.chromium.launch(executable_path=os.getenv('KUNYU_TEST_CHROMIUM'),
-                                         args=['--autoplay-policy=no-user-gesture-required'])
+        engine = os.getenv('KUNYU_STAGE_SURFACE_ENGINE', 'chromium')
+        if engine not in ('chromium', 'firefox'):
+            raise ValueError('Expected chromium or firefox')
+        cls.browser = getattr(pw, engine).launch(
+            executable_path=os.getenv('KUNYU_TEST_' + engine.upper()),
+            args=['--autoplay-policy=no-user-gesture-required'] if engine == 'chromium' else [])
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
@@ -51,6 +58,89 @@ class Surface(unittest.TestCase):
         }""")
         p.wait_for_function("document.querySelector('#video').videoWidth===160")
         p.wait_for_function('() => { visibleStageVideoStalled(); return ShowAgent.status().video.presented; }')
+
+    def test_current_compositor_count_when_quality_is_zero(self):
+        self.video()
+        p = self.page
+        # Firefox can decode and display a MediaStream while reporting zero in
+        # getVideoPlaybackQuality. Also reproduce it deterministically on Chromium.
+        p.evaluate("""() => {
+          const v=document.querySelector('#video');
+          v.getVideoPlaybackQuality=()=>({totalVideoFrames:0,droppedVideoFrames:0});
+        }""")
+        p.wait_for_function('ShowAgent.status().video.frames > 0', timeout=1800)
+        count = p.evaluate('ShowAgent.status().video.frames')
+        p.wait_for_function('n=>ShowAgent.status().video.frames > n', arg=count, timeout=1800)
+        # Stop only the sender. Neither status reads nor the clock may add frames.
+        p.evaluate('clearInterval(paintTimer)')
+        # In-flight frames may still be composited after clearInterval. Wait
+        # until the last genuine callback is stale, then read within one task.
+        p.wait_for_function('ShowAgent.status().video.last_frame_age_ms > 420', timeout=3000)
+        stable = p.evaluate("""() => {
+          const snap=ShowAgent.status().video;
+          return snap.frames>0 && Array.from({length:20},()=>ShowAgent.status().video)
+            .every(x=>x.frames===snap.frames && x.last_frame_age_ms>=snap.last_frame_age_ms);
+        }""")
+        self.assertTrue(stable)
+        # A covered surface must retire the receipt even if the track remains live.
+        retired = p.evaluate("""() => {
+          const deck=document.getElementById('stageDeckPage');
+          deck.hidden=false;
+          const hidden=ShowAgent.status().video;
+          deck.hidden=true;
+          const restored=ShowAgent.status().video;
+          return [hidden.frames,hidden.presented,restored.frames,restored.presented];
+        }""")
+        self.assertEqual(retired, [0, False, 0, False])
+
+    def test_no_compositor_evidence_crosses_stream_or_session(self):
+        self.video()
+        p = self.page
+        p.evaluate("""() => {
+          const v=document.querySelector('#video');
+          v.getVideoPlaybackQuality=()=>({totalVideoFrames:0,droppedVideoFrames:0});
+        }""")
+        p.wait_for_function('ShowAgent.status().video.frames > 0', timeout=1800)
+        for change in ('session', 'receiver', 'track', 'stream'):
+            with self.subTest(change=change):
+                row = p.evaluate("""change => {
+                  const v=document.querySelector('#video'), s=v.srcObject;
+                  if(change==='session')sessionid='replacement';
+                  if(change==='receiver')pc={};
+                  if(change==='track'){
+                    const track=s.getVideoTracks()[0];
+                    s.removeTrack(track);s.addTrack(track.clone());
+                  }
+                  if(change==='stream') v.srcObject=_remoteVideoStream=new MediaStream(s.getVideoTracks());
+                  const report=ShowAgent.status().video;
+                  return [report.frames,report.presented,report.last_frame_age_ms];
+                }""", change)
+                self.assertEqual(row, [0, False, None])
+                p.wait_for_function('ShowAgent.status().video.frames > 0', timeout=1800)
+
+    def test_https_repeated_frames_do_not_prove_a_new_picture(self):
+        self.video()
+        p = self.page
+        p.evaluate("""() => {
+          const v=document.querySelector('#video');
+          v.getVideoPlaybackQuality=()=>({totalVideoFrames:0,droppedVideoFrames:0});
+          window.sourceCount=43;
+          pc={transport:'https',sourceFrames:()=>sourceCount};
+          visibleStageVideoStalled();
+        }""")
+        # Keep the outer captureStream advancing with a frozen upstream decoder.
+        p.wait_for_function('stageFrameWatch?.source===43', timeout=1800)
+        p.wait_for_timeout(160)
+        self.assertFalse(p.evaluate('ShowAgent.status().video.presented'))
+        p.evaluate('sourceCount++')
+        p.wait_for_function('ShowAgent.status().video.frames > 0', timeout=1800)
+        p.wait_for_function('ShowAgent.status().video.last_frame_age_ms > 250', timeout=1800)
+        # A session change cannot let the frozen baseline prove presentation.
+        p.evaluate("sessionid='new-https'; ShowAgent.status()")
+        p.wait_for_function('stageFrameWatch?.source===44', timeout=1800)
+        self.assertFalse(p.evaluate('ShowAgent.status().video.presented'))
+        p.evaluate('sourceCount++')
+        p.wait_for_function('ShowAgent.status().video.presented', timeout=1800)
 
     def test_collapsed_hidden_and_ppt_do_not_trigger_stall(self):
         self.video(); p=self.page

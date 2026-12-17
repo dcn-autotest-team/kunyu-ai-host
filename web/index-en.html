@@ -175,8 +175,9 @@
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/en-brand.css">
 
+    <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261216-493">
 </head>
-<body>
+<body class="en-tools">
 
 <div class="topline"></div>
 <header class="kt-page-header">
@@ -185,8 +186,8 @@
         <span class="kt-page-title">Kunyu AI Meeting Host</span>
         <span class="kt-page-sub">English preview · read-only stage</span>
         <span class="kt-page-links">
-            <a class="kt-page-link" href="/console.html">Director console</a>
-            <a class="kt-page-link" href="/manage.html">Management</a>
+            <a class="kt-page-link" href="/console.html">Director console (Chinese)</a>
+            <a class="kt-page-link" href="/manage.html">Management (Chinese)</a>
             <a class="kt-page-link" href="/avatars-en.html" target="_blank">Avatars</a>
             <a class="kt-page-link" href="/admin-en.html" target="_blank">Admin</a>
             <a class="kt-page-link" href="/tts/index-en.html" target="_blank">TTS</a>
@@ -254,7 +255,7 @@
                         <button class="btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;"><i class="bi bi-stop-fill"></i> Disconnect</button>
                     </div>
                     <div id="offerError" class="alert alert-danger mt-3" role="alert" style="display:none;"></div>
-                    <div class="mt-3">
+                    <div class="mt-3" style="position:relative">
                         <video id="video" autoplay playsinline muted controls></video>
                         <audio id="audio" autoplay></audio>
                     </div>
@@ -263,7 +264,7 @@
 
             <!-- Subtitles (DataChannel) -->
             <div class="glass-card">
-                <div class="card-header"><i class="bi bi-subtitles"></i> Subtitles (DataChannel)</div>
+                <div class="card-header"><i class="bi bi-badge-cc"></i> Subtitles (DataChannel)</div>
                 <div class="card-body">
                     <div class="subtitle-list" id="subtitleContainer">
                         <div class="subtitle-empty">Subtitles will appear here after connecting...</div>
@@ -277,13 +278,13 @@
             <div class="glass-card">
                 <div class="card-header"><i class="bi bi-info-circle"></i> Kunyu AI Meeting Host</div>
                 <div class="card-body">
-                    <p class="mb-2">Kunyu is the AI meeting host from KUTAI (Shenzhou Digital). This English page only previews a
+                    <p class="mb-2">Xiaotai is the AI meeting host from KUTAI (Shenzhou Digital). This English page only previews a
                         WebRTC stage. Text driving, audio upload, recording and custom state are operated from the Chinese
                         director console and management workbench, so this page no longer exposes those write APIs.</p>
                     <ul class="mb-0 small">
-                        <li><a href="/console.html">Director console</a> — read-only rehearsal by default (never goes on air without takeover).</li>
-                        <li><a href="/manage.html">Management workbench</a> — avatars, TTS voices, monitoring and settings.</li>
-                        <li><a href="templates.html">Avatar template library</a> — preview and switch digital human templates.</li>
+                        <li><a href="/console.html">Director console (Chinese)</a> — read-only rehearsal by default (never goes on air without takeover).</li>
+                        <li><a href="/manage.html">Management workbench (Chinese)</a> — avatars, TTS voices, monitoring and settings.</li>
+                        <li><a href="templates.html">Avatar template library (Chinese)</a> — preview and switch digital human templates.</li>
                         <li><a href="/index.html">Chinese home</a> — full product entry.</li>
                     </ul>
                 </div>
@@ -458,5 +459,8 @@ function displaySubtitle(data) {
 }
 
 </script>
+<script src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
+<script>window.KunyuStagePresenter?.standalone();</script>
 </body>
 </html>

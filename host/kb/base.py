@@ -102,9 +102,18 @@ class Evidence:
     doc_id: str = ""
     uri: str = ""
     citation_no: int = 0
+    # Meeting-memory hits (#332): source="memory" and the provenance of the
+    # past meeting. Pack hits leave these empty, so their citation shape is
+    # unchanged.
+    source: str = ""
+    memory_id: str = ""
+    meeting_key: str = ""
+    meeting_title: str = ""
+    created_at: str = ""
+    source_quote: str = ""
 
     def as_citation(self) -> Dict:
-        return {
+        data = {
             "n": self.citation_no,
             "chunk_id": self.chunk_id,
             "title": self.title,
@@ -112,6 +121,16 @@ class Evidence:
             "page": self.page,
             "score": round(float(self.score), 3),
         }
+        if self.source == "memory":
+            data.update({
+                "source": "memory",
+                "memory_id": self.memory_id,
+                "meeting_key": self.meeting_key,
+                "meeting_title": self.meeting_title,
+                "created_at": self.created_at,
+                "text": self.text,
+            })
+        return data
 
 
 class KBProvider(Protocol):
@@ -150,6 +169,19 @@ def get_provider(name: Optional[str] = None) -> KBProvider:
         from host.kb.openviking import OpenVikingProvider
         return OpenVikingProvider()
     raise ValueError(f"unknown KB_PROVIDER: {selected}")
+
+
+BUILTIN_PROVIDERS = ("local", "openviking")
+
+
+def provider_names() -> List[str]:
+    """Every name get_provider accepts: built-ins plus registered plugins."""
+    return sorted(set(BUILTIN_PROVIDERS) | set(_PROVIDERS))
+
+
+def is_known_provider(name) -> bool:
+    """True when a caller-supplied provider name resolves (normalized)."""
+    return str(name or "").strip().lower() in provider_names()
 
 
 def list_providers() -> List[Dict]:

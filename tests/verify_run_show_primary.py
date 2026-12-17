@@ -147,7 +147,7 @@ class LiveCueReceipt(unittest.IsolatedAsyncioTestCase):
                                 await route.abort('failed')
                             await desk.route('**/api/show/rundown/advance',lose_response)
                         await stage.goto(base+'index.html?show_control=1')
-                        await desk.goto(base+'console-next.html?rehearsal=1&remote=1')
+                        await desk.goto(base+'console-next.html?rehearsal=1&remote=1&workspace=full')
                         await desk.locator('#directorConsentAllow').click(timeout=8000)
                         await expect(desk.locator('#rbLease')).to_contain_text('已接管')
                         current=desk.locator('.director-agenda [aria-current=step]')

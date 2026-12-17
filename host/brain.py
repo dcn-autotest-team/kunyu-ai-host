@@ -20,6 +20,9 @@ import warnings
 from urllib3.exceptions import InsecureRequestWarning
 
 from host import llm_pool
+from host.closing_lines import closing_line
+from utils.presenter_identity import PRESENTER_ALIASES, PRESENTER_NAME
+from host import vocab
 from utils.logger import logger
 from utils import trace
 from utils.llm_compat import qa_context_limit, thinking_off_extra_body, truncate_context
@@ -86,7 +89,7 @@ DEFAULT_AGENDA = [
     {"title": "收尾", "minutes": 2},
 ]
 
-HOST_NAMES = ("鲲语", "昆宇", "坤宇", "鲲宇", "昆语", "会雨", "慧语", "汇语",
+HOST_NAMES = (*PRESENTER_ALIASES, "昆宇", "坤宇", "鲲宇", "昆语", "会雨", "慧语", "汇语",
               "惠宇", "慧宇", "小鲲", "小克", "小氪", "小客", "小柯", "晓克", "主持人")
 
 # 口令按独立分句识别；讨论中提到“下一项”或“散会”仍属于会议内容。
@@ -96,8 +99,9 @@ COMMAND_PREFIX = r"(?:(?:好[的]?|然后|那么|那|我们|咱们|请你|请|�
 ADVANCE_COMMAND = re.compile(COMMAND_PREFIX + r"(?:进入|转到|切到|开始)?(?:下一项|下一个议题)(?:吧|了)?")
 CLOSE_COMMAND = re.compile(COMMAND_PREFIX + r"(?:散会|结束会议|今天就到这里)(?:吧|了)?")
 STOP_COMMAND = re.compile(COMMAND_PREFIX + r"(?:我)?(?:先停一下|停一下|先停|等一下|打断一下|打断)")
+_HANDOFF_NAMES = "|".join(map(re.escape, ("主持人", *PRESENTER_ALIASES)))
 HANDOFF = re.compile(COMMAND_PREFIX + r"(?:我的发言结束了|我的发言完毕|我[讲说]完了|我就[讲说]到这里|"
-                     r"以上是我的(?:汇报|发言)|交给(?:主持人|鲲语)(?:了)?|请(?:主持人|鲲语)(?:接着|继续)主持)")
+                     rf"以上是我的(?:汇报|发言)|交给(?:{_HANDOFF_NAMES})(?:了)?|请(?:{_HANDOFF_NAMES})(?:接着|继续)主持)")
 AGENDA_REQUEST = re.compile(r"(?:请你|麻烦你|请|你)?(?:先)?(?:介绍|说说|讲讲|过|梳理|列)(?:一下)?(?:今天的?|本次会议的?)?(?:会议)?议程"
                             r"|(?:今天的?|本次会议的?)?(?:会议)?议程(?:是什么|有哪些|怎么安排的?)")
 ANSWER_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="host-answer")
@@ -516,9 +520,14 @@ class MeetingHost:
     _cue_epoch = 0
     _standby = False
 
-    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
+    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0,
+                 *, defer_registration=False):
         self.sessionid = sessionid
         self.meeting_id = str(meeting_id or os.getenv("KB_DEFAULT_MEETING", "default"))
+        # ASR 客户端在每次转写时读本进程术语表（全局 + 本会）；brain 构造是
+        # "这一场会是谁"唯一确定的地方，所以在这里登记当前会议（#324）。
+        if not defer_registration:
+            vocab.set_active_meeting(self.meeting_id)
         # Conference pack (optional). Empty dict means the legacy behavior.
         self.event = dict(event) if isinstance(event, dict) else {}
         # Explicit agenda wins; event.agenda is only a fallback for API
@@ -579,6 +588,7 @@ class MeetingHost:
                     meeting_id=self.meeting_id,
                     agenda=self.agenda,
                     root=MINUTES_DIR,
+                    **({"defer_registration": True} if defer_registration else {}),
                     llm=llm_pool.get_pool(),  # 提取器要的是 openai-like（.chat.completions），不是 _Chat 门面
                 )
             except Exception as exc:
@@ -654,7 +664,9 @@ class MeetingHost:
 
     # ── lifecycle ─────────────────────────────────────────────
     @_speech_producer
-    def start(self):
+    def start(self, *, opening_guard=None):
+        if opening_guard is not None:
+            vocab.set_active_meeting(self.meeting_id)
         self.started_at = time.time()
         self.run_id = f"{self.meeting_id}:{int(self.started_at)}"
         trace.begin_meeting(self.run_id, meeting_id=self.meeting_id,
@@ -676,18 +688,21 @@ class MeetingHost:
             if self.current == 0:
                 titles = "、".join(a["title"] for a in self.agenda)
                 opening = (
-                    f"各位好，我是本次会议的 AI 主持鲲语。今天有{len(self.agenda)}项议程：{titles}。"
+                    f"各位好，我是本次会议的 AI 主持{PRESENTER_NAME}。今天有{len(self.agenda)}项议程：{titles}。"
                     f"现在开始第一项：{self.agenda[0]['title']}，预计{self.agenda[0]['minutes']}分钟。"
                 )
             else:
                 titles = "、".join(a["title"] for a in self.agenda[self.current:])
                 item = self.agenda[self.current]
                 opening = (
-                    f"各位好，我是本次会议的 AI 主持鲲语。接下来从第{self.current + 1}项继续："
+                    f"各位好，我是本次会议的 AI 主持{PRESENTER_NAME}。接下来从第{self.current + 1}项继续："
                     f"{titles}。现在开始第{self.current + 1}项：{item['title']}，"
                     f"预计{item['minutes']}分钟。"
                 )
-        self.speak(opening, kind="opening")
+        if opening_guard is None:
+            self.speak(opening, kind="opening")
+        else:
+            self.speak(opening, kind="opening", cue_dispatch=opening_guard)
         self._start_state_worker()
 
     def stop(self):
@@ -1165,6 +1180,9 @@ class MeetingHost:
             return False
         if cue_dispatch is not None and not cue_dispatch():
             return False
+        if kind == "opening" and cue_dispatch is not None:
+            # Only a guarded rehearsal take promises the selected opening voice.
+            payload = {**payload, "tts": {**payload.get("tts", {}), "hold_opening_voice": True}}
         try:
             self._post("/human", payload)
         finally:
@@ -1836,7 +1854,7 @@ class MeetingHost:
         resp = client.completions.create(
             model=LLM_MODEL,
             messages=[
-                {"role": "system", "content": "你是会议 AI 主持鲲语。把给定的结构化内容改写成可直接朗读的中文口语：保留全部关键信息，用一到两句连贯的话；禁止标题、列表、表格、代码、Markdown、emoji、括号注释和流程图；不超过150字。只输出改写后的口语。"},
+                {"role": "system", "content": f"你是会议 AI 主持{PRESENTER_NAME}。把给定的结构化内容改写成可直接朗读的中文口语：保留全部关键信息，用一到两句连贯的话；禁止标题、列表、表格、代码、Markdown、emoji、括号注释和流程图；不超过150字。只输出改写后的口语。"},
                 {"role": "user", "content": text},
             ],
             max_tokens=180,
@@ -1941,7 +1959,7 @@ class MeetingHost:
             resp = client.completions.create(
                 model=LLM_MODEL,
                 messages=[
-                    {"role": "system", "content": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号、推理、流程图、表格、代码块和ASCII图形；需要讲结构时用一句口语概括。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。"},
+                    {"role": "system", "content": f"你是会议 AI 主持{PRESENTER_NAME}。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号、推理、流程图、表格、代码块和ASCII图形；需要讲结构时用一句口语概括。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。"},
                     {"role": "user", "content": f"会议记录：\n{truncate_context(context)}\n\n问题：{question}"},
                 ],
                 max_tokens=64,
@@ -1965,8 +1983,6 @@ class MeetingHost:
             answer = "这个问题我先记下来，会后确认。"
         return answer, []
 
-    CLOSING_HEAD = "今天的会议到这里，我是鲲语，"
-
     def _minutes_item_counts(self):
         """本次纪要账本里按类型统计的条数（#251）。引擎缺失或被替身时返回空。"""
         engine = getattr(self, "minutes_engine", None)
@@ -1985,33 +2001,17 @@ class MeetingHost:
                 counts[kind] = counts.get(kind, 0) + 1
         return counts
 
+    # 收尾话术的唯一模板源在 host/closing_lines.py（#425）：固定台词缓存种子
+    # 由静态门钉住逐字一致，避免文案改了、种子没跟上时只剩 E2E-A 才发现漏配。
     def _closing_line(self):
         """收尾话术按本次实际产出分支，不空口宣称「已整理结论和待办」（#251）。
 
         条数与纪要共用一个账本（`minutes_engine.items`），所以「说几条」和
         「纪要里写几条」不会脱钩；空会与「有发言但没抽到结论」也分开说，
-        避免听众以为纪要里有内容。
+        避免听众以为纪要里有内容。模板本体在 host/closing_lines.py（#425）。
         """
-        counts = self._minutes_item_counts()
-        decisions = counts.get("decision", 0)
-        actions = counts.get("action", 0)
-        others = sum(v for k, v in counts.items()
-                     if k not in ("decision", "action"))
-        head = self.CLOSING_HEAD
-        if decisions or actions:
-            parts = []
-            if decisions:
-                parts.append(f"{decisions}条结论")
-            if actions:
-                parts.append(f"{actions}条待办")
-            return head + "纪要里已经整理了" + "、".join(parts) + "。散会。"
-        if others:
-            return (head + f"纪要里记录了 {others}条风险或问题，"
-                    "没有识别到结论或待办。散会。")
-        if getattr(self, "transcript", None):
-            return (head + "纪要里已记录讨论过程，"
-                    "没有识别到明确的结论或待办。散会。")
-        return head + "这一场没有发言记录，纪要里没有识别到结论或待办。散会。"
+        return closing_line(self._minutes_item_counts(),
+                            bool(getattr(self, "transcript", None)))
 
     def close_meeting(self, wait=True, timeout=CLOSE_SETTLE_TIMEOUT):
         return self._close_meeting_guarded(wait, timeout)

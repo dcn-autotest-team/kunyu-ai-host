@@ -166,7 +166,7 @@
             background: var(--kt-red-bright, #E11D2E);
         }
         .status-silent .status-dot {
-            background: var(--kt-text-4, #6E7480);
+            background: var(--kt-text-4, #9AA0AC);
         }
         .status-offline .status-dot {
             background: #B45309;
@@ -324,6 +324,9 @@
         /* Bootstrap 语义色收敛到统一红白灰（深色下可见性更好） */
         html[data-theme] .text-success { color: var(--kt-text-3, #9AA0AA) !important; }
         html[data-theme] .text-primary { color: var(--kt-red-ink, #FF6B78) !important; }
+        /* #458：离线提示里的「打开舞台页」是 16px 高的行内链接；行内上下内边距
+           把命中盒撑到 44，不影响提示文字的行距。 */
+        #engineHint a { padding-block: 14px; margin-block: -14px; }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
@@ -586,16 +589,16 @@
 
         // 引擎状态与「静音」分开：session not found 是没连上引擎，不是真的静音。
         function engineResultState(result, responseOk) {
-            if (!responseOk) return 'error';
-            if (!result || result.code !== 0) {
-                const msg = String(result && result.msg || '');
-                return /session\s*not\s*found|no\s*session/i.test(msg) ? 'offline' : 'error';
-            }
+            // 后端对「没有会话」按 HTTP 404 + JSON {message:"session not found"} 返回：
+            // 先读响应体语义，再退回 HTTP 状态码，否则 offline 分支在真实链路上不可达。
+            const msg = String(result && (result.message || result.msg) || '');
+            if (/session\s*not\s*found|no\s*session/i.test(msg)) return 'offline';
+            if (!responseOk || !result || result.code !== 0) return 'error';
             return result.data ? 'speaking' : 'silent';
         }
 
         function engineFailureMessage(result) {
-            const msg = String(result && result.msg || '');
+            const msg = String(result && (result.message || result.msg) || '');
             if (/session\s*not\s*found|no\s*session/i.test(msg)) {
                 return '引擎未连接：请先在舞台页打开画面，再重试发送。';
             }

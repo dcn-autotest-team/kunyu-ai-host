@@ -44,6 +44,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         # deliberately omits unrelated stage scripts, their devices and media sessions.
         html = (ROOT / "web/index.html").read_text()
         entry = re.search(r'<button id="homeVoiceStart".*?</button>', html, re.S)[0]
+        notice = re.search(r'<span id="homeVoiceNotice".*?</span>', html, re.S)[0]
         dlg = re.search(r'<dialog id="homeVoiceChat".*?</dialog>', html, re.S)[0]
         css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat\.css(?:\?[^"]*)?">', html)[0]
         js = re.search(r'<script src="assets/js/home-voice-chat\.js(?:\?[^"]*)?" defer></script>', html)[0]
@@ -51,7 +52,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         async def home(req):
             if req.query.get('full') == '1':
                 return web.Response(text=html, content_type='text/html')
-            return web.Response(text=f'<!doctype html>{css}<nav>{entry}</nav>{dlg}{js}',content_type="text/html")
+            return web.Response(text=f'<!doctype html>{css}<nav>{entry}</nav>{notice}{dlg}{js}',content_type="text/html")
         async def asr(req):
             ws = web.WebSocketResponse()
             await ws.prepare(req)
@@ -168,9 +169,34 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         self.access = 403
         await self.go()
         await self.entry.click()
-        await self.status.filter(has_text="管理员尚未").wait_for()
+        await self.status.filter(has_text="无法确认对话权限").wait_for()
+        self.assertFalse(await self.page.locator('#homeVoiceChat').is_visible())
         self.assertEqual(await self.page.evaluate("captureCalls"),0)
         self.assertFalse(self.calls)
+
+    async def test_distinct_reply_and_synthesis_errors_preserve_text_without_resend(self):
+        for endpoint, expected in (("home-chat/turn", "本次对话请求未获授权"),
+                                   ("tts/preview", "本次语音合成未获授权")):
+            with self.subTest(endpoint=endpoint):
+                await self.go()
+                url = "**/api/" + endpoint
+                await self.page.route(url, lambda route: route.fulfill(
+                    status=403, content_type="text/html", body="<p>gateway detail</p>"))
+                await self.entry.click()
+                await self.status.filter(has_text=expected).wait_for(timeout=9000)
+                log = self.page.locator("#homeVoiceChat [role=log]")
+                question = await log.text_content()
+                self.assertIn("个问题", question)
+                self.assertNotIn("gateway detail", await self.status.text_content())
+                self.assertTrue(await self.page.evaluate("tracks.length>0 && tracks.every(t=>t.readyState==='ended')"))
+                await self.page.unroute(url)
+                before = sum("/api/home-chat/turn" in path for path in self.paths)
+                await self.page.locator("#homeVoiceChat [data-retry]").click()
+                await self.status.filter(has_text="正在听").wait_for(timeout=4000)
+                self.assertEqual(await log.text_content(), question)
+                self.assertEqual(sum("/api/home-chat/turn" in path for path in self.paths), before)
+                await self.stop.click()
+                self.assertEqual(await log.text_content(), "")
 
     async def set_hidden(self, value):
         # Chromium runs the real modal/capture/worklet/WS code. Only lifecycle delivery

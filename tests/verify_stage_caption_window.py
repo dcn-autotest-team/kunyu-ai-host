@@ -123,7 +123,7 @@ class StageCaptionWindow(unittest.TestCase):
             displaySubtitle({...next, status: 'end'});
         }""")
         self.assertEqual(page.evaluate('() => _capHistory.map(row => row.text)'), [SPEECH])
-        self.assertEqual(page.locator('#captionAnnounce').text_content(), '鲲语：' + SPEECH)
+        self.assertEqual(page.locator('#captionAnnounce').text_content(), '小泰：' + SPEECH)
 
 
 if __name__ == '__main__':

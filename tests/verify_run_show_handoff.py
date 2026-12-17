@@ -144,7 +144,8 @@ class FormalStartHandoff(unittest.IsolatedAsyncioTestCase):
         await self.p.get_by_role('dialog').get_by_role('button',name='载入节目单').click(timeout=5000)
         await self.p.wait_for_url('**/console-next.html**')
         await expect(self.p.locator('#list')).to_contain_text('现场修改的正式开场')
-        await self.p.locator('#directorConsentSkip').click(timeout=6000)
+        await self.p.locator('#guideDetails summary').click(timeout=6000)
+        await self.p.locator('#guideAdvanced').click(timeout=6000)
         await expect(self.p.locator('.director-agenda [data-v=summary]')).to_contain_text('180 分钟')
         async with self.ctx.expect_page() as ep:
             await self.p.locator('.director-agenda [data-v=hostlink]').click(timeout=6000)

@@ -26,7 +26,7 @@
         if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
         return new Promise(resolve => {
             const script = document.createElement('script');
-            script.src = 'assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan';
+            script.src = 'assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&pair=1';
             script.defer = true;
             script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
             script.onerror = () => resolve(null);
@@ -103,7 +103,7 @@
         reportHeight();
     }
 
-    /* ── 正式播控：默认隔离彩排；只有显式 ?rehearsal=1&remote=1（或本机）才接真实舞台。
+    /* ── 播控：默认隔离彩排；只有显式 ?rehearsal=1&remote=1（或本机）才接真实舞台。
        租约单持有：接管后编导台自动只读，现场播报由本页发出。 ── */
     const live = window.KunyuRehearsal || null;
     let liveSig = '', liveChanging = false;
@@ -133,19 +133,19 @@
         const st = enabled ? live.status() : null;
         let text, tone = 'idle';
         if (!enabled) {
-            text = requested ? '本机未开放正式播控' : '隔离彩排 · 未接正式播控';
+            text = requested ? '本机未开放播控' : '隔离彩排 · 未接播控';
             tone = requested ? 'blocked' : 'idle';
         } else if (st && st.writable) {
             text = st.stageOnline ? '已接管 · 大屏在线' : '已接管 · 大屏离线';
             tone = st.stageOnline ? 'live' : 'warn';
         } else {
             const holder = st && st.lease && st.lease.actor;
-            text = holder ? ('播控由 ' + holder + ' 持有') : '未接管正式播控';
+            text = holder ? ('播控由 ' + holder + ' 持有') : '未接管播控';
         }
         liveState.textContent = text;
         liveBar.dataset.tone = tone;
         liveConnect.hidden = !!(enabled && st && st.writable);
-        liveConnect.textContent = enabled ? '接管正式播控' : '启用正式播控';
+        liveConnect.textContent = enabled ? '接管播控' : '接管播控';
         liveConnect.disabled = liveChanging || !!(requested && !enabled);
         liveRelease.disabled = liveChanging;
         liveRelease.hidden = !(enabled && st && st.writable);
@@ -159,10 +159,10 @@
         if (!live.enabled) {
             const phase = desk?.getState?.().phase;
             if (['running', 'waiting', 'taken-over'].includes(phase)) {
-                status.textContent = '先结束当前彩排，再启用正式播控。';
+                status.textContent = '先结束当前彩排，再接管播控。';
                 return;
             }
-            if (desk?.hasUnsaved?.() && !await ask('启用正式播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续启用')) return;
+            if (desk?.hasUnsaved?.() && !await ask('接管播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续接管')) return;
             location.assign(liveTarget());
             return;
         }
@@ -177,7 +177,7 @@
         liveChanging = liveConnect.disabled = true;
         try {
             await live.takeover();
-            status.textContent = '已接管正式播控。';
+            status.textContent = '已接管播控。';
         } catch (err) {
             status.textContent = '接管失败：' + (err.message || '请确认舞台在线');
         } finally {
@@ -203,7 +203,7 @@
         liveChanging = liveRelease.disabled = true;
         try {
             await live.release();
-            status.textContent = '已交还正式播控。';
+            status.textContent = '已交还播控。';
         } catch (err) {
             status.textContent = '交还未确认：' + (err.message || '请核对播控状态');
         } finally {
@@ -273,36 +273,58 @@
         }
     }
 
-    /* 节目形象与音色只读编导台「节目设置」，不在本页另设一份：
-       独立打开时直接读 /api/programme + /api/avatar；内嵌在编导台里时由父页转发，
-       避免沙箱 iframe 拿不到同源接口。 */
+    /* 本场定稿只用于独立彩排。内嵌、播控和未定稿节目仍沿用节目设置。 */
     const programme = { voice: '', defaultVoice: '', voiceLabel: '', avatar: null, loaded: false, wings: false };
     const source = document.getElementById('agendaProgrammeSource');
     const originalSource = source?.textContent;
+    const hostEdit = document.getElementById('agendaHostEdit');
+    const mayChoose = () => !embedded && !live?.enabled && !pageMeetingKey && pageRundown &&
+        !location.hash.startsWith('#plan=') && desk;
+    const selectedHost = () => mayChoose() && window.KunyuRehearsalPlan?.hostFor?.(pageRundown);
+    const readyToChoose = () => mayChoose() && !desk.hasUnsaved?.() && !auditionCtl &&
+        ['idle','complete'].includes(desk.getState().phase);
+    function hostContext() {
+        if (!readyToChoose()) throw Error('请先保存修改并结束本机彩排或试听。');
+        return {id:pageRundown, plan:JSON.parse(KunyuKickoffCore.exportPlan(desk.getCues()))};
+    }
     function syncPresenter() {
         if (!programme.loaded) return;
         const intended = embedded ? programme.embeddedPresenter :
             !pageMeetingKey && window.KunyuRehearsalPlan?.presenterFor?.(pageRundown);
         const wings = programme.supportsWings && (live?.enabled && live.state?.meeting?.running
-            ? live.state.display?.presenter : intended) === 'a924-glide-b';
-        if (programme.wings === !!wings) return;
+            ? live.state.display?.presenter : intended || live?.state?.display?.presenter || 'a924-glide-b') === 'a924-glide-b';
+        const pair = selectedHost();
+        if (programme.wings === !!wings && programme.pair === (pair ? JSON.stringify(pair) : '')) return;
+        programme.pair = pair ? JSON.stringify(pair) : '';
+        programme.profile = pair || null;
+        const chosen = pair && programme.choices?.find(a => a.id === pair.avatar_id);
+        programme.still = !!(pair && !wings && pair.avatar_id !== programme.currentAvatar?.id);
+        programme.avatar = pair && !wings ? chosen || null : programme.currentAvatar;
+        programme.voice = pair?.voice || programme.currentVoice;
+        programme.voiceLabel = programme.names?.[programme.voice] || (pair ? '' : programme.currentLabel);
         programme.wings = !!wings;
         window.KunyuRehearsalWings?.show(programme.wings);
-        if (source) source.textContent = wings ? '本场彩排预览 · 正式上屏需编导确认' : originalSource;
+        if (source) source.textContent = pair && !(wings || chosen) ? '本场形象已不可用，请重新选择' :
+            programme.still ? '彩排使用预览图和本场音色，正式上屏需确认' :
+            pair || wings ? '本场彩排预览 · 正式上屏需编导确认' : originalSource;
         renderProgramme();
     }
 
     function voiceText() {
         const id = programme.voice || programme.defaultVoice || '';
         const label = programme.voiceLabel;
+        const seed = programme.wings && window.KunyuRehearsalHost?.taiVoiceLabel?.(id);
+        if (seed) return label && label !== id ? label : seed;
         if (label && id && label !== id) return label + '（' + id + '）';
         return id || '服务端默认音色';
     }
 
     function renderProgramme() {
         if (!programme.loaded) return;
-        const avatar = programme.wings ? {name:'鲲泰双翼', image:'assets/a924-stage-poster.webp'} : programme.avatar;
+        const avatar = programme.wings ? {name:'T・AI · 小泰', image:'assets/a924-stage-poster.webp?v=20261216-tai-silver'} : programme.avatar;
         avatarName.textContent = avatar && avatar.name ? avatar.name : '节目未启用形象';
+        const name = document.querySelector('#agendaProgrammeCaption .agenda-caption-name');
+        if (name) name.textContent = '小泰';
         voiceName.textContent = '音色：' + voiceText();
         if (avatar && avatar.image) {
             if (avatarImage.getAttribute('src') !== avatar.image) avatarImage.src = avatar.image;
@@ -311,7 +333,7 @@
         } else {
             avatarImage.hidden = true;
             avatarEmpty.hidden = false;
-            avatarEmpty.textContent = '节目未启用形象';
+            avatarEmpty.textContent = programme.profile ? '暂无本场形象预览图' : '节目未启用形象';
         }
         if (audio.checked || (programme.wings && status.textContent.startsWith('默认静音'))) status.textContent = audioStatusText();
     }
@@ -325,6 +347,10 @@
         programme.avatar = data.avatar && typeof data.avatar === 'object' ? data.avatar : null;
         programme.supportsWings = data.supportsWings === true;
         programme.embeddedPresenter = data.presenter;
+        programme.pair = null;
+        programme.currentAvatar = programme.avatar;
+        programme.currentVoice = programme.voice;
+        programme.currentLabel = programme.voiceLabel;
         syncPresenter();
         renderProgramme();
     }
@@ -352,14 +378,12 @@
             const list = (aJson && aJson.data && Array.isArray(aJson.data.avatars)) ? aJson.data.avatars : [];
             const current = list.find(a => a && a.avatar_id && a.in_use)
                 || list.find(a => a && a.avatar_id && a.renderable) || null;
-            let avatar = null;
-            if (current) {
-                const base = '/api/avatar/' + encodeURIComponent(current.avatar_id);
-                const image = current.stage ? base + '/stage'
-                    : current.poster ? base + '/poster'
-                    : current.thumbnail ? base + '/thumbnail' : '';
-                avatar = { id: current.avatar_id, name: current.name || current.avatar_id, image };
-            }
+            programme.choices = list.filter(a => a?.avatar_id && (a === current || a.status === 'completed')).map(a => {
+                const base = '/api/avatar/' + encodeURIComponent(a.avatar_id);
+                const image = a.stage ? base + '/stage' : a.poster ? base + '/poster' : a.thumbnail ? base + '/thumbnail' : '';
+                return {id:a.avatar_id, name:a.name || a.avatar_id, image};
+            });
+            const avatar = programme.choices.find(a => a.id === current?.avatar_id);
             applyProgramme({
                 voice: payload.voice,
                 default_voice: payload.default_voice,
@@ -372,22 +396,22 @@
             return;
         }
         /* 音色中文名（用户克隆才有描述）单独补一次，不阻塞形象显示。 */
-        const voice = programme.voice;
-        if (!voice) return;
+        if (!programme.voice && !pageRundown) return;
         try {
             const vRes = await fetch('/api/host/voices', { cache: 'no-store' });
             if (!vRes.ok) return;
             const vJson = await vRes.json();
             const names = vJson && vJson.data && vJson.data.display_names;
-            if (names && names[voice]) {
-                programme.voiceLabel = String(names[voice]);
+            programme.names = names || {};
+            if (names && names[programme.voice]) {
+                programme.voiceLabel = String(names[programme.voice]);
                 renderProgramme();
             }
         } catch (_) { /* 音色库不可达时保留音色 id */ }
     }
 
     /* 节目音色试演：按句切成小段，逐段请求 /api/tts/preview 再播放。
-       音色始终由服务端读节目设置，页面不提供第二个音色来源。 */
+       仅提交节目单的编号与版本，实际音色由服务端按同一份定稿读取。 */
     function splitCue(text) {
         const max = 600;
         let rest = String(text || '').replace(/\s+/g, ' ').trim();
@@ -425,16 +449,24 @@
     }
 
     function videoAllowed() {
-        return !embedded && !videoBlocked && !programme.wings;
+        return !embedded && !videoBlocked && !programme.wings && !programme.still;
+    }
+
+    function previewRequest(text,signal) {
+        const headers = { 'Content-Type':'application/json' };
+        const body = {text};
+        if (selectedHost() && !programme.profile) throw Error('请等待本场主持人载入后重试。');
+        if (programme.profile) {
+            if (JSON.stringify(selectedHost()) !== programme.pair) throw Error('本场主持人已更新，请重新载入。');
+            body.rehearsal = {rundown_id:pageRundown,version:window.KunyuRehearsalPlan.versionOf(pageRundown)};
+            const token = window.KunyuControlToken?.get?.();
+            if (token) headers['X-Control-Token'] = token;
+        }
+        return {method:'POST',headers,body:JSON.stringify(body),signal,redirect:'error'};
     }
 
     async function fetchVideo(text, signal) {
-        const res = await fetch('/api/agenda/video', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text }),
-            signal
-        });
+        const res = await fetch('/api/agenda/video',previewRequest(text,signal));
         if (!res.ok) {
             let message = '数字人画面生成失败（HTTP ' + res.status + '）。';
             let code = '';
@@ -553,18 +585,21 @@
     }
 
     // Drive the local presenter from actual clip playback, not caption visibility.
-    function wingsPhase(phase, element) {
-        if (programme.wings) window.KunyuRehearsalWings?.phase?.(phase, element);
+    function wingsPhase(phase, element, clip) {
+        if (programme.wings) window.KunyuRehearsalWings?.phase?.(phase, element, clip);
     }
-    function watchWings(el) {
+    function watchWings(el, blob) {
         if (!programme.wings) return () => {};
-        const playing = () => wingsPhase('reply', el);
+        const playing = () => wingsPhase('reply', el, blob);
         const waiting = () => wingsPhase('prepare');
+        const pause = () => wingsPhase('idle');
         el.addEventListener('playing', playing);
         el.addEventListener('waiting', waiting);
+        el.addEventListener('pause', pause);
         return () => {
             el.removeEventListener('playing', playing);
             el.removeEventListener('waiting', waiting);
+            el.removeEventListener('pause', pause);
             wingsPhase('idle');
         };
     }
@@ -572,7 +607,7 @@
         const showVideo = el === stageVideo;
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
-            const unwatch = watchWings(el);
+            const unwatch = watchWings(el, blob);
             let done = false, raf = 0;
             // A 200 response, an online stage and even an advancing audio clock are
             // not proof of a video frame. Keep the poster until this clip paints.
@@ -789,12 +824,7 @@
     }
 
     async function fetchTts(text, signal) {
-        const res = await fetch('/api/tts/preview', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text }),
-            signal
-        });
+        const res = await fetch('/api/tts/preview',previewRequest(text,signal));
         if (!res.ok) {
             let message = '节目音色合成失败（HTTP ' + res.status + '）。';
             try {
@@ -814,7 +844,7 @@
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
             const el = new Audio(url);
-            const unwatch = watchWings(el);
+            const unwatch = watchWings(el, blob);
             let done = false;
             const finish = (error) => {
                 if (done) return;
@@ -850,7 +880,7 @@
     function audioStatusText() {
         return audio.checked
             ? '数字人将按节目音色出声：' + voiceText() + '（请戴耳机）。'
-            : programme.wings ? '默认静音：双翼和字幕跟随串词。' : '默认静音：数字人口型与字幕照常。';
+            : programme.still ? '默认静音：本场形象预览图和字幕。' : programme.wings ? '默认静音：双翼和字幕跟随串词。' : '默认静音：数字人口型与字幕照常。';
     }
 
     audio.addEventListener('change', () => {
@@ -913,7 +943,7 @@
     /* 正式主持的一句：先选通道，再等「同一句」在服务端被看到从说到不说。
        会议在开走 /api/host/speak（台词进纪要）；否则数字人可见时走 say_text。 */
     async function speakLive({ text, commandId, signal }) {
-        if (!live || !live.enabled || !liveWritable()) throw new Error('请先接管正式播控。');
+        if (!live || !live.enabled || !liveWritable()) throw new Error('请先接管播控。');
         const [show, host] = await Promise.all([fetchShowState(), fetchHostStatus()]);
         if (signal.aborted) throw new Error('正式主持已停止。');
         const channel = window.KunyuMeetingAgendaLive.channelFor(show, host);
@@ -1190,6 +1220,17 @@
                 }
                 desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(initialCues));
                 if (serverVersion) showRestoreBanner(serverVersion);
+                if (mayChoose()) planClientReady.then(client => {
+                    if(location.hash==='#handoff'&&planText&&client?.freshTai?.(pageRundown)){
+                        void client.completeTaiHandoff?.(pageRundown,JSON.parse(planText))
+                            ?.then(syncPresenter).catch(()=>{ /* offline draft remains usable */ });
+                    }
+                    syncPresenter();
+                    window.KunyuRehearsalHost?.mount(hostEdit, {
+                        context:hostContext,
+                        saved() { syncPresenter(); status.textContent = '已保存到本场，可以试听或开始彩排。'; }
+                    });
+                });
                 if (initialCues) status.textContent = '已载入 ' + initialCues.length + ' 个环节，尚未开始。';
             } catch (err) {
                 const note = document.createElement('p');
@@ -1237,6 +1278,14 @@
                 return;
             }
             saveAgendaPlan(cues);
+            if (selectedHost()) {
+                const client = window.KunyuRehearsalPlan;
+                if (!await client.verifyHost(pageRundown, JSON.parse(plan)) ||
+                    !readyToChoose() || KunyuKickoffCore.exportPlan(desk.getCues()) !== plan) {
+                    status.textContent = '节目单或主持人已变化，请核对后再交接。';
+                    return;
+                }
+            }
             try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', pageRundown); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', pageRundown); } catch (_) { /* ignore */ }
             sessionStorage.setItem('kunyu.console.agenda', plan);
             sessionStorage.setItem('kunyu.meeting-agenda.last-handoff', plan);
@@ -1269,6 +1318,7 @@
                 if (!desk) throw Error('议程尚未载入');
                 const result = await globalThis.KunyuRehearsalPlan.overwrite(id, pageMeetingKey || '',
                     JSON.parse(KunyuKickoffCore.exportPlan(desk.getCues())));
+                syncPresenter();
                 status.textContent = '已覆盖服务端节目单（v' + (result.version || '?') + '）。';
             },
         });

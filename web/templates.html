@@ -32,11 +32,12 @@
             display: flex; align-items: center; gap: 12px;
         }
         .kt-page-header img { height: 34px; width: auto; display: block; }
+        .kt-page-header-inner > a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -5px; }
         .kt-page-title { font-size: 13px; font-weight: 650; color: var(--kt-text-1, #18181B); }
         .kt-page-sub { font-size: 12px; color: var(--kt-text-3, #71717A); }
         .kt-page-links { margin-left: auto; display: flex; align-items: center; gap: 16px; }
         .kt-page-link {
-            display: inline-flex; align-items: center; gap: 6px;
+            display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-block: -12px;
             font-size: 12px; color: var(--kt-text-3, #71717A); text-decoration: none;
         }
         .kt-page-link:hover { color: var(--kt-red-ink, #B00016); }
@@ -75,6 +76,7 @@
         }
         .tpl-notice b { color: var(--kt-text-1, #18181B); font-weight: 600; }
         .meeting-hint { display: none; margin-top: 6px; color: var(--kt-red-ink, #B00016); }
+        .tpl-notice a { display: inline-flex; align-items: center; min-height: 44px; }
 
         /* ── 首页横幅 ───────────────────────────────────────── */
         .tpl-hero {
@@ -137,7 +139,7 @@
         }
         .tpl-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
         .tpl-tag {
-            padding: 2px 9px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+            padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
             color: var(--kt-text-3, #71717A);
             background: var(--kt-surface-2, #F4F4F5);
             border: 1px solid var(--kt-border, #E4E4E7);
@@ -161,7 +163,7 @@
         .tpl-meta b { color: var(--kt-text-2, #3F3F46); font-weight: 600; }
         .tpl-acts { display: flex; flex-wrap: wrap; gap: 6px; }
         .tpl-act {
-            padding: 2px 8px; border-radius: 6px; font-size: 11px;
+            padding: 2px 8px; border-radius: 6px; font-size: 12px;
             color: var(--kt-text-3, #71717A);
             background: var(--kt-surface-2, #F4F4F5);
             border: 1px solid var(--kt-border-2, #F1F1F3);
@@ -169,7 +171,7 @@
         .tpl-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
         .btn-primary-custom, .btn-outline-custom {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-            padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+            min-height: 44px; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
             font-family: inherit; text-decoration: none; cursor: pointer; white-space: nowrap;
             transition: background .15s ease, border-color .15s ease, color .15s ease;
         }
@@ -226,7 +228,7 @@
         .tpl-media:focus-visible { outline: 2px solid var(--kt-red, #D7001B); outline-offset: 2px; }
         .tpl-preview-cue {
             position: absolute; right: 10px; bottom: 10px; padding: 2px 8px;
-            border-radius: 999px; font-size: 11px; color: #FFFFFF; pointer-events: none;
+            border-radius: 999px; font-size: 12px; color: #FFFFFF; pointer-events: none;
             background: rgba(8, 9, 12, .55); border: 1px solid rgba(255, 255, 255, .14);
             backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
             opacity: 0; transition: opacity .2s ease;
@@ -277,21 +279,21 @@
             background: var(--kt-red, #D7001B);
         }
         .tpl-preview-kind {
-            flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; font-size: 11px;
+            flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; font-size: 12px;
             color: var(--kt-text-3, #71717A);
             background: var(--kt-surface-2, #F4F4F5);
             border: 1px solid var(--kt-border, #E4E4E7);
         }
         .tpl-preview-sync {
             flex: 0 0 auto; margin-left: auto; display: inline-flex; align-items: center;
-            gap: 6px; font-size: 11px; color: var(--kt-text-3, #71717A);
+            gap: 6px; font-size: 12px; color: var(--kt-text-3, #71717A);
         }
         .tpl-preview-sync::before {
             content: ""; width: 5px; height: 5px; border-radius: 50%;
             background: var(--kt-red, #D7001B);
         }
         .tpl-preview-close {
-            flex: 0 0 auto; width: 32px; height: 32px; padding: 0; cursor: pointer;
+            flex: 0 0 auto; width: 44px; height: 44px; padding: 0; cursor: pointer;
             display: inline-flex; align-items: center; justify-content: center;
             border-radius: 10px; border: 1px solid var(--kt-border, #E4E4E7);
             background: transparent; color: var(--kt-text-2, #3F3F46);
@@ -340,7 +342,8 @@
 
         @media (max-width: 720px) {
             /* 窄屏页头：宽字标独占一行，标题/导航/主题切换收进第二行，避免逐项换行堆高 */
-            .kt-page-header-inner { flex-wrap: wrap; padding: 9px 14px 10px; gap: 6px 10px; align-items: center; }
+            .kt-page-header-inner { flex-wrap: wrap; padding: 9px 14px 10px; gap: 17px 10px; align-items: center; }
+            .kt-page-header-inner > a { margin-block: -8px; }
             .kt-page-header img { height: 28px; }
             .kt-page-sub { display: none; }
             .kt-page-title { font-size: 12px; white-space: nowrap; }
@@ -356,13 +359,18 @@
             .tpl-preview-close, .tpl-preview-foot button { min-width: 44px; min-height: 44px; }
             .tpl-preview-head { gap: 8px; padding: 16px 14px 10px 18px; }
             .tpl-preview-title { font-size: 15px; }
-            .tpl-preview-kind { padding: 2px 7px; font-size: 10px; }
+            .tpl-preview-kind { padding: 2px 7px; font-size: 12px; }
             .tpl-preview-sync { font-size: 0; gap: 0; }
             .tpl-preview-meta { grid-template-columns: 1fr; gap: 4px; padding: 12px 18px; }
             .tpl-preview-foot { padding: 12px 18px 14px; gap: 10px; }
         }
+
+        /* #436：顶栏注入的命令面板/主题开关也补到 44×44（仅本页生效）。 */
+        .kunyu-cmd-trigger, .kunyu-theme-toggle { min-width: 44px; min-height: 44px; }
     </style>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
+<link rel="stylesheet" href="/assets/touch-baseline.css">
+
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 
@@ -371,15 +379,16 @@
 
     <header class="kt-page-header">
         <div class="kt-page-header-inner">
-            <a href="/index.html"><img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"></a>
+            <a class="tap-compact" href="/index.html"><img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"></a>
             <span class="kt-page-title">数字人模板库</span>
             <span class="kt-page-sub">形象模板 · 上播切换</span>
             <span class="kt-page-links">
-                <a class="kt-page-link" href="/manage.html#avatars">形象管理</a>
-                <a class="kt-page-link" href="/host.html">会议主持</a>
-                <a class="kt-page-link" href="/index.html" aria-label="返回主页" title="返回主页">
+                <a class="kt-page-link tap-compact" href="/manage.html#avatars">形象管理</a>
+                <a class="kt-page-link tap-compact" href="/host.html">会议主持</a>
+                <a class="kt-page-link tap-icon tap-tight" href="/index.html" aria-label="返回主页" title="返回主页">
                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11l10-8 10 8"/><path d="M5 10v11h5v-7h4v7h5V10"/></svg>
                 </a>
+                <a class="kt-page-link tap-compact" href="index-en.html" hreflang="en" aria-label="English home" style="min-width:44px;justify-content:center">English</a>
             </span>
         </div>
     </header>
@@ -392,7 +401,7 @@
             </div>
             <div class="page-head-side">
                 <span class="tpl-count">共 10 个模板</span>
-                <span class="current-chip" id="currentLine" role="status">正在读取当前形象…</span>
+                <span class="current-chip" id="currentLine" role="status">正在读取当前真人模板…</span>
             </div>
         </div>
 
@@ -407,10 +416,10 @@
             <div class="meeting-hint" id="meetingHint">会议进行中，只能预览。请在会议结束后切换形象。</div>
         </div>
 
-        <article class="tpl-notice" aria-label="内置舞台主持">
-            <img src="assets/a924-stage-poster.webp" width="144" height="81" loading="lazy" alt="金属双翼主持" style="border-radius:6px;vertical-align:middle;margin-right:12px">
-            <b>鲲泰双翼</b> · 内置舞台主持
-            <a href="console-next.html?rehearsal=1&amp;remote=1&amp;panel=avatar&amp;host_library=1">在编导台选择</a>
+        <article class="tpl-notice" aria-label="默认主持画面">
+            <img src="assets/a924-stage-poster.webp?v=20261216-tai-silver" width="144" height="81" loading="lazy" alt="T・AI · 小泰，鲲泰双翼主持" style="border-radius:6px;vertical-align:middle;margin-right:12px">
+            <b>T・AI · 小泰</b> · 默认主持画面
+            <a href="console-next.html?rehearsal=1&amp;remote=1&amp;panel=avatar&amp;host_library=1">打开编导台</a>
         </article>
         <div class="tpl-grid" id="grid"></div>
 
@@ -439,7 +448,7 @@
             <figure class="tpl-preview-stage" id="tplPreviewStage"></figure>
             <div class="tpl-preview-meta" id="tplPreviewMeta"></div>
             <footer class="tpl-preview-foot">
-                <p id="tplPreviewHint">预览不会更换当前形象。</p>
+                <p id="tplPreviewHint">预览不会更换当前真人模板。</p>
                 <button class="btn-outline-custom" type="button" id="tplPreviewDismiss">关闭</button>
             </footer>
         </div>
@@ -475,7 +484,7 @@
                     <div class="tpl-title-row">
                         <h2 class="tpl-title">T${t.n} ${t.name}</h2>
                         <span class="tpl-tags">
-                            <span class="tpl-tag current">使用中</span>
+                            <span class="tpl-tag current">真人渲染源</span>
                             <span class="tpl-tag ${t.tag}">${t.tagText}</span>
                         </span>
                     </div>
@@ -493,7 +502,7 @@
 
         let currentAvatar = "";
         let meetingRunning = false;
-        let stateError = '正在读取当前形象…';
+        let stateError = '正在读取当前真人模板…';
 
         function templateName(id) {
             if (id === 'wave_stage_man') return '品牌舞台原版';
@@ -543,7 +552,7 @@
                 <div>动作：<b>${t.acts.join(' / ')}</b></div>`;
             document.getElementById('tplPreviewHint').textContent = t.posterOnly
                 ? '这个形象仅供预览，不能担任主持。请选其他模板。'
-                : '预览不会更换当前形象。';
+                : '预览不会更换当前真人模板。';
             previewOverlay.classList.add('open');
             previewOverlay.setAttribute('aria-hidden', 'false');
             document.body.style.overflow = 'hidden';
@@ -621,7 +630,7 @@
                     return;
                 }
                 if (isCurrent) {
-                    btn.textContent = '当前使用';
+                    btn.textContent = '当前真人模板';
                     btn.classList.add('is-current');
                     btn.disabled = true;
                 } else {
@@ -632,8 +641,8 @@
             });
             const line = document.getElementById('currentLine');
             const summary = stateError || (currentAvatar
-                ? `当前形象：${templateName(currentAvatar)}`
-                : '未找到当前形象');
+                ? `当前真人模板：${templateName(currentAvatar)}`
+                : '未找到当前真人模板');
             if (line.textContent !== summary) line.textContent = summary;
             document.getElementById('meetingHint').style.display = meetingRunning ? 'block' : 'none';
         }
@@ -680,7 +689,7 @@
             if (status === 401 || status === 403) return '没有切换权限。请联系管理员授权后重试。';
             if (status === 409) return '当前无法切换。请确认会议已结束，且没有其他人正在切换形象。';
             if (status === 400) return '这个模板暂时不可用。请换一个模板，或联系管理员。';
-            return '未能确认切换结果。请先核对当前形象，再重试。';
+            return '未能确认切换结果。请先核对当前真人模板，再重试。';
         }
 
         async function useTemplateOnce(avatarId) {

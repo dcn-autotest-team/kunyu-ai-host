@@ -96,5 +96,63 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('place_env_template "$REPO_DIR/deploy/systemd/storage.env.example"', text)
 
 
+class AppLogUnitTest(unittest.TestCase):
+    def test_only_explicit_opt_in_can_rotate_app_log(self):
+        # Keep the static gate independent of the optional logrotate harness.
+        policy = (ROOT / "deploy/logrotate/kunyu-app.conf").read_text(encoding="utf-8")
+        self.assertEqual([line.strip() for line in policy.splitlines()
+                          if line.strip() and not line.lstrip().startswith("#")], [
+            "/root/kunyu-app/logs/app.log {", "daily", "maxsize 40M", "rotate 14",
+            "maxage 14", "compress", "nodelaycompress", "nodateext", "notifempty",
+            "nomissingok", "copytruncate", "}",
+        ])
+        name = "kunyu-app-logrotate"
+        self.assertNotIn(name, INSTALLER.read_text(encoding="utf-8"))
+        timer = _unit(name + ".timer")
+        self.assertIn("OnUnitInactiveSec=15min", timer)
+        self.assertIn("Unit=kunyu-app-logrotate.service", timer)
+        service = _unit(name + ".service")
+        self.assertIn("StateDirectory=kunyu-app-logrotate", service)
+        self.assertIn("ReadWritePaths=/root/kunyu-app/logs", service)
+        self.assertEqual([s.strip() for s in service.splitlines() if s.strip().startswith("Exec")], [
+            "ExecStart=/usr/sbin/logrotate --state /var/lib/kunyu-app-logrotate/status "
+            "/etc/kunyu-ops/kunyu-app-logrotate.conf",
+        ])
+
+
+class PublicEntryCheckUnitTest(unittest.TestCase):
+    """#256：自环探针接进现有 ops timer，跳闸口径与 RUNBOOK 入口一起钉住。"""
+
+    def test_timer_repeats_every_15_min(self):
+        text = _unit("kunyu-public-entry-check.timer")
+        self.assertIn("OnUnitInactiveSec=15min", text)
+        self.assertIn("Unit=kunyu-public-entry-check.service", text)
+
+    def test_service_runs_probe_with_fallback_and_json(self):
+        text = _unit("kunyu-public-entry-check.service")
+        for needle in ("scripts/public_entry_probe.py", "--fallback-url",
+                       "--auth-env KUNYU_PUBLIC_PROBE_AUTH", "--json",
+                       "KUNYU_PUBLIC_PROBE_URL"):
+            self.assertIn(needle, text)
+        self.assertIn(
+            "Documentation=file:///root/kunyu-app/deploy/docs/RUNBOOK-SELF-LOOP.md",
+            text)
+        self.assertTrue((ROOT / "deploy/docs/RUNBOOK-SELF-LOOP.md").is_file())
+
+    def test_env_template_names_the_three_inputs(self):
+        text = (UNITS / "public-entry.env.example").read_text(encoding="utf-8")
+        for key in ("KUNYU_PUBLIC_PROBE_URL", "KUNYU_PUBLIC_PROBE_FALLBACK_URL",
+                    "KUNYU_PUBLIC_PROBE_AUTH"):
+            self.assertIn(key, text)
+
+    def test_installer_covers_units_and_template(self):
+        text = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("kunyu-public-entry-check.service", text)
+        self.assertIn("kunyu-public-entry-check.timer", text)
+        self.assertIn(
+            'place_env_template "$REPO_DIR/deploy/systemd/public-entry.env.example"',
+            text)
+
+
 if __name__ == "__main__":
     unittest.main()

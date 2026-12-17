@@ -50,7 +50,7 @@ class MinutesEngine:
                  markdown_path=None, llm=None, llm_enabled=None, enabled=True,
                  batch_size=None, batch_seconds=None, timeout=None, max_tokens=None,
                  max_calls_per_minute=None, now_fn=None, max_items=None,
-                 max_failures=None, long_batch=None):
+                 max_failures=None, long_batch=None, *, defer_registration=False):
         self.meeting_id = str(meeting_id or "default")
         self.enabled = bool(enabled)
         self.agenda = [dict(x) for x in (agenda or [])]
@@ -146,12 +146,18 @@ class MinutesEngine:
             self.markdown_path, session = new_session_paths(base)
             self.store = MinutesStore(base, session, self.meeting_id)
             self._resumed = False
+        self._llm_stamps = []
+        if defer_registration:
+            # New guarded opening only: no row or prior transcript may be adopted
+            # until the meeting and its director plan can be registered together.
+            if self._resumed:
+                raise ValueError("a new rundown cannot resume a minutes directory")
+            return
         # 会议信息进库：纪要没写完也能列出这场会。
         try:
             self.store.touch_meeting(self.agenda)
         except Exception as exc:
             logger.warning("[MINUTES] meeting register failed: %s", exc)
-        self._llm_stamps = []
         self._load()
 
     # ── state ─────────────────────────────────────────────────

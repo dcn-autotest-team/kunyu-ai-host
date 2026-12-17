@@ -7,19 +7,53 @@
  * console.css 只导出 --s-*，早期原型另起了一套 --c-*；缺了别名，下面所有
  * 动效规则的色值/宽度都会失效。 */
 body.motion-demo {
+    --s-mono: "Cascadia Mono", "SF Mono", "Roboto Mono", Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+    --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    font: 14px/1.5 var(--s-font);
     --c-max: 1320px;
-    --c-header: var(--s-header, rgba(7, 8, 11, .68));
-    --c-line: var(--s-line, rgba(255, 255, 255, .10));
-    --c-line-strong: var(--s-muted, rgba(255, 255, 255, .16));
-    --c-surface-2: var(--s-chip, rgba(255, 255, 255, .045));
-    --c-surface-solid: var(--s-panel-solid, #0C0E14);
-    --c-hover: var(--s-hover, rgba(255, 255, 255, .05));
-    --c-text: var(--s-text, #F5F7FA);
-    --c-text-2: var(--s-muted, #BAC2CC);
-    --c-text-3: var(--s-dim, #8A929E);
-    --c-text-4: #6E7480;
+    --c-header: var(--kt-header-bg, rgba(7, 8, 11, .68));
+    --c-line: var(--kt-border, rgba(255, 255, 255, .10));
+    --c-line-strong: var(--kt-text-4, rgba(255, 255, 255, .16));
+    --c-surface-2: var(--kt-surface-2, rgba(255, 255, 255, .045));
+    --c-surface-solid: var(--kt-surface-solid, #0C0E14);
+    --c-hover: var(--kt-hover-bg, rgba(255, 255, 255, .05));
+    --c-text: var(--kt-text-1, #F5F7FA);
+    --c-text-2: var(--kt-text-2, #BAC2CC);
+    --c-text-3: var(--kt-text-3, #8A929E);
+    --c-text-4: var(--kt-text-4, #9AA0AC);
     --c-mono: var(--s-mono, Consolas, monospace);
-    --c-pgm: var(--s-red, #E11D2E);
+    --c-pgm: var(--kt-red-bright, #E11D2E);
+    --c-pgm-ink: var(--kt-red-ink, #FF6B78);
+}
+
+/* #597：console.css 的 --s-* 只在 body.studio-demo 下重新赋值，本页没有那层
+   映射，浅色主题里按钮/状态/面板等组件会退回深色默认值（#F5F7FA 文字压在
+   #FAFAFA 面板上只有 1.03:1）。这里一次性把 --s-* 桥到主题令牌，深浅两档
+   都由 theme.css 决定，不再逐条改元素颜色。 */
+html[data-theme] body.motion-demo {
+    --s-red: var(--kt-red-bright);
+    --s-red-deep: #B00016;
+    --s-red-soft: var(--kt-red-soft);
+    --s-red-line: var(--kt-red-line);
+    --s-red-ink: var(--kt-red-ink);
+    --s-ok: var(--kt-success);
+    --s-warn: var(--kt-warning);
+    --s-text: var(--kt-text-1);
+    --s-muted: var(--kt-text-2);
+    --s-dim: var(--kt-text-3);
+    --s-line: var(--kt-border);
+    --s-line-soft: var(--kt-border-2);
+    --s-panel: var(--kt-surface-2);
+    --s-panel-solid: var(--kt-surface-solid);
+    --s-strip: var(--kt-header-bg);
+    --s-header: var(--kt-header-bg);
+    --s-hover: var(--kt-hover-bg);
+    --s-chip: var(--kt-surface-2);
+    --s-key: var(--kt-surface-2);
+    --s-key-border: var(--kt-border);
+    --s-log: var(--kt-surface-2);
+    --s-pvw: var(--kt-text-2);
+    --s-radius: var(--kt-radius);
 }
 
 /* ---------- Demo 顶栏（替代真实 console 的 topbar） ---------- */
@@ -69,7 +103,7 @@ html[data-theme="light"] .demo-brand > .brand-logo--light { display: block; }
     color: var(--c-text-4);
 }
 .demo-brand-copy strong { font-size: 16px; font-weight: 720; white-space: nowrap; }
-.demo-brand-copy small { font-size: 11px; color: var(--c-text-3); white-space: nowrap; }
+.demo-brand-copy small { font-size: 12px; color: var(--c-text-3); white-space: nowrap; }
 
 .demo-variants {
     display: flex;
@@ -96,14 +130,14 @@ html[data-theme="light"] .demo-brand > .brand-logo--light { display: block; }
 .demo-variant:active { transform: scale(.98); }
 .demo-variant b { grid-row: 1 / 3; align-self: center; font: 700 13px var(--c-mono); color: var(--c-text-4); }
 .demo-variant span { font-size: 12px; font-weight: 650; color: var(--c-text-2); }
-.demo-variant small { font-size: 9.5px; color: var(--c-text-4); }
+.demo-variant small { font-size: 12px; color: var(--c-text-4); }
 .demo-variant:hover { border-color: var(--c-line-strong); background: var(--c-hover); }
 .demo-variant[aria-pressed="true"] {
     border-color: var(--c-line-strong);
     background: var(--c-surface-solid);
     box-shadow: 0 6px 16px -12px #000;
 }
-.demo-variant[aria-pressed="true"] b { color: var(--c-pgm); }
+.demo-variant[aria-pressed="true"] b { color: var(--c-pgm-ink); }
 .demo-variant[aria-pressed="true"] span { color: var(--c-text); }
 
 .demo-status { display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -112,7 +146,7 @@ html[data-theme="light"] .demo-brand > .brand-logo--light { display: block; }
     width: min(100%, var(--c-max));
     margin-inline: auto;
     padding: 0 clamp(14px, 2vw, 30px) 9px;
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 1.5;
     color: var(--c-text-3);
 }
@@ -121,7 +155,7 @@ html[data-theme="light"] .demo-brand > .brand-logo--light { display: block; }
     width: min(100%, var(--c-max));
     margin-inline: auto;
     padding: 0 clamp(14px, 2vw, 30px) 9px;
-    font-size: 10.5px;
+    font-size: 12px;
     line-height: 1.5;
     color: var(--c-text-4);
 }
@@ -300,7 +334,7 @@ body[data-motion="C"] .desk-dialog[open] { animation-duration: .16s; }
 }
 @media (max-width: 560px) {
     .demo-brand-copy strong { font-size: 15px; }
-    .demo-caption { font-size: 11px; }
+    .demo-caption { font-size: 12px; }
     .demo-variant small { display: none; }
 }
 
@@ -351,7 +385,7 @@ body[data-motion="C"] .desk-dialog[open] { animation-duration: .16s; }
     text-transform: uppercase; color: var(--c-text-4);
 }
 .control-signal { font-size: 13px; font-weight: 650; }
-.control-note { font-size: 10.5px; color: var(--c-text-3); }
+.control-note { font-size: 12px; color: var(--c-text-3); }
 .control-runtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .runtime-item {
     display: flex; align-items: baseline; gap: 6px; min-width: 0;
@@ -359,14 +393,14 @@ body[data-motion="C"] .desk-dialog[open] { animation-duration: .16s; }
     background: var(--c-surface-2);
 }
 .runtime-label {
-    font-size: 9.5px; letter-spacing: .06em; color: var(--c-text-4); white-space: nowrap;
+    font-size: 12px; letter-spacing: .06em; color: var(--c-text-4); white-space: nowrap;
 }
 .runtime-value {
     max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 12px; font-weight: 600; color: var(--c-text-2);
 }
 .control-actions { display: flex; align-items: center; gap: 8px; }
-.operator { font-size: 11px; color: var(--c-text-3); white-space: nowrap; }
+.operator { font-size: 12px; color: var(--c-text-3); white-space: nowrap; }
 
 /* ---------- 三栏编导台 ---------- */
 .desk {
@@ -413,7 +447,7 @@ body[data-motion="C"] .desk-dialog[open] { animation-duration: .16s; }
 }
 .program-bus .tally { background: var(--c-pgm); }
 .preview-bus .tally { background: #C9CCD2; color: #0C0E14; }
-.bus-state { margin-left: auto; font-size: 10.5px; }
+.bus-state { margin-left: auto; font-size: 12px; }
 .viewport {
     position: relative;
     aspect-ratio: 16 / 9;
@@ -430,7 +464,7 @@ body[data-motion="C"] .desk-dialog[open] { animation-duration: .16s; }
     pointer-events: none;
 }
 .scene-title { font-size: 15px; font-weight: 700; color: #fff; }
-.scene-text { font-size: 11.5px; line-height: 1.45; color: rgba(255, 255, 255, .82); }
+.scene-text { font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, .82); }
 .monitor-state {
     position: absolute; top: 8px; left: 8px;
     margin: 0; font: 700 9px var(--c-mono); letter-spacing: .12em;
@@ -464,10 +498,10 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
 .bus-description { display: grid; gap: 1px; min-width: 0; }
 .bus-description strong { font-size: 12px; font-weight: 650; }
 .bus-description small {
-    font-size: 10px; color: var(--c-text-4);
+    font-size: 12px; color: var(--c-text-4);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.preview-caption { margin-left: auto; font-size: 10px; color: var(--c-text-4); white-space: nowrap; }
+.preview-caption { margin-left: auto; font-size: 12px; color: var(--c-text-4); white-space: nowrap; }
 
 /* ---------- 场景选择 ---------- */
 .cues { display: grid; gap: 8px; }
@@ -503,7 +537,7 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
 }
 .cut-status { display: grid; gap: 1px; min-width: 0; }
 .cut-status strong { font-size: 13px; font-weight: 650; }
-.cut-status .detail { font-size: 10.5px; }
+.cut-status .detail { font-size: 12px; }
 .cut-actions { display: flex; align-items: center; gap: 8px; }
 .rollback-button { min-width: 96px; }
 .take-button { display: inline-flex; align-items: center; gap: 8px; min-width: 132px; padding: 8px 14px; }
@@ -513,7 +547,7 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
     animation: pulse 1.6s ease-in-out infinite;
 }
 .take-button:disabled .take-lamp { background: var(--c-text-4); box-shadow: none; animation: none; }
-.take-label { font-size: 10.5px; font-weight: 600; color: var(--c-text-2); }
+.take-label { font-size: 12px; font-weight: 600; color: var(--c-text-2); }
 
 /* ---------- 现场信息 Tab ---------- */
 .activity { padding: 0; overflow: clip; }
@@ -562,12 +596,12 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
 }
 .channel-icon { display: grid; place-items: center; color: var(--c-text-3); }
 .channel strong { display: block; font-size: 12px; }
-.channel .signal { font-size: 10.5px; }
-.channel-action { min-height: 26px; padding: 2px 8px; font-size: 10.5px; }
-.utility { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--s-line-soft, var(--c-line)); font-size: 11px; }
+.channel .signal { font-size: 12px; }
+.channel-action { min-height: 26px; padding: 2px 8px; font-size: 12px; }
+.utility { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--s-line-soft, var(--c-line)); font-size: 12px; }
 .utility-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.utility-actions .btn { min-height: 26px; padding: 2px 8px; font-size: 10.5px; }
-.safety-note { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; font-size: 10.5px; line-height: 1.5; color: var(--c-text-3); }
+.utility-actions .btn { min-height: 26px; padding: 2px 8px; font-size: 12px; }
+.safety-note { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; font-size: 12px; line-height: 1.5; color: var(--c-text-3); }
 .safety-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .panic-button { color: var(--s-red-ink, #FF6B78); border-color: var(--s-red-line, rgba(225, 29, 46, .42)); }
 .recover-button { color: var(--s-ok, #7EE2A8); }
@@ -578,7 +612,7 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
     background: var(--s-input-bg, var(--c-surface-solid)); color: var(--c-text);
     font: 500 12px/1.5 inherit;
 }
-.speech-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 10.5px; }
+.speech-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .speech-options select {
     padding: 3px 6px; border: 1px solid var(--c-line); border-radius: 6px;
     background: var(--c-surface-solid); color: var(--c-text-2); font: 500 11px inherit;
@@ -590,7 +624,7 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
     width: min(100%, var(--c-max)); margin-inline: auto;
     padding: 8px clamp(14px, 2vw, 30px) 14px;
-    font-size: 10px; color: var(--c-text-4);
+    font-size: 12px; color: var(--c-text-4);
 }
 .foot-brand { font: 700 9.5px var(--c-mono); letter-spacing: .16em; color: var(--c-text-3); }
 .foot-hint { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; }
@@ -634,3 +668,26 @@ body.motion-demo[data-recording="true"] .rec-flag { display: inline-flex; }
     .speech-actions .btn { flex: 1; }
     .scene-title { font-size: 13px; }
 }
+
+/* #530：演示页现场控件按触控档 44×44（不缩字号、不改 DOM）。 */
+body.motion-demo :is(
+    .demo-variant, #demoPlay, #demoReplay, #demoRelease, #demoRollback,
+    #demoTake, #demoAvatarToggle, #demoAudioToggle, #demoCaptionsToggle,
+    #demoRecToggle, #demoPanic, #demoRecover, #demoSay, #demoStop,
+    #kunyuCmdTrigger, #kunyuThemeToggle
+) { min-width: 44px; min-height: 44px; }
+body.motion-demo :is(select, input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+
+/* #597：禁用态不再整块降透明度（.45 会把按钮文字一起压到 2–3:1）；改成
+   文字用次要色、底色/边框仍是禁用外观，命中区与布局不变。 */
+body.motion-demo .btn:disabled {
+    opacity: 1;
+    color: var(--c-text-3);
+    background: var(--c-surface-2);
+    border-color: var(--c-line);
+}
+/* 深色沿用原来的压暗层；浅色改用极淡的中性底，保持原视觉。 */
+html[data-theme="light"] body.motion-demo { --s-log: rgba(24, 24, 27, .035); --s-warn: #A94B08; }
+
+/* #566：动效演示页桌面档按钮真实命中盒 ≥44（伪元素/视觉高度不算）。 */
+body.motion-demo .btn { min-height: 44px; }

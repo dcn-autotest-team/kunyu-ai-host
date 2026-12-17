@@ -11,6 +11,9 @@ from pathlib import Path
 
 from aiohttp import web
 
+from server.home_chat_entry import ENTRY_COOKIE, ENTRY_COOKIE_PROOF
+from server.static_artifacts import mount_web_root
+from server.static_dir_routes import setup_static_dir_routes
 from utils.logger import logger
 from utils.recording import RecordingError
 
@@ -52,6 +55,14 @@ _SECURITY_STATIC_HEADERS = (
     # 页面里大量 inline script；只上不依赖 script-src 的两条指令，避免把整站打死。
     ("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
 )
+# HTML 文档改用 origin-only Referer：同源请求带 origin、跨站只带 origin 不带路径，
+# 既是老浏览器/WebView 入口回退（Referer 白名单）成立的前提，也不泄露文档路径。
+# API 与静态资源继续 no-referrer。
+_DOCUMENT_REFERRER_POLICY = "strict-origin-when-cross-origin"
+# 同站来过的证明：只写在 HTML 文档响应上；HttpOnly 防脚本读取，
+# SameSite=Lax 保证跨站 iframe/子请求不带，第三方页面也无法为本域设置。
+_ENTRY_COOKIE_HEADER = (f"{ENTRY_COOKIE}={ENTRY_COOKIE_PROOF}; Path=/; Max-Age=1800; "
+                        "HttpOnly; SameSite=Lax")
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 _FORM_CONTENT_TYPES = frozenset({"multipart/form-data", "application/x-www-form-urlencoded"})
 # 明确读表单/文件的接口：其余写接口一律要求 application/json。
@@ -169,10 +180,27 @@ def configure_cors(app):
     return cors
 
 
+def _is_html_document(request: web.Request, response: web.StreamResponse) -> bool:
+    """Document response, including FileResponse before its Content-Type is prepared."""
+    if (response.content_type or "").lower() == "text/html":
+        return True
+    return (isinstance(response, web.FileResponse)
+            and Path(request.path).suffix.lower() in {".html", ".htm"})
+
+
 def _apply_security_headers(request: web.Request, response: web.StreamResponse) -> None:
     headers = response.headers
+    is_document = _is_html_document(request, response)
     for key, value in _SECURITY_STATIC_HEADERS:
+        if is_document and key == "Referrer-Policy":
+            continue  # 文档默认值在下面按 is_document 选，避免覆盖处理器显式设置
         headers.setdefault(key, value)
+    if is_document:
+        # 处理器显式给的 no-referrer（如带 token 的分享页）保持权威。
+        headers.setdefault("Referrer-Policy", _DOCUMENT_REFERRER_POLICY)
+        if not any(f"{ENTRY_COOKIE}=" in value
+                   for value in headers.getall("Set-Cookie", ())):
+            headers.add("Set-Cookie", _ENTRY_COOKIE_HEADER)
     raw_hsts = (os.getenv("KUNYU_HSTS_MAX_AGE") or "").strip()
     try:
         hsts = max(0, int(raw_hsts))
@@ -706,9 +734,10 @@ def _is_api_surface(path: str) -> bool:
 def _no_static_entry(directory, url):
     # aiohttp 的 FileResponse 要到 prepare 才决定是否 404。只在明确缺失时
     # 给出方法提示；文件、压缩副本、目录、链接或未知状态交还静态处理器。
+    # url 是挂载点之后的相对路径（根目录传入不含前缀的 raw_path）。
     if "%" in url:  # 编码路径仍由 aiohttp 自行解析
         return False
-    target = directory / url[1:]
+    target = directory / url.lstrip("/")
     try:
         if target.resolve() != target:
             return False
@@ -721,6 +750,75 @@ def _no_static_entry(directory, url):
     except (OSError, RuntimeError, ValueError):
         return False
     return True
+
+
+# 错误页跟随站点主题：显式选择优先，其次跟随系统；无脚本时保持浅色。
+_ERROR_PAGE_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<script>
+try{
+  var t=localStorage.getItem('kunyu_theme');
+  if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches))
+    document.documentElement.dataset.theme='dark';
+}catch(e){}
+</script>
+<style>
+:root{--bg:#F5F5F7;--fg:#3A3A3C;--muted:#6B7280;--card:#FFFFFF;--line:#D4D4D8;--brand:#C8102E;--on-brand:#FFFFFF}
+html[data-theme="dark"]{--bg:#101115;--fg:#E8E9EC;--muted:#9AA0AA;--card:#1A1B20;--line:#3A3C42;--brand:#E11D2E;--on-brand:#FFFFFF}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font:15px/1.7 system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--fg);background:var(--bg)}
+main{width:min(520px,100%);text-align:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px 24px}
+.code{margin:0 0 8px;font-size:40px;font-weight:700;letter-spacing:.02em}
+.msg{margin:0 0 8px}
+.hint{margin:0 0 22px;color:var(--muted);font-size:13px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:120px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<p class="code">__CODE__</p>
+<p class="msg">__MESSAGE__</p>
+<p class="hint">__HINT__</p>
+<div class="actions">
+<a class="btn primary" href="/">返回首页</a>
+<button class="btn" type="button" onclick="if(history.length>1){history.back()}else{location.assign('/')}">返回上一页</button>
+</div>
+</main>
+</body>
+</html>
+"""
+
+
+def _error_page_response(status: int, code: str, message: str,
+                         hint: str) -> web.Response:
+    """页面类错误统一给可读 HTML：跟随主题、有明确下一步（#563）。"""
+    html = (_ERROR_PAGE_HTML
+            .replace("__TITLE__", f"{code} · 鲲语")
+            .replace("__CODE__", code)
+            .replace("__MESSAGE__", message)
+            .replace("__HINT__", hint))
+    return web.Response(
+        status=status,
+        text=html,
+        content_type="text/html",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+def _page_not_found_response() -> web.Response:
+    """页面类未匹配路径的 404：非空 HTML，不让浏览器拿到空体（#508）。"""
+    return _error_page_response(
+        404, "404",
+        "你要访问的页面不存在，可能已被移动或删除。",
+        "检查地址是否完整，或从首页重新进入。",
+    )
 
 
 def _setup_web(app, path):
@@ -739,14 +837,21 @@ def _setup_web(app, path):
             continue
         by_path.setdefault(resource.canonical, []).append(resource)
 
-    root = app.router.add_static('/', path=path)
+    # 目录入口（/tts、/tts/）：目录里有 index 跳转页就 301 到它，没有 index
+    # 的目录维持根静态资源的 403（issue #386）。
+    dir_entries = setup_static_dir_routes(app, path)
+    if dir_entries:
+        logger.info("[STATIC] dir index redirects enabled: %s", ", ".join(dir_entries))
+
+    root = mount_web_root(app, path)
     directory = root.get_info()["directory"]
 
     @web.middleware
     async def static_method_guard(request, handler):
         # 已注册的 GET/HEAD、业务自己的 404、其他静态目录和预检仍走原处理器。
-        if request.match_info.route.resource is root:
-            raw_path = request.rel_url.raw_path
+        on_root = request.match_info.route.resource is root
+        raw_path = request.rel_url.raw_path
+        if on_root:
             resources = by_path.get(raw_path)
             if resources and request.method in {"GET", "HEAD"}:
                 if await asyncio.to_thread(_no_static_entry, directory, raw_path):
@@ -765,19 +870,57 @@ def _setup_web(app, path):
                     {"code": "not_found", "message": "接口不存在"},
                     status=404, headers={"Cache-Control": "no-store"},
                 )
+            if (not resources and not _is_api_surface(raw_path)
+                    and request.method in {"GET", "HEAD"}
+                    and await asyncio.to_thread(_no_static_entry, directory, raw_path)):
+                # 未匹配的页面/静态文件不再落成空体（#508）：aiohttp 的
+                # HTTPNotFound 被渲染成 0 字节 application/octet-stream，浏览器
+                # 判成 ERR_INVALID_RESPONSE。这里给非空 HTML；API 面仍是上面的
+                # JSON 404，正常命中的静态文件继续交给下面的静态处理器。
+                return _page_not_found_response()
+        elif isinstance(request.match_info.route.resource, web.StaticResource):
+            # 独立静态挂载（/event/、/kunyu/ …）独占该前缀，按它自己的目录
+            # 判定：未命中同样给 HTML 404（#508）。FileResponse 到 prepare 才
+            # 404，异常出口兜不住，必须先判。
+            if (request.method in {"GET", "HEAD"}
+                    and not _is_api_surface(raw_path)
+                    and await asyncio.to_thread(
+                        _no_static_entry,
+                        request.match_info.route.resource.get_info()["directory"],
+                        request.match_info.get("filename", ""))):
+                return _page_not_found_response()
+        try:
             response = await handler(request)
-            if isinstance(response, web.FileResponse):
-                # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源
-                # 带 Cache-Control 让 ETag 条件请求真正生效。
-                response.enable_compression()
-                suffix = Path(request.path).suffix.lower()
-                response.headers.setdefault(
-                    "Cache-Control",
-                    "no-cache" if suffix in {".html", ".htm"} else "public, max-age=300",
+        except web.HTTPException as exc:
+            # 预判之外还有主动抛出的 404：压缩副本/备份守卫在打开文件前就
+            # raise HTTPNotFound，同样会落成 0 字节 application/octet-stream
+            # （#508）。这里在异常出口统一兜底：非 API 的 GET/HEAD 一律换成
+            # 非空 HTML；API 面（含业务自己抛的 404）保持原形状，405 等方法
+            # 错误不参与。
+            if (exc.status == 404 and request.method in {"GET", "HEAD"}
+                    and not _is_api_surface(raw_path)):
+                return _page_not_found_response()
+            if (exc.status == 403 and request.method in {"GET", "HEAD"}
+                    and not _is_api_surface(raw_path)
+                    and request.path.endswith("/")):
+                # 目录不提供浏览：给可读 403 与返回入口（#563）。
+                return _error_page_response(
+                    403, "403",
+                    "这个目录不提供浏览。",
+                    "请从首页进入需要的页面，或返回上一页。",
                 )
-                response.headers.setdefault("Vary", "Accept-Encoding")
-            return response
-        return await handler(request)
+            raise
+        if on_root and isinstance(response, web.FileResponse):
+            # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源
+            # 带 Cache-Control 让 ETag 条件请求真正生效。
+            response.enable_compression()
+            suffix = Path(request.path).suffix.lower()
+            response.headers.setdefault(
+                "Cache-Control",
+                "no-cache" if suffix in {".html", ".htm"} else "public, max-age=300",
+            )
+            response.headers.setdefault("Vary", "Accept-Encoding")
+        return response
 
     # app.py 的控制鉴权中间件在外层：未授权请求在进入本守卫前已被 401 拦住。
     app.middlewares.append(static_method_guard)
@@ -825,6 +968,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register host routes: %s", e)
 
+    # 会议归档包（#340）：一场会的纪要/待办/资料/录屏打包下载
+    try:
+        from server.archive_routes import setup_archive_routes
+        setup_archive_routes(app)
+        logger.info("[ARCHIVE] meeting archive package enabled at /api/host/minutes/archive")
+    except Exception as e:
+        logger.warning("[ARCHIVE] failed to register archive routes: %s", e)
+
     # 会议声纹与说话人标签（复用 meeting_host/minutes/meetings.db）
     try:
         from server.voiceprint_routes import setup_voiceprint_routes
@@ -848,6 +999,63 @@ def setup_routes(app):
         logger.info("[KB] meeting knowledge base routes enabled at /api/kb/*")
     except Exception as e:
         logger.warning("[KB] failed to register kb routes: %s", e)
+
+    # 会议术语表/热词（#324）：全局 + 会级覆盖，供 ASR 热词与 KB 同义词召回
+    try:
+        from server.vocab_routes import setup_vocab_routes
+        setup_vocab_routes(app)
+        logger.info("[VOCAB] glossary routes enabled at /api/vocab")
+    except Exception as e:
+        logger.warning("[VOCAB] failed to register vocab routes: %s", e)
+
+    # #328 双语字幕：final 字幕 → LLM 增量翻译（术语表锁定译法，失败降级）
+    try:
+        from server.translate_routes import setup_translate_routes
+        setup_translate_routes(app)
+        logger.info("[TRANSLATE] caption translation enabled at /api/host/caption/translate")
+    except Exception as e:
+        logger.warning("[TRANSLATE] failed to register caption translation route: %s", e)
+
+    # #328 后半：会后双语纪要 GET /api/host/minutes?lang=；只追加最内层中间件，
+    # 无 lang 的请求原样放行，路由仍由 host_routes 注册。
+    try:
+        from server.minutes_lang_routes import setup_minutes_lang_routes
+        setup_minutes_lang_routes(app)
+        logger.info("[MINUTES] bilingual minutes enabled at GET /api/host/minutes?lang=")
+    except Exception as e:
+        logger.warning("[MINUTES] failed to register bilingual minutes: %s", e)
+
+    # #328：公开分享纪要 GET /api/public/minutes/{token}?lang=；token 校验沿用现有 handler。
+    try:
+        from server.public_minutes_lang_routes import setup_public_minutes_lang_routes
+        setup_public_minutes_lang_routes(app)
+        logger.info("[SHARE] public minutes lang enabled at GET /api/public/minutes/{token}?lang=")
+    except Exception as e:
+        logger.warning("[SHARE] failed to register public minutes lang: %s", e)
+
+    # 会前 Brief 只读接口（#333）：资料简报正文 + 文档清单。
+    try:
+        from server.kb_brief_routes import setup_kb_brief_routes
+        setup_kb_brief_routes(app)
+        logger.info("[KB] pre-meeting brief enabled at /api/kb/brief")
+    except Exception as e:
+        logger.warning("[KB] failed to register brief route: %s", e)
+
+    # 会议记忆管理接口（#332）：列表 / 软删 / 恢复 / 结构化写入。
+    try:
+        from server.kb_memory_routes import setup_kb_memory_routes
+        setup_kb_memory_routes(app)
+        logger.info("[KB] meeting memory enabled at /api/kb/memory")
+    except Exception as e:
+        logger.warning("[KB] failed to register memory routes: %s", e)
+
+    # 拒答问题清单只读接口（#344）：/api/kb/open-questions
+    try:
+        from server.kb_open_question_routes import setup_kb_open_question_routes
+        setup_kb_open_question_routes(app)
+        logger.info("[KB] refused-question list enabled at /api/kb/open-questions")
+    except Exception as e:
+        logger.warning("[KB] failed to register open-question route: %s", e)
 
     # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
     try:
@@ -914,6 +1122,22 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[SHOW] failed to register show routes: %s", e)
 
+    # 固定台词缓存状态/手动预热（#346）：独立模块，不占用 show_routes.py。
+    try:
+        from server.fixed_cache_routes import setup_fixed_cache_routes
+        setup_fixed_cache_routes(app)
+        logger.info("[FIXEDCACHE] status/prewarm enabled at /api/show/fixed-cache")
+    except Exception as e:
+        logger.warning("[FIXEDCACHE] failed to register fixed cache routes: %s", e)
+
+    # 音色 A/B 样本刷新持久化（#446）：合成走 8002，写 GET /api/tts/ab 读的 manifest。
+    try:
+        from server.tts_ab_routes import setup_tts_ab_routes
+        setup_tts_ab_routes(app)
+        logger.info("[TTS-AB] sample refresh enabled at /api/tts/ab/refresh")
+    except Exception as e:
+        logger.warning("[TTS-AB] failed to register sample refresh routes: %s", e)
+
     # 会议实例生命周期：权威 instance_id（= 节目会话 id）留档与起停
     try:
         from server.meeting_routes import setup_meeting_routes
@@ -921,6 +1145,14 @@ def setup_routes(app):
         logger.info("[MEETING] lifecycle routes enabled")
     except Exception as e:
         logger.warning("[MEETING] failed to register meeting routes: %s", e)
+
+    # 会议模板与复用（#338）：我的模板只存环节/时长/要点，独立于 meeting_host/
+    try:
+        from server.template_routes import setup_template_routes
+        setup_template_routes(app)
+        logger.info("[TEMPLATE] meeting template routes enabled at /api/templates")
+    except Exception as e:
+        logger.warning("[TEMPLATE] failed to register template routes: %s", e)
 
     from server.history_routes import setup_history_routes
     setup_history_routes(app)

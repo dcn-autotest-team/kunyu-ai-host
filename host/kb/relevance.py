@@ -2,6 +2,7 @@
 import re
 import unicodedata
 
+from host import vocab
 from host.kb.base import default_evidence_chars, default_top_k
 from host.kb.local_pack import content_query, normalize_query, tokens
 
@@ -19,11 +20,21 @@ split_sentences = re.compile(r"(?<=[。！？!?；;])|\n").split
 
 
 class EvidenceQuery:
-    """Require both the requested subject and an answer to the requested field."""
+    """Require both the requested subject and an answer to the requested field.
 
-    def __init__(self, question):
+    ``aliases`` is the meeting glossary's synonym map (#324/#416): the spoken
+    variant must be expanded *before* the subject/field split, otherwise the
+    gate checks spelling the documents never use while BM25 already matched
+    the canonical term and the hit is thrown away.
+    """
+
+    def __init__(self, question, aliases=None):
         raw = normalize_query(question)
-        subject = content_query(question.replace("什么地方", "哪里"))
+        if aliases:
+            raw = vocab.apply_aliases(raw, aliases)
+        # Same alias implementation as the BM25 query (`content_query`), so
+        # retrieval and the gate can never disagree on the canonical spelling.
+        subject = content_query(question.replace("什么地方", "哪里"), aliases=aliases)
         self.field = None
         if _WHEN.search(raw):
             self.field = _TIME_VALUE
@@ -67,24 +78,37 @@ class EvidenceQuery:
         return len(matched)
 
 
-def retrieve_evidence(provider, meeting_id, question, *, top_k=0, max_chars=0):
-    """Use the same bounded candidate set for the director and host Q&A."""
+def retrieve_evidence(provider, meeting_id, question, *, top_k=0, max_chars=0,
+                      aliases=None):
+    """Use the same bounded candidate set for the director and host Q&A.
+
+    ``aliases`` may carry the meeting glossary map the caller already read
+    (#419); ``None`` reads it here so one request cannot fetch it twice.
+    """
     hits = provider.retrieve(meeting_id, question, top_k=top_k or default_top_k(),
                              max_chars=max_chars or default_evidence_chars())
     # Semantic adapters have their own score calibration; lexical overlap
     # would reject legitimate paraphrases. Never compare BM25 with that score.
     if getattr(provider, "name", None) != "local" or not hits:
         return hits
-    query = EvidenceQuery(question)
+    if aliases is None:
+        aliases = vocab.aliases(meeting_id)
+    query = EvidenceQuery(question, aliases)
     # e.g. a schedule names 联调验收 and a separate line names the person
     # responsible for 验收记录. Don't infer that person for *every* 验收.
     anchored = {h.doc_id for h in hits if h.doc_id and query.field is _OWNER
                 and (query.subject in h.section or query.subject in h.text)}
     scored = []
     for hit in hits:
+        # Memory hits are already gated by BM25 confidence plus the recap
+        # route (#332). Applying the field/subject gate here would reject
+        # "上次定了什么" → "上周确定采用方案B" (no shared bigrams).
+        if getattr(hit, "source", "") == "memory":
+            scored.append((1.0, hit))
+            continue
         best = max(query.score(s, allow_short=hit.doc_id in anchored)
                    for s in split_sentences(hit.text))
         if best:
             scored.append((best, hit))
-    # Stable sort: provider order (BM25) breaks ties.
+    # Stable sort: provider order (BM25/route) breaks ties.
     return [hit for _, hit in sorted(scored, key=lambda pair: pair[0], reverse=True)]

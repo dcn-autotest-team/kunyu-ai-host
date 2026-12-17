@@ -1,0 +1,409 @@
+"""Explicit, one-use opening of a rehearsed programme on the existing primary.
+
+No lease acquisition, reservation adoption, input capture, media creation or
+legacy start fallback. An attempt id is a read receipt, never a write token.
+"""
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import sys
+import time
+import uuid
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import unquote
+
+from host.minutes import director as db
+from host.minutes.store import close_meeting, meeting_now_iso
+from server import meeting_routes as meetings, meeting_session, programme_routes
+from server.rehearsal_plan import REHEARSAL_READER, PlanCorrupt, valid_actor
+from server.session_manager import session_manager
+from tts.voice_guard import clean_voice
+from utils.logger import logger
+from utils.storage import data_root
+
+
+PATH = "/api/show/rundown/start"
+IDENTITY = {"plan_version", "rundown_id", "plan_sha256"}
+FIELDS = IDENTITY | {"lease_id", "actor", "expected_revision", "capture", "start_token"}
+TOKEN_TTL = 60
+MAX_SAFE = 2**53 - 1
+
+
+class Refused(Exception):
+    """A definite refusal, before publication or speech."""
+
+
+def identity(values):
+    rid, version, digest = (values.get(k) for k in ("rundown_id", "plan_version", "plan_sha256"))
+    if not (db.match(db.RUNDOWN, rid) and db.integer(version, 1, MAX_SAFE)
+            and isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest)):
+        raise ValueError
+    return dict(rundown_id=rid, plan_version=version, plan_sha256=digest)
+
+
+def read_plan(record, expected):
+    if (not record or record.get("meeting_key") != "" or record["version"] != expected["plan_version"]
+            or record["rundown_id"] != expected["rundown_id"]):
+        raise Refused("plan_changed")
+    plan = record["plan"]
+    raw = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if hashlib.sha256(raw.encode()).hexdigest() != expected["plan_sha256"]:
+        raise Refused("plan_changed")
+    portable = {k: v for k, v in plan.items() if k not in ("stage_host", "stage_presenter")}
+    try:
+        serialized = db.clean_plan(portable)
+    except ValueError as exc:
+        raise Refused("plan_changed") from exc
+    active = [cue for cue in portable["cues"] if cue["minutes"] > 0]
+    if (not active or active[0]["kind"] != "fixed" or active[0].get("deck")
+            or not active[0]["content"].strip()):
+        raise Refused("first_cue")
+    agenda = [dict(id=c["id"], title=c["title"], minutes=c["minutes"], type=c["kind"],
+                   owner=c["owner"], speaker=c["owner"], script=c["content"]) for c in active]
+    return plan, agenda, serialized
+
+
+def voice_source(catalogue, voice):
+    """Match the provider's preset/upload distinction, never display text.
+
+    Curated uploads also need an independent deployment seed record. Neither
+    the advertised name nor free-form uploaded metadata grants permission.
+    """
+    if (not isinstance(catalogue, dict) or not isinstance(catalogue.get("voices"), list)
+            or not isinstance(catalogue.get("uploaded_voices"), list)):
+        raise Refused("voice_unverified")
+    presets, uploads = catalogue["voices"], catalogue["uploaded_voices"]
+    if (any(not isinstance(n, str) or not n.strip() for n in presets)
+            or any(not isinstance(u, dict) or not isinstance(u.get("name"), str)
+                   or not u["name"].strip() for u in uploads)):
+        raise Refused("voice_unverified")
+    aliases = [v for v in presets if v.strip().casefold() == voice.casefold()]
+    matching = [u for u in uploads if u["name"].strip().casefold() == voice.casefold()]
+    if (aliases and aliases != [voice]) or len(matching) > 1:
+        raise Refused("voice_unverified")
+    if not matching:
+        if aliases:
+            return "preset"
+        raise Refused("voice_unverified")
+    item = matching[0]
+    consent = item.get("consent")
+    if item["name"] != voice or not isinstance(consent, str) or not consent.strip():
+        raise Refused("voice_unverified")
+    # See scripts/seed_{aishell,fleurs}_voices.py and web/manage.html.
+    source = re.fullmatch(r"consent_seed_(aishell|fleurs)_[0-9]+", consent)
+    if not source:
+        raise Refused("voice_restricted")
+    try:
+        folder = data_root(Path(__file__).resolve().parents[1] / "data") / "voice-seeds"
+        manifest = folder / ("aishell/seeds.json" if source[1] == "aishell" else "seeds.json")
+        seed = json.loads(manifest.read_text(encoding="utf-8"))
+        records = [v for v in seed["voices"] if v["name"] == voice]
+        if (seed["consent"] != consent or len(records) != 1 or records[0].get("status") not in (None, "ok")):
+            raise Refused("voice_unverified")
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError) as exc:
+        raise Refused("voice_unverified") from exc
+    return consent
+
+
+async def check_voice(proof):
+    base, voice = proof[-2:]
+    catalogue = await programme_routes._voice_catalogue(base)
+    return await asyncio.to_thread(voice_source, catalogue, voice)
+
+
+def observe(app, owner, expected, plan, first, *, dispatch=False):
+    """Capture only scalars, never retain a media session or socket in a ticket."""
+    from server import show_routes as show
+    state, bridge = show.get_show_state(app), app[show.SHOW_STAGE]
+    snap = state.snapshot()
+    lease = state.active_lease()
+    if not lease or (lease["id"], lease["actor"]) != owner:
+        raise Refused("lease_changed")
+    meeting = snap["meeting"]
+    if not dispatch and (meeting.get("running") or meeting.get("state") in (
+            "starting", "discussing", "live", "closing") or meeting.get("phase") == "starting"):
+        raise Refused("meeting_changed")
+    screen = snap["stage"]
+    vp = screen.get("viewport") or {}
+    avatar = snap["avatar"]
+    video = avatar["video"]
+    sid = state.presented_stage_sid()
+    view = snap["program"]
+    binding = view.get("data") or {}
+    rtc = app.get("rtc_manager")
+    current = session_manager.get_session(sid) if sid else None
+    if not (state.stage_heartbeat()[0] and bridge.online() and bridge.media_key
+            and bridge.stage_owner and sid and current is not None
+            and rtc.current_program_session() == sid and avatar["sessionid"] == sid
+            and screen["applied_revision"] == snap["revision"]
+            and screen["last_seen_age_sec"] is not None and screen["last_seen_age_sec"] <= 4.5
+            and getattr(bridge, "opening_ack", None) == (bridge.media_key, sid, snap["revision"])
+            and avatar["desired"] == "connected" and avatar["conn"] == "connected"
+            and not avatar["stalled"] and (dispatch or not avatar["speaking"])
+            and vp.get("visible") is True and db.integer(vp.get("width"), 1, MAX_SAFE)
+            and db.integer(vp.get("height"), 1, MAX_SAFE)
+            and video["presented"] and video["width"] > 2 and video["height"] > 2
+            and video["frames"] > 0 and db.integer(video.get("last_frame_age_ms"), 0, 2500)
+            and not snap["audio"]["muted"] and screen["output_local_muted"] is False
+            and view["scene"] == "avatar_live" and not snap["graphic"].get("program")
+            and not state._pending_host_cut and snap["mode"] == "live"):
+        raise Refused("stage_unready")
+    if (binding.get("rundown_id", expected["rundown_id"]) != expected["rundown_id"]
+            or binding.get("cue_id", first) != first):
+        raise Refused("first_cue")
+    presenter = snap["display"]["presenter"]
+    pair = plan.get("stage_host")
+    opt = getattr(current, "opt", None)
+    native = getattr(opt, "avatar_id", None)
+    # programme_voice records the setting at build, not what is audible.
+    # Explicit refaudio and per-line HOST_TTS_VOICE can independently override it.
+    voice = getattr(opt, "REF_FILE", None)
+    fixed = os.getenv("HOST_TTS_VOICE", "").strip()
+    loaded = getattr(sys.modules.get("host.brain"), "TTS_VOICE", fixed)
+    if (not isinstance(voice, str) or not voice or clean_voice(voice) != voice
+            or voice != getattr(opt, "programme_voice", None)
+            or fixed and fixed != voice or loaded and loaded != voice):
+        raise Refused("host_changed")
+    if voice.casefold().startswith("zh_spark_") or voice.casefold() in {"zh_f5_basic", "yanwh", "lele"}:
+        raise Refused("voice_restricted")
+    base = str(getattr(app.get("opt"), "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
+    if not base or str(getattr(opt, "TTS_SERVER", base) or base).rstrip("/") != base:
+        raise Refused("voice_unverified")
+    if ("stage_presenter" in plan and plan["stage_presenter"] != presenter
+            or "stage_host" in plan and (not isinstance(pair, dict)
+            or set(pair) != {"avatar_id", "voice"} or pair["voice"] != voice
+            or not pair["avatar_id"] or "stage_presenter" not in plan
+            or pair["avatar_id"] != (native if presenter == "native" else presenter))):
+        raise Refused("host_changed")
+    return (snap["revision"], sid, id(current), id(bridge.stage_ws), bridge.media_key,
+            bridge.stage_owner, state.avatar_intent_revision, state._cue_epoch,
+            snap["lease"]["control_run"], presenter, native, base, voice)
+
+
+def register(brain, registry, expected, actor, serialized, revision, verify):
+    """No event-loop interleaving between final guard and publication.
+
+    All preparation, schema setup and media checks are off-loop. Take a
+    non-waiting SQLite write lock and INSERT (never upsert a previous run).
+    Registry failure rolls both rows back. A partial file commit is marked
+    failed, never treated as a successful meeting or replayed.
+    """
+    store = brain.minutes_engine.store
+    key = store.meeting_key
+    record = None
+    with closing(sqlite3.connect(str(store.db_path), timeout=0, isolation_level=None)) as con:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            verify()
+            stamp = meeting_now_iso()
+            con.execute("""INSERT INTO meetings(meeting_key,meeting_id,title,status,started_at,
+                agenda_json,session_dir,created_at,updated_at) VALUES(?,?,?,'live',?,?,?,?,?)""",
+                (key, brain.meeting_id, brain.agenda[0]["title"], stamp,
+                 db.compact(brain.agenda), str(store.session_dir), stamp, stamp))
+            con.execute("""INSERT INTO meeting_director(meeting_key,version,rundown_id,plan_json,
+                program_revision,program_json) VALUES(?,1,?,?,?,?)""",
+                (key, expected["rundown_id"], serialized, revision, db.compact({"scene": "avatar_live"})))
+            record = registry.create(instance_id=brain.meeting_id, program_session_id=brain.sessionid,
+                                     agenda=brain.agenda, event=brain.event, host=actor)
+            verify()
+            con.commit()
+        except BaseException:
+            con.rollback()
+            if record:
+                registry.close(brain.meeting_id, state="failed")
+            raise
+    return record
+
+
+def setup(app):
+    from server import show_routes as show
+    tickets, receipts, running = {}, {}, set()
+
+    def reply(**data):
+        return show._no_store({"code": 0, "data": data})
+
+    def denied(reason, status=409):
+        return show._no_store({"code": reason, "message": "开场条件已变化，请先核对。"}, status)
+
+    def dependencies():
+        rtc = app.get("rtc_manager")
+        if (not callable(getattr(rtc, "current_program_session", None))
+                or meetings.LIFECYCLE_LOCK not in app or not app.get(meetings.REGISTRY_KEY)
+                or os.getenv("HOST_MINUTES_RESUME_DIR")
+                or os.getenv("HOST_MINUTES_DISABLED", "").strip().lower() in ("1", "true", "yes", "on")):
+            raise Refused("unsupported")
+        return app[meetings.LIFECYCLE_LOCK], app[meetings.REGISTRY_KEY], app[REHEARSAL_READER][0]
+
+    async def inspect_plan(expected, owner):
+        lock, registry, store = dependencies()
+        if lock.locked() or store._lock.locked():
+            raise Refused("busy")
+        record = await store.load(expected["rundown_id"], "")
+        plan, agenda, _ = read_plan(record, expected)
+        if await asyncio.to_thread(registry.active) is not None:
+            raise Refused("meeting_changed")
+        state = show.get_show_state(app)
+        proof = observe(app, owner, expected, plan, agenda[0]["id"])
+        prior = state._host_meeting_stamp()
+        source = await check_voice(proof)
+        if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"]) != proof:
+            raise Refused("stage_unready")
+        if len(tickets) >= 128:
+            raise Refused("busy")
+        token, attempt = secrets.token_urlsafe(32), uuid.uuid4().hex
+        tickets[token] = (time.monotonic() + TOKEN_TTL, expected, owner, proof,
+                          prior, source, attempt)
+        return reply(supported=True, ready=True, capture=["none"], reason="", start_token=token,
+                     expected_revision=proof[0], attempt_id=attempt)
+
+    async def start(ticket, receipt):
+        deadline, expected, owner, proof, prior, source, _ = ticket
+        try:
+            lock, registry, store = dependencies()
+            if lock.locked() or store._lock.locked():
+                raise Refused("busy")
+            async with lock, store._lock:
+                record = await asyncio.to_thread(store._load_sync, expected["rundown_id"])
+                plan, agenda, serialized = read_plan(record, expected)
+                state = show.get_show_state(app)
+
+                def verify():
+                    if time.monotonic() >= deadline or state._host_meeting_stamp() != prior:
+                        raise Refused("meeting_changed")
+                    if observe(app, owner, expected, plan, agenda[0]["id"]) != proof:
+                        raise Refused("stage_unready")
+
+                verify()
+                from host.runner import runner
+                if runner._meeting_live() or await asyncio.to_thread(registry.active) is not None:
+                    raise Refused("meeting_changed")
+                event = {"rundown_id": expected["rundown_id"], "plan_sha256": expected["plan_sha256"]}
+                instance = uuid.uuid4().hex
+                try:
+                    brain = await asyncio.to_thread(runner.prepare_playback, proof[1], agenda, instance, event)
+                except ValueError as exc:
+                    raise Refused("stage_unready") from exc
+                try:
+                    verify()
+                    if await check_voice(proof) != source:
+                        raise Refused("voice_unverified")
+                    if await asyncio.to_thread(registry.active) is not None:
+                        raise Refused("meeting_changed")
+                    # Also catch a previously cancelled save's worker completing
+                    # after we took the plan lock. Never substitute the newer plan.
+                    latest = await asyncio.to_thread(store._load_sync, expected["rundown_id"])
+                    if latest != record:
+                        raise Refused("plan_changed")
+                    live_record = None
+
+                    def register_run():
+                        nonlocal live_record
+                        live_record = register(brain, registry, expected, owner[1], serialized, proof[0], verify)
+
+                    def opening_guard():
+                        try:
+                            return (runner.brain is brain and brain.sessionid == proof[1]
+                                    and brain.state == "discussing" and brain.current == 0
+                                    and brain._cue_epoch == 0 and not brain._standby and not brain._muted
+                                    and observe(app, owner, expected, plan, agenda[0]["id"], dispatch=True) == proof)
+                        except Exception:
+                            return False
+
+                    try:
+                        if not runner.install_playback(brain, register_run, opening_guard):
+                            raise Refused("busy")
+                    except Exception:
+                        if live_record is not None:
+                            # Startup failed after publication. Record only this new
+                            # instance as failed, never issue a closing announcement.
+                            saved = brain.minutes_engine.store
+                            try:
+                                await asyncio.to_thread(registry.close, instance, state="failed")
+                            finally:
+                                await asyncio.to_thread(close_meeting, saved.meeting_key, db_path=saved.db_path)
+                        raise
+                finally:
+                    if runner.brain is not brain:
+                        brain.release_speech_worker()
+                receipt.update(state="started", started=True, stage_confirmed=True, instance_id=instance,
+                               meeting_key=brain.minutes_engine.store.meeting_key)
+                await meetings._publish_meeting(app, live_record, running=True, state="discussing")
+                return reply(**receipt)
+        except Refused as exc:
+            receipt.update(state="declined", reason=str(exc))
+            return denied(str(exc))
+        except Exception:
+            if receipt["state"] == "pending":
+                receipt.update(state="unknown")
+            logger.exception("[SHOW] cannot establish the result of a guarded opening")
+            return denied("unknown", 503)
+
+    async def handler(req):
+        if not show._authorized(req):
+            return show._unauthorized()
+        now = time.monotonic()
+        # Expiration before POST is a certain refusal. Differentiate this
+        # from a consumed POST whose receipt may have been lost in transit.
+        for key in [key for key, ticket in tickets.items() if ticket[0] <= now]:
+            _, target, _, _, _, _, attempt = tickets.pop(key)
+            receipts[attempt] = dict(target, state="declined", reason="expired")
+        while len(receipts) > 256:
+            receipts.pop(next(iter(receipts)))
+        try:
+            if req.method == "GET":
+                if set(req.query) != IDENTITY or len(req.query) != len(IDENTITY):
+                    raise ValueError
+                expected = identity({**req.query, "plan_version": int(req.query["plan_version"])})
+                if "X-Show-Attempt" in req.headers:
+                    receipt = receipts.get(req.headers["X-Show-Attempt"])
+                    if not receipt or any(receipt[k] != v for k, v in expected.items()):
+                        return reply(state="unknown")
+                    if receipt["state"] == "started":
+                        ctx = meeting_session.live_context()
+                        if (not ctx or ctx[2] != receipt["meeting_key"]
+                                or ctx[0].meeting_id != receipt["instance_id"]):
+                            return reply(state="changed")
+                    return reply(**receipt)
+                owner = req.headers.get("X-Show-Lease"), unquote(req.headers.get("X-Show-Actor", ""))
+                if not owner[0] or not valid_actor(owner[1]):
+                    raise Refused("lease_changed")
+                return await inspect_plan(expected, owner)
+
+            raw = bytearray()
+            async for part in req.content.iter_chunked(2048):
+                raw.extend(part)
+                if len(raw) > 4096:
+                    return denied("too_large", 413)
+            p = json.loads(raw)
+            if (not isinstance(p, dict) or set(p) != FIELDS or p["capture"] != "none"
+                    or not isinstance(p["start_token"], str)
+                    or not db.integer(p["expected_revision"], 0, MAX_SAFE)):
+                raise ValueError
+            expected = identity(p)
+            ticket = tickets.pop(p["start_token"], None)
+            if ticket is None:
+                return denied("unknown")
+            _, target, owner, proof, _, _, attempt = ticket
+            receipt = receipts[attempt] = dict(target, state="pending")
+            if (target != expected or (p["lease_id"], p["actor"]) != owner
+                    or p["expected_revision"] != proof[0]):
+                receipt.update(state="declined", reason="changed")
+                return denied("changed", 422)
+            # Client timeout/disconnect must not release lifecycle ownership
+            # while a worker is still preparing the brain. Never replay POST.
+            task = asyncio.create_task(start(ticket, receipt))
+            running.add(task)
+            task.add_done_callback(running.discard)
+            return await asyncio.shield(task)
+        except Refused as exc:
+            return reply(supported=str(exc) != "unsupported", ready=False, reason=str(exc))
+        except (ValueError, RecursionError, PlanCorrupt):
+            return denied("invalid", 400)
+
+    app.router.add_get(PATH, handler, allow_head=False)
+    app.router.add_post(PATH, handler)

@@ -75,6 +75,35 @@ def _authorized(request: web.Request) -> bool:
 def _json(payload, status: int = 200) -> web.Response:
     return web.json_response(payload, status=status, headers={"Cache-Control": "no-store"})
 
+ACTOR_UNKNOWN = "unknown"
+
+
+def _source_address(request: web.Request) -> str:
+    forwarded = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return forwarded or str(request.remote or "").strip()
+
+
+def _resolve_actor(request: web.Request, body: Any = None) -> tuple[str, str]:
+    """解析写操作者，绝不返回空串。
+
+    顺序：请求体 ``actor`` → ``X-Show-Actor`` 头 → 来源地址
+    （``X-Forwarded-For`` 首跳或 socket 对端）→ ``unknown``。控制令牌是共享
+    的、没有账号身份；旧页面（如编导台「一键调音」）不带 actor 时用来源地址
+    兜底，``updated_by`` 至少能指向哪台机器改的，而不是静默空串。
+    """
+    raw = body.get("actor") if isinstance(body, dict) else None
+    actor = str(raw or "").strip()[:programme_state.MAX_ACTOR_LEN]
+    if actor:
+        return actor, "body"
+    actor = str(request.headers.get("X-Show-Actor") or "").strip()[
+        :programme_state.MAX_ACTOR_LEN]
+    if actor:
+        return actor, "header"
+    remote = _source_address(request)
+    if remote:
+        return ("ip:" + remote)[:programme_state.MAX_ACTOR_LEN], "remote"
+    return ACTOR_UNKNOWN, "fallback"
+
 
 async def get_programme(request: web.Request) -> web.Response:
     data = await asyncio.to_thread(programme_state.load)
@@ -83,9 +112,8 @@ async def get_programme(request: web.Request) -> web.Response:
     return _json({"code": 0, "data": data})
 
 
-async def _known_voices(request: web.Request) -> list[str] | None:
-    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
-    base = _tts_base(request)
+async def _voice_catalogue(base: str) -> dict | None:
+    """只读服务端音色目录，保留上传来源；不可达不推断默认值。"""
     if not base:
         return None
     try:
@@ -99,6 +127,14 @@ async def _known_voices(request: web.Request) -> list[str] | None:
         logger.warning("[PROGRAMME] voice lookup failed: %s", type(exc).__name__)
         return None
     if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
+        return None
+    return payload
+
+
+async def _known_voices(request: web.Request) -> list[str] | None:
+    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
+    payload = await _voice_catalogue(_tts_base(request))
+    if payload is None:
         return None
     names = [name for name in payload["voices"] if isinstance(name, str) and name.strip()]
     # 与 /api/host/voices 一致：克隆音色可能仅列在 uploaded_voices。
@@ -164,7 +200,10 @@ async def set_programme(request: web.Request) -> web.Response:
             or expected_version < 0):
         return _json({"code": "invalid",
                       "message": "expected_version must be a non-negative integer"}, 400)
-    actor = str(body.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
+    actor, actor_source = _resolve_actor(request, body)
+    if actor_source != "body":
+        logger.warning("[PROGRAMME] actor missing in POST /api/programme; "
+                       "attributed to %s (%s)", actor, actor_source)
     try:
         async with PROGRAMME_WRITE_LOCK:
             data = await asyncio.to_thread(
@@ -197,9 +236,34 @@ async def _tts_profile(request: web.Request) -> tuple[str, str, int]:
     return _tts_base(request), voice, data.get("updated_at", 0)
 
 
-async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0) -> tuple[bytes, str, str]:
-    """按节目音色合成 WAV，音色只能来自 /api/programme + 服务端默认值。"""
+async def _rehearsal_voice(request: web.Request, ref: object) -> str:
+    """Only an authorized, saved rehearsal version may supply a local voice."""
+    from server.rehearsal_plan import REHEARSAL_READER, PlanCorrupt, valid_rundown_id
+    reader = request.app.get(REHEARSAL_READER)
+    if not reader or not reader[1](request):
+        raise SynthError(403, "forbidden", "请从已授权的编导台试听本场主持人。")
+    if not isinstance(ref, dict) or not valid_rundown_id(ref.get("rundown_id")) or (
+            type(ref.get("version")) is not int or ref["version"] < 1):
+        raise SynthError(400, "invalid", "请重新载入本场彩排。")
+    try:
+        record = await reader[0].load(ref["rundown_id"], "")
+    except (PlanCorrupt, OSError) as exc:
+        raise SynthError(503, "unavailable", "暂时读不到彩排，请稍后重试。") from exc
+    plan = (record or {}).get("plan") or {}
+    host = plan.get("stage_host")
+    if (not record or record.get("rundown_id") != ref["rundown_id"] or record["version"] != ref["version"]
+            or plan.get("schema") != "kunyu-kickoff-plan/1" or not isinstance(host, dict)
+            or not isinstance(host.get("voice"), str)):
+        raise SynthError(409, "plan_changed", "彩排已更新，请重新载入本场节目单。")
+    return host["voice"]
+
+
+async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0,
+                     rehearsal=None) -> tuple[bytes, str, str]:
+    """只读服务端节目音色；显式彩排引用使用该版本保存的音色，不写公共设置。"""
     base, voice, _ = await _tts_profile(request)
+    if rehearsal is not None:
+        voice = await _rehearsal_voice(request, rehearsal)
     if not base:
         raise SynthError(503, "unavailable", "TTS_SERVER 未配置")
 
@@ -243,7 +307,7 @@ async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_byt
     return audio, voice, ctype.split(";")[0].strip() or "audio/wav"
 
 
-async def preview_tts(request: web.Request) -> web.Response:
+async def preview_tts(request: web.Request) -> web.StreamResponse:
     """用当前节目音色合成一段试听音频。
 
     议程彩排页不再用浏览器自带的中文语音：勾选试听后由这里按节目音色合成，
@@ -266,7 +330,16 @@ async def preview_tts(request: web.Request) -> web.Response:
         }, 400)
 
     try:
-        audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT)
+        if (body.get("home_audio") == "pcm-v1" and "rehearsal" not in body
+                and len(text) <= 64 and getattr(request.app.get("opt"), "tts", "") == "omnitts"):
+            from server.home_voice_chat import stream_preview
+            base, voice, _ = await _tts_profile(request)
+            if base:
+                checked = await _checked_voice(request, voice)
+                streamed = await stream_preview(request, text, checked)
+                if streamed is not None:
+                    return streamed
+        audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT, rehearsal=body.get("rehearsal"))
     except SynthError as exc:
         return _json({"code": exc.code, "message": exc.message}, exc.status)
     return web.Response(
@@ -322,7 +395,7 @@ async def agenda_video(request: web.Request) -> web.Response:
         }, 429)
     async with lock:
         try:
-            audio, voice, _ctype = await _synth_wav(request, text, _AGENDA_TTS_TIMEOUT)
+            audio, voice, _ctype = await _synth_wav(request, text, _AGENDA_TTS_TIMEOUT, rehearsal=body.get("rehearsal"))
         except SynthError as exc:
             return _json({"code": exc.code, "message": exc.message}, exc.status)
 
@@ -362,6 +435,15 @@ async def agenda_video(request: web.Request) -> web.Response:
 def setup_programme_routes(app: web.Application) -> None:
     from server.copy_assist import setup_copy_assist
     from server.home_voice_chat import setup_home_voice_chat
+    from server.voice_design import setup_voice_design
+    from server.studio_routes import setup_studio
+    def studio_busy():
+        from server.show_routes import SHOW_STATE
+        state = app.get(SHOW_STATE)
+        return _meeting_is_live() or bool(state and state.snapshot()["meeting"].get("running"))
+
+    setup_studio(app, studio_busy, _tts_profile, PROGRAMME_WRITE_LOCK)
+    setup_voice_design(app, _authorized, studio_busy)
     setup_copy_assist(app, _authorized)
     setup_home_voice_chat(app, _authorized, _control_token)
     app[AGENDA_VIDEO_LOCK] = asyncio.Lock()

@@ -186,6 +186,32 @@
     }
     busy=false;report=view===owner?(failed.length?failed.join('；'):'文档已添加，尚未上屏。'):'';renderList();renderEditor();
   }
+
+  async function deleteDeck(d){
+    if(busy)return;
+    const title=String((labels.get(d)&&labels.get(d).title)||d.title||'未命名文稿');
+    if(typeof window.confirm==='function'&&!window.confirm('删除《'+title+'》？删除后无法恢复。'))return;
+    const token=(()=>{try{return localStorage.getItem('kunyu_control_token_v1')||''}catch{return ''}})();
+    const headers={};if(token)headers['X-Control-Token']=token;
+    busy=true;report='正在删除《'+title+'》…';renderList();
+    const drop=()=>{
+      decks=decks.filter(x=>x.id!==d.id);
+      prepared=prepared.filter(x=>x.id!==d.id);
+      if(selected===itemKey(d))selected='';
+      persist();
+    };
+    try{
+      const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),{method:'DELETE',headers});
+      let body=null;try{body=await res.json()}catch{}
+      if(res.status===200){drop();report='已删除《'+title+'》'}
+      else if(res.status===404){drop();report='这份文稿已被删除，列表已刷新'}
+      else if(res.status===409){report=String(body?.message||'该文稿仍在使用，请先撤下或切换后再删除。')}
+      else if(res.status===503){report='暂时无法确认该文稿是否正在使用，请稍后重试。'}
+      else if(res.status===401){report='请设置编导控制令牌后再删除'}
+      else {report=String(body?.message||('删除失败（HTTP '+res.status+'）'))}
+    }catch{report='网络连接中断，未能删除，请重试'}
+    busy=false;renderList();renderEditor();
+  }
   function relink(key, Cue){
     const d=decks.find(x=>itemKey(x)===key);
     if(!d||!Cue)return;
@@ -246,13 +272,18 @@
     const state=el('span','');state.className='doc-state';state.hidden=true;badges.append(state);
     file.append(thumb,main,badges);
     row.append(file);
+    const side=el('span','');side.className='doc-side';
     if(view.grouped&&!d.prepared&&view.cues.length){
       const sel=el('select');sel.className='deck-relink';sel.setAttribute('aria-label','关联到环节：'+info.title);sel.title='归属环节';
       for(const c of view.cues)sel.add(new Option(c.title,c.id,false,c.id===d.cueId));
       if(!view.cues.some(c=>c.id===d.cueId))sel.add(new Option(d.cueTitle||'其他环节','',false,true));
       sel.onchange=()=>{const Cue=view.cues.find(c=>c.id===sel.value);if(Cue)relink(itemKey(d),Cue)};
-      row.append(sel);
+      side.append(sel);
     }
+    const del=btn('删除',()=>deleteDeck(d));del.className='doc-delete';
+    del.setAttribute('aria-label','删除 '+info.title);
+    side.append(del);
+    row.append(side);
     return row;
   }
   function groupHead(title,meta,count,index){

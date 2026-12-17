@@ -45,19 +45,19 @@
     .topline { height: 3px; background: var(--red); }
     .pf-icon { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-    .pf-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
-    .pf-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; flex-wrap: wrap; }
-    .pf-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; }
+    .pf-header { background: var(--card); border-bottom: 1px solid var(--line); }
+    .pf-nav { display: flex; align-items: center; justify-content: space-between; gap: 20px 12px; padding: 11px 0; flex-wrap: wrap; }
+    .pf-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; min-height: 44px; margin-block: -6px; }
     .pf-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
     .pf-brand-divider { width: 1px; height: 30px; background: var(--line); flex: 0 0 auto; }
     .pf-brand-text { display: flex; flex-direction: column; gap: 0; }
-    .pf-brand-eyebrow { color: var(--zinc-500); font-size: 9px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; line-height: 1.2; }
+    .pf-brand-eyebrow { color: var(--zinc-500); font-size: 12px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; line-height: 1.2; }
     .pf-brand-title { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.3; }
     .pf-nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .pf-btn {
         display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-        height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
-        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 600;
+        min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--card); color: var(--zinc-700); font-size: 12px; font-weight: 600;
         text-decoration: none; cursor: pointer; white-space: nowrap;
     }
     .pf-btn:hover { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
@@ -67,13 +67,14 @@
     .pf-btn[disabled] { opacity: .55; cursor: not-allowed; }
 
     .pf-event { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 6px 0 16px; flex-wrap: wrap; }
-    .pf-eyebrow { color: var(--red-dark); font-size: 10px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; }
+    .pf-eyebrow { color: var(--red-dark); font-size: 12px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; }
+    html[data-theme="dark"] .pf-eyebrow { color: var(--kt-red-ink, #FF6B78); }
     .pf-title { margin: 3px 0 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.03em; }
     .pf-sub { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
     .pf-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .pf-select {
-        height: 34px; min-width: 220px; max-width: 100%; padding: 0 30px 0 10px;
-        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; color: var(--ink);
+        height: 44px; min-width: 220px; max-width: 100%; padding: 0 30px 0 10px;
+        border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
     }
     .pf-select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
 
@@ -81,54 +82,72 @@
         display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
         margin: 6px 0 16px;
     }
-    .pf-stat { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
-    .pf-stat-label { color: var(--zinc-500); font-size: 10px; letter-spacing: .1em; font-weight: 650; text-transform: uppercase; }
+    .pf-stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+    .pf-stat-label { color: var(--zinc-500); font-size: 12px; letter-spacing: .1em; font-weight: 650; text-transform: uppercase; }
     .pf-stat-value { margin-top: 2px; font-size: 24px; font-weight: 700; line-height: 1.15; }
     .pf-stat-value.is-ok { color: var(--ok); }
     .pf-stat-value.is-warn { color: var(--warn); }
     .pf-stat-value.is-bad { color: var(--bad); }
-    .pf-stat-note { margin-top: 2px; color: var(--zinc-500); font-size: 11px; }
+    .pf-stat-note { margin-top: 2px; color: var(--zinc-500); font-size: 12px; }
 
     .pf-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .95fr); gap: 14px; align-items: start; }
     .pf-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-    .pf-card { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+    .pf-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
     .pf-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
     .pf-card-title { margin: 0; font-size: 13px; font-weight: 700; }
-    .pf-card-note { color: var(--zinc-500); font-size: 11px; }
+    .pf-card-note { color: var(--zinc-500); font-size: 12px; }
     .pf-card-body { padding: 8px 14px 12px; }
 
     .pf-row {
-        display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px;
+        display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px;
         padding: 9px 0; border-bottom: 1px dashed var(--line); align-items: start;
     }
     .pf-row:last-child { border-bottom: none; }
     .pf-badge {
         display: inline-flex; align-items: center; justify-content: center;
-        height: 21px; padding: 0 8px; border-radius: 999px; font-size: 10px;
+        height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px;
         font-weight: 700; letter-spacing: .06em;
     }
     .pf-badge.is-ok { color: var(--ok); background: var(--ok-bg); border: 1px solid #BBF7D0; }
     .pf-badge.is-warn { color: var(--warn); background: var(--warn-bg); border: 1px solid #FDE68A; }
     .pf-badge.is-bad { color: var(--bad); background: var(--bad-bg); border: 1px solid #FECACA; }
     .pf-row-label { font-weight: 650; color: var(--ink); }
-    .pf-row-detail { color: var(--zinc-500); font-size: 11.5px; word-break: break-word; }
+    .pf-row-detail { color: var(--zinc-500); font-size: 12px; word-break: break-word; }
     .pf-row-detail.is-bad { color: var(--bad); }
     .pf-row-detail.is-warn { color: var(--warn); }
+    .pf-tech { margin-top: 4px; }
+    .pf-tech summary {
+        display: flex; align-items: center; min-height: 44px;
+        color: var(--zinc-500); font-size: 12px; cursor: pointer;
+    }
+    .pf-tech pre {
+        margin: 0 0 4px; padding: 8px 10px; border: 1px solid var(--line);
+        border-radius: 8px; background: var(--bg); color: var(--zinc-700);
+        font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+    }
 
     .pf-hint {
         display: flex; gap: 10px; margin: 0 0 14px; padding: 11px 13px;
-        background: #FFFFFF; border: 1px solid var(--line); border-left: 3px solid var(--red);
+        background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--red);
         border-radius: 10px; color: var(--zinc-700); font-size: 12px;
     }
     .pf-hint strong { color: var(--ink); }
 
     .pf-check { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
     .pf-check:last-child { border-bottom: none; }
-    .pf-check input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--red); flex: 0 0 auto; }
-    .pf-check label { cursor: pointer; color: var(--zinc-700); }
+    .pf-check label { min-height: 44px; padding-block: 2px; cursor: pointer; color: var(--zinc-700); }
     .pf-check label strong { color: var(--ink); }
     .pf-check.is-done label { color: var(--zinc-400); text-decoration: line-through; }
-
+    .pf-check input {
+        -webkit-appearance: none; appearance: none;
+        width: 44px; height: 44px; margin: 0; flex: 0 0 auto; border: 0;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Crect x='0.75' y='0.75' width='16.5' height='16.5' rx='3.5' fill='%23FFFFFF' stroke='%23D4D4D8' stroke-width='1.5'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+        cursor: pointer;
+    }
+    .pf-check input:checked {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Crect width='18' height='18' rx='4' fill='%23D7001B'/%3E%3Cpath d='M5 9.2l2.6 2.6L13 6.4' fill='none' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+    .pf-check input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
     .pf-error {
         display: none; margin: 4px 0 14px; padding: 11px 13px; border-radius: 10px;
         background: var(--bad-bg); border: 1px solid #FECACA; color: var(--bad); font-size: 12px;
@@ -136,18 +155,37 @@
     .pf-error strong { display: block; margin-bottom: 3px; }
     .pf-error.is-visible { display: block; }
 
-    .pf-footer { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--zinc-400); font-size: 11px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .pf-footer { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--zinc-400); font-size: 12px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .pf-loading { color: var(--zinc-500); font-size: 12px; padding: 10px 0; }
+
+    /* #329 可执行预检：失败项带动作入口；变化项高亮，按钮命中区至少 44×44（#436）。 */
+    .pf-row.has-action { grid-template-columns: max-content minmax(0, 1fr) auto; }
+    .pf-row.is-changed { background: #FFF7ED; box-shadow: inset 3px 0 var(--warn); }
+    .pf-row-act {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 44px; min-height: 44px; padding: 0 10px;
+        border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+        color: var(--ink); font-size: 12px; font-weight: 650; text-decoration: none;
+        white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+    }
+    .pf-row-act:hover { border-color: var(--red); color: var(--red-dark); }
+    .pf-row-act:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+    .pf-show-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
+    .pf-show-tools .pf-btn { min-width: 44px; min-height: 44px; }
+    @media (max-width: 560px) {
+        .pf-row.has-action { grid-template-columns: max-content minmax(0, 1fr); }
+        .pf-row.has-action .pf-row-act { grid-column: 2; justify-self: start; margin-top: 6px; }
+    }
 
     @media (max-width: 900px) {
         .pf-grid { grid-template-columns: 1fr; }
         .pf-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .pf-title { font-size: 24px; }
         .pf-controls, .pf-nav-actions { width: 100%; }
-        .pf-select { flex: 1 1 100%; }
+        .pf-select { flex: 1 1 100%; width: 100%; min-width: 0; }
     }
     @media print {
-        body { background: #FFFFFF; font-size: 10pt; }
+        body { background: var(--card); font-size: 10pt; }
         .pf-nav-actions, .pf-controls, .pf-hint, .pf-footer, .pf-btn { display: none !important; }
         .pf-header { border-bottom: 1px solid #999; }
         .pf-grid { grid-template-columns: 1fr 1fr; }
@@ -156,6 +194,24 @@
     }
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
+<link rel="stylesheet" href="/assets/touch-baseline.css">
+<link rel="stylesheet" href="/assets/theme.css?v=20261216-event">
+<script src="/assets/theme.js?v=20261216-event"></script>
+<style>
+html[data-theme="dark"] {
+    --ok: #7EE2A8; --ok-bg: rgba(126,226,168,.12);
+    --warn: #FBBF24; --warn-bg: rgba(251,191,36,.12);
+    --bad: #FF6B78; --bad-bg: rgba(255,107,120,.12);
+    --red-50: rgba(225,29,46,.14);
+}
+@media print {
+    html[data-theme] { --bg:#FFFFFF; --card:#FFFFFF; --ink:#18181B; --line:#E4E4E7; --zinc-700:#3F3F46; --zinc-500:#71717A; --zinc-400:#A1A1AA; --zinc-300:#D4D4D8; }
+    body { background:#FFFFFF !important; color:#18181B !important; }
+}
+@media (max-width: 600px) {
+    .pf-brand-text { display: none; }
+}
+</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -171,7 +227,7 @@
 <header class="pf-header">
     <div class="pf-shell">
         <div class="pf-nav">
-            <a class="pf-brand" href="/host.html">
+            <a class="pf-brand tap-compact" href="/host.html">
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="pf-brand-divider"></span>
                 <span class="pf-brand-text">
@@ -299,6 +355,16 @@
 
             <section class="pf-card">
                 <div class="pf-card-head">
+                    <h2 class="pf-card-title">上线预检</h2>
+                    <span class="pf-card-note" id="showNote">—</span>
+                </div>
+                <div class="pf-card-body" id="showBody">
+                    <div class="pf-loading">等待检查…</div>
+                </div>
+            </section>
+
+            <section class="pf-card">
+                <div class="pf-card-head">
                     <h2 class="pf-card-title">浏览器与设备</h2>
                     <span class="pf-card-note">本机实时检测</span>
                 </div>
@@ -352,6 +418,7 @@
         packs: [],
         packId: '',
         preflight: null,
+        showPrev: null,
         showPreflight: null,
         showPreflightError: '',
         health: null,
@@ -415,23 +482,61 @@
     }
 
     function statusLabel(level) {
-        if (level === 'pass' || level === 'ok') return 'PASS';
-        if (level === 'warn') return 'WARN';
-        return 'FAIL';
+    if (level === 'pass' || level === 'ok') return 'PASS 通过';
+    if (level === 'warn') return 'WARN 待确认';
+    return 'FAIL 未通过';
     }
 
-    function addRow(container, check) {
-        var row = el('div', 'pf-row');
+    function actionNode(action, onRetry) {
+        if (!action) return null;
+        if (action.kind === 'open' && action.href) {
+            var link = el('a', 'pf-row-act', (action.label || '打开') + ' ↗');
+            link.href = action.href;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            return link;
+        }
+        if (action.kind === 'retry') {
+            var btn = el('button', 'pf-row-act', action.label || '重新预检');
+            btn.type = 'button';
+            btn.addEventListener('click', onRetry || function () { refresh(); });
+            return btn;
+        }
+        return null;
+    }
+
+    function humanLabel(value) {
+        return textOf(value, '').replace(/编导租约/g, '导播控制权').replace(/meeting_id/g, '会议标识');
+    }
+
+    function humanDetail(value) {
+        return textOf(value, '')
+            .replace(/当前无人持有租约/g, '当前无人接管')
+            .replace(/媒体连接\s*idle/g, '媒体连接：空闲（未连接）')
+            .replace(/\bidle\b/g, '空闲（未连接）')
+            .replace(/meeting_id/g, '会议标识');
+    }
+
+    function addRow(container, check, action, changed) {
+        var row = el('div', 'pf-row' + (action ? ' has-action' : '') + (changed ? ' is-changed' : ''));
         row.appendChild(el('span', 'pf-badge ' + statusClass(check.level), statusLabel(check.level)));
         var body = el('div');
-        body.appendChild(el('div', 'pf-row-label', check.label));
+        body.appendChild(el('div', 'pf-row-label', humanLabel(check.label)));
         if (check.detail) {
             var detailClass = 'pf-row-detail';
             if (check.level === 'warn') detailClass += ' is-warn';
             if (check.level === 'fail') detailClass += ' is-bad';
-            body.appendChild(el('div', detailClass, check.detail));
+            body.appendChild(el('div', detailClass, humanDetail(check.detail)));
+        }
+        if (check.raw) {
+            var tech = el('details', 'pf-tech');
+            tech.appendChild(el('summary', '', '技术详情'));
+            tech.appendChild(el('pre', '', textOf(check.raw, '')));
+            body.appendChild(tech);
         }
         row.appendChild(body);
+        var actionEl = actionNode(action);
+        if (actionEl) row.appendChild(actionEl);
         container.appendChild(row);
     }
 
@@ -500,6 +605,7 @@
         state.packId = event.target.value;
         setQueryPack(state.packId);
         try { localStorage.setItem('kunyu-preflight-pack', state.packId); } catch (err) {}
+        state.showPrev = null;
         loadChecklist();
         refresh();
     });
@@ -603,6 +709,7 @@
             });
             var label = document.createElement('label');
             label.htmlFor = input.id;
+            label.className = 'tap-compact';
             var strong = el('strong', '', item.label);
             label.appendChild(strong);
             if (item.detail) {
@@ -617,6 +724,23 @@
     }
 
     // ── 渲染 ─────────────────────────────────────────────────
+    function dependencyReason(name, check) {
+        if (check && check.reason) return textOf(check.reason, '服务未响应');
+        var service = {host:'主持服务', render:'渲染服务', tts:'TTS 服务', asr:'ASR 服务', llm:'模型服务'}[name] || '依赖服务';
+        var port = {host:'8010', render:'18830', tts:'8002', asr:'18800', llm:'18010'}[name];
+        return port ? service + '未响应（' + port + ' 端口连不上）' : service + '未响应';
+    }
+
+    function dependencyAction(name) {
+        return {
+            host: {kind:'open', href:'../host.html', label:'打开主持页'},
+            render: {kind:'open', href:'./stage-preview.html', label:'打开舞台预览'},
+            tts: {kind:'open', href:'../manage.html#tts', label:'查看 TTS 状态'},
+            asr: {kind:'open', href:'./qa-console.html', label:'查看服务状态'},
+            llm: {kind:'open', href:'./qa-console.html', label:'查看模型状态'}
+        }[name] || null;
+    }
+
     function renderHealth() {
         var body = byId('healthBody');
         body.textContent = '';
@@ -638,12 +762,15 @@
             var name = textOf(check.name, 'unknown');
             var ok = check.ok === true;
             var ms = (typeof check.ms === 'number') ? check.ms + 'ms' : '';
-            var detail = textOf(check.detail, ok ? '正常' : '不可用');
+            var reason = ok ? '正常' : dependencyReason(name, check);
+            var raw = textOf(check.raw, '');
+            if (!raw && !ok && /ClientConnector|ssl:|Connect call failed|Traceback|Error:/.test(textOf(check.detail, ''))) raw = textOf(check.detail, '');
             addRow(body, {
                 label: labels[name] || ('依赖 ' + name),
                 level: ok ? 'pass' : 'fail',
-                detail: detail + (ms ? ' · ' + ms : '')
-            });
+                detail: reason + (ms ? ' · ' + ms : ''),
+                raw: raw
+            }, ok ? null : dependencyAction(name));
         });
     }
 
@@ -682,7 +809,7 @@
         var table = document.createElement('table');
         table.style.width = '100%';
         table.style.borderCollapse = 'collapse';
-        table.style.fontSize = '11.5px';
+        table.style.fontSize = '12px';
 
         var head = document.createElement('tr');
         ['#', '开始', '结束', '时长', '环节', '状态'].forEach(function (text) {
@@ -779,7 +906,7 @@
         addRow(body, {
             label: '会议范围',
             level: 'pass',
-            detail: 'meeting_id：' + meetingId + ' · provider：' + provider + (kb.shared ? ' · 注意：正在读取共享默认范围' : '')
+            detail: '会议标识：' + meetingId + ' · 数据来源：' + provider + (kb.shared ? ' · 注意：正在读取共享默认范围' : '')
         });
         var docs = Array.isArray(kb.docs) ? kb.docs : [];
         if (docs.length) {
@@ -795,6 +922,137 @@
             list.style.marginTop = '4px';
             list.textContent = '资料：' + docNames.join('、') + (docs.length > 8 ? ' 等' : '');
             body.appendChild(list);
+        }
+    }
+
+    // #329：上线预检逐条渲染状态、说明和失败项动作，避免只当红灯展示板。
+    function showCheckLevel(check) {
+        if (check.ok) return 'pass';
+        if (check.critical) return 'fail';
+        if (check.scope === 'engine_link' &&
+                !/^(down|degraded|slow)$/.test(textOf(check.state, ''))) return 'warn';
+        if (/^(unselected|disabled|private|unbound)$/.test(textOf(check.state, ''))) return 'warn';
+        return 'fail';
+    }
+
+    function showSnapshot(checks) {
+        var map = {};
+        (checks || []).forEach(function (check) {
+            if (!check || !check.id) return;
+            map[check.id] = { ok: !!check.ok, state: check.state, detail: check.detail };
+        });
+        return map;
+    }
+
+    function showDiagnosisText() {
+        var pre = state.showPreflight || {};
+        var checks = Array.isArray(pre.checks) ? pre.checks : [];
+        var critical = checks.filter(function (check) { return check && !check.ok && check.critical; });
+        var lines = [
+            '## 上线预检 · 舞台 ' + textOf(pre.status, '未知'),
+            '',
+            '- 时间：' + new Date().toLocaleString('zh-CN', { hour12: false }),
+            '- 结论：' + (critical.length
+                ? 'NO-GO，还差 ' + critical.length + ' 项必需：' +
+                  critical.map(function (check) { return textOf(check.label, check.id); }).join('、')
+                : textOf(pre.status, '未知') === 'GO' ? '必需项已全部通过' : textOf(pre.status, '未知'))
+        ];
+        checks.forEach(function (check) {
+            if (!check) return;
+            var label = textOf(check.label, check.id || '检查') + (check.critical ? '（必需）' : '');
+            lines.push('- [' + (check.ok ? 'x' : ' ') + '] **' + label + '** · ' +
+                showCheckLevel(check).toUpperCase() + ' — ' + textOf(check.detail, ''));
+            if (!check.ok && check.action && check.action.label) {
+                lines.push('  - 动作：' + check.action.label +
+                    (check.action.href ? '（' + check.action.href + '）' : ''));
+            }
+        });
+        return lines.join('\n');
+    }
+
+    function renderShow() {
+        var body = byId('showBody');
+        var note = byId('showNote');
+        body.textContent = '';
+        var pre = state.showPreflight;
+        if (!pre) {
+            note.textContent = state.showPreflightError ? '不可用' : '—';
+            emptyRow(body, state.showPreflightError
+                ? '上线预检不可用：' + state.showPreflightError
+                : '尚无上线预检数据。');
+            return;
+        }
+        var checks = Array.isArray(pre.checks) ? pre.checks : [];
+        if (!checks.length) {
+            note.textContent = '未返回检查项';
+            emptyRow(body, '预检服务未返回检查项。');
+            return;
+        }
+        var critical = checks.filter(function (check) { return check && !check.ok && check.critical; });
+        var noteText = textOf(pre.status, '—');
+        if (critical.length) {
+            noteText += ' · 还差 ' + critical.length + ' 项必需：' +
+                critical.map(function (check) { return textOf(check.label, check.id); }).join('、');
+        } else if (pre.status === 'GO') {
+            noteText += ' · 必需项已全部通过';
+        }
+        note.textContent = noteText;
+        var tools = el('div', 'pf-show-tools');
+        var retry = el('button', 'pf-btn pf-btn-primary', '全部重试');
+        retry.type = 'button';
+        retry.addEventListener('click', function () { retryShow(retry); });
+        var copy = el('button', 'pf-btn', '复制诊断清单');
+        copy.type = 'button';
+        copy.addEventListener('click', function () {
+            copyText(showDiagnosisText()).then(function () {
+                copy.textContent = '已复制';
+                setTimeout(function () { copy.textContent = '复制诊断清单'; }, 1600);
+            }).catch(function (err) {
+                setError('复制失败', String(err.message || err));
+            });
+        });
+        tools.appendChild(retry);
+        tools.appendChild(copy);
+        body.appendChild(tools);
+        checks.forEach(function (check) {
+            if (!check || typeof check !== 'object') return;
+            var level = showCheckLevel(check);
+            var before = state.showPrev && check.id ? state.showPrev[check.id] : null;
+            var changed = !!before && (before.ok !== !!check.ok ||
+                before.state !== check.state || before.detail !== check.detail);
+            addRow(body, {
+                label: textOf(check.label, check.id),
+                level: level,
+                detail: textOf(check.detail, '')
+            }, level === 'pass' ? null : check.action, changed);
+        });
+        state.showPrev = showSnapshot(checks);
+    }
+
+    async function retryShow(button) {
+        if (!state.packId) return;
+        var old = button ? button.textContent : '';
+        if (button) {
+            button.disabled = true;
+            button.textContent = '重试中…';
+        }
+        try {
+            var data = unwrap(await getJSON(API_SHOW_PREFLIGHT + '?pack=' +
+                encodeURIComponent(state.packId), 9000));
+            state.showPreflight = data;
+            state.showPreflightError = '';
+            renderShow();
+            renderSummary();
+            renderMeta();
+        } catch (err) {
+            state.showPreflight = null;
+            state.showPreflightError = String(err.message || err);
+            renderShow();
+        } finally {
+            if (button && button.isConnected) {
+                button.disabled = false;
+                button.textContent = old || '全部重试';
+            }
         }
     }
 
@@ -859,6 +1117,14 @@
         });
         var serverMissing = !state.showPreflight;
         var serverStatus = state.showPreflight && state.showPreflight.status;
+        var serverChecks = state.showPreflight && Array.isArray(state.showPreflight.checks)
+            ? state.showPreflight.checks : [];
+        var criticalFailed = serverChecks.filter(function (check) {
+            return check && !check.ok && check.critical;
+        });
+        var criticalNames = criticalFailed.map(function (check) {
+            return textOf(check.label, check.id);
+        }).join('、');
         if (preflightMissing || serverMissing) fail += 1;
         byId('statPass').textContent = String(pass);
         byId('statFail').textContent = String(fail);
@@ -871,7 +1137,9 @@
             byId('statOverallNote').textContent = serverMissing
                 ? '服务端预检不可用，无法确认大会状态'
                 : serverStatus !== 'GO'
-                    ? '服务端预检 ' + (serverStatus || '未知') + (fail ? ' · ' + fail + ' 项必须处理' : '')
+                    ? '服务端预检 ' + (serverStatus || '未知') +
+                      (criticalFailed.length ? ' · 还差 ' + criticalFailed.length + ' 项必需：' + criticalNames :
+                       fail ? ' · ' + fail + ' 项必须处理' : '')
                     : fail + ' 项必须处理';
         } else if (warn > 0) {
             overall.textContent = 'WARN';
@@ -890,7 +1158,7 @@
         var bits = [];
         if (pack.date) bits.push(pack.date);
         if (pack.venue) bits.push(pack.venue);
-        if (pack.meeting_id) bits.push('meeting_id：' + pack.meeting_id);
+        if (pack.meeting_id) bits.push('会议标识：' + pack.meeting_id);
         if (pre && pre.generated_at) bits.push('检查于 ' + pre.generated_at);
         byId('eventMeta').textContent = bits.length ? bits.join(' · ') : '选择事件包后自动检查依赖、议程、知识库与浏览器能力';
         byId('footerTime').textContent = '刷新时间：' + new Date().toLocaleString('zh-CN', { hour12: false });
@@ -922,6 +1190,8 @@
         emptyRow(byId('scheduleBody'), '检查中…');
         byId('kbBody').textContent = '';
         emptyRow(byId('kbBody'), '检查中…');
+        byId('showBody').textContent = '';
+        emptyRow(byId('showBody'), '检查中…');
 
         var encoded = encodeURIComponent(state.packId);
         var results = await Promise.allSettled([
@@ -998,6 +1268,7 @@
         addPackChecks();
         renderSchedule();
         renderKb();
+        renderShow();
         renderBrowser();
         renderSummary();
         renderMeta();

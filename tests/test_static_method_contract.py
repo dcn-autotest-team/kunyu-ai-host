@@ -85,6 +85,54 @@ class StaticMethodContract(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, 404)
             self.assertNotIn("Allow", res.headers)
 
+    async def test_missing_page_returns_html_404_not_empty_body(self):
+        assets = self.root / "assets"
+        assets.mkdir()
+        (assets / "app.css").write_bytes(b"body{}")
+        # /event/、/kunyu/ 是独立静态挂载，未命中曾绕过根目录兜底（#508）。
+        self.app.router.add_static("/event/", self.root)
+        self.app.router.add_static("/kunyu/", self.root)
+        c = await self.client()
+        for url in ("/event/nope/", "/nope/", "/nope", "/a/b/c/nope.html",
+                    "/event/nope.html", "/assets/missing.css"):
+            res = await c.get(url)
+            self.assertEqual(res.status, 404, url)
+            self.assertEqual(res.headers["Content-Type"], "text/html; charset=utf-8", url)
+            self.assertEqual(res.headers["X-Content-Type-Options"], "nosniff", url)
+            self.assertEqual(res.headers["Cache-Control"], "no-store", url)
+            self.assertGreater(int(res.headers["Content-Length"]), 0, url)
+            body = await res.text()
+            self.assertGreater(len(body), 0, url)
+            self.assertIn("页面不存在", body)
+            self.assertIn('href="/"', body)
+        for url in ("/event/nope.html", "/nope/", "/a/b/c/nope.html"):
+            head = await c.head(url)
+            self.assertEqual(head.status, 404, url)
+            self.assertEqual(head.headers["Content-Type"], "text/html; charset=utf-8", url)
+            self.assertEqual(head.headers["Cache-Control"], "no-store", url)
+            self.assertGreater(int(head.headers["Content-Length"]), 0, url)
+            self.assertEqual(await head.read(), b"")
+        for url in ("/event/index.html", "/kunyu/index.html"):
+            self.assertEqual((await c.get(url)).status, 200, url)
+
+    async def test_missing_api_stays_json_404(self):
+        c = await self.client()
+        res = await c.get("/api/nope")
+        self.assertEqual(res.status, 404)
+        self.assertEqual(res.headers["Content-Type"], "application/json; charset=utf-8")
+        body = await res.json()
+        self.assertEqual(body["code"], "not_found")
+        self.assertTrue(body["message"])
+
+    async def test_existing_static_hits_still_200(self):
+        assets = self.root / "assets"
+        assets.mkdir()
+        (assets / "app.css").write_bytes(b"body{}")
+        c = await self.client()
+        for url, expected in (("/index.html", b"fixture"), ("/assets/app.css", b"body{}")):
+            res = await c.get(url)
+            self.assertEqual((res.status, await res.read()), (200, expected), url)
+
     async def test_credentials_checked_before_method_hint(self):
         os.environ.update(KUNYU_CONTROL_TOKEN="fixture", EVENT_CONTROL_TOKEN="event")
         self.app.router.add_post("/api/host/fixture", self.endpoint)

@@ -6,7 +6,10 @@
 - meeting：主持会议状态 + WebRTC 链路指标
 
 采集全部做兜底：某一项失败只影响对应字段，接口本身始终可用。
-后台面板按 3 秒轮询，链路探活结果内部缓存 4 秒，npu-smi 缓存 10 秒。
+后台面板按 3 秒轮询，链路探活结果内部缓存 4 秒。psutil 采样与 npu-smi 调用各自
+跑在独立 daemon 线程：间隔由 KUNYU_METRICS_INTERVAL_SEC（默认 2 秒）与
+KUNYU_METRICS_NPU_INTERVAL_SEC（默认 10 秒）控制，npu-smi 超时由
+KUNYU_METRICS_NPU_TIMEOUT_SEC（默认 8 秒）控制。
 """
 from __future__ import annotations
 
@@ -33,11 +36,31 @@ except Exception:  # pragma: no cover - 缺 psutil 时监控降级，不影响�
 _SAMPLERS_ENABLED = os.getenv("KUNYU_METRICS_NO_SAMPLERS", "0") != "1"
 
 
+def _env_interval(name: str, default: float, minimum: float) -> float:
+    """读秒级环境变量；缺省、非数字或 <=0 时回退默认值，并保证不低于 minimum。"""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if value <= 0:
+        return default
+    return max(minimum, value)
+
+
 # ─── 主机负载采样 ─────────────────────────────────────────────────────────
 class _SystemSampler:
-    """后台线程每 2 秒采一次，HTTP 请求只读快照，不阻塞事件循环。"""
+    """后台线程按 KUNYU_METRICS_INTERVAL_SEC（默认 2 秒）采样，HTTP 请求只读快照。
 
-    def __init__(self):
+    采样跑在独立 daemon 线程，不与 asyncio 事件循环/渲染共享线程；调大间隔只是让
+    CPU/内存/网络快照变稀，字段语义不变。
+    """
+
+    def __init__(self, interval: Optional[float] = None):
+        self.interval = (max(1.0, interval) if interval is not None
+                         else _env_interval("KUNYU_METRICS_INTERVAL_SEC", 2.0, 1.0))
         self._lock = threading.Lock()
         self._data: Dict[str, Any] = {"available": False, "loading": True}
         self._thread: Optional[threading.Thread] = None
@@ -59,7 +82,7 @@ class _SystemSampler:
         with self._lock:
             data = dict(self._data)
         if data.get("loading") and psutil is not None:
-            # 首次请求可能早于采样线程的第一轮 2 秒 CPU 采样：同步补一份
+            # 首次请求可能早于采样线程的第一轮 CPU 采样：同步补一份
             # 秒级快照（内存/磁盘/负载），CPU 先显示 0，下一轮自动更新。
             try:
                 quick = self._quick_snapshot(psutil.Process(os.getpid()))
@@ -89,7 +112,7 @@ class _SystemSampler:
 
         while True:
             try:
-                cpu = psutil.cpu_percent(interval=2.0)
+                cpu = psutil.cpu_percent(interval=self.interval)
                 cores = psutil.cpu_percent(interval=None, percpu=True)
                 now = time.monotonic()
                 net = psutil.net_io_counters()
@@ -294,7 +317,19 @@ def parse_npu_info(text: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]
 
 
 class _NpuSampler:
-    def __init__(self):
+    """后台线程按 KUNYU_METRICS_NPU_INTERVAL_SEC（默认 10 秒）跑一次 npu-smi info。
+
+    npu-smi 是外部进程调用，受 KUNYU_METRICS_NPU_TIMEOUT_SEC（默认 8 秒）限制；
+    超时/失败只更新 error 并保留上一份成功数据，采样线程继续下一轮，不影响 HTTP
+    请求与事件循环。
+    """
+
+    def __init__(self, interval: Optional[float] = None,
+                 timeout: Optional[float] = None):
+        self.interval = (max(1.0, interval) if interval is not None
+                         else _env_interval("KUNYU_METRICS_NPU_INTERVAL_SEC", 10.0, 1.0))
+        self.timeout = (max(1.0, timeout) if timeout is not None
+                        else _env_interval("KUNYU_METRICS_NPU_TIMEOUT_SEC", 8.0, 1.0))
         self._lock = threading.Lock()
         self._data: Dict[str, Any] = {
             "available": None, "loading": True, "cards": [], "processes": [], "ts": 0,
@@ -321,8 +356,19 @@ class _NpuSampler:
 
     def _run(self):
         while True:
-            self._refresh()
-            time.sleep(10)
+            try:
+                self._refresh()
+            except Exception:  # _refresh 已兜底；这里保证线程不因意外异常退出
+                logger.exception("[METRICS] npu sampler loop failed:")
+            time.sleep(self.interval)
+
+    def _mark_error(self, message: Any):
+        with self._lock:
+            # 保留上一次成功数据，只更新错误，避免面板在抖动时清空
+            data = dict(self._data)
+            data.update({"available": False, "loading": False,
+                         "error": str(message)[:160], "ts": time.time()})
+            self._data = data
 
     def _refresh(self):
         if not _NPU_EXE:
@@ -333,7 +379,8 @@ class _NpuSampler:
             return
         try:
             out = subprocess.run(
-                [_NPU_EXE, "info"], capture_output=True, text=True, timeout=8,
+                [_NPU_EXE, "info"], capture_output=True, text=True,
+                timeout=self.timeout,
             )
             if out.returncode != 0:
                 raise RuntimeError((out.stderr or out.stdout or "").strip()[:160]
@@ -344,18 +391,17 @@ class _NpuSampler:
                     "available": True, "loading": False, "cards": cards,
                     "processes": procs, "ts": time.time(), "error": None,
                 }
+        except subprocess.TimeoutExpired:
+            logger.warning("[METRICS] npu-smi timeout after %.1fs", self.timeout)
+            self._mark_error(f"npu-smi timeout {self.timeout:.1f}s")
         except Exception as exc:
             logger.warning("[METRICS] npu-smi failed: %s", exc)
-            with self._lock:
-                # 保留上一次成功数据，只更新错误，避免面板在抖动时清空
-                self._data = dict(self._data)
-                self._data.update({"available": False, "loading": False,
-                                   "error": str(exc)[:160], "ts": time.time()})
+            self._mark_error(exc)
 
 
 _system = _SystemSampler()
 _npu = _NpuSampler()
-# 路由注册时就开始采样：页面首次打开即可看到 CPU/NPU，而不是等第一轮 2 秒。
+# 路由注册时就开始采样：页面首次打开即可看到 CPU/NPU，而不是等第一轮采样。
 # 单元测试/离线导入可设 KUNYU_METRICS_NO_SAMPLERS=1 关掉后台线程。
 if os.environ.get("KUNYU_METRICS_NO_SAMPLERS", "0") != "1":
     _system.start()
