@@ -1307,6 +1307,25 @@
     const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
     let playing = Promise.resolve(), opening;
+    let scheduled = Promise.resolve(), voiceError;
+    async function preview(reply) {
+      const tts = await post(turn, 'api/tts/preview', {text:reply});
+      const wav = await tts.arrayBuffer();
+      if (active()) return s.ctx.decodeAudioData(wav);
+    }
+    async function schedulePreview(reply, ready) {
+      const {audio, error} = await ready;
+      if (!active()) return;
+      if (error) throw error;
+      if (s.room && (!s.play || s.play.nodes) && audio.sampleRate === 16000 &&
+          audio.numberOfChannels <= 2 && audio.duration <= 20) {
+        playing = pairedPlayer(s, turn, reply, audio.numberOfChannels, audio.duration, playing).wave(audio);
+      } else {
+        // Legacy unpaired worklets still need one explicit speaker reference.
+        await playing;
+        if (active()) playing = playSentence(s, turn, audio, reply);
+      }
+    }
     try {
       const link = navigator.connection;
       const stream = !!s.room && !link?.saveData;
@@ -1350,36 +1369,34 @@
           continue;
         }
         inline = 0;
-        // Keep just one synthesis request in flight. A short connecting phrase
-        // alone may not cover the next WAV's synthesis and download time.
+        // Only overlap synthesis once playback is underway. Reserve one slot
+        // for the outstanding WAV and bound short phrases as well as seconds.
         const player = s.play;
-        // Maintain two upcoming clauses across the inline-to-WAV handoff.
-        // For short phrases allow a third if the reserve is below six seconds.
+        if (!player?.waiting || player.waiting.size >= 5 ||
+            player.next - s.ctx.currentTime >= 12) await scheduled;
+        if (!active()) return;
+        if (voiceError) throw voiceError;
         while (player?.waiting?.size > 2) {
           const current = player.waiting.values().next().value;
-          if (player.waiting.size < 4 && player.next - current.end < 6) break;
+          if (player.waiting.size < 6 && player.next - current.end < 12) break;
           await current.played;
           if (!active()) return;
         }
-        const tts = await post(turn, 'api/tts/preview', {text:reply});
+        // Start the next request before waiting for the previous one. Consume
+        // even an early failure in sentence order, without delaying the first
+        // playable WAV until the model sends another sentence or closes SSE.
+        const ready = preview(reply).then(audio => ({audio}), error => ({error}));
+        await scheduled;
         if (!active()) return;
-        const wav = await tts.arrayBuffer();
-        if (!active()) return;
-        const audio = await s.ctx.decodeAudioData(wav);
-        if (!active()) return;
-        if (s.room && (!s.play || s.play.nodes) && audio.sampleRate === 16000 &&
-            audio.numberOfChannels <= 2 && audio.duration <= 20) {
-          // Schedule a decoded preview on the same render clock as inline
-          // PCM. Waiting for onended before start() adds main-thread jitter.
-          playing = pairedPlayer(s, turn, reply, audio.numberOfChannels, audio.duration, playing).wave(audio);
-        } else {
-          // Legacy unpaired worklets still need one explicit speaker reference.
-          await playing;
-          if (!active()) return;
-          playing = playSentence(s, turn, audio, reply);
-        }
+        if (voiceError) throw voiceError;
+        scheduled = schedulePreview(reply, ready).catch(error => {
+          voiceError = error;
+          turn.abort.abort(); // wake a pending SSE read and cancel any successor
+        });
       }
       if (opening) throw Error('语音中途断开，请重试。');
+      await scheduled;
+      if (voiceError) throw voiceError;
       await playing;
       if (!active()) return;
       if (!turn.heard) throw Error('没有收到有效回复。');
@@ -1389,6 +1406,8 @@
     } catch (error) {
       // A failed speculative next sentence must not cut off good audio.
       // Explicit stop, role loss and interruption still settle this immediately.
+      await scheduled;
+      if (voiceError) error = voiceError;
       await (opening ? opening.drain() : playing);
       if (!active()) return;
       // Only an explicit upstream length/continuation signal is resumable.

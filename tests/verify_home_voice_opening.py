@@ -125,14 +125,16 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
         }""")
         await self.speak(clause('开头。', 1.3, pace=0) +
                          frame('sentence', text='下一句。') + frame('sentence', text='之后。') +
-                         frame('sentence', text='第三段预取。') + frame('sentence', text='还没请求。') +
+                         frame('sentence', text='第三段预取。') + frame('sentence', text='第四段预取。') +
+                         frame('sentence', text='第五段预取。') + frame('sentence', text='还没请求。') +
                          frame('done'))
-        await self.page.wait_for_function('schedule.length >= 4')
+        await self.page.wait_for_function('schedule.length >= 6')
         first, second = (await self.page.evaluate('schedule'))[:2]
         self.assertIsNotNone(second.get('at'))
         self.assertAlmostEqual(second['at'], first['at'] + first['duration'], delta=1/16000)
         self.assertLess(second['now'], second['at'])
-        self.assertEqual(self.synth, ['下一句。', '之后。', '第三段预取。'])
+        expected = ['下一句。', '之后。', '第三段预取。', '第四段预取。', '第五段预取。']
+        self.assertCountEqual(self.synth, expected)
         self.assertNotIn('下一句', await self.page.locator('[role=log]').text_content())
         await self.page.locator('[data-interrupt]').click()
         await self.phase('listen')
@@ -141,7 +143,7 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.settled(), 'listen')
         self.assertIn('已打断', str(self.bodies[-1]))
         self.assertNotIn('下一句', str(self.bodies[-1]))
-        self.assertEqual(self.synth, ['下一句。', '之后。', '第三段预取。', '新回答。'])
+        self.assertCountEqual(self.synth, expected + ['新回答。'])
         self.assertFalse(await self.page.evaluate('!!framesOut.at(-1).stopped'))
 
     async def test_slow_fourth_wave_after_short_phrases_stays_on_render_clock(self):
@@ -173,9 +175,9 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
         requested = []
         async def preview(route):
             requested.append(route.request.post_data_json['text'])
-            await route.fulfill(body=base.tone(4), content_type='audio/wav')
+            await route.fulfill(body=base.tone(6.5), content_type='audio/wav')
         await self.page.route('**/api/tts/preview', preview)
-        await self.speak(clause('第一句。', 1.75, pace=0) + clause('第二句。', 3.5, pace=0)
+        await self.speak(clause('第一句。', 7, pace=0) + clause('第二句。', 6.5, pace=0)
                          + frame('sentence', text='提前准备的长句。')
                          + frame('sentence', text='稍后合成。') + frame('done'))
         await self.page.wait_for_function('framesOut.length === 3')
@@ -187,6 +189,79 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requested, ['提前准备的长句。'])
         self.assertTrue(await self.page.evaluate('framesOut.every(x=>x.stopped)'))
         self.assertNotIn('第二句', await self.page.locator('[role=log]').text_content())
+
+    async def test_overlap_is_bounded_and_out_of_order_wavs_play_in_text_order(self):
+        requests = []
+        lengths = {'慢句。': .45, '快句。': .25, '收尾。': .35}
+        release = asyncio.Event()
+        second_done = asyncio.Event()
+
+        async def preview(route):
+            text = route.request.post_data_json['text']
+            requests.append(text)
+            if text == '慢句。':
+                await release.wait()
+            await route.fulfill(body=base.tone(lengths[text]), content_type='audio/wav')
+            if text == '快句。':
+                second_done.set()
+
+        await self.page.route('**/api/tts/preview', preview)
+        await self.speak(clause('开始。', 1.6, pace=0) +
+                         ''.join(frame('sentence', text=t) for t in lengths) + frame('done'))
+        try:
+            await asyncio.wait_for(second_done.wait(), 1.2)
+            await self.page.wait_for_timeout(100)
+            self.assertCountEqual(requests, ['慢句。', '快句。'])
+            self.assertEqual(await self.page.evaluate('framesOut.length'), 1)
+            self.assertEqual(await self.page.locator('[data-caption]').inner_text(), '开始。')
+        finally:
+            release.set()
+        await self.phase('listen')
+        self.assertEqual(await self.page.evaluate('framesOut.map(x=>x.source.buffer.duration)'),
+                         [1.6, .45, .25, .35])
+        self.assertIn('开始。慢句。快句。收尾。', await self.page.locator('[role=log]').text_content())
+
+    async def test_tap_aborts_both_pending_previews(self):
+        requested = []
+        release = asyncio.Event()
+        both = asyncio.Event()
+
+        async def preview(route):
+            requested.append(route.request.post_data_json['text'])
+            if len(requested) == 2:
+                both.set()
+            await release.wait()
+            await route.fulfill(body=base.tone(.3), content_type='audio/wav')
+
+        await self.page.route('**/api/tts/preview', preview)
+        await self.speak(clause('开始。', 2, pace=0) + frame('sentence', text='随后。')
+                         + frame('sentence', text='最后。') + frame('done'))
+        try:
+            await asyncio.wait_for(both.wait(), 1.5)
+            await self.page.locator('[data-interrupt]').click()
+            await self.phase('listen')
+        finally:
+            release.set()
+        await self.page.wait_for_timeout(150)
+        self.assertEqual((await self.page.evaluate('cancelled')).count('/kunyu/api/tts/preview'), 2)
+        self.assertTrue(await self.page.evaluate('framesOut.length===1 && !!framesOut[0].stopped'))
+        self.assertNotIn('随后', await self.page.locator('[role=log]').text_content())
+
+    async def test_later_failure_does_not_truncate_slow_predecessor(self):
+        async def preview(route):
+            if route.request.post_data_json['text'] == '后来。':
+                return await route.fulfill(status=503)
+            await asyncio.sleep(.2)
+            await route.fulfill(body=base.tone(.4), content_type='audio/wav')
+
+        await self.page.route('**/api/tts/preview', preview)
+        await self.speak(clause('开始。', .6, pace=0) + frame('sentence', text='前一句。')
+                         + frame('sentence', text='后来。') + frame('done'))
+        self.assertEqual(await self.settled(), 'error')
+        self.assertTrue(await self.page.evaluate('framesOut.length===2 && framesOut.every(x=>!x.stopped)'))
+        log = await self.page.locator('[role=log]').text_content()
+        self.assertIn('开始。前一句。', log)
+        self.assertNotIn('后来', log)
 
     async def test_stream_loss_drains_scheduled_pcm_without_claiming_complete(self):
         partial = clause('没有播完。', .9, pace=2).split('event: audio-end')[0]
