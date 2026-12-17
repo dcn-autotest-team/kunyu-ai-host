@@ -29,6 +29,10 @@
     const {win}=target;
     const reject=(reason,fatal=false)=>{target.clock=null;return {reason,fatal};};
     try{
+      if(s.stage?.mode==='lowband'){
+        target.clock=target;
+        return {ok:true,lowband:true,clock:target};
+      }
       if(win.closed)return reject('大屏已关闭，未开会。',true);
       if(win.location.href==='about:blank'&&!target.document)return reject('正在打开观众大屏…');
       if(!matches(win,target.target,target.plan))return reject('大屏已切换，未开会。',true);

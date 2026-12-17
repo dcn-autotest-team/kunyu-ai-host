@@ -336,6 +336,7 @@
     else sync();
   };
   document.addEventListener('DOMContentLoaded',()=>sync(),{once:true});
+  function lowbandStage(s){ return s?.stage?.mode==='lowband'; }
   function validScreen(s){
     const view=s.stage?.viewport;
     return Number.isFinite(view?.width)&&view.width>0&&Number.isFinite(view.height)&&view.height>0;
@@ -644,7 +645,7 @@
         }
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
         if(r.fatal)throw Error(r.reason);
-        if(r.ok&&!directorSurfaceHint(s)&&validScreen(s)&&directorFrameFresh(s)){
+        if(r.ok&&!directorSurfaceHint(s)&&(lowbandStage(s)||(validScreen(s)&&directorFrameFresh(s)))){
           if(!t.receipt)t.receipt=r.clock;
           if(t.receipt!==r.clock)throw Error('大屏播放源已更换，未开会。');
           await capability();
@@ -670,11 +671,12 @@
     }catch(e){releaseAudience(t,e.message||'未收到大屏回应，本次未开会。');}
   }
   function proof(st,s){
+    const low=lowbandStage(s);
     const anchor=document.querySelector('#list [data-v=hostlink]');
     if(compactUnconfirmed()||!selected()||phase!=='idle'||meetingWorkspaceKey||endingMeeting||s.meeting?.running||!st.connected||
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
-      (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||directorSurfaceHint(s)||!validScreen(s)||!soundKnown(s)||!directorFrameFresh(s)||needsPreparedFace()||
+      (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||directorSurfaceHint(s)||(!low&&(!validScreen(s)||!soundKnown(s)||!directorFrameFresh(s)))||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
     const params=new URL(anchor.href,location.href).searchParams;
@@ -880,7 +882,9 @@
         !s.meeting?.running&&!endingMeeting&&!meetingWorkspaceKey&&!rehearsalSafe()&&s.audio?.muted===false&&
         s.program?.scene!=='blackout'&&window.KunyuDirectorMeetingReturn?.initialSettled!==false){
       if(needsPreparedFace())return ['more','确认主持人画面','本场人选尚未确认，未开会。'];
-      return ['audienceStart','在大屏开始会议','小泰在观众大屏开场，导播页不发声。'];
+      return lowbandStage(s)
+        ? ['audienceStart','低带宽投屏开始会议','大屏 WebRTC 未连，使用帧通道开场；画面非实时。']
+        : ['audienceStart','在大屏开始会议','小泰在观众大屏开场，导播页不发声。'];
     }
     if(separateOutput&&mounted&&st.writable&&!rehearsalSafe()&&phase==='idle'&&!s.meeting?.running)
       return ['closeLocalFirst','关闭本页播放','本页播放器仍打开。关闭后可从观众大屏开会。'];

@@ -3050,7 +3050,8 @@ function activeStageVideo() {
 }
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
-    lastFrameAt: 0, misses: 0, source: '', canvas: null, badge: null, video: null};
+    lastFrameAt: 0, misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
+    wsRetry: 0, wsTimer: null, watchTimer: null, canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
     let el = document.getElementById('frameFallbackBadge');
     if (!el) {
@@ -3167,10 +3168,79 @@ function stopLowAudio() {
 }
 window.addEventListener('pagehide', stopLowAudio);
 
-function frameFallbackCopy(delayed, audioAvailable, source) {
-    if (delayed) return '低带宽模式 · 画面延迟';
+function frameFallbackWsUrl() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let url = proto + '//' + location.host + '/api/show/frame/ws?fps=30';
+    const token = window.KunyuControlToken?.get?.() || '';
+    if (token) url += '&token=' + encodeURIComponent(token);
+    return url;
+}
+function drawFrameBuffer(buffer) {
+    const target = _frameFallback.canvas;
+    if (!buffer || !target || !_frameFallback.active) return;
+    createImageBitmap(new Blob([buffer], {type: 'image/jpeg'})).then(bitmap => {
+        if (!_frameFallback.active || _frameFallback.canvas !== target) { bitmap.close?.(); return; }
+        target.width = bitmap.width;
+        target.height = bitmap.height;
+        target.getContext('2d')?.drawImage(bitmap, 0, 0);
+        bitmap.close?.();
+        _frameFallback.lastFrameAt = performance.now();
+        _frameFallback.wsFrameAt = _frameFallback.lastFrameAt;
+    }).catch(() => {});
+}
+function startFrameWs() {
+    if (!_frameFallback.active || _frameFallback.ws) return;
+    let ws = null;
+    try { ws = new WebSocket(frameFallbackWsUrl()); } catch (_) { scheduleFrameWs(); return; }
+    ws.binaryType = 'arraybuffer';
+    _frameFallback.ws = ws;
+    ws.onopen = () => { _frameFallback.wsOpen = true; _frameFallback.wsRetry = 0; };
+    ws.onmessage = event => {
+        if (typeof event.data === 'string') {
+            try {
+                const meta = JSON.parse(event.data);
+                if (meta?.source) _frameFallback.source = String(meta.source);
+                if (meta?.fps) _frameFallback.fps = Number(meta.fps);
+            } catch (_) {}
+            return;
+        }
+        if (event.data instanceof ArrayBuffer) drawFrameBuffer(event.data);
+        else if (event.data?.arrayBuffer) event.data.arrayBuffer().then(drawFrameBuffer).catch(() => {});
+    };
+    ws.onclose = () => {
+        _frameFallback.ws = null;
+        _frameFallback.wsOpen = false;
+        if (_frameFallback.active) scheduleFrameWs();
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) {} };
+}
+function scheduleFrameWs() {
+    if (!_frameFallback.active || _frameFallback.wsTimer) return;
+    const delay = Math.min(8000, 1000 * Math.pow(2, _frameFallback.wsRetry++));
+    _frameFallback.wsTimer = setTimeout(() => {
+        _frameFallback.wsTimer = null;
+        startFrameWs();
+    }, delay);
+}
+function stopFrameWs() {
+    clearTimeout(_frameFallback.wsTimer); _frameFallback.wsTimer = null;
+    if (_frameFallback.ws) { try { _frameFallback.ws.close(); } catch (_) {} }
+    _frameFallback.ws = null; _frameFallback.wsOpen = false; _frameFallback.wsFrameAt = 0;
+}
+function watchFrameFallback() {
+    clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
+    _frameFallback.watchTimer = setInterval(() => {
+        if (!_frameFallback.active) return;
+        const last = Math.max(_frameFallback.lastFrameAt, _frameFallback.wsFrameAt);
+        if (!last || performance.now() - last > 2000) disableFrameFallback();
+    }, 500);
+}
+function frameFallbackCopy(delayed, audioAvailable, source, fps) {
     const audio = audioAvailable ? '音频 WS' : '仅画面';
-    return '低带宽模式 · 画面轮询（' + audio + '）' + (source ? ' · 来源：' + source : '');
+    const rate = fps ? Number(fps) + 'fps' : '2.5fps';
+    return '低带宽 · ' + rate + ' · 非实时'
+        + (source ? ' · 来源：' + source : '') + '（' + audio + '）'
+        + (delayed ? ' · 画面延迟' : '');
 }
 function startFrameFallback() {
     if (_frameFallback.active) return;
@@ -3183,6 +3253,7 @@ function startFrameFallback() {
     _frameFallback.lastFrameAt = 0;
     _frameFallback.misses = 0;
     _frameFallback.source = '';
+    _frameFallback.fps = 0;
     _frameFallback.canvas = document.createElement('canvas');
     _frameFallback.canvas.className = 'frame-fallback-canvas';
     Object.assign(_frameFallback.canvas.style, {
@@ -3191,16 +3262,20 @@ function startFrameFallback() {
     });
     video.parentElement.appendChild(_frameFallback.canvas);
     startLowAudio();
+    startFrameWs();
+    watchFrameFallback();
     _frameFallback.badge = frameFallbackBadge();
     _frameFallback.badge.hidden = false;
     _frameFallback.badge.textContent = frameFallbackCopy(false,
-        _lowAudio.connected || !!document.getElementById('audio')?.srcObject, _frameFallback.source);
+        _lowAudio.connected || !!document.getElementById('audio')?.srcObject, _frameFallback.source, _frameFallback.fps);
     frameFallbackPoll();
 }
 function stopFrameFallback() {
     stopLowAudio();
+    stopFrameWs();
     if (!_frameFallback.active) return;
     _frameFallback.active = false;
+    clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
     clearTimeout(_frameFallback.timer);
     _frameFallback.timer = null;
     if (_frameFallback.canvas) _frameFallback.canvas.remove();
@@ -3209,7 +3284,9 @@ function stopFrameFallback() {
 }
 function disableFrameFallback() {
     stopLowAudio();
+    stopFrameWs();
     _frameFallback.active = false;
+    clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
     clearTimeout(_frameFallback.timer);
     _frameFallback.timer = null;
     if (_frameFallback.canvas) _frameFallback.canvas.remove();
@@ -3223,6 +3300,11 @@ function disableFrameFallback() {
 }
 function frameFallbackPoll() {
     if (!_frameFallback.active || _frameFallback.inFlight) return;
+    if (_frameFallback.wsOpen && _frameFallback.wsFrameAt
+            && performance.now() - _frameFallback.wsFrameAt < 1500) {
+        _frameFallback.timer = setTimeout(frameFallbackPoll, 400);
+        return;
+    }
     _frameFallback.inFlight = true;
     const target = _frameFallback.canvas;
     fetch('/api/show/frame?ts=' + Date.now(), {cache: 'no-store'})
@@ -3256,7 +3338,7 @@ function frameFallbackPoll() {
                 performance.now() - _frameFallback.lastFrameAt > 3000;
             const audio = _lowAudio.connected || !!document.getElementById('audio')?.srcObject;
             if (_frameFallback.badge) _frameFallback.badge.textContent =
-                frameFallbackCopy(delayed, audio, _frameFallback.source);
+                frameFallbackCopy(delayed, audio, _frameFallback.source, _frameFallback.fps);
             _frameFallback.timer = setTimeout(frameFallbackPoll, 400);
         });
 }
