@@ -4,7 +4,7 @@ body[data-guide]{padding-left:0;--dg-max:660px}
 body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding-bottom:150px}
 body[data-guide] header,body[data-guide] .rail,
 body[data-guide] :is(.kon-launcher,.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
-#directorGuide [hidden],#directorGuide.dg-full > :not(.dg-head),
+#directorGuide [hidden],#directorGuide.dg-full > :not(.dg-head):not(#guideDevice),
 #directorGuide.dg-full :is(#guideMode,#guidePlan,#guideSafety){display:none!important}
 #directorGuide{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
 #directorGuide :is(.dg-head,.dg-head-tools,.dg-detail-actions,.dg-listen){display:flex;align-items:center;gap:8px}
@@ -109,4 +109,18 @@ body[data-guide] #guideSafety:not(:empty){
  #directorGuide .dg-card{margin-top:0;padding:12px 14px}
  #guideSurface{width:min(100%,302px)}
  #guideScript{max-height:4.65em}
+}
+
+/* Preserve one live index frame when switching to or from the professional desk. */
+#guideDevice{margin:0 auto 10px;width:min(100%,560px)}
+#guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--soft);font-size:13px}
+#guideDeviceTools #localStageButton{margin:0 0 4px;flex:none}
+#guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
+@media(min-width:900px){
+ body[data-guide]:has(#guideDevice:not([hidden])){--dg-max:1188px}
+ body[data-guide] #directorGuide:has(#guideDevice:not([hidden])){
+   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start
+ }
+ body[data-guide] #directorGuide .dg-head{grid-column:1/-1}
+ body[data-guide] #guideDevice{grid-column:1;grid-row:2/4}
 }

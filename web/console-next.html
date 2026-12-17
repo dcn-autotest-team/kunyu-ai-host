@@ -496,7 +496,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261217-listen-desk-layout"></head><body>
+<link rel="stylesheet" href="assets/director-guide.css?v=20261217-listen-desk-layout-device"></head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
 <nav class="rail" aria-label="工具"><button data-tab="agenda" aria-label="会议议程" title="会议议程" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><button data-tab="materials" aria-label="资料和文档" title="资料和文档" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8m-8 3h5"/></svg></button><button data-open="check" aria-label="工具与诊断" title="工具与诊断" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-5 4 10 2-5h7"/></svg></button></nav>
 <main><section id="diagView" class="diag-view" hidden><section class="server-metrics" id="serverMetrics" aria-label="服务器运行指标"><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6h12v12H6z M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4 M10 10h4v4h-4z"/></svg>CPU 负载</small><strong id="metric-cpu">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6h20v11H2z M6 10v3m4-3v3m4-3v3m4-3v3 M5 17v3m4-3v3m4-3v3m4-3v3"/></svg>内存占用</small><strong id="metric-memory">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 14l3-9h12l3 9v5H3z M3 14h18m-5 3h2"/></svg>磁盘占用</small><strong id="metric-disk">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 8l3-3a5 5 0 0 1 7 7l-3 3M15 16l-3 3a5 5 0 0 1-7-7l3-3m1 6 6-6"/></svg>在线链路</small><strong id="metric-links">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div></section><section class="telemetry" id="diagTables" aria-label="运行监控明细">
@@ -2907,22 +2907,32 @@ function mountRehearsal(){
  }
  localButton.onclick=async()=>{
    if(localScreen){
+     firstStageGrant=null;
      localScreen.remove();localScreen=null;
      paintStatus();return;
    }
+   if(localButton.disabled||localGuide()||document.hidden)return;
+   const slot=$('guideDeviceView'),mode=document.body.dataset.guide;
+   const epoch=setupEpoch,lease=KunyuRehearsal.status().leaseId,rev=KunyuRehearsal.state?.revision;
+   if(slot)firstStageGrant=null;
    localButton.disabled=true;
    try{
-     const s=await KunyuRehearsal.freshState();
-     if(!canMount(KunyuRehearsal.status(),s)||localScreen)return;
-     firstStageGrant=stageSetupKey();
+     const s=await KunyuRehearsal.freshState(),st=KunyuRehearsal.status();
+     if(!canMount(st,s)||localScreen||document.hidden||st.continuityPending||
+       st.leaseId!==lease||s.revision!==rev||mode!==document.body.dataset.guide||epoch!==setupEpoch)return;
+     // The in-page stage is a display, not consent to start a meeting or play a cue.
+     firstStageGrant=slot?null:stageSetupKey();
      const screen=document.createElement('iframe');
      screen.id='localStage';screen.title='本机播出画面';screen.allow='autoplay; fullscreen';
      screen.src='./index.html?show_control=1&director_screen=1';
      localScreen=screen;
-     $('program').after(screen);
+     if(slot){
+       screen.addEventListener('load',()=>window.KunyuDirectorGuide?.sync());
+       slot.append(screen);
+     }else $('program').after(screen);
      paintStatus();
    }catch{note('请确认播控连接后重试','error')}
-   finally{localButton.disabled=false}
+   finally{localButton.disabled=false;window.KunyuDirectorGuide?.sync()}
  };
  const hiddenChip=el('span','');
  hiddenChip.id='stageHidden';hiddenChip.className='stage-hidden';hiddenChip.hidden=true;
@@ -3660,13 +3670,21 @@ function mountRehearsal(){
  // 阅读、取得控制权、准备数字人是三个不同的动作。
  // 仅显式接管、首次接管后点「打开大屏」或手动连接可准备媒体；刷新、后台恢复不重复发令。
  let preparingAvatar=false;
+ function deviceGuard(st,s,kind){
+   const frame=localScreen;
+   if(!frame||!document.body.dataset.guide)return {};
+   // A delayed connect for this screen must not be spent on another device.
+   return {guard:(current,now)=>frame===localScreen&&now.writable&&now.leaseId===st.leaseId&&
+     current.revision===s.revision&&directorStageEntry(now,current)[kind]&&
+     window.KunyuDirectorGuide?.mayConnect(frame,current)};
+ }
  async function requestAvatarConnect(){
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
    if(preparingAvatar||!directorStageEntry(st,s).prepare)return;
    preparingAvatar=true;paintStatus();
    try{
-     const result=await KunyuRehearsal.command('avatar_start',{});
-     note(result.degraded?'连接指令已发出，等待大屏确认':'正在连接数字人，当前节目不变','stage');
+     const result=await KunyuRehearsal.command('avatar_start',{},deviceGuard(st,s,'prepare'));
+     if(!localScreen||result.degraded)note(result.degraded?'连接指令已发出，等待大屏确认':'正在连接数字人，当前节目不变','stage');
    }catch(err){note('连接未确认：'+err.message,'error')}
    finally{preparingAvatar=false;paintStatus()}
  }
@@ -3678,8 +3696,8 @@ function mountRehearsal(){
    if(reconnectingAvatar||!directorStageEntry(st,s).reconnect)return;
    reconnectingAvatar=true;paintStatus();
    try{
-     const result=await KunyuRehearsal.command('avatar_reconnect',{});
-     note(result.degraded?'重连指令已发出，等待大屏恢复':'已请求重连画面，等待大屏出画','stage');
+     const result=await KunyuRehearsal.command('avatar_reconnect',{},deviceGuard(st,s,'reconnect'));
+     if(!localScreen||result.degraded)note(result.degraded?'重连指令已发出，等待大屏恢复':'已请求重连画面，等待大屏出画','stage');
    }catch(err){note('重连未确认：'+err.message,'error')}
    finally{reconnectingAvatar=false;paintStatus()}
  }
@@ -3767,7 +3785,7 @@ function mountRehearsal(){
    if(!stage.online||stage.stale||stage.viewport?.visible===false){
      if(formalEntry)firstStageGrant=stageSetupKey();
      if(firstStageGrant){
-       note('请打开大屏，或在投屏设备上打开首页，数字人将自动连接。','stage');
+       if(!document.body.dataset.guide)note('请打开大屏，或在投屏设备上打开首页，数字人将自动连接。','stage');
        paintStatus();
        return true;
      }
@@ -3849,6 +3867,7 @@ function mountRehearsal(){
    offeredConnect=!needsPreparedFace()&&!entry.open&&(entry.prepare||needsResume);
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
    $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管播控并连接数字人，不切换大屏画面。':
+     entry.open&&document.body.dataset.guide?'接管后可在本页打开画面，不会开始会议。':
      entry.open&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
        ?'接管后点「打开大屏」，或在投屏设备打开首页，数字人将自动连接。':
        entry.open?'接管后请打开大屏或将已有大屏切回前台。':'接管后保留当前画面与声音。';
@@ -4239,5 +4258,5 @@ function mountRehearsal(){
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
-<script src="assets/js/director-guide.js?v=20261217-listen-input-desk-layout-art-press-align&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=1"></script>
+<script src="assets/js/director-guide.js?v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=1"></script>
 </body></html>
