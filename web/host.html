@@ -2935,6 +2935,25 @@ const LS_HOST_VOICE_LEGACY = 'kunyu_host_voice_v1';
 // 主持音色统一由编导台「节目设置」（/api/programme）管理：本页只显示，真正
 // 应用在 /offer 建会话时由服务端读取；显示用户可读名，不直接暴露原始 ID。
 let hostVoiceNames = {};
+let fixedCachePrefetched = false;
+async function prefetchFixedCache() {
+    if (fixedCachePrefetched) return;
+    fixedCachePrefetched = true;
+    const auth = window.KunyuControlToken?.get() || '';
+    const headers = auth ? {'X-Control-Token': auth} : {};
+    try {
+        const status = await fetch('/api/show/fixed-cache', {cache: 'no-store', headers});
+        if (!status.ok) return;
+        const data = (await status.json())?.data || {};
+        if (data.state === 'ready' || data.running) return;
+        if (data.state === 'empty' || data.state === 'partial') {
+            await fetch('/api/show/fixed-cache/prewarm', {
+                method: 'POST', headers: {...headers, 'Content-Type': 'application/json'},
+                body: '{}', cache: 'no-store',
+            });
+        }
+    } catch (_) { /* 预取失败不阻塞主持流程 */ }
+}
 async function loadProgrammeVoice() {
     const el = document.getElementById('hostVoiceApplied');
     try {
@@ -7600,6 +7619,7 @@ renderAgendaEditor();
 if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
+prefetchFixedCache();
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadProgrammeVoice();

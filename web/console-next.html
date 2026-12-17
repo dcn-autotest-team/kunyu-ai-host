@@ -3162,6 +3162,7 @@ function mountRehearsal(){
  }
  const noticeDialog=$('stageAudioDialog'),noticeOpen=$('stageAudioNotice'),noticeStatus=$('stageAudioStatus');
  let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='',noticePrep=null;
+ let noticeWarm=null,noticeWarmDone=false;
  const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeFileName=$('stageAudioFileName'),
        noticeCount=$('stageAudioCount'),noticeSend=$('stageAudioSend'),noticeStop=$('stageAudioStop');
  const MAX_NOTICE=320;
@@ -3192,7 +3193,15 @@ function mountRehearsal(){
    }
  }
  // 租约/大屏/静音状态变化时，开着的弹窗要实时刷新，而不是停在“请先接管播控”。
- window.__kunyuNoticeSync=()=>{if(noticeDialog.open)renderNotice()};
+function warmStageNotice(){
+  if(noticeWarm)return noticeWarm;
+  if(!window.KunyuRehearsal?.prepareStageNotice)return Promise.resolve(false);
+  noticeWarm=Promise.resolve(KunyuRehearsal.prepareStageNotice()).catch(()=>false).then(v=>{
+    noticeWarmDone=true;if(!v)noticeWarm=null;return v;
+  });
+  return noticeWarm;
+}
+window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNotice();}};
  noticeOpen.hidden=!rehearsalOn();
  noticeOpen.setAttribute('aria-controls',noticeDialog.id);noticeOpen.setAttribute('aria-expanded','false');
  const closeNotice=()=>{noticeDialog.close();noticeOpen.setAttribute('aria-expanded','false');noticeOpen.focus()};
@@ -3200,6 +3209,7 @@ function mountRehearsal(){
    if(noticeDialog.open){closeNotice();return;}
    if(!noticeBusy&&!noticeStopping&&!noticePrep){setNoticeStatus('');noticeGateText=''}
    renderNotice();noticeDialog.show();
+   warmStageNotice();
    noticeOpen.setAttribute('aria-expanded','true');
    if(!noticeText.disabled)noticeText.focus();
  };
@@ -3210,8 +3220,10 @@ function mountRehearsal(){
    noticeFile.value='';noticeText.value='还剩两分钟，请留意时间。';setNoticeStatus('');renderNotice();noticeText.focus();
    if(noticeBlock()||!KunyuRehearsal.prepareStageNotice)return;
    const prep=noticePrep={pending:true};
-   setNoticeStatus('正在准备语音，尚未播出');
-   const ready=await KunyuRehearsal.prepareStageNotice().catch(()=>false);
+   let ready=false;
+   if(noticeWarmDone) ready=await (noticeWarm||Promise.resolve(false));
+   else { setNoticeStatus('正在准备语音，尚未播出'); ready=await warmStageNotice(); }
+   if(!ready) ready=await KunyuRehearsal.prepareStageNotice().catch(()=>false);
    if(noticePrep!==prep)return;
    prep.pending=false;
    if(noticeBlock()){renderNotice();return}
