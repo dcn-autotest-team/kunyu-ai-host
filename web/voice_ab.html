@@ -55,6 +55,8 @@
                 width: max(44px, 100%); height: max(44px, 100%);
                 transform: translate(-50%, -50%);
             }
+            /* #566：伪元素命中区不算 DOMRect；桌面档真实控件也要 44。 */
+            .ab-actions button, #generateBtn, .toggle-names { min-height: 44px; }
         }
         .shell { max-width: 1200px; margin: 0 auto; padding: 24px 28px 72px; }
         .hero h1 { font-size: 24px; font-weight: 700; margin: 0 0 6px; }
@@ -191,7 +193,7 @@
         @media (min-width: 821px) {
             /* #458：下拉框与音频控件无法用伪元素外扩，桌面档保持 44 命中高度。
                放在样式表末尾，避免被上面的 34px 基础规则覆盖。 */
-            .ab-tools select, .ab-player audio { min-height: 44px; }
+            .ab-tools select, .ab-player audio, #generateBtn { min-height: 44px; }
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
