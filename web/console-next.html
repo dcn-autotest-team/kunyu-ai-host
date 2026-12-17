@@ -2481,7 +2481,7 @@ function openDesk(){
    version:last&&last.status!=='synced'?last.version:window.KunyuRehearsalPlan?.versionOf?.(rundownId)||0}:null;
  dialog.toggleAttribute('data-compact',compact);$('compactDeskFooter').hidden=!compact;
  $('planDeskName').textContent=starterDraft?'准备本场节目单':'编辑与彩排';
- $('planDeskHint').textContent=starterDraft&&!compact?'这是示例模板，请修改为本场内容后再保存。':'';
+ $('planDeskHint').textContent=starterDraft?'这是示例模板，请修改为本场内容后再保存。':'';
  compactEditorFeedback(starterDraft?'先把示例改成本场内容，再保存。':undefined);
  dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme+(compact?'&compact=1':'');
 }

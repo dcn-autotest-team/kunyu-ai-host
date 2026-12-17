@@ -110,3 +110,8 @@ body[data-guide] #guideSafety:not(:empty){
  #guideSurface{width:min(100%,302px)}
  #guideScript{max-height:4.65em}
 }
+
+/* 桌面档：详情展开时把卡片限制在首屏内，底部“下一步”不被推到屏幕外（#570）。 */
+@media(min-width:900px){
+ body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 180px);overflow:auto;overscroll-behavior:contain}
+}
