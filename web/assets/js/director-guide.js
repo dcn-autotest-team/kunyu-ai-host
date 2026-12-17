@@ -13,7 +13,7 @@
       '<div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div>'+
       '<div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span>'+
-        '<button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
+        '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
       '<p id="guideScript" tabindex="0"></p><p id="guideCaption" hidden></p>'+
       '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
       '<details id="guideDetails"><summary id="guideDetailTitle">台词与物料</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial"></p>'+
@@ -247,6 +247,9 @@
     const part=a.parts.length>1?' · '+(a.index+1)+'/'+a.parts.length+' 段':'';
     return (a.state==='playing'?'本机播放中 · '+a.seconds+' 秒':'正在准备本段语音…')+part;
   }
+  // A programme preview can use a painted canvas OR a loaded still. A
+  // completed sound clip is never proof of either. Bypass is per cue only.
+  let artFailed=false,artTimer=0,artGap='',skippedArt=null;
   function previewSurface(mode,cue,s,picture){
     const image=$('guideArt'),card=$('guideCard');
     const visible=!!cue&&!full&&(mode==='local'||picture===true);
@@ -264,18 +267,40 @@
     show('guideCard',showCard);
     if(showCard)KunyuTitleCard.paint(card,cue.title,cue.titleStyle);
     if(src!==(image.getAttribute('src')||'')){
-      image.hidden=true;show('guideImageRetry',false);
+      clearTimeout(artTimer);artFailed=false;image.hidden=true;
       if(src){
-        image.onload=()=>{image.hidden=false;show('guideImageRetry',false);text('guideFallback','');};
-        image.onerror=()=>{image.hidden=true;text('guideFallback','');show('guideImageRetry',true);};
-        text('guideFallback','正在载入画面…');image.src=src;
-      }else{image.onload=image.onerror=null;image.removeAttribute('src');text('guideFallback','');}
+        const settle=ok=>{
+          if(image.getAttribute('src')!==src)return;
+          clearTimeout(artTimer);artFailed=!ok;image.hidden=!ok;sync();
+        };
+        image.onload=()=>settle(image.naturalWidth>0&&image.naturalHeight>0);
+        image.onerror=()=>settle(false);
+        artTimer=setTimeout(()=>settle(false),8000);image.src=src;
+      }else{image.onload=image.onerror=null;image.removeAttribute('src');}
     }
-    if(avatar&&!src)text('guideFallback','主持人形象待确认');
     window.KunyuRehearsalWings?.show(!!silver);
+    const painted=silver&&$('agendaProgrammeStage').querySelector('canvas[data-tai]');
+    const missing=visible&&!showCard&&image.hidden&&!painted;
+    const failed=missing&&(!src||artFailed);
+    if(mode!=='local'||!missing||skippedArt!==cue)skippedArt=null;
+    artGap=mode==='local'&&missing&&!skippedArt?(failed?'retry':'wait'):'';
+    show('guideImageRetry',failed&&!artGap);
+    text('guideFallback',!missing?'':!failed?'正在载入画面…':artGap?'画面未加载':'');
   }
-  $('guideImageRetry').onclick=()=>{
+  new MutationObserver(()=>sync()).observe($('agendaProgrammeStage'),
+    {subtree:true,attributes:true,attributeFilter:['data-tai']});
+  function retryImage(){
     $('guideArt').removeAttribute('src');sync();
+  }
+  $('guideImageRetry').onclick=retryImage;
+  $('guideAudioOnly').onclick=()=>{
+    const cue=currentCue();
+    if(busy||full||onAir()||openGuard||document.hidden||KunyuRehearsal.state?.meeting?.running||
+       !cue||artGap!=='retry'||active!=='retryImage'||listening())return;
+    skippedArt=cue;
+    if(!selected())samplePlan=true;
+    if(cue.content?.trim()&&!['done','skipped'].includes(audition?.state))beginAudition();
+    else sync();
   };
   document.addEventListener('DOMContentLoaded',()=>sync(),{once:true});
   function validScreen(s){
@@ -402,6 +427,8 @@
     }
     if(mode==='local'){
       if(s.meeting?.running)return ['check','核对当前会议','会议状态已变化，已暂停彩排。'];
+      if(!listening()&&artGap==='retry')return ['retryImage','重试加载画面','本项画面未加载，请检查网络后重试。'];
+      if(!listening()&&artGap==='wait')return ['wait','正在载入画面…','仅本机预览，不影响大屏。'];
       if(!selected()&&!samplePlan)return cue?.content?.trim()?
         ['example','试听示例台词','仅本机试听，不会影响大屏。']:['edit','准备本场节目单','这是示例，不会影响大屏。'];
       if(!cue)return ['edit','添加会议环节','还没有可用环节。'];
@@ -502,11 +529,13 @@
     previewSurface(mode,cue,s,picture);
     const canPreview=mode==='local'&&(selected()||samplePlan)&&!!cue?.content?.trim()&&!s.meeting?.running&&!openGuard;
     const reviewed=['done','skipped'].includes(audition?.state);
-    show('guideSkip',canPreview&&!reviewed&&!listening());
-    show('guideReplay',canPreview&&reviewed);
+    show('guideAudioOnly',artGap==='retry'&&!listening()&&!s.meeting?.running&&!openGuard);
+    text('guideAudioOnly',cue?.content?.trim()&&!reviewed?'仅听台词':'跳过画面');
+    show('guideSkip',!artGap&&canPreview&&!reviewed&&!listening());
+    show('guideReplay',!artGap&&canPreview&&reviewed);
     text('guideReplay',audition?.state==='skipped'?'试听':'重听');
     text('guideScriptTitle',!cue||mode==='ended'?'':mode==='local'?'本机彩排台词':'计划台词');
-    text('guideVoiceState',mode==='local'?localVoice():mode!=='live'?'':s.audio?.muted||s.stage?.output_local_muted||board?.hostMuted?'已静音':
+    text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):mode!=='live'?'':s.audio?.muted||s.stage?.output_local_muted||board?.hostMuted?'已静音':
       board?.speaking?'主持端正在播报':'会场声音未确认');
     const last=s.captions?.recent?.at?.(-1),age=Date.now()-last?.t;
     const subtitle=mode==='live'&&cue&&st.connected&&!st.lastError&&s.meeting?.running&&s.captions?.visible&&s.captions?.mode!=='off'&&age>=0&&age<3500&&last?.text;
@@ -519,7 +548,7 @@
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',mode==='local'&&cursor>0);
-    const offerExample=mode==='local'&&!selected()&&!samplePlan&&!s.meeting?.running&&!openGuard&&!!cue?.content?.trim();
+    const offerExample=!artGap&&mode==='local'&&!selected()&&!samplePlan&&!s.meeting?.running&&!openGuard&&!!cue?.content?.trim();
     const edit=$('guideEdit'),parent=desk.querySelector(offerExample?'.dg-script-header':'.dg-detail-actions');
     if(edit.parentNode!==parent)parent.append(edit);
     text('guideEdit',offerExample?'准备本场节目单':'编辑节目单');
@@ -569,7 +598,7 @@
   }
   function local(value,index=0){
     if(onAir()||busy)return;
-    resetAudition();stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
+    skippedArt=null;resetAudition();stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
   }
   function fullMode(value){
     if(busy)return;
@@ -740,6 +769,7 @@
     // An ended event may replace Stop with Preview while a finger is down.
     if(pointer&&localPress&&(localPress.action!==active||localPress.cue!==currentCue()))return;
     if(active==='example'){samplePlan=true;local('preview');beginAudition();return;}
+    if(active==='retryImage'){retryImage();return;}
     if(active==='listen'){beginAudition();return;}
     if(active==='stopClip'){stopAudition();return;}
     if(active==='preview'){

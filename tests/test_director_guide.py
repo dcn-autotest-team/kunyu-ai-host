@@ -393,9 +393,11 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await page.route('**/assets/a924-*',missing)
             await page.reload()
             await show.settled()
-            await expect(page.locator('#guideImageRetry')).to_be_visible()
+            await expect(page.locator('#guideNext')).to_have_text('重试加载画面')
+            await expect(page.locator('#guideAudioOnly')).to_be_visible()
+            await expect(page.locator('#guideSkip')).to_be_hidden()
             await page.unroute('**/assets/a924-*',missing)
-            await show.click('#guideImageRetry','重试加载画面')
+            await show.click('#guideNext','重试加载画面')
             await expect(page.locator('#guideArt')).to_be_visible()
             await show.click('#guideNext','试听本段台词')
             await expect(page.locator('#guideVoiceState')).to_contain_text('没有合成有效声音')
@@ -403,6 +405,63 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guidePosition')).to_contain_text('01／03')
             self.assertEqual(show.writes,[])
         await self.matrix(walk,saved=True,sizes=[(320,640),(1366,768)])
+
+    async def test_painted_wings_are_valid_even_if_the_fallback_poster_is_missing(self):
+        async def walk(show,page):
+            async def missing(route):
+                await route.fulfill(status=404)
+            await page.route('**/assets/a924-stage-poster.webp*',missing)
+            await page.reload()
+            await show.settled()
+            await expect(page.locator('#guideSurface canvas[data-tai]')).to_be_visible()
+            await expect(page.locator('#guideArt')).to_be_hidden()
+            await expect(page.locator('#guideNext')).to_have_text('试听本段台词')
+            await expect(page.locator('#guideAudioOnly')).to_be_hidden()
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,sizes=[(390,844)])
+
+    async def test_missing_picture_requires_explicit_audio_only_and_resets_per_cue(self):
+        deck=dict(id='a'*32,title='开场资料',startPage=2,pages=4)
+        cues=[dict(ACTIVE[0],deck=deck),dict(ACTIVE[1],deck=deck,content=''),ACTIVE[2]]
+        async def walk(show,page):
+            calls=[]
+            async def preview(route):
+                calls.append(route.request.post_data_json)
+                await route.fulfill(content_type='audio/wav',body=(WEB/'assets/demo-voice-samples/zh_meet_f01.wav').read_bytes())
+            await page.route('**/kunyu/api/tts/preview',preview)
+            await page.evaluate('''()=>{
+                HTMLMediaElement.prototype.play=async function(){
+                    Object.defineProperties(this,{currentTime:{get:()=>0.5},paused:{get:()=>false},ended:{get:()=>true}});
+                    this.dispatchEvent(new Event('timeupdate'));
+                    this.dispatchEvent(new Event('ended'));
+                };
+            }''')
+            await expect(page.locator('#guideNext')).to_have_text('重试加载画面')
+            self.assertEqual(calls,[])
+            await show.click('#guideAudioOnly','仅听台词')
+            await expect(page.locator('#guideVoiceState')).to_have_text('已跳过画面 · 本机已播完')
+            await expect(page.locator('#guideImageRetry')).to_be_visible()
+            await show.click('#guideNext','预览：季度回顾')
+            await expect(page.locator('#guideNext')).to_have_text('重试加载画面')
+            await show.click('#guideAudioOnly','跳过画面')
+            await expect(page.locator('#guideVoiceState')).to_have_text('已跳过画面')
+            await expect(page.locator('#guideNext')).to_have_text('预览：总结与闭幕')
+            self.assertEqual(calls,[{'text':'开场致辞串词'}])
+            self.assertEqual(show.writes,[])
+        # Install the deck fixture before the first navigation as well.
+        show=Show(saved=True,custom={**PLAN,'cues':cues})
+        serve=show.serve
+        async def routed(route):
+            if route.request.url.endswith('/api/show/decks/'+'a'*32+'/2.jpg'):
+                return await route.fulfill(status=404)
+            return await serve(route)
+        show.serve=routed
+        try:
+            page=await show.open(self.browser,(390,844))
+            await walk(show,page)
+            self.assertEqual(show.errors,[])
+        finally:
+            await show.context.close()
 
     async def test_failed_and_blocked_audio_cannot_advance_or_restart_itself(self):
         async def walk(show, page):
