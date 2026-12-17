@@ -43,6 +43,13 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
             os.utime(path / "meta.json", (mtime, mtime))
         (path / "1.jpg").write_bytes(b"jpeg")
         return path
+    async def test_json_body_is_415_not_500(self):
+        resp = await self.client.post("/api/show/decks", json={})
+        self.assertEqual(resp.status, 415)
+        body = await resp.json()
+        self.assertEqual(body.get("code"), "unsupported_media_type")
+        self.assertNotEqual(body.get("code"), "internal")
+
 
     async def test_empty_library_is_200_not_405(self):
         resp = await self.client.get("/api/show/decks")

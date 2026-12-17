@@ -435,3 +435,16 @@
     :root[data-theme] h6 { color: #000000 !important; }
     .kunyu-theme-toggle { display: none !important; }
 }
+
+/* 深色主题：统计卡/摘要卡/徽标不再沿用硬编码浅色底，避免文字与底色相同 */
+html[data-theme="dark"] .md-stat {
+    background: var(--kt-surface-solid);
+    border-color: var(--kt-border);
+}
+html[data-theme="dark"] .md-stat-value { color: var(--kt-text-1); }
+html[data-theme="dark"] .md-stat-label { color: var(--kt-text-3); }
+html[data-theme="dark"] .md-badge.is-done { background: rgba(126, 226, 168, .12); color: #7EE2A8; }
+html[data-theme="dark"] .md-badge.is-active { background: var(--kt-red-soft); color: var(--kt-red-ink); }
+html[data-theme="dark"] .md-summary { background: var(--kt-surface-2, #1D1E22); border-color: var(--kt-border); }
+html[data-theme="dark"] .md-summary-text { color: var(--kt-text-2); }
+html[data-theme="dark"] .md-summary-note { color: var(--kt-text-3); }

@@ -40,6 +40,12 @@ class OmniGateTest(unittest.TestCase):
     def tearDown(self):
         tts_status.mark_ok()
 
+    def test_guarded_opening_never_substitutes_a_different_voice(self):
+        with patch.object(omni_mod.voice_switch, "get_gate", side_effect=AssertionError("no switch")):
+            self.plugin._use_fallback(("欢迎各位", {"tts": {"hold_opening_voice": True}}))
+        self.assertEqual(self.plugin.fallback.calls, [])
+        self.assertIn("未播", tts_status.last_error())
+
     def test_never_policy_blocks_the_voice_change(self):
         gate = VoiceSwitchGate(policy="never")
         with patch.object(omni_mod, "voice_switch", types.SimpleNamespace(get_gate=lambda: gate),

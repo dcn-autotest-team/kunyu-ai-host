@@ -752,27 +752,72 @@ def _no_static_entry(directory, url):
     return True
 
 
-_PAGE_NOT_FOUND_HTML = """<!doctype html>
+# 错误页跟随站点主题：显式选择优先，其次跟随系统；无脚本时保持浅色。
+_ERROR_PAGE_HTML = """<!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><title>页面不存在</title></head>
-<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.7 system-ui,-apple-system,'Segoe UI',sans-serif;color:#3a3a3c;background:#f5f5f7">
-<main style="text-align:center">
-<p style="margin:0 0 8px;font-size:40px;font-weight:600">404</p>
-<p style="margin:0 0 20px">你要访问的页面不存在，可能已被移动或删除。</p>
-<p style="margin:0"><a href="/" style="color:#c8102e;text-decoration:none">返回首页</a></p>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<script>
+try{
+  var t=localStorage.getItem('kunyu_theme');
+  if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches))
+    document.documentElement.dataset.theme='dark';
+}catch(e){}
+</script>
+<style>
+:root{--bg:#F5F5F7;--fg:#3A3A3C;--muted:#6B7280;--card:#FFFFFF;--line:#D4D4D8;--brand:#C8102E;--on-brand:#FFFFFF}
+html[data-theme="dark"]{--bg:#101115;--fg:#E8E9EC;--muted:#9AA0AA;--card:#1A1B20;--line:#3A3C42;--brand:#E11D2E;--on-brand:#FFFFFF}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font:15px/1.7 system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--fg);background:var(--bg)}
+main{width:min(520px,100%);text-align:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px 24px}
+.code{margin:0 0 8px;font-size:40px;font-weight:700;letter-spacing:.02em}
+.msg{margin:0 0 8px}
+.hint{margin:0 0 22px;color:var(--muted);font-size:13px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:120px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<p class="code">__CODE__</p>
+<p class="msg">__MESSAGE__</p>
+<p class="hint">__HINT__</p>
+<div class="actions">
+<a class="btn primary" href="/">返回首页</a>
+<button class="btn" type="button" onclick="if(history.length>1){history.back()}else{location.assign('/')}">返回上一页</button>
+</div>
 </main>
 </body>
 </html>
 """
 
 
-def _page_not_found_response() -> web.Response:
-    """页面类未匹配路径的 404：非空 HTML，不让浏览器拿到空体（#508）。"""
+def _error_page_response(status: int, code: str, message: str,
+                         hint: str) -> web.Response:
+    """页面类错误统一给可读 HTML：跟随主题、有明确下一步（#563）。"""
+    html = (_ERROR_PAGE_HTML
+            .replace("__TITLE__", f"{code} · 鲲语")
+            .replace("__CODE__", code)
+            .replace("__MESSAGE__", message)
+            .replace("__HINT__", hint))
     return web.Response(
-        status=404,
-        text=_PAGE_NOT_FOUND_HTML,
+        status=status,
+        text=html,
         content_type="text/html",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+def _page_not_found_response() -> web.Response:
+    """页面类未匹配路径的 404：非空 HTML，不让浏览器拿到空体（#508）。"""
+    return _error_page_response(
+        404, "404",
+        "你要访问的页面不存在，可能已被移动或删除。",
+        "检查地址是否完整，或从首页重新进入。",
     )
 
 
@@ -850,11 +895,20 @@ def _setup_web(app, path):
             # 预判之外还有主动抛出的 404：压缩副本/备份守卫在打开文件前就
             # raise HTTPNotFound，同样会落成 0 字节 application/octet-stream
             # （#508）。这里在异常出口统一兜底：非 API 的 GET/HEAD 一律换成
-            # 非空 HTML；API 面（含业务自己抛的 404）保持原形状，403/405 等
-            # 方法与目录错误不参与。
+            # 非空 HTML；API 面（含业务自己抛的 404）保持原形状，405 等方法
+            # 错误不参与。
             if (exc.status == 404 and request.method in {"GET", "HEAD"}
                     and not _is_api_surface(raw_path)):
                 return _page_not_found_response()
+            if (exc.status == 403 and request.method in {"GET", "HEAD"}
+                    and not _is_api_surface(raw_path)
+                    and request.path.endswith("/")):
+                # 目录不提供浏览：给可读 403 与返回入口（#563）。
+                return _error_page_response(
+                    403, "403",
+                    "这个目录不提供浏览。",
+                    "请从首页进入需要的页面，或返回上一页。",
+                )
             raise
         if on_root and isinstance(response, web.FileResponse):
             # 静态直出补压缩与缓存（#219）：300KB 级 HTML 走 gzip，页面/资源

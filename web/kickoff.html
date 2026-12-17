@@ -14,7 +14,7 @@
   <script src="assets/theme.js"></script>
   <script src="assets/js/control-token.js?v=20261211-tokenpersist"></script>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/kickoff.css?v=20261213-ai-glass-prep">
+  <link rel="stylesheet" href="./assets/kickoff.css?v=20261217-kickoff44">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress&amp;host_pair=1">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
@@ -38,12 +38,14 @@
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
   <script defer src="assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261216-tai-silver&amp;title_cards=1&amp;presenter=1&amp;host_pair=1"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261216-tai-silver&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 <style id="kt-touch-351">
-/* #351：手机档可点控件命中区 ≥44×44。跳过链接与「重置彩排」原来 42px。 */
+/* #351/#576：可点控件命中区 ≥44×44。手机档覆盖共享控件；桌面档补会议主线「带去议程」按钮。 */
+.kt-flow .kt-flow-next, #plan-to-agenda { min-height: 44px !important; min-width: 44px !important; }
+.skip { display: inline-flex; align-items: center; min-height: 44px !important; }
 @media (max-width: 820px) {
     button, [role="button"], .btn, .plain, .take, .takeover, .quiet { min-height: 44px !important; }
     button, .btn { min-width: 44px !important; }

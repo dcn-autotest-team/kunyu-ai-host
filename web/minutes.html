@@ -410,6 +410,12 @@
             html[data-theme="dark"] .archive-state-note { color: var(--kt-text-3); }
         }
         /* #214：筛选框命中高度 44（全档一致；侧栏头部随内容撑高，不挤纪要正文）。 */
+        /* #594：桌面档操作与视图 tab 曾固定 32px；键盘/鼠标也要 44 命中。 */
+        @media screen and (min-width: 641px) {
+            .btn { min-height: 44px; }
+            .tab { height: 44px; }
+            .btn-icon { min-width: 44px; }
+        }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261211-progress">

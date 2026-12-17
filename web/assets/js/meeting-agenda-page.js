@@ -145,7 +145,7 @@
         liveState.textContent = text;
         liveBar.dataset.tone = tone;
         liveConnect.hidden = !!(enabled && st && st.writable);
-        liveConnect.textContent = enabled ? '接管播控' : '启用播控';
+        liveConnect.textContent = enabled ? '接管播控' : '接管播控';
         liveConnect.disabled = liveChanging || !!(requested && !enabled);
         liveRelease.disabled = liveChanging;
         liveRelease.hidden = !(enabled && st && st.writable);
@@ -159,10 +159,10 @@
         if (!live.enabled) {
             const phase = desk?.getState?.().phase;
             if (['running', 'waiting', 'taken-over'].includes(phase)) {
-                status.textContent = '先结束当前彩排，再启用播控。';
+                status.textContent = '先结束当前彩排，再接管播控。';
                 return;
             }
-            if (desk?.hasUnsaved?.() && !await ask('启用播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续启用')) return;
+            if (desk?.hasUnsaved?.() && !await ask('接管播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续接管')) return;
             location.assign(liveTarget());
             return;
         }

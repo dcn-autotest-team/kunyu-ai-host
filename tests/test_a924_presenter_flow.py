@@ -520,6 +520,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('.kt-flow-next').click()
         await desk.get_by_role('button',name='载入节目单').click()
         await desk.wait_for_url('**/console-next.html?**')
+        await desk.locator('#guideDetails summary').click()
         await desk.locator('#guideAdvanced').click()
         await desk.locator('[data-source=avatar]').click()
 
@@ -666,6 +667,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('.kt-flow-next').click()
         await desk.get_by_role('button',name='载入节目单').click()
         await desk.wait_for_url('**/console-next.html?**')
+        await desk.locator('#guideDetails summary').click()
         await desk.locator('#guideAdvanced').click()
         summary=desk.locator('#rehearsalHostSummary')
         await summary.wait_for()
@@ -677,6 +679,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         saved_version=(await self.plans.load(run))['version']
         writes=len(self.plan_writes)
         await desk.reload()
+        await desk.locator('#guideDetails summary').click()
         await desk.locator('#guideAdvanced').click()
         await summary.wait_for(timeout=4000)
         self.assertEqual(await desk.evaluate('avatarDraft.rehearsalHost'),pair)
@@ -807,6 +810,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
             await r.fallback()
         await desk.route('**/api/show/rehearsal-plan*',slow)
         await desk.reload(wait_until='domcontentloaded')
+        await desk.locator('#guideDetails summary').click()
         await desk.locator('#guideAdvanced').click()
         await desk.locator('[data-source=avatar]').click()
         choice=desk.locator('#stagePresenterChoice')

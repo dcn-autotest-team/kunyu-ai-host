@@ -8,6 +8,7 @@ import numpy as np
 
 from host.audio_capture import LoopbackCapture, MicrophoneCapture, WavFeeder, list_input_devices
 from host.brain import MeetingHost, host_state_resume_enabled, local_post
+from host.minutes.store import close_meeting
 from host.sensetime_asr import RealtimeASR
 from utils.logger import logger
 
@@ -22,6 +23,30 @@ MINUTES_DIR = Path(os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
 
 # 与 note_audio_activity 使用同一 RMS 阈值；HOST_FLOOR_V2=1 时也用它判 voiced。
 VOICE_RMS_THRESHOLD = 0.004
+
+FAILED_START_REASON_MAX = 300
+
+
+def close_failed_start_minutes(brain, error, *, reason="start_failed"):
+    """Close the meeting row that MinutesEngine registered before audio came up.
+
+    The row is written as ``live`` during MeetingHost construction; a failed
+    capture/start must not leave it "进行中" forever (#600). Returns the
+    meeting_key that was closed, or None when no row was registered.
+    """
+    store = getattr(getattr(brain, "minutes_engine", None), "store", None)
+    key = str(getattr(store, "meeting_key", "") or "")
+    if not key:
+        return None
+    text = " ".join(str(error or "").split()) or error.__class__.__name__
+    try:
+        close_meeting(key, db_path=getattr(store, "db_path", None),
+                      ended_reason=("%s: %s" % (reason, text))[:FAILED_START_REASON_MAX])
+    except Exception as exc:  # noqa: BLE001 — closing the row must not hide the start error
+        logger.warning("[HOST] close failed-start meeting row failed: %s", exc)
+        return None
+    logger.info("[HOST] failed start closed meeting row %s", key)
+    return key
 
 
 def latest_minutes_path():
@@ -121,9 +146,10 @@ class HostRunner:
                                   capture=capture)
                 if not restored:
                     brain.start()
-            except Exception:
-                # 收音没起来就不留一个空 brain，避免下次 start 把空会议写出纪要
+            except Exception as exc:
+                # 收音没起来就不留一个空 brain，也不把这一场留在“进行中”（#600）。
                 self._stop_input()
+                close_failed_start_minutes(brain, exc)
                 brain.release_speech_worker()
                 self.brain = None
                 raise
@@ -139,6 +165,45 @@ class HostRunner:
                             len(brain.transcript))
             logger.info("[HOST] runner started mode=%s session=%s", mode, sessionid)
             return self.status()
+
+    def prepare_playback(self, sessionid, agenda, meeting_id, event):
+        """Prepare a new, silent-input host off-loop; never resume or publish it."""
+        if not self._session_exists(sessionid):
+            raise ValueError("programme session is unavailable")
+        brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id, event=event,
+                            defer_registration=True)
+        try:
+            if not brain.minutes_engine:
+                raise ValueError("structured minutes unavailable")
+            brain.minutes_engine.store.ensure()
+        except BaseException:
+            brain.release_speech_worker()
+            raise
+        return brain
+
+    def install_playback(self, brain, register, opening_guard):
+        """Commit only while idle. No implicit rebind, fresh capture or takeover."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if self._meeting_live() or self.source is not None or self.asr is not None:
+                return False
+            register()
+            self.capture, self.error = "none", None
+            self.brain = brain
+            self.started_at = time.time()
+            try:
+                self._start_input("loopback", capture="none")
+                brain.start(opening_guard=opening_guard)
+            except BaseException:
+                # Disarm the new dispatch guard before any cleanup. Never call
+                # brain.stop(): its usual closing speech would be a live action.
+                self.brain, self.started_at = None, None
+                self._stop_input()
+                raise
+            return True
+        finally:
+            self._lock.release()
 
     def rebind(self, sessionid):
         """把进行中的会议绑到页面新建立的 WebRTC 会话（刷新后可继续说话）。"""

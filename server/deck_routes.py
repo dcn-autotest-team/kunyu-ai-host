@@ -325,6 +325,14 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
             raise web.HTTPForbidden()
         if lock.locked():
             return web.json_response({"message":"正在转换其他文稿，请稍后重试。"},status=429)
+        # 该接口只接受 multipart 文件上传；JSON 客户端错误应是 415，而不是让
+        # aiohttp 的 multipart 断言落成 500 + traceback（#567）。
+        if (req.content_type or "").split(";")[0].strip().lower() != "multipart/form-data":
+            return web.json_response(
+                {"code": "unsupported_media_type",
+                 "message": "文稿上传请使用 multipart/form-data（表单字段 file）"},
+                status=415,
+            )
         async with lock:
             if await _disk(_library_full, root):
                 return web.json_response({"message":"文稿库空间已满，请联系管理员归档。"},status=507)
@@ -371,6 +379,10 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
             except (ValueError, asyncio.TimeoutError, OSError) as e:
                 msg = str(e) if isinstance(e,ValueError) else "转换超时或本机转换器不可用。"
                 return web.json_response({"message":msg},status=422)
+            except AssertionError:
+                # 请求声明 multipart 但内容不可解析：客户端错误，不写 traceback。
+                return web.json_response(
+                    {"message": "请求体不是有效的 multipart 表单。"}, status=400)
 
     async def image(req):
         deck = req.match_info["deck"]

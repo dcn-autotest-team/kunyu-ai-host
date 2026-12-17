@@ -112,9 +112,8 @@ async def get_programme(request: web.Request) -> web.Response:
     return _json({"code": 0, "data": data})
 
 
-async def _known_voices(request: web.Request) -> list[str] | None:
-    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
-    base = _tts_base(request)
+async def _voice_catalogue(base: str) -> dict | None:
+    """只读服务端音色目录，保留上传来源；不可达不推断默认值。"""
     if not base:
         return None
     try:
@@ -128,6 +127,14 @@ async def _known_voices(request: web.Request) -> list[str] | None:
         logger.warning("[PROGRAMME] voice lookup failed: %s", type(exc).__name__)
         return None
     if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
+        return None
+    return payload
+
+
+async def _known_voices(request: web.Request) -> list[str] | None:
+    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
+    payload = await _voice_catalogue(_tts_base(request))
+    if payload is None:
         return None
     names = [name for name in payload["voices"] if isinstance(name, str) and name.strip()]
     # 与 /api/host/voices 一致：克隆音色可能仅列在 uploaded_voices。
@@ -300,7 +307,7 @@ async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_byt
     return audio, voice, ctype.split(";")[0].strip() or "audio/wav"
 
 
-async def preview_tts(request: web.Request) -> web.Response:
+async def preview_tts(request: web.Request) -> web.StreamResponse:
     """用当前节目音色合成一段试听音频。
 
     议程彩排页不再用浏览器自带的中文语音：勾选试听后由这里按节目音色合成，
@@ -323,6 +330,15 @@ async def preview_tts(request: web.Request) -> web.Response:
         }, 400)
 
     try:
+        if (body.get("home_audio") == "pcm-v1" and "rehearsal" not in body
+                and len(text) <= 64 and getattr(request.app.get("opt"), "tts", "") == "omnitts"):
+            from server.home_voice_chat import stream_preview
+            base, voice, _ = await _tts_profile(request)
+            if base:
+                checked = await _checked_voice(request, voice)
+                streamed = await stream_preview(request, text, checked)
+                if streamed is not None:
+                    return streamed
         audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT, rehearsal=body.get("rehearsal"))
     except SynthError as exc:
         return _json({"code": exc.code, "message": exc.message}, exc.status)

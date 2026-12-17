@@ -330,7 +330,7 @@ class AgendaLiveControl(unittest.TestCase):
         p = self.p
         self._open(query='')
         expect(p.locator('#agendaLiveState')).to_contain_text('隔离彩排 · 未接播控')
-        expect(p.locator('#agendaLiveConnect')).to_have_text('启用播控')
+        expect(p.locator('#agendaLiveConnect')).to_have_text('接管播控')
         # No lease/takeover traffic while the page is in isolated mode.
         # (The shared flow strip may still read show state for its status chip.)
         self.assertEqual(self.actions, [])

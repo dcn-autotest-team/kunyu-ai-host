@@ -20,7 +20,7 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob:; media-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob:; media-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>鲲语 · 编导台</title>
 <link rel="stylesheet" href="/assets/theme.css"><style>
 *{box-sizing:border-box}body{--bg:#151819;--card:#202425;--tile:#292e2e;--ink:#f2f1e9;--soft:#b4bcb9;--line:#414845;--lime:#d7e6a6;--live:#ffaaa2;--amber:#eec984;margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}html[data-theme="light"] body{--bg:#eeefe9;--card:#fcfcf8;--tile:#e9ece4;--ink:#202821;--soft:#525e55;--line:#c3cabe;--lime:#375631;--live:#ac3d32;--amber:#77500b}button,textarea,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button,select,textarea{background:var(--tile);border:1px solid var(--line);border-radius:5px;padding:7px 12px}button:hover:not(:disabled){border-color:var(--soft)}button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--amber);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}header,main{max-width:1540px;margin:auto;padding:0 clamp(14px,3vw,52px)}header,.flex,.head,.deck,.tabs,.actions,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.head,.line{justify-content:space-between}header{min-height:64px;border-bottom:1px solid var(--line)}.word{font-size:18px;letter-spacing:.06em;font-weight:750}.badge{border:1px solid var(--line);padding:2px 8px;border-radius:20px;font-size:12px;color:var(--soft)}.sub,small{font-size:13px;color:var(--soft)}.kicker{font:12px/1.5 ui-monospace,monospace;color:var(--soft);letter-spacing:.13em}.head{margin:20px 0 14px}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.3vw,34px);letter-spacing:-.045em}h2{font-size:16px}h3{font-size:20px}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,31%);gap:16px;align-items:start}.panel{border:1px solid var(--line);background:var(--card);border-radius:9px;overflow:hidden}.screens{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bar,.foot{padding:9px 13px}.bar{font-weight:700;display:flex;align-items:baseline;justify-content:space-between}.bar small{font:12px ui-monospace,monospace;letter-spacing:.13em}.live{color:var(--live)}.pv{color:var(--amber)}.pic{aspect-ratio:16/10;background:#e6e3d8;color:#252f2a;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:7%;overflow:hidden;position:relative;isolation:isolate}.pic:before{content:"";position:absolute;width:65%;aspect-ratio:1;right:-32%;bottom:-50%;border:26px double #bfc6b4;border-radius:50%;z-index:-1}.pic b{font-size:clamp(17px,2.3vw,36px);max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pic span{font:12px ui-monospace,monospace;letter-spacing:.12em}.pic.avatar{background:#34433f;background-size:cover;background-position:center 30%;color:white}.avatar b,.avatar span{background:#19201fe8;padding:1px 8px}#program .prog-live{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}#program.has-live :is(b,span){position:relative;z-index:2}#program .prog-caption{position:absolute;left:3%;right:3%;bottom:8%;z-index:2;background:#0b0f0ee8;color:#fff;font:600 clamp(12px,1.05vw,16px)/1.45 system-ui,"Microsoft YaHei",sans-serif;padding:5px 12px;border-radius:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.bar .stage-hidden{margin-left:auto;font:600 12px/1.4 system-ui,"Microsoft YaHei",sans-serif;color:var(--amber)}.avatar:before{display:none}.pic.black{background:#080808;color:white}.pic.black:before{display:none}.foot{color:var(--soft);font-size:12px}.deck{margin:12px 0;justify-content:space-between;padding:12px}.actions{gap:6px}.primary{background:var(--lime);color:var(--bg);border-color:transparent;font-weight:700}.danger{color:var(--live)}.tabs{gap:2px;border-bottom:1px solid var(--line);padding:6px 9px}.tabs button,.quiet{background:none;border:0}.tabs button[aria-pressed=true]{background:var(--tile);color:var(--lime)}.pane{padding:16px}.line{padding:10px 0;border-bottom:1px solid var(--line)}.line:last-child{border:0}.line button{padding:4px 10px}.idx{font:12px ui-monospace,monospace;color:var(--soft);margin-right:9px}aside{padding:18px}aside h3{margin:6px 0 14px}label{display:grid;gap:5px;margin:12px 0;color:var(--soft);font-size:13px}textarea,select{width:100%;color:var(--ink)}textarea{resize:vertical;min-height:76px}hr{border:0;border-top:1px solid var(--line);margin:18px 0}footer{padding:14px 0 22px;color:var(--soft);font-size:13px}#message{font-weight:600;color:var(--lime)}.note{margin:10px 0;color:var(--soft);font-size:13px}[hidden]{display:none!important}@media(max-width:880px){.layout{grid-template-columns:1fr}aside{grid-row:auto}.head{margin-top:12px}.pic{aspect-ratio:16/9}}@media(max-width:500px){header{padding-block:8px}.deck{gap:8px}.screens{gap:6px}.bar{padding:6px}.foot{padding:6px;font-size:12px}.tabs button{padding:7px}.pic span{display:none}}
@@ -38,6 +38,13 @@ body,html[data-theme="light"] body{--bg:var(--kt-page-bg);--card:var(--kt-surfac
 .pic:not(.avatar):not(.black){background:#f5f5f6;color:#211e20}.pic:not(.avatar):not(.black):before{border-color:#e4dadd}
 html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 #planDesk{width:min(1240px,96vw);height:90vh;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:0 14px}#planDesk iframe{border:0;width:100%;height:calc(100% - 62px)}#planDesk::backdrop{background:#0009}
+#planDesk[open][data-compact]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:90dvh;max-height:calc(100dvh - 18px);overflow:hidden;border-radius:14px}
+#planDesk[data-compact] iframe{height:100%;min-height:0}
+#compactDeskFooter{display:grid;gap:5px;border-top:1px solid var(--line);padding:8px 0 max(8px,env(safe-area-inset-bottom));background:var(--bg)}
+#compactDeskFooter small{overflow-wrap:anywhere;line-height:1.3}
+#saveCompactDesk{min-height:46px;background:var(--kt-red);color:var(--kt-on-red);font-weight:700}
+#planDesk[data-compact] #leaveDesk{min-height:44px}
+#planDesk[data-compact] .line{min-height:48px;padding-block:6px}
 
 .copy-field{margin:12px 0}.copy-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.copy-head label{margin:0}.copy-head button{display:inline-grid;place-items:center;background:transparent;color:var(--soft);border:0;padding:5px;min-width:30px;min-height:30px}.copy-head button:hover,.copy-head button:focus-visible{background:var(--tile);color:var(--kt-red-ink)}.copy-head svg{width:17px;height:17px}.copy-head button[aria-busy=true] svg{animation:ai-breathe .8s ease-in-out infinite alternate}.copy-error{font-size:12px;color:var(--kt-red-ink)}.copy-error:empty{display:none}@keyframes ai-breathe{to{opacity:.35}}@media(prefers-reduced-motion:reduce){.copy-head button[aria-busy=true] svg{animation:none}}
 .avatar-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;max-height:240px;overflow:auto;padding:8px 0}.avatar-options button{display:grid;justify-items:start;text-align:left;align-content:start;font-size:13px;padding:5px}.avatar-options button[aria-pressed=true]{border-color:var(--kt-red)}.avatar-options img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:3px}.avatar-options small{font-size:12px}.avatar-options p{grid-column:1/-1}.pic.guest:not(.avatar):not(.black){background:#f6f5f2;color:#242424;align-items:flex-start;justify-content:center;padding:6%;gap:4px}.pic.guest::after{content:'嘉宾介绍';order:-2;color:#9d1225;font:600 12px/1.5 system-ui;border-left:3px solid #d7001b;padding-left:8px}.pic.guest b{order:-1;font-size:clamp(18px,2vw,31px)}.pic.guest span{display:block;font:14px/1.4 system-ui;letter-spacing:0;color:#505050;overflow-wrap:anywhere}.pic.guest.with-photo{padding-right:36%}.guest-photo{position:absolute;right:6%;top:50%;transform:translateY(-50%);width:25%;aspect-ratio:3/4;object-fit:cover;border-radius:4px}.guest-thumb{width:44px;height:52px;object-fit:cover;border-radius:4px}.pic.standby:not(.avatar):not(.black){background-color:#101113;background-position:center;background-repeat:no-repeat;background-size:contain}.pic.standby :is(b,span),.pic.standby:before,.pic.guest:before{display:none}.source-tools{padding:10px 0}.source-tools input:not([type=file]){width:100%;background:var(--tile);border:1px solid var(--line);border-radius:4px;padding:8px}.source-tools .actions{margin-top:8px}.source-strip{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.source-strip-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}.source-strip-head strong{font-size:13px;font-weight:650;color:var(--soft)}.source-strip-head small{font-size:12px;color:var(--soft)}.source-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.source-chip{display:grid;gap:1px;justify-items:start;align-content:center;text-align:left;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--tile);line-height:1.3}.source-chip strong,.source-chip small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.source-chip strong{font-size:13px;font-weight:650}.source-chip small{font-size:12px;color:var(--soft)}.source-chip[aria-pressed=true]{border-color:var(--kt-red)}.source-chip[aria-pressed=true]:hover{border-color:var(--kt-red)}@media(max-width:560px){.source-chips{grid-template-columns:1fr}}.cover-sample{display:block;width:100%;max-height:180px;object-fit:contain;background:var(--tile)}.source-tools button[aria-pressed=true]{border-color:var(--kt-red)}.cover-library{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;margin:6px 0 12px}.cover-library button{padding:3px;text-align:left;position:relative}
@@ -441,10 +448,14 @@ a:hover { color: var(--kt-red-ink); }
 #stageAudioStatus[data-tone=warn]{color:var(--amber)}
 #stageAudioStatus[data-tone=error]{color:var(--live)}
 #stageAudioNotice{margin:0 2px}
+/* #530：新编导台桌面档 18 个真实按钮统一 44×44 命中区（视觉字号/布局不变）。 */
+button, a[href] { min-width: 44px !important; min-height: 44px !important; }
+label[for] { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px !important; }
 </style>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 <script defer src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
+<script defer data-rehearsal-preview src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
 <script defer data-director-preview src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
 <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
 <style id="kt-touch-351">
@@ -485,8 +496,27 @@ a:hover { color: var(--kt-red-ink); }
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261216-step1"></head><body>
+<link rel="stylesheet" href="assets/director-guide.css?v=20261217-listen-desk-layout-device"></head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var box = document.querySelector('.kt-header-actions');
+    if (!box || box.querySelector('[data-en-home]')) return;
+    var a = document.createElement('a');
+    a.className = 'header-tool';
+    a.href = 'index-en.html';
+    a.hreflang = 'en';
+    a.dataset.enHome = '1';
+    a.setAttribute('aria-label', 'English home');
+    a.style.minHeight = '44px';
+    a.style.minWidth = '44px';
+    a.style.display = 'inline-flex';
+    a.style.alignItems = 'center';
+    a.style.justifyContent = 'center';
+    a.textContent = 'English';
+    box.appendChild(a);
+  });
+</script>
 <nav class="rail" aria-label="工具"><button data-tab="agenda" aria-label="会议议程" title="会议议程" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><button data-tab="materials" aria-label="资料和文档" title="资料和文档" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8m-8 3h5"/></svg></button><button data-open="check" aria-label="工具与诊断" title="工具与诊断" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h3l2-5 4 10 2-5h7"/></svg></button></nav>
 <main><section id="diagView" class="diag-view" hidden><section class="server-metrics" id="serverMetrics" aria-label="服务器运行指标"><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6h12v12H6z M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4 M10 10h4v4h-4z"/></svg>CPU 负载</small><strong id="metric-cpu">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6h20v11H2z M6 10v3m4-3v3m4-3v3m4-3v3 M5 17v3m4-3v3m4-3v3m4-3v3"/></svg>内存占用</small><strong id="metric-memory">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 14l3-9h12l3 9v5H3z M3 14h18m-5 3h2"/></svg>磁盘占用</small><strong id="metric-disk">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div><div class="metric-cell"><small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 8l3-3a5 5 0 0 1 7 7l-3 3M15 16l-3 3a5 5 0 0 1-7-7l3-3m1 6 6-6"/></svg>在线链路</small><strong id="metric-links">—</strong><div class="metric-track" aria-hidden="true"><i></i></div></div></section><section class="telemetry" id="diagTables" aria-label="运行监控明细">
 <section class="panel"><h2 id="tele-links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l3-3a5 5 0 0 1 7 7l-3 3M15 16l-3 3a5 5 0 0 1-7-7l3-3m1 6 6-6"/></svg>服务链路</h2><div class="tele-scroll"><table aria-labelledby="tele-links"><thead><tr><th scope="col">服务</th><th scope="col">状态</th><th scope="col">探测延迟</th></tr></thead><tbody id="tele-links-rows"><tr><td colspan="3">等待读数</td></tr></tbody></table></div></section>
@@ -547,10 +577,10 @@ a:hover { color: var(--kt-red-ink); }
 <p id="stageAudioStatus" role="status" aria-live="polite"></p>
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
-<dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
+<dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong id="planDeskName">编辑与彩排</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1&amp;guide=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1&amp;pair=1&amp;guide=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -604,7 +634,7 @@ function mountAgendaBoard(root){
    return null;
   },
   finish:(button,same)=>endMeetingAndStage(button,same),
-  hostTarget:()=>({id:rundownId,plan:cues,key:meetingWorkspaceKey,blocked:!!rundownProblem,
+  hostTarget:()=>({id:rundownId,plan:cues,key:meetingWorkspaceKey,blocked:!!rundownProblem||compactUnconfirmed(),
     presenter:!meetingWorkspaceKey&&window.KunyuRehearsalPlan?.presenterFor?.(rundownId),
     hostPair:!meetingWorkspaceKey&&JSON.stringify(window.KunyuRehearsalPlan?.hostFor?.(rundownId)||null)}),
   hostLink:t=>{
@@ -2023,13 +2053,15 @@ async function endMeetingAndStage(button,sameCue){
    const now=KunyuRehearsal.status();
    if(!now.writable||now.leaseId!==request.lease_id||KunyuRehearsal.state.revision!==request.expected_revision)
      throw Error('播控状态已变化，请核对后再操作');
-   note(live?'正在结束会议，等待收尾语播完':'结束舞台播出','stage');
+   if(!document.body.dataset.guide)note(live?'正在结束会议，等待收尾语播完':'结束舞台播出','stage');
    const result=await KunyuRehearsal.post('./api/host/end-with-stage',request,{timeout:150000});
    if(!result?.stage)throw Error('没有收到结束确认');
    KunyuRehearsal.forgetControl?.();
    const label=(result.host_ended?'会议已结束':'已结束舞台播出')+(inst?'（实例 '+inst.slice(0,8)+'）':'');
-   note(result.stage.degraded||!result.stage.ack?.acked?label+'，已停止自动重连，舞台暂未回执':label+'，数字人已断开',
-      result.stage.degraded||!result.stage.ack?.acked?'error':'stage');
+   const degraded=result.stage.degraded||!result.stage.ack?.acked;
+   if(document.body.dataset.guide){
+     if(degraded)note('会议已结束，但大屏未确认关闭。请核对舞台。','error');
+   }else note(degraded?label+'，已停止自动重连，舞台暂未回执':label+'，数字人已断开',degraded?'error':'stage');
  }catch(err){note('结束未确认：'+err.message,'error')}
  finally{endingMeeting=false;if(button.isConnected)button.disabled=!KunyuRehearsal.status().writable}
 }
@@ -2337,7 +2369,122 @@ $('panic').onclick=()=>{override=override==='安全画面 · 静音'?'':'安全�
 $('standby').onclick=()=>{standby=!standby;$('standby').textContent=standby?'交还自动主持':'人工待命';note(standby?'自动主持待命 · 不自动续播':'已交还 · 不补播旧句','stage')};$('say').onclick=()=>{const t=$('speech').value.trim();if(t){lastSpeech=t;note('手动播报示意：'+t,'stage');refreshDiag()}else note('请先填写口播草稿','error')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('diagView').hidden&&!dialog?.open)closeDiag()});
 const frame=$('deskFrame'),dialog=$('planDesk');
-function openDesk(){deskReady=false;window.KunyuDirectorMeetingReturn?.edit();document.dispatchEvent(new Event('draft-context-change'));dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme}
+let starterDraft='', compactBaseline=null, compactDraft=null, compactRequest=false;
+const compactKey='kunyu.compact-sync.';
+var compactScriptReady=true;
+function compactUnconfirmed(){return !!compactScriptReady&&['pending','error','conflict'].includes(compactPlanFor()?.status);}
+let compactReadId='',compactCachedCues=null,compactCachedPlan='';
+function compactPlanFor(){
+ if(!validRundownId(rundownId)||meetingWorkspaceKey||window.KunyuRehearsal?.state?.meeting?.running)return null;
+ if(compactDraft?.id!==rundownId&&compactReadId!==rundownId){
+   compactReadId=rundownId;
+   try{
+     const saved=JSON.parse(sessionStorage.getItem(compactKey+rundownId)||'null');
+     if(saved?.id===rundownId&&['error','pending','conflict'].includes(saved.status))
+       compactDraft={...saved,status:saved.status==='pending'?'error':saved.status,flight:false};
+   }catch(_){}
+ }
+ if(compactDraft?.id!==rundownId)return null;
+ // A cue list is replaced, not edited in place. Idle polling must not keep
+ // serializing a plan or touching storage on a mobile scrolling path.
+ if(compactCachedCues!==cues){compactCachedCues=cues;compactCachedPlan=core.exportPlan(cues);}
+ return compactDraft.plan===compactCachedPlan?compactDraft:null;
+}
+function compactStatus(item,status){
+ if(!item)return;
+ item.status=status;
+ try{
+   if(status==='synced')sessionStorage.removeItem(compactKey+item.id);
+   else sessionStorage.setItem(compactKey+item.id,JSON.stringify({...item,flight:false}));
+ }catch(_){}
+ window.KunyuDirectorGuide?.sync();
+}
+function latestVersion(info){
+ const v=info?.version;
+ if(!info)return 0;
+ if(!Number.isSafeInteger(v)||v<1||info?.meeting_key!=='')throw Error('本场版本尚未核对。');
+ return v;
+}
+async function syncCompact(item=compactPlanFor()){
+ if(!item||compactPlanFor()!==item||['conflict','synced'].includes(item.status)||item.flight)return;
+ const client=window.KunyuRehearsalPlan;
+ item.flight=true;compactStatus(item,'pending');
+ try{
+   const server=await client.peek(item.id,'',6250);
+   if(compactPlanFor()!==item)return;
+   const v=latestVersion(server);
+   const serverPlan=server?core.exportPlan(core.importPlan(JSON.stringify(server.plan))):'';
+   if(serverPlan===item.plan){
+     // After a lost ACK, verify rather than sending a duplicate. Never take a
+     // mirror snapshot as evidence if the saved data changed during the read.
+     const exact=await client.load(item.id,'',6250);
+     if(compactPlanFor()===item&&exact&&latestVersion(exact)===v&&core.exportPlan(core.importPlan(JSON.stringify(exact.plan)))===item.plan)
+       compactStatus(item,'synced');
+     else if(compactPlanFor()===item)compactStatus(item,'error');
+     return;
+   }
+   if((item.version>0&&item.version!==v)||(server&&serverPlan!==item.base)){
+     item.detail={rundownId:item.id,currentVersion:v,updatedBy:server?.updated_by,updatedAt:server?.updated_at,meetingKey:''};
+     compactStatus(item,'conflict');return;
+   }
+   await client.saveChecked(item.id,JSON.parse(item.plan),{version:v,host:server?.host,presenter:server?.presenter});
+   if(compactPlanFor()===item){compactStatus(item,'synced');paintRundown();}
+ }catch(err){
+   if(compactPlanFor()===item){const detail=client?.conflict?.();
+     if(err.status===409&&detail?.rundownId===item.id)item.detail=detail;
+     compactStatus(item,err.status===409?'conflict':'error');}
+ }finally{item.flight=false;}
+}
+function reviewCompact(){
+ const item=compactPlanFor(),client=window.KunyuRehearsalPlan;
+ if(item?.status!=='conflict'||!client||document.querySelector('dialog[open]'))return;
+ client.showConflict(item.detail||{rundownId:item.id,meetingKey:''},{
+   reviewOnly:true,localPlan:JSON.parse(item.plan),
+   backup:()=>{
+     const url=URL.createObjectURL(new Blob([item.plan],{type:'application/json'}));
+     const a=document.createElement('a');a.href=url;a.download='本机节目单草稿.json';a.click();
+     setTimeout(()=>URL.revokeObjectURL(url),1000);
+   },
+   useServer:async()=>{
+     if(compactPlanFor()!==item)throw Error('本场节目单已更换。');
+     const existing=await client.peek(item.id,'',6250);
+     if(!existing?.plan)throw Error('未能读取新版。本机稿仍保留。');
+     // Keep the unsynced version before replacing the working draft. No write
+     // request is sent by this review action.
+     sessionStorage.setItem('kunyu.compact-conflict.'+item.id,item.plan);
+     const record=await client.load(item.id,'',6250);
+     if(compactPlanFor()!==item||!record?.plan)throw Error('本场节目单已更换。');
+     compactStatus(item,'synced');compactDraft=null;
+     receivePlan(JSON.stringify(record.plan),{identity:item.id,serverRestore:true});cacheDesk();paintRundown();
+   }
+ });
+}
+function compactEditorFeedback(text='修改只在彩排，保存不会上屏。',busy=false){
+ $('compactDeskStatus').textContent=text;
+ $('saveCompactDesk').disabled=busy||!deskReady;
+ $('leaveDesk').disabled=!!compactBaseline&&busy;
+ if(!busy)frame.inert=false;
+ $('saveCompactDesk').textContent=busy?'正在核对…':'保存并返回';
+ compactRequest=busy;
+}
+$('saveCompactDesk').onclick=()=>{
+ if(!compactBaseline||!dialog.open||!deskReady||compactRequest)return;
+ compactEditorFeedback('',true);
+ frame.contentWindow.postMessage({type:'agenda:request-save'},location.origin);
+};
+function openDesk(){
+ deskReady=false;window.KunyuDirectorMeetingReturn?.edit();document.dispatchEvent(new Event('draft-context-change'));
+ starterDraft=document.body.dataset.guide==='local'&&!rundownId?core.exportPlan(cues):'';
+ const compact=!!document.body.dataset.guide&&matchMedia('(max-width:700px)').matches;
+ const last=compactPlanFor();
+ compactBaseline=compact?{id:rundownId,base:last&&last.status!=='synced'?last.base:core.exportPlan(cues),
+   version:last&&last.status!=='synced'?last.version:window.KunyuRehearsalPlan?.versionOf?.(rundownId)||0}:null;
+ dialog.toggleAttribute('data-compact',compact);$('compactDeskFooter').hidden=!compact;
+ $('planDeskName').textContent=starterDraft?'准备本场节目单':'编辑与彩排';
+ $('planDeskHint').textContent=starterDraft?'这是示例模板，请修改为本场内容后再保存。':'';
+ compactEditorFeedback(starterDraft?'先把示例改成本场内容，再保存。':undefined);
+ dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme+(compact?'&compact=1':'');
+}
 let deskVersion=0, reviewingDesk=false, deskDirtySeq=0, deskReady=false;
 window.addEventListener('pagehide',()=>{deskVersion++});
 function queryDeskDirty(){
@@ -2352,7 +2499,7 @@ function queryDeskDirty(){
  });
 }
 async function cancelDesk(){
- if(reviewingDesk||!dialog.open)return;
+ if(reviewingDesk||compactRequest||!dialog.open)return;
  const version=deskVersion;
  if(!(await queryDeskDirty())&&dialog.open&&version===deskVersion){dialog.close();return}
  if(await KunyuDialog.ask('放弃未保存的节目单修改？','关闭后，未保存的修改将丢失。','放弃修改')
@@ -2360,7 +2507,7 @@ async function cancelDesk(){
 }
 $('leaveDesk').onclick=cancelDesk;
 dialog.oncancel=e=>{e.preventDefault();cancelDesk()};
-dialog.onclose=()=>{deskVersion++;deskReady=false;frame.removeAttribute('src')};
+dialog.onclose=()=>{deskVersion++;deskReady=false;compactBaseline=null;compactRequest=false;frame.inert=false;frame.removeAttribute('src')};
 function handoff(){return KunyuDialog.once('handoff',handoffOnce)}
 async function handoffOnce(){
  const original=cues, id=rundownId;
@@ -2385,10 +2532,11 @@ function persist(){
 function cacheDesk(){
  if(side==='edit')save();
  const snapshot={plan:core.exportPlan(cues),drafts:[...drafts],selected:taskKey,rundownId,meetingWorkspaceKey};
- try{sessionStorage.setItem('kunyu.demo.workspace',JSON.stringify(snapshot))}catch{}
+ let cached=false;
+ try{sessionStorage.setItem('kunyu.demo.workspace',JSON.stringify(snapshot));cached=true}catch{}
  // 同一台 150 的浏览器重启后 sessionStorage 会清空；localStorage 只作本机恢复镜像。
- try{localStorage.setItem('kunyu.demo.workspace.v1',JSON.stringify(snapshot))}catch{}
- return snapshot;
+ try{localStorage.setItem('kunyu.demo.workspace.v1',JSON.stringify(snapshot));cached=true}catch{}
+ return {...snapshot,cached};
 }
 function persistEditor(){
  try{
@@ -2422,7 +2570,7 @@ async function reviewDeskEdits(text){
  }
  return merged;
 }
-function receivePlan(text,{merged,selected,restore=false,accepted=true,identity='',serverRestore=false,mint=false}={}){
+function receivePlan(text,{merged,selected,restore=false,accepted=true,identity='',serverRestore=false,mint=false,localOnly=false}={}){
  const next=core.importPlan(text),oldPlan=core.exportPlan(cues),nextPlan=core.exportPlan(next);
  const keepIdentity=validRundownId(identity)?identity:(merged||oldPlan===nextPlan)?rundownId:'';
  rundownId=accepted?(keepIdentity||newRundownId()):'';
@@ -2437,20 +2585,50 @@ function receivePlan(text,{merged,selected,restore=false,accepted=true,identity=
  acceptedCues=accepted?next:null;
  cues=next;tab='agenda';side='init';
  const first=cues.find(c=>c.id===selected)||cues.find(c=>c.minutes>0)||cues[0];edit(first.title,cueKind(first),'cue:'+first.id,first.content);
- list();syncAcceptedPlan(serverRestore);note('已载入 '+cues.length+' 个环节 · 未切播');
+ list();syncAcceptedPlan(serverRestore);
+ if(!guidedEntry||!serverRestore)note(document.body.dataset.guide==='local'?
+   '已载入本机彩排，开会前会核对同步。':'已载入 '+cues.length+' 个环节 · 未切播');
+ if(localOnly)return cacheDesk();
  try{if(!serverRestore)persist()}catch{note('议程已载入，但刷新后可能无法恢复。','error')}
 }
 window.addEventListener('message',async e=>{
  if(reviewingDesk||!dialog.open||e.origin!==location.origin||e.source!==frame.contentWindow)return;
- if(e.data?.type==='agenda:ready'){deskReady=true;frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin)}
- if(e.data?.type!=='agenda:done'||document.querySelector('dialog.ma-confirm[open]'))return;
+ if(e.data?.type==='agenda:ready'){deskReady=!compactBaseline;frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin)}
+ if(compactBaseline&&e.data?.type==='agenda:initialized'){deskReady=true;compactEditorFeedback(starterDraft?'先把示例改成本场内容，再保存。':undefined);}
+ if(compactBaseline&&e.data?.type==='agenda:changed'&&!compactRequest)compactEditorFeedback();
+ if(compactBaseline&&e.data?.type==='agenda:save-stopped'){compactEditorFeedback(e.data.problem||undefined);return;}
+ if(e.data?.type!=='agenda:done')return;
+ if(document.querySelector('dialog.ma-confirm[open]')){if(compactBaseline)compactEditorFeedback('请先处理正在核对的内容。');return;}
+ if(compactBaseline&&(!compactRequest||window.KunyuRehearsal?.state?.meeting?.running||meetingWorkspaceKey)){
+   compactEditorFeedback('已经进入会议，节目单未修改。');return;
+ }
+ if(starterDraft){
+   try{
+     if(core.exportPlan(core.importPlan(e.data.plan))===starterDraft){
+       const msg='这是原样示例，请至少修改一个本场环节，再保存。';
+       if(compactBaseline)compactEditorFeedback(msg);else $('planDeskHint').textContent=msg;return;
+     }
+   }catch(_){const msg='节目单内容无效，请核对后再保存。';
+     if(compactBaseline)compactEditorFeedback(msg);else $('planDeskHint').textContent=msg;return;}
+ }
  reviewingDesk=true;
+ if(compactBaseline)frame.inert=true;
  try{
    const merged=e.data.replacedPlan===false?await reviewDeskEdits(e.data.plan):null;
    if(!dialog.open||e.source!==frame.contentWindow)return;
-   receivePlan(e.data.plan,{merged,selected:e.data.selected,mint:!rundownId&&e.data.filePlan===false});
+   const base=compactBaseline;
+   const snapshot=receivePlan(e.data.plan,{merged,selected:e.data.selected,mint:!rundownId&&e.data.filePlan===false,localOnly:!!base});
+   if(base){
+     compactDraft={id:snapshot.rundownId,plan:snapshot.plan,base:base.base,version:base.id===snapshot.rundownId?base.version:0,status:'pending'};
+     // If storage is blocked, hold the editor until server confirmation.
+     const pending=syncCompact(compactDraft);
+     if(!snapshot.cached){
+       await pending;
+       if(compactDraft.status!=='synced'){compactEditorFeedback('未能保存。请保留此页面，稍后重试。');return;}
+     }
+   }
    dialog.close();window.KunyuDirectorMeetingReturn?.accepted()
- }catch(err){note(err.message,'error')}
+ }catch(err){if(compactBaseline)compactEditorFeedback(err.message);else note(err.message,'error')}
  finally{reviewingDesk=false}
 });
 if(window.KunyuInlineAI){
@@ -2548,7 +2726,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
        if(!record||!record.plan){rundownId=boot;paintRundown();return}
        receivePlan(JSON.stringify(record.plan),{identity:validRundownId(record.rundown_id)?record.rundown_id:boot,serverRestore:true});
        paintRundown();
-       note('已恢复服务端彩排节目单（v'+(record.version||'?')+'），播出未变','stage');
+       if(!guidedEntry)note('已恢复服务端彩排节目单（v'+(record.version||'?')+'），播出未变','stage');
      }).catch(err=>{try{console.warn('[rehearsal-plan] restore failed',err.status||'',err.message)}catch(_){}});
    }catch(_){}
  }
@@ -2558,6 +2736,8 @@ window.addEventListener('kunyu:rehearsal-plan-conflict',event=>{
  const id=validRundownId(detail.rundownId)?detail.rundownId:rundownId;
  if(!id||!window.KunyuRehearsalPlan)return;
  const key=meetingWorkspaceKey||'';
+ const compact=compactPlanFor();
+ if(compact?.id===id){compact.detail=detail;compactStatus(compact,'conflict');return;}
  const localPlan=()=>JSON.parse(core.exportPlan(cues));
  window.KunyuRehearsalPlan.showConflict(detail,{
    useServer:async()=>{
@@ -2577,7 +2757,7 @@ window.addEventListener('kunyu:rehearsal-plan-conflict',event=>{
 try{
   window.KunyuRehearsalPlan?.onRemote?.(detail=>{
     if(!detail||!detail.plan||!validRundownId(detail.rundownId)||!rundownId||detail.rundownId!==rundownId)return false;
-    if(document.querySelector('dialog[open]')||$('edit').dataset.cueMode==='draft')return false;
+    if(document.querySelector('dialog[open]')||$('edit').dataset.cueMode==='draft'||['pending','error','conflict'].includes(compactPlanFor()?.status))return false;
     try{
       receivePlan(JSON.stringify(detail.plan),{identity:detail.rundownId,serverRestore:true});
       queueMicrotask(()=>{paintRundown();paintAvatarLink?.()});
@@ -2746,22 +2926,32 @@ function mountRehearsal(){
  }
  localButton.onclick=async()=>{
    if(localScreen){
+     firstStageGrant=null;
      localScreen.remove();localScreen=null;
      paintStatus();return;
    }
+   if(localButton.disabled||localGuide()||document.hidden)return;
+   const slot=$('guideDeviceView'),mode=document.body.dataset.guide;
+   const epoch=setupEpoch,lease=KunyuRehearsal.status().leaseId,rev=KunyuRehearsal.state?.revision;
+   if(slot)firstStageGrant=null;
    localButton.disabled=true;
    try{
-     const s=await KunyuRehearsal.freshState();
-     if(!canMount(KunyuRehearsal.status(),s)||localScreen)return;
-     firstStageGrant=stageSetupKey();
+     const s=await KunyuRehearsal.freshState(),st=KunyuRehearsal.status();
+     if(!canMount(st,s)||localScreen||document.hidden||st.continuityPending||
+       st.leaseId!==lease||s.revision!==rev||mode!==document.body.dataset.guide||epoch!==setupEpoch)return;
+     // The in-page stage is a display, not consent to start a meeting or play a cue.
+     firstStageGrant=slot?null:stageSetupKey();
      const screen=document.createElement('iframe');
      screen.id='localStage';screen.title='本机播出画面';screen.allow='autoplay; fullscreen';
      screen.src='./index.html?show_control=1&director_screen=1';
      localScreen=screen;
-     $('program').after(screen);
+     if(slot){
+       screen.addEventListener('load',()=>window.KunyuDirectorGuide?.sync());
+       slot.append(screen);
+     }else $('program').after(screen);
      paintStatus();
    }catch{note('请确认播控连接后重试','error')}
-   finally{localButton.disabled=false}
+   finally{localButton.disabled=false;window.KunyuDirectorGuide?.sync()}
  };
  const hiddenChip=el('span','');
  hiddenChip.id='stageHidden';hiddenChip.className='stage-hidden';hiddenChip.hidden=true;
@@ -3499,13 +3689,21 @@ function mountRehearsal(){
  // 阅读、取得控制权、准备数字人是三个不同的动作。
  // 仅显式接管、首次接管后点「打开大屏」或手动连接可准备媒体；刷新、后台恢复不重复发令。
  let preparingAvatar=false;
+ function deviceGuard(st,s,kind){
+   const frame=localScreen;
+   if(!frame||!document.body.dataset.guide)return {};
+   // A delayed connect for this screen must not be spent on another device.
+   return {guard:(current,now)=>frame===localScreen&&now.writable&&now.leaseId===st.leaseId&&
+     current.revision===s.revision&&directorStageEntry(now,current)[kind]&&
+     window.KunyuDirectorGuide?.mayConnect(frame,current)};
+ }
  async function requestAvatarConnect(){
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
    if(preparingAvatar||!directorStageEntry(st,s).prepare)return;
    preparingAvatar=true;paintStatus();
    try{
-     const result=await KunyuRehearsal.command('avatar_start',{});
-     note(result.degraded?'连接指令已发出，等待大屏确认':'正在连接数字人，当前节目不变','stage');
+     const result=await KunyuRehearsal.command('avatar_start',{},deviceGuard(st,s,'prepare'));
+     if(!localScreen||result.degraded)note(result.degraded?'连接指令已发出，等待大屏确认':'正在连接数字人，当前节目不变','stage');
    }catch(err){note('连接未确认：'+err.message,'error')}
    finally{preparingAvatar=false;paintStatus()}
  }
@@ -3517,8 +3715,8 @@ function mountRehearsal(){
    if(reconnectingAvatar||!directorStageEntry(st,s).reconnect)return;
    reconnectingAvatar=true;paintStatus();
    try{
-     const result=await KunyuRehearsal.command('avatar_reconnect',{});
-     note(result.degraded?'重连指令已发出，等待大屏恢复':'已请求重连画面，等待大屏出画','stage');
+     const result=await KunyuRehearsal.command('avatar_reconnect',{},deviceGuard(st,s,'reconnect'));
+     if(!localScreen||result.degraded)note(result.degraded?'重连指令已发出，等待大屏恢复':'已请求重连画面，等待大屏出画','stage');
    }catch(err){note('重连未确认：'+err.message,'error')}
    finally{reconnectingAvatar=false;paintStatus()}
  }
@@ -3606,7 +3804,7 @@ function mountRehearsal(){
    if(!stage.online||stage.stale||stage.viewport?.visible===false){
      if(formalEntry)firstStageGrant=stageSetupKey();
      if(firstStageGrant){
-       note('请打开大屏，或在投屏设备上打开首页，数字人将自动连接。','stage');
+       if(!document.body.dataset.guide)note('请打开大屏，或在投屏设备上打开首页，数字人将自动连接。','stage');
        paintStatus();
        return true;
      }
@@ -3688,6 +3886,7 @@ function mountRehearsal(){
    offeredConnect=!needsPreparedFace()&&!entry.open&&(entry.prepare||needsResume);
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
    $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管播控并连接数字人，不切换大屏画面。':
+     entry.open&&document.body.dataset.guide?'接管后可在本页打开画面，不会开始会议。':
      entry.open&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
        ?'接管后点「打开大屏」，或在投屏设备打开首页，数字人将自动连接。':
        entry.open?'接管后请打开大屏或将已有大屏切回前台。':'接管后保留当前画面与声音。';
@@ -4077,5 +4276,6 @@ function mountRehearsal(){
   el('copyLastMeeting')?.addEventListener('click', copyLastMeeting);
 })();
 </script>
-<script src="assets/js/director-guide.js?v=20261216-sample1"></script>
+<script src="assets/js/tts-preview.js?v=20261217-cue"></script>
+<script src="assets/js/director-guide.js?v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1"></script>
 </body></html>
