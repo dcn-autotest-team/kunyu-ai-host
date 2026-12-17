@@ -2898,6 +2898,9 @@ function applyViewerAudio() {
     const audio = document.getElementById('audio');
     if (!audio) return;
     audio.muted = !viewerAudioOwner && !viewerAudioOverride;
+    // 只有静音时才需要“开启声音”，且不能出现 muted=true 但按钮隐藏的组合。
+    const btn = document.getElementById('btnAudio');
+    if (btn) btn.style.display = (audio.muted && audio.srcObject) ? 'inline-flex' : 'none';
 }
 function applyViewerState(data) {
     if (!data || typeof data !== 'object') return;
@@ -3691,8 +3694,13 @@ async function connect(silent, recovery = null) {
                 audio.srcObject = evt.streams[0] || new MediaStream([evt.track]);
                 applyViewerAudio();
                 audio.volume = 1.0;
-                audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; })
-                    .catch(() => { document.getElementById('btnAudio').style.display = 'inline-flex'; });
+                const played = audio.play();
+                const btnAudio = document.getElementById('btnAudio');
+                if (played && played.then) played.then(() => {
+                    if (!audio.muted && btnAudio) btnAudio.style.display = 'none';
+                }).catch(() => {
+                    if (btnAudio) btnAudio.style.display = 'inline-flex';
+                });
             }
         });
         // 画面建立后底层连接被断开（服务重启/网络掉线）：不能继续显示
