@@ -550,9 +550,18 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   const screens=program.parentElement;
   const templates=document.getElementById('templateName').closest('.template-bar');
   const templateHome=document.createComment('template bar');
+  const programActions=program.querySelector('.monitor-actions');
+  const previewActions=preview.querySelector('.monitor-actions');
+  const safety=program.querySelector('.safety-actions');
   templates.before(templateHome);
   const mobile=window.matchMedia('(max-width:600px)');
+  function placeSafety(){
+    if(!safety||!programActions||!previewActions)return;
+    const target=mobile.matches?previewActions:programActions;
+    if(safety.parentElement!==target)target.prepend(safety);
+  }
   function layout(){
+    placeSafety();
     const first=mobile.matches?preview:program;
     if(screens.firstElementChild===first)return;
     const focused=document.activeElement;
@@ -4236,14 +4245,24 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
     }
   }
 
-  function lastRundownId() {
+  const RUNDOWN_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+  function validRundown(value) {
+    return RUNDOWN_ID_RE.test(String(value || '')) && String(value).replace(/\./g, '');
+  }
+  async function lastRundownId() {
+    // 优先服务端当前节目；换机/清缓存后仍能沿用上一场。
+    try {
+      const state = await readJson('./api/show/state');
+      const id = state?.preview?.data?.rundown_id || state?.program?.data?.rundown_id;
+      if (validRundown(id)) return String(id);
+    } catch (_) { /* 旧版或未授权时退回本机指针 */ }
     try {
       const fromClient = window.KunyuRehearsalPlan?.lastRundown?.();
-      if (fromClient) return String(fromClient);
-    } catch (_) { /* 客户端未加载时退回本机指针 */ }
+      if (validRundown(fromClient)) return String(fromClient);
+    } catch (_) { /* 客户端未加载时退回 localStorage */ }
     try {
       const value = localStorage.getItem('kunyu.last-rundown.v1') || '';
-      return /^[A-Za-z0-9._:-]{1,64}$/.test(value) && value.replace(/\./g, '') ? value : '';
+      return validRundown(value) ? value : '';
     } catch (_) { return ''; }
   }
 
@@ -4287,7 +4306,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
   }
 
   async function copyLastMeeting() {
-    const rundownId = lastRundownId();
+    const rundownId = await lastRundownId();
     if (!rundownId) {
       status('还没有上一场节目单可沿用。', 'error');
       return;
