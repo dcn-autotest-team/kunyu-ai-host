@@ -11,18 +11,49 @@ body.motion-demo {
     --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
     font: 14px/1.5 var(--s-font);
     --c-max: 1320px;
-    --c-header: var(--s-header, rgba(7, 8, 11, .68));
-    --c-line: var(--s-line, rgba(255, 255, 255, .10));
-    --c-line-strong: var(--s-muted, rgba(255, 255, 255, .16));
-    --c-surface-2: var(--s-chip, rgba(255, 255, 255, .045));
-    --c-surface-solid: var(--s-panel-solid, #0C0E14);
-    --c-hover: var(--s-hover, rgba(255, 255, 255, .05));
-    --c-text: var(--s-text, #F5F7FA);
-    --c-text-2: var(--s-muted, #BAC2CC);
-    --c-text-3: var(--s-dim, #8A929E);
-    --c-text-4: #9AA0AC;
+    --c-header: var(--kt-header-bg, rgba(7, 8, 11, .68));
+    --c-line: var(--kt-border, rgba(255, 255, 255, .10));
+    --c-line-strong: var(--kt-text-4, rgba(255, 255, 255, .16));
+    --c-surface-2: var(--kt-surface-2, rgba(255, 255, 255, .045));
+    --c-surface-solid: var(--kt-surface-solid, #0C0E14);
+    --c-hover: var(--kt-hover-bg, rgba(255, 255, 255, .05));
+    --c-text: var(--kt-text-1, #F5F7FA);
+    --c-text-2: var(--kt-text-2, #BAC2CC);
+    --c-text-3: var(--kt-text-3, #8A929E);
+    --c-text-4: var(--kt-text-4, #9AA0AC);
     --c-mono: var(--s-mono, Consolas, monospace);
-    --c-pgm: var(--s-red, #E11D2E);
+    --c-pgm: var(--kt-red-bright, #E11D2E);
+    --c-pgm-ink: var(--kt-red-ink, #FF6B78);
+}
+
+/* #597：console.css 的 --s-* 只在 body.studio-demo 下重新赋值，本页没有那层
+   映射，浅色主题里按钮/状态/面板等组件会退回深色默认值（#F5F7FA 文字压在
+   #FAFAFA 面板上只有 1.03:1）。这里一次性把 --s-* 桥到主题令牌，深浅两档
+   都由 theme.css 决定，不再逐条改元素颜色。 */
+html[data-theme] body.motion-demo {
+    --s-red: var(--kt-red-bright);
+    --s-red-deep: #B00016;
+    --s-red-soft: var(--kt-red-soft);
+    --s-red-line: var(--kt-red-line);
+    --s-red-ink: var(--kt-red-ink);
+    --s-ok: var(--kt-success);
+    --s-warn: var(--kt-warning);
+    --s-text: var(--kt-text-1);
+    --s-muted: var(--kt-text-2);
+    --s-dim: var(--kt-text-3);
+    --s-line: var(--kt-border);
+    --s-line-soft: var(--kt-border-2);
+    --s-panel: var(--kt-surface-2);
+    --s-panel-solid: var(--kt-surface-solid);
+    --s-strip: var(--kt-header-bg);
+    --s-header: var(--kt-header-bg);
+    --s-hover: var(--kt-hover-bg);
+    --s-chip: var(--kt-surface-2);
+    --s-key: var(--kt-surface-2);
+    --s-key-border: var(--kt-border);
+    --s-log: var(--kt-surface-2);
+    --s-pvw: var(--kt-text-2);
+    --s-radius: var(--kt-radius);
 }
 
 /* ---------- Demo 顶栏（替代真实 console 的 topbar） ---------- */
@@ -106,7 +137,7 @@ html[data-theme="light"] .demo-brand > .brand-logo--light { display: block; }
     background: var(--c-surface-solid);
     box-shadow: 0 6px 16px -12px #000;
 }
-.demo-variant[aria-pressed="true"] b { color: var(--c-pgm); }
+.demo-variant[aria-pressed="true"] b { color: var(--c-pgm-ink); }
 .demo-variant[aria-pressed="true"] span { color: var(--c-text); }
 
 .demo-status { display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -646,3 +677,14 @@ body.motion-demo :is(
     #kunyuCmdTrigger, #kunyuThemeToggle
 ) { min-width: 44px; min-height: 44px; }
 body.motion-demo :is(select, input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+
+/* #597：禁用态不再整块降透明度（.45 会把按钮文字一起压到 2–3:1）；改成
+   文字用次要色、底色/边框仍是禁用外观，命中区与布局不变。 */
+body.motion-demo .btn:disabled {
+    opacity: 1;
+    color: var(--c-text-3);
+    background: var(--c-surface-2);
+    border-color: var(--c-line);
+}
+/* 深色沿用原来的压暗层；浅色改用极淡的中性底，保持原视觉。 */
+html[data-theme="light"] body.motion-demo { --s-log: rgba(24, 24, 27, .035); --s-warn: #A94B08; }
