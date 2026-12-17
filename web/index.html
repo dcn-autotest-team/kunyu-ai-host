@@ -2978,20 +2978,34 @@ function stageHasProgrammePixels(video) {
         video.videoWidth > 2 && video.videoHeight > 2 &&
         !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
 }
+// Firefox reports zero quality counters for a playing MediaStream. Use the
+// active compositor's own counter, scoped to this exact receiver and surface.
+function sameStageFrameTarget(s, video) {
+    return !!s && s.video === video && s.stream === video.srcObject && s.link === pc &&
+        s.generation === connectSeq && s.sid === sessionid && s.remote === _remoteVideoStream &&
+        s.mode === drivingState && s.connection === connState &&
+        s.width === video.videoWidth && s.height === video.videoHeight &&
+        s.track === s.stream.getVideoTracks().find(t => t.readyState === 'live' && !t.muted);
+}
+function stagePresentedFrameCount(video) {
+    const s = stageFrameWatch;
+    return sameStageFrameTarget(s, video) && s.observed && video === activeStageVideo() &&
+        video.srcObject === _remoteVideoStream && connState === 'connected' && drivingState === 'live' &&
+        stageHasProgrammePixels(video) && stageSurfaceCanPresent(video) ? s.composited : 0;
+}
 function stagePresentedFrameAgeMs() {
     const s = stageFrameWatch, video = activeStageVideo();
     // PPT and fullscreen transitions can retire the observer just after the
     // 2 s watchdog tick. Re-arm it on demand before the 1.8 s output deadline;
     // only a subsequent compositor callback can prove the new surface.
-    if (!s || s.video !== video || s.stream !== video?.srcObject) {
+    if (!sameStageFrameTarget(s, video) || !stageHasProgrammePixels(video) || !stageSurfaceCanPresent(video)) {
+        resetStageFrameWatch();
         if (!manualDisconnect && connState === 'connected' && drivingState === 'live' &&
             video?.srcObject === _remoteVideoStream && stageHasProgrammePixels(video) &&
             typeof video.requestVideoFrameCallback === 'function') visibleStageVideoStalled();
         return null;
     }
-    if (!s.observed
-        || !stageSurfaceCanPresent(s.video) || s.video.paused || s.video.ended
-        || !s.stream?.getVideoTracks?.().some(track => track.readyState === 'live')) return null;
+    if (!s.observed) return null;
     return Math.max(0, Math.round(performance.now() - s.at));
 }
 function visibleStageVideoStalled() {
@@ -3006,21 +3020,39 @@ function visibleStageVideoStalled() {
         return false;  // 不把「还没有首帧」误判为播放中冻结，避免重拨风暴
     }
     const now = performance.now();
-    if (!stageFrameWatch || stageFrameWatch.video !== video || stageFrameWatch.stream !== video.srcObject) {
+    if (!sameStageFrameTarget(stageFrameWatch, video)) {
         resetStageFrameWatch();
-        stageFrameWatch = {video, stream: video.srcObject, at: now, count: null, callback: null, observed: false};
+        stageFrameWatch = {video, stream: video.srcObject, link: pc, generation: connectSeq, sid: sessionid,
+            remote: _remoteVideoStream, mode: drivingState, connection: connState,
+            width: video.videoWidth, height: video.videoHeight,
+            track: video.srcObject.getVideoTracks().find(t => t.readyState === 'live' && !t.muted),
+            at: now, count: null, composited: 0, source: null, callback: null, observed: false};
     }
     const state = stageFrameWatch;
     if (typeof video.requestVideoFrameCallback === 'function') {
         // One observer on the active surface shared by the watchdog and console.
         if (state.callback == null) {
-            const onFrame = () => {
+            const onFrame = (now, meta) => {
                 if (stageFrameWatch !== state) return;
-                if (stageHasProgrammePixels(video)) {
-                    state.observed = true;
-                    state.at = performance.now();
+                if (!sameStageFrameTarget(state, activeStageVideo()) || !stageSurfaceCanPresent(video)) {
+                    resetStageFrameWatch();
+                    return;
                 }
                 state.callback = video.requestVideoFrameCallback(onFrame);
+                if (!stageHasProgrammePixels(video) || !(meta?.width > 2 && meta.height > 2) ||
+                    !Number.isSafeInteger(meta.presentedFrames) || meta.presentedFrames <= state.composited) return;
+                // A relay can keep painting the last image. Require upstream
+                // decoder progress before refreshing the frame timestamp too.
+                if (state.link?.transport === 'https') {
+                    const n = state.link.sourceFrames?.(video);
+                    if (!Number.isSafeInteger(n) || n <= 0 || n <= state.source) return;
+                    const baseline = state.source;
+                    state.source = n;
+                    if (baseline == null) return;  // First count after a switch may be frozen.
+                }
+                state.composited = meta.presentedFrames;
+                state.observed = true;
+                state.at = Number.isFinite(meta.presentationTime) ? Math.min(meta.presentationTime, now) : now;
             };
             state.callback = video.requestVideoFrameCallback(onFrame);
         }
@@ -6155,7 +6187,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。

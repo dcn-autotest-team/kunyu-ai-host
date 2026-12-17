@@ -257,6 +257,20 @@ MOCK_SAMPLE = """() => {
 }"""
 
 
+# Test double for the same-origin stage player (no hardware, no auto playback).
+STAGE_PLAYER = """<audio id="audio"></audio><button id="btnAudio" hidden>开启声音</button><script>
+  window.testTrack={readyState:'live',enabled:true,muted:false};
+  window.playback={paused:false,stopped:false,clicks:0};
+  const stream={getAudioTracks:()=>[window.testTrack]};
+  Object.defineProperties(document.getElementById('audio'),{
+    srcObject:{get:()=>stream},paused:{get:()=>playback.paused},
+    readyState:{get:()=>4},currentTime:{get:()=>playback.stopped?0:performance.now()/1000}
+  });
+  document.getElementById('btnAudio').onclick=function(){
+    playback.clicks++;playback.paused=false;this.hidden=true;
+  };
+</script>"""
+
 class DirectorGuide(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.engine = os.getenv('KUNYU_DIRECTOR_BROWSER', 'chromium')
@@ -562,6 +576,213 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(1366,768),(1093,614),(320,640),(390,844)])
 
+    async def test_one_device_from_rehearsal_to_minutes_without_a_second_tab(self):
+        async def walk(show,page):
+            # Exercise the real desk and one authoritative test stage. The
+            # backend, WS and camera are isolated, not hardware acceptance.
+            connected=False
+            opens=[]
+            initial=show.state
+            def state():
+                s=initial()
+                if not connected:
+                    s['avatar'].update(desired='disconnected',conn='idle',sessionid=None)
+                    s['avatar']['video']['presented']=False
+                return s
+            show.state=state
+            show.disconnected=True
+            async def screen(route):
+                opens.append(route.request.url)
+                await route.fulfill(content_type='text/html',body="""<!doctype html>
+                  <script>
+                    window.ShowAgent={status(){
+                      const s=parent.KunyuRehearsal.state;
+                      return {page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
+                        viewport:{visible:true,width:innerWidth,height:innerHeight},applied_revision:s.revision,
+                        conn:s.avatar.conn,sessionid:s.avatar.sessionid,video:s.avatar.video,
+                        muted:false,output_local_muted:false};
+                    }};
+                  </script><span>测试画面</span>"""+STAGE_PLAYER)
+            async def command(route):
+                nonlocal connected
+                body=route.request.post_data_json or {}
+                if body.get('action')!='avatar_start':
+                    return await route.fallback()
+                show.writes.append(('POST','api/show/command','avatar_start'))
+                if connected or show.disconnected or show.owner!='me' or body.get('lease_id')!=LEASE or body.get('expected_revision')!=show.rev:
+                    show.errors.append(('wrong connection request',body))
+                    return await route.fulfill(status=409,json={'code':409})
+                connected=True
+                show.rev+=1
+                await route.fulfill(json={'code':0,'data':{'state':state()}})
+            await show.context.route('**/kunyu/index.html?show_control=1&director_screen=1',screen)
+            await show.context.route('**/kunyu/api/show/command',command)
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#localStage')).to_have_count(0)
+            await show.click('#guideDetailTitle')
+            await show.click('#guideFinish')
+            await show.click('#guideNext','接管本场会议')
+            await expect(page.locator('#directorConsentHint')).to_contain_text('本页')
+            self.assertEqual(show.writes,[])
+            await show.click('#directorConsentAllow')
+            await show.click('#guideNext','在本页打开画面')
+            await expect(page.frame_locator('#localStage').locator('span')).to_have_text('测试画面')
+            await expect(page.locator('#guideNext')).to_have_text('核对本机画面')
+            show.disconnected=False
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(page.locator('#guideNext')).to_have_text('连接主持人画面')
+            await expect(page.locator('#guideStage')).to_have_text('本机画面：未确认')
+            self.assertEqual(show.writes,[('POST','api/show/command','lease_acquire')])
+            for selector in ['#localStage','#guideTitle','#guideScript','#guideNext']:
+                await expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+            await show.click('#guideNext','连接主持人画面')
+            await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(page.locator('#guideNext')).to_have_text('开始会议：开场致辞')
+            await show.click('#guideNext')
+            self.assertFalse(show.live)
+            show.allow_opening.set()
+            await show.click('dialog[open] [data-a=yes]')
+            for title,label in [('开场致辞','进入：季度回顾'),('季度回顾','进入：总结与闭幕'),('总结与闭幕','结束会议')]:
+                await expect(page.locator('#guideTitle')).to_have_text(title,timeout=10000)
+                await expect(page.locator('#localStage')).to_be_visible()
+                await expect(page.locator('#guideScript')).to_be_visible()
+                # The server may acknowledge the agenda before the new
+                # current-cue binding is available. Wait for its real action.
+                await expect(page.locator('#guideNext')).to_have_text(label,timeout=10000)
+                if label.startswith('进入'):
+                    await expect(page.locator('#guideStatus')).to_contain_text('切换本页画面')
+                    await expect(page.locator('#guideVoiceState')).to_have_text('本机声音未确认')
+                await show.click('#guideNext',label)
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#guideMinutes')).to_be_visible()
+            self.assertEqual(len(opens),1)
+            self.assertEqual(show.writes,[('POST','api/show/command','lease_acquire'),('POST','api/show/command','avatar_start'),
+                ('POST',START,''),('POST',ADVANCE,''),('POST',ADVANCE,''),('POST',END,'')])
+        await self.matrix(walk,owner=None,saved=True,fault='start')
+
+    async def test_in_page_stage_requires_its_own_receipt_and_never_auto_opens(self):
+        async def check(show,page):
+            opened=[]
+            async def screen(route):
+                opened.append(route.request.url)
+                # Only the remote media transport and device receipt are simulated.
+                await route.fulfill(content_type='text/html',body="""<!doctype html>
+                    <title>Isolated screen</title><script>
+                    window.report={role:'viewer',viewer:true,accepted:true,transport:'ws',page:'index.html',
+                        sessionid:'qa-stage',applied_revision:17,conn:'connected',muted:false,output_local_muted:false,
+                        viewport:{visible:true,width:innerWidth,height:innerHeight},
+                        video:{presented:true,width:1280,height:720,last_frame_age_ms:80}};
+                    window.ShowAgent={status:()=>window.report};
+                    </script>"""+STAGE_PLAYER)
+            await show.context.route('**/kunyu/index.html?show_control=1&director_screen=1',screen)
+            primary=page.locator('#guideNext')
+            button=page.locator('#localStageButton')
+            frame=page.locator('#localStage')
+            await expect(button).to_be_hidden()
+            show.disconnected=True
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await show.click('#guideDetailTitle')
+            await show.click('#guideFinish')
+            await expect(primary).to_have_text('在本页打开画面')
+            await expect(button).to_be_hidden()
+            await show.click('#guideNext','在本页打开画面')
+            await expect(frame).to_be_visible()
+            await expect(page.frame_locator('#localStage').locator('title')).to_be_attached()
+            await expect(primary).to_have_text('核对本机画面')
+            self.assertEqual(len(opened),1)
+            self.assertEqual(show.writes,[])
+            show.disconnected=False
+            async def update(change):
+                await frame.evaluate('(f,patch)=>Object.assign(f.contentWindow.report,patch)',change)
+                await page.evaluate('KunyuRehearsal.freshState()')
+            for invalid in [{},dict(role='stage',viewer=False,accepted=False),dict(accepted=True,transport='poll'),
+                            dict(transport='ws',sessionid='other'),dict(sessionid='qa-stage',applied_revision=16),
+                            dict(applied_revision=17,viewport=dict(visible=False,width=320,height=180)),
+                            dict(viewport=dict(visible=True,width=320,height=180),video=dict(presented=False))]:
+                await update(invalid)
+                await expect(page.locator('#guideStage')).to_have_text('本机画面：未确认')
+                await expect(primary).to_have_text('核对本机画面')
+                self.assertEqual(show.writes,[])
+            await update(dict(video=dict(presented=True,width=1280,height=720,last_frame_age_ms=50),muted=True))
+            await expect(primary).to_have_text('核对本机声音')
+            # Neither a paused #audio with muted=false, a dead track nor an
+            # unpaused but frozen media clock can unlock Start.
+            await frame.evaluate('f=>{f.contentWindow.playback.stopped=true;f.contentWindow.testTrack.enabled=false}')
+            await update(dict(muted=False))
+            await expect(primary).to_have_text('核对本机声音')
+            await frame.evaluate('f=>{f.contentWindow.testTrack.enabled=true}')
+            await update({})
+            await expect(primary).to_have_text('正在核对本机声音…')
+            await frame.evaluate('''f=>{
+              const w=f.contentWindow;
+              w.playback.stopped=false;w.playback.paused=true;
+              w.document.getElementById('btnAudio').hidden=false;
+              w.__kunyuViewerAudio={owner:false,override:false};
+            }''')
+            await update({})
+            await expect(primary).to_have_text('核对本机声音')
+            await frame.evaluate('f=>{f.contentWindow.__kunyuViewerAudio.owner=true}')
+            await update({})
+            await expect(primary).to_have_text('开启本机声音')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.clicks'),0)
+            await show.click('#guideNext','开启本机声音')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.clicks'),1)
+            self.assertEqual(show.writes,[])
+            await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(primary).to_contain_text('开始会议')
+            await expect(page.locator('#guideSurface')).to_be_hidden()
+            # A local native pause is not a disconnect. Resume requires the
+            # same stage, session and live video track, plus a fresh gesture.
+            await frame.evaluate('''f=>{
+              const w=f.contentWindow,v=w.document.createElement('video');
+              w.document.body.append(v);v.id='video';
+              w.clip={count:0,paused:true,enabled:false,readyState:'live',muted:false};
+              Object.defineProperties(v,{
+                srcObject:{value:{getVideoTracks:()=>[w.clip]}},paused:{get:()=>w.clip.paused},
+                readyState:{value:4},videoWidth:{value:1280},videoHeight:{value:720}
+              });
+              v.play=async()=>{
+                if(++w.clip.count===1)throw new Error('local playback blocked');
+                w.clip.paused=w.report.video.paused=false;w.report.video.presented=true;
+              };
+            }''')
+            await update(dict(video=dict(paused=True,presented=False,width=1280,height=720,last_frame_age_ms=None)))
+            await expect(primary).to_have_text('核对本机画面')
+            await frame.evaluate('f=>f.contentWindow.clip.enabled=true')
+            await update(dict(sessionid='other'))
+            await expect(primary).to_have_text('核对本机画面')
+            await update(dict(sessionid='qa-stage'))
+            await expect(primary).to_have_text('继续播放')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.clip.count'),0)
+            await show.click('#guideNext','继续播放')
+            await expect(page.locator('#guideStatus')).to_have_text('播放未恢复，请重试。')
+            await show.click('#guideNext','继续播放')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.clip.count'),2)
+            self.assertEqual(show.writes,[])
+            await expect(primary).not_to_contain_text('开始会议')
+            await update(dict(video=dict(paused=False,presented=True,width=1280,height=720,last_frame_age_ms=30)))
+            await expect(primary).to_contain_text('开始会议')
+            if not await page.locator('#guideAdvanced').is_visible():await show.click('#guideDetailTitle')
+            for label in ['专业台','返回会议台']:
+                await show.click('#guideAdvanced',label)
+                await expect(frame).to_be_visible()
+                rect=await frame.bounding_box()
+                self.assertGreater(rect['width'],200)
+                self.assertAlmostEqual(rect['height'],rect['width']*9/16,delta=1)
+            self.assertEqual(len(opened),1)
+            await show.click('#guideNext','开始会议')
+            await expect(page.locator('dialog[open]')).to_contain_text('本机')
+            await show.click('dialog[open] [data-a=no]')
+            await show.click('#localStageButton','关闭本机屏')
+            await expect(frame).to_have_count(0)
+            await expect(primary).not_to_contain_text('开始会议')
+            show.disconnected=True
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(primary).to_have_text('在本页打开画面')
+            self.assertEqual(show.writes,[])
+        await self.matrix(check,saved=True,owner='me',fault='healthy',sizes=[(320,640),(1366,768)])
+
     async def test_open_screen_shows_waiting_then_verifies_the_current_picture(self):
         async def check(show, page):
             unacknowledged = True
@@ -587,15 +808,17 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#directorGuide :is(video,canvas,img):visible')).to_have_count(0)
             primary = page.locator('#guideNext')
 
+            await expect(primary).to_have_text('在本页打开画面')
+            await show.click('#guideDetailTitle')
             await page.evaluate('''()=>{window.realOpening=window.open;window.open=()=>null;}''')
-            await show.click('#guideNext','打开大屏')
+            await show.click('#guideRemote','另开投屏窗口')
             await expect(page.locator('#guideStatus')).to_contain_text('允许弹窗')
             self.assertEqual(opened, 0)
             self.assertEqual(show.writes, [])
             await page.evaluate('''()=>{window.open=window.realOpening;}''')
 
             async with page.expect_popup() as notice:
-                await show.click('#guideNext','打开大屏')
+                await show.click('#guideRemote','另开投屏窗口')
             popup = await notice.value
             await popup.wait_for_url(BASE+'/index.html')
             self.assertEqual(opened, 1)
@@ -756,7 +979,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
             await show.click('#guideNext', '接管本场会议')
             await show.click('#directorConsentAllow')
-            await expect(page.locator('#guideNext')).to_have_text('打开大屏')
+            await expect(page.locator('#guideNext')).to_have_text('在本页打开画面')
             self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
             # A delayed stage must not spend the old permission during local rehearsal.
             await show.click('#guideDetails summary')
@@ -823,6 +1046,84 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         last_silent={**PLAN,'cues':[dict(c,content='') if c['id']=='closing' else c for c in PLAN['cues']]}
         await self.matrix(double_activate, owner='me', saved=True, fault='healthy',custom=last_silent)
 
+    async def test_opening_preflight_never_requires_a_healthy_user_to_click_check(self):
+        async def check(show,page):
+            seen=asyncio.Event()
+            reads=[]
+            allow=asyncio.Event()
+            async def inspect(route):
+                req=route.request
+                if req.method=='GET' and urlsplit(req.url).path.endswith('/'+START):
+                    reads.append(req.url);seen.set()
+                    if len(reads)==1:
+                        await allow.wait()
+                        return await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False,'reason':'stage_unready'}})
+                await route.fallback()
+            await page.route('**/'+START+'*',inspect)
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            try:
+                await asyncio.wait_for(seen.wait(),4)
+                primary=page.locator('#guideNext')
+                await expect(primary).to_have_text('正在核对开场…')
+                await expect(primary).to_be_disabled()
+                self.assertEqual(show.writes,[])
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+            finally:allow.set()
+            await expect(primary).to_have_text('开始会议：开场致辞',timeout=6000)
+            self.assertEqual(len(reads),2)
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[])
+            await show.click('#guideNext','开始会议')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes,[])
+        await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(390,844),(1366,768)])
+
+    async def test_opening_preflight_reports_the_real_blocker_and_stops_retrying(self):
+        async def check(show,page):
+            mode=self._opening_problem
+            reads=[]
+            async def inspect(route):
+                req=route.request
+                if req.method=='GET' and urlsplit(req.url).path.endswith('/'+START):
+                    reads.append(req.url)
+                    if len(reads)<=2 and mode=='stage':
+                        return await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False,'reason':'stage_unready'}})
+                    if len(reads)==1 and mode=='network':
+                        return await route.abort()
+                    if len(reads)==1 and mode=='unsupported':
+                        return await route.fulfill(json={'code':0,'data':{'supported':False,'ready':False,'reason':'unsupported'}})
+                    if len(reads)==1 and mode=='lease':
+                        return await route.fulfill(status=403,body='internal address and service details')
+                await route.fallback()
+            await page.route('**/'+START+'*',inspect)
+            primary=page.locator('#guideNext')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            label,copy,n={
+                'stage':('重新核对画面','开场画面还没确认',2),
+                'network':('重试核对开场','未收到开会服务回复',1),
+                'unsupported':('重新核对开场','开会服务不可用',1),
+                'lease':('核对编导权限','开会权限未确认',1)
+            }[mode]
+            await expect(primary).to_have_text(label)
+            await expect(page.locator('#guideStatus')).to_contain_text(copy)
+            await expect(page.locator('#guideStatus')).not_to_contain_text('internal')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            for _ in range(3):
+                await page.evaluate("KunyuRehearsal.freshState()")
+            await page.wait_for_timeout(1350)
+            self.assertEqual(len(reads),n)
+            self.assertEqual(show.writes,[])
+            await show.click('#guideNext',label)
+            await expect(primary).to_have_text('开始会议：开场致辞')
+            self.assertEqual(len(reads),n+1)
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[])
+        for problem in ('stage','network','unsupported','lease'):
+            self._opening_problem=problem
+            await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(390,844),(1366,768)])
+
     async def test_opening_check_explains_a_slow_read_before_recovering(self):
         async def check(show, page):
             reads=0
@@ -845,12 +1146,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             primary, status=page.locator('#guideNext'),page.locator('#guideStatus')
             await show.click('#guideDetails summary')
             await show.click('#guideFinish','结束彩排')
-            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_have_text('重新核对开场')
             await expect(primary).to_be_enabled()
             hold=True
             started=time.monotonic()
             try:
-                await show.click('#guideNext','检查开会服务')
+                await show.click('#guideNext','重新核对开场')
                 await asyncio.wait_for(state_seen.wait(),4)
                 await expect(primary).to_have_text('正在核对现场…')
                 await expect(primary).to_be_disabled()
@@ -894,7 +1195,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             primary,status=page.locator('#guideNext'),page.locator('#guideStatus')
             await show.click('#guideDetails summary')
             await show.click('#guideFinish','结束彩排')
-            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_have_text('重新核对开场')
             await expect(primary).to_be_enabled()
             hold=True
             # An ordinary status poll is already pending when the operator checks.
@@ -902,12 +1203,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(seen[0].wait(),4)
             try:
                 started=time.monotonic()
-                await show.click('#guideNext','检查开会服务')
+                await show.click('#guideNext','重新核对开场')
                 await expect(primary).to_have_text('正在核对现场…')
                 await asyncio.sleep(max(0,5.25-(time.monotonic()-started)))
                 replies[0].set()
                 await asyncio.wait_for(seen[1].wait(),3)
-                await expect(primary).to_have_text('重试检查开会服务',timeout=6000)
+                await expect(primary).to_have_text('重试核对开场',timeout=6000)
                 await expect(primary).to_be_enabled()
                 await expect(status).to_contain_text('本次检查未及时收到回应')
                 self.assertLess(time.monotonic()-started,10.5)
@@ -916,7 +1217,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
                 # The dropped UI attempt does not cancel shared state work or
                 # spend a fresh API ticket; only the new explicit retry may.
-                await show.click('#guideNext','重试检查开会服务')
+                await show.click('#guideNext','重试核对开场')
                 show.rev+=1
                 replies[1].set()
                 await expect(primary).to_have_text('开始会议：开场致辞',timeout=4500)
@@ -1043,7 +1344,6 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_stale_check_press_cannot_open_a_new_start_dialog(self):
         async def check(show, page):
-            from datetime import datetime, timedelta
             from urllib.parse import urlsplit, parse_qs
             state_reads=0
             async def service(route):
@@ -1067,7 +1367,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideDetails summary')
             await show.click('#guideFinish','结束彩排')
             primary=page.locator('#guideNext')
-            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_have_text('重新核对开场')
             await expect(primary).to_be_enabled()
             rect=await primary.bounding_box()
             x,y=rect['x']+rect['width']/2,rect['y']+rect['height']/2
@@ -1078,7 +1378,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             else:
                 await page.mouse.move(x,y)
                 await page.mouse.down()
-            await page.clock.set_fixed_time(datetime.now()+timedelta(seconds=13))
+            show.rev+=1
             await page.evaluate('KunyuRehearsal.freshState()')
             await expect(primary).to_have_text('开始会议：开场致辞')
             await expect(primary).to_be_enabled()
@@ -1088,7 +1388,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await page.mouse.up()
             await expect(page.locator('#guideStatus')).to_contain_text('请再点一次')
             self.assertEqual(await page.evaluate('window.primaryPressEvents.slice(-2)'),
-                         [['pointerdown',True,'检查开会服务'],['click',True,'开始会议：开场致辞']])
+                         [['pointerdown',True,'重新核对开场'],['click',True,'开始会议：开场致辞']])
             await expect(page.locator('dialog[open]')).to_have_count(0)
             self.assertEqual(show.writes, [])
 
@@ -1146,15 +1446,15 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '结束彩排')
             await page.evaluate('KunyuRehearsal.freshState()')
-            await expect(primary).to_have_text('打开大屏')
+            await expect(primary).to_have_text('在本页打开画面')
             show.disconnected=False
             await page.evaluate('KunyuRehearsal.freshState()')
-            await expect(primary).to_have_text(re.compile('开始会议：开场致辞|检查开会服务'))
+            await expect(primary).to_have_text(re.compile('开始会议：开场致辞|重新核对开场'))
             # The healthy fixture responds to the auto-probe. Do not press a
             # transient button while it is turning into a real Start action.
             await expect(primary).to_be_enabled()
-            if (await primary.text_content())=='检查开会服务':
-                await primary.filter(has_text=re.compile('^检查开会服务$')).click()
+            if (await primary.text_content())=='重新核对开场':
+                await primary.filter(has_text=re.compile('^重新核对开场$')).click()
             await expect(primary).to_have_text('开始会议：开场致辞')
             self.assertEqual(show.writes,[])
             await show.click('#guideNext')
