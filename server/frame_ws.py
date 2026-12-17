@@ -9,9 +9,13 @@
 
 协议 ``kunyu-show-frame-v1``::
 
-    → {"fps": 30, "width": 640, "height": 360, "source": "render"}
-    → <JPEG binary> × N           # 同一帧 ts 只发一次；没有新帧就不发
+    → {"fps": 30, "width": 640, "height": 360, "source": "render", "tsPerFrame": true}
+    → {"ts": <epoch ms>}          # 每帧 JPEG 前先发一条；= 帧采集时间，与 X-Frame-Ts 同源
+    → <JPEG binary> × N           # 同一帧 ts 只发一次；没有新帧就不发 ts、也不发 JPEG
     ← 无上行消息（客户端按自己的心跳超时判死）
+
+文本帧是为了向后兼容：只处理二进制消息的老页面会忽略 ``{"ts": ...}``，
+仍能解码紧随其后的 JPEG。
 
 帧按 ``ts`` 去重：渲染旁路/静帧的编码与尺寸由帧源一次完成，本模块只对
 非 640×360 的舞台帧按 (ts, 尺寸, 来源) 做一次转码并缓存，多客户端共用，
@@ -113,6 +117,7 @@ class FrameStreamServer:
         self.connections = 0
         self.sessions = 0
         self.frames_sent = 0
+        self.ts_sent = 0
         self.deduped = 0
         self.rejected_busy = 0
         # 每帧「ts→发送」的毫秒数；有界，只用于排障/基准。
@@ -157,10 +162,8 @@ class FrameStreamServer:
                 return ws
             await ws.send_json({"fps": fps, "width": self.fanout.size[0],
                                 "height": self.fanout.size[1],
-                                "source": picked[3]})
-            await ws.send_bytes(jpeg)
-            self.frames_sent += 1
-            self.latencies.append(max(0.0, time.time() * 1000 - int(picked[1])))
+                                "source": picked[3], "tsPerFrame": True})
+            await self._send_frame(ws, int(picked[1]), jpeg)
             stream = asyncio.create_task(self._stream(ws, fps, int(picked[1])))
             watch = asyncio.create_task(self._watch(ws))
             try:
@@ -193,6 +196,15 @@ class FrameStreamServer:
         except ConnectionResetError:
             pass
 
+    async def _send_frame(self, ws: web.WebSocketResponse, ts: int,
+                          jpeg: bytes) -> None:
+        """一帧 = 一条 ``{"ts"}`` 文本 + 一条 JPEG 二进制，严格 1:1。"""
+        await ws.send_json({"ts": int(ts)})
+        self.ts_sent += 1
+        await ws.send_bytes(jpeg)
+        self.frames_sent += 1
+        self.latencies.append(max(0.0, time.time() * 1000 - int(ts)))
+
     async def _stream(self, ws: web.WebSocketResponse, fps: float,
                       last_ts: int) -> None:
         loop = asyncio.get_running_loop()
@@ -220,9 +232,7 @@ class FrameStreamServer:
             if jpeg is None or ws.closed:
                 continue
             last_ts = ts
-            await ws.send_bytes(jpeg)
-            self.frames_sent += 1
-            self.latencies.append(max(0.0, time.time() * 1000 - ts))
+            await self._send_frame(ws, ts, jpeg)
 
 
 
