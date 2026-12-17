@@ -281,7 +281,7 @@
   function resetInput(s) {
     if (s.room) { s.room.votes.length = 0; s.room.support = s.room.linked = undefined; }
     s.listenAfter = s.ctx.currentTime;
-    s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
+    s.interruptSamples = 0; s.idleVoice = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
   }
   function listen(s) {
     resetInput(s);
@@ -784,16 +784,32 @@
   // A loud microphone is not proof of a new speaker. In particular the
   // no-reference interval (thinking or a gap in TTS) used to treat any five
   // loud blocks, even fan hiss or mains hum, as an irrevocable interruption.
-  function voiceLike(data, rms) {
-    let edges = 0, bend = 0, prev = data[1] - data[0];
-    for (let i = 2; i < data.length; i++) {
+  function voiceLike(data, rms, from = 0, to = data.length) {
+    let edges = 0, bend = 0, prev = data[from+1] - data[from];
+    for (let i = from + 2; i < to; i++) {
       const d = data[i] - data[i-1];
       edges += d*d; bend += (d-prev)**2; prev = d;
     }
-    const power = rms*rms*data.length;
+    const power = rms*rms*(to-from);
     // Only reject a smooth, near-sinusoidal rumble, not a low-pitched voice
     // with consonants/harmonics. Broadband impulses alone have no vote.
     return edges < .9*power && (edges > .0028*power || bend > .008*edges);
+  }
+  // The worklet reports 1024 samples (64 ms). On an idle mic, require
+  // 80 ms of speech-like audio within 128 ms before sending any ASR data.
+  // Retain prerecord separately so this does not clip the first syllable.
+  function idleOnset(s, data) {
+    const block = 256, minimum = .012;
+    let mask = s.idleVoice || 0, found = false;
+    for (let from = 0; from + block <= data.length; from += block) {
+      const to = from + block, rms = level(data, from, to);
+      mask = ((mask << 1) | +(rms > minimum && voiceLike(data, rms, from, to))) & 255;
+      let count = 0;
+      for (let bits = mask; bits; bits &= bits - 1) count++;
+      if (count >= 5) found = true;
+    }
+    s.idleVoice = mask;
+    return found;
   }
   function connectAnswer(s, node) {
     if (!s.playbackId) {
@@ -957,6 +973,7 @@
         pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
     }
     if (reject) {
+      s.idleVoice = 0;
       // One uncertain frame may contain a word onset. Keep it locally only
       // until the next frame. Never carry a run of echo into a new ASR turn.
       s.interruptSamples = Math.max(0, s.interruptSamples - data.length);
@@ -964,6 +981,8 @@
       if (s.interruptSamples || (reject === 'mixed' && !s.tapOnly)) remember(s, pcm, 8);
       return;
     }
+    const normalIdle = !protectedFrame && !s.turn && !tail;
+    if (!normalIdle) s.idleVoice = 0;
     if (protectedFrame) {
       // Keep the near-end onset through brief uncertain frames. Never send
       // the reference or a pre-roll longer than the existing eight frames.
@@ -993,10 +1012,13 @@
         s.pre = onset;
       }
     } else if (!s.talking) {
-      remember(s, pcm, 4);
+      // Two extra blocks preserve the old preroll while we confirm onset.
+      remember(s, pcm, 6);
+      if (!idleOnset(s, data)) return;
     }
     if (!s.talking) {
-      if (!voiced) return;
+      // During or just after playback, keep the existing acoustic checks.
+      if (!normalIdle && !voiced) return;
       s.talking = true;
       const config = {is_speaking:true, wav_name:'home-chat', mode:'2pass', itn:true};
       if (s.playbackId) Object.assign(config, {playback_id:s.playbackId, playback_finished:true});
@@ -1222,11 +1244,13 @@
       const reserve = Math.max(0, player.next - s.ctx.currentTime);
       // Avoid mutating the audio graph every 150 ms when already ahead.
       // Always flush before the reserve runs out, even if the network stalls.
+      // Schedule received PCM roughly one second ahead so an already-playing
+      // stream can ride through a brief delay on the main thread.
       if (started && !complete && !due && reserve > .6 && queued < 1.2 * rate) {
         flushTimer ??= setTimeout(() => {
           try { flush(null, true); }
           catch (_) { if (active()) fail(s, '音频未能播放，麦克风已关闭。'); }
-        }, (reserve - .5)*1000);
+        }, Math.max(0, reserve - 1)*1000);
         return;
       }
       clearTimeout(flushTimer);
