@@ -37,7 +37,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from server import director_resume_routes, frame_source, meeting_session, stage_client_header
+from server import (director_resume_routes, frame_source, meeting_session,
+                    show_audio, stage_client_header)
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
 from server.show_materials import MaterialReader, index_blocks, index_check, probe_index
@@ -1643,6 +1644,7 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)
     app.router.add_get("/api/show/frame", show_frame_get)
+    show_audio.setup(app, _authorized)
     app.router.add_get("/api/show/materials", show_materials)
     app.router.add_post("/api/show/materials", show_materials)
     app.router.add_post("/api/show/command", show_command_post)
