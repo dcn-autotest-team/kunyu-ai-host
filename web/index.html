@@ -2294,6 +2294,7 @@ function videoAdvancingSince(video, startedAt) {
 // 客户端 ICE 现场：只用于失败诊断，不影响主链路。
 const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
     gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+window.__kunyuIceDiag = iceDiag;
 function safeIceUrl(value) {
     return String(value || '').replace(/\/\/[^@/]*@/, '//');
 }
