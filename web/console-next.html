@@ -63,6 +63,27 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .safety-actions .danger{color:var(--live);border-color:color-mix(in srgb,var(--live) 45%,transparent)}
 @media(max-width:600px){.monitor-actions{flex-wrap:wrap;gap:4px}.safety-actions{width:100%}.safety-actions button{flex:1;min-height:36px;font-size:13px}}.deck svg,.monitor-actions svg,.avatar-options svg{width:16px;height:16px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.avatar-options button{position:relative}.avatar-options svg{display:none;position:absolute;right:5px;top:5px;background:var(--kt-red);color:white;border-radius:50%;padding:2px}.avatar-options button[aria-pressed=true] svg{display:block}.output-strip button[data-output="录制"][aria-pressed=true] svg{background:radial-gradient(circle at center,currentColor 0 3px,transparent 3.5px)}
 @media(max-width:600px){.screens{grid-template-columns:1fr}.screens .pic{height:clamp(128px,36vw,200px)}.deck .actions{gap:5px}.deck .actions:last-child{padding-left:6px}}
+/* #643: Keep the existing cut and safety groups reachable without adding controls. */
+@media(max-width:600px){
+  .mobile-cut-strip>.safety-actions{padding-top:8px;border-top:1px solid var(--line)}
+}
+@media(max-width:380px) and (max-height:720px), (max-width:600px) and (max-height:650px){
+  .screens .mobile-cut-strip{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:8px}
+  .screens .mobile-cut-strip>:is(.cut-actions,.safety-actions){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-row:1;width:100%;gap:4px!important}
+  .screens .mobile-cut-strip>.safety-actions{padding:0 0 0 6px;border:0;border-inline-start:1px solid var(--line)}
+  .screens .mobile-cut-strip>:is(.cut-actions,.safety-actions) button{min-width:0;padding-inline:3px;font-size:12px;white-space:normal}
+  .screens .mobile-cut-strip #back svg{display:none}
+  .screens .mobile-cut-strip #takeOutcome{grid-column:1 / -1}
+}
+@media(max-width:380px) and (max-height:720px), (max-width:600px) and (max-height:650px){
+  .screens .mobile-cut-strip{
+    position:fixed;inset-inline:0;bottom:0;z-index:5;
+    background:var(--card);border-top:1px solid var(--line);
+    padding-block-end:max(8px,env(safe-area-inset-bottom));
+  }
+  #studioLayout:has(.mobile-cut-strip){padding-bottom:calc(106px + env(safe-area-inset-bottom))}
+  #studioLayout .draft-actions{position:static}
+}
 .host-voice{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.host-voice .actions{margin:6px 0}.host-voice select{min-width:0;max-width:100%}.host-voice>small{display:block;color:var(--soft)}
 #message[data-tone=error]{background:var(--live);color:#1a1a1a}
 #message:not(:empty){position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10;width:max-content;max-width:calc(100% - 32px);padding:7px 13px;background:var(--ink);color:var(--bg);border-radius:6px;pointer-events:none}
@@ -548,6 +569,11 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   const program=document.getElementById('programMonitorName').closest('section');
   const preview=document.getElementById('previewMonitorName').closest('section');
   const screens=program.parentElement;
+  const safety=program.querySelector('.safety-actions');
+  const safetyHome=document.createComment('safety controls');
+  safety.before(safetyHome);
+  const mobileActions=preview.querySelector('.monitor-actions');
+  mobileActions.classList.add('mobile-cut-strip');
   const templates=document.getElementById('templateName').closest('.template-bar');
   const templateHome=document.createComment('template bar');
   templates.before(templateHome);
@@ -556,13 +582,18 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
     const first=mobile.matches?preview:program;
     if(screens.firstElementChild===first)return;
     const focused=document.activeElement;
+    // 旋转时放弃没完成的长按；不模拟点击，也不重新绑定播控处理。
+    const panic=safety.querySelector('#panic.is-holding');
+    if(panic)panic.dispatchEvent(new Event('pointercancel'));
     // 不重新挂载播出节点；旋转屏幕不能打断正在播放的媒体。
     if(mobile.matches)screens.insertBefore(preview,program);
     else screens.append(preview);
+    if(mobile.matches)mobileActions.append(safety);
+    else safetyHome.after(safety);
     // 模板复用不是切播前置条件；小屏把配置放到两个监视器之后。
     if(mobile.matches)screens.after(templates);
     else templateHome.after(templates);
-    if((preview.contains(focused)||templates.contains(focused))&&focused!==document.activeElement)focused.focus({preventScroll:true});
+    if((preview.contains(focused)||templates.contains(focused)||safety.contains(focused))&&focused!==document.activeElement)focused.focus({preventScroll:true});
   }
   layout();
   mobile.addEventListener('change',layout);
