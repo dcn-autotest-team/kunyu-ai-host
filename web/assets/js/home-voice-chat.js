@@ -801,35 +801,25 @@
       node.connect(s.input, 0, 1);
       return;
     }
-    // One gain, shared by all queued sources. The acoustic reference must
-    // match what is heard, including the volume ramp, not pre-fader audio.
+    // Keep the output and acoustic reference on one stable bus. A candidate
+    // may be our own echo. Only a confirmed interruption should affect sound.
     if (!s.replyGain) {
       const gain = s.replyGain = s.ctx.createGain();
-      gain.gain.value = s.candidate && !s.candidate.waiting ? .30 : 1;
       gain.connect(s.ctx.destination);
       gain.connect(s.input, 0, 1);
     }
     node.connect(s.replyGain);
-  }
-  function duck(s, volume) {
-    const gain = s.replyGain?.gain;
-    if (!gain) return;
-    const now = s.ctx.currentTime;
-    gain.cancelScheduledValues(now);
-    gain.setTargetAtTime(volume, now, volume < 1 ? .019 : .04);
   }
   function clearCandidate(s) {
     const c = s.candidate;
     if (!c) return;
     s.candidate = null;
     clearTimeout(c.timer);
-    clearTimeout(c.restore);
     if (c.playback && !c.waiting && s === session) {
       // A tap while still speaking also closes this ASR segment. Its late
       // tagged final cannot be mistaken for a subsequent question.
       try { c.ws.send(JSON.stringify({is_speaking:false})); } catch (_) {}
     }
-    duck(s, 1);
     resetInput(s);
   }
   function startCandidate(s, onset) {
@@ -854,7 +844,6 @@
     }
     c.onset = null;
     if (c.waiting) return submitCandidate(s);
-    duck(s, .30);
   }
   function captureCandidate(s, data, rms) {
     const c = s.candidate;
@@ -882,9 +871,6 @@
     sendPcm(c, new Int16Array(0), true);
     c.ws.send(JSON.stringify({is_speaking:false}));
     if (!s.turn) phase(s, 'recognize', '正在识别…');
-    // Let a prompt ASR verdict arrive without a volume rebound. Slow
-    // recognition must not leave the original answer permanently quiet.
-    c.restore = setTimeout(() => { if (s.candidate === c) duck(s, 1); }, 800);
     c.timer = setTimeout(() => {
       if (s === session && s.candidate === c) dismissCandidate(s);
     }, 30000);
@@ -1183,7 +1169,7 @@
     // One clock and one stop handle across clause boundaries. Queue the
     // next audio sample-accurately, but don't show/remember unplayed text.
     const player = s.play || {
-      next:0, nodes:new Set(), waiting:new Set(),
+      next:0, nodes:new Set(), waiting:new Map(),
       stop() { for (const node of this.nodes) node.stop(); },
       disconnect() { for (const node of this.nodes) node.disconnect(); this.nodes.clear(); }
     };
@@ -1250,15 +1236,16 @@
       try { node.start(start); }
       catch (error) { node.disconnect(); throw error; }
       player.next = start + audio.duration;
+      // Updating an existing entry for later PCM packets preserves clause order.
+      player.waiting.set(finish, {played, end:player.next});
       player.nodes.add(node);
       left++;
       if (!started) {
         started = true;
         s.play = player;
         s.tapOnly = s.aecOff || s.ctx.sampleRate !== rate;
-        player.waiting.add(finish);
         turn.finish = () => {
-          for (const resolve of player.waiting) resolve();
+          for (const resolve of player.waiting.keys()) resolve();
           player.waiting.clear();
         };
         prior.then(() => {
@@ -1363,7 +1350,17 @@
           continue;
         }
         inline = 0;
-        // Synthesize at most one complete WAV ahead; never decode partial WAV data.
+        // Keep just one synthesis request in flight. A short connecting phrase
+        // alone may not cover the next WAV's synthesis and download time.
+        const player = s.play;
+        // Maintain two upcoming clauses across the inline-to-WAV handoff.
+        // For short phrases allow a third if the reserve is below six seconds.
+        while (player?.waiting?.size > 2) {
+          const current = player.waiting.values().next().value;
+          if (player.waiting.size < 4 && player.next - current.end < 6) break;
+          await current.played;
+          if (!active()) return;
+        }
         const tts = await post(turn, 'api/tts/preview', {text:reply});
         if (!active()) return;
         const wav = await tts.arrayBuffer();
@@ -1374,11 +1371,7 @@
             audio.numberOfChannels <= 2 && audio.duration <= 20) {
           // Schedule a decoded preview on the same render clock as inline
           // PCM. Waiting for onended before start() adds main-thread jitter.
-          // Backpressure: don't request a third WAV until this one is current.
-          const prior = playing;
-          playing = pairedPlayer(s, turn, reply, audio.numberOfChannels, audio.duration, prior).wave(audio);
-          await prior;
-          if (!active()) return;
+          playing = pairedPlayer(s, turn, reply, audio.numberOfChannels, audio.duration, playing).wave(audio);
         } else {
           // Legacy unpaired worklets still need one explicit speaker reference.
           await playing;

@@ -234,18 +234,19 @@ class VoiceIntent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.evaluate("configs.length"), 1)
         await self.check_full()
 
-    async def test_suppressed_echo_continues_and_restores_gain(self):
+    async def test_suppressed_echo_never_changes_playback_level(self):
         await self.ask()
+        self.assertAlmostEqual(await self.page.evaluate("volumes.at(-1).value"), 1)
         await self.intent(quiet=False)
         await self.page.wait_for_timeout(150)
-        self.assertLess(await self.page.evaluate("volumes.at(-1).value"), .5)
+        self.assertAlmostEqual(await self.page.evaluate("volumes.at(-1).value"), 1)
         self.assertEqual(await self.page.evaluate("framesOut.filter(x=>x.stopped).length"), 0)
         await self.page.evaluate("inject('echo',14)")
         await self.page.wait_for_function("finals.length===2")
         self.assertTrue(await self.page.evaluate("""() => configs[1].barge_candidate === true &&
               finals[1].suppressed === 'self_playback' && finals[1].candidate_id === configs[1].candidate_id &&
               finals[1].playback_id === configs[1].playback_id"""))
-        await self.page.wait_for_function("volumes.at(-1).value > .95")
+        self.assertAlmostEqual(await self.page.evaluate("volumes.at(-1).value"), 1)
         await self.check_full()
 
     async def test_recognized_interruption_replaces_only_current_turn(self):
