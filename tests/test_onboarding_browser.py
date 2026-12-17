@@ -19,8 +19,10 @@ ORIGIN = "https://guide.invalid"
 PAGES = ["index.html", "kickoff.html", "meeting-agenda.html", "console-next.html",
          "console-next.html", "host.html", "minutes.html"]
 LAYER = ".kon-layer:not([hidden])"
-PRIMARY = ".kon-layer .kon-btn-primary"
-PREV = ".kon-layer .kon-btn:not(.kon-btn-primary):not(.kon-skip)"
+NEXT = ".kon-layer .kon-next"
+TRIAL = ".kon-rehearse"
+REHEARSAL = "console-next.html?rehearsal=1&remote=1"
+PREV = ".kon-layer .kon-prev"
 LAUNCHER = ".kon-launcher"
 
 
@@ -104,9 +106,9 @@ class OnboardingClicks(unittest.TestCase):
         target = self.page.locator(selector)
         target.tap() if self.touch else target.click()
 
-    def step(self, n):
+    def step(self, n, query=""):
         self.page.locator(LAYER + " .kon-progress", has_text=f"{n} / 7").wait_for()
-        self.assertEqual(self.page.url, self.entry + PAGES[n-1])
+        self.assertEqual(self.page.url, self.entry + PAGES[n-1] + query)
         self.assertTrue(self.page.locator(".kon-card").evaluate("""el => {
             const hole = document.querySelector('.kon-hole');
             const r = el.getBoundingClientRect();
@@ -128,18 +130,81 @@ class OnboardingClicks(unittest.TestCase):
                 with self.subTest(width=width, prefix=prefix):
                     p = self.start(prefix, width)
                     p.goto(self.entry + PAGES[0])
-                    self.click(".kon-prompt .kon-btn-primary")
+                    self.click(".kon-prompt .kon-tour")
                     self.step(1)
                     previous = 1
                     for n in (2, 3, 4, 5, 6, 7, 6, 5, 6, 7):
-                        self.click(PREV if n < previous else PRIMARY)
+                        self.click(PREV if n < previous else NEXT)
                         self.step(n)
                         previous = n
-                    self.click(PRIMARY)
+                    self.click(NEXT)
+                    p.wait_for_url(self.entry + PAGES[0])
+                    p.locator(LAUNCHER).wait_for()
                     self.assertQuiet()
                     self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v1).done"))
                     self.assertTrue(all(path.startswith(prefix + "/") for path in self.documents))
                     p.context.close()
+
+    def test_rehearsal_shortcuts_are_explicit_and_do_not_start_a_meeting(self):
+        for step, width, prefix in ((0, 320, "/kunyu"), (1, 390, ""), (3, 390, "/kunyu"), (7, 1366, "/kunyu")):
+            with self.subTest(step=step):
+                p = self.start(prefix, width)
+                p.goto(self.entry + PAGES[0] + "?test=1#local")
+                if step:
+                    self.click(LAUNCHER)
+                    self.step_after_home(step)
+                trial = p.locator(TRIAL)
+                trial.wait_for()
+                self.assertEqual(trial.inner_text(), "去本机彩排")
+                self.assertTrue(trial.evaluate("""el => {
+                    const b = el.getBoundingClientRect();
+                    return b.width >= 44 && b.height >= 44 && b.left >= 0 && b.right <= innerWidth &&
+                        b.top >= 0 && b.bottom <= innerHeight &&
+                        document.elementFromPoint(b.x + b.width/2, b.y + b.height/2) === el;
+                }"""))
+                if step == 1:
+                    self.assertTrue(trial.evaluate("el => el === document.activeElement"))
+                    p.keyboard.press("Enter")
+                else:
+                    self.click(TRIAL)
+                p.wait_for_url(self.entry + REHEARSAL)
+                p.locator("#directorGuide #guideNext").wait_for()
+                self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"))
+                self.assertQuiet()
+                p.go_back()
+                p.locator(LAUNCHER).wait_for()
+                self.assertQuiet()
+                p.context.close()
+
+    def step_after_home(self, end):
+        self.page.locator(LAYER + " .kon-progress", has_text="1 / 7").wait_for()
+        for i in range(2, end + 1):
+            self.click(NEXT)
+            self.step(i)
+
+    def test_rehearsal_rechecks_and_deep_link_exit(self):
+        p = self.start()
+        for query in ("?role=display", "?role=viewer", "?viewer=1"):
+            p.goto(self.entry + PAGES[0] + query)
+            self.click(LAUNCHER)
+            p.locator(LAUNCHER, has_text="当前页不适用").wait_for()
+            self.assertQuiet()
+        p.goto(self.entry + PAGES[0])
+        self.click(LAUNCHER)
+        self.step(1)
+        self.host["running"] = True
+        self.click(TRIAL)
+        p.locator(LAUNCHER, has_text="会议未确认空闲").wait_for()
+        self.assertEqual(p.url, self.entry + PAGES[0])
+        self.assertQuiet()
+        self.idle()
+        url = self.entry + PAGES[-1] + "#local"
+        p.goto(url)
+        self.click(LAUNCHER)
+        p.locator(LAYER + " .kon-progress", has_text="7 / 7").wait_for()
+        self.click(NEXT)
+        self.assertEqual(p.url, url)
+        self.assertQuiet()
 
     def test_dismiss_reload_and_legacy_active(self):
         p = self.start()
@@ -218,7 +283,7 @@ class OnboardingClicks(unittest.TestCase):
                     self.show["program"] = {"scene": "blackout"}
                 else:
                     self.unavailable = True
-                self.click(PRIMARY)
+                self.click(NEXT)
                 p.locator(LAUNCHER, has_text=label).wait_for()
                 self.assertEqual(p.url, url)
                 self.assertQuiet()
@@ -235,7 +300,7 @@ class OnboardingClicks(unittest.TestCase):
                 self.show["stage"]["viewport"]["visible"] = True
                 p.goto(self.entry + PAGES[0])
                 p.locator(".kon-prompt").wait_for()
-                self.click(".kon-prompt .kon-btn-primary")
+                self.click(".kon-prompt .kon-tour")
                 self.step(1)
                 self.assertTrue(p.evaluate("""() => {
                     const h = document.querySelector('.site-header').getBoundingClientRect();
@@ -286,7 +351,7 @@ class OnboardingClicks(unittest.TestCase):
                         self.unavailable = True
 
                 self.on_document = change
-                self.click(PRIMARY)
+                self.click(NEXT)
                 p.wait_for_url(dest)
                 p.locator(LAUNCHER, has_text=label).wait_for()
                 self.assertQuiet()
@@ -306,17 +371,17 @@ class OnboardingClicks(unittest.TestCase):
         self.assertQuiet()
         self.click(LAUNCHER)
         self.step(1)
-        self.click(PRIMARY)
+        self.click(NEXT)
         self.step(2)
         del self.show["avatar"]["recording"]
-        self.click(PRIMARY)
+        self.click(NEXT)
         p.locator(LAUNCHER, has_text="播出状态未确认").wait_for()
         self.assertQuiet()
         self.show["avatar"]["recording"] = False
         self.click(LAUNCHER)
         self.step(2)
         self.show["stage"]["last_seen_age_sec"] = 1  # Disconnect does not mean output stopped.
-        self.click(PRIMARY)
+        self.click(NEXT)
         p.locator(LAUNCHER, has_text="大屏未确认").wait_for()
         self.assertQuiet()
 
@@ -340,7 +405,7 @@ class OnboardingClicks(unittest.TestCase):
         p.goto(self.entry + PAGES[1])
         self.click(LAUNCHER)
         self.step(2)
-        self.click(PRIMARY)
+        self.click(NEXT)
         self.step(3)
         p.go_back()
         p.locator(LAUNCHER).wait_for()
@@ -424,6 +489,17 @@ class OnboardingClicks(unittest.TestCase):
                 self.assertQuiet()
                 p.evaluate("id => document.getElementById(id).hidden = true", name)
 
+    def test_ordinary_home_never_jumps_to_rehearsal_during_blackout(self):
+        p = self.start()
+        p.goto(self.entry + PAGES[0])
+        self.click(LAUNCHER)
+        self.step(1)
+        self.show["program"] = {"scene": "blackout"}
+        self.click(TRIAL)
+        p.locator(LAUNCHER, has_text="正在播出").wait_for()
+        self.assertEqual(p.url, self.entry + PAGES[0])
+        self.assertQuiet()
+
     def test_real_stage_events_dismiss_the_guide(self):
         for prefix in ("", "/kunyu"):
             p = self.start(prefix)
@@ -431,9 +507,11 @@ class OnboardingClicks(unittest.TestCase):
                                    ("blackout", "showBlackout"), ("qa_card", "showQaCard")):
                 with self.subTest(prefix=prefix, scene=scene):
                     self.stage_sockets.clear()
-                    p.goto(self.entry + PAGES[0])
+                    # 普通首页延后显示旧黑场。明确的播出页才需要看见黑场并立即让位。
+                    query = "?show_control=1" if scene == "blackout" else ""
+                    p.goto(self.entry + PAGES[0] + query)
                     self.click(LAUNCHER)
-                    self.step(1)
+                    self.step(1, query)
                     self.assertTrue(self.stage_sockets)
                     self.stage_sockets[-1].send(json.dumps({"type": "state", "data": {
                         "revision": 2, "meeting": {"running": False, "state": "idle"},

@@ -17,6 +17,7 @@
     position: fixed;
     z-index: 2147000001;
     width: min(380px, calc(100vw - 32px));
+    max-height: calc(100% - 24px); overflow-y: auto;
     box-sizing: border-box;
     padding: 18px 20px 14px;
     border-radius: 26px;
@@ -76,6 +77,7 @@
     white-space: nowrap;
 }
 .kon-launcher:hover { border-color: #D7001B; color: var(--kt-text-1, #E8E9EC); }
+.kon-card .kon-rehearse { width: 100%; margin-top: 14px; min-height: 44px; font-size: 15px; }
 .kon-layer[hidden], .kon-launcher[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .kon-hole { transition: none; } }
 .kon-prompt {
@@ -102,14 +104,17 @@
 .kon-prompt-copy { flex: 1 1 140px; display: grid; gap: 2px; }
 .kon-prompt-copy strong { font-size: 13px; }
 .kon-prompt-copy span { color: #A1A1AA; }
-.kon-prompt .kon-btn { min-height: 32px; padding: 0 10px; }
+.kon-prompt .kon-btn { min-height: 44px; padding: 0 10px; }
+.kon-prompt .kon-prompt-copy { flex-basis: 100%; }
+.kon-prompt .kon-rehearse { flex: 1 0 auto; }
 @media (max-width: 560px) {
     .kon-card {
         left: 12px !important; right: 12px; width: auto; padding: 16px;
         top: auto !important; bottom: max(12px, env(safe-area-inset-bottom)); transform: none !important;
         max-height: calc(100% - 24px); overflow-y: auto;
     }
-    .kon-foot { flex-wrap: wrap; }
+    .kon-foot { flex-wrap: wrap; gap: 6px; }
+    .kon-foot .kon-btn { padding-inline: 7px; min-width: 44px; }
 }
 
 /* #351：手机档把引导入口与弹层按钮的命中区补到 44×44；桌面保持原尺寸。 */

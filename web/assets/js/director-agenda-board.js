@@ -469,7 +469,7 @@
           !advance.hidden&&!advance.disabled?'advance':!finish.hidden&&!finish.disabled?'finish':'';
         const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':'';
         return {cue,rundown:opts.runContext?.()?.rundown_id||'',next:valid?liveNext(list,i):null,
-          minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:!!snap.busy,notice:problem,
+          minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:snap.ok&&snap.speaking,hostMuted:snap.ok&&snap.muted,notice:problem,
           run:afterFinish=>{
             if(action==='finish')finishHere(finish,afterFinish);
             else if(action&& !advance.hidden&&!advance.disabled)advance.click();
