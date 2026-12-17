@@ -415,6 +415,7 @@
       if(board?.action==='verify')return ['board','核对当前环节','尚未确认上屏。只核对，不重复播报。'];
       if(board?.wait)return ['wait',board.wait,''];
       if(phase!=='discussing')return ['check','刷新会议状态','会议状态待确认。'];
+      if(board?.align)return ['align','回到当前：'+title(cue),'只切回当前环节，不播报、不切大屏。'];
       // Stopping is safe even if stage delivery or audio is unavailable. The
       // same-run board still verifies ownership, current position and consent.
       if(board?.action==='finish')return ['board','结束会议','结束前会再确认一次。'];
@@ -544,7 +545,8 @@
     text('guideDetailTitle',mode==='local'&&selected()?'更多操作与开会准备':'更多操作');
     show('guideScript',mode!=='ended');show('guideMaterial',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
-    show('guideCueEdit',mode==='live'&&!!cue&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
+    show('guideCueEdit',mode==='live'&&board?.aligned&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
+    text('guideCueEdit',$('edit').dataset.cueMode==='draft'?'继续修改本环节':'修改本环节');
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',mode==='local'&&cursor>0);
@@ -575,13 +577,13 @@
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
-    const short=active==='preview'?'预览下一项':active==='board'&&next?'进入第 '+(list.indexOf(next)+1)+' 项':
+    const short=active==='align'?'回到当前环节':active==='preview'?'预览下一项':active==='board'&&next?'进入第 '+(list.indexOf(next)+1)+' 项':
       active==='start'?'开始会议':label;
     text('guideNext',busy?checking?.[0]||'请稍候…':long?short:label);
     $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
     const forwarded=active.startsWith('rb')&&$(active);
-    const settlingPreview=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
-    $('guideNext').disabled=busy||settlingPreview||active==='wait'||active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
+    const settling=(active==='preview'||active==='ready'||active==='listen'||mode==='live')&&performance.now()<localUntil;
+    $('guideNext').disabled=busy||settling||active==='wait'||active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
     for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])$(id).disabled=busy;
     if(openingFocus){
       if(!focusAvailable()||performance.now()>openingFocus.until)openingFocus=null;
@@ -615,10 +617,13 @@
   $('guideEdit').onclick=()=>{if(!onAir()&&!busy&&!meetingWorkspaceKey){resetAudition();stopSample();sync();openDesk();}};
   $('guideCueEdit').onclick=()=>{
     const control=$('cueModify');
-    if(!onAir()||busy||!authority().writable||control.hidden||control.disabled)return;
+    if(!onAir()||busy||!authority().writable||control.hidden||control.disabled||!agendaBoard?.guideView?.().aligned)return;
     fullMode(true);
-    control.scrollIntoView({block:'center'});
-    control.focus({preventScroll:true});
+    // The same professional control means “discard” while already editing.
+    if($('edit').dataset.cueMode!=='draft')control.click();
+    const field=$('speech');
+    field.scrollIntoView({block:'center'});
+    field.focus({preventScroll:true});
   };
   $('guideFinish').onclick=()=>local('ready');
   $('guideRetrySync').onclick=()=>{void syncCompact();};
@@ -751,7 +756,7 @@
   let pointerPress=null,keyPress=null;
   function pressTarget(){
     const mode=document.body.dataset.guide;
-    if(active!=='board')return JSON.stringify([mode,active]);
+    if(active!=='board'&&active!=='align')return JSON.stringify([mode,active]);
     const v=agendaBoard?.guideView?.(),s=KunyuRehearsal.state;
     return JSON.stringify([mode,active,v?.action,v?.rundown,v?.cue?.id,v?.next?.id,
       s?.meeting?.instance_id,s?.meeting?.meeting_key,s?.revision,authority().leaseId]);
@@ -780,7 +785,7 @@
       pending='开场条件刚更新。要开会，请再点一次。';sync();return;
     }
     if((press&&press.target!==pressTarget())||(pointer&&!press&&active==='board')){
-      if(active==='board'){pending='环节状态已更新，请核对后再点。';sync();}
+      if(active==='board'||active==='align'){pending='环节状态已更新，请核对后再点。';sync();}
       return;
     }
     if(press?.cue&&press.cue!==currentCue())return;
@@ -809,6 +814,16 @@
     if(active==='panic'){if(rehearsalSafe())panic?.click();return;}
     if(active==='sound'){if(KunyuRehearsal.state?.audio?.muted)document.querySelector('[data-output="舞台声音"]')?.click();return;}
     if(active==='black'){if(KunyuRehearsal.state?.program?.scene==='blackout')$('black')?.click();return;}
+    if(active==='align'){
+      // Never let the second tap advance, end or restore the live screen.
+      localUntil=performance.now()+500;
+      $('guideDetails').open=false;
+      try{
+        if(!agendaBoard?.guideView?.().align?.())pending='环节已变化，请再核对一次。';
+      }catch(_){pending='没能切回当前环节，请重试。';}
+      sync();focus();setTimeout(sync,505);
+      return;
+    }
     if(active==='board'){
       const view=agendaBoard?.guideView?.(),instance=KunyuRehearsal.state?.meeting?.instance_id;
       view?.run?.(()=>{

@@ -927,6 +927,86 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 for reply in replies:reply.set()
         await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(320,640),(1366,768)])
 
+    async def test_professional_preview_returns_locally_and_edits_only_the_current_cue(self):
+        async def check(show,page):
+            show.release.set()
+            primary=page.locator('#guideNext')
+            await expect(primary).to_have_text('进入：季度回顾')
+            async def more():
+                if not await page.locator('#guideAdvanced').is_visible():
+                    await show.click('#guideDetailTitle')
+            await more()
+            await show.click('#guideAdvanced')
+            await show.click('button[data-cue=review]')
+            await show.click('#cueModify')
+            scratch='季度回顾：留在本机的临时稿'
+            await page.locator('#speech').fill(scratch)
+            await show.click('#guideAdvanced')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await more()
+            await expect(page.locator('#guideCueEdit')).to_be_hidden(timeout=1500)
+            await show.click('#guideNext','回到当前：开场致辞')
+            await expect(primary).to_have_text('进入：季度回顾')
+            await expect(primary).to_be_enabled()
+            self.assertEqual(show.writes,[])
+            await more()
+            await show.click('#guideCueEdit')
+            await expect(page.locator('#agendaCueTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#speech')).to_have_value('开场致辞串词')
+            await page.locator('#speech').fill('未提交的开场稿')
+            await show.click('#guideAdvanced')
+            await more()
+            await show.click('#guideCueEdit')
+            await expect(page.locator('#speech')).to_have_value('未提交的开场稿')
+            await show.click('button[data-cue=review]')
+            await show.click('#cueModify','继续修改')
+            await expect(page.locator('#speech')).to_have_value(scratch)
+            self.assertEqual(show.writes,[])
+            self.assertEqual(show.index,0)
+        await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
+
+    async def test_another_controller_moving_does_not_strand_or_advance_the_guide(self):
+        async def check(show,page):
+            show.release.set()
+            primary=page.locator('#guideNext')
+            await expect(primary).to_have_text('进入：季度回顾')
+            show.index=1
+            show.rev+=1
+            await page.evaluate('Promise.all([KunyuRehearsal.freshState(),agendaBoard.refresh()])')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(primary).to_have_text('回到当前：季度回顾',timeout=1500)
+            await primary.dblclick(delay=25)
+            await expect(primary).to_have_text('进入：总结与闭幕')
+            await expect(primary).to_be_enabled()
+            self.assertEqual(show.writes,[])
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await show.click('#guideNext','进入：总结与闭幕')
+            await expect(primary).to_have_text('结束会议')
+            self.assertEqual(show.writes,[('POST',ADVANCE,'')])
+        await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
+
+    async def test_realign_double_tap_cannot_end_a_meeting_or_reopen_a_black_screen(self):
+        async def check(show,page):
+            primary=page.locator('#guideNext')
+            await expect(primary).to_have_text('进入：季度回顾')
+            original=show.state
+            def blackout():
+                state=original()
+                state['program']['scene']='blackout'
+                return state
+            for index,after in [(1,'恢复大屏画面'),(2,'结束会议')]:
+                show.state=blackout if index==1 else original
+                show.index=index
+                show.rev+=1
+                await page.evaluate('Promise.all([KunyuRehearsal.freshState(),agendaBoard.refresh()])')
+                await expect(primary).to_have_text('回到当前：'+ACTIVE[index]['title'])
+                await primary.dblclick(delay=25)
+                await expect(primary).to_have_text(after)
+                await expect(primary).to_be_enabled()
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+                self.assertEqual(show.writes,[])
+        await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
+
     async def test_held_refresh_cannot_turn_into_a_live_advance(self):
         async def check(show,page):
             primary=page.locator('#guideNext')
