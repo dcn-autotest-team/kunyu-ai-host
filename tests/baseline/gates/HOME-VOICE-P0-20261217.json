@@ -1,0 +1,1375 @@
+{
+  "baseline_commit": "2d0838497f9ac74a5f50f5f9fbabf9f097606d47",
+  "source": "loopback browser with synthetic input, local ASR/LLM/TTS responses, not Android or production",
+  "browser": "Chromium headless, CSS viewport 390x844, Web Audio 16000Hz",
+  "thresholds": {
+    "noise_requests": 0,
+    "short_utterance_requests": 1,
+    "steady_internal_zero_ms_max": 25,
+    "injected_stall_internal_zero_ms_max": 55,
+    "tolerated_steady_first_audio_regression_ms": 100,
+    "exact_steady_samples": 672000,
+    "exact_stress_samples": 704000
+  },
+  "raw": {
+    "baseline_idle_steady": [
+      {
+        "case": "idle_short",
+        "zero_segments": 0,
+        "noise_segments": 1,
+        "noise_posts": 1,
+        "short_segments": 1,
+        "short_posts": 1
+      },
+      {
+        "case": "steady_42s",
+        "meter": [
+          5249,
+          677247,
+          1,
+          671700,
+          16000
+        ],
+        "inputFrame": 3200,
+        "timing": [
+          {
+            "kind": "clause",
+            "elapsedMs": 56,
+            "startMs": 88,
+            "gapMs": 0,
+            "bufferMs": 4032
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 63,
+            "startMs": 4087,
+            "gapMs": 0,
+            "bufferMs": 8024
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 284,
+            "waitMs": 221
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 286,
+            "waitMs": 223
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 288,
+            "startMs": 8096,
+            "gapMs": 0,
+            "bufferMs": 11208
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 292,
+            "startMs": 11500,
+            "gapMs": 0,
+            "bufferMs": 14608
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 487,
+            "waitMs": 199
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 490,
+            "startMs": 14898,
+            "gapMs": 0,
+            "bufferMs": 17808
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 4279,
+            "waitMs": 185
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 4281,
+            "startMs": 18369,
+            "gapMs": 0,
+            "bufferMs": 17488
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 8359,
+            "waitMs": 195
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 8363,
+            "startMs": 21755,
+            "gapMs": 0,
+            "bufferMs": 16792
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 11764,
+            "waitMs": 201
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 11768,
+            "startMs": 25160,
+            "gapMs": 0,
+            "bufferMs": 16792
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 15160,
+            "waitMs": 197
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 15163,
+            "startMs": 28555,
+            "gapMs": 0,
+            "bufferMs": 16792
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 18555,
+            "waitMs": 192
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 18558,
+            "startMs": 31966,
+            "gapMs": 0,
+            "bufferMs": 16808
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 21952,
+            "waitMs": 189
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 21955,
+            "startMs": 35363,
+            "gapMs": 0,
+            "bufferMs": 16808
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 25369,
+            "waitMs": 202
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 25373,
+            "startMs": 38757,
+            "gapMs": 0,
+            "bufferMs": 16784
+          }
+        ],
+        "scheduled": [
+          64000,
+          64000,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400
+        ],
+        "played": "你第1个问题小泰开场。过渡。第3段。第4段。第5段。第6段。第7段。第8段。第9段。第10段。第11段。第12段。",
+        "phase": "listen",
+        "sha256": "aeddb6b437b0070835174fc7a3c5f4258292f93dd264de360eb33d5b0179913c",
+        "first_audio_ms": 128.06,
+        "max_internal_zero_ms": 0.0625,
+        "actual_span_ms": 41999.9375,
+        "expected_sample_count": 672000,
+        "scheduled_sample_count": 672000
+      }
+    ],
+    "candidate_idle_and_explicit_interrupt": [
+      {
+        "case": "idle_short",
+        "zero_segments": 0,
+        "noise_segments": 0,
+        "noise_posts": 0,
+        "short_segments": 1,
+        "short_posts": 1
+      }
+    ],
+    "candidate_steady_exact": [
+      {
+        "case": "steady_42s",
+        "engine": "chromium",
+        "meter": [
+          6529,
+          678527,
+          1,
+          671700,
+          16000
+        ],
+        "inputFrame": 4864,
+        "timing": [
+          {
+            "kind": "clause",
+            "elapsedMs": 43,
+            "startMs": 75,
+            "gapMs": 0,
+            "bufferMs": 4032
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 49,
+            "startMs": 4073,
+            "gapMs": 0,
+            "bufferMs": 8024
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 251,
+            "waitMs": 201
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 260,
+            "startMs": 8076,
+            "gapMs": 0,
+            "bufferMs": 11216
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 260,
+            "waitMs": 210
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 263,
+            "startMs": 11479,
+            "gapMs": 0,
+            "bufferMs": 14616
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 447,
+            "waitMs": 187
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 451,
+            "startMs": 14875,
+            "gapMs": 0,
+            "bufferMs": 17824
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 4277,
+            "waitMs": 199
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 4283,
+            "startMs": 18275,
+            "gapMs": 0,
+            "bufferMs": 17392
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 8953,
+            "waitMs": 375
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 8956,
+            "startMs": 22260,
+            "gapMs": 0,
+            "bufferMs": 16704
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 12732,
+            "waitMs": 193
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 12736,
+            "startMs": 26128,
+            "gapMs": 0,
+            "bufferMs": 16792
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 16458,
+            "waitMs": 231
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 16461,
+            "startMs": 29829,
+            "gapMs": 0,
+            "bufferMs": 16768
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 20289,
+            "waitMs": 184
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 20292,
+            "startMs": 33716,
+            "gapMs": 0,
+            "bufferMs": 16824
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 23906,
+            "waitMs": 199
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 23909,
+            "startMs": 37301,
+            "gapMs": 0,
+            "bufferMs": 16792
+          },
+          {
+            "kind": "wav",
+            "elapsedMs": 27545,
+            "waitMs": 187
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 27547,
+            "startMs": 40955,
+            "gapMs": 0,
+            "bufferMs": 16808
+          }
+        ],
+        "scheduled": [
+          64000,
+          64000,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400,
+          54400
+        ],
+        "played": "你第1个问题小泰开场。过渡。第3段。第4段。第5段。第6段。第7段。第8段。第9段。第10段。第11段。第12段。",
+        "phase": "listen",
+        "sha256": "702bfbd0da523c739585ea4480b221abbedc3af5b397de6b5b228d9c47a90704",
+        "first_audio_ms": 104.06,
+        "max_internal_zero_ms": 0.0625,
+        "actual_span_ms": 41999.9375,
+        "expected_sample_count": 672000,
+        "scheduled_sample_count": 672000
+      }
+    ],
+    "baseline_stall": [
+      {
+        "case": "stall_44s",
+        "block": {
+          "from": 30.28,
+          "to": 31.16,
+          "prefixEnd": 31.034
+        },
+        "first_audio_ms": 288.0625,
+        "max_internal_zero_ms": 150.0,
+        "actual_span_ms": 44149.9375,
+        "total": 704000,
+        "meter": [
+          9345,
+          715743,
+          2400,
+          703719,
+          16000
+        ],
+        "inputFrame": 4736,
+        "timing": [
+          {
+            "kind": "clause",
+            "elapsedMs": 222,
+            "startMs": 254,
+            "gapMs": 0,
+            "bufferMs": 15032
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 235,
+            "startMs": 15259,
+            "gapMs": 0,
+            "bufferMs": 30024
+          },
+          {
+            "kind": "stream",
+            "elapsedMs": 248,
+            "waitMs": 13
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 28406,
+            "startMs": 30414,
+            "gapMs": 0,
+            "bufferMs": 2458
+          },
+          {
+            "kind": "underrun",
+            "elapsedMs": 31003,
+            "startMs": 31011,
+            "gapMs": 150,
+            "bufferMs": 1058
+          }
+        ],
+        "scheduled": [
+          {
+            "at": 0.5840000000000001,
+            "length": 240000,
+            "end": 15.584
+          },
+          {
+            "at": 15.584,
+            "length": 240000,
+            "end": 30.584
+          },
+          {
+            "at": 30.584,
+            "length": 7200,
+            "end": 31.034
+          },
+          {
+            "at": 31.183999999999997,
+            "length": 16800,
+            "end": 32.233999999999995
+          },
+          {
+            "at": 32.233999999999995,
+            "length": 19200,
+            "end": 33.434
+          },
+          {
+            "at": 33.434,
+            "length": 19200,
+            "end": 34.634
+          },
+          {
+            "at": 34.634,
+            "length": 19200,
+            "end": 35.834
+          },
+          {
+            "at": 35.834,
+            "length": 19200,
+            "end": 37.034000000000006
+          },
+          {
+            "at": 37.034000000000006,
+            "length": 19200,
+            "end": 38.23400000000001
+          },
+          {
+            "at": 38.23400000000001,
+            "length": 19200,
+            "end": 39.43400000000001
+          },
+          {
+            "at": 39.43400000000001,
+            "length": 19200,
+            "end": 40.634000000000015
+          },
+          {
+            "at": 40.634000000000015,
+            "length": 19200,
+            "end": 41.83400000000002
+          },
+          {
+            "at": 41.83400000000002,
+            "length": 19200,
+            "end": 43.03400000000002
+          },
+          {
+            "at": 43.03400000000002,
+            "length": 19200,
+            "end": 44.23400000000002
+          },
+          {
+            "at": 44.23400000000002,
+            "length": 8000,
+            "end": 44.73400000000002
+          }
+        ],
+        "played": "你第1个问题小泰第一段。第二段。第三段。",
+        "phase": "listen"
+      }
+    ],
+    "candidate_stall": [
+      {
+        "case": "stall_44s",
+        "block": {
+          "from": 30.296,
+          "to": 31.176,
+          "prefixEnd": 31.032000000000004
+        },
+        "first_audio_ms": 168.0625,
+        "max_internal_zero_ms": 0.0625,
+        "actual_span_ms": 43999.9375,
+        "total": 704000,
+        "meter": [
+          6913,
+          710911,
+          1,
+          703719,
+          16000
+        ],
+        "inputFrame": 4224,
+        "timing": [
+          {
+            "kind": "clause",
+            "elapsedMs": 114,
+            "startMs": 145,
+            "gapMs": 0,
+            "bufferMs": 15032
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 124,
+            "startMs": 15140,
+            "gapMs": 0,
+            "bufferMs": 30016
+          },
+          {
+            "kind": "stream",
+            "elapsedMs": 145,
+            "waitMs": 21
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 28431,
+            "startMs": 30431,
+            "gapMs": 0,
+            "bufferMs": 2600
+          }
+        ],
+        "scheduled": [
+          {
+            "at": 0.43200000000000005,
+            "length": 240000,
+            "end": 15.432
+          },
+          {
+            "at": 15.432,
+            "length": 240000,
+            "end": 30.432000000000002
+          },
+          {
+            "at": 30.432000000000002,
+            "length": 9600,
+            "end": 31.032000000000004
+          },
+          {
+            "at": 31.032000000000004,
+            "length": 14400,
+            "end": 31.932000000000002
+          },
+          {
+            "at": 31.932000000000002,
+            "length": 2400,
+            "end": 32.082
+          },
+          {
+            "at": 32.082,
+            "length": 19200,
+            "end": 33.282000000000004
+          },
+          {
+            "at": 33.282000000000004,
+            "length": 19200,
+            "end": 34.482000000000006
+          },
+          {
+            "at": 34.482000000000006,
+            "length": 19200,
+            "end": 35.68200000000001
+          },
+          {
+            "at": 35.68200000000001,
+            "length": 19200,
+            "end": 36.88200000000001
+          },
+          {
+            "at": 36.88200000000001,
+            "length": 19200,
+            "end": 38.082000000000015
+          },
+          {
+            "at": 38.082000000000015,
+            "length": 19200,
+            "end": 39.28200000000002
+          },
+          {
+            "at": 39.28200000000002,
+            "length": 19200,
+            "end": 40.48200000000002
+          },
+          {
+            "at": 40.48200000000002,
+            "length": 19200,
+            "end": 41.68200000000002
+          },
+          {
+            "at": 41.68200000000002,
+            "length": 19200,
+            "end": 42.882000000000026
+          },
+          {
+            "at": 42.882000000000026,
+            "length": 19200,
+            "end": 44.08200000000003
+          },
+          {
+            "at": 44.08200000000003,
+            "length": 5600,
+            "end": 44.43200000000003
+          }
+        ],
+        "played": "你第1个问题小泰第一段。第二段。第三段。",
+        "phase": "listen"
+      }
+    ],
+    "candidate_stall_exact": [
+      {
+        "case": "stall_44s",
+        "engine": "chromium",
+        "block": {
+          "from": 30.496,
+          "to": 31.376,
+          "prefixEnd": 31.248
+        },
+        "first_audio_ms": 272.0625,
+        "max_internal_zero_ms": 8.0,
+        "actual_span_ms": 43999.9375,
+        "total": 704000,
+        "meter": [
+          10369,
+          714367,
+          128,
+          703719,
+          16000
+        ],
+        "inputFrame": 6016,
+        "timing": [
+          {
+            "kind": "clause",
+            "elapsedMs": 158,
+            "startMs": 190,
+            "gapMs": 0,
+            "bufferMs": 15032
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 167,
+            "startMs": 15191,
+            "gapMs": 0,
+            "bufferMs": 30024
+          },
+          {
+            "kind": "stream",
+            "elapsedMs": 182,
+            "waitMs": 15
+          },
+          {
+            "kind": "clause",
+            "elapsedMs": 28265,
+            "startMs": 30273,
+            "gapMs": 0,
+            "bufferMs": 2608
+          }
+        ],
+        "scheduled": [
+          {
+            "at": 0.648,
+            "length": 240000,
+            "end": 15.648
+          },
+          {
+            "at": 15.648,
+            "length": 240000,
+            "end": 30.648
+          },
+          {
+            "at": 30.648,
+            "length": 9600,
+            "end": 31.248
+          },
+          {
+            "at": 31.248,
+            "length": 14400,
+            "end": 32.148
+          },
+          {
+            "at": 32.148,
+            "length": 19200,
+            "end": 33.348000000000006
+          },
+          {
+            "at": 33.348000000000006,
+            "length": 19200,
+            "end": 34.54800000000001
+          },
+          {
+            "at": 34.54800000000001,
+            "length": 19200,
+            "end": 35.74800000000001
+          },
+          {
+            "at": 35.74800000000001,
+            "length": 19200,
+            "end": 36.948000000000015
+          },
+          {
+            "at": 36.948000000000015,
+            "length": 19200,
+            "end": 38.14800000000002
+          },
+          {
+            "at": 38.14800000000002,
+            "length": 19200,
+            "end": 39.34800000000002
+          },
+          {
+            "at": 39.34800000000002,
+            "length": 19200,
+            "end": 40.54800000000002
+          },
+          {
+            "at": 40.54800000000002,
+            "length": 19200,
+            "end": 41.748000000000026
+          },
+          {
+            "at": 41.748000000000026,
+            "length": 19200,
+            "end": 42.94800000000003
+          },
+          {
+            "at": 42.94800000000003,
+            "length": 19200,
+            "end": 44.14800000000003
+          },
+          {
+            "at": 44.14800000000003,
+            "length": 8000,
+            "end": 44.64800000000003
+          }
+        ],
+        "played": "你第1个问题小泰第一段。第二段。第三段。",
+        "phase": "listen"
+      }
+    ]
+  },
+  "note": "Chromium paired exercise results, no percentiles claimed. The candidate_stall_exact replicate runs the exact final combined JS. The previous run is also retained.",
+  "deterministic": [
+    {
+      "stallMs": 0,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 510,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 700,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 800,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 28,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          },
+          {
+            "kind": "underrun",
+            "startMs": 29860,
+            "gapMs": 28,
+            "bufferMs": 608
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 16,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 900,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 128,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          },
+          {
+            "kind": "underrun",
+            "startMs": 29960,
+            "gapMs": 128,
+            "bufferMs": 608
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 16,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 1030,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 258,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          },
+          {
+            "kind": "underrun",
+            "startMs": 30090,
+            "gapMs": 258,
+            "bufferMs": 608
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 17,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 1250,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 478,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          },
+          {
+            "kind": "underrun",
+            "startMs": 30310,
+            "gapMs": 478,
+            "bufferMs": 608
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 0,
+        "nodes": 19,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          }
+        ]
+      }
+    },
+    {
+      "stallMs": 1450,
+      "base": {
+        "firstMs": 32,
+        "gapMs": 678,
+        "nodes": 15,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          },
+          {
+            "kind": "underrun",
+            "startMs": 30510,
+            "gapMs": 678,
+            "bufferMs": 608
+          }
+        ]
+      },
+      "next": {
+        "firstMs": 32,
+        "gapMs": 78,
+        "nodes": 19,
+        "frames": 672000,
+        "naturalSilence": 2560,
+        "heard": "前段。中段。后段。",
+        "captions": [
+          "前段。",
+          "中段。",
+          "后段。"
+        ],
+        "timing": [
+          {
+            "kind": "clause",
+            "startMs": 32,
+            "gapMs": 0,
+            "bufferMs": 14032
+          },
+          {
+            "kind": "clause",
+            "startMs": 14032,
+            "gapMs": 0,
+            "bufferMs": 28032
+          },
+          {
+            "kind": "clause",
+            "startMs": 28032,
+            "gapMs": 0,
+            "bufferMs": 2632
+          },
+          {
+            "kind": "underrun",
+            "startMs": 30510,
+            "gapMs": 78,
+            "bufferMs": 158
+          }
+        ]
+      }
+    }
+  ],
+  "firefox_desktop": {
+    "status": "not_measured",
+    "reason": "both versions time out at starting audio before listen in this sound fixture; no valid playback measurement"
+  },
+  "android_firefox_w916": {
+    "status": "not_measured"
+  }
+}
