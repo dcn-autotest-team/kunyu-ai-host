@@ -2719,6 +2719,13 @@
             #pane-tts .tts-search input { width: 100%; }
             #pane-tts .voice-row { grid-template-columns: 34px minmax(0, 1fr); }
         }
+        /* #610：TTS 页深色档红字/琥珀字落在 #14161B 上只有 2.93–3.6。 */
+        html[data-theme] #pane-tts :is(.tts-tag.is-default, .tts-act-use) {
+            color: var(--kt-red-ink, #FF6B78) !important;
+        }
+        html[data-theme="dark"] #pane-tts .tts-tag.is-restricted {
+            color: #FFC078 !important;
+        }
     </style>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
     <style id="kt-settings-polish">
