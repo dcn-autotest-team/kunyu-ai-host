@@ -468,7 +468,18 @@
         const action=!advance.hidden&&advance.dataset.check==='1'?'verify':
           !advance.hidden&&!advance.disabled?'advance':!finish.hidden&&!finish.disabled?'finish':'';
         const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':'';
-        return {cue,rundown:opts.runContext?.()?.rundown_id||'',next:valid?liveNext(list,i):null,
+        // The host's live cue and the professional editor's local selection
+        // can diverge. Never follow on a poll or reuse a stage command to align.
+        const ctx=opts.runContext?.();
+        const editable=!!(opts.inlineEditor && cue && snap.ok && snap.state==='discussing' &&
+          snap.key && ctx?.meeting_key===snap.key && !wait && !checking && !needsCheck());
+        const aligned=editable && selectedId()===cue.id;
+        return {cue,rundown:ctx?.rundown_id||'',next:valid?liveNext(list,i):null,aligned,
+          align:editable && !aligned ? ()=>{
+            if(destroyed || snap.from!==cue.id || snap.key!==ctx.meeting_key || cues()[index()]!==cue)return false;
+            opts.onSelect?.(cue,true); // edit() saves the draft keyed by the old cue.
+            return selectedId()===cue.id;
+          } : null,
           minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:snap.ok&&snap.speaking,hostMuted:snap.ok&&snap.muted,notice:problem,
           run:afterFinish=>{
             if(action==='finish')finishHere(finish,afterFinish);
