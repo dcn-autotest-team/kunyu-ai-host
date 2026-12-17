@@ -56,6 +56,7 @@ class Show:
         self.waiting, self.release = asyncio.Event(), asyncio.Event()
         self.opening, self.allow_opening = asyncio.Event(), asyncio.Event()
         self.attempt_reads, self.disconnected, self.changed = 0, False, False
+        self.speaking=False
         self.voice_reason=''
         self.custom=custom
 
@@ -165,7 +166,7 @@ class Show:
             session = dict(status='closed' if self.done else 'live', meeting_key=MEETING, version=2,
                            rundown_id=RUN, plan=PLAN, program=state['program']['data'])
             host = dict(running=meeting['running'], started_at=1010 if self.live else None,
-                        brain=dict(state=meeting['state'], current=self.index, agenda=ACTIVE,
+                        brain=dict(state=meeting['state'], current=self.index, agenda=ACTIVE, speaking=self.speaking,
                                    meeting_key=meeting['meeting_key'],
                                    minutes_path='/test/qa-minutes.md' if self.done else ''))
             data = {'api/show/state': state, 'api/show/meeting-session': session if self.live else None,
@@ -925,6 +926,40 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             finally:
                 for reply in replies:reply.set()
         await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(320,640),(1366,768)])
+
+    async def test_held_refresh_cannot_turn_into_a_live_advance(self):
+        async def check(show,page):
+            primary=page.locator('#guideNext')
+            show.release.set()
+            touch=page.viewport_size['width']<660 and self.engine=='chromium'
+            cdp=await page.context.new_cdp_session(page) if touch else None
+            for keyboard in (False,True):
+                show.speaking=True
+                await page.evaluate('agendaBoard.refresh()')
+                await expect(primary).to_have_text('刷新当前环节')
+                rect=await primary.bounding_box()
+                x,y=rect['x']+rect['width']/2,rect['y']+rect['height']/2
+                if keyboard:
+                    await primary.focus()
+                    await page.keyboard.down('Space')
+                elif cdp:
+                    await cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[dict(x=x,y=y)]})
+                else:
+                    await page.mouse.move(x,y)
+                    await page.mouse.down()
+                show.speaking=False
+                await page.evaluate('agendaBoard.refresh()')
+                await expect(primary).to_have_text('进入：季度回顾')
+                if keyboard:await page.keyboard.up('Space')
+                elif cdp:await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+                else:await page.mouse.up()
+                await expect(page.locator('#guideStatus')).to_contain_text('环节状态已更新')
+                await expect(page.locator('#guidePosition')).to_contain_text('01／03')
+                self.assertEqual(show.writes,[])
+            await show.click('#guideNext','进入：季度回顾')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            self.assertEqual(show.writes,[('POST',ADVANCE,'')])
+        await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
 
     async def test_stale_check_press_cannot_open_a_new_start_dialog(self):
         async def check(show, page):
