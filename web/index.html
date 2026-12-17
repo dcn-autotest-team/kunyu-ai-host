@@ -3047,7 +3047,7 @@ function activeStageVideo() {
 }
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
-    lastFrameAt: 0, canvas: null, badge: null, video: null};
+    lastFrameAt: 0, misses: 0, canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
     let el = document.getElementById('frameFallbackBadge');
     if (!el) {
@@ -3076,6 +3076,7 @@ function startFrameFallback() {
     _frameFallback.video = video;
     _frameFallback.lastTs = 0;
     _frameFallback.lastFrameAt = 0;
+    _frameFallback.misses = 0;
     _frameFallback.canvas = document.createElement('canvas');
     _frameFallback.canvas.className = 'frame-fallback-canvas';
     Object.assign(_frameFallback.canvas.style, {
@@ -3098,6 +3099,19 @@ function stopFrameFallback() {
     if (_frameFallback.badge) _frameFallback.badge.hidden = true;
     _frameFallback.canvas = _frameFallback.badge = _frameFallback.video = null;
 }
+function disableFrameFallback() {
+    _frameFallback.active = false;
+    clearTimeout(_frameFallback.timer);
+    _frameFallback.timer = null;
+    if (_frameFallback.canvas) _frameFallback.canvas.remove();
+    if (_frameFallback.badge) {
+        _frameFallback.badge.hidden = false;
+        _frameFallback.badge.textContent =
+            '低带宽模式不可用：当前没有舞台帧（请连内网大屏或恢复实时连接）';
+    }
+    _frameFallback.canvas = null;
+    _frameFallback.video = null;
+}
 function frameFallbackPoll() {
     if (!_frameFallback.active || _frameFallback.inFlight) return;
     _frameFallback.inFlight = true;
@@ -3105,6 +3119,12 @@ function frameFallbackPoll() {
     fetch('/api/show/frame?ts=' + Date.now(), {cache: 'no-store'})
         .then(async response => {
             const ts = Number(response.headers.get('X-Frame-Ts') || 0);
+            if (response.status === 404) {
+                _frameFallback.misses += 1;
+                if (_frameFallback.misses >= 2) disableFrameFallback();
+                return;
+            }
+            _frameFallback.misses = 0;
             if (!response.ok || !target) return;
             if (ts && ts === _frameFallback.lastTs) return;
             const blob = await response.blob();
