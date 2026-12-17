@@ -7,7 +7,7 @@ from registry import register
 from utils.logger import logger
 from typing import TYPE_CHECKING, Optional
 
-from server import frame_source
+from server import frame_source, show_audio
 
 if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
@@ -34,6 +34,8 @@ class WebRTCOutput(BaseOutput):
         return False
 
     def push_audio_frame(self, frame, eventpoint=None):
+        # 旁路取本场 20ms PCM：/api/show/audio 的无 TURN 兜底（不参与 RTP）。
+        show_audio.SOURCE.observe(frame)
         if self._player:
             return self._player.push_audio(frame, eventpoint)
         return False
