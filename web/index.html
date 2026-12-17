@@ -6960,6 +6960,10 @@ window.addEventListener('pageshow', function (event) {
         }
         setTimeout(function () { copyEl.textContent = '复制链接'; }, 1600);
     });
+    if (dismissBtn) dismissBtn.addEventListener('click', dismissPhase);
+    overlay.addEventListener('click', function (e) {
+        if (e.target === overlay) dismissPhase();
+    });
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || overlay.hidden) return;
         e.preventDefault();
