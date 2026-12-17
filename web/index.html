@@ -3051,7 +3051,8 @@ function activeStageVideo() {
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
     lastFrameAt: 0, misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
-    wsRetry: 0, wsTimer: null, watchTimer: null, canvas: null, badge: null, video: null};
+    wsRetry: 0, wsTimer: null, watchTimer: null, pendingTs: null, tsPerFrame: false,
+    paintLag: [], tsPairErrors: 0, canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
     let el = document.getElementById('frameFallbackBadge');
     if (!el) {
@@ -3178,6 +3179,8 @@ function frameFallbackWsUrl() {
 function drawFrameBuffer(buffer) {
     const target = _frameFallback.canvas;
     if (!buffer || !target || !_frameFallback.active) return;
+    const pendingTs = _frameFallback.pendingTs;
+    _frameFallback.pendingTs = null;
     createImageBitmap(new Blob([buffer], {type: 'image/jpeg'})).then(bitmap => {
         if (!_frameFallback.active || _frameFallback.canvas !== target) { bitmap.close?.(); return; }
         target.width = bitmap.width;
@@ -3186,6 +3189,10 @@ function drawFrameBuffer(buffer) {
         bitmap.close?.();
         _frameFallback.lastFrameAt = performance.now();
         _frameFallback.wsFrameAt = _frameFallback.lastFrameAt;
+        if (pendingTs && Number.isFinite(pendingTs)) {
+            _frameFallback.paintLag.push(Math.max(0, Date.now() - pendingTs));
+            if (_frameFallback.paintLag.length > 600) _frameFallback.paintLag.shift();
+        }
         updateFrameBadge();
     }).catch(() => {});
 }
@@ -3202,6 +3209,11 @@ function startFrameWs() {
                 const meta = JSON.parse(event.data);
                 if (meta?.source) _frameFallback.source = String(meta.source);
                 if (meta?.fps) _frameFallback.fps = Number(meta.fps);
+                if (meta?.tsPerFrame === true) _frameFallback.tsPerFrame = true;
+                if (Number.isFinite(meta?.ts)) {
+                    if (_frameFallback.pendingTs != null) _frameFallback.tsPairErrors += 1;
+                    _frameFallback.pendingTs = Number(meta.ts);
+                }
                 updateFrameBadge();
             } catch (_) {}
             return;
@@ -3264,6 +3276,10 @@ function startFrameFallback() {
     _frameFallback.misses = 0;
     _frameFallback.source = '';
     _frameFallback.fps = 0;
+    _frameFallback.pendingTs = null;
+    _frameFallback.tsPerFrame = false;
+    _frameFallback.paintLag = [];
+    _frameFallback.tsPairErrors = 0;
     _frameFallback.canvas = document.createElement('canvas');
     _frameFallback.canvas.className = 'frame-fallback-canvas';
     Object.assign(_frameFallback.canvas.style, {
@@ -3353,7 +3369,13 @@ function frameFallbackPoll() {
         });
 }
 window.__kunyuFrameFallback = {start: startFrameFallback, stop: stopFrameFallback,
-    get active() { return _frameFallback.active; }};
+    get active() { return _frameFallback.active; },
+    get tsStats() {
+        const sorted = _frameFallback.paintLag.slice().sort((a, b) => a - b);
+        const pick = p => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null;
+        return {samples: sorted.length, p50: pick(.5), p99: pick(.99),
+            pairErrors: _frameFallback.tsPairErrors, tsPerFrame: _frameFallback.tsPerFrame};
+    }};
 // An off-air or collapsed surface cannot prove playback has frozen. Layout is
 // not transport state: do not cancel the receiver or reset the programme here.
 function stageSurfaceCanPresent(video) {
