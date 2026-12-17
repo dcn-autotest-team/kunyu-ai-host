@@ -2223,10 +2223,16 @@ function beginOpening(audience = !window.__kunyuStandalone) {
     clearInterval(_openingTicker);
     _openingTicker = setInterval(tickOpening, 500);
     tickOpening();
+    clearTimeout(_frameFallback.startTimer);
+    _frameFallback.startTimer = setTimeout(() => {
+        if (drivingState !== 'live') startFrameFallback();
+    }, 8000);
 }
 
 function markStageLive() {
     if ((drivingState !== 'opening' && drivingState !== 'delayed') || !_sawRemoteFrame || _answerAppliedAt === null) return;
+    clearTimeout(_frameFallback.startTimer); _frameFallback.startTimer = null;
+    stopFrameFallback();
     // 真正出画才算恢复成功：清掉首连重试预算，下一次断线重新从最短退避开始。
     coldReconnectTries = 0;
     clearTimeout(coldReconnectTimer);
@@ -3038,6 +3044,92 @@ function activeStageVideo() {
     const big = document.getElementById('bigscreen');
     return document.getElementById(big && !big.hidden ? 'bigscreenVideo' : 'video');
 }
+// ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
+let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
+    lastFrameAt: 0, canvas: null, badge: null, video: null};
+function frameFallbackBadge() {
+    let el = document.getElementById('frameFallbackBadge');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'frameFallbackBadge';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        el.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147482000;'
+            + 'padding:7px 10px;border-radius:9px;background:rgba(10,11,15,.82);color:#F4F5F7;'
+            + 'border:1px solid rgba(255,255,255,.16);font:600 12px/1.35 system-ui,sans-serif;'
+            + 'backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)';
+        document.body.appendChild(el);
+    }
+    return el;
+}
+function frameFallbackCopy(delayed, audioAvailable) {
+    if (delayed) return '低带宽模式 · 画面延迟';
+    return '低带宽模式 · 画面轮询' + (audioAvailable ? '' : '：仅画面');
+}
+function startFrameFallback() {
+    if (_frameFallback.active) return;
+    clearTimeout(_frameFallback.startTimer); _frameFallback.startTimer = null;
+    const video = activeStageVideo();
+    if (!video || !video.parentElement) return;
+    _frameFallback.active = true;
+    _frameFallback.video = video;
+    _frameFallback.lastTs = 0;
+    _frameFallback.lastFrameAt = 0;
+    _frameFallback.canvas = document.createElement('canvas');
+    _frameFallback.canvas.className = 'frame-fallback-canvas';
+    Object.assign(_frameFallback.canvas.style, {
+        position: 'absolute', inset: '0', width: '100%', height: '100%',
+        objectFit: 'contain', zIndex: '2', pointerEvents: 'none', background: '#000',
+    });
+    video.parentElement.appendChild(_frameFallback.canvas);
+    _frameFallback.badge = frameFallbackBadge();
+    _frameFallback.badge.hidden = false;
+    _frameFallback.badge.textContent = frameFallbackCopy(false,
+        !!document.getElementById('audio')?.srcObject);
+    frameFallbackPoll();
+}
+function stopFrameFallback() {
+    if (!_frameFallback.active) return;
+    _frameFallback.active = false;
+    clearTimeout(_frameFallback.timer);
+    _frameFallback.timer = null;
+    if (_frameFallback.canvas) _frameFallback.canvas.remove();
+    if (_frameFallback.badge) _frameFallback.badge.hidden = true;
+    _frameFallback.canvas = _frameFallback.badge = _frameFallback.video = null;
+}
+function frameFallbackPoll() {
+    if (!_frameFallback.active || _frameFallback.inFlight) return;
+    _frameFallback.inFlight = true;
+    const target = _frameFallback.canvas;
+    fetch('/api/show/frame?ts=' + Date.now(), {cache: 'no-store'})
+        .then(async response => {
+            const ts = Number(response.headers.get('X-Frame-Ts') || 0);
+            if (!response.ok || !target) return;
+            if (ts && ts === _frameFallback.lastTs) return;
+            const blob = await response.blob();
+            const bitmap = await createImageBitmap(blob).catch(() => null);
+            if (!bitmap || !_frameFallback.active || _frameFallback.canvas !== target) return;
+            target.width = bitmap.width;
+            target.height = bitmap.height;
+            target.getContext('2d')?.drawImage(bitmap, 0, 0);
+            bitmap.close?.();
+            _frameFallback.lastTs = ts;
+            _frameFallback.lastFrameAt = performance.now();
+        })
+        .catch(() => {})
+        .finally(() => {
+            _frameFallback.inFlight = false;
+            if (!_frameFallback.active) return;
+            const delayed = _frameFallback.lastFrameAt > 0 &&
+                performance.now() - _frameFallback.lastFrameAt > 3000;
+            const audio = !!document.getElementById('audio')?.srcObject;
+            if (_frameFallback.badge) _frameFallback.badge.textContent =
+                frameFallbackCopy(delayed, audio);
+            _frameFallback.timer = setTimeout(frameFallbackPoll, 400);
+        });
+}
+window.__kunyuFrameFallback = {start: startFrameFallback, stop: stopFrameFallback,
+    get active() { return _frameFallback.active; }};
 // An off-air or collapsed surface cannot prove playback has frozen. Layout is
 // not transport state: do not cancel the receiver or reset the programme here.
 function stageSurfaceCanPresent(video) {
@@ -3649,6 +3741,8 @@ async function start(resumeOnlySid = '') {
         // 旧连接的状态变化不影响当前 UI
         if (myPc !== pc) return;
         if (myPc.connectionState === 'connected') {
+            clearTimeout(_frameFallback.startTimer); _frameFallback.startTimer = null;
+            stopFrameFallback();
             if (interruptedSid && !sessionid) setSessionId(interruptedSid);
             interruptedSid = null;
             updateStatus(true);
@@ -3676,6 +3770,14 @@ async function start(resumeOnlySid = '') {
                 // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
                 scheduleAutoReconnect(state);
             };
+            const fallbackOrFinish = () => {
+                if (state === 'failed') {
+                    startFrameFallback();
+                    scheduleAutoReconnect(state);
+                    return;
+                }
+                finish();
+            };
             // 手机 Safari 画中画/后台/中继抖动时 PC 可能先 failed，但主视频
             // 仍在出帧；不能直接判“画面没有打开”（#571/#572/#574）。
             if (playing()) {
@@ -3693,12 +3795,12 @@ async function start(resumeOnlySid = '') {
                         setTimeout(watch, 1500);
                         return;
                     }
-                    finish();
+                    fallbackOrFinish();
                 };
                 setTimeout(watch, 1500);
                 return;
             }
-            finish();
+            fallbackOrFinish();
         }
     });
 
@@ -4133,6 +4235,8 @@ async function beginDisplayMedia() {
         if (myPc !== displayPc) return;
         const state = myPc.connectionState;
         if (state === 'connected') {
+            clearTimeout(_frameFallback.startTimer); _frameFallback.startTimer = null;
+            stopFrameFallback();
             updateStatus('connected');
             renderStageMediaState();
             return;
@@ -4145,6 +4249,7 @@ async function beginDisplayMedia() {
                 return;
             }
             // 3/6/12/24→30s 退避重新订阅；会议已结束则不再重试（watcher 也会拦）。
+            startFrameFallback();
             stopDisplayMedia('pc-' + state, true);
         }
     });
