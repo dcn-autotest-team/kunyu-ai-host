@@ -236,8 +236,8 @@ async def _tts_profile(request: web.Request) -> tuple[str, str, int]:
     return _tts_base(request), voice, data.get("updated_at", 0)
 
 
-async def _rehearsal_voice(request: web.Request, ref: object) -> str:
-    """Only an authorized, saved rehearsal version may supply a local voice."""
+async def _rehearsal_host(request: web.Request, ref: object) -> tuple[str, str]:
+    """Only an authorized, saved rehearsal version may supply a local avatar/voice."""
     from server.rehearsal_plan import REHEARSAL_READER, PlanCorrupt, valid_rundown_id
     reader = request.app.get(REHEARSAL_READER)
     if not reader or not reader[1](request):
@@ -255,18 +255,61 @@ async def _rehearsal_voice(request: web.Request, ref: object) -> str:
             or plan.get("schema") != "kunyu-kickoff-plan/1" or not isinstance(host, dict)
             or not isinstance(host.get("voice"), str)):
         raise SynthError(409, "plan_changed", "彩排已更新，请重新载入本场节目单。")
-    return host["voice"]
+    return str(host.get("avatar_id") or "").strip(), host["voice"]
+
+
+async def _preview_source(request: web.Request, rehearsal) -> tuple[str, str, str]:
+    """(tts base, avatar, voice) for preview: saved version -> programme -> server default."""
+    base, voice, _ = await _tts_profile(request)
+    avatar = str(getattr(request.app.get("opt"), "avatar_id", "") or "").strip()
+    if rehearsal is not None:
+        avatar, voice = await _rehearsal_host(request, rehearsal)
+    return base, avatar, voice
+
+
+def _preview_cache_lookup(request: web.Request, *, text: str, avatar_id: str,
+                          voice: str) -> tuple[bytes, str] | None:
+    """Fixed-line clip for (avatar, voice, text) across the kinds the player uses.
+
+    Text/voice/avatar are all part of the cache key, so any mismatch is a miss;
+    kinds outside ``HOST_FIXED_CACHE_KINDS`` are never served from cache (the
+    live player ignores those clips too).
+    """
+    from avatars.fixed_cache_player import cache_kinds  # noqa: PLC0415
+    from avatars.fixed_cache_store import ClipStore  # noqa: PLC0415
+    from server.fixed_cache_routes import (  # noqa: PLC0415
+        _FixedCacheBadRequest, _fixed_cache_dir, _fixed_cache_engine,
+        _fixed_cache_target,
+    )
+    try:
+        avatar_id, voice = _fixed_cache_target(request, avatar=avatar_id, voice=voice)
+    except _FixedCacheBadRequest:
+        return None
+    store = ClipStore(_fixed_cache_dir())
+    engine = _fixed_cache_engine(request)
+    for kind in cache_kinds():
+        clip = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
+                            voice=voice, tts_engine=engine)
+        if clip is None:
+            continue
+        try:
+            return clip.audio_path.read_bytes(), kind
+        except OSError:
+            return None
+    return None
 
 
 async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0,
-                     rehearsal=None) -> tuple[bytes, str, str]:
+                     rehearsal=None, voice: str | None = None) -> tuple[bytes, str, str]:
     """只读服务端节目音色；显式彩排引用使用该版本保存的音色，不写公共设置。"""
-    base, voice, _ = await _tts_profile(request)
-    if rehearsal is not None:
-        voice = await _rehearsal_voice(request, rehearsal)
+    base, resolved, _ = await _tts_profile(request)
+    if voice is not None:
+        resolved = voice
+    elif rehearsal is not None:
+        resolved = (await _rehearsal_host(request, rehearsal))[1]
+    voice = resolved
     if not base:
         raise SynthError(503, "unavailable", "TTS_SERVER 未配置")
-
     voice = await _checked_voice(request, voice)
     payload = {"input": text, "response_format": "wav", "voice": voice}
     try:
@@ -313,6 +356,8 @@ async def preview_tts(request: web.Request) -> web.StreamResponse:
     议程彩排页不再用浏览器自带的中文语音：勾选试听后由这里按节目音色合成，
     保证听到的就是数字人上场时的声音。只读 ``/api/programme``，不建会话、
     不写设置，因此不会影响正在进行的会议。
+    串词固定台词若已在 fixed cache（avatar+voice+text 一致）直接返回缓存 WAV，
+    命中不触发 TTS；未命中才走合成，错误仍按原结构返回。
     """
     try:
         body = await request.json()
@@ -329,9 +374,11 @@ async def preview_tts(request: web.Request) -> web.StreamResponse:
             "message": f"试听文本最多 {TTS_PREVIEW_MAX_CHARS} 字；请分段后再试",
         }, 400)
 
+    hit = None
     try:
         if (body.get("home_audio") == "pcm-v1" and "rehearsal" not in body
                 and len(text) <= 64 and getattr(request.app.get("opt"), "tts", "") == "omnitts"):
+            # 首页语音聊天要的是 PCM 流协议，不走整段 WAV 固定缓存。
             from server.home_voice_chat import stream_preview
             base, voice, _ = await _tts_profile(request)
             if base:
@@ -339,13 +386,29 @@ async def preview_tts(request: web.Request) -> web.StreamResponse:
                 streamed = await stream_preview(request, text, checked)
                 if streamed is not None:
                     return streamed
-        audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT, rehearsal=body.get("rehearsal"))
+        base, avatar, voice = await _preview_source(request, body.get("rehearsal"))
+        if base and avatar and voice:
+            hit = await asyncio.to_thread(
+                _preview_cache_lookup, request, text=text,
+                avatar_id=avatar, voice=voice)
+        if hit is not None:
+            audio, kind = hit
+            logger.info("[PROGRAMME] preview fixed-cache hit avatar=%s voice=%s "
+                        "kind=%s bytes=%d", avatar, voice, kind, len(audio))
+            return web.Response(
+                body=audio,
+                content_type="audio/wav",
+                headers={"Cache-Control": "no-store", "X-Fixed-Cache": "hit"},
+            )
+        audio, _voice, ctype = await _synth_wav(
+            request, text, _TTS_PREVIEW_TIMEOUT,
+            rehearsal=body.get("rehearsal"), voice=voice)
     except SynthError as exc:
         return _json({"code": exc.code, "message": exc.message}, exc.status)
     return web.Response(
         body=audio,
         content_type=ctype,
-        headers={"Cache-Control": "no-store"},
+        headers={"Cache-Control": "no-store", "X-Fixed-Cache": "miss"},
     )
 
 

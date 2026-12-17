@@ -326,7 +326,7 @@ class ClipStore:
         return {"root": str(self.root), "clips": len(items),
                 "bytes": sum(i["bytes"] for i in items), "items": items}
 
-    def prune(self, max_bytes: int = 200 << 20, max_clips: int = 32) -> dict:
+    def prune(self, max_bytes: int = 200 << 20, max_clips: int = 256) -> dict:
         """Drop oldest clips (by meta.json mtime) until both caps hold."""
         with self._lock():
             entries = sorted(self.stats()["items"], key=lambda i: i["mtime"])

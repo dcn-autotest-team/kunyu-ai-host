@@ -1959,7 +1959,7 @@
         </button>
     </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1&amp;reply-eof=1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1&amp;reply-eof=1&amp;tts-tail=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
     <div class="meeting-phase-card">
@@ -3047,7 +3047,7 @@ function activeStageVideo() {
 }
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
-    lastFrameAt: 0, misses: 0, canvas: null, badge: null, video: null};
+    lastFrameAt: 0, misses: 0, source: '', canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
     let el = document.getElementById('frameFallbackBadge');
     if (!el) {
@@ -3063,9 +3063,111 @@ function frameFallbackBadge() {
     }
     return el;
 }
-function frameFallbackCopy(delayed, audioAvailable) {
+let _lowAudio = {active: false, connected: false, ws: null, ctx: null, meta: null, retry: 0,
+    retryTimer: null, nextAt: 0, nodes: []};
+function startLowAudio() {
+    if (_lowAudio.active) return;
+    _lowAudio.active = true;
+    _lowAudio.retry = 0;
+    connectLowAudio();
+}
+function connectLowAudio() {
+    if (!_lowAudio.active || _lowAudio.ws) return;
+    let ws = null;
+    try {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(proto + '//' + location.host + '/api/show/audio');
+    } catch (_) { scheduleLowAudioReconnect(); return; }
+    ws.binaryType = 'arraybuffer';
+    _lowAudio.ws = ws;
+    ws.onopen = () => { _lowAudio.retry = 0; _lowAudio.connected = true; };
+    ws.onmessage = event => {
+        if (typeof event.data === 'string') {
+            try {
+                const meta = JSON.parse(event.data);
+                if (meta && (meta.sampleRate || meta.sample_rate)) {
+                    _lowAudio.meta = {
+                        sampleRate: Number(meta.sampleRate || meta.sample_rate) || 48000,
+                        channels: Number(meta.channels) || 1,
+                    };
+                }
+            } catch (_) {}
+            return;
+        }
+        const handle = data => { if (data && _lowAudio.active) playLowAudio(data); };
+        if (event.data instanceof ArrayBuffer) handle(event.data);
+        else if (event.data && event.data.arrayBuffer) event.data.arrayBuffer().then(handle).catch(() => {});
+    };
+    ws.onclose = () => {
+        _lowAudio.ws = null;
+        _lowAudio.connected = false;
+        if (_lowAudio.active) scheduleLowAudioReconnect();
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) {} };
+}
+function scheduleLowAudioReconnect() {
+    if (!_lowAudio.active || _lowAudio.retryTimer) return;
+    const delay = Math.min(8000, 1000 * Math.pow(2, _lowAudio.retry++));
+    _lowAudio.retryTimer = setTimeout(() => {
+        _lowAudio.retryTimer = null;
+        connectLowAudio();
+    }, delay);
+}
+function ensureLowAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx || !_lowAudio.meta) return null;
+    const rate = _lowAudio.meta.sampleRate;
+    if (_lowAudio.ctx && _lowAudio.ctx.sampleRate === rate) return _lowAudio.ctx;
+    if (_lowAudio.ctx) { try { _lowAudio.ctx.close(); } catch (_) {} }
+    try { _lowAudio.ctx = new Ctx({sampleRate: rate}); }
+    catch (_) { _lowAudio.ctx = new Ctx(); }
+    _lowAudio.ctx.resume?.().catch?.(() => {});
+    _lowAudio.nextAt = _lowAudio.ctx.currentTime + 0.06;
+    return _lowAudio.ctx;
+}
+function playLowAudio(data) {
+    const ctx = ensureLowAudioContext();
+    if (!ctx || !data) return;
+    const channels = _lowAudio.meta.channels;
+    const pcm = new Int16Array(data);
+    const frames = Math.floor(pcm.length / channels);
+    if (!frames) return;
+    const buf = ctx.createBuffer(channels, frames, ctx.sampleRate);
+    for (let c = 0; c < channels; c++) {
+        const out = buf.getChannelData(c);
+        for (let i = 0; i < frames; i++) out[i] = pcm[i * channels + c] / 32768;
+    }
+    if (_lowAudio.nextAt > ctx.currentTime + 0.30) {
+        for (const node of _lowAudio.nodes) { try { node.stop(); } catch (_) {} }
+        _lowAudio.nodes = [];
+        _lowAudio.nextAt = ctx.currentTime + 0.04;
+    }
+    if (_lowAudio.nextAt < ctx.currentTime + 0.03) _lowAudio.nextAt = ctx.currentTime + 0.04;
+    const node = ctx.createBufferSource();
+    node.buffer = buf;
+    node.connect(ctx.destination);
+    node.onended = () => { _lowAudio.nodes = _lowAudio.nodes.filter(n => n !== node); };
+    _lowAudio.nodes.push(node);
+    node.start(_lowAudio.nextAt);
+    _lowAudio.nextAt += buf.duration;
+}
+function stopLowAudio() {
+    _lowAudio.active = false;
+    _lowAudio.connected = false;
+    clearTimeout(_lowAudio.retryTimer); _lowAudio.retryTimer = null;
+    if (_lowAudio.ws) { try { _lowAudio.ws.close(); } catch (_) {} }
+    _lowAudio.ws = null;
+    for (const node of _lowAudio.nodes) { try { node.stop(); } catch (_) {} }
+    _lowAudio.nodes = [];
+    if (_lowAudio.ctx) { try { _lowAudio.ctx.close(); } catch (_) {} }
+    _lowAudio.ctx = null; _lowAudio.meta = null; _lowAudio.nextAt = 0;
+}
+window.addEventListener('pagehide', stopLowAudio);
+
+function frameFallbackCopy(delayed, audioAvailable, source) {
     if (delayed) return '低带宽模式 · 画面延迟';
-    return '低带宽模式 · 画面轮询' + (audioAvailable ? '' : '：仅画面');
+    const audio = audioAvailable ? '音频 WS' : '仅画面';
+    return '低带宽模式 · 画面轮询（' + audio + '）' + (source ? ' · 来源：' + source : '');
 }
 function startFrameFallback() {
     if (_frameFallback.active) return;
@@ -3077,6 +3179,7 @@ function startFrameFallback() {
     _frameFallback.lastTs = 0;
     _frameFallback.lastFrameAt = 0;
     _frameFallback.misses = 0;
+    _frameFallback.source = '';
     _frameFallback.canvas = document.createElement('canvas');
     _frameFallback.canvas.className = 'frame-fallback-canvas';
     Object.assign(_frameFallback.canvas.style, {
@@ -3084,13 +3187,15 @@ function startFrameFallback() {
         objectFit: 'contain', zIndex: '2', pointerEvents: 'none', background: '#000',
     });
     video.parentElement.appendChild(_frameFallback.canvas);
+    startLowAudio();
     _frameFallback.badge = frameFallbackBadge();
     _frameFallback.badge.hidden = false;
     _frameFallback.badge.textContent = frameFallbackCopy(false,
-        !!document.getElementById('audio')?.srcObject);
+        _lowAudio.connected || !!document.getElementById('audio')?.srcObject, _frameFallback.source);
     frameFallbackPoll();
 }
 function stopFrameFallback() {
+    stopLowAudio();
     if (!_frameFallback.active) return;
     _frameFallback.active = false;
     clearTimeout(_frameFallback.timer);
@@ -3100,6 +3205,7 @@ function stopFrameFallback() {
     _frameFallback.canvas = _frameFallback.badge = _frameFallback.video = null;
 }
 function disableFrameFallback() {
+    stopLowAudio();
     _frameFallback.active = false;
     clearTimeout(_frameFallback.timer);
     _frameFallback.timer = null;
@@ -3125,6 +3231,8 @@ function frameFallbackPoll() {
                 return;
             }
             _frameFallback.misses = 0;
+            const source = response.headers.get('X-Frame-Source') || '';
+            if (source) _frameFallback.source = source;
             if (!response.ok || !target) return;
             if (ts && ts === _frameFallback.lastTs) return;
             const blob = await response.blob();
@@ -3143,9 +3251,9 @@ function frameFallbackPoll() {
             if (!_frameFallback.active) return;
             const delayed = _frameFallback.lastFrameAt > 0 &&
                 performance.now() - _frameFallback.lastFrameAt > 3000;
-            const audio = !!document.getElementById('audio')?.srcObject;
+            const audio = _lowAudio.connected || !!document.getElementById('audio')?.srcObject;
             if (_frameFallback.badge) _frameFallback.badge.textContent =
-                frameFallbackCopy(delayed, audio);
+                frameFallbackCopy(delayed, audio, _frameFallback.source);
             _frameFallback.timer = setTimeout(frameFallbackPoll, 400);
         });
 }

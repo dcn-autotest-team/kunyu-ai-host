@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from server import meeting_session, director_resume_routes, stage_client_header
+from server import director_resume_routes, frame_source, meeting_session, stage_client_header
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
 from server.show_materials import MaterialReader, index_blocks, index_check, probe_index
@@ -1193,18 +1193,27 @@ async def show_audit_get(request: web.Request) -> web.Response:
 async def show_frame_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
     blob, ts, size = state.frame()
+    kind = "stage"
+    if not blob:
+        # 舞台页没有回传帧（手机单设备、没有别的舞台在上报）：改用服务端
+        # 帧源兜底——渲染线程旁路的 live 帧，或当前形象包的待机静帧。
+        opt = request.app.get("opt")
+        picked = frame_source.SOURCE.fallback(getattr(opt, "avatar_id", "") or "")
+        if picked is not None:
+            blob, ts, size, kind = picked
     if not blob:
         return web.Response(status=404, text="no frame yet",
-                            headers={"Cache-Control": "no-store"})
-    return web.Response(
-        body=blob, content_type="image/jpeg",
-        headers={
-            "Cache-Control": "no-store",
-            "X-Frame-Ts": str(ts or 0),
-            "X-Frame-Width": str(size[0]),
-            "X-Frame-Height": str(size[1]),
-        },
-    )
+                            headers={"Cache-Control": "no-store",
+                                     "X-Frame-Source": "none"})
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Frame-Ts": str(ts or 0),
+        "X-Frame-Width": str(size[0]),
+        "X-Frame-Height": str(size[1]),
+    }
+    if kind != "stage":
+        headers["X-Frame-Source"] = kind
+    return web.Response(body=blob, content_type="image/jpeg", headers=headers)
 
 
 async def show_materials(request: web.Request) -> web.Response:

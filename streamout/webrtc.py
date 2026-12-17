@@ -7,6 +7,8 @@ from registry import register
 from utils.logger import logger
 from typing import TYPE_CHECKING, Optional
 
+from server import frame_source
+
 if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
 
@@ -25,6 +27,8 @@ class WebRTCOutput(BaseOutput):
         pass
 
     def push_video_frame(self, frame) -> bool:
+        # 旁路取最新帧：舞台无回传时 /api/show/frame 用它兜底（2–5fps 节流）。
+        frame_source.SOURCE.observe(frame)
         if self._player:
             return self._player.push_video(frame)
         return False
