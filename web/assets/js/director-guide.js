@@ -685,17 +685,29 @@
     if(params.get('rundown_id')!==rundownId||!/^[0-9a-f]{64}$/.test(hash||'')||params.has('meeting_key'))return null;
     return {rundown_id:rundownId,plan_sha256:hash,lease_id:st.leaseId,expected_revision:s.revision,actor};
   }
+  function lowbandProof(){
+    const st=authority(),s=KunyuRehearsal.state||{};
+    if(!lowbandStage(s)||!st.connected||st.lastError||!st.writable||!st.leaseId||
+        st.continuityPending||s.meeting?.running||s.audio?.muted||
+        s.stage?.output_local_muted===true||s.program?.scene==='blackout')return null;
+    const anchor=document.querySelector('#list [data-v=hostlink]');
+    if(!anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
+    const params=new URL(anchor.href,location.href).searchParams;
+    const hash=params.get('plan_sha256'),actor=KunyuRehearsal.openingActor?.();
+    if(!actor||params.get('rundown_id')!==rundownId||!/^[0-9a-f]{64}$/.test(hash||'')||params.has('meeting_key'))return null;
+    return {rundown_id:rundownId,plan_sha256:hash,lease_id:st.leaseId,expected_revision:s.revision,actor};
+  }
   function same(a,b){return !!a&&!!b&&Object.keys(a).every(k=>a[k]===b[k]);}
   function resetOpeningProbe(){
     clearTimeout(autoOpeningTimer);autoOpeningTimer=0;autoOpening=null;
     availability=null;availabilityReason='';openingCheckIssue='';
   }
   async function capability(attempt=null){
-    const expected=proof(authority(),KunyuRehearsal.state||{});
+    const expected=proof(authority(),KunyuRehearsal.state||{})||lowbandProof();
     const current=()=>!attempt||checkingOpening(attempt);
     const screen=mounted,probe=autoOpening;
     const sameProof=()=>!full&&step==='ready'&&screen===mounted&&probe===autoOpening&&
-      same(expected,proof(authority(),KunyuRehearsal.state||{}));
+      same(expected,proof(authority(),KunyuRehearsal.state||{})||lowbandProof());
     if(!expected||!current()||loading)return;
     loading=true;
     availability=null;availabilityReason='';
@@ -1174,7 +1186,7 @@
   const matchesOpening=(data,request)=>!!request&&data?.stage_confirmed===true&&!!data.meeting_key&&!!data.instance_id&&
     data.rundown_id===request.rundown_id&&data.plan_sha256===request.plan_sha256&&data.plan_version===request.plan_version;
   async function start(intent=null){
-    const before=proof(authority(),KunyuRehearsal.state||{});
+    const before=proof(authority(),KunyuRehearsal.state||{})||lowbandProof();
     if((intent?!audienceScope(intent):busy)||!same(before,availability)||openGuard||needsOpeningSample()){
       if(intent)releaseAudience(intent,'开场条件已改变，未开会。');return;
     }
@@ -1196,7 +1208,7 @@
       }
       pending='正在确认开场，勿重复点击。';sync();
       await readOnly();
-      if(full||screen!==mounted||step!=='ready'||phase!=='idle'||needsOpeningSample()||(intent&&!audienceReceipt(intent,KunyuRehearsal.state||{}))||!same(before,proof(authority(),KunyuRehearsal.state||{})))
+      if(full||screen!==mounted||step!=='ready'||phase!=='idle'||needsOpeningSample()||(intent&&!audienceReceipt(intent,KunyuRehearsal.state||{}))||!same(before,proof(authority(),KunyuRehearsal.state||{})||lowbandProof()))
         throw Error('节目单或画面状态有变化，请重新检查。');
       // Do not obtain a new ticket after the user confirmed. A different primary
       // display could connect without a show revision change in the meantime.
