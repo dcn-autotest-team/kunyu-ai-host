@@ -2919,20 +2919,32 @@ const LS_KB_MANUAL = 'kunyu_host_kb_manual_v1';
 const LS_HOST_VOICE_LEGACY = 'kunyu_host_voice_v1';
 
 // 主持音色统一由编导台「节目设置」（/api/programme）管理：本页只显示，真正
-// 应用在 /offer 建会话时由服务端读取；保存后下一次打开/重连画面生效。
+// 应用在 /offer 建会话时由服务端读取；显示用户可读名，不直接暴露原始 ID。
+let hostVoiceNames = {};
 async function loadProgrammeVoice() {
     const el = document.getElementById('hostVoiceApplied');
     try {
-        const resp = await fetch('/api/programme', { cache: 'no-store' });
+        const [resp, voiceResp] = await Promise.all([
+            fetch('/api/programme', { cache: 'no-store' }),
+            fetch('/api/host/voices', { cache: 'no-store' }).catch(() => null),
+        ]);
         const payload = await resp.json();
         const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
         const saved = String(data.voice || '').trim();
         const fallback = String(data.default_voice || '').trim();
+        if (voiceResp && voiceResp.ok) {
+            try {
+                const v = await voiceResp.json();
+                hostVoiceNames = (v && v.data && v.data.display_names) || {};
+            } catch (e) { hostVoiceNames = {}; }
+        }
+        const nameOf = id => hostVoiceNames[id] || id;
         if (el) {
-            el.textContent = saved || fallback || '服务端默认';
+            const shown = saved ? nameOf(saved) : (fallback ? nameOf(fallback) : '服务端默认');
+            el.textContent = shown;
             el.title = saved
-                ? `节目音色：${saved}（编导台 → 节目设置 修改）`
-                : `节目音色：服务端默认${fallback ? ` ${fallback}` : ''}（编导台 → 节目设置 修改）`;
+                ? `节目音色：${shown}（编导台 → 节目设置 修改）`
+                : `节目音色：服务端默认${fallback ? ` ${shown}` : ''}（编导台 → 节目设置 修改）`;
         }
         try { localStorage.removeItem(LS_HOST_VOICE_LEGACY); } catch (e) { /* 隐私模式 */ }
     } catch (e) {
@@ -2950,8 +2962,8 @@ function showAppliedVoice(answer) {
     const el = document.getElementById('hostVoiceApplied');
     if (!el) return;
     const voice = String(answer.voice || '').trim();
-    el.textContent = voice || '服务端默认';
-    el.title = `本节目实际音色：${voice || '服务端默认'}（编导台 → 节目设置 修改）`;
+    el.textContent = voice ? (hostVoiceNames[voice] || voice) : '服务端默认';
+    el.title = `本节目实际音色：${el.textContent}（编导台 → 节目设置 修改）`;
 }
 
 function newUuid() {
