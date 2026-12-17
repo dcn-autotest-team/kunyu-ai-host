@@ -6628,6 +6628,7 @@ window.addEventListener('pageshow', function (event) {
         if (on) {
             Array.from(document.body.children).forEach(function (node) {
                 if (node === overlay || node === bgmAudio || node === dismissBtn
+                        || node.id === 'homeVoiceChat'
                         || ['SCRIPT', 'LINK', 'STYLE'].includes(node.tagName)) return;
                 if (!node.inert) { node.inert = true; inertedBranches.push(node); }
             });
