@@ -335,6 +335,21 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200, result)
         self.assertEqual(result["data"]["mode"], "lowband")
 
+    async def test_still_only_frame_source_is_not_openable(self):
+        self.plan["cues"][1]["content"] = ""
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        self.state.set_stage_online(False)
+        still = (b"still-jpeg", 1, (640, 360), "avatar-still")
+        with patch.object(self.frame_source, "fallback", return_value=still):
+            # frame/ws 仍推待机图（页面能看），但开场判据不认 still。
+            self.assertEqual(show.pick_frame(self.app)[3], "still")
+            self.assertEqual(self.state.snapshot()["stage"]["mode"], "lowband")
+            d = await self.check()
+        self.assertFalse(d["ready"])
+        self.assertEqual(d["reason"], "no_frame_source")
+        self.assert_idle()
+
     async def test_expired_lease_and_changed_host_at_dispatch(self):
         post, _ = await self.ticket()
         self.session.opt.programme_voice = "other"

@@ -173,6 +173,19 @@ def stage_mode(app, snap=None):
     return "lowband" if show.pick_frame(app) is not None else "none"
 
 
+# 开场可用的帧源：舞台帧 stage、渲染旁路（内部 live / 对外 render）。
+# 待机静帧 still 能让页面看到画面（frame/ws 照推），但不是舞台画面，
+# 不算可开场 —— 「能看不等于能开」。
+OPENING_FRAME_SOURCES = {"live", "render", "stage"}
+
+
+def opening_frame(app):
+    """能证明开场的帧源；待机静帧或没有帧时返回 None。"""
+    from server import show_routes as show
+    picked = show.pick_frame(app)
+    return picked if picked is not None and picked[3] in OPENING_FRAME_SOURCES else None
+
+
 def audio_source(app):
     """当前是否有音源在推：``/api/show/audio`` 那一路 20ms PCM 旁路 3s 内有新帧。
 
@@ -210,13 +223,13 @@ def observe(app, owner, expected, plan, first, *, dispatch=False):
     elif ready:
         raise Refused("stage_unready")
     else:
-        # 低带宽：没有 WebRTC 画面回执时，开场前置只看帧源（/api/show/frame
-        # 与 frame/ws 同一判据：pick_frame 有帧就推得出去）；主持仍要投到当前
-        # 节目会话，没有会话就没有可播的节目。首项台词不参与这一层判定。
+        # 低带宽：没有 WebRTC 画面回执时，开场前置只看帧源（舞台帧 / 渲染
+        # 旁路）；待机静帧不算，首项台词也不参与这一层判定。主持仍要投到
+        # 当前节目会话，没有会话就没有可播的节目（POST 要 proof[1]）。
         rtc = app.get("rtc_manager")
         sid = rtc.current_program_session() if rtc is not None else None
         current = session_manager.get_session(sid) if sid else None
-        if show.pick_frame(app) is None:
+        if opening_frame(app) is None:
             raise Refused("no_frame_source")
         if not (sid and current is not None):
             raise Refused("stage_unready")
