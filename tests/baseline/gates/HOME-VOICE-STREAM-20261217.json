@@ -1,0 +1,387 @@
+{
+  "stream-real-before": [
+    {
+      "url": "http://127.0.0.1:33599/kunyu/index.html",
+      "clicked": "2026-12-17T20:05:21.910236+08:00",
+      "turns": 1,
+      "request_count": 1,
+      "voice_checks": 1,
+      "requests": [
+        {
+          "segment": 3,
+          "start_s": 0.031,
+          "stream": false,
+          "voice": "zh_meet_m01",
+          "synth_start_s": 0.031,
+          "queue_wait_s": 0.0,
+          "packet_count": 60,
+          "synth_end_s": 8.922,
+          "end_s": 8.922
+        }
+      ],
+      "preview_mime": "audio/wav",
+      "timing": [],
+      "complete": true,
+      "stops": 0,
+      "errors": [],
+      "scheduled_total_gap_ms": 5388.0,
+      "output_silent_ms": [
+        5388.062
+      ],
+      "max_silence_samples": 86209,
+      "phase_at_4_7s": "prepare",
+      "scheduled_audio_s": [
+        0.064,
+        2.064,
+        8.952
+      ],
+      "playback_lengths_s": [
+        2,
+        1.5,
+        9
+      ]
+    },
+    {
+      "url": "http://127.0.0.1:33599/kunyu/index.html",
+      "clicked": "2026-12-17T20:05:40.603978+08:00",
+      "turns": 1,
+      "request_count": 1,
+      "voice_checks": 1,
+      "requests": [
+        {
+          "segment": 3,
+          "start_s": 0.031,
+          "stream": false,
+          "voice": "zh_meet_m01",
+          "synth_start_s": 0.031,
+          "queue_wait_s": 0.0,
+          "packet_count": 60,
+          "synth_end_s": 8.937,
+          "end_s": 8.937
+        }
+      ],
+      "preview_mime": "audio/wav",
+      "timing": [],
+      "complete": true,
+      "stops": 0,
+      "errors": [],
+      "scheduled_total_gap_ms": 5420.0,
+      "output_silent_ms": [
+        5420.062
+      ],
+      "max_silence_samples": 86721,
+      "phase_at_4_7s": "prepare",
+      "scheduled_audio_s": [
+        0.032,
+        2.032,
+        8.952
+      ],
+      "playback_lengths_s": [
+        2,
+        1.5,
+        9
+      ]
+    },
+    {
+      "url": "http://127.0.0.1:33599/kunyu/index.html",
+      "clicked": "2026-12-17T20:05:59.236039+08:00",
+      "turns": 1,
+      "request_count": 1,
+      "voice_checks": 1,
+      "requests": [
+        {
+          "segment": 3,
+          "start_s": 0.031,
+          "stream": false,
+          "voice": "zh_meet_m01",
+          "synth_start_s": 0.031,
+          "queue_wait_s": 0.0,
+          "packet_count": 60,
+          "synth_end_s": 8.938,
+          "end_s": 8.938
+        }
+      ],
+      "preview_mime": "audio/wav",
+      "timing": [],
+      "complete": true,
+      "stops": 0,
+      "errors": [],
+      "scheduled_total_gap_ms": 5396.0,
+      "output_silent_ms": [
+        5396.062
+      ],
+      "max_silence_samples": 86337,
+      "phase_at_4_7s": "prepare",
+      "scheduled_audio_s": [
+        0.032,
+        2.032,
+        8.928
+      ],
+      "playback_lengths_s": [
+        2,
+        1.5,
+        9
+      ]
+    }
+  ],
+  "stream-real-final": [
+    {
+      "url": "http://127.0.0.1:27714/kunyu/index.html",
+      "clicked": "2026-12-17T20:04:27.297154+08:00",
+      "turns": 1,
+      "request_count": 1,
+      "voice_checks": 1,
+      "requests": [
+        {
+          "segment": 3,
+          "start_s": 0.11,
+          "stream": true,
+          "voice": "zh_meet_m01",
+          "synth_start_s": 0.11,
+          "queue_wait_s": 0.0,
+          "packet_count": 60,
+          "synth_end_s": 9.0,
+          "end_s": 9.0
+        }
+      ],
+      "preview_mime": "text/event-stream; charset=utf-8",
+      "timing": [
+        {
+          "kind": "clause",
+          "elapsedMs": 9,
+          "startMs": 41,
+          "gapMs": 0,
+          "bufferMs": 2032
+        },
+        {
+          "kind": "clause",
+          "elapsedMs": 13,
+          "startMs": 2045,
+          "gapMs": 0,
+          "bufferMs": 3532
+        },
+        {
+          "kind": "stream",
+          "elapsedMs": 81,
+          "waitMs": 68
+        },
+        {
+          "kind": "clause",
+          "elapsedMs": 738,
+          "startMs": 3541,
+          "gapMs": 0,
+          "bufferMs": 3404
+        },
+        {
+          "kind": "synthesis",
+          "elapsedMs": 8987,
+          "durationMs": 8969
+        }
+      ],
+      "complete": true,
+      "stops": 0,
+      "errors": [],
+      "scheduled_total_gap_ms": 0.0,
+      "output_silent_ms": [
+        8.0,
+        8.0
+      ],
+      "max_silence_samples": 128,
+      "phase_at_4_7s": "reply",
+      "scheduled_audio_s": [
+        0.048,
+        2.048,
+        3.548,
+        4.148,
+        5.348,
+        6.548,
+        7.748,
+        8.948,
+        10.148,
+        11.348
+      ],
+      "playback_lengths_s": [
+        2,
+        1.5,
+        0.6,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2
+      ]
+    },
+    {
+      "url": "http://127.0.0.1:27714/kunyu/index.html",
+      "clicked": "2026-12-17T20:04:40.405853+08:00",
+      "turns": 1,
+      "request_count": 1,
+      "voice_checks": 1,
+      "requests": [
+        {
+          "segment": 3,
+          "start_s": 0.031,
+          "stream": true,
+          "voice": "zh_meet_m01",
+          "synth_start_s": 0.031,
+          "queue_wait_s": 0.0,
+          "packet_count": 60,
+          "synth_end_s": 8.937,
+          "end_s": 8.937
+        }
+      ],
+      "preview_mime": "text/event-stream; charset=utf-8",
+      "timing": [
+        {
+          "kind": "clause",
+          "elapsedMs": 5,
+          "startMs": 37,
+          "gapMs": 0,
+          "bufferMs": 2032
+        },
+        {
+          "kind": "clause",
+          "elapsedMs": 8,
+          "startMs": 2040,
+          "gapMs": 0,
+          "bufferMs": 3532
+        },
+        {
+          "kind": "stream",
+          "elapsedMs": 13,
+          "waitMs": 6
+        },
+        {
+          "kind": "clause",
+          "elapsedMs": 823,
+          "startMs": 3539,
+          "gapMs": 0,
+          "bufferMs": 3466
+        },
+        {
+          "kind": "synthesis",
+          "elapsedMs": 8928,
+          "durationMs": 8906
+        }
+      ],
+      "complete": true,
+      "stops": 0,
+      "errors": [],
+      "scheduled_total_gap_ms": 0.0,
+      "output_silent_ms": [],
+      "max_silence_samples": 1,
+      "phase_at_4_7s": "reply",
+      "scheduled_audio_s": [
+        0.048,
+        2.048,
+        3.548,
+        4.298,
+        5.498,
+        6.698,
+        7.898,
+        9.098,
+        10.298,
+        11.498
+      ],
+      "playback_lengths_s": [
+        2,
+        1.5,
+        0.75,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.05
+      ]
+    },
+    {
+      "url": "http://127.0.0.1:27714/kunyu/index.html",
+      "clicked": "2026-12-17T20:04:53.459940+08:00",
+      "turns": 1,
+      "request_count": 1,
+      "voice_checks": 1,
+      "requests": [
+        {
+          "segment": 3,
+          "start_s": 0.031,
+          "stream": true,
+          "voice": "zh_meet_m01",
+          "synth_start_s": 0.031,
+          "queue_wait_s": 0.0,
+          "packet_count": 60,
+          "synth_end_s": 8.937,
+          "end_s": 8.937
+        }
+      ],
+      "preview_mime": "text/event-stream; charset=utf-8",
+      "timing": [
+        {
+          "kind": "clause",
+          "elapsedMs": 5,
+          "startMs": 37,
+          "gapMs": 0,
+          "bufferMs": 2032
+        },
+        {
+          "kind": "clause",
+          "elapsedMs": 8,
+          "startMs": 2040,
+          "gapMs": 0,
+          "bufferMs": 3532
+        },
+        {
+          "kind": "stream",
+          "elapsedMs": 13,
+          "waitMs": 5
+        },
+        {
+          "kind": "clause",
+          "elapsedMs": 664,
+          "startMs": 3540,
+          "gapMs": 0,
+          "bufferMs": 3476
+        },
+        {
+          "kind": "synthesis",
+          "elapsedMs": 8913,
+          "durationMs": 8906
+        }
+      ],
+      "complete": true,
+      "stops": 0,
+      "errors": [],
+      "scheduled_total_gap_ms": 0.0,
+      "output_silent_ms": [],
+      "max_silence_samples": 1,
+      "phase_at_4_7s": "reply",
+      "scheduled_audio_s": [
+        0.048,
+        2.048,
+        3.548,
+        4.148,
+        5.348,
+        6.548,
+        7.748,
+        8.948,
+        10.148,
+        11.348
+      ],
+      "playback_lengths_s": [
+        2,
+        1.5,
+        0.6,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2,
+        1.2
+      ]
+    }
+  ]
+}

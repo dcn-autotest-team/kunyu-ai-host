@@ -307,7 +307,7 @@ async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_byt
     return audio, voice, ctype.split(";")[0].strip() or "audio/wav"
 
 
-async def preview_tts(request: web.Request) -> web.Response:
+async def preview_tts(request: web.Request) -> web.StreamResponse:
     """用当前节目音色合成一段试听音频。
 
     议程彩排页不再用浏览器自带的中文语音：勾选试听后由这里按节目音色合成，
@@ -330,6 +330,15 @@ async def preview_tts(request: web.Request) -> web.Response:
         }, 400)
 
     try:
+        if (body.get("home_audio") == "pcm-v1" and "rehearsal" not in body
+                and len(text) <= 64 and getattr(request.app.get("opt"), "tts", "") == "omnitts"):
+            from server.home_voice_chat import stream_preview
+            base, voice, _ = await _tts_profile(request)
+            if base:
+                checked = await _checked_voice(request, voice)
+                streamed = await stream_preview(request, text, checked)
+                if streamed is not None:
+                    return streamed
         audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT, rehearsal=body.get("rehearsal"))
     except SynthError as exc:
         return _json({"code": exc.code, "message": exc.message}, exc.status)

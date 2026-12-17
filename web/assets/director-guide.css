@@ -40,6 +40,9 @@ body[data-guide] :is(.kon-launcher,.agenda-entry,#studioHead,#studioLayout,#edit
 }
 #guideStatus{margin:0 0 7px;color:var(--soft);font-size:14px;line-height:1.4}
 #guideStatus:empty{display:none}
+#directorGuide .dg-footer-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#directorGuide #guideOpeningSkip{flex:none;min-height:44px;min-width:44px;padding:6px 4px;border:0;
+ background:none;color:var(--soft);text-decoration:underline;white-space:nowrap}
 #directorGuide .primary{width:100%;min-height:52px!important;background:var(--kt-red);color:var(--kt-on-red);border-color:transparent;font-weight:700;font-size:18px}
 #directorGuide .primary:disabled{opacity:.62;cursor:default}
 @media(max-width:420px){

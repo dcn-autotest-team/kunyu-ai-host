@@ -248,11 +248,13 @@ MOCK_SAMPLE = """() => {
   HTMLMediaElement.prototype.play = function(...args) {
     if (!this.src.includes('/assets/demo-voice-samples/')) return play.apply(this, args);
     const clip = this;
-    let progress = 0;
+    let progress = 0, ended = false;
     Object.defineProperty(clip, 'currentTime', { get: () => progress });
+    Object.defineProperty(clip, 'ended', { get: () => ended });
     Object.defineProperty(clip, 'paused', { get: () => false });
     window.sampleClips.push({
       advance(at) { progress = at; clip.dispatchEvent(new Event('timeupdate')); },
+      end() { ended = true; clip.dispatchEvent(new Event('ended')); },
       fail() { clip.dispatchEvent(new Event('error')); },
     });
     clip.dispatchEvent(new Event('playing'));
@@ -695,7 +697,15 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await expect(page.locator(selector)).to_be_in_viewport(ratio=1)
             await show.click('#guideNext','连接主持人画面')
             await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(page.locator('#guideNext')).to_have_text('试听本机声音')
+            skip=page.locator('#guideOpeningSkip')
+            await expect(skip).to_be_visible()
+            await skip.focus()
+            await page.keyboard.press('Enter')
             await expect(page.locator('#guideNext')).to_have_text('开始会议：开场致辞')
+            await expect(page.locator('#guideNext')).to_be_focused()
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[('POST','api/show/command','lease_acquire'),('POST','api/show/command','avatar_start')])
             await show.click('#guideNext')
             self.assertFalse(show.live)
             show.allow_opening.set()
@@ -830,7 +840,20 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.clicks'),1)
             self.assertEqual(show.writes,[])
             await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(primary).to_have_text('试听本机声音')
+            await page.evaluate(MOCK_SAMPLE)
+            await show.click('#guideNext','试听本机声音')
+            await expect(primary).to_have_text('停止本机试听')
+            await expect(page.locator('#guideOpeningSkip')).to_be_hidden()
+            await page.evaluate('sampleClips[0].end()')  # A bare ended event is not a trial.
+            await expect(primary).to_have_text('重试本机试听')
+            await expect(page.locator('#guideOpeningSkip')).to_be_visible()
+            await show.click('#guideNext','重试本机试听')
+            await page.evaluate("sampleClips[1].advance(0.23);sampleClips[1].end()")
             await expect(primary).to_contain_text('开始会议')
+            await expect(page.locator('#guideOpeningSkip')).to_be_hidden()
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[])
             await expect(page.locator('#guideSurface')).to_be_hidden()
             # A local native pause is not a disconnect. Resume requires the
             # same stage, session and live video track, plus a fresh gesture.
