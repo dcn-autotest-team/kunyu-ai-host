@@ -2279,6 +2279,19 @@ function restoreAudienceStandby() {
     syncBigscreenVideo();
 }
 
+function pictureInPictureActive(video) {
+    return !!video && (document.pictureInPictureElement === video
+        || video.webkitPresentationMode === 'picture-in-picture');
+}
+
+function videoPlaybackLikely(video) {
+    return !!video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+}
+
+function videoAdvancingSince(video, startedAt) {
+    return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+
 function failOpening(message) {
     clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
     drivingState = 'error';
@@ -3529,24 +3542,52 @@ async function start(resumeOnlySid = '') {
             interruptedSid = null;
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
-            if (myPc.connectionState === 'failed' && _answerAppliedAt !== null &&
+            const state = myPc.connectionState;
+            if (state === 'failed' && _answerAppliedAt !== null &&
                 !resumeOnlySid && drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
-            if (myPc.connectionState === 'disconnected' && sessionid) interruptedSid = sessionid;
-            clearSubtitles();
-            updateStatus(false);
-            setSessionId(null);
-            if (myPc.connectionState === 'failed') {
-                // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
-                // （disconnected 可能自动恢复，保持原样不动）
-                if (pc === myPc) pc = null;
-                myAbort.abort();
-                try { myPc.close(); } catch (_) {}
-                _frameGen++;   // 让旧流迟到的首帧回调全部失效
-                failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
-                resetRecording();
+            const videoEl = document.getElementById('video');
+            const playing = () => pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl);
+            const finish = () => {
+                if (myPc !== pc) return;
+                if (state === 'disconnected' && sessionid) interruptedSid = sessionid;
+                clearSubtitles();
+                updateStatus(false);
+                setSessionId(null);
+                if (state === 'failed') {
+                    // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
+                    if (pc === myPc) pc = null;
+                    myAbort.abort();
+                    try { myPc.close(); } catch (_) {}
+                    _frameGen++;   // 让旧流迟到的首帧回调全部失效
+                    failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
+                    resetRecording();
+                }
+                // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
+                scheduleAutoReconnect(state);
+            };
+            // 手机 Safari 画中画/后台/中继抖动时 PC 可能先 failed，但主视频
+            // 仍在出帧；不能直接判“画面没有打开”（#571/#572/#574）。
+            if (playing()) {
+                const startedAt = Number(videoEl.currentTime || 0);
+                const status = document.getElementById('videoStatus');
+                if (status) {
+                    status.classList.remove('is-hiding', 'is-error');
+                    status.classList.add('is-on');
+                }
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                const watch = () => {
+                    if (myPc !== pc) return;
+                    if (pictureInPictureActive(videoEl) || videoAdvancingSince(videoEl, startedAt)) {
+                        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                        setTimeout(watch, 1500);
+                        return;
+                    }
+                    finish();
+                };
+                setTimeout(watch, 1500);
+                return;
             }
-            // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
-            scheduleAutoReconnect(myPc.connectionState);
+            finish();
         }
     });
 
@@ -3984,6 +4025,12 @@ async function beginDisplayMedia() {
             return;
         }
         if (state === 'failed' || state === 'closed' || state === 'disconnected') {
+            // 主画面仍在画中画/持续出帧时，PC 状态抖动不能把画面收掉。
+            const videoEl = document.getElementById('video');
+            if (pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl)) {
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                return;
+            }
             // 3/6/12/24→30s 退避重新订阅；会议已结束则不再重试（watcher 也会拦）。
             stopDisplayMedia('pc-' + state, true);
         }

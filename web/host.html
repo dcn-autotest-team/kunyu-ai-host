@@ -3454,6 +3454,19 @@ function markStageLive() {
     if (start) start();
 }
 
+function pictureInPictureActive(video) {
+    return !!video && (document.pictureInPictureElement === video
+        || video.webkitPresentationMode === 'picture-in-picture');
+}
+
+function videoPlaybackLikely(video) {
+    return !!video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+}
+
+function videoAdvancingSince(video, startedAt) {
+    return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+
 function failOpening(message, silent) {
     clearFrameWatch();
     clearTimeout(openingHideTimer);
@@ -3687,32 +3700,60 @@ async function connect(silent, recovery = null) {
         myPc.addEventListener('connectionstatechange', () => {
             if (myPc !== pc || gen !== frameGen) return;
             if (myPc.connectionState !== 'failed' && myPc.connectionState !== 'closed') return;
-            // 先摘掉全局引用再 close：某些实现会同步再发一次 closed 事件，
-            // 否则 handler 会重入自己
-            if (pc === myPc) pc = null;
-            try { myPc.close(); } catch (e) {}
-            if (dc) { try { dc.close(); } catch (e) {} dc = null; }
-            // setSession(null) 会切为旁观；先判断断开前本页是否真的有主持回执。
-            const retry = !recovery && !spectatorTab && !autoReconnectTried && stagePhase === 'live'
-                && samePictureRun(pictureOwner) && sessionid === pictureOwner.sid;
-            const ticket = retry ? {...pictureOwner, gen, expires: performance.now() + 5000} : null;
-            pictureOwner = null;
-            pictureRecovery = ticket;
-            clearStageCaptionNow();
-            setSession(null);
-            reconnectFailed = true;
-            failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
-                : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
-                : mediaNetworkHint('视频连接已断开，请重试'), true);
-            if (ticket) {
-                document.getElementById('video').srcObject = null;
-                autoReconnectTried = true;
-                const audio = document.getElementById('audio');
-                audio.muted = true;
-                audio.srcObject = null;
-                document.getElementById('btnAudio').style.display = 'none';
-                ticket.timer = setTimeout(() => startPictureRecovery(ticket), 1500);
+            const video = document.getElementById('video');
+            const playing = () => pictureInPictureActive(video) || videoPlaybackLikely(video);
+            const finish = () => {
+                if (myPc !== pc || gen !== frameGen) return;
+                // 先摘掉全局引用再 close：某些实现会同步再发一次 closed 事件，
+                // 否则 handler 会重入自己
+                if (pc === myPc) pc = null;
+                try { myPc.close(); } catch (e) {}
+                if (dc) { try { dc.close(); } catch (e) {} dc = null; }
+                // setSession(null) 会切为旁观；先判断断开前本页是否真的有主持回执。
+                const retry = !recovery && !spectatorTab && !autoReconnectTried && stagePhase === 'live'
+                    && samePictureRun(pictureOwner) && sessionid === pictureOwner.sid;
+                const ticket = retry ? {...pictureOwner, gen, expires: performance.now() + 5000} : null;
+                pictureOwner = null;
+                pictureRecovery = ticket;
+                clearStageCaptionNow();
+                setSession(null);
+                reconnectFailed = true;
+                failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
+                    : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
+                    : mediaNetworkHint('视频连接已断开，请重试'), true);
+                if (ticket) {
+                    document.getElementById('video').srcObject = null;
+                    autoReconnectTried = true;
+                    const audio = document.getElementById('audio');
+                    audio.muted = true;
+                    audio.srcObject = null;
+                    document.getElementById('btnAudio').style.display = 'none';
+                    ticket.timer = setTimeout(() => startPictureRecovery(ticket), 1500);
+                }
+            };
+            // 手机 Safari 切画中画/后台/中继抖动时 pc 可能先报 failed，但 video
+            // 仍在出帧。此时不能把“PC 失败”等同“画面没有打开”（#571）。
+            if (playing()) {
+                const startedAt = Number(video.currentTime || 0);
+                const status = document.getElementById('videoStatus');
+                if (status) {
+                    status.classList.remove('is-hiding', 'is-error');
+                    status.classList.add('is-on');
+                }
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                const watch = () => {
+                    if (myPc !== pc || gen !== frameGen) return;
+                    if (pictureInPictureActive(video) || videoAdvancingSince(video, startedAt)) {
+                        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                        setTimeout(watch, 1500);
+                        return;
+                    }
+                    finish();
+                };
+                setTimeout(watch, 1500);
+                return;
             }
+            finish();
         });
         const offer = await myPc.createOffer();
         await myPc.setLocalDescription(offer);
