@@ -293,20 +293,90 @@ def _dedupe_enabled() -> bool:
     return raw not in _DEDUPE_OFF
 
 
-def _run_group_key(row: Dict[str, Any]) -> Optional[Tuple[str, int]]:
-    """折叠键：``meeting_id`` + 归一化 ``started_at`` 的 UTC 秒。
+# #408 二修（2026-12-17）：同一 meeting_id 被拆成 1–29s 漂移的连场行也按一场展示；
+# 聚类必须带保护，避免把「同 id 的先后两场」并掉（口径见 docs/HISTORY-DEDUPE.md）。
+FOLD_TOLERANCE_SECONDS = 30
+DURATION_TOLERANCE_SECONDS = 5
+UNNAMED_TITLE = "未命名测试会议"
+_UUID_TITLE = re.compile(r"^[0-9a-f-]{32,}$", re.IGNORECASE)
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
-    与写入侧幂等（#511/#527）同口径。空 ``meeting_id`` 不携带客户端身份（脚本/
-    测试会共用），``started_at`` 缺失或不可解析的行也按独立场次返回，不误合并。
+
+def _run_window(row: Dict[str, Any]
+                ) -> Optional[Tuple[str, datetime, Optional[datetime]]]:
+    """折叠候选：(``meeting_id``, UTC 开始, UTC 结束)。
+
+    空 ``meeting_id`` 不携带客户端身份（脚本/测试会共用），``started_at`` 缺失
+    或不可解析的行也按独立场次返回，不误合并。
     """
     meeting_id = str(row.get("meeting_id") or "").strip()
     if not meeting_id:
         return None
-    start_utc, _ = normalize_window(
+    start_utc, end_utc = normalize_window(
         row.get("started_at"), row.get("ended_at"), row.get("created_at"))
     if start_utc is None:
         return None
-    return (meeting_id, int(start_utc.timestamp()))
+    return (meeting_id, start_utc, end_utc)
+
+
+def _run_duration(window: Tuple[str, datetime, Optional[datetime]]) -> Optional[int]:
+    return seconds_between(window[1], window[2])
+
+
+def _mergeable(a: Tuple[str, datetime, Optional[datetime]],
+               b: Tuple[str, datetime, Optional[datetime]]) -> bool:
+    """两条同 ``meeting_id`` 的行能否算同一场。
+
+    都未结束（``ended_at`` 空）、时长差 ≤5s、或任一 duration=0 → 同一场；
+    唯一排除「两条都有非零时长且相差 >5s」的先后两场会议。
+    """
+    if a[2] is None and b[2] is None:
+        return True
+    left, right = _run_duration(a), _run_duration(b)
+    if left is None or right is None:
+        return True
+    if left == 0 or right == 0:
+        return True
+    return abs(left - right) <= DURATION_TOLERANCE_SECONDS
+
+
+def _run_clusters(rows: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """同一 ``meeting_id`` 按开始时间 ±30s 聚类（保护见 :func:`_mergeable`）。
+
+    只并入「锚点（最早行）30s 内且与本簇每一行都 ``_mergeable``」的簇，防止
+    20s 一步的连场行被链式漂移一路并成一场。返回的每簇行按开始时间升序。
+    """
+    windows: Dict[int, Tuple[str, datetime, Optional[datetime]]] = {}
+    for row in rows:
+        window = _run_window(row)
+        if window is not None:
+            windows[id(row)] = window
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    for row in rows:
+        window = windows.get(id(row))
+        if window is not None:
+            buckets.setdefault(window[0], []).append(row)
+    clusters: List[List[Dict[str, Any]]] = []
+    for bucket in buckets.values():
+        bucket.sort(key=lambda item: (
+            windows[id(item)][1], int(item.get("row_id") or 0)))
+        open_clusters: List[List[Dict[str, Any]]] = []
+        for row in bucket:
+            window = windows[id(row)]
+            # 输入按开始时间升序：锚点超过 30s 的簇不会再收新行，先关掉。
+            open_clusters = [
+                cluster for cluster in open_clusters
+                if (window[1] - windows[id(cluster[0])][1]).total_seconds()
+                <= FOLD_TOLERANCE_SECONDS]
+            for cluster in open_clusters:
+                if all(_mergeable(window, windows[id(member)])
+                       for member in cluster):
+                    cluster.append(row)
+                    break
+            else:
+                clusters.append([row])
+                open_clusters.append(clusters[-1])
+    return clusters
 
 
 def _group_stats(db_path: Path,
@@ -379,45 +449,68 @@ def _alternate_titles(group: List[Dict[str, Any]], keeper: Dict[str, Any],
 
 def _fold_rows(db_path: Path, rows: List[Dict[str, Any]]
                ) -> List[Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]]:
-    """按折叠键合并同一场运行的多行，保持原始顺序；返回（代表行, 组内行）。
+    """按聚类合并同一场的多行，保持原始顺序；返回（代表行, 组内行）。
 
     独立行（空 meeting_id/无开始时间/只命中一行）第二项为 None。代表行
     只在这里选；异文标题留给条目构建，避免为整库重复组读注册表。
     """
-    keyed: List[Tuple[Optional[Tuple[str, int]], Dict[str, Any]]] = [
-        (_run_group_key(row), row) for row in rows]
-    groups: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
-    for key, row in keyed:
-        if key is not None:
-            groups.setdefault(key, []).append(row)
+    clusters = _run_clusters(rows)
+    membership = {id(row): index
+                  for index, cluster in enumerate(clusters)
+                  for row in cluster}
     stats = _group_stats(db_path, [
         str(row.get("meeting_key") or "")
-        for group in groups.values() if len(group) > 1
-        for row in group])
+        for cluster in clusters if len(cluster) > 1
+        for row in cluster])
     folded: List[Tuple[Dict[str, Any], Optional[List[Dict[str, Any]]]]] = []
     emitted: set = set()
-    for key, row in keyed:
-        if key is None:
+    for row in rows:
+        index = membership.get(id(row))
+        if index is None:
             folded.append((row, None))
             continue
-        if key in emitted:
+        if index in emitted:
             continue
-        emitted.add(key)
-        group = groups[key]
+        emitted.add(index)
+        group = clusters[index]
         keeper = max(group, key=lambda item: _keeper_score(item, stats))
         folded.append((keeper, group if len(group) > 1 else None))
     return folded
 
 
+def _merged_rows(group: List[Dict[str, Any]], keeper: Dict[str, Any],
+                 title_of: Callable[[Any], str]) -> List[Dict[str, Any]]:
+    """被并入行的可见信息（不含 meeting_key/instance_id 与毫秒差）。"""
+    entries: List[Dict[str, Any]] = []
+    for row in group:
+        if row is keeper:
+            continue
+        start_utc, end_utc = normalize_window(
+            row.get("started_at"), row.get("ended_at"), row.get("created_at"))
+        entries.append({
+            "title": _display_title(row, title_of),
+            "started_at": (display_cst(start_utc) if start_utc
+                           else str(row.get("started_at") or "")),
+            "ended_at": (display_cst(end_utc) if end_utc
+                         else str(row.get("ended_at") or "")),
+            "duration_seconds": seconds_between(start_utc, end_utc),
+            "state": str(row.get("status") or ""),
+        })
+    return entries
+
+
 def _dedupe_item(row: Dict[str, Any], group: Optional[List[Dict[str, Any]]],
                  host_index: Optional[Dict[str, str]],
                  title_of: Callable[[Any], str]) -> Dict[str, Any]:
-    item = _meeting_item(row, host_index, title_of)
+    size = len(group) if group is not None else 1
+    item = _meeting_item(row, host_index, title_of, list_view=True,
+                         group_size=size)
     if group is not None:
         item["duplicate_rows"] = len(group)
         alternates = _alternate_titles(group, row, title_of)
         if alternates:
             item["alternate_title"] = alternates
+        item["merged_into"] = _merged_rows(group, row, title_of)
     return item
 
 
@@ -457,9 +550,27 @@ def _dedupe_items(db_path: Path, q: str, day: str,
     return items[offset:offset + limit], total
 
 
+def _fallback_title(title: str, start_utc: Optional[datetime],
+                    group_size: int) -> str:
+    """列表展示兜底：空/UUID 形/≤2 字符非中文/纯 a 的标题合成可辨识名。
+
+    只改列表与 CSV 的展示串（带折叠行数），不改库里 title，也不影响深链。
+    """
+    text = str(title or "").strip()
+    if (text and not (len(text) <= 2 and not _CJK_RE.search(text))
+            and not _UUID_TITLE.fullmatch(text)
+            and set(text.lower()) != {"a"}):
+        return title
+    stamp = display_cst(start_utc)[5:16].replace("T", " ") if start_utc else ""
+    label = f"{UNNAMED_TITLE} · {stamp}" if stamp else UNNAMED_TITLE
+    return f"{label}（{max(1, group_size)} 行）"
+
+
 def _meeting_item(row: Dict[str, Any],
                   host_index: Optional[Dict[str, str]] = None,
-                  title_of: Optional[Callable[[Any], str]] = None) -> Dict[str, Any]:
+                  title_of: Optional[Callable[[Any], str]] = None, *,
+                  list_view: bool = False,
+                  group_size: int = 1) -> Dict[str, Any]:
     meeting_key = str(row.get("meeting_key") or "")
     # 对外 instance_id：服务端权威 meeting_id 优先；历史/测试行可能为空，回退 key。
     instance_id = str(row.get("meeting_id") or "").strip() or meeting_key
@@ -471,6 +582,8 @@ def _meeting_item(row: Dict[str, Any],
     md_size = int(row.get("md_size") or 0)
     has_minutes = md_size > 0
     title = _display_title(row, title_of or _title_reader(None))
+    if list_view:
+        title = _fallback_title(title, start_utc, group_size)
     minute_ref = _doc_ref(row.get("md_name"))
     if has_minutes and minute_ref is None:
         minute_ref = instance_id

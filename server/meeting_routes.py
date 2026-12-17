@@ -29,6 +29,7 @@ from server.meeting_registry import (
     validate_instance_id,
 )
 from server import meeting_reconcile
+from host.minutes.store import close_meeting_row_by_ref
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +66,29 @@ def _env_bool(name: str, default: bool) -> bool:
     return value not in ("0", "false", "no", "off")
 
 
-def _error(code: str, message: str, status: int) -> web.Response:
+def _error(code: str, message: str, status: int, *, field: Optional[str] = None,
+           detail: Optional[str] = None) -> web.Response:
+    # #600: API failures carry a machine field/detail alongside the legacy code/message.
+    payload = {"code": code, "message": message, "error": code,
+               "detail": detail or message, "field": field}
     return web.Response(status=status, content_type="application/json",
-                        text=json.dumps({"code": code, "message": message}, ensure_ascii=False))
+                        text=json.dumps(payload, ensure_ascii=False))
+
+
+def _error_summary(exc: Any) -> str:
+    """One-line error summary for responses and single-line logs (never a traceback)."""
+    text = " ".join(str(exc or "").split()) or exc.__class__.__name__
+    return text[:500]
+
+
+async def _finalize_failed_start(instance_id: str, *, error: Any) -> None:
+    """#600: a failed start must not leave a live history row behind."""
+    reason = ("start_failed: " + _error_summary(error))[:REASON_MAX]
+    try:
+        await asyncio.to_thread(close_meeting_row_by_ref, instance_id,
+                                ended_reason=reason)
+    except Exception as exc:  # noqa: BLE001 — never hide the original start error
+        logger.warning("[MEETING] close failed-start row failed: %s", exc)
 
 
 def _ok(data: Any) -> web.Response:
@@ -726,10 +747,13 @@ async def start(request: web.Request) -> web.Response:
 
     try:
         await rtc.ensure_program_session(program_session_id)
-    except Exception:
-        logger.exception("[MEETING] ensure_program_session failed: %s", program_session_id)
+    except Exception as exc:
+        logger.warning("[MEETING] ensure_program_session failed: %s error=%s",
+                       program_session_id, _error_summary(exc))
         if created_program:
             await _rtc_close(request.app, program_session_id)
+        if prepared or record is None:
+            await _finalize_failed_start(instance_id, error=exc)
         _release_claim()
         return _error("internal", "failed to prepare programme session", 500)
 
@@ -763,14 +787,31 @@ async def start(request: web.Request) -> web.Response:
         except ValueError as exc:
             if created_program:
                 await _rtc_close(request.app, program_session_id)
+            if prepared or record is None:
+                await _finalize_failed_start(instance_id, error=exc)
             _release_claim()
-            return _error("invalid", str(exc), 400)
-        except Exception as exc:
-            logger.exception("[MEETING] runner.start failed:")
+            logger.warning("[MEETING] start rejected instance=%s error=%s",
+                           instance_id, _error_summary(exc))
+            return _error("invalid", _error_summary(exc), 400)
+        except TimeoutError as exc:
             if created_program:
                 await _rtc_close(request.app, program_session_id)
+            if prepared or record is None:
+                await _finalize_failed_start(instance_id, error=exc)
             _release_claim()
-            return _error("internal", str(exc), 500)
+            logger.warning("[MEETING] start timed out instance=%s error=%s",
+                           instance_id, _error_summary(exc))
+            return _error("unavailable", "meeting start timed out", 504,
+                          detail=_error_summary(exc))
+        except Exception as exc:
+            if created_program:
+                await _rtc_close(request.app, program_session_id)
+            if prepared or record is None:
+                await _finalize_failed_start(instance_id, error=exc)
+            _release_claim()
+            logger.warning("[MEETING] start failed instance=%s error=%s",
+                           instance_id, _error_summary(exc))
+            return _error("internal", _error_summary(exc), 500)
 
         if prepared:
             try:
@@ -869,7 +910,8 @@ async def close(request: web.Request) -> web.Response:
     except Exception:
         return _error("invalid", "invalid JSON", 400)
     try:
-        instance_id = validate_instance_id(str(params.get("instance_id") or ""))
+        instance_id = validate_instance_id(str(params.get("instance_id")
+                                              or params.get("meeting_key") or ""))
     except ValueError as exc:
         return _error("invalid", str(exc), 400)
 
@@ -881,7 +923,7 @@ async def _close_instance(request: web.Request, instance_id: str) -> web.Respons
     registry = _registry(request)
     record = registry.get(instance_id)
     if record is None:
-        return _error("invalid", "会议实例不存在", 400)
+        return await _close_residual_row(request, instance_id)
     if record.get("state") not in ACTIVE_STATES:
         return _error("invalid", "meeting instance is already closed", 409)
 
@@ -899,7 +941,7 @@ async def _close_instance(request: web.Request, instance_id: str) -> web.Respons
         try:
             status = await asyncio.to_thread(runner.stop)
         except Exception as exc:
-            logger.exception("[MEETING] runner.stop failed:")
+            logger.warning("[MEETING] runner.stop failed: %s", _error_summary(exc))
             return _error("internal", str(exc), 500)
         if (getattr(runner, "brain", None) is not owner
                 or getattr(owner, "state", None) in ("discussing", "closing")):
@@ -919,6 +961,50 @@ async def _close_instance(request: web.Request, instance_id: str) -> web.Respons
         # 不静默省略：告诉调用方为什么没有链接（缺哪个配置），别让前端猜。
         data["share_url_omitted"] = share_omitted or "share_url 未签发"
     return _ok(data)
+
+
+def _row_as_meeting(instance_id: str, row: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        meta = json.loads(row.get("meta_json") or "{}")
+    except ValueError:
+        meta = {}
+    meeting = {
+        "instance_id": str(row.get("meeting_id") or instance_id),
+        "meeting_key": row.get("meeting_key"),
+        "state": row.get("status") or "closed",
+        "title": row.get("title") or None,
+        "started_at": row.get("started_at"),
+        "ended_at": row.get("ended_at"),
+        "residual_row": True,
+    }
+    if isinstance(meta, dict) and meta.get("ended_reason"):
+        meeting["ended_reason"] = meta["ended_reason"]
+    return meeting
+
+
+async def _close_residual_row(request: web.Request, instance_id: str) -> web.Response:
+    """#600: a failed start can leave a meetings row with no registry instance."""
+    result = await asyncio.to_thread(close_meeting_row_by_ref, instance_id,
+                                     ended_reason="manual_close_residual")
+    if result is None:
+        return _error("not_found", "会议实例不存在", 404, field="instance_id",
+                      detail="注册表与会议库都没有这一场")
+    keys = result.get("ambiguous")
+    if keys:
+        return _error("conflict", "该 id 对应多场进行中的会议，请用 meeting_key 指定",
+                      409, field="instance_id",
+                      detail="candidates: " + ", ".join(keys))
+    row = result.get("row") or {}
+    closed = bool(result.get("closed"))
+    meeting = _row_as_meeting(instance_id, row)
+    if closed:
+        logger.info("[MEETING] closed residual row instance=%s meeting_key=%s",
+                    instance_id, row.get("meeting_key"))
+        await _publish_meeting(request.app, meeting, running=False,
+                               state="closed", phase=None)
+    return _ok({"instance_id": instance_id, "meeting": meeting,
+                "status": {"running": False}, "residual_row": True,
+                "already_closed": not closed})
 
 
 async def state(request: web.Request) -> web.Response:

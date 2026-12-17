@@ -23,14 +23,18 @@
         '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
         '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced">专业台</button></span></div>'+
       '</details></div>'+
-    '<div class="dg-footer"><p id="guideStatus" role="status"></p><button type="button" id="guideNext" class="primary"></button>'+
+    '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideStatus" role="status"></p>'+
+      '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
       '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
   $('studioHead').before(desk);
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
-  let sample=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
+  let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
+  let localAudioPlayed=false,openingSampleSkipped=false,openingSampleFailed=false;
+  const needsOpeningSample=()=>!!mounted&&!localAudioPlayed&&!openingSampleSkipped;
+  const openingSampleVoice='zh_meet_f01'; // Fixed approved sample, never the programme's selected voice.
   let stageOpenUntil=0,stageOpenTimer=0;
   const OPENING_CHECK_LIMIT=8000;
   let openingCheck=null,openingCheckIssue='';
@@ -60,22 +64,36 @@
   const api='./api/show/rundown/start';
   function stopSample(){
     const clip=sample;
-    sample=null;sampleFailed=false;
+    sample=null;sampleScreen=null;sampleFailed=false;
     clearTimeout(sampleTimer);sampleTimer=0;
     if(clip){clip.onended=clip.onerror=clip.ontimeupdate=null;clip.pause();clip.removeAttribute('src');clip.load();}
     text('guideAudio','试听样音');
     text('guideAudioState','');
   }
-  $('guideAudio').onclick=async()=>{
-    if(sample){stopSample();return}
-    if(document.body.dataset.guide!=='local'||listening()||KunyuRehearsal.state?.meeting?.running||!Object.hasOwn(voiceSamples,voice))return;
-    const clip=sample=new Audio('./assets/demo-voice-samples/'+voice+'.wav');
+  function settleSampleAction(focusStart=false){
+    const screen=mounted,primary=$('guideNext');
+    localUntil=performance.now()+450;sync();
+    setTimeout(()=>{
+      sync();
+      if(focusStart&&screen===mounted&&active==='start'&&focusAvailable()&&!primary.disabled&&!primary.hidden)
+        primary.focus({preventScroll:true});
+    },455);
+  }
+  async function playSample(opening=false){
+    if(sample){stopSample();if(opening)settleSampleAction();return;}
+    if(document.hidden||KunyuRehearsal.state?.meeting?.running||listening())return;
+    if(opening?(active!=='openingSample'||!needsOpeningSample()):
+        document.body.dataset.guide!=='local'||!Object.hasOwn(voiceSamples,voice))return;
+    const id=opening?openingSampleVoice:voice;
+    const clip=sample=new Audio('./assets/demo-voice-samples/'+id+'.wav');
+    sampleScreen=opening?mounted:null;
+    if(opening)openingSampleFailed=false;
     let progressed=0;
     const failed=message=>{
       if(sample!==clip)return;
-      stopSample();sampleFailed=true;
-      text('guideAudio','重新试听');
-      text('guideAudioState',message);
+      stopSample();
+      if(opening){openingSampleFailed=true;settleSampleAction();return;}
+      sampleFailed=true;text('guideAudio','重新试听');text('guideAudioState',message);
     };
     const deviceError=()=>failed('样音未能播放。请检查本机声音设置后重试。');
     const watch=()=>{
@@ -83,20 +101,33 @@
       sampleTimer=setTimeout(()=>failed('样音没有播放进度。请检查本机声音设置后重试。'),5000);
     };
     clip.onerror=deviceError;
-    clip.onended=()=>{if(sample===clip)stopSample();};
+    clip.onended=()=>{
+      if(sample!==clip)return;
+      // A running, unmuted media element reaching its end is a local
+      // sample result, never an assertion about what anyone actually heard.
+      if(!clip.ended||!(progressed>=0.15)||clip.error||clip.muted||!(clip.volume>0))return deviceError();
+      localAudioPlayed=true;
+      stopSample();
+      if(opening)settleSampleAction();
+    };
     clip.ontimeupdate=()=>{
-      if(sample!==clip||clip.paused||clip.error||clip.currentTime<=progressed)return;
+      if(sample!==clip||clip.paused||clip.error||clip.muted||!(clip.volume>0)||clip.currentTime<=progressed)return;
       progressed=clip.currentTime;watch();
-      if(progressed>=0.15)text('guideAudioState','仅本机播放 · '+voiceSamples[voice]);
+      if(!opening&&progressed>=0.15)text('guideAudioState','仅本机播放 · '+voiceSamples[id]);
     };
     text('guideAudio','停止试听');
     text('guideAudioState','正在加载样音…');
     watch();
-    try{await clip.play();}catch(_){deviceError();}
-  };
+    try{const playback=clip.play();if(opening)sync();await playback;}catch(_){deviceError();}
+  }
+  $('guideAudio').onclick=()=>playSample();
+  navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
+    localAudioPlayed=openingSampleSkipped=openingSampleFailed=false;
+    stopSample();stopAudition();sync();
+  });
   document.addEventListener('visibilitychange',()=>{if(document.hidden){openingFocus=null;stopSample();}});
   window.addEventListener('pagehide',()=>{openingFocus=null;stopSample();});
-  $('guideDetails').addEventListener('toggle',()=>{if(!$('guideDetails').open)stopSample();});
+  $('guideDetails').addEventListener('toggle',()=>{if(!$('guideDetails').open&&!sampleScreen)stopSample();});
 
   // Local rehearsal owns one clip at a time. Neither accepting an HTTP
   // request nor resolving play() means that a line actually finished.
@@ -214,7 +245,7 @@
           if(!clip.ended||!last||clip.error||clip.muted||!clip.volume)return fail('未确认本机播放，请重试。');
           releaseClip(a);
           if(++a.index<a.parts.length){playPart(a);return;}
-          a.state='done';sync();
+          localAudioPlayed=true;a.state='done';sync();
         };
       }
       watch(6000,'播放没有进度，请检查本机声音后重试。');
@@ -313,13 +344,42 @@
 
   // A server ACK from an external screen is not a receipt for this iframe.
   // Keep the frame in one slot across workspace changes: moving it would reload it.
-  let mounted=null,closedAt=null;
+  let mounted=null,closedAt=null,deviceAt=0,deviceTimer=0,deviceCaption=null;
+  function watchDeviceCaption(screen){
+    deviceCaption?.abort();
+    deviceCaption=screen?new AbortController():null;
+    if(!screen)return;
+    const {signal}=deviceCaption;
+    // A real receiver event updates the one button without waiting for the
+    // next poll. Re-read stage authority; never infer anything from event text.
+    const changed=e=>{
+      if(screen===mounted&&onAir()&&['start','end'].includes(e.detail?.data?.status))
+        queueMicrotask(sync);
+    };
+    const connect=()=>{
+      try{screen.contentWindow.addEventListener('kunyu-stage-caption',changed,{signal});}catch(_){}
+    };
+    screen.addEventListener('load',connect,{signal});
+    connect();
+  }
+  function waitForDevice(){
+    clearTimeout(deviceTimer);
+    deviceAt=performance.now();
+    const incoming=mounted;
+    deviceTimer=incoming?setTimeout(()=>{if(mounted===incoming)sync();},5050):0;
+  }
+  function canRetryDevice(st,s){
+    // Re-opening an idle iframe must never replace a live screen or start media.
+    return !!mounted&&!full&&!document.hidden&&step==='ready'&&phase==='idle'&&
+      st.connected&&st.writable&&!!st.leaseId&&!st.lastError&&!st.continuityPending&&
+      Number.isSafeInteger(s?.revision)&&s?.meeting?.running===false&&s?.stage?.online===false&&!rehearsalSafe();
+  }
   function devicePanel(s){
     const screen=$('localStage'),button=$('localStageButton');
     if(screen!==mounted){
       resetOpeningProbe();
       closedAt=!screen&&s.stage?.online?performance.now():null;
-      clock=null;mounted=screen;
+      clock=null;mounted=screen;waitForDevice();watchDeviceCaption(screen);
       if(button){
         if(screen)$('guideDeviceTools').append(button);
         else $('program').after(button);
@@ -374,16 +434,25 @@
       return track?{video,track}:null;
     }catch(_){return null;}
   }
+  function deviceStatus(){
+    try{return mounted?.contentWindow.ShowAgent?.status();}catch(_){return null;}
+  }
+  function currentDeviceReport(s,report){
+    return mounted&&!document.hidden&&mounted.clientWidth>0&&mounted.clientHeight>0&&
+      report?.role==='stage'&&!report.viewer&&report.page==='index.html'&&report.accepted===true&&
+      report.transport==='ws'&&report.viewport?.visible===true&&
+      [report.viewport.width,report.viewport.height].every(n=>Number.isFinite(n)&&n>0)&&
+      Number.isSafeInteger(s.revision)&&report.applied_revision===s.revision&&
+      !directorSurfaceHint(s)&&validScreen(s);
+  }
   function deviceIssue(s){
     if(!mounted)return closedAt===null?'':'closed';
-    let report;
-    try{report=mounted.contentWindow.ShowAgent?.status();}catch(_){}
+    const report=deviceStatus();
     if(report?.role==='viewer'||report?.viewer)return 'viewer';
-    if(document.hidden||mounted.clientWidth<1||mounted.clientHeight<1||report?.role!=='stage'||
-      report.page!=='index.html'||report.accepted!==true||report.transport!=='ws'||report.viewport?.visible!==true||
-      ![report.viewport.width,report.viewport.height].every(n=>Number.isFinite(n)&&n>0)||
-      !Number.isSafeInteger(s.revision)||report.applied_revision!==s.revision||
-      directorSurfaceHint(s)||!validScreen(s))return 'pending';
+    if(document.hidden||mounted.clientWidth<1||mounted.clientHeight<1||report?.viewport?.visible===false)return 'hidden';
+    if(report?.role!=='stage'||report.page!=='index.html'||report.accepted!==true||report.transport!=='ws')
+      return 'link';
+    if(!currentDeviceReport(s,report))return 'pending';
     const avatar=s.avatar||{},video=report.video;
     if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&
        s.audio?.muted===false&&report.server_muted!==true&&!report.bigscreen&&
@@ -401,6 +470,34 @@
       if(report.muted!==false)return 'audio';
     }
     return '';
+  }
+
+  function liveVoice(s,st,board){
+    const unknown=mounted?'本机声音未确认':'会场声音未确认';
+    if(s.audio?.muted===true||s.stage?.output_local_muted===true||board?.hostMuted)
+      return {label:'已静音',playing:false};
+    let playing=false,ready=false;
+    const avatar=s.avatar||{};
+    if(st.connected&&!st.lastError&&!st.continuityPending&&s.meeting?.running===true&&
+      soundKnown(s)&&!directorSurfaceHint(s)&&validScreen(s)&&
+      ['avatar_live','lower_third'].includes(s.program?.scene)){
+      if(mounted){
+        const report=deviceStatus();
+        if(currentDeviceReport(s,report)&&avatar.conn==='connected'&&avatar.sessionid&&
+          report.sessionid===avatar.sessionid&&report.conn==='connected'&&report.program_scene===s.program.scene){
+          // The current receiver is fresher than the server echo. Its media
+          // lifecycle can prove activity, never that a whole cue was heard.
+          playing=report.speaking===true;
+          ready=report.output_local_muted===false&&deviceAudio(report)==='';
+        }
+      }else{
+        playing=avatar.conn==='connected'&&!!avatar.sessionid&&avatar.speaking===true;
+        ready=true; // known mute settings, not a remote loudspeaker test
+      }
+    }
+    const label=playing?(mounted?(ready?'小泰正在播报':'主持端正在播报'):'现场正在播报'):
+      board?.speaking?'主持端正在播报':ready?(mounted?'本机声音已就绪':'会场未静音'):unknown;
+    return {playing,label};
   }
 
   function proof(st,s){
@@ -508,8 +605,17 @@
     if(rehearsalSafe())return ['panic','恢复播出','现场已切安全画面并静音。'];
     const issue=deviceIssue(s);
     if(issue==='closed')return ['check','核对大屏状态','本机屏已关闭，正在核对是否有其他大屏。'];
-    if(issue==='viewer')return ['check','核对本机画面','本机只是观看端。请关闭本机屏，核对原大屏。'];
-    if(issue==='pending')return ['check','核对本机画面','等待本页画面确认。未出现时，请关闭本机屏后重试。'];
+    if(issue==='hidden')return ['check','刷新画面状态','本页画面不可见。请保持本页在前台，再刷新状态。'];
+    if(issue==='viewer'){
+      if(canRetryDevice(st,s))return ['deviceRetry','重连本机画面','本页目前只能观看。其他大屏已离线，可重新连接本页。'];
+      return ['check','刷新大屏状态','本机只在观看，不会接管其他大屏。请核对已连接的大屏。'];
+    }
+    if(issue==='link'){
+      if(performance.now()-deviceAt<5000)return ['wait','正在连接播控…','待机图片不代表主持人已连接。'];
+      const hint='本页已打开，但播控未连接。若重试仍失败，请从已授权的站点入口进入。';
+      return canRetryDevice(st,s)?['deviceRetry','重连本机画面',hint]:['check','刷新播控状态',hint];
+    }
+    if(issue==='pending')return ['check','刷新画面状态','播控已连接，尚未收到本页画面确认。'];
     if(issue==='paused')return ['deviceResume','继续播放',resumeFailed===pausedPicture()?.track?
       '播放未恢复，请重试。':'本机画面和声音已暂停。继续播放不会切换环节。'];
     if(issue==='measuring')return ['wait','正在核对本机声音…',''];
@@ -548,7 +654,7 @@
     if(!soundKnown(s))return mounted?['check','核对本机声音','还没收到本机声音状态。']:['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
     return null;
   }
-  function action(s,st,board,cue,next,mode){
+  function action(s,st,board,cue,next,mode,voice){
     if(mode==='ended')return board?.minutes?['minutes','查看本场纪要','']:
       ['check','刷新本场纪要','正在等待纪要生成。'];
     if(openGuard&&opened)return ['wait','正在同步本场会议…','已确认开场，正在载入本场环节。'];
@@ -564,8 +670,9 @@
       if(board?.action==='finish')return ['board','结束会议','结束前会再确认一次。'];
       const block=gap(s,st);
       if(block)return block;
-      if(board?.action==='advance'&&next)return ['board','进入：'+title(next),board.notice||(mounted?'将切换本页画面，按节目单播报。':'将切换大屏，并播报经确认的串词。')];
       if(board?.hostMuted)return ['check','刷新声音状态','主持已静音，请核对声音设置。'];
+      if(voice.playing)return ['wait','正在播报…','正在播报，暂不切换环节。'];
+      if(board?.action==='advance'&&next)return ['board','进入：'+title(next),board.notice||(mounted?'将切换本页画面，按节目单播报。':'将切换大屏，并播报经确认的串词。')];
       if(board?.speaking)return ['check','刷新当前环节','主持人正在播报。'];
       return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
     }
@@ -616,6 +723,11 @@
         return ['availability','重试核对开场','未收到开会服务回复。请检查连接后重试。'];
       return ['availability','重新核对开场','开会服务没有确认就绪。可以重试，不会开会。'];
     }
+    if(needsOpeningSample()){
+      if(sample&&sampleScreen===mounted)return ['stopOpeningSample','停止本机试听','样音只在本机播放，不影响会议。'];
+      return ['openingSample',openingSampleFailed?'重试本机试听':'试听本机声音',openingSampleFailed?
+        '样音未成功播放。请检查本机声音，也可跳过。':'样音只在本机播放，不代表会场声音。'];
+    }
     return ['start','开始会议：'+title(cue),'确认后才开始会议。'];
   }
   function audiencePicture(s,st,mode){
@@ -644,7 +756,7 @@
       document.body.dataset.guide=mode;
       if(mode==='local')document.dispatchEvent(new Event('kunyu:director-local-preview'));
     }
-    if(sample&&(full||mode!=='local'||s.meeting?.running))stopSample();
+    if(sample&&(full||s.meeting?.running||(sampleScreen?mode!=='ready'||$('localStage')!==sampleScreen:mode!=='local')))stopSample();
     if(panic&&panicParent){
       if(!full&&st.writable&&(mode==='live'||mode==='ready'&&rehearsalSafe())){
         if(panic.parentNode!==$('guideSafety'))$('guideSafety').append(panic);
@@ -693,8 +805,8 @@
     show('guideReplay',!artGap&&canPreview&&reviewed);
     text('guideReplay',audition?.state==='skipped'?'试听':'重听');
     text('guideScriptTitle',!cue||mode==='ended'?'':mode==='local'?'本机彩排台词':'计划台词');
-    text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):mode!=='live'?'':s.audio?.muted||s.stage?.output_local_muted||board?.hostMuted?'已静音':
-      board?.speaking?'主持端正在播报':mounted?'本机声音未确认':'会场声音未确认');
+    const liveSpeech=mode==='live'?liveVoice(s,st,board):null;
+    text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):liveSpeech?.label||'');
     const last=s.captions?.recent?.at?.(-1),age=Date.now()-last?.t;
     const subtitle=mode==='live'&&cue&&st.connected&&!st.lastError&&s.meeting?.running&&s.captions?.visible&&s.captions?.mode!=='off'&&age>=0&&age<3500&&last?.text;
     show('guideCaption',!!subtitle);
@@ -720,18 +832,25 @@
     text('guideMaterial',cue?.deck?'PPT：'+cue.deck.title+' · 第 '+cue.deck.startPage+' 页':
       cue?.kind==='fixed'?'数字人主持画面':cue?'标题卡':'');
     const chosen=preparedHost()?.voice||'zh_meet_f01';
-    if(voice!==chosen){stopSample();voice=chosen;}
+    if(voice!==chosen){if(!sampleScreen)stopSample();voice=chosen;}
     const sampleAllowed=mode==='local'&&!s.meeting?.running&&!listening()&&audition?.state!=='blocked'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
     show('guideAudio',sampleAllowed);show('guideAudioState',sampleAllowed);
-    const [nextAction,label,hint]=action(s,st,board,cue,next,mode);
+    const [nextAction,label,hint]=action(s,st,board,cue,next,mode,liveSpeech);
+    if(sampleScreen&&nextAction!=='stopOpeningSample')stopSample();
     if(active!==nextAction)pending='';
     active=nextAction;
     show('guideRemote',active==='device'&&!busy&&!$('rbStageOpen')?.hidden);
     const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
       conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步。彩排不影响大屏。'}[localStatus];
     const checking=openingCheck?openingCheckCopy(openingCheck):null;
-    text('guideStatus',busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||hint);
+    // Keep the read-only result visible even when the missing screen dictates
+    // a different next action. This is not a receipt for the original audio.
+    const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
+    const checkedTitle=reviewedLive?Array.from(title(cue)):[];
+    const screenHint=reviewedLive?'已核对：'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'，未重播。'+hint:hint;
+    text('guideStatus',busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint);
     show('guideNext',active!=='minutes');
+    show('guideOpeningSkip',active==='openingSample'&&!busy);
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
@@ -869,7 +988,7 @@
     data.rundown_id===request.rundown_id&&data.plan_sha256===request.plan_sha256&&data.plan_version===request.plan_version;
   async function start(){
     const before=proof(authority(),KunyuRehearsal.state||{});
-    if(busy||!same(before,availability)||openGuard)return;
+    if(busy||!same(before,availability)||openGuard||needsOpeningSample())return;
     const confirmed=availability;
     // Without a positively established server-side input preset this entry never starts capture.
     const capture=confirmed.preferred==='server'&&confirmed.capture.includes('server')?'server':'none';
@@ -888,7 +1007,7 @@
       }
       pending='正在确认开场，勿重复点击。';sync();
       await readOnly();
-      if(full||screen!==mounted||step!=='ready'||phase!=='idle'||!same(before,proof(authority(),KunyuRehearsal.state||{})))
+      if(full||screen!==mounted||step!=='ready'||phase!=='idle'||needsOpeningSample()||!same(before,proof(authority(),KunyuRehearsal.state||{})))
         throw Error('节目单或画面状态有变化，请重新检查。');
       // Do not obtain a new ticket after the user confirmed. A different primary
       // display could connect without a show revision change in the meantime.
@@ -922,7 +1041,7 @@
   let pointerPress=null,keyPress=null;
   function pressTarget(){
     const mode=document.body.dataset.guide;
-    if(!['board','align','device','deviceSound','deviceResume','rbConnect','rbReconnect'].includes(active))return JSON.stringify([mode,active]);
+    if(!['board','align','device','deviceSound','deviceResume','deviceRetry','rbConnect','rbReconnect'].includes(active))return JSON.stringify([mode,active]);
     const v=agendaBoard?.guideView?.(),s=KunyuRehearsal.state;
     return JSON.stringify([mode,active,v?.action,v?.rundown,v?.cue?.id,v?.next?.id,
       s?.meeting?.instance_id,s?.meeting?.meeting_key,s?.revision,authority().leaseId]);
@@ -957,6 +1076,13 @@
     sync();
     if(active==='device'&&!$('guideRemote').hidden)openStageWindow(event);
   };
+  $('guideOpeningSkip').onclick=event=>{
+    if(!event.isTrusted||full||busy||active!=='openingSample'||document.querySelector('dialog[open]'))return;
+    sync();
+    if(active!=='openingSample'||$('guideOpeningSkip').hidden)return;
+    const focusStart=document.activeElement===$('guideOpeningSkip');
+    openingSampleSkipped=true;settleSampleAction(focusStart);
+  };
   $('guideNext').onclick=async event=>{
     const pointer=window.PointerEvent&&event.isTrusted&&(event.detail>0||!!event.pointerType);
     const press=pointer?pointerPress:keyPress;
@@ -985,6 +1111,8 @@
     // The last preview changes the same button to Finish. A native double
     // click can also be slower than the short touch/preview debounce.
     if(active==='ready'&&event.detail<=1)return selected()?local('ready'):$('guideEdit').click();
+    if(active==='openingSample'&&event.isTrusted)return playSample(true);
+    if(active==='stopOpeningSample'&&event.isTrusted){stopSample();settleSampleAction();return;}
     if(active==='start')return start();
     if(active==='edit')return $('guideEdit').click();
     if(active==='retry')return syncCompact();
@@ -1037,6 +1165,25 @@
       localUntil=performance.now()+500;
       p.unlock.click();
       sync();setTimeout(sync,250);setTimeout(sync,505);
+      return;
+    }
+    if(active==='deviceRetry'){
+      const frame=mounted,prior=authority(),before=KunyuRehearsal.state;
+      const src=frame?.getAttribute('src'),lease=prior.leaseId,revision=before?.revision;
+      if(!event.isTrusted||!canRetryDevice(prior,before)||!src)return;
+      busy=true;pending='正在核对播控状态…';sync();
+      try{
+        const live=await KunyuRehearsal.freshState(),now=authority();
+        if(!live||frame!==mounted||frame.getAttribute('src')!==src||now.leaseId!==lease||
+          live.revision!==revision||!canRetryDevice(now,live)||
+          !['link','viewer'].includes(deviceIssue(live))){
+          pending='播控状态已更新，未重新打开本机画面。';return;
+        }
+        pending='';resetOpeningProbe();clock=null;waitForDevice();
+        // Re-open this receiver only, never send a stage or meeting command.
+        frame.src=src;
+      }catch(_){pending='未能核对播控状态，本机画面未重开。';}
+      finally{busy=false;sync();}
       return;
     }
     if(active==='device'){

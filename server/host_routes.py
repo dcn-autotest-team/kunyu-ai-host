@@ -21,8 +21,9 @@ from host.tts_probe import probe_tts
 from host.last_chat import read_last_chat
 from host import translate as caption_translate
 from host.minutes.store import (
-    connect, count_minutes_docs, find_minutes_docs, latest_minutes_doc,
-    list_minutes_docs, lookup_markdown, meeting_db_path,
+    REASON_MAX, close_meeting_row_by_ref, connect, count_minutes_docs,
+    find_minutes_docs, latest_minutes_doc, list_minutes_docs, lookup_markdown,
+    meeting_db_path,
 )
 from host.minutes.timebase import (
     CST, normalize_window, seconds_between, sql_stamp_epoch, utc_epoch,
@@ -32,6 +33,8 @@ from server import deck_routes, share_registry, share_token
 from server import meeting_reconcile, wav_rehearsal_routes
 from server.minutes_actions_routes import setup_minutes_actions_routes
 from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
+from server.meeting_routes import _error as _meeting_error
+from server.meeting_routes import _error_summary as _short_error
 from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
 from tts.voice_switch import get_gate as get_voice_switch_gate
@@ -115,6 +118,17 @@ async def _meeting_closed(app: web.Application, sessionid=None,
         except Exception:  # noqa: BLE001
             logger.warning("[HOST] publish closed meeting failed", exc_info=True)
 
+
+async def _finalize_legacy_failed_start(instance_id, was_live, error):
+    """#600: an old-page start that failed must not leave a live meetings row."""
+    if was_live or not instance_id:
+        return
+    try:
+        await asyncio.to_thread(
+            close_meeting_row_by_ref, instance_id,
+            ended_reason=("start_failed: " + _short_error(error))[:REASON_MAX])
+    except Exception as exc:  # noqa: BLE001 — closing the row must not hide the start error
+        logger.warning("[HOST] close failed-start row failed: %s", exc)
 
 
 def _serialize_lifecycle(handler):
@@ -212,11 +226,19 @@ async def start(request):
             event=event,
             start_at=start_at,
         )
-    except ValueError as e:
-        return web.json_response({"code": "invalid", "message": str(e)}, status=400)
-    except Exception as e:
-        logger.exception("[HOST] start failed:")
-        return web.json_response({"code": "internal", "message": str(e)}, status=500)
+    except ValueError as exc:
+        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        logger.warning("[HOST] start rejected error=%s", _short_error(exc))
+        return _meeting_error("invalid", _short_error(exc), 400)
+    except TimeoutError as exc:
+        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        logger.warning("[HOST] start timed out error=%s", _short_error(exc))
+        return _meeting_error("unavailable", "meeting start timed out", 504,
+                              detail=_short_error(exc))
+    except Exception as exc:
+        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        logger.warning("[HOST] start failed error=%s", _short_error(exc))
+        return _meeting_error("internal", _short_error(exc), 500)
     await _meeting_started(request.app, status, params)
     if was_live and old and status.get("sessionid") and status["sessionid"] != old:
         await _cleanup_old_session(request, old)

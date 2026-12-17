@@ -622,9 +622,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "HEAD" or status == 304:
             return
         # http.client.read(n) combines small HTTP chunks until n bytes or EOF.
-        # The private chat relay must forward a sentence before the next arrives.
+        # Forward chat text and follow-up audio packets as soon as they arrive.
         streaming_turn = (not is_tts and self.command == "POST" and
-                          upstream_path == "/api/home-chat/turn" and
+                          upstream_path in ("/api/home-chat/turn", "/api/tts/preview") and
                           _header_lookup(resp_headers, "content-type").split(";")[0].strip().lower()
                           == "text/event-stream")
         try:

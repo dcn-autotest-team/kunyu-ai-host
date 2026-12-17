@@ -6,6 +6,7 @@
   const KINDS = {fixed: '数字人主持', human: '嘉宾发言', break: '茶歇', qa: '受控问答', buffer: '机动'};
   const POLL_MS = 4000;
   const LIVE = ['discussing', 'closing'];
+  const REVIEWED_NOTICE = '已核对主持进度，未重播。请确认现场画面和声音。';
 
   // Switching to Materials remounts the board, but must never free an in-flight take.
   // One director workspace owns the request, independently of the visible tab.
@@ -138,7 +139,7 @@
     function rowState(cue, j, current, next) {
       if (!cue) return '';
       if (!Number(cue.minutes)) return '跳过';
-      if (!snap.live) return j === current ? '预览' : cue.minutes + ' 分';
+      if (!snap.live) return j === current ? '预览' : '';
       if (current < 0) return '未核对';
       if (j < current) return '已过';
       if (j === current) return '当前';
@@ -189,16 +190,25 @@
           const name = document.createElement('span'); name.className = 'da-name';
           const mark = document.createElement('small'); mark.className = 'rundown-cue-mark'; mark.hidden = true;
           const state = document.createElement('em'); state.className = 'da-state';
-          b.append(idx, name, mark, state);
+          const meta = document.createElement('span'); meta.className = 'da-meta';
+          const duration = document.createElement('span'); duration.className = 'da-duration';
+          meta.append(state, duration);
+          b.append(idx, name, mark, meta);
           li.append(b);
           nodes.set(c.id, li);
         }
         const b = li.firstElementChild;
         b.firstElementChild.textContent = pad(j + 1);
         b.children[1].textContent = c.title || '未命名环节';
-        const state = b.lastElementChild;
+        const meta = b.lastElementChild;
+        const state = meta.firstElementChild;
+        const duration = meta.lastElementChild;
         const tone = !snap.live ? 'preview' : j < current ? 'done' : j === current ? 'current' : c === next ? 'next' : 'pending';
-        state.textContent = rowState(c, j, current, next);
+        const status = rowState(c, j, current, next);
+        if (state.textContent !== status) state.textContent = status;
+        state.hidden = !status;
+        const minutes = (Number(c.minutes) || 0) + ' 分';
+        if (duration.textContent !== minutes) duration.textContent = minutes;
         state.dataset.tone = tone;
         b.setAttribute('aria-pressed', String(j === shown));
         if(snap.live && j===current)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
@@ -355,7 +365,7 @@
         rejected=item;remember(null);
         const now=cues()[index()];
         if(now && selectedId()===item.from_cue_id && snap.from===item.to_cue_id)opts.onSelect?.(now,true);
-        problem='已核对主持进度，未重播。请确认现场画面和声音。';
+        problem=REVIEWED_NOTICE;
       }catch(_){ /* Keep the check action available. */ }
       finally{checking=false;render();}
     }
@@ -475,6 +485,7 @@
           snap.key && ctx?.meeting_key===snap.key && !wait && !checking && !needsCheck());
         const aligned=editable && selectedId()===cue.id;
         return {cue,rundown:ctx?.rundown_id||'',next:valid?liveNext(list,i):null,aligned,
+          reviewedCue:snap.ok&&snap.live&&problem===REVIEWED_NOTICE?cue?.id:null,
           align:editable && !aligned ? ()=>{
             if(destroyed || snap.from!==cue.id || snap.key!==ctx.meeting_key || cues()[index()]!==cue)return false;
             opts.onSelect?.(cue,true); // edit() saves the draft keyed by the old cue.

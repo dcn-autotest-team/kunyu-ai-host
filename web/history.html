@@ -263,9 +263,13 @@
             .hist-back { min-height: 44px !important; min-width: 44px !important; }
             .hist-kinds { gap: 8px; }
         }
-        /* #458：桌面档筛选输入框补到 44 命中高度（仍在筛选条内，不动表格行高）。 */
+        /* #458/#594：桌面档筛选输入与常用操作补到 44 命中高度。 */
         @media (min-width: 821px) {
-            #qInput, #dateInput { min-height: 44px; }
+            input:not([type="checkbox"]):not([type="radio"]), textarea, select,
+            .hist-btn, .hist-kind, .hist-back, .hist-link, #moreBtn { min-height: 44px; }
+            .hist-btn, .hist-kind, .hist-back, .hist-link {
+                display: inline-flex; align-items: center; justify-content: center;
+            }
             .hist-kinds { gap: 8px; }
         }
     </style>
