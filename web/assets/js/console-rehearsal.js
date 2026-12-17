@@ -671,6 +671,7 @@
         enabled: requested && allowed,
         getMeetingSession, saveMeetingPlan,
         start, stop, refresh, freshState, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, prepareStageNotice, status,
+        openingActor: () => status().writable ? actor : '',
         get state() {
             return state;
         },

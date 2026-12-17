@@ -1,60 +1,57 @@
-/* One local cursor. Never synthesize a stage command, change the saved plan or
- * infer attendance from an HTTP 200. The existing board alone advances a live cue. */
+/* The simple desk is one actual meeting task, not a second broadcast engine.
+ * It reuses stage controls and the confirmed rundown transaction of the full desk. */
 (() => {
   'use strict';
-  if (!guidedEntry) return;
-  const desk = document.createElement('section');
-  desk.id = 'directorGuide';
-  desk.setAttribute('aria-label', '会议助手');
-  desk.innerHTML = `
-    <div class="dg-head">
-      <strong id="guideMode"></strong>
-      <button type="button" id="guideAdvanced" aria-controls="studioLayout">专业台</button>
-    </div>
-    <ol class="dg-steps" aria-label="主持步骤">
-      <li>本机彩排</li><li>开会准备</li><li>正式主持</li><li>会议纪要</li>
-    </ol>
-    <div class="dg-card">
-      <div class="dg-summary"><span id="guidePlan"></span><button type="button" id="guideEdit">编辑节目单</button></div>
-      <div class="dg-cue">
-        <div id="guidePicture">
-          <img id="guideWings" src="assets/a924-stage-poster.webp" alt="小泰双翼示意图">
-          <div class="kt-title-card" id="guideCard" hidden><b></b></div>
-          <span id="guideMaterial"></span>
-        </div>
-        <div class="dg-copy">
-          <div id="guidePosition"></div>
-          <h2 tabindex="-1" id="guideTitle" aria-live="polite"></h2>
-          <p id="guideScript"></p>
-          <div id="guideFollowing"></div>
-        </div>
-      </div>
-      <div class="dg-listen">
-        <button type="button" id="guideAudio">试听样音</button>
-        <span role="status" id="guideAudioState"></span>
-      </div>
-      <p id="guideStatus" role="status"></p>
-      <div class="dg-actions">
-        <button type="button" id="guideBack">上一步</button>
-        <button type="button" id="guideNext" class="primary"></button>
-        <a id="guideHost" class="primary" target="_blank" rel="noopener" hidden>去开会准备</a>
-      </div>
-      <button type="button" id="guideFinish">结束彩排，准备开会</button>
-    </div>`;
+  if(!guidedEntry)return;
+  const desk=document.createElement('section');
+  desk.id='directorGuide';
+  desk.setAttribute('aria-label','会议进行台');
+  desk.innerHTML=
+    '<div class="dg-head"><div><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
+      '<div class="dg-head-tools"><span id="guideSafety"></span><span id="guideExit"></span></div></div>'+
+    '<div class="dg-card"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p>'+
+      '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
+      '<details id="guideDetails"><summary id="guideDetailTitle">台词与物料</summary><p id="guideFullTitle" hidden></p><p id="guideScript"></p><p id="guideMaterial"></p>'+
+        '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
+        '<div class="dg-detail-actions"><button type="button" id="guideBack">预览上一项</button>'+
+        '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
+        '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced">专业台</button></span></div>'+
+      '</details></div>'+
+    '<div class="dg-footer"><p id="guideStatus" role="status"></p><button type="button" id="guideNext" class="primary"></button>'+
+      '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
   $('studioHead').before(desk);
-  const steps = [...desk.querySelectorAll('.dg-steps li')];
-  const show = (id,value) => { $(id).hidden=!value; };
-  function text(id,value) {
-    const node=$(id);
-    if (node.textContent!==value) node.textContent=value;
-  }
-  let full=false, phase='unknown', plan=cues, cursor=0, step='intro', busy=false, pending='';
-  let sample=null, sampleTimer=0, sampleFailed=false, voice='', failedImage=false, activeAction='', drawnCard=null;
-  const status = () => KunyuRehearsal.status();
-  const onAir = () => phase==='discussing'||phase==='closing'||phase==='uncertain';
-  const selectedPlan = () => !!rundownId&&acceptedCues===cues&&!rundownProblem;
-  const playable = () => cues.filter(c=>Number(c.minutes)>0);
-  function stopSample() {
+  const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
+  const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
+  function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
+  let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
+  let sample=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
+  let stageOpenUntil=0,stageOpenTimer=0;
+  const OPENING_CHECK_LIMIT=8000;
+  let openingCheck=null,openingCheckIssue='';
+  const checkingOpening=attempt=>openingCheck===attempt&&!attempt.abort.signal.aborted&&performance.now()<attempt.until;
+  const openingCheckCopy=attempt=>{
+    const state=attempt.part==='state';
+    return [state?'正在核对现场…':'正在检查开会服务…',attempt.slow?
+      (state?'仍在等大屏和本场会议状态。只核对，不会开会。':'仍在等开会服务回复。只核对，不会开会。'):
+      '只核对，不会开会。'];
+  };
+  const focusAvailable=()=>!document.hidden&&!document.querySelector('dialog[open]')&&
+    [document.body,$('guideNext')].includes(document.activeElement);
+  document.addEventListener('focusin',()=>{if(openingFocus&&!focusAvailable())openingFocus=null;});
+  let availability=null,availabilityAt=0,loading=false,availabilityReason='',openGuard=null,attemptToken='',opened=null,replacement=false,recovery='',localUntil=0;
+  const authority=()=>window.KunyuRehearsal?.status()||{};
+  const onAir=()=>['discussing','closing','uncertain'].includes(phase);
+  const selected=()=>!!rundownId&&acceptedCues===cues&&!rundownProblem;
+  const playable=()=>cues.filter(c=>Number(c.minutes)>0);
+  const title=cue=>cue?.title||'未命名环节';
+  const checkKey='kunyu.simple-opening.v1';
+  try{openGuard=JSON.parse(sessionStorage.getItem(checkKey))}catch(_){}
+  const protect=data=>{
+    openGuard=data;
+    try{if(data)sessionStorage.setItem(checkKey,JSON.stringify(data));else sessionStorage.removeItem(checkKey)}catch(_){}
+  };
+  const api='./api/show/rundown/start';
+  function stopSample(){
     const clip=sample;
     sample=null;sampleFailed=false;
     clearTimeout(sampleTimer);sampleTimer=0;
@@ -82,9 +79,7 @@
     clip.onended=()=>{if(sample===clip)stopSample();};
     clip.ontimeupdate=()=>{
       if(sample!==clip||clip.paused||clip.error||clip.currentTime<=progressed)return;
-      progressed=clip.currentTime;
-      watch();
-      // Some sinks resolve play() and emit playing just before they fail.
+      progressed=clip.currentTime;watch();
       if(progressed>=0.15)text('guideAudioState','仅本机播放 · '+voiceSamples[voice]);
     };
     text('guideAudio','停止试听');
@@ -92,178 +87,481 @@
     watch();
     try{await clip.play();}catch(_){deviceError();}
   };
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSample();});
-  window.addEventListener('pagehide',stopSample);
-  $('guideWings').onerror=()=>{failedImage=true;show('guideWings',false);};
-  function drawCue(list){
-    const i=step==='ready'?0:cursor, cue=list[i], next=list[i+1];
-    const chosen=preparedHost();
-    const example=!selectedPlan();
-    const name=example?'示例节目单':'本场节目单';
-    text('guidePlan',name+' · '+list.length+' 项 · '+list.reduce((sum,c)=>sum+Number(c.minutes),0)+' 分钟');
-    const position=step==='ready'?'开场预览':step==='intro'?'首项预览':'彩排 '+(i+1)+' / '+list.length;
-    text('guidePosition',cue?position+' · '+cue.minutes+' 分钟':'暂无可彩排环节');
-    text('guideTitle',cue?.title||'请先编辑节目单');
-    text('guideScript',cue?.content?.trim()||(cue?'未填串词，按现场安排推进。':''));
-    text('guideFollowing',next?'下一项：'+next.title:cue?'最后一项':'');
-    const card=cue&&!cue.deck&&cue.kind!=='fixed';
-    const wings=cue&&!cue.deck&&!card&&(example||chosen?.avatar_id==='a924-glide-b'||presenterDraft()==='a924-glide-b');
-    show('guideWings',wings&&!failedImage);
-    show('guideCard',card);
-    if(card&&drawnCard!==cue)window.KunyuTitleCard?.paint($('guideCard'),cue.title,cue.titleStyle);
-    drawnCard=card?cue:null;
-    text('guideMaterial',cue?.deck?'演示文稿 · '+cue.deck.title+' · 第 '+cue.deck.startPage+' 页':
-      !cue?'请先添加环节':card?'标题卡'+(cue.owner?' · '+cue.owner:''):wings&&!failedImage?'小泰 · 形象示意':'数字人 · 以节目设置为准');
-    const sound=chosen?.voice||'zh_meet_f01';
-    if(voice!==sound){stopSample();voice=sound;}
-    show('guideAudio',Object.hasOwn(voiceSamples,voice));
-    if(!sample&&!sampleFailed)
-      text('guideAudioState',!Object.hasOwn(voiceSamples,voice)?'此音色暂无本机样音':
-        chosen?.voice?'仅本机 · '+voiceSamples[voice]:'仅测试本机声音，不更改音色');
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){openingFocus=null;stopSample();}});
+  window.addEventListener('pagehide',()=>{openingFocus=null;stopSample();});
+  $('guideDetails').addEventListener('toggle',()=>{if(!$('guideDetails').open)stopSample();});
+
+  function proof(st,s){
+    const anchor=document.querySelector('#list [data-v=hostlink]');
+    if(compactUnconfirmed()||!selected()||phase!=='idle'||meetingWorkspaceKey||endingMeeting||s.meeting?.running||!st.connected||
+      st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
+      s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
+      directorSurfaceHint(s)||!directorFrameFresh(s)||needsPreparedFace()||
+      window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
+      !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
+    const params=new URL(anchor.href,location.href).searchParams;
+    const hash=params.get('plan_sha256'),actor=KunyuRehearsal.openingActor?.();
+    if(!actor)return null;
+    if(params.get('rundown_id')!==rundownId||!/^[0-9a-f]{64}$/.test(hash||'')||params.has('meeting_key'))return null;
+    return {rundown_id:rundownId,plan_sha256:hash,lease_id:st.leaseId,expected_revision:s.revision,actor};
   }
-  function recommend(st,live){
-    if(step==='intro')return ['begin','开始本机彩排','仅在这台设备预览，不会收音或上屏。'];
-    if(step==='preview'){
-      return cursor+1<playable().length?['next','预览下一项','本机彩排，不影响观众。']:
-        ['finish','结束彩排，准备开会','最后一步仍在本机，不会自动开会。'];
+  function same(a,b){return !!a&&!!b&&Object.keys(a).every(k=>a[k]===b[k]);}
+  async function capability(force=false,attempt=null){
+    const expected=proof(authority(),KunyuRehearsal.state||{});
+    const current=()=>!attempt||checkingOpening(attempt);
+    const sameProof=()=>same(expected,proof(authority(),KunyuRehearsal.state||{}));
+    if(!expected||!current()||loading||!force&&Date.now()-availabilityAt<12000)return;
+    loading=true;availabilityAt=Date.now();
+    availability=null;availabilityReason='';
+    const token=window.KunyuControlToken?.get()||'';
+    const headers=token?{'X-Control-Token':token}:{};
+    const get=async (url,auth=headers)=>{
+      const timeout=AbortSignal.timeout(3500);
+      const signal=attempt&&AbortSignal.any?AbortSignal.any([attempt.abort.signal,timeout]):timeout;
+      const response=await fetch(url,{headers:auth,cache:'no-store',redirect:'error',signal});
+      if(!response.ok)throw Error('接口未就绪');
+      return response.json();
+    };
+    try{
+      const wanted=new URLSearchParams({rundown_id:expected.rundown_id});
+      const record=(await get('./api/show/rehearsal-plan?'+wanted))?.plan;
+      if(!current()||!sameProof())return;
+      if(!record||record.rundown_id!==expected.rundown_id||record.meeting_key!==''||
+         !Number.isSafeInteger(record.version)||record.version<1||!Array.isArray(record.plan?.cues)){
+        availabilityReason='plan_changed';return;
+      }
+      const linkHash=async plan=>new URL(await KunyuHostRundown.link(expected.rundown_id,plan),location.href).searchParams.get('plan_sha256');
+      const normalized={...record.plan,cues:record.plan.cues.map(c=>({topic:'',question:'',backupQuestion:'',...c}))};
+      // Old plans may omit only those three editor defaults. Verify their full
+      // content after filling defaults, but retain the original stored digest.
+      const normalHash=await linkHash(normalized);
+      if(!current()||!sameProof())return;
+      if(normalHash!==expected.plan_sha256){availabilityReason='plan_changed';return;}
+      const storedHash=await linkHash(record.plan);
+      if(!current()||!sameProof())return;
+      const query=new URLSearchParams({rundown_id:expected.rundown_id,plan_sha256:storedHash,plan_version:String(record.version)});
+      const data=(await get(api+'?'+query,{...headers,'X-Show-Lease':expected.lease_id,'X-Show-Actor':encodeURIComponent(expected.actor)}))?.data;
+      if(!current()||!sameProof())return;
+      availabilityReason=data?.reason||'';
+      if(data?.supported===true&&data.ready===true&&data.expected_revision===expected.expected_revision&&typeof data.start_token==='string'&&data.start_token&&
+        Array.isArray(data.capture)&&data.capture.includes('none'))
+        availability={...expected,capture:data.capture,preferred:data.preferred_capture,
+          start_token:data.start_token,attempt_id:data.attempt_id||'',plan_version:record.version,storedHash};
+    }catch(error){
+      if(attempt&&current())throw error;
+    }finally{loading=false;sync();}
+  }
+  function gap(s,st){
+    if(!st.connected||st.lastError||st.continuityPending||phase==='unknown'||
+      window.KunyuDirectorMeetingReturn?.initialSettled===false)
+      return ['check','刷新会议状态','暂时无法确认现场情况。'];
+    if(!st.writable)
+      return st.lease?['check','刷新控制状态','另一台编导正在控制，请对方先交还控制。']:
+        ['rbAcquire','接管本场会议','接管需要确认，不会自动开会。'];
+    if(rehearsalSafe())return ['panic','恢复播出','现场已切安全画面并静音。'];
+    if(s.stage?.output_local_muted===true)return ['check','刷新大屏声音状态','请在投屏设备上开启声音。'];
+    if(s.audio?.muted)return ['sound','恢复大屏声音','大屏已静音。'];
+    if(s.program?.scene==='blackout')return ['black','恢复大屏画面','大屏画面已关闭。'];
+    const entry=directorStageEntry(st,s);
+    if(entry.open){
+      if(performance.now()<stageOpenUntil)
+        return ['check','核对大屏状态','大屏页已打开，画面还未确认。请保持投屏窗口在前台，再回这里核对。'];
+      return $('rbStageOpen')?.hidden?['check','刷新大屏状态','请在投屏设备把大屏切回前台。']:
+        ['rbStageOpen','打开大屏','请让投屏设备上的大屏保持在前台。'];
     }
-    if(!st.connected||st.continuityPending||st.lastError||phase==='unknown'||live.meeting?.running||
-       window.KunyuDirectorMeetingReturn?.initialSettled===false)
-      return ['check','重新检查','尚未确认会议和播控状态，请稍后重试。'];
-    if(meetingWorkspaceKey||rundownProblem||window.KunyuRehearsalPlan?.unsynced())
-      return ['more','核对本场节目单','请在专业台核对本场节目单，暂不操作大屏。'];
-    if(!selectedPlan())
-      return ['edit','确认本场节目单','示例不能直接开会。请在编辑器中保存本场节目单。'];
-    if(KunyuRehearsal.authRequired)
-      return ['check','重新检查授权','还没有播控权限。请从已授权的编导台进入。'];
-    if(!st.writable){
-      if(st.lease)return ['check','重新检查控制权','另一位编导正在控制，请先联系对方交还播控。'];
-      return ['rbAcquire','申请接管播控','接管需要确认。不会自动开始会议或收音。'];
+    if(onAir()){
+      // Title cards and slides do not require a live avatar stream mid-meeting.
+      return directorSurfaceHint(s)?['check','刷新大屏状态','正在等大屏确认当前画面。']:null;
     }
-    if(rehearsalSafe()||live.audio?.muted||live.program?.scene==='blackout')
-      return ['more','检查现场输出','画面或声音已关闭。请先核对现场，勿直接开会。'];
-    const entry=directorStageEntry(st,live);
-    if(entry.open)return $('rbStageOpen').hidden?['check','重新检查大屏','大屏未就绪，请将投屏页切回前台。']:
-      ['rbStageOpen','打开大屏','请在投屏设备打开大屏，或在本机打开。'];
-    if(needsPreparedFace())return ['more','核对待播主持人','已沿用彩排人选，请核对后手动确认上屏。'];
-    if(entry.prepare)return ['rbConnect','连接数字人','本场还未开始，先连接画面。'];
-    if(entry.reconnect)return ['rbReconnect','重连画面','尚未确认出画，请检查大屏。'];
-    if(live.stage?.output_local_muted===true)
-      return ['check','重新检查声音','请先在大屏设备上取消静音。'];
-    if(directorSurfaceHint(live)||!directorFrameFresh(live))
-      return ['check','重新检查画面','还没有收到大屏画面确认，请核对后再开会。'];
-    const link=document.querySelector('#list [data-v="hostlink"]');
-    if(!link||link.hidden||!link.hasAttribute('href')||link.getAttribute('aria-disabled')==='true')
-      return ['check','重新检查节目单','本场节目单尚未就绪。'];
-    return ['host','去确认开会方式','在新页面确认收音和开会方式。开会后回到这里推进下一项。',link.href];
+    if(needsPreparedFace())return ['more','确认主持人画面','彩排人选已保存，尚未确认上屏。'];
+    if(entry.prepare)return ['rbConnect','连接主持人画面','大屏已打开，还需连接主持人画面。'];
+    if(entry.reconnect)return ['rbReconnect','重新连接画面','没有收到画面，请重连后再继续。'];
+    if(directorSurfaceHint(s)||!directorFrameFresh(s))return ['check','刷新大屏状态','还没确认出画。'];
+    return null;
+  }
+  function action(s,st,board,cue,next,mode){
+    if(mode==='ended')return board?.minutes?['minutes','查看本场纪要','']:
+      ['check','刷新本场纪要','正在等待纪要生成。'];
+    if(openGuard&&opened)return ['wait','正在同步本场会议…','已确认开场，正在载入本场环节。'];
+    if(openGuard)return replacement?['switch','确认当前会议','场次已切换。先确认当前会议，不会自动开场。']:
+      ['review','核对开会结果','上次开会请求未核实。只查询，不重复开始。'];
+    if(mode==='live'){
+      if(board?.action==='verify')return ['board','核对当前环节','尚未确认上屏。只核对，不重复播报。'];
+      if(board?.wait)return ['wait',board.wait,''];
+      if(phase!=='discussing')return ['check','刷新会议状态','会议状态待确认。'];
+      // Stopping is safe even if stage delivery or audio is unavailable. The
+      // same-run board still verifies ownership, current position and consent.
+      if(board?.action==='finish')return ['board','结束会议','结束前会再确认一次。'];
+      const block=gap(s,st);
+      if(block)return block;
+      if(board?.action==='advance'&&next)return ['board','进入：'+title(next),board.notice||'将切换大屏，并播报经确认的串词。'];
+      if(board?.speaking)return ['check','刷新当前环节','主持人正在播报。'];
+      return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
+    }
+    if(mode==='local'){
+      if(!selected()&&!samplePlan)return ['edit','准备本场节目单','这是示例，不会影响大屏。'];
+      if(!cue)return ['edit','添加会议环节','还没有可用环节。'];
+      if(next)return ['preview','预览：'+title(next),selected()?'仅本机彩排。开会前会核对节目单是否同步。':'示例只在本机练习，不影响大屏。'];
+      return ['ready',selected()?'结束彩排，准备开会':'保存本场节目单',selected()?'下一步先核对节目单和大屏，不会直接开始会议。':'示例只能预览，不能直接开会。'];
+    }
+    const localSync=compactPlanFor()?.status;
+    if(localSync==='pending')return ['wait','正在同步节目单…','已保存到本机，正在确认同步。'];
+    if(localSync==='conflict')return ['compare','核对新版本','别人已更新。本机稿不会覆盖新版。'];
+    if(localSync==='error')return ['retry','重试同步','仅保存到本机，未同步前不能开会。'];
+    if(!selected()||rundownProblem||window.KunyuRehearsalPlan?.unsynced())
+      return ['edit','核对本场节目单','节目单还没有确认。'];
+    if(window.KunyuRehearsal?.authRequired)return ['check','刷新授权状态','请从已授权入口进入。'];
+    const block=gap(s,st);
+    if(block)return block;
+    if(!proof(st,s))return ['check','核对开场准备','正在核对本场节目单和大屏。'];
+    if(!availability||!same(proof(st,s),availability)){
+      if(availabilityReason==='first_cue')return ['more','核对开场物料','首项需要在专业台确认开场素材。'];
+      if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色。可先本机彩排。'];
+      if(availabilityReason==='voice_restricted')return ['hostSettings','更换主持音色','当前音色不能用于正式会议。请选会议或精选音色，再重连大屏。'];
+      if(availabilityReason==='host_changed')return ['hostSettings','核对主持人和音色','大屏的主持人形象或音色与本场设置不一致。'];
+      if(availabilityReason==='plan_changed')return ['edit','核对本场节目单','未确认本机稿已同步，暂不能开会。'];
+      if(!loading&&!openingCheck&&!openingCheckIssue&&Date.now()-availabilityAt>=12000)void capability();
+      return ['availability',openingCheckIssue?'重试检查开会服务':'检查开会服务',
+        openingCheckIssue||(loading?'正在核对…':'尚未确认开会服务，不会启动会议。')];
+    }
+    return ['start','开始会议：'+title(cue),'确认后才开始会议。'];
+  }
+  function audiencePicture(s,st,mode){
+    const relevant=mode==='ready'||mode==='live';
+    if(!relevant||!st.writable||!directorStageEntry(st,s).open){
+      clearTimeout(stageOpenTimer);stageOpenTimer=stageOpenUntil=0;
+    }
+    if(!relevant)return '';
+    const scene=s.program?.scene;
+    const viewport=s.stage?.viewport;
+    const ack=st.connected&&!st.lastError&&!st.continuityPending&&!rehearsalSafe()&&!directorSurfaceHint(s)&&
+      Number.isFinite(viewport?.width)&&viewport.width>0&&Number.isFinite(viewport.height)&&viewport.height>0;
+    const drawn=scene==='avatar_live'?directorFrameFresh(s):scene==='lower_third';
+    return ack&&drawn?'观众画面：已确认':'观众画面：未确认';
   }
   function sync(current){
     if(current)phase=current;
     if(cues!==plan){
-      plan=cues;cursor=0;pending='';step='intro';stopSample();
+      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||window.kunyuIncomingRun===true&&selected())?'ready':'preview';samplePlan=false;pending='';openingCheckIssue='';stopSample();
     }
-    const st=status(), live=KunyuRehearsal.state||{};
+    const st=authority(),s=KunyuRehearsal.state||{};
     const mode=phase==='ended'?'ended':onAir()?'live':step==='ready'?'ready':'local';
-    if(sample&&(full||mode!=='local'))stopSample();
-    const body=document.body, previous=body.dataset.guide;
-    if(full)delete body.dataset.guide;
-    else if(previous!==mode){
-      body.dataset.guide=mode;
+    const old=document.body.dataset.guide;
+    if(full)delete document.body.dataset.guide;
+    else if(old!==mode){
+      document.body.dataset.guide=mode;
       if(mode==='local')document.dispatchEvent(new Event('kunyu:director-local-preview'));
     }
-    body.classList.toggle('dg-control',!full&&st.writable);
+    if(sample&&(full||mode!=='local'))stopSample();
+    if(panic&&panicParent){
+      if(!full&&st.writable&&(mode==='live'||mode==='ready'&&rehearsalSafe())){
+        if(panic.parentNode!==$('guideSafety'))$('guideSafety').append(panic);
+      }
+      else if(panic.parentNode!==panicParent)panicParent.insertBefore(panic,panicNext?.parentNode===panicParent?panicNext:null);
+    }
+    const tools=$(full?'guideExit':'guideModeTools');
+    if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
-    text('guideAdvanced',full?'返回简洁版':'专业台');
+    text('guideAdvanced',full?'返回会议台':'专业台');
     if(full)return;
-    const pos=['local','ready','live','ended'].indexOf(mode);
-    steps.forEach((node,i)=>{
-      if(i===pos)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');
-    });
-    text('guideMode',mode==='ended'?'本场已结束':mode==='live'?
-      (phase==='uncertain'?'会议状态待核对':phase==='closing'?'会议收尾中':st.writable?'正式主持 · 操作影响观众':'正式主持 · 只读查看'):
-      mode==='ready'?(st.writable?'开会准备 · 已接管播控':'开会准备 · 未接管'):st.writable?'本机彩排 · 已持有播控':'本机彩排 · 不影响观众');
-    if(mode==='live'||mode==='ended')return;
-    const list=playable();
-    drawCue(list);
-    show('guideEdit',!meetingWorkspaceKey&&!live.meeting?.running);
-    const [action,label,hint,href]=list.length?recommend(st,live):
-      [meetingWorkspaceKey||live.meeting?.running?'more':'edit','编辑节目单','需要至少一个有时长的环节。'];
-    if(action!==activeAction)pending='';
-    activeAction=action;
-    text('guideStatus',busy?'正在核对，请稍候…':pending||hint);
-    text('guideNext',label);
-    show('guideBack',step!=='intro');
-    show('guideFinish',step==='preview'&&cursor+1<list.length);
-    show('guideNext',action!=='host');
-    show('guideHost',action==='host'&&!busy);
-    if(href){if($('guideHost').href!==href)$('guideHost').href=href;text('guideHost',label);}
-    else $('guideHost').removeAttribute('href');
-    const target=action.startsWith('rb')&&$(action);
-    $('guideNext').disabled=busy||!!(target&&(target.disabled||target.hidden));
-    if(busy)$('guideNext').setAttribute('aria-busy','true');else $('guideNext').removeAttribute('aria-busy');
-    for(const id of ['guideBack','guideFinish','guideEdit','guideAdvanced'])$(id).disabled=busy;
+    const board=agendaBoard?.guideView?.(),list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);
+    const cue=mode==='live'?board?.cue:list[i],next=mode==='live'?board?.next:list[i+1];
+    const run=window.KunyuDirectorMeetingReturn?.runBinding?.();
+    if(mode==='live'&&opened&&s.meeting?.running&&s.meeting.instance_id===opened.instance_id&&
+       run?.meeting_key===opened.meeting_key&&run?.rundown_id===opened.rundown_id&&
+       openGuard?.rundown_id===opened.rundown_id){protect(null);attemptToken='';opened=null;recovery='';}
+    text('guideMode',mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排');
+    text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
+    const picture=audiencePicture(s,st,mode);
+    show('guideStage',!!picture);text('guideStage',picture);
+    show('guidePosition',mode!=='ended');
+    const at=cue?list.findIndex(c=>c.id===cue.id):-1;
+    const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
+    text('guidePosition',(mode==='ready'?'开场环节':mode==='local'?'当前预览':'当前环节')+order);
+    text('guideTitle',mode==='ended'?'会议已结束':cue?title(cue):mode==='live'?'正在核对当前环节':'还没有会议环节');
+    const owner=c=>c?.owner&&list.filter(row=>title(row)===title(c)).length>1?' · '+c.owner:'';
+    show('guideOwner',mode!=='ended'&&!!owner(cue));
+    text('guideOwner',cue?.owner||'');
+    show('guideFollowing',!!next&&mode!=='ended');
+    text('guideFollowingName',next?title(next)+owner(next):'');
+    const clipped=id=>{const el=$(id);return el.scrollHeight>el.clientHeight+1;};
+    const fullTitles=[cue&&clipped('guideTitle')?'当前：'+title(cue):'',
+      next&&clipped('guideFollowingName')?'下一项：'+title(next)+owner(next):''].filter(Boolean);
+    show('guideFullTitle',mode!=='ended'&&!!fullTitles.length);
+    text('guideFullTitle',fullTitles.join('\n'));
+    show('guideDetails',true);
+    text('guideDetailTitle',mode==='ended'?'更多操作':mode==='local'&&!selected()&&!samplePlan?'查看示例与练习':
+      mode==='local'&&selected()?'台词、物料与开会准备':'台词与物料');
+    show('guideScript',mode!=='ended');show('guideMaterial',mode!=='ended');
+    show('guideEdit',mode==='local'||mode==='ready');
+    show('guideCueEdit',mode==='live'&&!!cue&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
+    const localStatus=mode==='local'?compactPlanFor()?.status:'';
+    show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
+    show('guideBack',mode==='local'&&cursor>0);
+    show('guideRehearse',mode==='ready'||mode==='local'&&!selected()&&!samplePlan);
+    text('guideRehearse',mode==='ready'?'返回本机彩排':'用示例练习');
+    show('guideFinish',mode==='local'&&selected()&&!!next);
+    text('guideScript',cue?.content?.trim()||'未填写台词。');
+    text('guideMaterial',cue?.deck?'PPT：'+cue.deck.title+' · 第 '+cue.deck.startPage+' 页':
+      cue?.kind==='fixed'?'数字人主持画面':cue?'标题卡':'');
+    const chosen=preparedHost()?.voice||'zh_meet_f01';
+    if(voice!==chosen){stopSample();voice=chosen;}
+    const sampleAllowed=mode==='local'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
+    show('guideAudio',sampleAllowed);show('guideAudioState',sampleAllowed);
+    const [nextAction,label,hint]=action(s,st,board,cue,next,mode);
+    if(active!==nextAction)pending='';
+    active=nextAction;
+    const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
+      conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步。彩排不影响大屏。'}[localStatus];
+    const checking=openingCheck?openingCheckCopy(openingCheck):null;
+    text('guideStatus',busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||hint);
+    show('guideNext',active!=='minutes');
+    show('guideMinutes',active==='minutes');
+    if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
+    const long=Array.from(label).length>24;
+    const short=active==='preview'?'预览下一项':active==='board'&&next?'进入第 '+(list.indexOf(next)+1)+' 项':
+      active==='start'?'开始会议':label;
+    text('guideNext',busy?checking?.[0]||'请稍候…':long?short:label);
+    $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
+    const forwarded=active.startsWith('rb')&&$(active);
+    const settlingPreview=(active==='preview'||active==='ready')&&performance.now()<localUntil;
+    $('guideNext').disabled=busy||settlingPreview||active==='wait'||active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
+    for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])$(id).disabled=busy;
+    if(openingFocus){
+      if(!focusAvailable()||performance.now()>openingFocus.until)openingFocus=null;
+      else if(!busy&&!openGuard&&phase==='discussing'&&s.meeting?.running&&
+          s.meeting.instance_id===openingFocus.instance_id&&run?.meeting_key===openingFocus.meeting_key&&
+          run?.rundown_id===openingFocus.rundown_id&&cue){
+        const first=openingFocus.cueId;openingFocus=null;
+        if(cue.id===first)focus();
+      }
+    }
   }
-  function focusStep(){
-    const title=$('guideTitle');
-    title.focus({preventScroll:true});
-    $('guideScript').scrollTop=0;
-    if(desk.getBoundingClientRect().top<0)desk.scrollIntoView({block:'start'});
+  function focus(){
+    $('guideTitle').focus({preventScroll:true});window.scrollTo({top:0});
   }
-  function setStep(value,index=cursor){
-    stopSample();step=value;cursor=index;pending='';sync();focusStep();
+  function local(value,index=0){
+    if(onAir()||busy)return;
+    stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
   }
-  function toggleFull(){
+  function fullMode(value){
     if(busy)return;
-    if(full){
+    stopSample();full=value;if(full)openingFocus=null;
+    if(!value){
       if(!$('diagView').hidden)closeDiag();
       if(tab!=='agenda'||side!=='edit')document.querySelector('[data-tab="agenda"]').click();
     }
-    full=!full;sync();agendaBoard?.render();
-    $('guideAdvanced').focus({preventScroll:true});window.scrollTo({top:0});
+    sync();agendaBoard?.render();$('guideAdvanced').focus({preventScroll:true});window.scrollTo({top:0});
   }
-  $('guideAdvanced').onclick=toggleFull;
-  $('guideBack').onclick=()=>{
-    if(step==='ready')setStep('preview');
-    else if(cursor>0)setStep('preview',cursor-1);
-    else setStep('intro',0);
+  $('guideAdvanced').onclick=()=>fullMode(!full);
+  $('guideRehearse').onclick=()=>{if(!selected())samplePlan=true;local('preview');};
+  $('guideBack').onclick=()=>local('preview',Math.max(0,cursor-1));
+  $('guideEdit').onclick=()=>{if(!onAir()&&!busy&&!meetingWorkspaceKey){stopSample();openDesk();}};
+  $('guideCueEdit').onclick=()=>{
+    const control=$('cueModify');
+    if(!onAir()||busy||!authority().writable||control.hidden||control.disabled)return;
+    fullMode(true);
+    control.scrollIntoView({block:'center'});
+    control.focus({preventScroll:true});
   };
-  $('guideEdit').onclick=()=>{if(!onAir()&&!meetingWorkspaceKey&&!KunyuRehearsal.state?.meeting?.running){stopSample();openDesk();}};
-  async function finish(){
-    if(busy||step!=='preview'||onAir())return;
-    const before=cues;
-    stopSample();
-    if(!await KunyuDialog.ask('转到开会准备？','保留本场节目单。接管播控、上屏和开始会议都需另行确认。','准备开会',{cancelLabel:'继续彩排'}))return;
-    if(before!==cues||onAir()||phase==='ended')return;
-    setStep('ready');
+  $('guideFinish').onclick=()=>local('ready');
+  $('guideRetrySync').onclick=()=>{void syncCompact();};
+  $('guideReviewSync').onclick=reviewCompact;
+  $('guideMinutes').onclick=event=>{
+    const href=agendaBoard?.guideView?.().minutes;
+    if(full||phase!=='ended'||!href||new URL(href,location.href).href!==$('guideMinutes').href)event.preventDefault();
+  };
+  async function readOnly(continueRead=()=>true){
+    await Promise.all([KunyuRehearsal.freshState(),agendaBoard?.refresh()]);
+    if(!continueRead())return;
+    await window.KunyuDirectorMeetingReturn?.refresh?.();
+    if(continueRead())sync();
   }
-  $('guideFinish').onclick=finish;
-  $('guideHost').onclick=event=>{
-    const target=$('guideHost').href;
-    sync();
-    if(activeAction!=='host'||onAir()||full||busy||phase==='ended'||target!==$('guideHost').href)
-      event.preventDefault();
-  };
+  async function checkOpeningService(){
+    if(busy||loading)return;
+    const attempt={part:'state',slow:false,abort:new AbortController(),until:performance.now()+OPENING_CHECK_LIMIT};
+    openingCheck=attempt;openingCheckIssue='';availability=null;availabilityReason='';
+    busy=true;pending='';sync();
+    const timedOut='本次检查未及时收到回应。可重试，不会启动会议。';
+    const fail='未能确认开会服务。请检查连接后重试。';
+    const finish=issue=>{
+      clearTimeout(slowTimer);clearTimeout(deadlineTimer);
+      if(openingCheck!==attempt)return;
+      openingCheck=null;openingCheckIssue=issue;busy=false;sync();
+    };
+    const slowTimer=setTimeout(()=>{
+      if(checkingOpening(attempt)){attempt.slow=true;sync();}
+    },1200);
+    const deadlineTimer=setTimeout(()=>{
+      if(openingCheck!==attempt)return;
+      attempt.abort.abort();finish(timedOut);
+    },OPENING_CHECK_LIMIT);
+    let issue='';
+    try{
+      // freshState can share an existing poll. A read-only deadline retires
+      // this attempt, never aborts state updates other controls depend on.
+      await readOnly(()=>checkingOpening(attempt));
+      if(!checkingOpening(attempt))return;
+      attempt.part='service';sync();
+      await capability(true,attempt);
+    }catch(_){issue=fail;}
+    finally{
+      if(openingCheck===attempt)finish(checkingOpening(attempt)?issue:timedOut);
+    }
+  }
+  async function inspectOpening(){
+    if(!openGuard)return;
+    const token=window.KunyuControlToken?.get()||'';
+    const query=new URLSearchParams({rundown_id:openGuard.rundown_id,
+      plan_version:String(openGuard.plan_version),plan_sha256:openGuard.plan_sha256});
+    if(!attemptToken&&!openGuard.attempt_id)return;
+    const result=await fetch(api+'?'+query,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3500),
+      headers:{...(token?{'X-Control-Token':token}:{}),
+        ...(openGuard.attempt_id?{'X-Show-Attempt':openGuard.attempt_id}:{'X-Show-Start':attemptToken})}});
+    if(!result.ok)return;
+    const data=(await result.json())?.data;
+    if(data?.state==='declined'){
+      protect(null);attemptToken='';availability=null;availabilityAt=0;
+      recovery=data.reason==='plan_changed'?'节目单已变化，请重新核对。':'确认未开会，可以重新检查。';
+    }else if(data?.state==='changed'){replacement=true;recovery='原开场回执已不属于当前场次。';}
+    else if(data?.state==='started'&&matchesOpening(data,openGuard)){opened=data;await readOnly();}
+  }
+  async function acceptCurrent(){
+    if(!replacement||!openGuard)return;
+    busy=true;sync();
+    try{
+      if(!await KunyuDialog.ask('切到当前会议？','只重新读取当前会议，不会重发之前的开场。','查看当前会议',{cancelLabel:'继续核对'}))return;
+      await readOnly();
+      if(!authority().connected||authority().lastError||phase==='unknown'||phase==='uncertain'){
+        recovery='还没确认当前会议，请重试。';return;
+      }
+      protect(null);replacement=false;opened=null;attemptToken='';availability=null;availabilityAt=0;
+      step='preview';cursor=0;recovery='';pending='';
+    }catch(_){recovery='还没确认当前会议，请重试。';}
+    finally{busy=false;sync();}
+  }
+  const matchesOpening=(data,request)=>!!request&&data?.stage_confirmed===true&&!!data.meeting_key&&!!data.instance_id&&
+    data.rundown_id===request.rundown_id&&data.plan_sha256===request.plan_sha256&&data.plan_version===request.plan_version;
+  async function start(){
+    const before=proof(authority(),KunyuRehearsal.state||{});
+    if(busy||!same(before,availability)||openGuard)return;
+    const confirmed=availability;
+    // Without a positively established server-side input preset this entry never starts capture.
+    const capture=confirmed.preferred==='server'&&confirmed.capture.includes('server')?'server':'none';
+    const opening=playable()[0];
+    const confirm=capture==='server'?
+      '大屏已就绪，将使用已设置的会场收音并播报开场。':
+      '大屏已就绪。本次仅播报，不收音。需要收音，请先到专业台设置。';
+    const primary=$('guideNext');
+    busy=true;pending='请确认开场方式。';recovery='';sync();
+    let sent=false,cancelled=false;
+    try{
+      if(!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirm,'确认开始',{cancelLabel:'暂不开会'})){
+        cancelled=true;pending='';return;
+      }
+      pending='正在确认开场，勿重复点击。';sync();
+      await readOnly();
+      if(full||step!=='ready'||phase!=='idle'||!same(before,proof(authority(),KunyuRehearsal.state||{})))
+        throw Error('节目单或大屏状态有变化，请重新检查。');
+      // Do not obtain a new ticket after the user confirmed. A different primary
+      // display could connect without a show revision change in the meantime.
+      const posted={...before,plan_sha256:confirmed.storedHash,capture,plan_version:confirmed.plan_version,start_token:confirmed.start_token};
+      attemptToken=confirmed.start_token;
+      protect({rundown_id:before.rundown_id,plan_sha256:confirmed.storedHash,plan_version:confirmed.plan_version,
+        attempt_id:confirmed.attempt_id,since:Date.now()});
+      sent=true;
+      const report=await KunyuRehearsal.post(api,posted,{timeout:30000});
+      if(!matchesOpening(report,posted))throw Error('尚未确认开场。');
+      opened=report;
+      // The current cue can arrive one read after an acknowledged opening.
+      // This one-time focus request is only for this tab's accepted action.
+      if(focusAvailable())openingFocus={...report,cueId:opening?.id,until:performance.now()+10000};
+      await readOnly();
+      if(!onAir())pending='正在等待会议状态确认。';
+    }catch(err){
+      if(!sent||[400,401,403,404,405,422].includes(err.status)){
+        if(sent){protect(null);attemptToken='';}
+        pending=sent?'没有开会。请检查权限或大屏后重试。':err.message;
+      }else pending='尚未确认开场。下一步只核对，不重复开始。';
+    }finally{
+      busy=false;sync();
+      // Dialog dismissal happens while the primary is still disabled. Restore
+      // focus after rendering, but never steal it from a deliberate new target.
+      if(cancelled&&!full&&focusAvailable()&&!primary.hidden&&!primary.disabled)primary.focus({preventScroll:true});
+    }
+  }
+  // The shared primary can change from a read-only check to Start while
+  // a finger or mouse button is still down. Only honor a press for this ticket.
+  let pressedOpening=null;
+  $('guideNext').addEventListener('pointerdown',event=>{
+    if(event.isTrusted&&event.isPrimary&&event.button===0)
+      pressedOpening=active==='start'?availability:null;
+  });
+  $('guideNext').addEventListener('pointercancel',()=>{pressedOpening=null;});
   $('guideNext').onclick=async event=>{
-    const action=activeAction;
-    if(busy||full||onAir()||phase==='ended'||document.querySelector('dialog[open]'))return;
+    const press=pressedOpening;pressedOpening=null;
+    const old=active;
+    if(full||busy||document.querySelector('dialog[open]'))return;
     sync();
-    if(action!==activeAction||$('guideNext').disabled)return;
-    if(action==='begin')return setStep('preview',0);
-    if(action==='next')return setStep('preview',cursor+1);
-    if(action==='finish')return finish();
-    if(action==='edit')return $('guideEdit').click();
-    if(action==='more')return toggleFull();
-    if(action==='check'){
-      busy=true;pending='';sync();
-      try{await Promise.all([KunyuRehearsal.freshState(),agendaBoard?.refresh()]);}
-      catch(_){pending='暂时无法核对，请检查连接后重试。';}
-      finally{busy=false;sync();}
+    if(old!==active||$('guideNext').disabled)return;
+    const pointer=window.PointerEvent&&event.isTrusted&&(event.detail>0||!!event.pointerType);
+    if(active==='start'&&pointer&&press!==availability){
+      pending='开场条件刚更新。要开会，请再点一次。';sync();return;
+    }
+    if(active==='preview'){
+      localUntil=performance.now()+400;local('preview',cursor+1);
+      setTimeout(sync,405);return;
+    }
+    if(active==='switch')return acceptCurrent();
+    // The last preview changes the same button to Finish. A native double
+    // click can also be slower than the short touch/preview debounce.
+    if(active==='ready'&&event.detail<=1)return selected()?local('ready'):$('guideEdit').click();
+    if(active==='start')return start();
+    if(active==='edit')return $('guideEdit').click();
+    if(active==='retry')return syncCompact();
+    if(active==='compare')return reviewCompact();
+    if(active==='more')return fullMode(true);
+    if(active==='hostSettings'){
+      fullMode(true);
+      document.querySelector('[data-source="avatar"]')?.click();
       return;
     }
-    if(action==='rbStageOpen')return $('rbStageOpen').onclick(event);
-    if(['rbAcquire','rbConnect','rbReconnect'].includes(action))$(action).click();
+    if(active==='panic'){if(rehearsalSafe())panic?.click();return;}
+    if(active==='sound'){if(KunyuRehearsal.state?.audio?.muted)document.querySelector('[data-output="舞台声音"]')?.click();return;}
+    if(active==='black'){if(KunyuRehearsal.state?.program?.scene==='blackout')$('black')?.click();return;}
+    if(active==='board'){
+      const view=agendaBoard?.guideView?.(),instance=KunyuRehearsal.state?.meeting?.instance_id;
+      view?.run?.(()=>{
+        const at=agendaBoard?.guideView?.();
+        if(!full&&focusAvailable()&&instance&&instance===KunyuRehearsal.state?.meeting?.instance_id&&
+           at?.action==='finish'&&at.cue?.id===view.cue?.id&&!$('guideNext').disabled)
+          $('guideNext').focus({preventScroll:true});
+      });
+      return;
+    }
+    if(active==='rbStageOpen'){
+      // Pass the real gesture through: a synthetic click cannot open the
+      // trusted window or use the existing one-shot connection handoff.
+      $(active)?.onclick?.(event);
+      if(!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      if(event.defaultPrevented){
+        clearTimeout(stageOpenTimer);
+        stageOpenUntil=performance.now()+10000;
+        stageOpenTimer=setTimeout(sync,10050);
+      }else pending='大屏窗口未打开。请允许弹窗，或直接在投屏设备打开大屏。';
+      sync();
+      return;
+    }
+    if(active.startsWith('rb')){$(active)?.click();return;}
+    if(active==='availability')return checkOpeningService();
+    if(active==='check'||active==='review'){
+      busy=true;pending='';sync();
+      try{await readOnly();if(old==='review')await inspectOpening();}
+      catch(_){pending='暂时无法核对，请检查连接后重试。';}
+      finally{busy=false;sync();}
+    }
   };
+  window.addEventListener('resize',()=>sync());
   window.KunyuDirectorGuide={sync};
   sync();
-  agendaBoard?.render();
 })();

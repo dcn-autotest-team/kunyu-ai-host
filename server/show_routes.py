@@ -215,6 +215,7 @@ class StageBridge:
         self.state = state
         self.stage_ws: Optional[web.WebSocketResponse] = None
         self.media_key = ""
+        self.opening_ack = None
         self.stage_audio = StageAudio(self)
         self.media_viewer = None
         self._media_hold = None
@@ -407,6 +408,7 @@ class StageBridge:
         if self._media_hold is None and self.media_viewer is not None:
             await self.media_viewer.close()
         self.media_key = secrets.token_urlsafe(32)
+        self.opening_ack = None
         self.stage_ws = ws
         self.stage_audio.rotate(online=True)
         self.stage_owner = owner
@@ -534,6 +536,20 @@ class StageBridge:
             return False
         return bool(self.state.stage_viewport_zero()
                     or self.state.stage_viewport_hidden())
+
+    def note_opening_ack(self, ws, data):
+        """Do not infer an opening from a prior primary's sticky revision."""
+        if ws is not self.stage_ws:
+            return
+        self.opening_ack = None
+        if (isinstance(data, dict) and data.get("program_scene") == "avatar_live"
+                and data.get("muted") is False and data.get("output_local_muted") is False
+                and type(data.get("applied_revision")) is int and data.get("sessionid")
+                and isinstance(data.get("viewport"), dict) and data["viewport"].get("visible") is True
+                and isinstance(data.get("video"), dict) and data["video"].get("presented") is True
+                and all(type(data["video"].get(name)) is int for name in
+                        ("width", "height", "frames", "last_frame_age_ms"))):
+            self.opening_ack = (self.media_key, data["sessionid"], data["applied_revision"])
 
     def note_stage_status(self, ws: web.WebSocketResponse) -> None:
         """收到现役页的 hello/status 后校准不可呈现计时（只认现役 ws）。"""
@@ -1393,6 +1409,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 bridge.note_stage_status(ws)
             elif kind == "status" and ws is bridge.stage_ws:
                 state.update_stage_status(data if isinstance(data, dict) else {})
+                bridge.note_opening_ack(ws, data)
                 bridge.note_stage_status(ws)
                 await bridge.reconcile_blackout(ws)
             elif kind == "caption":
@@ -1611,6 +1628,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     setup_stage_audio(app, app[SHOW_STAGE], _authorized)
     from server.rehearsal_plan import setup_rehearsal_plan_routes
     setup_rehearsal_plan_routes(app, _authorized)
+    from server.rundown_start import setup as setup_rundown_start
+    setup_rundown_start(app)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)

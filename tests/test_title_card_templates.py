@@ -95,6 +95,7 @@ class TitleCards(unittest.IsolatedAsyncioTestCase):
         await p.locator("dialog[open] [data-a=yes]").click()
         await p.wait_for_url("**/console-next.html?**")
         await expect(p.locator("html")).to_have_attribute("data-theme", theme)
+        await p.locator("#guideDetails summary").click()
         await p.locator("#guideAdvanced").click()
         await p.locator('.director-agenda button[data-cue="03"]').click()
         await expect(p.locator("#cueMaterials")).to_contain_text("聚光黑")

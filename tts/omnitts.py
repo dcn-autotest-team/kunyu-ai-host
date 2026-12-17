@@ -438,8 +438,10 @@ class OmniTTS(BaseTTS):
     def _use_fallback(self, msg: tuple[str, dict]):
         # 换音色必须由操作者确认：这一层（omnitts -> kuntai）是真正的降级边界，
         # 一旦放行，主持人的声音就换人了。kuntai 内部那层闸只覆盖它自己的主音色。
+        if msg[1].get("tts", {}).get("hold_opening_voice") is True:
+            tts_status.mark_error("开场音色不可用，本句未播。请检查音色后再播。")
+            return
         if not voice_switch.get_gate().allow(self._voice_switch_reason()):
-            from tts import status as tts_status
             logger.warning("[TTS] voice switch not allowed; sentence dropped (omni -> fallback blocked)")
             tts_status.mark_error("主音色不可用，按当前策略保持原音色，本句未播")
             return
