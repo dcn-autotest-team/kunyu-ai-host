@@ -8,6 +8,49 @@
   const caption = dlg.querySelector('[data-caption]');
   const retry = dlg.querySelector('[data-retry]'), stopBtn = dlg.querySelector('[data-stop]');
   const closeBtn = dlg.querySelector('[data-close]'), home = entry.parentElement;
+  const retryClause = dlg.querySelector('[data-retry-tts-clause]');
+  retryClause?.addEventListener('click', event => {
+    const s = session;
+    if (!event.isTrusted || !s?.retryClause || s.turn || !eligible()) return;
+    const retryOne = s.retryClause;
+    s.retryClause = null;
+    syncControls();
+    retryOne();
+  });
+  const diagnosticButton = dlg.querySelector('[data-copy-voice-diagnostic]');
+  const diagnosticText = dlg.querySelector('[data-voice-diagnostic-text]');
+  const diagnosticVersion = '20261218-home-voice-diag-v1';
+  let voiceDiagnostic = null;
+  function clearVoiceDiagnostic() {
+    voiceDiagnostic = null;
+    if (diagnosticButton) { diagnosticButton.hidden = true; diagnosticButton.textContent = '复制断流诊断'; }
+    if (diagnosticText) { diagnosticText.hidden = true; diagnosticText.value = ''; }
+  }
+  diagnosticButton?.addEventListener('click', async event => {
+    if (!event.isTrusted || !voiceDiagnostic) return;
+    const record = voiceDiagnostic;
+    if (!record.id) {
+      const random = crypto.getRandomValues(new Uint8Array(8));
+      record.id = Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+    const text = JSON.stringify(record);
+    try {
+      await navigator.clipboard.writeText(text);
+      if (voiceDiagnostic === record) diagnosticButton.textContent = '已复制断流诊断';
+    } catch (_) {
+      if (voiceDiagnostic !== record || !diagnosticText) return;
+      diagnosticText.value = text; diagnosticText.hidden = false;
+      diagnosticText.focus(); diagnosticText.select();
+      diagnosticButton.textContent = '请手动复制诊断';
+    }
+  });
+  function setVoiceDiagnostic(observed, completedAudio) {
+    if (!diagnosticButton || !observed) return;
+    // Keep only the local browser's observation. No payloads, URLs or server identifiers.
+    voiceDiagnostic = {version:diagnosticVersion, phase:observed.phase,
+      lastEvent:observed.lastEvent, completedAudio};
+    diagnosticButton.hidden = false;
+  }
   const interrupt = dlg.querySelector('[data-interrupt]');
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
   // Explicit comparison only. Starting a private call authorizes the
@@ -101,6 +144,7 @@
   function syncControls() {
     const active = session !== null;
     if (stopBtn) stopBtn.disabled = !active;
+    if (retryClause) retryClause.hidden = !session?.retryClause || !!session.turn;
     // Restart only exists as the recovery action after a failed attempt.
     if (retry) retry.disabled = !active && retry.hidden;
   }
@@ -170,6 +214,7 @@
   }
   function close(returnFocus = false) {
     stop();
+    clearVoiceDiagnostic();
     log.replaceChildren();
     if (caption) caption.textContent = '';
     delete dlg.dataset?.callPhase;
@@ -1102,7 +1147,7 @@
     if (!item || typeof item !== 'object') throw Error('没有收到有效回复。');
     return {event, item};
   }
-  async function* sentences(response, allowOpening, source = '') {
+  async function* sentences(response, allowOpening, source = '', onDone) {
     // A relay may rewrite Content-Type. Do not buffer a whole SSE turn in
     // response.text() or drop its inline audio. Only the legacy JSON object
     // waits for EOF; both SSE paths use the same limits and mandatory done.
@@ -1111,6 +1156,12 @@
     const reader = response.body.getReader();
     const utf8 = new TextDecoder();
     let pending = '', bytes = 0, packets = 0, clauses = 0, legacyBytes = 0;
+    let lastEvent = 'none';
+    const noteFault = (error, kind) => {
+      if (source === 'reply' || source === 'tts')
+        error.voiceDiagnostic = {phase:source + '.' + kind, lastEvent};
+      return error;
+    };
     try {
       while (true) {
         let packet;
@@ -1118,8 +1169,11 @@
         catch (error) {
           // A failed read is distinct from an application error event, and
           // from user-abort/role-loss. No response contents in diagnostics.
-          if (source && format === 'sse' && error.name === 'TypeError')
+          if (source && format === 'sse' && error.name === 'TypeError') {
             error.streamTransport = {source, clauses};
+            if (source === 'reply' && clauses) error.mainReplyEndedEarly = true;
+            noteFault(error, 'read-failed');
+          }
           throw error;
         }
         const {value, done} = packet;
@@ -1129,6 +1183,7 @@
             if (source && format === 'sse') {
               error.streamEof = {source, clauses};
               if (source === 'reply' && clauses) error.mainReplyEndedEarly = true;
+              noteFault(error, 'early-eof');
             }
             throw error;
           }
@@ -1152,6 +1207,7 @@
         const blocks = pending.split(/\r?\n\r?\n/);
         pending = blocks.pop();
         if (pending.length > 65536) throw Error('回答内容过长，请重试。');
+        let verifiedPreviewTerminal = false;
         for (const block of blocks) {
           const name = /^event: *(\S+)/m.exec(block)?.[1];
           if (name === 'audio' && allowOpening) {
@@ -1160,12 +1216,20 @@
             throw Error('回答内容过长，请重试。');
           const packet = sseFrame(block, allowOpening);
           if (!packet) continue;
-          if (packet.event === 'done') return;
-          if (packet.event === 'error') throw streamError(packet.item);
+          lastEvent = packet.event;
+          if (packet.event === 'done') { onDone?.(); return; }
+          if (packet.event === 'error') {
+            const error = streamError(packet.item);
+            if (source === 'tts' && packet.item?.stage === 'voice') error.previewVoiceError = true;
+            throw noteFault(error, 'explicit-error');
+          }
           if (['sentence','opening'].includes(packet.event) && ++clauses > 128)
             throw Error('回答内容过长，请重试。');
+          if (source === 'tts' && packet.event === 'audio-end' &&
+              packet.item.final_pcm === 'verified-v1') verifiedPreviewTerminal = true;
           yield {...packet.item, event:packet.event};
         }
+        if (verifiedPreviewTerminal) return;
       }
     } finally {
       reader.cancel().catch(() => {});
@@ -1189,6 +1253,7 @@
           s.play = null;
           out.disconnect();
           turn.heard += text;
+          turn.completedAudio++;
           phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
         }
         resolve();
@@ -1246,7 +1311,7 @@
       // clocks. A late callback must not reorder history or drop a clause.
       prior.then(() => {
         if (!active() || s.play !== player || !player.waiting.delete(finish)) return;
-        if (!partial) turn.heard += text;
+        if (!partial) { turn.heard += text; turn.completedAudio++; }
         if (!player.waiting.size) {
           endOfPlayout(s);
           s.play = null;
@@ -1384,10 +1449,12 @@
   async function answer(s, transcript) {
     // Some recognizers return only punctuation for a noise burst.
     if (!/[^\s\p{P}]/u.test(transcript)) return handoff(s, '没听清，请再说一次');
+    clearVoiceDiagnostic();
+    s.retryClause = null;
     const user = {role:'user',content:transcript.slice(0,1000)};
     showCaption('你', user.content);
     line('你', user.content);
-    const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:'',
+    const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:'', completedAudio:0,
       startedAt:performance.now()};
     // Retain complete pairs and stay within the relay's UTF-8 request limit.
     while (turn.history.length > 1 && new TextEncoder().encode(JSON.stringify(turn.history)).length > 23700)
@@ -1399,6 +1466,7 @@
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
     let playing = Promise.resolve(), opening, followup;
     let scheduled = Promise.resolve(), voiceError;
+    let mainDone = false, latestPreview = 0, failedPreview = null;
     const stream = !!s.room && !navigator.connection?.saveData;
     async function preview(reply) {
       const requested = performance.now();
@@ -1434,6 +1502,8 @@
             } else if (part.event === 'audio' && followup) {
               followup.append(part.samples, part.pace);
             } else if (part.event === 'audio-end' && followup) {
+              if (part.final_pcm === 'verified-v1' && !hasDeclaredDuration)
+                throw Error('语音数据无效。');
               playing = followup.end();
               if (Number.isFinite(part.synthesis_ms)) {
                 audioTiming(turn, 'synthesis', {durationMs:part.synthesis_ms});
@@ -1448,7 +1518,12 @@
           // for that clause, even if only its trailing done frame is lost.
           // The model's full reply still requires its own explicit done.
           const fault = error.streamEof || error.streamTransport;
-          if (!ended || !hasDeclaredDuration || fault?.source !== 'tts' || !active()) throw error;
+          if (!ended || !hasDeclaredDuration || fault?.source !== 'tts' || !active()) {
+            // No opening/capture means no samples from this phrase could have played.
+            if (active() && !ended && !followup && (fault?.source === 'tts' || error.previewVoiceError))
+              error.previewUnheard = true;
+            throw error;
+          }
           audioTiming(turn, 'tts-trailer-missing', {source:'tts', transport:!!error.streamTransport});
         }
         if (!ended) throw Error('语音中途断开，请重试。');
@@ -1475,7 +1550,8 @@
       turn.pendingGate = false;
       if (s.candidate) openCandidate(s);
       let length = 0, inline = stream ? 2 : 0;
-      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream, 'reply')) {
+      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream, 'reply',
+        () => { mainDone = true; })) {
         if (!active()) return;
         if (opening) {
           if (event === 'audio') opening.append(samples, pace);
@@ -1524,8 +1600,10 @@
         await scheduled;
         if (!active()) return;
         if (voiceError) throw voiceError;
+        const previewNumber = ++latestPreview;
         scheduled = schedulePreview(reply, ready).catch(error => {
           voiceError = error;
+          if (error.previewUnheard) failedPreview = {reply, previewNumber};
           turn.abort.abort(); // wake a pending SSE read and cancel any successor
         });
       }
@@ -1549,9 +1627,38 @@
       // A complete spoken clause is a safe handoff point after an explicit
       // incomplete reply or an early EOF on the main reply stream. A broken
       // audio stream, partial clause, and auth/network errors still fail closed.
+      setVoiceDiagnostic(error.voiceDiagnostic, turn.completedAudio);
       const fault = error.streamEof || error.streamTransport;
       if (fault) audioTiming(turn, error.streamTransport ? 'stream-read-fault' : 'stream-eof',
         {...fault, heardCompleteClause: !!turn.heard, hasPartialAudio: !!partial});
+      // Only the last sentence of a fully received main reply can be retried.
+      // The failed preview must never have entered an audio clip at all.
+      if (mainDone && retryClause && !turnDemo && !partial && turn.heard &&
+          failedPreview?.previewNumber === latestPreview) {
+        const {reply} = failedPreview;
+        s.turn = null;
+        s.retryClause = async () => {
+          if (session !== s || s.turn || !eligible()) return;
+          turn.abort = new AbortController();
+          s.turn = turn;
+          resetInput(s);
+          phase(s, 'prepare', '正在重试这一句…', 30000, '这句语音仍未能播放，请重试对话。');
+          try {
+            await schedulePreview(reply, {audio:await preview(reply)});
+            await playing;
+            if (!active()) return;
+            s.history = [...turn.history,{role:'assistant', content:turn.heard}];
+            s.turn = null;
+            handoff(s, '回答完毕，麦克风已暂停');
+          } catch (_) {
+            if (followup) await followup.drain();
+            if (active()) fail(s, '这句语音仍未能播放，请重试对话。');
+          }
+        };
+        handoff(s, '有一句没播出来，可以重试这一句');
+        if (!s.candidate && !s.recovering) status.textContent = '有一句没播出来，可以重试这一句';
+        return;
+      }
       const endedEarly = error.mainReplyEndedEarly === true;
       if ((error.incomplete || endedEarly) && !partial && turn.heard) {
         mark(turn, '未说完');
@@ -1660,6 +1767,7 @@
   async function start(event) {
     if (turnDemo && !event?.isTrusted) return;
     if (session || !eligible() || entry.disabled || entryBusy) return;
+    clearVoiceDiagnostic();
     retry.hidden = true;
     // Restart keeps the visible transcript only. Never re-submit the failed
     // question, or carry over its model history into the new session.
