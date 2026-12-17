@@ -257,6 +257,11 @@
             margin-block: -12px;
         }
 
+        /* #566：页面主入口与表单控件的真实命中盒 ≥44。 */
+        .navbar-brand { min-height: 44px; }
+        .btn-outline-custom { min-height: 44px; padding-block: 0; display: inline-flex; align-items: center; }
+        #modelSelect, .form-control, .form-select, .btn-sm { min-height: 44px; }
+
         </style>
     <link rel="stylesheet" href="/assets/brand.css">
     <link rel="stylesheet" href="/assets/theme.css">

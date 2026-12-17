@@ -1495,6 +1495,17 @@
             .kt-schedule-input, .kt-input { min-height: 44px; }
             /* 纪要原行高 18px；上下各扩 13px，不挤动卡片。 */
             #btnMinutes { min-height: 44px; margin-block: -13px; }
+            /* #566：桌面档工具条/日志/定时/收音/简报控件真实命中盒 ≥44×44。
+               高度由 min-height 抬起，原有 padding 与字号不变。 */
+            :is(.kt-btn, .kt-log-tab, .kt-schedule-chip, .kt-sound-toggle,
+                .kt-brief-copy, .kt-brief-collapse, .kt-link) {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #hostMoreActions .kt-link { min-width: 44px; min-height: 44px; }
+            /* host-brief.css 用 #hostBrief 提高优先级，这里同样带 id 压回 44。 */
+            #hostBrief :is(.kt-brief-copy, .kt-brief-collapse) { min-height: 44px; }
+            :is(.host-sidebar, .stage-sidebar, .bigscreen-sidebar) .ss-close { width: 46px; height: 46px; }
         }
     </style>
 <link rel="stylesheet" href="assets/host-mobile-bar.css?v=20261215-issue343">

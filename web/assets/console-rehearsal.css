@@ -114,10 +114,8 @@
     .rehearsal .lesson-hero-img, .rehearsal .monitor-viewport .monitor-img { animation: none; transform: none; }
 }
 
-/* #458：本机彩排的退出/提示/跳过与来源切换在手机档同样补到 44 命中高度。 */
-@media (max-width: 820px) {
-    .btn.quiet, .source { min-height: 44px !important; }
-}
+/* #458/#566：本机彩排的退出/提示/跳过与来源切换在 1440 与 390 都保持 44 命中高度。 */
+.rehearsal :is(.btn.quiet, .source) { min-height: 44px !important; }
 
 /* #459：彩排页「回切」键的下一画面说明是状态文案，9.5px 提到 12px；
  * 只作用于 .rehearsal 页，旧版编导台（console-legacy）保持原样。 */
