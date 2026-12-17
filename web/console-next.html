@@ -448,6 +448,9 @@ a:hover { color: var(--kt-red-ink); }
 #stageAudioStatus[data-tone=warn]{color:var(--amber)}
 #stageAudioStatus[data-tone=error]{color:var(--live)}
 #stageAudioNotice{margin:0 2px}
+/* #530：新编导台桌面档 18 个真实按钮统一 44×44 命中区（视觉字号/布局不变）。 */
+button, a[href] { min-width: 44px !important; min-height: 44px !important; }
+label[for] { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px !important; }
 </style>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
