@@ -161,7 +161,8 @@ class MeetingRoutesTest(unittest.IsolatedAsyncioTestCase):
         status, body = await self._post("/api/meeting/close", {"instance_id": iid})
         self.assertEqual(status, 409)
         status, body = await self._post("/api/meeting/close", {"instance_id": "missing01"})
-        self.assertEqual(status, 400)
+        self.assertEqual(status, 404)  # 注册表与会议库都没有这一场，#600
+        self.assertEqual(body["error"], "not_found")
         status, body = await self._post("/api/meeting/close", {"instance_id": "bad id"})
         self.assertEqual(status, 400)
 
@@ -196,11 +197,13 @@ class MeetingRoutesTest(unittest.IsolatedAsyncioTestCase):
         body = await response.json()
         self.assertEqual(body["code"], "invalid")
         self.assertEqual(body["message"], "会议实例不存在")
-        # POST /api/meeting/close 走同一文案（routes 与 registry 两处）。
+        # POST /api/meeting/close：没有注册表记录也没有会议行 → 404 结构化错误；
+        # 只有会议行（失败开局）时按行收尾，见 tests/test_meeting_600_start_failure.py。
         status, body = await self._post("/api/meeting/close",
                                         {"instance_id": "missing01"})
-        self.assertEqual(status, 400)
+        self.assertEqual(status, 404)
         self.assertEqual(body["message"], "会议实例不存在")
+        self.assertEqual(body["error"], "not_found")
 
 
 if __name__ == "__main__":

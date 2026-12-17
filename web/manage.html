@@ -521,7 +521,12 @@
         .card-actions .btn-primary-custom { flex: 1 1 auto; min-width: 0; }
         .card-actions .btn-outline-secondary,
         .card-actions .btn-outline-danger {
-            flex: 0 0 auto; width: 34px; height: 32px; padding: 0;
+            flex: 0 0 auto; width: 44px; height: 44px; padding: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        /* #566：版本历史行的编辑/删除同样补到 44×44 真实命中盒。 */
+        .avatar-history .history-actions .btn-sm {
+            min-width: 44px; min-height: 44px; padding: 0;
             display: inline-flex; align-items: center; justify-content: center;
         }
         .avatar-note { flex: 1 1 auto; font-size: 12px; color: var(--zinc-500); }
@@ -2714,6 +2719,22 @@
             #pane-tts .tts-search input { width: 100%; }
             #pane-tts .voice-row { grid-template-columns: 34px minmax(0, 1fr); }
         }
+        /* #610：TTS 页深色档红字/琥珀字落在 #14161B 上只有 2.93–3.6。 */
+        html[data-theme] #pane-tts :is(.tts-tag.is-default, .tts-act-use) {
+            color: var(--kt-red-ink, #FF6B78) !important;
+        }
+        html[data-theme="dark"] #pane-tts .tts-tag.is-restricted {
+            color: #FFC078 !important;
+        }
+        /* #566：音色库桌面档筛选/操作/连接入口的真实命中盒补到 44。 */
+        @media (min-width: 821px) {
+            #pane-tts :is(.tts-filter, .tts-act, .tts-link-action) { min-height: 44px; }
+            #pane-tts :is(.tts-filter, .tts-act, .tts-act-del, .btn-sm) { min-width: 44px; }
+            #pane-tts .tts-link-action { display: inline-flex; align-items: center; justify-content: center; }
+            #pane-tts :is(.tts-preset, .tts-advanced > summary) { min-height: 44px !important; }
+            #pane-tts .form-label { min-width: 44px; }
+        }
+        #pane-tts .form-label { min-width: 44px; }
     </style>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
     <style id="kt-settings-polish">
@@ -3121,6 +3142,9 @@
                 </a>
                 <a class="kt-page-link" href="/index.html" aria-label="返回主页" title="返回主页">
                     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 11l10-8 10 8 M5 10v11h5v-7h4v7h5V10"/></svg>
+                </a>
+                <a class="kt-page-link" href="index-en.html" hreflang="en" aria-label="English home" title="English home">
+                    <span>English</span>
                 </a>
             </span>
         </div>

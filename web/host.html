@@ -201,16 +201,16 @@
         .kt-caption-ctrls-label { font-size: 12px; color: var(--zinc-500); white-space: nowrap; }
         .kt-caption-seg {
             display: inline-flex; align-items: center; padding: 2px;
-            border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+            border: 1px solid var(--kt-border, var(--line)); border-radius: 8px; background: var(--kt-input-bg, #FFFFFF);
         }
         .kt-caption-seg button {
             min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px;
-            background: transparent; color: var(--zinc-500); font-size: 12px; font-weight: 600;
+            background: transparent; color: var(--kt-text-2, var(--zinc-500)); font-size: 12px; font-weight: 600;
             cursor: pointer; white-space: nowrap;
         }
         .kt-caption-seg button.is-active {
-            background: var(--red-50); color: var(--red-dark);
-            box-shadow: inset 0 0 0 1px var(--red-100);
+            background: var(--kt-red-soft, var(--red-50)); color: var(--kt-red-ink, var(--red-dark));
+            box-shadow: inset 0 0 0 1px var(--kt-red-line, var(--red-100));
         }
         .kt-caption-ctrls .kt-caption-lang {
             display: inline-flex; align-items: center; gap: 6px;
@@ -1495,6 +1495,17 @@
             .kt-schedule-input, .kt-input { min-height: 44px; }
             /* 纪要原行高 18px；上下各扩 13px，不挤动卡片。 */
             #btnMinutes { min-height: 44px; margin-block: -13px; }
+            /* #566：桌面档工具条/日志/定时/收音/简报控件真实命中盒 ≥44×44。
+               高度由 min-height 抬起，原有 padding 与字号不变。 */
+            :is(.kt-btn, .kt-log-tab, .kt-schedule-chip, .kt-sound-toggle,
+                .kt-brief-copy, .kt-brief-collapse, .kt-link) {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #hostMoreActions .kt-link { min-width: 44px; min-height: 44px; }
+            /* host-brief.css 用 #hostBrief 提高优先级，这里同样带 id 压回 44。 */
+            #hostBrief :is(.kt-brief-copy, .kt-brief-collapse) { min-height: 44px; }
+            :is(.host-sidebar, .stage-sidebar, .bigscreen-sidebar) .ss-close { width: 46px; height: 46px; }
         }
     </style>
 <link rel="stylesheet" href="assets/host-mobile-bar.css?v=20261215-issue343">
@@ -2887,6 +2898,9 @@ function applyViewerAudio() {
     const audio = document.getElementById('audio');
     if (!audio) return;
     audio.muted = !viewerAudioOwner && !viewerAudioOverride;
+    // 只有静音时才需要“开启声音”，且不能出现 muted=true 但按钮隐藏的组合。
+    const btn = document.getElementById('btnAudio');
+    if (btn) btn.style.display = (audio.muted && audio.srcObject) ? 'inline-flex' : 'none';
 }
 function applyViewerState(data) {
     if (!data || typeof data !== 'object') return;
@@ -2921,6 +2935,38 @@ const LS_HOST_VOICE_LEGACY = 'kunyu_host_voice_v1';
 // 主持音色统一由编导台「节目设置」（/api/programme）管理：本页只显示，真正
 // 应用在 /offer 建会话时由服务端读取；显示用户可读名，不直接暴露原始 ID。
 let hostVoiceNames = {};
+let fixedCachePrefetched = false;
+async function prefetchFixedCache() {
+    if (fixedCachePrefetched) return;
+    fixedCachePrefetched = true;
+    const auth = window.KunyuControlToken?.get() || '';
+    const headers = auth ? {'X-Control-Token': auth} : {};
+    try {
+        const status = await fetch('/api/show/fixed-cache', {cache: 'no-store', headers});
+        if (!status.ok) return;
+        const data = (await status.json())?.data || {};
+        if (data.state === 'ready' || data.running) return;
+        if (data.state === 'empty' || data.state === 'partial') {
+            await fetch('/api/show/fixed-cache/prewarm', {
+                method: 'POST', headers: {...headers, 'Content-Type': 'application/json'},
+                body: '{}', cache: 'no-store',
+            });
+        }
+    } catch (_) { /* 预取失败不阻塞主持流程 */ }
+}
+let agendaPrefetched = false;
+async function prefetchAgenda() {
+    if (agendaPrefetched) return;
+    agendaPrefetched = true;
+    const auth = window.KunyuControlToken?.get() || '';
+    const headers = {...(auth ? {'X-Control-Token': auth} : {}), 'Content-Type': 'application/json'};
+    try {
+        await fetch('/api/show/prewarm-agenda', {
+            method: 'POST', headers, body: JSON.stringify({count: 3}),
+            keepalive: true, cache: 'no-store',
+        });
+    } catch (_) { /* 404/会议中/失败都不阻塞主持流程 */ }
+}
 async function loadProgrammeVoice() {
     const el = document.getElementById('hostVoiceApplied');
     try {
@@ -3443,7 +3489,109 @@ function markStageLive() {
     if (start) start();
 }
 
+function pictureInPictureActive(video) {
+    return !!video && (document.pictureInPictureElement === video
+        || video.webkitPresentationMode === 'picture-in-picture');
+}
+
+function videoPlaybackLikely(video) {
+    return !!video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+}
+
+function videoAdvancingSince(video, startedAt) {
+    return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+ // 客户端 ICE 现场：只用于失败诊断，不影响主链路。
+const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
+    gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+function safeIceUrl(value) {
+    return String(value || '').replace(/\/\/[^@/]*@/, '//');
+}
+function resetIceDiagnostics(servers) {
+    iceDiag.peer = null;
+    iceDiag.candidate_types = {};
+    iceDiag.candidates = [];
+    iceDiag.urls = [];
+    iceDiag.gathering_state = '';
+    iceDiag.ice_state = '';
+    iceDiag.conn_state = '';
+    iceDiag.postedAt = 0;
+    for (const server of (servers || [])) {
+        const values = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+        for (const value of values) if (value) iceDiag.urls.push(safeIceUrl(value));
+    }
+    iceDiag.urls = iceDiag.urls.filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
+}
+function trackIceDiagnostics(peer) {
+    if (!peer) return;
+    iceDiag.peer = peer;
+    const sync = () => {
+        if (!peer) return;
+        iceDiag.gathering_state = peer.iceGatheringState || '';
+        iceDiag.ice_state = peer.iceConnectionState || '';
+        iceDiag.conn_state = peer.connectionState || '';
+    };
+    peer.addEventListener('icecandidate', event => {
+        const candidate = event.candidate;
+        if (!candidate) return;
+        const raw = String(candidate.candidate || '');
+        const type = (raw.match(/ typ ([a-z]+)/i) || [])[1] || 'unknown';
+        iceDiag.candidate_types[type] = (iceDiag.candidate_types[type] || 0) + 1;
+        if (iceDiag.candidates.length < 40) iceDiag.candidates.push({
+            type,
+            address: candidate.address || '',
+            port: candidate.port || null,
+            protocol: candidate.protocol || '',
+        });
+        sync();
+    });
+    for (const type of ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange'])
+        peer.addEventListener(type, sync);
+    sync();
+}
+function iceDiagnosticsSnapshot() {
+    const peer = iceDiag.peer;
+    if (peer) {
+        iceDiag.gathering_state = peer.iceGatheringState || iceDiag.gathering_state;
+        iceDiag.ice_state = peer.iceConnectionState || iceDiag.ice_state;
+        iceDiag.conn_state = peer.connectionState || iceDiag.conn_state;
+    }
+    return {
+        candidate_types: iceDiag.candidate_types,
+        candidates: iceDiag.candidates.slice(0, 40),
+        ice_state: iceDiag.ice_state,
+        gathering_state: iceDiag.gathering_state,
+        conn_state: iceDiag.conn_state,
+        urls: iceDiag.urls,
+    };
+}
+function iceFailureLine() {
+    const counts = iceDiag.candidate_types;
+    if (!counts.relay && !counts.host && !iceDiag.ice_state) return '';
+    return `候选：relay=${counts.relay || 0} host=${counts.host || 0} · ICE=${iceDiag.ice_state || 'unknown'}`;
+}
+function postIceFailure() {
+    const now = performance.now();
+    if (now - iceDiag.postedAt < 3000) return;
+    iceDiag.postedAt = now;
+    const diagnostics = iceDiagnosticsSnapshot();
+    fetch('/api/host/webrtc-stats', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            sessionid: typeof sessionid !== 'undefined' ? sessionid : null,
+            connection_state: diagnostics.conn_state,
+            diagnostics,
+        }),
+        keepalive: true,
+    }).catch(() => {});
+}
+
+
 function failOpening(message, silent) {
+    const diagLine = iceFailureLine();
+    if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
+    postIceFailure();
     clearFrameWatch();
     clearTimeout(openingHideTimer);
     autoStartAfterFrame = null;
@@ -3641,10 +3789,12 @@ async function connect(silent, recovery = null) {
         const iceServers = (typeof window.KUNYU_ICE_SERVERS !== 'undefined'
             && Array.isArray(window.KUNYU_ICE_SERVERS))
             ? window.KUNYU_ICE_SERVERS : defaultIceServers;
+        resetIceDiagnostics(iceServers);
         myPc = pc = new RTCPeerConnection({
             sdpSemantics: 'unified-plan',
             ...(iceServers.length ? { iceServers } : {}),
         });
+        trackIceDiagnostics(myPc);
         myPc.addTransceiver('video', { direction: 'recvonly' });
         myPc.addTransceiver('audio', { direction: 'recvonly' });
         if (!recovery) attachCaptionChannel(myPc);
@@ -3667,8 +3817,13 @@ async function connect(silent, recovery = null) {
                 audio.srcObject = evt.streams[0] || new MediaStream([evt.track]);
                 applyViewerAudio();
                 audio.volume = 1.0;
-                audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; })
-                    .catch(() => { document.getElementById('btnAudio').style.display = 'inline-flex'; });
+                const played = audio.play();
+                const btnAudio = document.getElementById('btnAudio');
+                if (played && played.then) played.then(() => {
+                    if (!audio.muted && btnAudio) btnAudio.style.display = 'none';
+                }).catch(() => {
+                    if (btnAudio) btnAudio.style.display = 'inline-flex';
+                });
             }
         });
         // 画面建立后底层连接被断开（服务重启/网络掉线）：不能继续显示
@@ -3676,32 +3831,60 @@ async function connect(silent, recovery = null) {
         myPc.addEventListener('connectionstatechange', () => {
             if (myPc !== pc || gen !== frameGen) return;
             if (myPc.connectionState !== 'failed' && myPc.connectionState !== 'closed') return;
-            // 先摘掉全局引用再 close：某些实现会同步再发一次 closed 事件，
-            // 否则 handler 会重入自己
-            if (pc === myPc) pc = null;
-            try { myPc.close(); } catch (e) {}
-            if (dc) { try { dc.close(); } catch (e) {} dc = null; }
-            // setSession(null) 会切为旁观；先判断断开前本页是否真的有主持回执。
-            const retry = !recovery && !spectatorTab && !autoReconnectTried && stagePhase === 'live'
-                && samePictureRun(pictureOwner) && sessionid === pictureOwner.sid;
-            const ticket = retry ? {...pictureOwner, gen, expires: performance.now() + 5000} : null;
-            pictureOwner = null;
-            pictureRecovery = ticket;
-            clearStageCaptionNow();
-            setSession(null);
-            reconnectFailed = true;
-            failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
-                : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
-                : mediaNetworkHint('视频连接已断开，请重试'), true);
-            if (ticket) {
-                document.getElementById('video').srcObject = null;
-                autoReconnectTried = true;
-                const audio = document.getElementById('audio');
-                audio.muted = true;
-                audio.srcObject = null;
-                document.getElementById('btnAudio').style.display = 'none';
-                ticket.timer = setTimeout(() => startPictureRecovery(ticket), 1500);
+            const video = document.getElementById('video');
+            const playing = () => pictureInPictureActive(video) || videoPlaybackLikely(video);
+            const finish = () => {
+                if (myPc !== pc || gen !== frameGen) return;
+                // 先摘掉全局引用再 close：某些实现会同步再发一次 closed 事件，
+                // 否则 handler 会重入自己
+                if (pc === myPc) pc = null;
+                try { myPc.close(); } catch (e) {}
+                if (dc) { try { dc.close(); } catch (e) {} dc = null; }
+                // setSession(null) 会切为旁观；先判断断开前本页是否真的有主持回执。
+                const retry = !recovery && !spectatorTab && !autoReconnectTried && stagePhase === 'live'
+                    && samePictureRun(pictureOwner) && sessionid === pictureOwner.sid;
+                const ticket = retry ? {...pictureOwner, gen, expires: performance.now() + 5000} : null;
+                pictureOwner = null;
+                pictureRecovery = ticket;
+                clearStageCaptionNow();
+                setSession(null);
+                reconnectFailed = true;
+                failOpening(ticket ? '画面已断开，正在尝试恢复静音画面。'
+                    : liveMeeting ? '画面已断开，未自动重连。请核对本场会议后手动连接。'
+                    : mediaNetworkHint('视频连接已断开，请重试'), true);
+                if (ticket) {
+                    document.getElementById('video').srcObject = null;
+                    autoReconnectTried = true;
+                    const audio = document.getElementById('audio');
+                    audio.muted = true;
+                    audio.srcObject = null;
+                    document.getElementById('btnAudio').style.display = 'none';
+                    ticket.timer = setTimeout(() => startPictureRecovery(ticket), 1500);
+                }
+            };
+            // 手机 Safari 切画中画/后台/中继抖动时 pc 可能先报 failed，但 video
+            // 仍在出帧。此时不能把“PC 失败”等同“画面没有打开”（#571）。
+            if (playing()) {
+                const startedAt = Number(video.currentTime || 0);
+                const status = document.getElementById('videoStatus');
+                if (status) {
+                    status.classList.remove('is-hiding', 'is-error');
+                    status.classList.add('is-on');
+                }
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                const watch = () => {
+                    if (myPc !== pc || gen !== frameGen) return;
+                    if (pictureInPictureActive(video) || videoAdvancingSince(video, startedAt)) {
+                        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                        setTimeout(watch, 1500);
+                        return;
+                    }
+                    finish();
+                };
+                setTimeout(watch, 1500);
+                return;
             }
+            finish();
         });
         const offer = await myPc.createOffer();
         await myPc.setLocalDescription(offer);
@@ -7449,6 +7632,8 @@ renderAgendaEditor();
 if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
+prefetchFixedCache();
+prefetchAgenda();
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadProgrammeVoice();
@@ -7577,7 +7762,7 @@ window.addEventListener('pagehide', function () {
 });
 </script>
 <script src="assets/js/a924-geometry.js?v=20261216-tai-silver"></script>
-<script src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261217-programme-plane"></script>
 <script>window.KunyuStagePresenter?.standalone();</script>
 </body>
 </html>

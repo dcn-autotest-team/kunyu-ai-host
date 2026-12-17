@@ -119,6 +119,19 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await event(response), ("done", {}))
         self.assertEqual(self.calls[-1]["messages"][1:], messages)
 
+    async def test_continuous_followup_uses_natural_pause_before_model_finishes(self):
+        first = ["好的。", "分三步。", "先把下午14:30要用的材料准备好，"]
+        self.chunks = list("".join(first))
+        self.tail = ["再核对1,500份记录，确保没有漏项。"]
+        body = {**relay.MSG, "reply_mode": "continuous"}
+        async with self.session.post(self.path, headers=self.headers, json=body) as response:
+            for part in first:
+                self.assertEqual(await asyncio.wait_for(event(response), 2), ("sentence", {"text": part}))
+            self.assertFalse(self.hold.is_set())
+            self.hold.set()
+            self.assertEqual(await event(response), ("sentence", {"text": self.tail[0]}))
+            self.assertEqual(await event(response), ("done", {}))
+
     async def test_before_eof_private_relay_and_clean_thinking(self):
         async with await self.turn() as response:
             self.assertEqual(response.status, 200)

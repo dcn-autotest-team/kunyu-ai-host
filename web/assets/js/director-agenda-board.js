@@ -6,6 +6,7 @@
   const KINDS = {fixed: '数字人主持', human: '嘉宾发言', break: '茶歇', qa: '受控问答', buffer: '机动'};
   const POLL_MS = 4000;
   const LIVE = ['discussing', 'closing'];
+  const REVIEWED_NOTICE = '已核对主持进度，未重播。请确认现场画面和声音。';
 
   // Switching to Materials remounts the board, but must never free an in-flight take.
   // One director workspace owns the request, independently of the visible tab.
@@ -355,7 +356,7 @@
         rejected=item;remember(null);
         const now=cues()[index()];
         if(now && selectedId()===item.from_cue_id && snap.from===item.to_cue_id)opts.onSelect?.(now,true);
-        problem='已核对主持进度，未重播。请确认现场画面和声音。';
+        problem=REVIEWED_NOTICE;
       }catch(_){ /* Keep the check action available. */ }
       finally{checking=false;render();}
     }
@@ -475,6 +476,7 @@
           snap.key && ctx?.meeting_key===snap.key && !wait && !checking && !needsCheck());
         const aligned=editable && selectedId()===cue.id;
         return {cue,rundown:ctx?.rundown_id||'',next:valid?liveNext(list,i):null,aligned,
+          reviewedCue:snap.ok&&snap.live&&problem===REVIEWED_NOTICE?cue?.id:null,
           align:editable && !aligned ? ()=>{
             if(destroyed || snap.from!==cue.id || snap.key!==ctx.meeting_key || cues()[index()]!==cue)return false;
             opts.onSelect?.(cue,true); // edit() saves the draft keyed by the old cue.

@@ -78,7 +78,7 @@
             padding: 10px var(--stage-pad);
             display: flex; align-items: center; gap: 14px;
         }
-        .brand { border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; border-radius: 8px; transition: opacity .15s ease; }
+        .brand { border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; min-height: 44px; border-radius: 8px; transition: opacity .15s ease; }
         .brand:hover { opacity: .82; }
         .brand:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 4px; }
         .brand img { height: 29px; width: auto; display: block; }
@@ -90,7 +90,7 @@
             width: 102px;
             height: auto;
         }
-        html[data-theme="dark"] .brand { min-height: 34px; }
+        html[data-theme="dark"] .brand { min-height: 44px; }
         .brand-divider { width: 1px; height: 22px; flex: none; }
         .brand-product { font-size: 13px; line-height: 1.25; white-space: nowrap; }
         html[data-theme] .site-header .brand-product { color: var(--kt-text-2) !important; }
@@ -98,7 +98,7 @@
         .nav-menu { position: relative; }
         .nav-trigger {
             display: inline-flex; align-items: center; justify-content: center;
-            width: 38px; height: 38px; min-height: 38px;
+            width: 44px; height: 44px; min-height: 44px;
             padding: 0; border: 1px solid var(--kt-border); border-radius: 11px;
             background: var(--kt-surface-2); color: var(--kt-text-2);
             cursor: pointer; font-size: 13px; line-height: 1.4;
@@ -1024,7 +1024,7 @@
         }
         .cd-sub .cd-dot { color: var(--kt-text-4); opacity: .55; }
         .cd-close {
-            width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+            width: 44px; height: 44px; flex: none; display: grid; place-items: center;
             border: 1px solid var(--kt-border); border-radius: 9px;
             background: var(--kt-surface-2); color: var(--kt-text-2); cursor: pointer;
             transition: color .15s ease, border-color .15s ease, background .15s ease;
@@ -1358,7 +1358,7 @@
             /* 轮播圆点补到 44×44 命中区（#351）；自定义封面很多时允许按需收窄，
                不吃掉主按钮的宽度（3 张内置封面时仍是 44×44）。 */
             .cover-dots { min-width: 0; flex: 0 1 auto; }
-            .cover-dot { width: 44px; height: 44px; flex: 0 1 44px; min-width: 20px; }
+            .cover-dot { width: 44px; height: 44px; flex: 0 0 44px; min-width: 44px; }
         }
         /* 320 档（iPhone SE）：五个入口 + 一行字标仍要排在一行，语音入口按需截断。 */
         @media (max-width: 370px) {
@@ -1380,7 +1380,7 @@
                 min-height: clamp(44px, 2.4vh, 84px);
             }
             .cover-meta { font-size: clamp(12px, .6vw, 24px); }
-            .cover-dot { width: clamp(26px, 1.7vw, 68px); height: clamp(42px, 2.6vh, 96px); }
+            .cover-dot { width: clamp(44px, 1.7vw, 68px); height: clamp(44px, 2.6vh, 96px); }
             .cover-dot::before { width: clamp(6px, .45vw, 18px); height: clamp(6px, .45vw, 18px); }
             .cover-dot[aria-selected="true"]::before { width: clamp(20px, 1.4vw, 56px); }
             .stage-foot { font-size: clamp(12px, .6vw, 20px); }
@@ -1678,10 +1678,14 @@
 /* #458 桌面档：发言记录抽屉的搜索框补到 44 命中高度（关闭按钮由共享基线外扩）。 */
 @media (min-width: 821px) {
     #captionSearch { height: 44px; }
+    /* #566：首页顶栏语音入口真实命中高度 36 → 44。 */
+    #homeVoiceStart { min-height: 44px; }
     /* 待机画面轮播圆点：真正的命中盒涨到 44×44，可见圆点仍是 6px（::before），
-       间距补到 8px，相邻命中区不重叠。 */
+       间距补到 8px，相邻命中区不重叠。圆点不参与 flex 收缩，否则 1440 下会被挤到 40。 */
     .cover-dots { gap: 8px; }
-    .cover-dot { width: 44px; height: 44px; }
+    .cover-dot { width: 44px; height: 44px; min-width: 44px; flex: none; }
+    /* 大屏资料侧栏关闭键：侧栏有 0.985 缩放，46px 布局盒保证 DOMRect ≥44。 */
+    :is(.bigscreen-sidebar, .stage-sidebar, .host-sidebar) .ss-close { width: 46px; height: 46px; }
 }
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
@@ -1955,7 +1959,7 @@
         </button>
     </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261217-steady-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
     <div class="meeting-phase-card">
@@ -2275,7 +2279,96 @@ function restoreAudienceStandby() {
     syncBigscreenVideo();
 }
 
+function pictureInPictureActive(video) {
+    return !!video && (document.pictureInPictureElement === video
+        || video.webkitPresentationMode === 'picture-in-picture');
+}
+
+function videoPlaybackLikely(video) {
+    return !!video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused;
+}
+
+function videoAdvancingSince(video, startedAt) {
+    return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+// 客户端 ICE 现场：只用于失败诊断，不影响主链路。
+const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
+    gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+function safeIceUrl(value) {
+    return String(value || '').replace(/\/\/[^@/]*@/, '//');
+}
+function resetIceDiagnostics(servers) {
+    Object.assign(iceDiag, {peer: null, candidate_types: {}, candidates: [], urls: [],
+        gathering_state: '', ice_state: '', conn_state: '', postedAt: 0});
+    for (const server of (servers || [])) {
+        const values = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+        for (const value of values) if (value) iceDiag.urls.push(safeIceUrl(value));
+    }
+    iceDiag.urls = iceDiag.urls.filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
+}
+function trackIceDiagnostics(peer) {
+    if (!peer) return;
+    iceDiag.peer = peer;
+    const sync = () => {
+        iceDiag.gathering_state = peer.iceGatheringState || '';
+        iceDiag.ice_state = peer.iceConnectionState || '';
+        iceDiag.conn_state = peer.connectionState || '';
+    };
+    peer.addEventListener('icecandidate', event => {
+        const candidate = event.candidate;
+        if (!candidate) return;
+        const raw = String(candidate.candidate || '');
+        const type = (raw.match(/ typ ([a-z]+)/i) || [])[1] || 'unknown';
+        iceDiag.candidate_types[type] = (iceDiag.candidate_types[type] || 0) + 1;
+        if (iceDiag.candidates.length < 40) iceDiag.candidates.push({
+            type, address: candidate.address || '', port: candidate.port || null,
+            protocol: candidate.protocol || '',
+        });
+        sync();
+    });
+    for (const type of ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange'])
+        peer.addEventListener(type, sync);
+    sync();
+}
+function iceDiagnosticsSnapshot() {
+    const peer = iceDiag.peer;
+    if (peer) {
+        iceDiag.gathering_state = peer.iceGatheringState || iceDiag.gathering_state;
+        iceDiag.ice_state = peer.iceConnectionState || iceDiag.ice_state;
+        iceDiag.conn_state = peer.connectionState || iceDiag.conn_state;
+    }
+    return {
+        candidate_types: iceDiag.candidate_types,
+        candidates: iceDiag.candidates.slice(0, 40),
+        ice_state: iceDiag.ice_state, gathering_state: iceDiag.gathering_state,
+        conn_state: iceDiag.conn_state, urls: iceDiag.urls,
+    };
+}
+function iceFailureLine() {
+    const counts = iceDiag.candidate_types;
+    if (!counts.relay && !counts.host && !iceDiag.ice_state) return '';
+    return `候选：relay=${counts.relay || 0} host=${counts.host || 0} · ICE=${iceDiag.ice_state || 'unknown'}`;
+}
+function postIceFailure() {
+    const now = performance.now();
+    if (now - iceDiag.postedAt < 3000) return;
+    iceDiag.postedAt = now;
+    const diagnostics = iceDiagnosticsSnapshot();
+    fetch('/api/host/webrtc-stats', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            sessionid: typeof sessionid !== 'undefined' ? sessionid : null,
+            connection_state: diagnostics.conn_state, diagnostics,
+        }),
+        keepalive: true,
+    }).catch(() => {});
+}
+
+
 function failOpening(message) {
+    const diagLine = iceFailureLine();
+    if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
+    postIceFailure();
     clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
     drivingState = 'error';
     clearInterval(_openingTicker); _openingTicker = null;
@@ -2961,20 +3054,34 @@ function stageHasProgrammePixels(video) {
         video.videoWidth > 2 && video.videoHeight > 2 &&
         !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
 }
+// Firefox reports zero quality counters for a playing MediaStream. Use the
+// active compositor's own counter, scoped to this exact receiver and surface.
+function sameStageFrameTarget(s, video) {
+    return !!s && s.video === video && s.stream === video.srcObject && s.link === pc &&
+        s.generation === connectSeq && s.sid === sessionid && s.remote === _remoteVideoStream &&
+        s.mode === drivingState && s.connection === connState &&
+        s.width === video.videoWidth && s.height === video.videoHeight &&
+        s.track === s.stream.getVideoTracks().find(t => t.readyState === 'live' && !t.muted);
+}
+function stagePresentedFrameCount(video) {
+    const s = stageFrameWatch;
+    return sameStageFrameTarget(s, video) && s.observed && video === activeStageVideo() &&
+        video.srcObject === _remoteVideoStream && connState === 'connected' && drivingState === 'live' &&
+        stageHasProgrammePixels(video) && stageSurfaceCanPresent(video) ? s.composited : 0;
+}
 function stagePresentedFrameAgeMs() {
     const s = stageFrameWatch, video = activeStageVideo();
     // PPT and fullscreen transitions can retire the observer just after the
     // 2 s watchdog tick. Re-arm it on demand before the 1.8 s output deadline;
     // only a subsequent compositor callback can prove the new surface.
-    if (!s || s.video !== video || s.stream !== video?.srcObject) {
+    if (!sameStageFrameTarget(s, video) || !stageHasProgrammePixels(video) || !stageSurfaceCanPresent(video)) {
+        resetStageFrameWatch();
         if (!manualDisconnect && connState === 'connected' && drivingState === 'live' &&
             video?.srcObject === _remoteVideoStream && stageHasProgrammePixels(video) &&
             typeof video.requestVideoFrameCallback === 'function') visibleStageVideoStalled();
         return null;
     }
-    if (!s.observed
-        || !stageSurfaceCanPresent(s.video) || s.video.paused || s.video.ended
-        || !s.stream?.getVideoTracks?.().some(track => track.readyState === 'live')) return null;
+    if (!s.observed) return null;
     return Math.max(0, Math.round(performance.now() - s.at));
 }
 function visibleStageVideoStalled() {
@@ -2989,21 +3096,39 @@ function visibleStageVideoStalled() {
         return false;  // 不把「还没有首帧」误判为播放中冻结，避免重拨风暴
     }
     const now = performance.now();
-    if (!stageFrameWatch || stageFrameWatch.video !== video || stageFrameWatch.stream !== video.srcObject) {
+    if (!sameStageFrameTarget(stageFrameWatch, video)) {
         resetStageFrameWatch();
-        stageFrameWatch = {video, stream: video.srcObject, at: now, count: null, callback: null, observed: false};
+        stageFrameWatch = {video, stream: video.srcObject, link: pc, generation: connectSeq, sid: sessionid,
+            remote: _remoteVideoStream, mode: drivingState, connection: connState,
+            width: video.videoWidth, height: video.videoHeight,
+            track: video.srcObject.getVideoTracks().find(t => t.readyState === 'live' && !t.muted),
+            at: now, count: null, composited: 0, source: null, callback: null, observed: false};
     }
     const state = stageFrameWatch;
     if (typeof video.requestVideoFrameCallback === 'function') {
         // One observer on the active surface shared by the watchdog and console.
         if (state.callback == null) {
-            const onFrame = () => {
+            const onFrame = (now, meta) => {
                 if (stageFrameWatch !== state) return;
-                if (stageHasProgrammePixels(video)) {
-                    state.observed = true;
-                    state.at = performance.now();
+                if (!sameStageFrameTarget(state, activeStageVideo()) || !stageSurfaceCanPresent(video)) {
+                    resetStageFrameWatch();
+                    return;
                 }
                 state.callback = video.requestVideoFrameCallback(onFrame);
+                if (!stageHasProgrammePixels(video) || !(meta?.width > 2 && meta.height > 2) ||
+                    !Number.isSafeInteger(meta.presentedFrames) || meta.presentedFrames <= state.composited) return;
+                // A relay can keep painting the last image. Require upstream
+                // decoder progress before refreshing the frame timestamp too.
+                if (state.link?.transport === 'https') {
+                    const n = state.link.sourceFrames?.(video);
+                    if (!Number.isSafeInteger(n) || n <= 0 || n <= state.source) return;
+                    const baseline = state.source;
+                    state.source = n;
+                    if (baseline == null) return;  // First count after a switch may be frozen.
+                }
+                state.composited = meta.presentedFrames;
+                state.observed = true;
+                state.at = Number.isFinite(meta.presentationTime) ? Math.min(meta.presentationTime, now) : now;
             };
             state.callback = video.requestVideoFrameCallback(onFrame);
         }
@@ -3474,8 +3599,10 @@ async function start(resumeOnlySid = '') {
     if (iceServers.length) config.iceServers = iceServers;
     let myPc, myChannel;
     try {
+        resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
         myChannel = myPc.createDataChannel('chat');
+        trackIceDiagnostics(myPc);
     } catch (e) {
         if (myPc) { try { myPc.close(); } catch (_) {} }
         myAbort.abort(); connectAbort = null;
@@ -3525,24 +3652,52 @@ async function start(resumeOnlySid = '') {
             interruptedSid = null;
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
-            if (myPc.connectionState === 'failed' && _answerAppliedAt !== null &&
+            const state = myPc.connectionState;
+            if (state === 'failed' && _answerAppliedAt !== null &&
                 !resumeOnlySid && drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
-            if (myPc.connectionState === 'disconnected' && sessionid) interruptedSid = sessionid;
-            clearSubtitles();
-            updateStatus(false);
-            setSessionId(null);
-            if (myPc.connectionState === 'failed') {
-                // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
-                // （disconnected 可能自动恢复，保持原样不动）
-                if (pc === myPc) pc = null;
-                myAbort.abort();
-                try { myPc.close(); } catch (_) {}
-                _frameGen++;   // 让旧流迟到的首帧回调全部失效
-                failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
-                resetRecording();
+            const videoEl = document.getElementById('video');
+            const playing = () => pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl);
+            const finish = () => {
+                if (myPc !== pc) return;
+                if (state === 'disconnected' && sessionid) interruptedSid = sessionid;
+                clearSubtitles();
+                updateStatus(false);
+                setSessionId(null);
+                if (state === 'failed') {
+                    // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
+                    if (pc === myPc) pc = null;
+                    myAbort.abort();
+                    try { myPc.close(); } catch (_) {}
+                    _frameGen++;   // 让旧流迟到的首帧回调全部失效
+                    failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
+                    resetRecording();
+                }
+                // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
+                scheduleAutoReconnect(state);
+            };
+            // 手机 Safari 画中画/后台/中继抖动时 PC 可能先 failed，但主视频
+            // 仍在出帧；不能直接判“画面没有打开”（#571/#572/#574）。
+            if (playing()) {
+                const startedAt = Number(videoEl.currentTime || 0);
+                const status = document.getElementById('videoStatus');
+                if (status) {
+                    status.classList.remove('is-hiding', 'is-error');
+                    status.classList.add('is-on');
+                }
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                const watch = () => {
+                    if (myPc !== pc) return;
+                    if (pictureInPictureActive(videoEl) || videoAdvancingSince(videoEl, startedAt)) {
+                        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                        setTimeout(watch, 1500);
+                        return;
+                    }
+                    finish();
+                };
+                setTimeout(watch, 1500);
+                return;
             }
-            // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
-            scheduleAutoReconnect(myPc.connectionState);
+            finish();
         }
     });
 
@@ -3931,7 +4086,9 @@ async function beginDisplayMedia() {
             && Array.isArray(window.KUNYU_ICE_SERVERS))
             ? window.KUNYU_ICE_SERVERS : defaultIceServers;
         if (iceServers.length) config.iceServers = iceServers;
+        resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
+        trackIceDiagnostics(myPc);
         // 只收：显式 recvonly 收发器，服务端才能复用同一路节目媒体。
         if (typeof myPc.addTransceiver === 'function') {
             myPc.addTransceiver('video', {direction: 'recvonly'});
@@ -3980,6 +4137,12 @@ async function beginDisplayMedia() {
             return;
         }
         if (state === 'failed' || state === 'closed' || state === 'disconnected') {
+            // 主画面仍在画中画/持续出帧时，PC 状态抖动不能把画面收掉。
+            const videoEl = document.getElementById('video');
+            if (pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl)) {
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                return;
+            }
             // 3/6/12/24→30s 退避重新订阅；会议已结束则不再重试（watcher 也会拦）。
             stopDisplayMedia('pc-' + state, true);
         }
@@ -6083,7 +6246,7 @@ initCaptionUi();
 
 </script>
 
-<script src="assets/js/a924-stage-presenter.js?v=20261216-tai-silver"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261217-programme-plane"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
@@ -6104,7 +6267,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。

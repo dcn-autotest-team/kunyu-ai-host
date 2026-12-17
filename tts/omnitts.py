@@ -22,7 +22,7 @@ import os
 import time
 import io
 import math
-import soundfile as sf
+import struct
 import numpy as np
 import resampy
 import requests
@@ -45,6 +45,9 @@ DEFAULT_SRC_SR = 24000
 # 只有网络碎块小于该值时先攒再重采样。逐碎块独立 resample 会因块边界
 # 丢样本/改变时长（2 样本块只出 1 样本，0.5s 音频会变 0.37s）。
 RESAMPLE_BLOCK = max(64, int(os.getenv("OMNI_TTS_RESAMPLE_BLOCK", "512") or 512))
+
+# 流式 WAV 头最多攒这么多字节；超过还没有 fmt/data 块就按裸 PCM 处理。
+WAV_HEADER_MAX = 4096
 
 # 首包/块间读取上限。旧实现 timeout=120：远端接受连接却不发字节时，TTS 线程
 # 会静默卡 2 分钟才走兜底，用户侧表现为“第一句迟迟不出声”。
@@ -188,6 +191,9 @@ class _FrameWriter:
         self.mode = mode
         self.remainder = np.zeros(0, dtype=np.float32)
         self.started = False
+        # 是否已经出现过非全零样本。全零前导静音（空响应/坏 WAV）一帧都不送，
+        # 避免把“静音”当有效播报；开播后的零块是正常停顿，照常送。
+        self.audible = False
         self.finished = False
         self.frames = 0
         self.audio_samples = 0
@@ -197,8 +203,15 @@ class _FrameWriter:
     def write(self, samples: np.ndarray):
         if samples is None or samples.shape[0] == 0:
             return
-        self.audio_samples += samples.shape[0]
         peak = float(np.max(np.abs(samples)))
+        if not self.audible:
+            if peak <= 0.0:
+                # 全零音频不是有效帧：不送、不记峰值，让上层按“无音频”降级。
+                self.tts._omni_zero_blocks = getattr(
+                    self.tts, "_omni_zero_blocks", 0) + 1
+                return
+            self.audible = True
+        self.audio_samples += samples.shape[0]
         self.peak = max(self.peak, peak)
         self.tts._omni_peak = max(getattr(self.tts, "_omni_peak", 0.0), peak)
         if self.remainder.shape[0] > 0:
@@ -237,14 +250,15 @@ class _FrameWriter:
         if self.finished:
             return
         self.finished = True
+        # 一帧都没送（全零音频/首声前被插话/首声前失败）：不发只有 end
+        # 没有 start 的孤立事件。
+        if not self.started:
+            return
         # 尾部不足一帧：补零成整帧送出，尾部样本不丢；打断时不补。
         if self.remainder.shape[0] > 0 and self.tts.state == State.RUNNING:
             rest = self.remainder
             self.remainder = np.zeros(0, dtype=np.float32)
             self._put(np.pad(rest, (0, self.tts.chunk - rest.shape[0])))
-        # 首声前失败被兜底接管时不能发孤立 end（测试断言该场景零事件帧）。
-        if not self.started and self.tts._omni_failed:
-            return
         ep = {"status": "end", "text": self.text}
         ep.update(self.textevent)
         self.tts.parent.put_audio_frame(
@@ -312,6 +326,7 @@ class OmniTTS(BaseTTS):
         self._omni_failed = False
         self._omni_spoke = False
         self._omni_peak = 0.0
+        self._omni_zero_blocks = 0
         self._omni_down_until = 0.0
 
         logger.info(
@@ -380,6 +395,7 @@ class OmniTTS(BaseTTS):
         self._omni_failed = False
         self._omni_spoke = False
         self._omni_peak = 0.0
+        self._omni_zero_blocks = 0
         try:
             self.stream_tts(
                 self._synthesize(
@@ -402,19 +418,30 @@ class OmniTTS(BaseTTS):
 
         if (not self._omni_failed and not self._omni_spoke
                 and self.state == State.RUNNING):
-            # HTTP 200 但解不出可播帧（空 WAV/极短包）：当作失败走兜底，
-            # 否则用户侧就是“画面在动但没声”。
-            logger.error("OmniTTS produced no playable audio")
+            # HTTP 200 但解不出可播帧：空 WAV/极短包/全零音频。全零样本一帧都
+            # 不播（_FrameWriter 拦截），一律按失败走兜底，不能静默当播报成功。
+            if getattr(self, "_omni_zero_blocks", 0) > 0:
+                logger.error("OmniTTS produced no playable audio (only silent frames)")
+                tts_status.mark_error("语音只输出了静音")
+            else:
+                logger.error("OmniTTS produced no playable audio")
+                tts_status.mark_error("语音未产出可播放音频")
             self._omni_failed = True
 
         if not self._omni_failed:
-            # 主链已吐出帧。只有峰值非静音才清空旧错误；整段静音/全零填充
-            # 不当作成功播报（否则可能一直挂假红条/漏报静音）。
             if tts_status.is_audible_peak(self._omni_peak):
+                # 主链已吐出可听帧，清空旧错误。
                 tts_status.mark_ok()
-            else:
-                logger.warning("OmniTTS produced silent audio (peak=%.4f)", self._omni_peak)
+            elif self._omni_spoke:
+                # 送出的帧全部不可听（近静音）：不当成功播报，也不再继续当有效帧。
+                logger.warning("OmniTTS produced silent audio (peak=%.4f)",
+                               self._omni_peak)
                 tts_status.mark_error("语音只输出了静音")
+                self._omni_failed = True
+            else:
+                # 一帧未送且没失败：首声前被插话/换会话打断。不是静音故障，
+                # 不报错、不冷却兜底（否则后续句会被错误降级）。
+                logger.info("OmniTTS interrupted before first sound; nothing played")
             return
         # 服务失败后冷却 60s，期间不再让每句都付一次超时。
         self._omni_down_until = time.time() + FAILOVER_COOLDOWN
@@ -426,10 +453,9 @@ class OmniTTS(BaseTTS):
             return
         logger.warning("OmniTTS failed before any audio; switching to fallback")
         self._use_fallback(msg)
-        # 兜底成功会由 kuntai 内部 mark_ok 清空；兜底也失败则保留错误，
-        # 由 runner.status 的 tts_error 在页面上显性化。
-        if tts_status.last_error() is None:
-            tts_status.mark_error("主语音与兜底全部失败，未播出音频")
+        # 兜底成功由 kuntai 内部 mark_ok 清空（last_error=None 即成功）；兜底
+        # 也失败时由它自己写具体错误（含“主语音与兜底全部失败”）。旧写法在
+        # last_error 为 None（=成功）时还补一条“全部失败”，会把成功兜底误报。
 
     def _voice_switch_reason(self) -> str:
         from tts import status as tts_status
@@ -534,16 +560,26 @@ class OmniTTS(BaseTTS):
                 yield chunk
             if not got_audio:
                 # HTTP 200 但零字节：不能当作“已经播完”，否则整句静音。
-                logger.error("OmniTTS returned no audio bytes")
-                self._omni_failed = True
+                # 首声前被插话时同样零字节，但那是打断，不是服务故障。
+                if getattr(self, "state", State.RUNNING) == State.RUNNING:
+                    logger.error("OmniTTS returned no audio bytes")
+                    self._omni_failed = True
+                else:
+                    logger.info("OmniTTS interrupted before first byte; no failure")
 
         except requests.exceptions.Timeout:
-            logger.error("OmniTTS request timeout (connect=%ss read=%ss)",
-                         CONNECT_TIMEOUT, READ_TIMEOUT)
-            self._omni_failed = True
-        except Exception:
-            logger.exception("OmniTTS synthesize error")
-            self._omni_failed = True
+            if getattr(self, "state", State.RUNNING) == State.RUNNING:
+                logger.error("OmniTTS request timeout (connect=%ss read=%ss)",
+                             CONNECT_TIMEOUT, READ_TIMEOUT)
+                self._omni_failed = True
+            else:
+                logger.info("OmniTTS interrupted; read timeout ignored")
+        except Exception as e:  # noqa: BLE001
+            if getattr(self, "state", State.RUNNING) == State.RUNNING:
+                logger.exception("OmniTTS synthesize error")
+                self._omni_failed = True
+            else:
+                logger.info("OmniTTS interrupted; stream error ignored: %s", e)
         finally:
             # stream=True 的响应必须显式关闭，否则提前返回/超时会漏连接。
             if res is not None:
@@ -586,25 +622,92 @@ class OmniTTS(BaseTTS):
         return True
 
     @staticmethod
-    def _wav_header_rate(chunk: bytes) -> int | None:
-        """从 WAV 头解析采样率；头不完整时返回 None。"""
-        if len(chunk) < 28 or chunk[:4] != b"RIFF":
+    def _wav_header_info(chunk: bytes):
+        """解析（可能还在到达中的）WAV 头，返回 (fmt, data_off, data_size)。
+
+        fmt = (encoding, channels, rate, block_align, bits)。按块结构走，
+        不用 RIFF/data 声明的长度做截断依据：流式 WAV 的 data 长度常是
+        0xFFFFFFFF 或 0，只能按实际到达字节解码。头还定位不到 data 时返回
+        None（调用方继续攒）。
+        """
+        if len(chunk) < 12 or chunk[:4] != b"RIFF" or chunk[8:12] != b"WAVE":
             return None
-        try:
-            return int.from_bytes(chunk[24:28], "little")
-        except Exception:
-            return None
+        fmt = None
+        pos = 12
+        while pos + 8 <= len(chunk):
+            kind = chunk[pos:pos + 4]
+            size = int.from_bytes(chunk[pos + 4:pos + 8], "little")
+            body = pos + 8
+            if kind == b"fmt ":
+                if len(chunk) < body + 16:
+                    return None
+                enc, ch, rate, _avg, align, bits = struct.unpack_from(
+                    "<HHIIHH", chunk, body)
+                fmt = (enc, ch, rate, align, bits)
+            elif kind == b"data":
+                if fmt is None:
+                    return None
+                return fmt, body, size
+            if size in (0, 0xFFFFFFFF):
+                return None  # 未知/空长度块之后无法继续走，视为头未完整
+            pos = body + size + (size % 2)
+        return None
+
+    @staticmethod
+    def _decode_pcm(raw: bytes, fmt) -> tuple[np.ndarray, int]:
+        """按 WAV fmt 把整帧对齐的字节解成 float32 [-1,1]。
+
+        返回（样本, 已消费字节数）。尾部不足一帧的字节留给调用方，下一块补上；
+        对不支持/未知布局退化为 int16（记录警告），绝不按声明长度补零。
+        """
+        enc, channels, bits = int(fmt[0]), max(1, int(fmt[1])), int(fmt[4])
+        if enc == 1 and bits in (8, 16, 24, 32):
+            width = bits // 8
+        elif enc == 3 and bits in (32, 64):
+            width = bits // 8
+        else:
+            width = 2
+            logger.warning("OmniTTS: unsupported WAV layout enc=%s bits=%s; "
+                           "decoding as int16", enc, bits)
+        frame = width * channels
+        usable = (len(raw) // frame) * frame
+        raw = raw[:usable]
+        if usable <= 0:
+            return np.zeros(0, dtype=np.float32), 0
+        if enc == 3 and bits == 32:
+            stream = np.frombuffer(raw, dtype="<f4").astype(np.float32)
+        elif enc == 3 and bits == 64:
+            stream = np.frombuffer(raw, dtype="<f8").astype(np.float32)
+        elif enc == 1 and bits == 8:
+            stream = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
+                      - 128.0) / 128.0
+        elif enc == 1 and bits == 24:
+            b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+            v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+            v = np.where(v >= 0x800000, v - 0x1000000, v)
+            stream = v.astype(np.float32) / 8388608.0
+        elif enc == 1 and bits == 32:
+            stream = (np.frombuffer(raw, dtype="<i4").astype(np.float32)
+                      / 2147483648.0)
+        else:
+            stream = (np.frombuffer(raw, dtype="<i2").astype(np.float32)
+                      / 32768.0)
+        if channels > 1:
+            stream = stream.reshape(-1, channels)[:, 0]
+        return stream, usable
 
     def _iter_pcm16k(self, audio_stream) -> Iterator[np.ndarray]:
         """把网络字节流解码成 16k float32 样本块（每句独立状态）。
 
-        自动检测 WAV/PCM：首块若为 WAV 则用 soundfile 解码（允许流式截断），
-        否则按 int16 裸 PCM 处理；输出采样率与项目标准 16kHz 不同时重采样。
+        自动检测 WAV/PCM：首块若为 WAV 则按头里的 fmt 解 PCM（流式 WAV 的
+        data 长度常是 0xFFFFFFFF/0，一律按实际到达字节解到 EOF）；否则按
+        int16 裸 PCM 处理。输出采样率与项目标准 16kHz 不同时重采样。
         碎块先攒够 RESAMPLE_BLOCK 再重采样，避免块边界丢样本/改变时长。
         """
         src_pending = np.zeros(0, dtype=np.float32)  # 源采样率下待重采样的残块
-        pcm_carry = b""                               # 裸 PCM 奇数字节残块
-        wav_sr = None                                 # WAV 文件中的实际采样率
+        pcm_carry = b""                               # 未对齐到整帧的残块
+        bare_fmt = (1, 1, self.src_sr, 2, 16)         # 裸 PCM 按 int16
+        wav_fmt = None                                # WAV 头声明的真实格式
         src_rate = self.src_sr
         # 格式判定：HTTP 分包可能让首块不足 4 字节，WAV 头也可能被拆开。
         # 先攒到能判定格式/WAV 头完整（含 data 标记）再解码，避免把半截头当 PCM。
@@ -626,62 +729,54 @@ class OmniTTS(BaseTTS):
                     if not wav_mode:
                         wav_header_ready = True
                 if wav_mode and not wav_header_ready:
-                    data_pos = header_pending.find(b"data")
-                    # 必须有 data 标记以及其后的 4 字节长度字段，soundfile 才能
-                    # 识别数据块（只收齐 "data" 四个字母会报 No 'data' chunk marker）。
-                    if data_pos >= 0 and len(header_pending) >= data_pos + 8:
+                    if self._wav_header_info(header_pending) is not None:
                         wav_header_ready = True
-                    elif len(header_pending) < 4096:
+                    elif len(header_pending) < WAV_HEADER_MAX:
                         continue  # WAV 头还没收全
                     else:
+                        # 头里没有可走的 fmt/data 块：当裸 PCM 处理，不丢整条流。
+                        logger.warning(
+                            "OmniTTS: WAV header unparsable in %d bytes; "
+                            "decoding stream as bare PCM", len(header_pending))
+                        wav_mode = False
                         wav_header_ready = True
                 if not wav_header_ready:
                     continue
                 chunk = header_pending
                 header_pending = b""
 
+            from_header = False
             if wav_mode and not wav_decoded:
-                # WAV 格式（含文件头），用 soundfile 解码（允许流式截断）。
-                # 先定位 data 块起点，头块只把完整样本交出去；数据区里
-                # 未对齐的尾巴字节留给后续裸 PCM 路径，否则 sf.read 截断
-                # 半个样本 + pcm_carry 再补一个字节，会丢 1 样本且整体错位。
-                data_pos = chunk.find(b"data")
-                data_start = data_pos + 8 if data_pos >= 0 else len(chunk)
-                consumed = data_start
-                stream = np.zeros(0, dtype=np.float32)
-                audio_bytes = chunk[data_start:]
-                usable = len(audio_bytes) // 2 * 2
-                if usable:
-                    stream = (np.frombuffer(audio_bytes[:usable], dtype=np.int16)
-                              .astype(np.float32) / 32768.0)
-                    consumed = data_start + usable
-                wav_decoded = True
-                wav_sr = None
-                with io.BytesIO(chunk) as buf:
-                    try:
-                        _, wav_sr = sf.read(buf, dtype='float32', always_2d=False)
-                    except Exception:
-                        wav_sr = None
-                if not wav_sr:
-                    wav_sr = self._wav_header_rate(chunk) or self.src_sr
-                src_rate = wav_sr
-                # 头块尾部未成样本的字节交给后续裸 PCM 块。
-                pcm_carry = chunk[consumed:] if len(chunk) > consumed else b""
-                stream = stream if stream.ndim == 1 else stream[:, 0]
-                logger.info(f"OmniTTS: WAV decoded, sr={wav_sr}, "
-                            f"frames={len(stream)}")
-            else:
-                # 裸 PCM: int16 → float32（WAV 头之后的块也走这里）
-                raw = pcm_carry + chunk
-                if len(raw) % 2:
-                    pcm_carry = raw[-1:]
-                    raw = raw[:-1]
+                info = self._wav_header_info(chunk)
+                if info is None:
+                    logger.warning("OmniTTS: WAV header not walkable; "
+                                   "decoding stream as bare PCM")
+                    wav_mode = False
                 else:
-                    pcm_carry = b""
-                if not raw:
-                    continue
-                stream = (np.frombuffer(raw, dtype=np.int16)
-                            .astype(np.float32) / 32768.0)
+                    wav_fmt, data_off, declared = info
+                    # 流式 WAV 的 data 长度常是 0xFFFFFFFF/0：只按实际字节解，
+                    # 不用声明长度/文件长度截断，也不用整包 soundfile 猜格式。
+                    stream, consumed = self._decode_pcm(chunk[data_off:], wav_fmt)
+                    pcm_carry = chunk[data_off + consumed:]
+                    src_rate = int(wav_fmt[2]) or self.src_sr
+                    wav_decoded = True
+                    from_header = True
+                    logger.info(
+                        "OmniTTS: WAV streamed, sr=%d, enc=%s, channels=%s, "
+                        "bits=%s, data_size=%s, first_frames=%d",
+                        src_rate, wav_fmt[0], wav_fmt[1], wav_fmt[4],
+                        "stream" if declared in (0, 0xFFFFFFFF) else declared,
+                        len(stream))
+
+            if (wav_mode and wav_decoded and not from_header) or not wav_mode:
+                # 头之后的块 / 非 WAV 裸 PCM：整块按已知 fmt（或 int16）解。
+                fmt = wav_fmt if (wav_mode and wav_decoded) else bare_fmt
+                raw = pcm_carry + chunk
+                stream, consumed = self._decode_pcm(raw, fmt)
+                pcm_carry = raw[consumed:]
+
+            if stream.shape[0] == 0:
+                continue
 
             if src_rate != self.sample_rate:
                 if src_pending.shape[0] == 0 and stream.shape[0] >= RESAMPLE_BLOCK:

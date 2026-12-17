@@ -319,6 +319,11 @@
         const lastFrame = readLastFrameAt();
         const age = lastFrame ? Math.max(0, Math.round(Date.now() - lastFrame)) : null;
         const conn = readConnState();
+        // Firefox MediaStream: a zero decoder counter may coexist with real
+        // compositor callbacks. No active frame evidence means no fallback.
+        if (!frames && age !== null && typeof window.stagePresentedFrameCount === 'function') {
+            frames = window.stagePresentedFrameCount(video);
+        }
         return {
             width: width,
             height: height,
