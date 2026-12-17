@@ -4924,6 +4924,7 @@ async function prepareStart() {
 }
 
 async function startLoopback(retried = false) {
+    prefetchAgenda();
     if (starting) return;
     if (!sessionid && baselineMode) return showError('请先点「连接画面」');
     const newBound = boundRundown && !liveMeeting && !meetingInstance;
@@ -5103,6 +5104,7 @@ async function startLoopback(retried = false) {
 }
 
 async function startPlaybackOnly() {
+    prefetchAgenda();
     if (starting) return;
     if (!sessionid) return showError('请先点「连接画面」');
     if (liveMeeting) return showError('会议已经在进行。');
