@@ -44,6 +44,12 @@
     for(const event of ['inactive','addtrack','removetrack'])stream.addEventListener(event,align,options);
     for(const event of ['ended','mute','unmute'])track?.addEventListener(event,align,options);
   }
+  function liveProgramme(v){
+    if(typeof stageHasProgrammePixels==='function')return stageHasProgrammePixels(v);
+    const track=videoTrack(v);
+    return !!v&&v.readyState>=2&&!v.paused&&!v.ended&&v.videoWidth>=16&&v.videoHeight>=16
+      &&!!track&&track.readyState==='live'&&!track.muted&&track.enabled;
+  }
   function measured(v){if(!v||document.hidden||v.paused||v.ended)return false;
     if(typeof stageHasProgrammePixels==='function'&&!stageHasProgrammePixels(v))return false;
     const track=videoTrack(v);
@@ -249,6 +255,11 @@
   function align(){
     const v=currentVideo();
     if(!selected()||!hostScene()){watchSource(null);detach();return}
+    // 视频已经有真实节目帧时，直接让 video 显示；不透明的黑底台标平面
+    // 不能盖在已连接的小泰画面上（#571/#572/#574）。
+    if(v && liveProgramme(v)){
+      watchSource(v);detach();return
+    }
     watchSource(v);
     if(!measured(v)){detach();return}
     const b=v.getBoundingClientRect(),parent=v.parentElement.getBoundingClientRect();
