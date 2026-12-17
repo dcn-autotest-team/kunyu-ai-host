@@ -6,9 +6,10 @@ miss 时的“准备中”提示，不用删提示的方式掩盖等待。
 | 界面 | 等待文案/触发条件 | 当前位置 | 预取处理 |
 |---|---|---|---|
 | 编导台 · 临时播报预设 | 点“预设”后显示“正在准备语音，尚未播出”，等待 `/api/show/stage-audio/preset` | `web/console-next.html` 3225、`web/assets/js/console-rehearsal.js` 566 | 打开弹窗即后台 `prepareStageNotice()`；已命中时点击不再先显示准备中，仍 miss 才显示 |
-| 编导台 · 固定开场/收尾 | 固定台词 miss 时首声等待 | `web/assets/js/console-rehearsal.js` 643 | `rehearsal` 开启时 `GET /api/show/fixed-cache`，empty/partial 再 `POST /api/show/fixed-cache/prewarm`；失败不阻塞 |
+| 编导台 · 固定开场/收尾 | 固定台词 miss 时首声等待 | `web/assets/js/console-rehearsal.js` 657 | `rehearsal` 开启时 `GET /api/show/fixed-cache`，empty/partial 再 `POST /api/show/fixed-cache/prewarm`；失败不阻塞 |
+| 编导台 · 动态彩排台词（下 3 条） | 开场后的环节串词 miss 时首声等待 | `web/assets/js/console-rehearsal.js` 586/658 | `POST /api/show/prewarm-agenda {count:3}` 后台排队；API 未部署时 404 被 catch，不阻塞 |
 | 本机彩排 tutorial | 页面只播放静态 3.28s 样音/本地文案；CSP `connect-src: none`，没有后端 TTS | `web/console-rehearsal.html` 1–17 | 不预取、无网络等待；不要把静态样音算作合成命中 |
-| 主持台 · 固定开场/收尾 | 开始听会时固定台词 miss | `web/host.html` 2939、7620 | 进入主持页后台 `GET fixed-cache`，empty/partial 触发一次 prewarm；不阻塞连接/开会 |
+| 主持台 · 固定开场/收尾 + 动态台词 | 开始听会时固定/下一环节台词 miss | `web/host.html` 2939、2958、7636 | 进页后台 GET fixed-cache/prewarm，并 POST `prewarm-agenda {count:3}`；失败不阻塞 |
 | 编导台 · 开场前本机试听（#615） | 试听样音是静态 3.28s WAV，不合成 | `web/console-next.html` 1399–1407 | 无合成等待；保留本机播放状态 |
 | 首页语音 / 编导台临时播报 / 管理台合成 | “正在准备语音…”/“正在生成语音…”来自用户输入或模型回答的 TTS，文本不可预知 | `web/assets/js/home-voice-chat.js` 1154/1215/1436/1449；`web/console-next.html` 3035、3249 | 不预取；只有 miss 时显示，避免假装已经准备好 |
 

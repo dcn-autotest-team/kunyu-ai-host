@@ -2954,6 +2954,19 @@ async function prefetchFixedCache() {
         }
     } catch (_) { /* 预取失败不阻塞主持流程 */ }
 }
+let agendaPrefetched = false;
+async function prefetchAgenda() {
+    if (agendaPrefetched) return;
+    agendaPrefetched = true;
+    const auth = window.KunyuControlToken?.get() || '';
+    const headers = {...(auth ? {'X-Control-Token': auth} : {}), 'Content-Type': 'application/json'};
+    try {
+        await fetch('/api/show/prewarm-agenda', {
+            method: 'POST', headers, body: JSON.stringify({count: 3}),
+            keepalive: true, cache: 'no-store',
+        });
+    } catch (_) { /* 404/会议中/失败都不阻塞主持流程 */ }
+}
 async function loadProgrammeVoice() {
     const el = document.getElementById('hostVoiceApplied');
     try {
@@ -7620,6 +7633,7 @@ if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
 prefetchFixedCache();
+prefetchAgenda();
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadProgrammeVoice();
