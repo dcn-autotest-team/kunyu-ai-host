@@ -3186,6 +3186,7 @@ function drawFrameBuffer(buffer) {
         bitmap.close?.();
         _frameFallback.lastFrameAt = performance.now();
         _frameFallback.wsFrameAt = _frameFallback.lastFrameAt;
+        updateFrameBadge();
     }).catch(() => {});
 }
 function startFrameWs() {
@@ -3201,6 +3202,7 @@ function startFrameWs() {
                 const meta = JSON.parse(event.data);
                 if (meta?.source) _frameFallback.source = String(meta.source);
                 if (meta?.fps) _frameFallback.fps = Number(meta.fps);
+                updateFrameBadge();
             } catch (_) {}
             return;
         }
@@ -3241,6 +3243,14 @@ function frameFallbackCopy(delayed, audioAvailable, source, fps) {
     return '低带宽 · ' + rate + ' · 非实时'
         + (source ? ' · 来源：' + source : '') + '（' + audio + '）'
         + (delayed ? ' · 画面延迟' : '');
+}
+function updateFrameBadge() {
+    if (!_frameFallback.active || !_frameFallback.badge) return;
+    const delayed = _frameFallback.lastFrameAt > 0
+        && performance.now() - _frameFallback.lastFrameAt > 3000;
+    const audio = _lowAudio.connected || !!document.getElementById('audio')?.srcObject;
+    _frameFallback.badge.textContent = frameFallbackCopy(
+        delayed, audio, _frameFallback.source, _frameFallback.fps);
 }
 function startFrameFallback() {
     if (_frameFallback.active) return;
