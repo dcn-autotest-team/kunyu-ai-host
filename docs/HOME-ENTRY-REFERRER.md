@@ -29,13 +29,18 @@
 
 ## 诊断
 
-`KUNYU_ENTRY_DEBUG=1` 时，每次入口检查输出恰好一行 WARNING：
+入口检查每次输出至多一行 `home_chat_entry`，**级别按结果区分**：
+
+- **放行**：`INFO`，默认不出（`KUNYU_ENTRY_DEBUG=1` 时才输出），避免每次打开首页
+  都刷 `WARNING`；
+- **拒绝**（`403 home_entry_required` / `401` 控制令牌失败 / `403 device_not_enabled`）：
+  恒为 `WARNING`，不需要开 debug 就能定位被拦原因。
 
 ```
-home_chat_entry voice=<1|0> site=<值或-> origin=<origin 或 -> referer=<origin 或 -> cookie=<1|0> allowed=<1|0> ua=<UA 前 60 字>
+home_chat_entry voice=<1|0> site=<值或-> origin=<origin 或 -> referer=<origin 或 -> cookie=<1|0> allowed=<1|0> reason=<home_entry_required|control_token|device_not_enabled|relay|ok> ua=<UA 前 60 字>
 ```
 
-只记 origin 与是否存在，不记完整 URL、query、token、cookie 值；默认关闭。
+只记 origin 与是否存在，不记完整 URL、query、token、cookie 值。
 
 ## 回归
 

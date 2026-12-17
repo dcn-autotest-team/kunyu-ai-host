@@ -743,27 +743,29 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
     return response
 
 
-def _log_entry_decision(request, allowed):
-    """KUNYU_ENTRY_DEBUG=1: exactly one WARNING per entry check.
+def _log_entry_decision(request, allowed, reason="ok"):
+    """One redacted entry line per check: INFO when allowed, WARNING when denied.
 
-    Fixed fields, origin-only Referer: never the full URL, query, token or
-    cookie value. Disabled by default (silent unless the env var is ``1``).
+    Allowed lines stay opt-in (``KUNYU_ENTRY_DEBUG=1``); refusals always log so a
+    refused entry stays diagnosable without turning debug on. Fixed fields,
+    origin-only Referer: never the full URL, query, token or cookie value.
     """
-    if os.environ.get("KUNYU_ENTRY_DEBUG") != "1":
+    if allowed and os.environ.get("KUNYU_ENTRY_DEBUG") != "1":
         return
     raw_origin = (request.headers.get("Origin") or "").strip()
     origin = "null" if raw_origin.lower() == "null" else (http_origin(raw_origin) or "-")
     site = " ".join((request.headers.get("Sec-Fetch-Site") or "").split())[:20] or "-"
     referer = http_origin(request.headers.get("Referer")) or "-"
     ua = " ".join((request.headers.get("User-Agent") or "").split())[:60] or "-"
-    logger.warning(
-        "home_chat_entry voice=%s site=%s origin=%s referer=%s cookie=%s allowed=%s ua=%s",
+    (logger.info if allowed else logger.warning)(
+        "home_chat_entry voice=%s site=%s origin=%s referer=%s cookie=%s allowed=%s reason=%s ua=%s",
         "1" if request.headers.get("X-Kunyu-Voice-Chat") == "1" else "0",
         site,
         origin,
         referer,
         "1" if request.cookies.get(ENTRY_COOKIE) else "0",
         "1" if allowed else "0",
+        reason,
         ua,
     )
 
@@ -858,18 +860,22 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
                 referer=request.headers.get("Referer"),
                 cookie=request.cookies.get(ENTRY_COOKIE),
                 allowed_origins=allowed_entry_origins)
-        _log_entry_decision(request, allowed)
         if not allowed:
+            _log_entry_decision(request, False, "home_entry_required")
             return result(403, reason="home_entry_required", message="请从本站首页开始对话。")
         if await relay_authorized(request):
+            _log_entry_decision(request, True, "relay")
             return None
         if configured_token():
             if not authorized(request):
+                _log_entry_decision(request, False, "control_token")
                 return result(401, message="请先配置本机的控制令牌。")
         else:
             address = peer(request)
             if not address or not any(address in network for network in trusted):
+                _log_entry_decision(request, False, "device_not_enabled")
                 return result(403, reason="device_not_enabled", message="管理员尚未为这台设备开放语音对话。")
+        _log_entry_decision(request, True)
         return None
 
     async def access(request):

@@ -806,7 +806,12 @@
     const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
       conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步。彩排不影响大屏。'}[localStatus];
     const checking=openingCheck?openingCheckCopy(openingCheck):null;
-    text('guideStatus',busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||hint);
+    // Keep the read-only result visible even when the missing screen dictates
+    // a different next action. This is not a receipt for the original audio.
+    const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
+    const checkedTitle=reviewedLive?Array.from(title(cue)):[];
+    const screenHint=reviewedLive?'已核对：'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'，未重播。'+hint:hint;
+    text('guideStatus',busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint);
     show('guideNext',active!=='minutes');
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');

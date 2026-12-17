@@ -63,3 +63,20 @@
    勾选框本身放大到 24px，仍远小于视觉上的 44 按钮。 */
 .agenda-audio label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .agenda-audio input { width: 24px; height: 24px; }
+
+/* #593：桌面档此前只给手机断点补 44，议程页 7 个真实操作仍 28–36px。 */
+@media (min-width: 821px) {
+  .agenda-page-top a,
+  .agenda-live-btn,
+  #agendaVoiceAudition,
+  .kt-flow :is(a, button),
+  .meeting-agenda :is(button, a.btn, summary) {
+    min-height: 44px;
+  }
+  .agenda-page-top a,
+  .agenda-live-btn,
+  #agendaVoiceAudition,
+  .kt-flow :is(a, button) {
+    display: inline-flex; align-items: center;
+  }
+}

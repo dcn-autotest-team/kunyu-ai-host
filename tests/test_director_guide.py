@@ -130,6 +130,10 @@ class Show:
                     return await reply(None, 409)
                 if self.fault == 'timeout':
                     return await reply(None, 504)
+                if self.fault == 'committed-timeout':
+                    self.index += 1
+                    self.rev += 1
+                    return await reply(None, 504)
                 if self.fault == 'unconfirmed':
                     return await reply(dict(advanced=True, stage_confirmed=False))
                 if not self.index:
@@ -1755,3 +1759,20 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [('POST', ADVANCE, '')])
         for failure in ('timeout', 'unconfirmed'):
             await self.matrix(verify, owner='me', live=True, fault=failure)
+
+    async def test_committed_lost_reply_shows_plain_read_only_feedback_with_screen_offline(self):
+        async def verify(show, page):
+            primary=page.locator('#guideNext')
+            await show.click('#guideNext','进入：季度回顾')
+            await expect(primary).to_have_text('核对当前环节')
+            self.assertEqual(show.index,1)
+            show.disconnected=True
+            await page.reload()
+            await show.settled()
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await show.click('#guideNext','核对当前环节')
+            await expect(page.locator('#guideStatus')).to_contain_text('已核对：季度回顾，未重播。')
+            await expect(primary).to_have_text('在本页打开画面')
+            await expect(page.locator('#localStage')).to_have_count(0)
+            self.assertEqual(show.writes,[('POST',ADVANCE,'')])
+        await self.matrix(verify,saved=True,owner='me',live=True,fault='committed-timeout',sizes=[(320,640),(390,844),(1366,768)])
