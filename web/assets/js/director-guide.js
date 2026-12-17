@@ -746,28 +746,44 @@
       if(cancelled&&!full&&focusAvailable()&&!primary.hidden&&!primary.disabled)primary.focus({preventScroll:true});
     }
   }
-  // The shared primary can change from a read-only check to Start while
-  // a finger or mouse button is still down. Only honor a press for this ticket.
-  let pressedOpening=null,pressedLocal=null;
+  // A read-only refresh may turn into a stage write while the button is
+  // held. Bind a pointer/keyboard gesture to the action and its actual cue.
+  let pointerPress=null,keyPress=null;
+  function pressTarget(){
+    const mode=document.body.dataset.guide;
+    if(active!=='board')return JSON.stringify([mode,active]);
+    const v=agendaBoard?.guideView?.(),s=KunyuRehearsal.state;
+    return JSON.stringify([mode,active,v?.action,v?.rundown,v?.cue?.id,v?.next?.id,
+      s?.meeting?.instance_id,s?.meeting?.meeting_key,s?.revision,authority().leaseId]);
+  }
+  const rememberPress=()=>({target:pressTarget(),opening:active==='start'?availability:null,
+    cue:document.body.dataset.guide==='local'?currentCue():null});
   $('guideNext').addEventListener('pointerdown',event=>{
-    if(event.isTrusted&&event.isPrimary&&event.button===0){
-      pressedOpening=active==='start'?availability:null;
-      pressedLocal=document.body.dataset.guide==='local'?{action:active,cue:currentCue()}:null;
-    }
+    if(event.isTrusted&&event.isPrimary&&event.button===0)pointerPress=rememberPress();
   });
-  $('guideNext').addEventListener('pointercancel',()=>{pressedOpening=pressedLocal=null;});
+  $('guideNext').addEventListener('pointercancel',()=>{pointerPress=null;});
+  $('guideNext').addEventListener('keydown',event=>{
+    if(!event.isTrusted||![' ','Enter'].includes(event.key))return;
+    if(event.repeat){event.preventDefault();return;}
+    keyPress=rememberPress();
+  });
+  $('guideNext').addEventListener('blur',()=>{keyPress=null;});
   $('guideNext').onclick=async event=>{
-    const press=pressedOpening,localPress=pressedLocal;pressedOpening=pressedLocal=null;
+    const pointer=window.PointerEvent&&event.isTrusted&&(event.detail>0||!!event.pointerType);
+    const press=pointer?pointerPress:keyPress;
+    if(pointer)pointerPress=null;else keyPress=null;
     const old=active;
     if(full||busy||document.querySelector('dialog[open]'))return;
     sync();
     if(old!==active||$('guideNext').disabled)return;
-    const pointer=window.PointerEvent&&event.isTrusted&&(event.detail>0||!!event.pointerType);
-    if(active==='start'&&pointer&&press!==availability){
+    if(active==='start'&&(pointer||press)&&press?.opening!==availability){
       pending='开场条件刚更新。要开会，请再点一次。';sync();return;
     }
-    // An ended event may replace Stop with Preview while a finger is down.
-    if(pointer&&localPress&&(localPress.action!==active||localPress.cue!==currentCue()))return;
+    if((press&&press.target!==pressTarget())||(pointer&&!press&&active==='board')){
+      if(active==='board'){pending='环节状态已更新，请核对后再点。';sync();}
+      return;
+    }
+    if(press?.cue&&press.cue!==currentCue())return;
     if(active==='example'){samplePlan=true;local('preview');beginAudition();return;}
     if(active==='retryImage'){retryImage();return;}
     if(active==='listen'){beginAudition();return;}
