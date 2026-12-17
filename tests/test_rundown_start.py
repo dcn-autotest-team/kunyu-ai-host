@@ -21,6 +21,7 @@ from host import brain, runner
 from host.audio_capture import SilentSource
 from host.minutes import director as db
 from server import meeting_routes, rehearsal_plan, rundown_start as api, show_routes as show
+from server import show_audio
 from server import frame_source
 from server.meeting_registry import MeetingRegistry
 from server.session_manager import session_manager
@@ -47,6 +48,9 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
             MEETING_DB=str(self.path), HOST_MINUTES_RESUME_DIR="", HOST_MINUTES_DISABLED="0",
             HOST_STATE_RESUME="0", KB_ENABLED="0", HOST_TTS_VOICE=""))
         self.patched(patch.object(brain, "TTS_VOICE", ""))
+        # 隔离音频旁路：audio_source 只看这一路 PCM，别把同进程其它用例的推送算进来。
+        self.audio_tap = show_audio.AudioTap()
+        self.patched(patch.object(show_audio, "SOURCE", self.audio_tap))
         self.runner = runner.HostRunner()
         self.patched(patch.object(runner, "runner", self.runner))
         self.patched(patch.object(brain, "MINUTES_DIR", root))
@@ -259,7 +263,77 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
     async def test_lowband_without_frame_source_still_refuses(self):
         self.state.set_stage_online(False)
         self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
-        self.assertEqual((await self.check())["reason"], "stage_unready")
+        self.assertEqual((await self.check())["reason"], "no_frame_source")
+
+    async def test_lowband_silent_opening_opens_with_frame_source(self):
+        # Live evidence (b620b993, ver 3): first cue kind=fixed, no deck, content empty.
+        self.plan["cues"][1]["content"] = ""
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        self.state.set_stage_online(False)
+        self.assertTrue(self.frame_source.observe(
+            np.zeros((360, 640, 3), dtype=np.uint8)))
+        d = await self.check()
+        self.assertTrue(d["ready"], d)
+        self.assertEqual(d["reason"], "lowband_stage_ok")
+        self.assertFalse(d["audio_source"])
+        post = dict(self.params, plan_version=2, expected_revision=d["expected_revision"],
+                    lease_id=self.owner, actor=self.actor, capture="none", start_token=d["start_token"])
+        status, result = await self.submit(post)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["data"]["mode"], "lowband")
+        self.assertTrue(result["data"]["stage_confirmed"])
+        self.assertEqual(self.runner.brain.agenda[0].get("script", ""), "")
+        # 没有批准台词不等于无声开场：host 走既有兜底话术，仍受同一 dispatch 守卫。
+        self.assertIn("项议程", self.speak.call_args.args[1])
+        self.assertTrue(self.speak.call_args.kwargs["cue_dispatch"]())
+
+    async def test_lowband_silent_opening_still_needs_the_frame_source(self):
+        self.plan["cues"][1]["content"] = ""
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        self.state.set_stage_online(False)
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+        self.assertEqual((await self.check())["reason"], "no_frame_source")
+        self.assert_idle()
+
+    async def test_webrtc_silent_opening_is_still_first_cue(self):
+        self.plan["cues"][1]["content"] = ""
+        await self.save(1)
+        d = await self.check(params=dict(self.params, plan_version="2",
+            plan_sha256=digest(self.plan)))
+        self.assertFalse(d["ready"])
+        self.assertEqual(d["reason"], "first_cue")
+        self.assert_idle()
+
+    async def test_lowband_capability_reports_audio_without_gating(self):
+        self.state.set_stage_online(False)
+        self.assertTrue(self.frame_source.observe(
+            np.zeros((360, 640, 3), dtype=np.uint8)))
+        first = await self.check()
+        self.assertTrue(first["ready"], first)
+        self.assertFalse(first["audio_source"])
+        self.assertTrue(self.audio_tap.observe(
+            np.zeros(show_audio.FRAME_SAMPLES, dtype=np.int16)))
+        second = await self.check()
+        self.assertTrue(second["ready"], second)
+        self.assertTrue(second["audio_source"])
+
+    async def test_lowband_opening_does_not_use_the_first_cue_guard(self):
+        # 低带宽的 ready 只看帧源：首项不是 approved fixed 开场（空台词 + human）
+        # 也照样能开，不再用 first_cue 拒绝。
+        self.plan["cues"][1].update(kind="human", content="")
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        self.state.set_stage_online(False)
+        self.frame_source.observe(np.zeros((360, 640, 3), dtype=np.uint8))
+        d = await self.check()
+        self.assertTrue(d["ready"], d)
+        post = dict(self.params, plan_version=2, expected_revision=d["expected_revision"],
+                    lease_id=self.owner, actor=self.actor, capture="none", start_token=d["start_token"])
+        status, result = await self.submit(post)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["data"]["mode"], "lowband")
 
     async def test_expired_lease_and_changed_host_at_dispatch(self):
         post, _ = await self.ticket()

@@ -46,7 +46,16 @@ def identity(values):
     return dict(rundown_id=rid, plan_version=version, plan_sha256=digest)
 
 
-def read_plan(record, expected):
+def read_plan(record, expected, *, fixed_opening=True):
+    """Identify the exact plan and its first enabled cue.
+
+    ``fixed_opening`` requires the first enabled cue to be the approved fixed
+    opening (no deck, non-empty host line): the WebRTC contract. The lowband
+    frame channel proves itself with a frame source instead and needs no host
+    line, so its capability check passes ``fixed_opening=False``. A plan with
+    no enabled cue can never open. ``approved`` reports the WebRTC-shaped
+    opening so a caller can still enforce it after the transport is proven.
+    """
     if (not record or record.get("meeting_key") != "" or record["version"] != expected["plan_version"]
             or record["rundown_id"] != expected["rundown_id"]):
         raise Refused("plan_changed")
@@ -60,12 +69,15 @@ def read_plan(record, expected):
     except ValueError as exc:
         raise Refused("plan_changed") from exc
     active = [cue for cue in portable["cues"] if cue["minutes"] > 0]
-    if (not active or active[0]["kind"] != "fixed" or active[0].get("deck")
-            or not active[0]["content"].strip()):
+    if not active:
+        raise Refused("first_cue")
+    approved = (active[0]["kind"] == "fixed" and not active[0].get("deck")
+                and bool(active[0]["content"].strip()))
+    if fixed_opening and not approved:
         raise Refused("first_cue")
     agenda = [dict(id=c["id"], title=c["title"], minutes=c["minutes"], type=c["kind"],
                    owner=c["owner"], speaker=c["owner"], script=c["content"]) for c in active]
-    return plan, agenda, serialized
+    return plan, agenda, serialized, approved
 
 
 def voice_source(catalogue, voice):
@@ -161,6 +173,20 @@ def stage_mode(app, snap=None):
     return "lowband" if show.pick_frame(app) is not None else "none"
 
 
+def audio_source(app):
+    """当前是否有音源在推：``/api/show/audio`` 那一路 20ms PCM 旁路 3s 内有新帧。
+
+    仅信息字段，不参与开场判定；没有音频服务或旁路静默时为 False。
+    """
+    from server import show_audio
+    server = app.get(show_audio.AUDIO_SERVER)
+    tap = getattr(server, "tap", None) or show_audio.SOURCE
+    try:
+        return bool(tap.fresh())
+    except Exception:  # noqa: BLE001 - 诊断字段失败不能拦住开场
+        return False
+
+
 def observe(app, owner, expected, plan, first, *, dispatch=False):
     """Capture only scalars, never retain a media session or socket in a ticket."""
     from server import show_routes as show
@@ -184,12 +210,15 @@ def observe(app, owner, expected, plan, first, *, dispatch=False):
     elif ready:
         raise Refused("stage_unready")
     else:
-        # 低带宽：没有 WebRTC 画面回执时，只要 /api/show/frame 有源就允许
-        # 开场；主持仍要投到当前节目会话，没有会话就没有可播的节目。
+        # 低带宽：没有 WebRTC 画面回执时，开场前置只看帧源（/api/show/frame
+        # 与 frame/ws 同一判据：pick_frame 有帧就推得出去）；主持仍要投到当前
+        # 节目会话，没有会话就没有可播的节目。首项台词不参与这一层判定。
         rtc = app.get("rtc_manager")
         sid = rtc.current_program_session() if rtc is not None else None
         current = session_manager.get_session(sid) if sid else None
-        if not (sid and current is not None and show.pick_frame(app) is not None):
+        if show.pick_frame(app) is None:
+            raise Refused("no_frame_source")
+        if not (sid and current is not None):
             raise Refused("stage_unready")
         mode = "lowband"
     if (binding.get("rundown_id", expected["rundown_id"]) != expected["rundown_id"]
@@ -286,11 +315,16 @@ def setup(app):
         if lock.locked() or store._lock.locked():
             raise Refused("busy")
         record = await store.load(expected["rundown_id"], "")
-        plan, agenda, _ = read_plan(record, expected)
+        state = show.get_show_state(app)
+        # mode 取自状态机快照（同一份 webrtc|lowband|none 判据）：只有 WebRTC
+        # 要求首项是已批准的正式开场；低带宽的 ready 只看帧源（见 observe）。
+        plan, agenda, _, approved = read_plan(
+            record, expected, fixed_opening=state.snapshot()["stage"]["mode"] == "webrtc")
         if await asyncio.to_thread(registry.active) is not None:
             raise Refused("meeting_changed")
-        state = show.get_show_state(app)
         proof = observe(app, owner, expected, plan, agenda[0]["id"])
+        if proof[-3] == "webrtc" and not approved:
+            raise Refused("first_cue")
         prior = state._host_meeting_stamp()
         source = await check_voice(proof)
         if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"]) != proof:
@@ -300,8 +334,13 @@ def setup(app):
         token, attempt = secrets.token_urlsafe(32), uuid.uuid4().hex
         tickets[token] = (time.monotonic() + TOKEN_TTL, expected, owner, proof,
                           prior, source, attempt)
-        return reply(supported=True, ready=True, capture=["none"], reason="", start_token=token,
-                     expected_revision=proof[0], attempt_id=attempt)
+        data = dict(supported=True, ready=True, capture=["none"],
+                    reason="lowband_stage_ok" if proof[-3] == "lowband" else "",
+                    start_token=token, expected_revision=proof[0], attempt_id=attempt)
+        if proof[-3] != "webrtc":
+            # 仅信息字段，不参与 ready：/api/show/audio 那一路 PCM 是否在推。
+            data["audio_source"] = audio_source(app)
+        return reply(**data)
 
     async def start(ticket, receipt):
         deadline, expected, owner, proof, prior, source, _ = ticket
@@ -311,7 +350,8 @@ def setup(app):
                 raise Refused("busy")
             async with lock, store._lock:
                 record = await asyncio.to_thread(store._load_sync, expected["rundown_id"])
-                plan, agenda, serialized = read_plan(record, expected)
+                plan, agenda, serialized, _ = read_plan(
+                    record, expected, fixed_opening=proof[-3] == "webrtc")
                 state = show.get_show_state(app)
 
                 def verify():
