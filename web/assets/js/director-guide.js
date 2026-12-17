@@ -374,6 +374,24 @@
       st.connected&&st.writable&&!!st.leaseId&&!st.lastError&&!st.continuityPending&&
       Number.isSafeInteger(s?.revision)&&s?.meeting?.running===false&&s?.stage?.online===false&&!rehearsalSafe();
   }
+  function canRetryLink(st,s){
+    // A link-only local receiver can be reopened without acquiring a lease;
+    // the actual re-open never writes to the stage or starts media.
+    return !!mounted&&!full&&!document.hidden&&step==='ready'&&phase==='idle'&&
+      st.connected&&!st.lastError&&!st.continuityPending&&
+      s?.meeting?.running===false&&s?.stage?.online===false&&!rehearsalSafe();
+  }
+  function retryAllowed(st,s){
+    return canRetryDevice(st,s)||(deviceIssue(s)==='link'&&canRetryLink(st,s));
+  }
+  function iceSummary(){
+    let d=null;
+    try{ d=mounted?.contentWindow?.__kunyuIceDiag || window.__kunyuIceDiag || null; }catch(_){}
+    if(!d)return '';
+    const t=d.candidate_types||{};
+    const ice=d.ice_state||d.iceConnectionState||'unknown';
+    return `候选：relay=${Number(t.relay||0)} host=${Number(t.host||0)} · ICE=${ice}`;
+  }
   function devicePanel(s){
     const screen=$('localStage'),button=$('localStageButton');
     if(screen!==mounted){
@@ -599,9 +617,15 @@
     if(!st.connected||st.lastError||st.continuityPending||phase==='unknown'||
       window.KunyuDirectorMeetingReturn?.initialSettled===false)
       return ['check','刷新会议状态','暂时无法确认现场情况。'];
-    if(!st.writable)
-      return st.lease?['check','刷新控制状态','另一台编导正在控制，请对方先交还控制。']:
-        ['rbAcquire','接管本场会议','接管需要确认，不会自动开会。'];
+    if(!st.writable){
+      if(st.lease){
+        const actor=String(st.lease.actor||'另一页面');
+        const until=Number(st.lease.expires_at);
+        const at=Number.isFinite(until)&&until>0?new Date(until).toLocaleTimeString():'未知';
+        return ['leaseTakeover','接管本场会议',`当前由 ${actor} 控制，租约 ${at} 到期；可立即接管，不会自动开会。`];
+      }
+      return ['rbAcquire','接管本场会议','接管需要确认，不会自动开会。'];
+    }
     if(rehearsalSafe())return ['panic','恢复播出','现场已切安全画面并静音。'];
     const issue=deviceIssue(s);
     if(issue==='closed')return ['check','核对大屏状态','本机屏已关闭，正在核对是否有其他大屏。'];
@@ -612,8 +636,9 @@
     }
     if(issue==='link'){
       if(performance.now()-deviceAt<5000)return ['wait','正在连接播控…','待机图片不代表主持人已连接。'];
-      const hint='本页已打开，但播控未连接。若重试仍失败，请从已授权的站点入口进入。';
-      return canRetryDevice(st,s)?['deviceRetry','重连本机画面',hint]:['check','刷新播控状态',hint];
+      const ice=iceSummary();
+      const hint='本页已打开，但播控未连接'+(ice?`（${ice}）`:'')+'。若重试仍失败，请从已授权的站点入口进入。';
+      return canRetryLink(st,s)?['deviceRetry','重连本机画面',hint]:['check','刷新播控状态',hint];
     }
     if(issue==='pending')return ['check','刷新画面状态','播控已连接，尚未收到本页画面确认。'];
     if(issue==='paused')return ['deviceResume','继续播放',resumeFailed===pausedPicture()?.track?
@@ -1113,6 +1138,17 @@
     if(active==='ready'&&event.detail<=1)return selected()?local('ready'):$('guideEdit').click();
     if(active==='openingSample'&&event.isTrusted)return playSample(true);
     if(active==='stopOpeningSample'&&event.isTrusted){stopSample();settleSampleAction();return;}
+    if(active==='rbAcquire'||active==='leaseTakeover'){
+      if(!event.isTrusted||busy)return;
+      const takeover=active==='leaseTakeover';
+      busy=true;pending='正在接管本场会议…';sync();
+      try{
+        await (takeover?KunyuRehearsal.takeover():KunyuRehearsal.acquire());
+        pending='';
+      }catch(err){pending=err?.message||'接管失败，请刷新后重试。';}
+      finally{busy=false;sync();}
+      return;
+    }
     if(active==='start')return start();
     if(active==='edit')return $('guideEdit').click();
     if(active==='retry')return syncCompact();
@@ -1170,12 +1206,12 @@
     if(active==='deviceRetry'){
       const frame=mounted,prior=authority(),before=KunyuRehearsal.state;
       const src=frame?.getAttribute('src'),lease=prior.leaseId,revision=before?.revision;
-      if(!event.isTrusted||!canRetryDevice(prior,before)||!src)return;
+      if(!event.isTrusted||!retryAllowed(prior,before)||!src)return;
       busy=true;pending='正在核对播控状态…';sync();
       try{
         const live=await KunyuRehearsal.freshState(),now=authority();
         if(!live||frame!==mounted||frame.getAttribute('src')!==src||now.leaseId!==lease||
-          live.revision!==revision||!canRetryDevice(now,live)||
+          live.revision!==revision||!retryAllowed(now,live)||
           !['link','viewer'].includes(deviceIssue(live))){
           pending='播控状态已更新，未重新打开本机画面。';return;
         }
