@@ -2291,8 +2291,84 @@ function videoPlaybackLikely(video) {
 function videoAdvancingSince(video, startedAt) {
     return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
 }
+// 客户端 ICE 现场：只用于失败诊断，不影响主链路。
+const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
+    gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+function safeIceUrl(value) {
+    return String(value || '').replace(/\/\/[^@/]*@/, '//');
+}
+function resetIceDiagnostics(servers) {
+    Object.assign(iceDiag, {peer: null, candidate_types: {}, candidates: [], urls: [],
+        gathering_state: '', ice_state: '', conn_state: '', postedAt: 0});
+    for (const server of (servers || [])) {
+        const values = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+        for (const value of values) if (value) iceDiag.urls.push(safeIceUrl(value));
+    }
+    iceDiag.urls = iceDiag.urls.filter((v, i, a) => a.indexOf(v) === i).slice(0, 8);
+}
+function trackIceDiagnostics(peer) {
+    if (!peer) return;
+    iceDiag.peer = peer;
+    const sync = () => {
+        iceDiag.gathering_state = peer.iceGatheringState || '';
+        iceDiag.ice_state = peer.iceConnectionState || '';
+        iceDiag.conn_state = peer.connectionState || '';
+    };
+    peer.addEventListener('icecandidate', event => {
+        const candidate = event.candidate;
+        if (!candidate) return;
+        const raw = String(candidate.candidate || '');
+        const type = (raw.match(/ typ ([a-z]+)/i) || [])[1] || 'unknown';
+        iceDiag.candidate_types[type] = (iceDiag.candidate_types[type] || 0) + 1;
+        if (iceDiag.candidates.length < 40) iceDiag.candidates.push({
+            type, address: candidate.address || '', port: candidate.port || null,
+            protocol: candidate.protocol || '',
+        });
+        sync();
+    });
+    for (const type of ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange'])
+        peer.addEventListener(type, sync);
+    sync();
+}
+function iceDiagnosticsSnapshot() {
+    const peer = iceDiag.peer;
+    if (peer) {
+        iceDiag.gathering_state = peer.iceGatheringState || iceDiag.gathering_state;
+        iceDiag.ice_state = peer.iceConnectionState || iceDiag.ice_state;
+        iceDiag.conn_state = peer.connectionState || iceDiag.conn_state;
+    }
+    return {
+        candidate_types: iceDiag.candidate_types,
+        candidates: iceDiag.candidates.slice(0, 40),
+        ice_state: iceDiag.ice_state, gathering_state: iceDiag.gathering_state,
+        conn_state: iceDiag.conn_state, urls: iceDiag.urls,
+    };
+}
+function iceFailureLine() {
+    const counts = iceDiag.candidate_types;
+    if (!counts.relay && !counts.host && !iceDiag.ice_state) return '';
+    return `候选：relay=${counts.relay || 0} host=${counts.host || 0} · ICE=${iceDiag.ice_state || 'unknown'}`;
+}
+function postIceFailure() {
+    const now = performance.now();
+    if (now - iceDiag.postedAt < 3000) return;
+    iceDiag.postedAt = now;
+    const diagnostics = iceDiagnosticsSnapshot();
+    fetch('/api/host/webrtc-stats', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            sessionid: typeof sessionid !== 'undefined' ? sessionid : null,
+            connection_state: diagnostics.conn_state, diagnostics,
+        }),
+        keepalive: true,
+    }).catch(() => {});
+}
+
 
 function failOpening(message) {
+    const diagLine = iceFailureLine();
+    if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
+    postIceFailure();
     clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
     drivingState = 'error';
     clearInterval(_openingTicker); _openingTicker = null;
@@ -3523,8 +3599,10 @@ async function start(resumeOnlySid = '') {
     if (iceServers.length) config.iceServers = iceServers;
     let myPc, myChannel;
     try {
+        resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
         myChannel = myPc.createDataChannel('chat');
+        trackIceDiagnostics(myPc);
     } catch (e) {
         if (myPc) { try { myPc.close(); } catch (_) {} }
         myAbort.abort(); connectAbort = null;
@@ -4008,7 +4086,9 @@ async function beginDisplayMedia() {
             && Array.isArray(window.KUNYU_ICE_SERVERS))
             ? window.KUNYU_ICE_SERVERS : defaultIceServers;
         if (iceServers.length) config.iceServers = iceServers;
+        resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
+        trackIceDiagnostics(myPc);
         // 只收：显式 recvonly 收发器，服务端才能复用同一路节目媒体。
         if (typeof myPc.addTransceiver === 'function') {
             myPc.addTransceiver('video', {direction: 'recvonly'});
