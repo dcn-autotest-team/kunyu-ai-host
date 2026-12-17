@@ -37,6 +37,14 @@
     transform: translate(-50%, -50%);
 }
 
+/* #566：顶栏与新手引导的真实命中盒 ≥44×44。QA 量 DOMRect，伪元素外扩不算。 */
+.kunyu-cmd-trigger,
+.kunyu-theme-toggle,
+.kon-launcher {
+    min-width: 44px;
+    min-height: 44px;
+}
+
 @media (min-width: 821px) {
     :where(
         /* 共享顶栏：theme.js / command-palette.js 注入 */

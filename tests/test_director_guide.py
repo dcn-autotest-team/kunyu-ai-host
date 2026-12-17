@@ -1046,6 +1046,84 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         last_silent={**PLAN,'cues':[dict(c,content='') if c['id']=='closing' else c for c in PLAN['cues']]}
         await self.matrix(double_activate, owner='me', saved=True, fault='healthy',custom=last_silent)
 
+    async def test_opening_preflight_never_requires_a_healthy_user_to_click_check(self):
+        async def check(show,page):
+            seen=asyncio.Event()
+            reads=[]
+            allow=asyncio.Event()
+            async def inspect(route):
+                req=route.request
+                if req.method=='GET' and urlsplit(req.url).path.endswith('/'+START):
+                    reads.append(req.url);seen.set()
+                    if len(reads)==1:
+                        await allow.wait()
+                        return await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False,'reason':'stage_unready'}})
+                await route.fallback()
+            await page.route('**/'+START+'*',inspect)
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            try:
+                await asyncio.wait_for(seen.wait(),4)
+                primary=page.locator('#guideNext')
+                await expect(primary).to_have_text('正在核对开场…')
+                await expect(primary).to_be_disabled()
+                self.assertEqual(show.writes,[])
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+            finally:allow.set()
+            await expect(primary).to_have_text('开始会议：开场致辞',timeout=6000)
+            self.assertEqual(len(reads),2)
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[])
+            await show.click('#guideNext','开始会议')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes,[])
+        await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(390,844),(1366,768)])
+
+    async def test_opening_preflight_reports_the_real_blocker_and_stops_retrying(self):
+        async def check(show,page):
+            mode=self._opening_problem
+            reads=[]
+            async def inspect(route):
+                req=route.request
+                if req.method=='GET' and urlsplit(req.url).path.endswith('/'+START):
+                    reads.append(req.url)
+                    if len(reads)<=2 and mode=='stage':
+                        return await route.fulfill(json={'code':0,'data':{'supported':True,'ready':False,'reason':'stage_unready'}})
+                    if len(reads)==1 and mode=='network':
+                        return await route.abort()
+                    if len(reads)==1 and mode=='unsupported':
+                        return await route.fulfill(json={'code':0,'data':{'supported':False,'ready':False,'reason':'unsupported'}})
+                    if len(reads)==1 and mode=='lease':
+                        return await route.fulfill(status=403,body='internal address and service details')
+                await route.fallback()
+            await page.route('**/'+START+'*',inspect)
+            primary=page.locator('#guideNext')
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish','结束彩排')
+            label,copy,n={
+                'stage':('重新核对画面','开场画面还没确认',2),
+                'network':('重试核对开场','未收到开会服务回复',1),
+                'unsupported':('重新核对开场','开会服务不可用',1),
+                'lease':('核对编导权限','开会权限未确认',1)
+            }[mode]
+            await expect(primary).to_have_text(label)
+            await expect(page.locator('#guideStatus')).to_contain_text(copy)
+            await expect(page.locator('#guideStatus')).not_to_contain_text('internal')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            for _ in range(3):
+                await page.evaluate("KunyuRehearsal.freshState()")
+            await page.wait_for_timeout(1350)
+            self.assertEqual(len(reads),n)
+            self.assertEqual(show.writes,[])
+            await show.click('#guideNext',label)
+            await expect(primary).to_have_text('开始会议：开场致辞')
+            self.assertEqual(len(reads),n+1)
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            self.assertEqual(show.writes,[])
+        for problem in ('stage','network','unsupported','lease'):
+            self._opening_problem=problem
+            await self.matrix(check,owner='me',saved=True,fault='healthy',sizes=[(390,844),(1366,768)])
+
     async def test_opening_check_explains_a_slow_read_before_recovering(self):
         async def check(show, page):
             reads=0
@@ -1068,12 +1146,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             primary, status=page.locator('#guideNext'),page.locator('#guideStatus')
             await show.click('#guideDetails summary')
             await show.click('#guideFinish','结束彩排')
-            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_have_text('重新核对开场')
             await expect(primary).to_be_enabled()
             hold=True
             started=time.monotonic()
             try:
-                await show.click('#guideNext','检查开会服务')
+                await show.click('#guideNext','重新核对开场')
                 await asyncio.wait_for(state_seen.wait(),4)
                 await expect(primary).to_have_text('正在核对现场…')
                 await expect(primary).to_be_disabled()
@@ -1117,7 +1195,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             primary,status=page.locator('#guideNext'),page.locator('#guideStatus')
             await show.click('#guideDetails summary')
             await show.click('#guideFinish','结束彩排')
-            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_have_text('重新核对开场')
             await expect(primary).to_be_enabled()
             hold=True
             # An ordinary status poll is already pending when the operator checks.
@@ -1125,12 +1203,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(seen[0].wait(),4)
             try:
                 started=time.monotonic()
-                await show.click('#guideNext','检查开会服务')
+                await show.click('#guideNext','重新核对开场')
                 await expect(primary).to_have_text('正在核对现场…')
                 await asyncio.sleep(max(0,5.25-(time.monotonic()-started)))
                 replies[0].set()
                 await asyncio.wait_for(seen[1].wait(),3)
-                await expect(primary).to_have_text('重试检查开会服务',timeout=6000)
+                await expect(primary).to_have_text('重试核对开场',timeout=6000)
                 await expect(primary).to_be_enabled()
                 await expect(status).to_contain_text('本次检查未及时收到回应')
                 self.assertLess(time.monotonic()-started,10.5)
@@ -1139,7 +1217,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
                 # The dropped UI attempt does not cancel shared state work or
                 # spend a fresh API ticket; only the new explicit retry may.
-                await show.click('#guideNext','重试检查开会服务')
+                await show.click('#guideNext','重试核对开场')
                 show.rev+=1
                 replies[1].set()
                 await expect(primary).to_have_text('开始会议：开场致辞',timeout=4500)
@@ -1266,7 +1344,6 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_stale_check_press_cannot_open_a_new_start_dialog(self):
         async def check(show, page):
-            from datetime import datetime, timedelta
             from urllib.parse import urlsplit, parse_qs
             state_reads=0
             async def service(route):
@@ -1290,7 +1367,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideDetails summary')
             await show.click('#guideFinish','结束彩排')
             primary=page.locator('#guideNext')
-            await expect(primary).to_have_text('检查开会服务')
+            await expect(primary).to_have_text('重新核对开场')
             await expect(primary).to_be_enabled()
             rect=await primary.bounding_box()
             x,y=rect['x']+rect['width']/2,rect['y']+rect['height']/2
@@ -1301,7 +1378,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             else:
                 await page.mouse.move(x,y)
                 await page.mouse.down()
-            await page.clock.set_fixed_time(datetime.now()+timedelta(seconds=13))
+            show.rev+=1
             await page.evaluate('KunyuRehearsal.freshState()')
             await expect(primary).to_have_text('开始会议：开场致辞')
             await expect(primary).to_be_enabled()
@@ -1311,7 +1388,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await page.mouse.up()
             await expect(page.locator('#guideStatus')).to_contain_text('请再点一次')
             self.assertEqual(await page.evaluate('window.primaryPressEvents.slice(-2)'),
-                         [['pointerdown',True,'检查开会服务'],['click',True,'开始会议：开场致辞']])
+                         [['pointerdown',True,'重新核对开场'],['click',True,'开始会议：开场致辞']])
             await expect(page.locator('dialog[open]')).to_have_count(0)
             self.assertEqual(show.writes, [])
 
@@ -1372,12 +1449,12 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(primary).to_have_text('在本页打开画面')
             show.disconnected=False
             await page.evaluate('KunyuRehearsal.freshState()')
-            await expect(primary).to_have_text(re.compile('开始会议：开场致辞|检查开会服务'))
+            await expect(primary).to_have_text(re.compile('开始会议：开场致辞|重新核对开场'))
             # The healthy fixture responds to the auto-probe. Do not press a
             # transient button while it is turning into a real Start action.
             await expect(primary).to_be_enabled()
-            if (await primary.text_content())=='检查开会服务':
-                await primary.filter(has_text=re.compile('^检查开会服务$')).click()
+            if (await primary.text_content())=='重新核对开场':
+                await primary.filter(has_text=re.compile('^重新核对开场$')).click()
             await expect(primary).to_have_text('开始会议：开场致辞')
             self.assertEqual(show.writes,[])
             await show.click('#guideNext')

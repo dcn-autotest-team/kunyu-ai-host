@@ -78,7 +78,7 @@
             padding: 10px var(--stage-pad);
             display: flex; align-items: center; gap: 14px;
         }
-        .brand { border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; border-radius: 8px; transition: opacity .15s ease; }
+        .brand { border: 0; padding: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; flex: none; min-height: 44px; border-radius: 8px; transition: opacity .15s ease; }
         .brand:hover { opacity: .82; }
         .brand:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 4px; }
         .brand img { height: 29px; width: auto; display: block; }
@@ -90,7 +90,7 @@
             width: 102px;
             height: auto;
         }
-        html[data-theme="dark"] .brand { min-height: 34px; }
+        html[data-theme="dark"] .brand { min-height: 44px; }
         .brand-divider { width: 1px; height: 22px; flex: none; }
         .brand-product { font-size: 13px; line-height: 1.25; white-space: nowrap; }
         html[data-theme] .site-header .brand-product { color: var(--kt-text-2) !important; }
@@ -98,7 +98,7 @@
         .nav-menu { position: relative; }
         .nav-trigger {
             display: inline-flex; align-items: center; justify-content: center;
-            width: 38px; height: 38px; min-height: 38px;
+            width: 44px; height: 44px; min-height: 44px;
             padding: 0; border: 1px solid var(--kt-border); border-radius: 11px;
             background: var(--kt-surface-2); color: var(--kt-text-2);
             cursor: pointer; font-size: 13px; line-height: 1.4;
@@ -1024,7 +1024,7 @@
         }
         .cd-sub .cd-dot { color: var(--kt-text-4); opacity: .55; }
         .cd-close {
-            width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+            width: 44px; height: 44px; flex: none; display: grid; place-items: center;
             border: 1px solid var(--kt-border); border-radius: 9px;
             background: var(--kt-surface-2); color: var(--kt-text-2); cursor: pointer;
             transition: color .15s ease, border-color .15s ease, background .15s ease;
@@ -1380,7 +1380,7 @@
                 min-height: clamp(44px, 2.4vh, 84px);
             }
             .cover-meta { font-size: clamp(12px, .6vw, 24px); }
-            .cover-dot { width: clamp(26px, 1.7vw, 68px); height: clamp(42px, 2.6vh, 96px); }
+            .cover-dot { width: clamp(44px, 1.7vw, 68px); height: clamp(44px, 2.6vh, 96px); }
             .cover-dot::before { width: clamp(6px, .45vw, 18px); height: clamp(6px, .45vw, 18px); }
             .cover-dot[aria-selected="true"]::before { width: clamp(20px, 1.4vw, 56px); }
             .stage-foot { font-size: clamp(12px, .6vw, 20px); }
@@ -1678,10 +1678,14 @@
 /* #458 桌面档：发言记录抽屉的搜索框补到 44 命中高度（关闭按钮由共享基线外扩）。 */
 @media (min-width: 821px) {
     #captionSearch { height: 44px; }
+    /* #566：首页顶栏语音入口真实命中高度 36 → 44。 */
+    #homeVoiceStart { min-height: 44px; }
     /* 待机画面轮播圆点：真正的命中盒涨到 44×44，可见圆点仍是 6px（::before），
-       间距补到 8px，相邻命中区不重叠。 */
+       间距补到 8px，相邻命中区不重叠。圆点不参与 flex 收缩，否则 1440 下会被挤到 40。 */
     .cover-dots { gap: 8px; }
-    .cover-dot { width: 44px; height: 44px; }
+    .cover-dot { width: 44px; height: 44px; min-width: 44px; flex: none; }
+    /* 大屏资料侧栏关闭键：侧栏有 0.985 缩放，46px 布局盒保证 DOMRect ≥44。 */
+    :is(.bigscreen-sidebar, .stage-sidebar, .host-sidebar) .ss-close { width: 46px; height: 46px; }
 }
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">

@@ -44,7 +44,8 @@
   const focusAvailable=()=>!document.hidden&&!document.querySelector('dialog[open]')&&
     [document.body,$('guideNext')].includes(document.activeElement);
   document.addEventListener('focusin',()=>{if(openingFocus&&!focusAvailable())openingFocus=null;});
-  let availability=null,availabilityAt=0,loading=false,availabilityReason='',openGuard=null,attemptToken='',opened=null,replacement=false,recovery='',localUntil=0;
+  let autoOpening=null,autoOpeningTimer=0;
+  let availability=null,loading=false,availabilityReason='',openGuard=null,attemptToken='',opened=null,replacement=false,recovery='',localUntil=0;
   const authority=()=>window.KunyuRehearsal?.status()||{};
   const onAir=()=>['discussing','closing','uncertain'].includes(phase);
   const selected=()=>!!rundownId&&acceptedCues===cues&&!rundownProblem;
@@ -316,7 +317,7 @@
   function devicePanel(s){
     const screen=$('localStage'),button=$('localStageButton');
     if(screen!==mounted){
-      availability=null;availabilityAt=0;availabilityReason='';
+      resetOpeningProbe();
       closedAt=!screen&&s.stage?.online?performance.now():null;
       clock=null;mounted=screen;
       if(button){
@@ -417,13 +418,18 @@
     return {rundown_id:rundownId,plan_sha256:hash,lease_id:st.leaseId,expected_revision:s.revision,actor};
   }
   function same(a,b){return !!a&&!!b&&Object.keys(a).every(k=>a[k]===b[k]);}
-  async function capability(force=false,attempt=null){
+  function resetOpeningProbe(){
+    clearTimeout(autoOpeningTimer);autoOpeningTimer=0;autoOpening=null;
+    availability=null;availabilityReason='';openingCheckIssue='';
+  }
+  async function capability(attempt=null){
     const expected=proof(authority(),KunyuRehearsal.state||{});
     const current=()=>!attempt||checkingOpening(attempt);
-    const screen=mounted;
-    const sameProof=()=>screen===mounted&&same(expected,proof(authority(),KunyuRehearsal.state||{}));
-    if(!expected||!current()||loading||!force&&Date.now()-availabilityAt<12000)return;
-    loading=true;availabilityAt=Date.now();
+    const screen=mounted,probe=autoOpening;
+    const sameProof=()=>!full&&step==='ready'&&screen===mounted&&probe===autoOpening&&
+      same(expected,proof(authority(),KunyuRehearsal.state||{}));
+    if(!expected||!current()||loading)return;
+    loading=true;
     availability=null;availabilityReason='';
     const token=window.KunyuControlToken?.get()||'';
     const headers=token?{'X-Control-Token':token}:{};
@@ -431,7 +437,10 @@
       const timeout=AbortSignal.timeout(3500);
       const signal=attempt&&AbortSignal.any?AbortSignal.any([attempt.abort.signal,timeout]):timeout;
       const response=await fetch(url,{headers:auth,cache:'no-store',redirect:'error',signal});
-      if(!response.ok)throw Error('接口未就绪');
+      if(!response.ok)throw Object.assign(Error('开场未确认'),{openingReason:
+        response.status===401||response.status===403?'auth':
+        response.status===404||response.status===405?'unsupported':
+        response.status===429?'busy':'transport'});
       return response.json();
     };
     try{
@@ -460,8 +469,34 @@
         availability={...expected,capture:data.capture,preferred:data.preferred_capture,
           start_token:data.start_token,attempt_id:data.attempt_id||'',plan_version:record.version,storedHash};
     }catch(error){
-      if(attempt&&current())throw error;
+      if(current()&&sameProof())
+        availabilityReason=error.openingReason||(error.name==='TimeoutError'?'deadline':'transport');
     }finally{loading=false;sync();}
+  }
+  // Read once when the actual programme, lease and display are ready, then
+  // allow one brief retry if the server is still receiving a stage ACK.
+  // A successful read only offers Start; it never opens a dialog or posts.
+  function openingProbe(expected){
+    if(!same(expected,autoOpening?.proof)||autoOpening.screen!==mounted){
+      clearTimeout(autoOpeningTimer);autoOpeningTimer=0;
+      autoOpening={proof:expected,screen:mounted,tries:0,retryAt:0};
+      availabilityReason='';openingCheckIssue='';
+    }
+    const auto=autoOpening;
+    if(loading)return true;
+    if(openingCheck||openingCheckIssue||busy||document.hidden)return false;
+    const retry=auto.tries===1&&['stage_unready','busy'].includes(availabilityReason);
+    if(auto.tries&&!retry)return false;
+    const wait=retry?auto.retryAt-performance.now():0;
+    if(wait>0){
+      if(!autoOpeningTimer)autoOpeningTimer=setTimeout(()=>{
+        autoOpeningTimer=0;if(auto===autoOpening&&!document.hidden)sync();
+      },wait+20);
+    }else{
+      auto.tries++;auto.retryAt=performance.now()+1000;
+      void capability();
+    }
+    return true;
   }
   function gap(s,st){
     if(!st.connected||st.lastError||st.continuityPending||phase==='unknown'||
@@ -559,16 +594,27 @@
     if(window.KunyuRehearsal?.authRequired)return ['check','刷新授权状态','请从已授权入口进入。'];
     const block=gap(s,st);
     if(block)return block;
-    if(!proof(st,s))return ['check','核对开场准备','正在核对节目单和播出画面。'];
-    if(!availability||!same(proof(st,s),availability)){
+    const expected=proof(st,s);
+    if(!expected)return ['check','核对开场准备','正在核对节目单和播出画面。'];
+    if(!same(expected,availability)){
+      if(openingProbe(expected))return ['wait','正在核对开场…','只核对节目单、画面和开会服务，不会开会。'];
       if(availabilityReason==='first_cue')return ['more','核对开场物料','首项需要在专业台确认开场素材。'];
       if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色。可先本机彩排。'];
       if(availabilityReason==='voice_restricted')return ['hostSettings','更换主持音色','当前音色不能用于正式会议。请选会议或精选音色，再重连画面。'];
       if(availabilityReason==='host_changed')return ['hostSettings','核对主持人和音色','播出的主持人形象或音色与本场设置不一致。'];
       if(availabilityReason==='plan_changed')return ['edit','核对本场节目单','未确认本机稿已同步，暂不能开会。'];
-      if(!loading&&!openingCheck&&!openingCheckIssue&&Date.now()-availabilityAt>=12000)void capability();
-      return ['availability',openingCheckIssue?'重试检查开会服务':'检查开会服务',
-        openingCheckIssue||(loading?'正在核对…':'尚未确认开会服务，不会启动会议。')];
+      if(openingCheckIssue)return ['availability','重试核对开场',openingCheckIssue];
+      if(availabilityReason==='stage_unready')
+        return ['availability','重新核对画面',mounted?'本机画面已连接，但开场画面还没确认。保持本页播放，等播报结束再重试。':
+          '已收到大屏状态，但开场画面还没确认。保持大屏播放，等播报结束再重试。'];
+      if(availabilityReason==='busy')return ['availability','重新核对开场','开会服务还在处理请求。稍后可重试，不会重复开会。'];
+      if(availabilityReason==='meeting_changed')return ['availability','核对当前会议','已有会议在进行或收尾。先确认当前会议，不会再次开会。'];
+      if(availabilityReason==='lease_changed'||availabilityReason==='auth')
+        return ['availability','核对编导权限','开会权限未确认。请检查当前接管状态或从已授权入口进入。'];
+      if(availabilityReason==='unsupported')return ['availability','重新核对开场','此入口的开会服务不可用。确认服务已启用后再重试。'];
+      if(availabilityReason==='transport'||availabilityReason==='deadline')
+        return ['availability','重试核对开场','未收到开会服务回复。请检查连接后重试。'];
+      return ['availability','重新核对开场','开会服务没有确认就绪。可以重试，不会开会。'];
     }
     return ['start','开始会议：'+title(cue),'确认后才开始会议。'];
   }
@@ -587,7 +633,7 @@
   function sync(current){
     if(current)phase=current;
     if(cues!==plan){
-      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||window.kunyuIncomingRun===true&&selected())?'ready':'preview';samplePlan=false;pending='';openingCheckIssue='';stopSample();
+      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||window.kunyuIncomingRun===true&&selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
     }
     const st=authority(),s=KunyuRehearsal.state||{};
     const mode=phase==='ended'?'ended':onAir()?'live':step==='ready'?'ready':'local';
@@ -712,11 +758,11 @@
   }
   function local(value,index=0){
     if(onAir()||busy)return;
-    skippedArt=null;resetAudition();stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
+    skippedArt=null;resetAudition();stopSample();step=value;cursor=index;pending='';recovery='';resetOpeningProbe();$('guideDetails').open=false;sync();focus();
   }
   function fullMode(value){
     if(busy)return;
-    stopSample();full=value;if(full)openingFocus=null;
+    stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();}
     if(!value){
       if(mounted&&!onAir())step='ready';
       if(!$('diagView').hidden)closeDiag();
@@ -781,7 +827,8 @@
       await readOnly(()=>checkingOpening(attempt));
       if(!checkingOpening(attempt))return;
       attempt.part='service';sync();
-      await capability(true,attempt);
+      if(autoOpening)autoOpening.tries=2;
+      await capability(attempt);
     }catch(_){issue=fail;}
     finally{
       if(openingCheck===attempt)finish(checkingOpening(attempt)?issue:timedOut);
@@ -799,7 +846,7 @@
     if(!result.ok)return;
     const data=(await result.json())?.data;
     if(data?.state==='declined'){
-      protect(null);attemptToken='';availability=null;availabilityAt=0;
+      protect(null);attemptToken='';resetOpeningProbe();
       recovery=data.reason==='plan_changed'?'节目单已变化，请重新核对。':'确认未开会，可以重新检查。';
     }else if(data?.state==='changed'){replacement=true;recovery='原开场回执已不属于当前场次。';}
     else if(data?.state==='started'&&matchesOpening(data,openGuard)){opened=data;await readOnly();}
@@ -813,7 +860,7 @@
       if(!authority().connected||authority().lastError||phase==='unknown'||phase==='uncertain'){
         recovery='还没确认当前会议，请重试。';return;
       }
-      protect(null);replacement=false;opened=null;attemptToken='';availability=null;availabilityAt=0;
+      protect(null);replacement=false;opened=null;attemptToken='';resetOpeningProbe();
       step='preview';cursor=0;recovery='';pending='';
     }catch(_){recovery='还没确认当前会议，请重试。';}
     finally{busy=false;sync();}
@@ -1020,6 +1067,7 @@
     }
   };
   window.addEventListener('resize',()=>sync());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});
   window.KunyuDirectorGuide={sync,mayConnect:(frame,s)=>
     !full&&frame===mounted&&!deviceIssue(s)&&['live','ready'].includes(document.body.dataset.guide)};
   sync();

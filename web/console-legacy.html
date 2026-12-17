@@ -32,6 +32,12 @@
         min-height: 44px !important; height: 44px !important; font-size: 12px !important;
     }
     body.console .kunyu-cmd-trigger__kbd { font-size: 12px !important; }
+    /* #568：浅色主题下禁用主按钮与“播出”徽标不再白字白底 */
+    html[data-theme="light"] body.console .btn.primary:disabled {
+        background: #E4E4E7; border-color: #D4D4D8; color: #3F3F46; opacity: 1;
+    }
+    html[data-theme="light"] body.console .badge.pgm { background: #FEE2E2; color: #B00016; }
+    html[data-theme="dark"] body.console .badge.pgm { background: rgba(225, 29, 46, .18); color: #FF8A94; }
 </style>
 
 </head>

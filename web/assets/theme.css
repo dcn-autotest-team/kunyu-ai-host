@@ -485,8 +485,8 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #D4D4D8; border
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     /* 倒角 + 半透明玻璃：只留图标，靠 hover 提示功能 */
     border-radius: 11px;
