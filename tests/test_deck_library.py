@@ -43,12 +43,56 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
             os.utime(path / "meta.json", (mtime, mtime))
         (path / "1.jpg").write_bytes(b"jpeg")
         return path
-    async def test_json_body_is_415_not_500(self):
-        resp = await self.client.post("/api/show/decks", json={})
-        self.assertEqual(resp.status, 415)
-        body = await resp.json()
-        self.assertEqual(body.get("code"), "unsupported_media_type")
-        self.assertNotEqual(body.get("code"), "internal")
+    async def test_json_body_is_415_with_structured_detail_and_no_stack(self):
+        long_json = '{"head":"' + "A" * 4000 + 'TAIL"}'
+        with self.assertLogs("utils.logger", level="WARNING") as logs:
+            for body, prefix in [("{}", "{}"), ("{not json", "{not json"), (long_json, None)]:
+                resp = await self.client.post(
+                    "/api/show/decks", data=body, headers={"Content-Type": "application/json"})
+                self.assertEqual(resp.status, 415)
+                payload = await resp.json()
+                self.assertEqual(payload["code"], "unsupported_media_type")
+                self.assertEqual(payload["error"], "unsupported_media_type")
+                self.assertNotEqual(payload["code"], "internal")
+                self.assertEqual(payload["field"], "file")
+                self.assertTrue(payload["detail"])
+                self.assertEqual(payload["message"], payload["detail"])
+                record = logs.records[-1]
+                self.assertEqual(record.levelname, "WARNING")
+                self.assertIsNone(record.exc_info)
+                self.assertNotIn("Traceback", record.getMessage())
+                if prefix is None:
+                    self.assertIn("length=%d" % len(long_json), record.getMessage())
+                    self.assertNotIn("TAIL", record.getMessage())
+                    self.assertLessEqual(record.getMessage().count("A"), 80)
+                else:
+                    self.assertIn("prefix=%r" % prefix, record.getMessage())
+        self.assertEqual(len(logs.records), 3)
+
+    async def test_malformed_multipart_is_400_with_structured_detail(self):
+        with self.assertLogs("utils.logger", level="WARNING") as logs:
+            resp = await self.client.post(
+                "/api/show/decks", data="not-a-multipart",
+                headers={"Content-Type": "multipart/form-data"})
+        self.assertEqual(resp.status, 400)
+        payload = await resp.json()
+        self.assertEqual(payload["error"], "invalid_multipart")
+        self.assertEqual(payload["field"], "file")
+        self.assertTrue(payload["detail"])
+        record = logs.records[-1]
+        self.assertEqual(record.levelname, "WARNING")
+        self.assertIsNone(record.exc_info)
+        self.assertIn("reason=malformed_multipart", record.getMessage())
+        self.assertFalse(self.root.exists() and any(self.root.iterdir()))
+
+    async def test_oversized_file_is_rejected_before_conversion(self):
+        with patch.object(deck_routes, "MAX_INPUT", 8):
+            data = FormData()
+            data.add_field("file", b"x" * 16, filename="大稿.pdf")
+            resp = await self.client.post("/api/show/decks", data=data)
+        self.assertEqual(resp.status, 422)
+        self.assertEqual((await resp.json())["message"], "单个文件不得超过 32 MB。")
+        self.assertFalse(self.root.exists() and any(self.root.iterdir()))
 
 
     async def test_empty_library_is_200_not_405(self):

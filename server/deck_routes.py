@@ -307,6 +307,21 @@ def _deck_view(root, deck):
     return entry
 
 
+_BODY_PREFIX_BYTES = 80
+
+
+def _body_prefix(raw):
+    """One-line, length-capped preview for the log; never the whole request body."""
+    text = raw[:_BODY_PREFIX_BYTES].decode("utf-8", "replace")
+    return text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+
+
+def _upload_error(status, code, detail):
+    return web.json_response(
+        {"code": code, "error": code, "detail": detail, "field": "file", "message": detail},
+        status=status)
+
+
 def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
     """deck_in_use(deck_id) -> list of human-readable reasons the deck is live.
 
@@ -325,21 +340,31 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
             raise web.HTTPForbidden()
         if lock.locked():
             return web.json_response({"message":"正在转换其他文稿，请稍后重试。"},status=429)
-        # 该接口只接受 multipart 文件上传；JSON 客户端错误应是 415，而不是让
-        # aiohttp 的 multipart 断言落成 500 + traceback（#567）。
-        if (req.content_type or "").split(";")[0].strip().lower() != "multipart/form-data":
-            return web.json_response(
-                {"code": "unsupported_media_type",
-                 "message": "文稿上传请使用 multipart/form-data（表单字段 file）"},
-                status=415,
-            )
+        # 该接口只接受 multipart 文件上传。JSON/表单/裸文本在 req.multipart()
+        # 里会变成 AssertionError → 500 + traceback（#567）；在解析前拒绝，
+        # 日志只留长度与截断前缀，不回显整段请求体。
+        content_type = (req.content_type or "").lower()
+        if content_type != "multipart/form-data":
+            prefix = await req.content.read(_BODY_PREFIX_BYTES) if req.can_read_body else b""
+            logger.warning("[DECK] phase=upload reason=non_multipart content_type=%s length=%s prefix=%r",
+                           content_type or "-", req.content_length, _body_prefix(prefix))
+            detail = ("文稿上传只接受 multipart/form-data 文件字段；JSON 请求体不会被解析。"
+                      if content_type == "application/json" or content_type.endswith("+json")
+                      else "文稿上传只接受 multipart/form-data 文件字段。")
+            return _upload_error(415, "unsupported_media_type", detail)
         async with lock:
             if await _disk(_library_full, root):
                 return web.json_response({"message":"文稿库空间已满，请联系管理员归档。"},status=507)
             try:
                 with tempfile.TemporaryDirectory() as tmp:
                     job = Path(tmp)
-                    part = await (await req.multipart()).next()
+                    try:
+                        part = await (await req.multipart()).next()
+                    except ValueError:
+                        logger.warning("[DECK] phase=upload reason=malformed_multipart content_type=%s length=%s",
+                                       content_type, req.content_length)
+                        return _upload_error(400, "invalid_multipart",
+                                             "multipart/form-data 请求缺少 boundary 或格式不完整。")
                     ext = Path((part.filename if part else "") or "").suffix.lower()
                     if ext not in (".ppt",".pptx",".pdf"):
                         raise ValueError("请选择 PPT、PPTX 或 PDF。")
@@ -380,9 +405,12 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
                 msg = str(e) if isinstance(e,ValueError) else "转换超时或本机转换器不可用。"
                 return web.json_response({"message":msg},status=422)
             except AssertionError:
-                # 请求声明 multipart 但内容不可解析：客户端错误，不写 traceback。
-                return web.json_response(
-                    {"message": "请求体不是有效的 multipart 表单。"}, status=400)
+                # multipart 头不可解析等更深层的断言失败：仍是客户端错误，
+                # 回结构化 400，且日志不写堆栈（#567）。
+                logger.warning("[DECK] phase=upload reason=malformed_multipart content_type=%s length=%s",
+                               content_type, req.content_length)
+                return _upload_error(400, "invalid_multipart",
+                                     "multipart/form-data 请求格式不完整。")
 
     async def image(req):
         deck = req.match_info["deck"]
