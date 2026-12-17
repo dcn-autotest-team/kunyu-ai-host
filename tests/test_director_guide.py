@@ -544,6 +544,59 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideNext')).to_have_text('进入：季度回顾')
         await self.matrix(walk,owner='me',live=True)
 
+    async def test_live_stage_playout_holds_advance_without_claiming_completed_speech(self):
+        async def check(show, page):
+            primary, voice = page.locator('#guideNext'), page.locator('#guideVoiceState')
+            original = show.state
+            active, media_session = False, True
+            def state():
+                s = original()
+                s['program']['scene'] = 'lower_third'
+                s['avatar']['speaking'] = active
+                if not media_session:
+                    s['avatar'].update(conn='idle',sessionid=None)
+                return s
+            show.state = state
+            show.release.set()
+            async def sync():
+                await page.evaluate('KunyuRehearsal.freshState()')
+            await sync()
+            await expect(primary).to_have_text('进入：季度回顾')
+            await expect(voice).to_have_text('会场未静音')
+            await primary.focus()
+            await page.keyboard.down('Space')
+            # The host poll still says false while the current primary has
+            # an even newer positive playout receipt.
+            active = True
+            await sync()
+            await expect(primary).to_have_text('正在播报…')
+            await expect(primary).to_be_disabled()
+            await expect(voice).to_have_text('现场正在播报')
+            await page.keyboard.up('Space')
+            self.assertEqual(show.writes, [])
+            # A sticky bit from the closed media session must not strand an
+            # independently presented title card or masquerade as playback.
+            media_session = False
+            await sync()
+            await expect(primary).to_have_text('进入：季度回顾')
+            await expect(voice).to_have_text('会场未静音')
+            self.assertEqual(show.writes, [])
+            media_session = True
+            show.output_muted = True
+            await sync()
+            await expect(primary).not_to_have_text('进入：季度回顾')
+            await expect(voice).to_have_text('已静音')
+            self.assertEqual(show.writes, [])
+            active = False
+            show.output_muted = False
+            await sync()
+            await expect(primary).to_have_text('进入：季度回顾')
+            await expect(voice).to_have_text('会场未静音')
+            await show.click('#guideNext', '进入：季度回顾')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            self.assertEqual(show.writes, [('POST',ADVANCE,'')])
+        await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
+
     async def test_desktop_keeps_next_to_card_and_mobile_keeps_thumb_action(self):
         async def check(show, page):
             await expect(page.locator('#guideMode')).to_have_text('本机彩排')
@@ -599,7 +652,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                       const s=parent.KunyuRehearsal.state;
                       return {page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
                         viewport:{visible:true,width:innerWidth,height:innerHeight},applied_revision:s.revision,
-                        conn:s.avatar.conn,sessionid:s.avatar.sessionid,video:s.avatar.video,
+                        conn:s.avatar.conn,sessionid:s.avatar.sessionid,video:s.avatar.video,program_scene:s.program.scene,
                         muted:false,output_local_muted:false};
                     }};
                   </script><span>测试画面</span>"""+STAGE_PLAYER)
@@ -652,7 +705,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await expect(page.locator('#guideNext')).to_have_text(label,timeout=10000)
                 if label.startswith('进入'):
                     await expect(page.locator('#guideStatus')).to_contain_text('切换本页画面')
-                    await expect(page.locator('#guideVoiceState')).to_have_text('本机声音未确认')
+                    await expect(page.locator('#guideVoiceState')).to_have_text('本机声音已就绪')
                 await show.click('#guideNext',label)
             await show.click('dialog[open] [data-a=yes]')
             await expect(page.locator('#guideMinutes')).to_be_visible()

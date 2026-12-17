@@ -313,7 +313,24 @@
 
   // A server ACK from an external screen is not a receipt for this iframe.
   // Keep the frame in one slot across workspace changes: moving it would reload it.
-  let mounted=null,closedAt=null,deviceAt=0,deviceTimer=0;
+  let mounted=null,closedAt=null,deviceAt=0,deviceTimer=0,deviceCaption=null;
+  function watchDeviceCaption(screen){
+    deviceCaption?.abort();
+    deviceCaption=screen?new AbortController():null;
+    if(!screen)return;
+    const {signal}=deviceCaption;
+    // A real receiver event updates the one button without waiting for the
+    // next poll. Re-read stage authority; never infer anything from event text.
+    const changed=e=>{
+      if(screen===mounted&&onAir()&&['start','end'].includes(e.detail?.data?.status))
+        queueMicrotask(sync);
+    };
+    const connect=()=>{
+      try{screen.contentWindow.addEventListener('kunyu-stage-caption',changed,{signal});}catch(_){}
+    };
+    screen.addEventListener('load',connect,{signal});
+    connect();
+  }
   function waitForDevice(){
     clearTimeout(deviceTimer);
     deviceAt=performance.now();
@@ -331,7 +348,7 @@
     if(screen!==mounted){
       resetOpeningProbe();
       closedAt=!screen&&s.stage?.online?performance.now():null;
-      clock=null;mounted=screen;waitForDevice();
+      clock=null;mounted=screen;waitForDevice();watchDeviceCaption(screen);
       if(button){
         if(screen)$('guideDeviceTools').append(button);
         else $('program').after(button);
@@ -386,18 +403,25 @@
       return track?{video,track}:null;
     }catch(_){return null;}
   }
+  function deviceStatus(){
+    try{return mounted?.contentWindow.ShowAgent?.status();}catch(_){return null;}
+  }
+  function currentDeviceReport(s,report){
+    return mounted&&!document.hidden&&mounted.clientWidth>0&&mounted.clientHeight>0&&
+      report?.role==='stage'&&!report.viewer&&report.page==='index.html'&&report.accepted===true&&
+      report.transport==='ws'&&report.viewport?.visible===true&&
+      [report.viewport.width,report.viewport.height].every(n=>Number.isFinite(n)&&n>0)&&
+      Number.isSafeInteger(s.revision)&&report.applied_revision===s.revision&&
+      !directorSurfaceHint(s)&&validScreen(s);
+  }
   function deviceIssue(s){
     if(!mounted)return closedAt===null?'':'closed';
-    let report;
-    try{report=mounted.contentWindow.ShowAgent?.status();}catch(_){}
+    const report=deviceStatus();
     if(report?.role==='viewer'||report?.viewer)return 'viewer';
     if(document.hidden||mounted.clientWidth<1||mounted.clientHeight<1||report?.viewport?.visible===false)return 'hidden';
     if(report?.role!=='stage'||report.page!=='index.html'||report.accepted!==true||report.transport!=='ws')
       return 'link';
-    if(report.viewport?.visible!==true||
-      ![report.viewport.width,report.viewport.height].every(n=>Number.isFinite(n)&&n>0)||
-      !Number.isSafeInteger(s.revision)||report.applied_revision!==s.revision||
-      directorSurfaceHint(s)||!validScreen(s))return 'pending';
+    if(!currentDeviceReport(s,report))return 'pending';
     const avatar=s.avatar||{},video=report.video;
     if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&
        s.audio?.muted===false&&report.server_muted!==true&&!report.bigscreen&&
@@ -415,6 +439,34 @@
       if(report.muted!==false)return 'audio';
     }
     return '';
+  }
+
+  function liveVoice(s,st,board){
+    const unknown=mounted?'本机声音未确认':'会场声音未确认';
+    if(s.audio?.muted===true||s.stage?.output_local_muted===true||board?.hostMuted)
+      return {label:'已静音',playing:false};
+    let playing=false,ready=false;
+    const avatar=s.avatar||{};
+    if(st.connected&&!st.lastError&&!st.continuityPending&&s.meeting?.running===true&&
+      soundKnown(s)&&!directorSurfaceHint(s)&&validScreen(s)&&
+      ['avatar_live','lower_third'].includes(s.program?.scene)){
+      if(mounted){
+        const report=deviceStatus();
+        if(currentDeviceReport(s,report)&&avatar.conn==='connected'&&avatar.sessionid&&
+          report.sessionid===avatar.sessionid&&report.conn==='connected'&&report.program_scene===s.program.scene){
+          // The current receiver is fresher than the server echo. Its media
+          // lifecycle can prove activity, never that a whole cue was heard.
+          playing=report.speaking===true;
+          ready=report.output_local_muted===false&&deviceAudio(report)==='';
+        }
+      }else{
+        playing=avatar.conn==='connected'&&!!avatar.sessionid&&avatar.speaking===true;
+        ready=true; // known mute settings, not a remote loudspeaker test
+      }
+    }
+    const label=playing?(mounted?(ready?'小泰正在播报':'主持端正在播报'):'现场正在播报'):
+      board?.speaking?'主持端正在播报':ready?(mounted?'本机声音已就绪':'会场未静音'):unknown;
+    return {playing,label};
   }
 
   function proof(st,s){
@@ -571,7 +623,7 @@
     if(!soundKnown(s))return mounted?['check','核对本机声音','还没收到本机声音状态。']:['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
     return null;
   }
-  function action(s,st,board,cue,next,mode){
+  function action(s,st,board,cue,next,mode,voice){
     if(mode==='ended')return board?.minutes?['minutes','查看本场纪要','']:
       ['check','刷新本场纪要','正在等待纪要生成。'];
     if(openGuard&&opened)return ['wait','正在同步本场会议…','已确认开场，正在载入本场环节。'];
@@ -587,8 +639,9 @@
       if(board?.action==='finish')return ['board','结束会议','结束前会再确认一次。'];
       const block=gap(s,st);
       if(block)return block;
-      if(board?.action==='advance'&&next)return ['board','进入：'+title(next),board.notice||(mounted?'将切换本页画面，按节目单播报。':'将切换大屏，并播报经确认的串词。')];
       if(board?.hostMuted)return ['check','刷新声音状态','主持已静音，请核对声音设置。'];
+      if(voice.playing)return ['wait','正在播报…','正在播报，暂不切换环节。'];
+      if(board?.action==='advance'&&next)return ['board','进入：'+title(next),board.notice||(mounted?'将切换本页画面，按节目单播报。':'将切换大屏，并播报经确认的串词。')];
       if(board?.speaking)return ['check','刷新当前环节','主持人正在播报。'];
       return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
     }
@@ -716,8 +769,8 @@
     show('guideReplay',!artGap&&canPreview&&reviewed);
     text('guideReplay',audition?.state==='skipped'?'试听':'重听');
     text('guideScriptTitle',!cue||mode==='ended'?'':mode==='local'?'本机彩排台词':'计划台词');
-    text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):mode!=='live'?'':s.audio?.muted||s.stage?.output_local_muted||board?.hostMuted?'已静音':
-      board?.speaking?'主持端正在播报':mounted?'本机声音未确认':'会场声音未确认');
+    const liveSpeech=mode==='live'?liveVoice(s,st,board):null;
+    text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):liveSpeech?.label||'');
     const last=s.captions?.recent?.at?.(-1),age=Date.now()-last?.t;
     const subtitle=mode==='live'&&cue&&st.connected&&!st.lastError&&s.meeting?.running&&s.captions?.visible&&s.captions?.mode!=='off'&&age>=0&&age<3500&&last?.text;
     show('guideCaption',!!subtitle);
@@ -746,7 +799,7 @@
     if(voice!==chosen){stopSample();voice=chosen;}
     const sampleAllowed=mode==='local'&&!s.meeting?.running&&!listening()&&audition?.state!=='blocked'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
     show('guideAudio',sampleAllowed);show('guideAudioState',sampleAllowed);
-    const [nextAction,label,hint]=action(s,st,board,cue,next,mode);
+    const [nextAction,label,hint]=action(s,st,board,cue,next,mode,liveSpeech);
     if(active!==nextAction)pending='';
     active=nextAction;
     show('guideRemote',active==='device'&&!busy&&!$('rbStageOpen')?.hidden);
