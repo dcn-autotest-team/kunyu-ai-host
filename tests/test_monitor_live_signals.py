@@ -103,9 +103,12 @@ class MonitorSignalsTest(unittest.TestCase):
                       "notify:{'status': 'start', '_remote_speech_id': 2}"),
             log_line(base + timedelta(seconds=22),
                       "[RemoteM150] video resync drops=40/31 lag>250ms (policy=delay)"),
-            log_line(base + timedelta(seconds=23),
-                      "------actual avg final fps:12.5000"),
         ]
+        # 掉帧告警只在活动时长 >=60s 的窗口成立：连续 9 个 12.5fps 样本
+        # 覆盖 17–89s（每条 100 帧 = 8s），活动约 72s。
+        for i in range(9):
+            lines.append(log_line(base + timedelta(seconds=25 + i * 8),
+                                  "------actual avg final fps:12.5000"))
         with tempfile.TemporaryDirectory() as td:
             self._write(td, lines, mtime=base + timedelta(minutes=5))
             stats = monitor.collect(base, base + timedelta(minutes=5), Path(td),
@@ -137,7 +140,9 @@ class MonitorSignalsTest(unittest.TestCase):
                          (12.4, 19.4691, 3))
         self.assertEqual(play["fps_sample_mean"], 22.4333)
         self.assertEqual(play["resync_drops_max"], 37)
-        self.assertIn("渲染掉帧：最低 12.4fps", stats.alerts())
+        # 窗口只有 12s：活动 10s < 60s，最低帧不参与掉帧告警。
+        self.assertEqual((play["active_seconds"], play["idle_mix"]), (10.12, True))
+        self.assertNotIn("渲染掉帧：最低 12.4fps", stats.alerts())
         self.assertIn("画面追帧丢帧：单次最多 37 帧", stats.alerts())
 
     def test_closed_window_keeps_exact_midnight_edges_not_neighboring_milliseconds(self):
@@ -193,7 +198,8 @@ class MonitorSignalsTest(unittest.TestCase):
             self.assertLess(parse.call_count, 10)
             stats = monitor.collect(base, end, Path(td), timedelta(0))
             self.assertEqual((stats.fps.count, stats.fps.minimum), (1, 23.9))
-            self.assertIn("渲染掉帧：最低 23.9fps", stats.alerts())
+            # 23.9 < 24，但样本覆盖只有 4s（<60s 活动），不参与掉帧告警。
+            self.assertNotIn("渲染掉帧：最低 23.9fps", stats.alerts())
 
     def test_once_and_follow_report_the_same_fps_samples(self):
         base = datetime(2026, 12, 15, 8)
@@ -239,7 +245,8 @@ class MonitorSignalsTest(unittest.TestCase):
         self.assertEqual(report["playback"]["fps_invalid"], 6)
         self.assertEqual(report["playback"]["fps_samples"], 2)
         self.assertEqual(report["playback"]["fps_min"], 23.9)
-        self.assertIn("渲染掉帧：最低 23.9fps", report["alerts"])
+        # 5s 窗口活动不足 60s：低帧仍记录在 fps_min，但不触发掉帧告警。
+        self.assertNotIn("渲染掉帧：最低 23.9fps", report["alerts"])
         self.assertIn("帧率样本异常：6 条，不可据此验收", report["alerts"])
 
     def test_long_window_fps_is_bounded_and_keeps_early_drops(self):
@@ -307,6 +314,78 @@ class MonitorSignalsTest(unittest.TestCase):
                                     timedelta(0))
         self.assertEqual(stats.summary()["tts"]["requests"], 3)
         self.assertAlmostEqual(stats.tts_request_gap_p50(), 8.5)
+
+    def test_pure_idle_window_reports_no_activity_and_no_alert(self):
+        base = datetime(2026, 12, 17, 11, 0, 0)
+        stats = monitor.WindowStats(base, base + timedelta(seconds=120))
+        play = stats.summary()["playback"]
+        self.assertEqual((play["active_seconds"], play["idle_seconds"],
+                          play["idle_mix"], play["fps_samples"]),
+                         (0.0, 120.0, False, 0))
+        self.assertEqual(stats.alerts(), [])
+        with redirect_stdout(io.StringIO()) as out:
+            monitor.print_report(stats)
+        self.assertIn("本窗口无采样", out.getvalue())
+        self.assertIn("不告警", out.getvalue())
+
+    def test_idle_mix_window_counts_only_active_segments(self):
+        base = datetime(2026, 12, 17, 11, 0, 0)
+        lines = []
+        # 活动段一 0–30s，活动段二约 100–120s；中间约 65s 没有任何发帧日志。
+        for i in range(10):
+            lines.append(log_line(base + timedelta(seconds=i * 10 / 3),
+                                  "------actual avg final fps:20.0000"))
+        for i in range(7):
+            lines.append(log_line(base + timedelta(seconds=100 + i * 10 / 3),
+                                  "------actual avg final fps:20.0000"))
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, lines, mtime=base + timedelta(seconds=120))
+            stats = monitor.collect(base, base + timedelta(seconds=120),
+                                    Path(td), timedelta(0))
+        play = stats.summary()["playback"]
+        # 20fps 每批覆盖 5s：第一段 0–30s，第二段 95–116s（120s 那条样本在窗外）；
+        # 中间约 65s 没有帧，合计活动约 51s，其余为空闲。
+        self.assertEqual((play["active_seconds"], play["idle_seconds"]),
+                         (51.12, 68.88))
+        self.assertTrue(play["idle_mix"])
+        self.assertEqual((play["fps_min"], play["fps_samples"]), (20.0, 16))
+        # 活动 51s < 60s：最低 20fps 也不参与掉帧告警。
+        self.assertEqual(stats.alerts(), [])
+
+    def test_connection_warmup_first_100_frames_are_excluded(self):
+        base = datetime(2026, 12, 17, 11, 0, 0)
+        lines = [log_line(base, "video start:62233.592499")]
+        # 建连首 100 帧：落盘于 video start 后 4s，覆盖起点在建连之前。
+        lines.append(log_line(base + timedelta(seconds=4),
+                              "------actual avg final fps:22.4000"))
+        for i in range(36):
+            lines.append(log_line(base + timedelta(seconds=7 + i * 3),
+                                  "------actual avg final fps:30.0000"))
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, lines, mtime=base + timedelta(seconds=120))
+            stats = monitor.collect(base, base + timedelta(seconds=120),
+                                    Path(td), timedelta(0))
+        play = stats.summary()["playback"]
+        self.assertEqual(play["fps_warmup_samples"], 1)
+        self.assertEqual((play["fps_min"], play["fps_samples"]), (30.0, 36))
+        self.assertGreaterEqual(play["active_seconds"], 60.0)
+        self.assertEqual(stats.alerts(), [])
+
+    def test_low_fps_active_window_alerts(self):
+        base = datetime(2026, 12, 17, 11, 0, 0)
+        lines = []
+        for i in range(21):
+            lines.append(log_line(base + timedelta(seconds=20 + i * 4),
+                                  "------actual avg final fps:22.4000"))
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, lines, mtime=base + timedelta(seconds=120))
+            stats = monitor.collect(base, base + timedelta(seconds=120),
+                                    Path(td), timedelta(0))
+        play = stats.summary()["playback"]
+        # 21 条 22.4fps 覆盖约 15.5–100s，活动 84.5s >= 60s → 必须告警。
+        self.assertGreaterEqual(play["active_seconds"], 60.0)
+        self.assertTrue(play["idle_mix"])
+        self.assertIn("渲染掉帧：最低 22.4fps", stats.alerts())
 
     def test_legacy_and_iso_timestamps_both_parse(self):
         base = datetime(2026, 12, 14, 13, 35, 0)
