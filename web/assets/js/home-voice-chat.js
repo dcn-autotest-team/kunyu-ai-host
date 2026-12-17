@@ -1159,6 +1159,30 @@
     out.start();
     return ended;
   }
+  // Local diagnostics only. No transcript, audio or session identifiers.
+  function audioTiming(turn, kind, values) {
+    if (typeof CustomEvent === 'function') dlg.dispatchEvent(new CustomEvent('kunyu-home-voice-timing', {
+      detail:{kind, elapsedMs:Math.round(performance.now() - turn.startedAt), ...values}
+    }));
+  }
+  // Estimate once per clause. Ignore quiet 20 ms windows and never amplify
+  // noise. A single factor across all packets and channels preserves dynamics
+  // and keeps the rendered microphone reference identical to the output.
+  function clauseGain(turn, audio) {
+    let sum = 0, count = 0;
+    for (let c=0; c<audio.numberOfChannels; c++) {
+      const samples = audio.getChannelData(c);
+      const end = Math.min(samples.length, 9600);
+      for (let i=0; i+320<=end; i+=320) {
+        const rms = level(samples, i, i+320);
+        if (rms > .015) { sum += rms*rms; count++; }
+      }
+    }
+    if (!count) return null;
+    const rms = Math.sqrt(sum/count);
+    if (!turn.referenceLevel) turn.referenceLevel = rms;
+    return rms > turn.referenceLevel * 1.4 ? Math.max(.5, turn.referenceLevel / rms) : 1;
+  }
   // The normal worklet pairs these sources with the microphone *as
   // rendered*, including silence and cancellation. Never simulate the echo
   // reference from received (but possibly unplayed) network packets.
@@ -1175,7 +1199,7 @@
     };
     const pending = [];
     let queued = 0, total = 0, first = 0, initial = 0, left = 0;
-    let started = false, complete = false, partial = false, finish;
+    let started = false, complete = false, partial = false, finish, gain, flushTimer;
     const played = new Promise(resolve => { finish = resolve; });
     const active = () => session === s && s.turn === turn && eligible();
     function ended() {
@@ -1193,18 +1217,29 @@
         finish();
       });
     }
-    function flush(pace) {
+    function flush(pace, due = false) {
       if (!queued || !active()) return;
+      const reserve = Math.max(0, player.next - s.ctx.currentTime);
+      // Avoid mutating the audio graph every 150 ms when already ahead.
+      // Always flush before the reserve runs out, even if the network stalls.
+      if (started && !complete && !due && reserve > .6 && queued < 1.2 * rate) {
+        flushTimer ??= setTimeout(() => {
+          try { flush(null, true); }
+          catch (_) { if (active()) fail(s, '音频未能播放，麦克风已关闭。'); }
+        }, (reserve - .5)*1000);
+        return;
+      }
+      clearTimeout(flushTimer);
+      flushTimer = null;
       if (!started) {
-        // Use 450 ms only after sustained fast delivery, otherwise keep
-        // 600 ms for normal jitter. For slower sources, only start
-        // early with a declared duration and a conservative delivery budget.
-        // An unbounded WAV header is not a valid duration estimate.
+        // A follow-up can keep arriving while the preceding audio plays.
+        // For an unbounded WAV use the enforced 20 s cap as the worst case.
         const elapsed = (performance.now() - first) / 1000;
         const arrival = (total - initial) / Math.max(1, elapsed * rate);
         const supply = Number.isFinite(pace) ? Math.min(arrival, pace) : arrival;
-        const enough = seconds && elapsed >= .45 &&
-          queued / rate + seconds * supply * .8 >= seconds + .15;
+        const horizon = seconds || 20;
+        const enough = elapsed >= .45 &&
+          queued / rate + (reserve + horizon) * supply * (seconds ? .85 : .93) >= horizon + .2;
         const cushion = elapsed >= .06 && supply >= 1.5 ? .45 : .6;
         if (!complete && (queued < cushion * rate || (supply < 1.08 && !enough))) return;
       }
@@ -1222,6 +1257,13 @@
       schedule(audio);
     }
     function schedule(audio) {
+      if (gain == null) gain = clauseGain(turn, audio);
+      if (gain && gain < 1) {
+        for (let c=0; c<channels; c++) {
+          const samples = audio.getChannelData(c);
+          for (let i=0; i<samples.length; i++) samples[i] *= gain;
+        }
+      }
       const node = s.ctx.createBufferSource();
       node.buffer = audio;
       connectAnswer(s, node);
@@ -1236,6 +1278,12 @@
       try { node.start(start); }
       catch (error) { node.disconnect(); throw error; }
       player.next = start + audio.duration;
+      const gap = turn.playUntil ? Math.max(0, start - turn.playUntil) : 0;
+      turn.playUntil = player.next;
+      if (!started || gap > 1/rate) audioTiming(turn, started ? 'underrun' : 'clause', {
+        startMs:Math.round(performance.now() - turn.startedAt + 1000*(start - s.ctx.currentTime)),
+        gapMs:Math.round(gap*1000), bufferMs:Math.round((player.next - s.ctx.currentTime)*1000)
+      });
       // Updating an existing entry for later PCM packets preserves clause order.
       player.waiting.set(finish, {played, end:player.next});
       player.nodes.add(node);
@@ -1245,6 +1293,7 @@
         s.play = player;
         s.tapOnly = s.aecOff || s.ctx.sampleRate !== rate;
         turn.finish = () => {
+          clearTimeout(flushTimer);
           for (const resolve of player.waiting.keys()) resolve();
           player.waiting.clear();
         };
@@ -1267,6 +1316,7 @@
       // Never flush an incomplete prebuffer or remember it as a full clause.
       // A deliberate stop still settles this wait and stops every source.
       drain() {
+        clearTimeout(flushTimer);
         if (!started) return prior;
         complete = partial = true;
         ended();
@@ -1297,7 +1347,8 @@
     const user = {role:'user',content:transcript.slice(0,1000)};
     showCaption('你', user.content);
     line('你', user.content);
-    const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
+    const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:'',
+      startedAt:performance.now()};
     // Retain complete pairs and stay within the relay's UTF-8 request limit.
     while (turn.history.length > 1 && new TextEncoder().encode(JSON.stringify(turn.history)).length > 23700)
       turn.history.splice(0, 2);
@@ -1306,17 +1357,52 @@
     resetInput(s);  // fence out worklet blocks captured before this answer
     const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
-    let playing = Promise.resolve(), opening;
+    let playing = Promise.resolve(), opening, followup;
     let scheduled = Promise.resolve(), voiceError;
+    const stream = !!s.room && !navigator.connection?.saveData;
     async function preview(reply) {
-      const tts = await post(turn, 'api/tts/preview', {text:reply});
+      const requested = performance.now();
+      const body = {text:reply};
+      if (stream) body.home_audio = 'pcm-v1';
+      const tts = await post(turn, 'api/tts/preview', body);
+      if (stream && /^text\/event-stream(?:;|$)/i.test(tts.headers.get('Content-Type') || '')) {
+        audioTiming(turn, 'stream', {waitMs:Math.round(performance.now() - requested)});
+        return {response:tts};
+      }
       const wav = await tts.arrayBuffer();
+      audioTiming(turn, 'wav', {waitMs:Math.round(performance.now() - requested)});
       if (active()) return s.ctx.decodeAudioData(wav);
     }
     async function schedulePreview(reply, ready) {
       const {audio, error} = await ready;
       if (!active()) return;
       if (error) throw error;
+      if (audio.response) {
+        // Only the ordered consumer writes PCM into the shared player. A
+        // faster successor can receive headers but cannot overtake this one.
+        if (s.play && !s.play.nodes) await playing;
+        if (!active()) return;
+        let ended = false;
+        for await (const part of sentences(audio.response, true)) {
+          if (!active()) return;
+          if (ended) throw Error('语音数据无效。');
+          if (part.event === 'synthesizing' && !followup) continue;
+          if (part.event === 'opening' && !followup && part.text === reply) {
+            followup = pairedPlayer(s, turn, reply, part.channels, part.seconds, playing);
+          } else if (part.event === 'audio' && followup) {
+            followup.append(part.samples, part.pace);
+          } else if (part.event === 'audio-end' && followup) {
+            playing = followup.end();
+            if (Number.isFinite(part.synthesis_ms)) {
+              audioTiming(turn, 'synthesis', {durationMs:part.synthesis_ms});
+            }
+            followup = null;
+            ended = true;
+          } else throw Error('语音数据无效。');
+        }
+        if (!ended) throw Error('语音中途断开，请重试。');
+        return;
+      }
       if (s.room && (!s.play || s.play.nodes) && audio.sampleRate === 16000 &&
           audio.numberOfChannels <= 2 && audio.duration <= 20) {
         playing = pairedPlayer(s, turn, reply, audio.numberOfChannels, audio.duration, playing).wave(audio);
@@ -1327,8 +1413,6 @@
       }
     }
     try {
-      const link = navigator.connection;
-      const stream = !!s.room && !link?.saveData;
       const request = {messages:turn.history, reply_mode:'continuous'};
       turn.pendingGate = !!s.room && !turnDemo;
       if (turn.pendingGate) request.playback_gate = 'v1';
@@ -1394,9 +1478,9 @@
           turn.abort.abort(); // wake a pending SSE read and cancel any successor
         });
       }
-      if (opening) throw Error('语音中途断开，请重试。');
       await scheduled;
       if (voiceError) throw voiceError;
+      if (opening) throw Error('语音中途断开，请重试。');
       await playing;
       if (!active()) return;
       if (!turn.heard) throw Error('没有收到有效回复。');
@@ -1408,11 +1492,12 @@
       // Explicit stop, role loss and interruption still settle this immediately.
       await scheduled;
       if (voiceError) error = voiceError;
-      await (opening ? opening.drain() : playing);
+      const partial = opening || followup;
+      await (partial ? partial.drain() : playing);
       if (!active()) return;
       // Only an explicit upstream length/continuation signal is resumable.
       // Network, authorization and synthesis failures still close capture.
-      if (error.incomplete && !opening && turn.heard) {
+      if (error.incomplete && !partial && turn.heard) {
         mark(turn, '未说完');
         s.history = [...turn.history,{role:'assistant', content:turn.heard}];
         s.turn = null;
