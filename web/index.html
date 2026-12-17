@@ -1358,7 +1358,7 @@
             /* 轮播圆点补到 44×44 命中区（#351）；自定义封面很多时允许按需收窄，
                不吃掉主按钮的宽度（3 张内置封面时仍是 44×44）。 */
             .cover-dots { min-width: 0; flex: 0 1 auto; }
-            .cover-dot { width: 44px; height: 44px; flex: 0 1 44px; min-width: 20px; }
+            .cover-dot { width: 44px; height: 44px; flex: 0 0 44px; min-width: 44px; }
         }
         /* 320 档（iPhone SE）：五个入口 + 一行字标仍要排在一行，语音入口按需截断。 */
         @media (max-width: 370px) {
