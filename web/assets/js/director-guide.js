@@ -420,10 +420,14 @@
   function iceSummary(){
     let d=null;
     try{ d=mounted?.contentWindow?.__kunyuIceDiag || window.__kunyuIceDiag || null; }catch(_){}
-    if(!d)return '';
+    if(!d)return '本页未建立媒体连接';
+    let role=d.role || '';
+    try{ role=role || mounted?.contentWindow?.__kunyuIceRole || window.__kunyuIceRole || ''; }catch(_){}
+    if(!d.peer)return `本页未建立媒体连接${role?'（'+role+'）':''}`;
     const t=d.candidate_types||{};
     const ice=d.ice_state||d.iceConnectionState||'unknown';
-    return `候选：relay=${Number(t.relay||0)} host=${Number(t.host||0)} · ICE=${ice}`;
+    if(!t.relay && !t.host && !ice)return `本页已建立媒体连接${role?'（'+role+'）':''} · 尚未收到候选`;
+    return `本页已建立媒体连接${role?'（'+role+'）':''} · 候选：relay=${Number(t.relay||0)} host=${Number(t.host||0)} · ICE=${ice}`;
   }
   function devicePanel(s){
     const screen=$('localStage'),button=$('localStageButton');
