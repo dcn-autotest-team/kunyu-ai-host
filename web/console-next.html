@@ -3763,7 +3763,9 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
  // 接管播控后数字人自动上线：这是产品要求（2026-12-11）——只要拿到控制权，
  // 舞台页在线且还没有在连/已连的媒体，就立刻写连接意图。
  let autoConnectingAvatar=false,firstStageGrant=null,setupEpoch=0;
+ window.KunyuDirectorMediaBusy=()=>preparingAvatar||autoConnectingAvatar;
  const localGuide=()=>document.body.dataset.guide==='local';
+ const guidedOpening=()=>document.body.dataset.guide==='ready'&&new URLSearchParams(location.search).get('output')!=='local';
  // Leaving preparation revokes both a pending window and a late acquisition.
  // A later visit to the same meeting must not make either old grant usable again.
  document.addEventListener('kunyu:director-local-preview',()=>{
@@ -3779,6 +3781,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
  }
  // 另一台设备打开大屏时没有窗口句柄，按主舞台回执确认，只消费一次授权。
  function prepareRemoteStage(s){
+   if(guidedOpening()){firstStageGrant=null;return;}
    const grant=firstStageGrant;
    if(!grant)return;
    if(grant!==stageSetupKey()){firstStageGrant=null;return}
@@ -3827,6 +3830,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    }catch{if(grant===stageSetupKey())note('连接未确认，请核对大屏状态。','error')}
  }
  async function connectAvatarAfterTakeover(){
+   if(guidedOpening()){firstStageGrant=null;return false;}
    if(localGuide())return false;
    const ticket=setupEpoch;
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
@@ -4316,5 +4320,6 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
-<script src="assets/js/director-guide.js?v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1"></script>
+<script src="assets/js/director-audience-opening.js?v=1"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1"></script>
 </body></html>
