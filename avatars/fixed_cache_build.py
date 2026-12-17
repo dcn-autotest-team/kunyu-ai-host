@@ -58,12 +58,12 @@ def _env_max_bytes() -> int:
 
 
 def _env_max_clips() -> int:
-    return int(os.getenv("HOST_FIXED_CACHE_MAX_CLIPS", "32"))
+    return int(os.getenv("HOST_FIXED_CACHE_MAX_CLIPS", "256"))
 
 
 # Import-time values only see the ambient environment (no .env); main() re-reads
 # them after ``load_env()`` so CLI defaults still match the service caps
-# (otherwise the 32-clip default prunes production clips across avatars).
+# (otherwise the 256-clip default prunes production clips across avatars).
 DEFAULT_MAX_BYTES = _env_max_bytes()
 DEFAULT_MAX_CLIPS = _env_max_clips()
 
