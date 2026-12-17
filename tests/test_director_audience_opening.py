@@ -3,7 +3,7 @@ transport and media source; this does not exercise a real projector, RTC or TTS.
 import asyncio, os, re, tempfile, unittest
 from pathlib import Path
 from playwright.async_api import async_playwright, expect
-from tests.test_director_guide import Show, WEB, BASE, START, DEFAULT_ENTRY
+from tests.test_director_guide import Show, WEB, START, DEFAULT_ENTRY
 
 STAGE = """<script>
 const a=document.querySelector('#audio'),v=document.querySelector('#video');
@@ -23,23 +23,13 @@ window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accep
  server_muted:false,output_local_muted:false,muted:a.muted})};
 </script>"""
 
-class IsolatedShow(Show):
-    async def serve(self,route):
-        url=route.request.url.split('?',1)[0]
-        if url==BASE+'/api/show/prewarm-agenda' and route.request.method=='POST':
-            self.warm_count=getattr(self,'warm_count',0)+1
-            return await route.fulfill(json={'code':0,'data':{'state':'ready'}})
-        if url==BASE+'/api/show/fixed-cache' and route.request.method=='GET':
-            return await route.fulfill(json={'code':0,'data':{'state':'ready'}})
-        return await super().serve(route)
-
 class TwoTab(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         p=await async_playwright().start();self.addAsyncCleanup(p.stop)
         self.browser=await p.chromium.launch(executable_path=os.getenv('KUNYU_TEST_CHROMIUM') or None,
             args=['--no-sandbox','--disable-dev-shm-usage','--autoplay-policy=no-user-gesture-required'])
         self.addAsyncCleanup(self.browser.close)
-        self.show=IsolatedShow(owner='me',saved=True,fault='start');self.addAsyncCleanup(self.cleanup)
+        self.show=Show(owner='me',saved=True,fault='start');self.addAsyncCleanup(self.cleanup)
         self.page=await self.show.open(self.browser,(1366,768),entry=DEFAULT_ENTRY)
         await expect(self.page.locator('#guideNext')).to_have_text('在大屏开始会议')
         async def stage(route):

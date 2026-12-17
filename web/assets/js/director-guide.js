@@ -434,7 +434,7 @@
     if(screen!==mounted){
       resetOpeningProbe();
       closedAt=!screen&&s.stage?.online?performance.now():null;
-      clock=null;mounted=screen;waitForDevice();watchDeviceCaption(screen);
+      clock=null;audioResumeFailed=null;mounted=screen;waitForDevice();watchDeviceCaption(screen);
       if(button){
         if(screen)$('guideDeviceTools').append(button);
         else $('program').after(button);
@@ -447,25 +447,29 @@
   // Check the actual same-origin player. A silent interval during a talk is
   // normal: we need a running track and advancing media clock, not a minimum
   // sound level. Neither is proof that a physical loudspeaker can be heard.
-  let clock=null;
+  let clock=null,audioResumeFailed=null;
   function devicePlayer(){
     try{
       const w=mounted?.contentWindow,doc=w?.document,who=w?.__kunyuViewerAudio;
       const audio=doc?.getElementById('audio'),stream=audio?.srcObject;
-      if(!audio||who?.avatarOwnerMuted||who?.owner===false&&!who.override)return null;
-      const track=stream?.getAudioTracks?.().find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
-      if(!track)return null;
+      if(who?.avatarOwnerMuted||who?.owner===false&&!who.override)
+        return {otherOutput:true};
+      const tracks=stream?.getAudioTracks?.()||[];
+      const track=tracks.find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
+      if(!track)return {reason:!tracks.length?'还没收到本机音轨':tracks.some(t=>t.readyState==='live')?
+        '本机音轨暂时无数据':'本机音轨已断开'};
       const button=doc.getElementById('btnAudio');
       const unlock=button&&!button.disabled&&!button.hidden&&button.getClientRects().length?button:null;
-      return {audio,stream,track,unlock};
+      return {audio,stream,track,unlock,localMuted:who?.localMuted===true};
     }catch(_){return null;}
   }
   function deviceAudio(report){
     const p=devicePlayer(),a=p?.audio;
-    if(!a||report.muted!==false||a.paused||a.ended||a.muted||!(a.volume>0)||
+    if(!a||report.server_muted===true||report.muted!==false||p.localMuted||a.paused||a.ended||a.muted||!(a.volume>0)||
        a.readyState<2||!Number.isFinite(a.currentTime)){
       clock=null;return 'audio';
     }
+    audioResumeFailed=null;
     const t=a.currentTime,now=performance.now();
     if(clock?.track!==p.track||clock.stream!==p.stream||clock.audio!==a||
        clock.id!==report.sessionid||t<clock.t){
@@ -519,12 +523,29 @@
       (!avatar.sessionid||report.sessionid!==avatar.sessionid||report.conn!=='connected'||!video?.presented||
        !(video.width>2&&video.height>2&&Number.isFinite(video.last_frame_age_ms)&&
          video.last_frame_age_ms>=0&&video.last_frame_age_ms<6000)))return 'pending';
-    if(s.stage?.output_local_muted===true||report.output_local_muted===true)return 'audio';
+    if(s.stage?.output_local_muted===true||report.output_local_muted===true){clock=null;return 'audio';}
     if(directorFrameFresh(s)){
       if(!onAir()||s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck')return deviceAudio(report);
       if(report.muted!==false)return 'audio';
     }
     return '';
+  }
+
+  function localSoundAction(s){
+    const p=devicePlayer(),a=p?.audio,report=deviceStatus();
+    const check=hint=>['check','核对本机声音',hint];
+    if(!report||s.audio?.muted!==false||report.server_muted===true||!directorFrameFresh(s))
+      return check('画面和声音状态尚未同步，请稍后再核对。');
+    if(p?.unlock)return ['deviceSound','开启本机声音','画面已出现。点击开启声音，不会开始会议或切换环节。'];
+    if(p?.otherOutput)return check('声音由其他页面播放。请在播放页核对，或点本机画面内的「开启声音」监听。');
+    if(!a||a.ended)return check((p?.reason||'本机播放器未连接')+'。'+
+      (onAir()?'请核对播放页连接。':'若未恢复，请关闭本机屏后重新打开。'));
+    if(p.localMuted||a.muted||!(a.volume>0)||report.output_local_muted||s.stage?.output_local_muted)
+      return check('请在本机画面内取消静音并调高音量。');
+    if(report.muted!==false)return check('还没收到本机取消静音的确认，请稍后再核对。');
+    if(a.paused)return ['deviceAudioResume','继续播放声音',audioResumeFailed===p.track?
+      '声音未恢复，请允许此网站播放声音后重试。':'本机声音已暂停。继续播放不会切换环节。'];
+    return check(a.readyState<2?'本机声音正在缓冲，请检查网络。':'本机声音播放进度已停止，请检查网络连接。');
   }
 
   function liveVoice(s,st,board){
@@ -774,11 +795,7 @@
     if(issue==='paused')return ['deviceResume','继续播放',resumeFailed===pausedPicture()?.track?
       '播放未恢复，请重试。':'本机画面和声音已暂停。继续播放不会切换环节。'];
     if(issue==='measuring')return ['wait','正在核对本机声音…',''];
-    if(issue==='audio'&&!s.audio?.muted){
-      if(s.audio?.muted===false&&directorFrameFresh(s)&&devicePlayer()?.unlock)
-        return ['deviceSound','开启本机声音','画面已出现。点击开启声音，不会开始会议或切换环节。'];
-      return ['check','核对本机声音','本机播放尚未就绪。请检查声音设置后再试。'];
-    }
+    if(issue==='audio'&&!s.audio?.muted)return localSoundAction(s);
     if(s.stage?.output_local_muted===true)return ['check','刷新大屏声音状态','请在投屏设备上开启声音。'];
     if(s.audio?.muted)return mounted?['sound','恢复播出声音','播出已静音。']:['sound','恢复大屏声音','大屏已静音。'];
     if(s.program?.scene==='blackout')return mounted?['black','恢复播出画面','播出画面已关闭。']:['black','恢复大屏画面','大屏画面已关闭。'];
@@ -1212,12 +1229,12 @@
   function pressTarget(){
     const mode=document.body.dataset.guide;
     if(active==='audienceStart')return JSON.stringify([mode,active,rundownId,document.querySelector('#list [data-v=hostlink]')?.getAttribute('href'),authority().leaseId]);
-    if(!['board','align','device','deviceSound','deviceResume','deviceRetry','rbConnect','rbReconnect'].includes(active))return JSON.stringify([mode,active]);
+    if(!['board','align','device','deviceSound','deviceAudioResume','deviceResume','deviceRetry','rbConnect','rbReconnect'].includes(active))return JSON.stringify([mode,active]);
     const v=agendaBoard?.guideView?.(),s=KunyuRehearsal.state;
     return JSON.stringify([mode,active,v?.action,v?.rundown,v?.cue?.id,v?.next?.id,
       s?.meeting?.instance_id,s?.meeting?.meeting_key,s?.revision,authority().leaseId]);
   }
-  const rememberPress=()=>({target:pressTarget(),screen:mounted,track:active==='deviceSound'?devicePlayer()?.track:
+  const rememberPress=()=>({target:pressTarget(),screen:mounted,track:['deviceSound','deviceAudioResume'].includes(active)?devicePlayer()?.track:
     active==='deviceResume'?pausedPicture()?.track:null,opening:active==='start'?availability:null,
     cue:document.body.dataset.guide==='local'?currentCue():null});
   $('guideNext').addEventListener('pointerdown',event=>{
@@ -1338,6 +1355,17 @@
       localUntil=performance.now()+500;resumeFailed=null;
       try{p.video.play().catch(()=>{resumeFailed=p.track;sync();});}
       catch(_){resumeFailed=p.track;}
+      sync();setTimeout(sync,250);setTimeout(sync,505);
+      return;
+    }
+    if(active==='deviceAudioResume'){
+      const p=devicePlayer();
+      if(!event.isTrusted||!p?.track||press&&p.track!==press.track)return;
+      // Only resume the existing unmuted element. Do not grant an owner
+      // override, change volume, reconnect the stage or auto-start a cue.
+      localUntil=performance.now()+500;audioResumeFailed=null;
+      const failed=()=>{if(devicePlayer()?.track===p.track){audioResumeFailed=p.track;sync();}};
+      try{p.audio.play().catch(failed);}catch(_){failed();}
       sync();setTimeout(sync,250);setTimeout(sync,505);
       return;
     }
