@@ -3504,6 +3504,8 @@ function videoAdvancingSince(video, startedAt) {
  // 客户端 ICE 现场：只用于失败诊断，不影响主链路。
 const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
     gathering_state: '', ice_state: '', conn_state: '', postedAt: 0};
+window.__kunyuIceDiag = iceDiag;
+window.__kunyuIceRole = '主持台';
 function safeIceUrl(value) {
     return String(value || '').replace(/\/\/[^@/]*@/, '//');
 }
@@ -4923,6 +4925,7 @@ async function prepareStart() {
 }
 
 async function startLoopback(retried = false) {
+    prefetchAgenda();
     if (starting) return;
     if (!sessionid && baselineMode) return showError('请先点「连接画面」');
     const newBound = boundRundown && !liveMeeting && !meetingInstance;
@@ -5102,6 +5105,7 @@ async function startLoopback(retried = false) {
 }
 
 async function startPlaybackOnly() {
+    prefetchAgenda();
     if (starting) return;
     if (!sessionid) return showError('请先点「连接画面」');
     if (liveMeeting) return showError('会议已经在进行。');

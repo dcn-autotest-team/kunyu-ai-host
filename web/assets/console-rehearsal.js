@@ -161,6 +161,11 @@
         $('mainField').focus();
         $('mainField').select();
     }
+    function revealAction(id) {
+        const button = $(id);
+        button.focus({preventScroll: true});
+        button.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+    }
     function send(action) {
         const s = state;
         if (!s || !request(s, action)) return;
@@ -168,6 +173,10 @@
         timer = setTimeout(() => {
             if (state !== s) return;
             acknowledge(s); paint();
+            if (action === 'take' && step(s) === 3 &&
+                (document.activeElement === $('take') || document.activeElement === document.body)) {
+                revealAction('rollback');
+            }
             if (s.complete && document.activeElement === $('rollback')) $('nextLesson').focus();
         }, 320);
     }
@@ -202,7 +211,11 @@
     });
     $('editForm').addEventListener('submit', e => {
         e.preventDefault();
-        if (apply(state)) { editor.close(); paint(); }
+        if (apply(state)) {
+            editor.close();
+            paint();
+            if (step(state) === 2) revealAction('take');
+        }
     });
     $('closeEditor').addEventListener('click', () => editor.close());
     $('take').addEventListener('click', () => send('take'));
@@ -218,6 +231,12 @@
     $('again').addEventListener('click', () => start('guest'));
     document.addEventListener('keydown', e => {
         if (!state || e.isComposing) return;
+        // A held confirm key must not also activate the next focused action.
+        if (e.repeat && (e.key === 'Enter' || e.key === ' ') &&
+            (e.target === $('take') || e.target === $('rollback'))) {
+            e.preventDefault();
+            return;
+        }
         if (e.shiftKey && e.key === 'Enter') {
             e.preventDefault();
             if (!editor.open && !takeBlock(state)) $('take').focus();
