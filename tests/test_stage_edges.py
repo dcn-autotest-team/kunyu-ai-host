@@ -45,7 +45,8 @@ class StageVideoBackpressure(unittest.TestCase):
         push = method('server/webrtc.py','HumanPlayer','push_video',{})
         human.push_video = lambda frame: push(human,frame)
         self.out = SimpleNamespace(_player=human)
-        transport = method('streamout/webrtc.py','WebRTCOutput','push_video_frame',{})
+        transport = method('streamout/webrtc.py','WebRTCOutput','push_video_frame',{
+            'frame_source': SimpleNamespace(SOURCE=SimpleNamespace(observe=lambda frame: None))})
         self.out.push_video_frame = lambda frame: transport(self.out,frame)
         env = dict(time=SimpleNamespace(perf_counter=lambda:self.now), queue=queue,
                    trace=SimpleNamespace(event=lambda s,**kw:self.trace.append(s)),
