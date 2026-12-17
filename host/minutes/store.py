@@ -36,6 +36,7 @@ from host.minutes.timebase import (
 )
 
 DB_NAME = "meetings.db"
+REASON_MAX = 300
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meetings (
@@ -335,15 +336,106 @@ def _meeting_title(title, meeting_id, registry_root=None):
     return read_title(meeting_id, registry_root)
 
 
-def close_meeting(meeting_key, ended_at=None, title=None, db_path=None):
+def close_meeting(meeting_key, ended_at=None, title=None, db_path=None,
+                  ended_reason=None):
+    """Close one meeting row; an optional ended_reason goes into meta_json.
+
+    Schema stays unchanged (#600): the reason rides in the existing meta_json,
+    so a failed start reads the same from history and from close.
+    """
     conn = connect(_db(db_path))
     try:
+        if ended_reason is not None:
+            row = conn.execute(
+                "SELECT meta_json FROM meetings WHERE meeting_key=?",
+                (meeting_key,),
+            ).fetchone()
+            if row is not None:
+                meta = _json_load(row["meta_json"], {})
+                if not isinstance(meta, dict):
+                    meta = {}
+                meta["ended_reason"] = str(ended_reason).strip()[:REASON_MAX]
+                conn.execute(
+                    "UPDATE meetings SET status='closed', ended_at=?, meta_json=?, "
+                    "title=CASE WHEN ?<>'' THEN ? ELSE title END, updated_at=? "
+                    "WHERE meeting_key=?",
+                    (iso_time(ended_at), json.dumps(meta, ensure_ascii=False),
+                     title or "", title or "", meeting_now_iso(), meeting_key),
+                )
+                return
         conn.execute(
             "UPDATE meetings SET status='closed', ended_at=?, "
             "title=CASE WHEN ?<>'' THEN ? ELSE title END, updated_at=? "
             "WHERE meeting_key=?",
             (iso_time(ended_at), title or "", title or "", meeting_now_iso(), meeting_key),
         )
+    finally:
+        conn.close()
+
+
+_ROW_COLUMNS = "meeting_key, meeting_id, title, status, started_at, ended_at, meta_json"
+
+
+def _row_view(row):
+    return {key: row[key] for key in (
+        "meeting_key", "meeting_id", "title", "status", "started_at",
+        "ended_at", "meta_json")}
+
+
+def close_meeting_row_by_ref(ref, *, ended_reason="manual_close", db_path=None):
+    """Close a meeting row that has no registry instance (#600).
+
+    Exact ``meeting_key`` wins. Otherwise a unique live row for ``meeting_id``
+    is closed; several live rows for one id are reported as ambiguous. A row
+    that is already closed comes back untouched (idempotent close).
+
+    Returns ``{"row": {...}, "closed": bool}``, ``{"ambiguous": [meeting_key]}``
+    when one id maps to several live runs, or ``None`` when no row exists.
+    """
+    ref = str(ref or "").strip()
+    if not ref:
+        return None
+    path = _db(db_path)
+    if not path.exists():
+        return None
+    conn = connect(path)
+    try:
+        row = conn.execute(
+            f"SELECT {_ROW_COLUMNS} FROM meetings WHERE meeting_key=? LIMIT 1",
+            (ref,),
+        ).fetchone()
+        if row is None:
+            live = conn.execute(
+                f"SELECT {_ROW_COLUMNS} FROM meetings "
+                "WHERE meeting_id=? AND status='live'", (ref,)).fetchall()
+            if len(live) > 1:
+                return {"ambiguous": [item["meeting_key"] for item in live]}
+            row = live[0] if live else conn.execute(
+                f"SELECT {_ROW_COLUMNS} FROM meetings WHERE meeting_id=? "
+                f"ORDER BY {sql_stamp_epoch('updated_at')} DESC, meeting_key DESC LIMIT 1",
+                (ref,),
+            ).fetchone()
+        if row is None:
+            return None
+        if row["status"] == "closed":
+            return {"row": _row_view(row), "closed": False}
+        meta = _json_load(row["meta_json"], {})
+        if not isinstance(meta, dict):
+            meta = {}
+        reason = str(ended_reason or "").strip()[:REASON_MAX]
+        if reason:
+            meta["ended_reason"] = reason
+        stamp = meeting_now_iso()
+        conn.execute(
+            "UPDATE meetings SET status='closed', ended_at=COALESCE(ended_at, ?), "
+            "meta_json=?, updated_at=? WHERE meeting_key=? AND status<>'closed'",
+            (stamp, json.dumps(meta, ensure_ascii=False), stamp, row["meeting_key"]),
+        )
+        closed = conn.execute(
+            f"SELECT {_ROW_COLUMNS} FROM meetings WHERE meeting_key=?",
+            (row["meeting_key"],),
+        ).fetchone()
+        return {"row": _row_view(closed or row), "closed": True}
     finally:
         conn.close()
 
