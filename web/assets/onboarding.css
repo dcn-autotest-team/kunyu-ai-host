@@ -64,7 +64,7 @@
 .kon-btn-primary:hover { background: #B00016; }
 .kon-skip { border: 0; background: transparent; color: #9AA0AA; padding: 0 6px; min-height: 40px; }
 .kon-launcher {
-    min-height: 32px;
+    min-height: 44px;
     padding: 0 10px;
     margin-left: 6px;
     border-radius: 999px;
