@@ -857,7 +857,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideEdit','准备本场节目单')
             await expect(page.locator('dialog[open] iframe')).to_be_visible()
             compact=page.viewport_size['width']<=700
+            # #570: 小屏提示在紧凑编辑器状态条里，桌面才写 #planDeskHint；两者都必须
+            # 真实可见，避免只命中一个空节点就当作提示已经出现。
             feedback=page.locator('#compactDeskStatus' if compact else '#planDeskHint')
+            await expect(feedback).to_be_visible()
             await expect(feedback).to_contain_text('先把示例改成本场内容' if compact else '示例模板')
             example=await page.evaluate('core.exportPlan(cues)')
             editor=page.frame_locator('#deskFrame').locator('body')
@@ -1004,9 +1007,14 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideAudio')).to_be_hidden()
             await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
             await expect(page.locator('#guideSurfaceTag')).to_be_visible()
+            # #570: 存档方案回到「开会准备」后，主按钮必须整块在屏内且能被点中；
+            # 桌面按卡片下方 0–28px、小屏贴底 28px，这是 #562 起的布局契约
+            # （见 test_desktop_keeps_next_to_card_and_mobile_keeps_thumb_action）。
             self.assertTrue(await page.locator('#guideNext').evaluate('''e=>{
-                const r=e.getBoundingClientRect(), gap=r.top-document.querySelector('.dg-card').getBoundingClientRect().bottom;
-                return r.bottom<=innerHeight+1 && (innerWidth>=900 ? gap>=0&&gap<=28 : r.bottom>=innerHeight-28);
+                const r=e.getBoundingClientRect(), gap=r.top-document.querySelector('.dg-card').getBoundingClientRect().bottom,
+                  hit=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)===e;
+                return r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && hit &&
+                  (innerWidth>=900 ? gap>=0&&gap<=28 : r.bottom>=innerHeight-28);
             }'''))
             show.output_muted = True
             await page.evaluate("KunyuRehearsal.freshState()")
