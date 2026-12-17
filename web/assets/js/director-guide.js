@@ -10,8 +10,13 @@
     '<div class="dg-head"><div><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><span id="guideSafety"></span><span id="guideExit"></span></div></div>'+
     '<div class="dg-card"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p>'+
+      '<div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
+        '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div>'+
+      '<div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span>'+
+        '<button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
+      '<p id="guideScript" tabindex="0"></p><p id="guideCaption" hidden></p>'+
       '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
-      '<details id="guideDetails"><summary id="guideDetailTitle">台词与物料</summary><p id="guideFullTitle" hidden></p><p id="guideScript"></p><p id="guideMaterial"></p>'+
+      '<details id="guideDetails"><summary id="guideDetailTitle">台词与物料</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial"></p>'+
         '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
         '<div class="dg-detail-actions"><button type="button" id="guideBack">预览上一项</button>'+
         '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
@@ -61,7 +66,7 @@
   }
   $('guideAudio').onclick=async()=>{
     if(sample){stopSample();return}
-    if(document.body.dataset.guide!=='local'||!Object.hasOwn(voiceSamples,voice))return;
+    if(document.body.dataset.guide!=='local'||listening()||KunyuRehearsal.state?.meeting?.running||!Object.hasOwn(voiceSamples,voice))return;
     const clip=sample=new Audio('./assets/demo-voice-samples/'+voice+'.wav');
     let progressed=0;
     const failed=message=>{
@@ -91,12 +96,200 @@
   window.addEventListener('pagehide',()=>{openingFocus=null;stopSample();});
   $('guideDetails').addEventListener('toggle',()=>{if(!$('guideDetails').open)stopSample();});
 
+  // Local rehearsal owns one clip at a time. Neither accepting an HTTP
+  // request nor resolving play() means that a line actually finished.
+  let audition=null;
+  const listening=()=>['loading','playing'].includes(audition?.state);
+  const playError='未能播放，请检查本机声音设置后重试。';
+  const wings=(phase,clip,blob)=>window.KunyuRehearsalWings?.phase(phase,clip,blob);
+  function releaseClip(a){
+    clearTimeout(a.timeout);
+    a.abort?.abort();
+    if(a.clip){
+      a.clip.onended=a.clip.onerror=a.clip.ontimeupdate=null;
+      a.clip.pause();a.clip.removeAttribute('src');a.clip.load();a.clip=null;
+    }
+    if(a.url){URL.revokeObjectURL(a.url);a.url='';}
+    wings('idle');
+  }
+  function resetAudition(){
+    if(audition)releaseClip(audition);
+    audition=null;
+  }
+  const currentCue=()=>playable()[cursor];
+  const rehearsalKey=()=>JSON.stringify([rundownId,hostPreviewKey(),preparedHost(),currentCue()?.id,currentCue()?.content]);
+  function canListen(){
+    return !full&&!busy&&!openGuard&&!onAir()&&!document.hidden&&document.body.dataset.guide==='local'&&
+      !KunyuRehearsal.state?.meeting?.running&&(selected()||samplePlan)&&!!currentCue()?.content?.trim();
+  }
+  function partsOf(line){
+    // The preview endpoint is limited to 1,200 code points, shorter than a cue.
+    const chars=Array.from(line.trim()),parts=[];
+    while(chars.length){
+      let n=Math.min(1200,chars.length);
+      if(chars.length>n)while(n>600&&!/[。！？；，、\n]/.test(chars[n-1]))n--;
+      const part=chars.splice(0,n).join('').trim();
+      if(part)parts.push(part);
+    }
+    return parts;
+  }
+  // The server requests WAV. Reject an empty or all-silent PCM data chunk
+  // before play(); an advancing media clock alone would accept silence.
+  async function silentWave(blob){
+    const bytes=new Uint8Array(await blob.arrayBuffer()),v=new DataView(bytes.buffer);
+    if(bytes.length<44||v.getUint32(0)!==0x52494646||v.getUint32(8)!==0x57415645)return false;
+    let silence=null;
+    for(let pos=12;pos+8<=bytes.length;){
+      const tag=v.getUint32(pos),size=v.getUint32(pos+4,true),from=pos+8;
+      if(from+size>bytes.length)return true;
+      if(tag===0x666d7420&&size>=16){
+        const format=v.getUint16(from,true),bits=v.getUint16(from+14,true);
+        if(format===1||format===3)silence=bits===8?128:0;
+      }
+      if(tag===0x64617461&&silence!==null){
+        for(let i=from;i<from+size;i++)if(bytes[i]!==silence)return false;
+        return true;
+      }
+      pos=from+size+(size&1);
+    }
+    return silence!==null;
+  }
+  function beginAudition(){
+    if(!canListen()||listening())return;
+    stopSample();
+    if(audition?.state==='blocked'&&audition.key===rehearsalKey()){
+      playPart(audition);return;
+    }
+    resetAudition();
+    audition={key:rehearsalKey(),parts:partsOf(currentCue().content),index:0};
+    playPart(audition);
+  }
+  async function playPart(a){
+    if(a!==audition||!canListen()||a.key!==rehearsalKey())return;
+    a.state='loading';a.seconds=0;a.message='';sync();
+    const current=()=>a===audition&&canListen()&&a.key===rehearsalKey();
+    const fail=message=>{
+      if(audition!==a)return;
+      releaseClip(a);a.state='failed';a.message=message;sync();
+    };
+    const watch=(ms,message)=>{
+      clearTimeout(a.timeout);a.timeout=setTimeout(()=>fail(message),ms);
+    };
+    try{
+      if(!a.clip){
+        const headers={'Content-Type':'application/json'};
+        const body={text:a.parts[a.index]};
+        if(preparedHost()){
+          const version=window.KunyuRehearsalPlan.versionOf(rundownId);
+          if(!Number.isSafeInteger(version)||version<1)return fail('还没同步主持人设置，请先同步节目单。');
+          body.rehearsal={rundown_id:rundownId,version};
+          const token=window.KunyuControlToken?.get?.();
+          if(token)headers['X-Control-Token']=token;
+        }
+        a.abort=new AbortController();
+        watch(30000,'生成台词超时，请重试。');
+        const response=await fetch('./api/tts/preview',{method:'POST',headers,body:JSON.stringify(body),
+          signal:a.abort.signal,redirect:'error',cache:'no-store'});
+        if(!current()||a.state!=='loading')return;
+        if(response.status===409)return fail('节目单已更新，请重新载入后再听。');
+        const blob=await ttsPreview.readAudio(response,44);
+        if(await silentWave(blob))return fail('没有合成有效声音，请重试。');
+        if(!current()||a.state!=='loading')return;
+        a.url=URL.createObjectURL(blob);
+        const clip=a.clip=new Audio(a.url);
+        let last=0;
+        clip.onerror=()=>{if(current()&&a.clip===clip)fail(playError);};
+        clip.ontimeupdate=()=>{
+          if(!current()||a.clip!==clip||clip.paused||clip.error||clip.muted||clip.volume===0||clip.currentTime<=last)return;
+          last=clip.currentTime;watch(6000,'播放没有进度，请检查本机声音后重试。');
+          if(a.state!=='playing'||Math.floor(last)!==a.seconds){
+            if(a.state!=='playing')wings('reply',clip,blob);
+            a.state='playing';a.seconds=Math.floor(last);sync();
+          }
+        };
+        clip.onended=()=>{
+          if(!current()||a.clip!==clip)return;
+          if(!clip.ended||!last||clip.error||clip.muted||!clip.volume)return fail('未确认本机播放，请重试。');
+          releaseClip(a);
+          if(++a.index<a.parts.length){playPart(a);return;}
+          a.state='done';sync();
+        };
+      }
+      watch(6000,'播放没有进度，请检查本机声音后重试。');
+      await a.clip.play();
+    }catch(error){
+      if(!current()||!listening())return;
+      if(error.name==='NotAllowedError'&&a.clip){
+        clearTimeout(a.timeout);a.state='blocked';sync();return;
+      }
+      fail(a.clip?playError:ttsPreview.message(error));
+    }
+  }
+  function stopAudition(){
+    if(!audition||['done','skipped'].includes(audition.state))return;
+    resetAudition();sync();
+  }
+  $('guideSkip').onclick=()=>{
+    if(!canListen()||listening())return;
+    stopSample();resetAudition();
+    audition={key:rehearsalKey(),state:'skipped'};sync();
+  };
+  $('guideReplay').onclick=beginAudition;
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudition();});
+  window.addEventListener('pagehide',stopAudition);
+  function localVoice(){
+    const a=audition;
+    if(!a)return '';
+    if(a.state==='done')return '本机已播完';
+    if(a.state==='skipped')return '已跳过试听';
+    if(a.state==='failed')return a.message;
+    if(a.state==='blocked')return '浏览器拦截了声音，请点播放。';
+    const part=a.parts.length>1?' · '+(a.index+1)+'/'+a.parts.length+' 段':'';
+    return (a.state==='playing'?'本机播放中 · '+a.seconds+' 秒':'正在准备本段语音…')+part;
+  }
+  function previewSurface(mode,cue,s,picture){
+    const image=$('guideArt'),card=$('guideCard');
+    const visible=!!cue&&!full&&(mode==='local'||picture===true);
+    show('guideSurfaceTag',visible&&mode!=='local');
+    const pair=mode==='live'?null:preparedHost();
+    const presenter=(mode!=='live'&&presenterDraft())||s.display?.presenter;
+    const face=pair?.avatar_id||(presenter==='native'?activeAvatar?.id:'a924-glide-b');
+    const avatar=visible&&!cue.deck&&cue.kind==='fixed';
+    const silver=avatar&&face==='a924-glide-b';
+    const src=!visible?'':cue.deck?'./api/show/decks/'+encodeURIComponent(cue.deck.id)+'/'+cue.deck.startPage+'.jpg':
+      !avatar?'':silver?'./assets/a924-stage-poster.webp?v=20261216-tai-silver':
+      face?'./api/avatar/'+encodeURIComponent(face)+'/thumbnail':'';
+    show('guideSurface',visible);
+    const showCard=visible&&!avatar&&!cue.deck;
+    show('guideCard',showCard);
+    if(showCard)KunyuTitleCard.paint(card,cue.title,cue.titleStyle);
+    if(src!==(image.getAttribute('src')||'')){
+      image.hidden=true;show('guideImageRetry',false);
+      if(src){
+        image.onload=()=>{image.hidden=false;show('guideImageRetry',false);text('guideFallback','');};
+        image.onerror=()=>{image.hidden=true;text('guideFallback','');show('guideImageRetry',true);};
+        text('guideFallback','正在载入画面…');image.src=src;
+      }else{image.onload=image.onerror=null;image.removeAttribute('src');text('guideFallback','');}
+    }
+    if(avatar&&!src)text('guideFallback','主持人形象待确认');
+    window.KunyuRehearsalWings?.show(!!silver);
+  }
+  $('guideImageRetry').onclick=()=>{
+    $('guideArt').removeAttribute('src');sync();
+  };
+  document.addEventListener('DOMContentLoaded',()=>sync(),{once:true});
+  function validScreen(s){
+    const view=s.stage?.viewport;
+    return Number.isFinite(view?.width)&&view.width>0&&Number.isFinite(view.height)&&view.height>0;
+  }
+  const soundKnown=s=>typeof s.audio?.muted==='boolean'&&typeof s.stage?.output_local_muted==='boolean';
+
   function proof(st,s){
     const anchor=document.querySelector('#list [data-v=hostlink]');
     if(compactUnconfirmed()||!selected()||phase!=='idle'||meetingWorkspaceKey||endingMeeting||s.meeting?.running||!st.connected||
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
-      directorSurfaceHint(s)||!directorFrameFresh(s)||needsPreparedFace()||
+      directorSurfaceHint(s)||!validScreen(s)||!soundKnown(s)||!directorFrameFresh(s)||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
     const params=new URL(anchor.href,location.href).searchParams;
@@ -171,12 +364,20 @@
     }
     if(onAir()){
       // Title cards and slides do not require a live avatar stream mid-meeting.
-      return directorSurfaceHint(s)?['check','刷新大屏状态','正在等大屏确认当前画面。']:null;
+      if(directorSurfaceHint(s)||!validScreen(s))return ['check','刷新大屏状态','正在等大屏确认当前画面。'];
+      if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!soundKnown(s))
+        return ['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
+      if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!directorFrameFresh(s)){
+        if(entry.reconnect&&!$('rbReconnect')?.hidden)return ['rbReconnect','重新连接画面','未收到主持人画面，暂不推进。'];
+        return ['check','核对主持人画面','未收到新画面，请检查大屏连接。'];
+      }
+      return null;
     }
     if(needsPreparedFace())return ['more','确认主持人画面','彩排人选已保存，尚未确认上屏。'];
     if(entry.prepare)return ['rbConnect','连接主持人画面','大屏已打开，还需连接主持人画面。'];
     if(entry.reconnect)return ['rbReconnect','重新连接画面','没有收到画面，请重连后再继续。'];
-    if(directorSurfaceHint(s)||!directorFrameFresh(s))return ['check','刷新大屏状态','还没确认出画。'];
+    if(directorSurfaceHint(s)||!validScreen(s)||!directorFrameFresh(s))return ['check','刷新大屏状态','还没确认出画。'];
+    if(!soundKnown(s))return ['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
     return null;
   }
   function action(s,st,board,cue,next,mode){
@@ -195,12 +396,21 @@
       const block=gap(s,st);
       if(block)return block;
       if(board?.action==='advance'&&next)return ['board','进入：'+title(next),board.notice||'将切换大屏，并播报经确认的串词。'];
+      if(board?.hostMuted)return ['check','刷新声音状态','主持已静音，请核对声音设置。'];
       if(board?.speaking)return ['check','刷新当前环节','主持人正在播报。'];
       return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
     }
     if(mode==='local'){
-      if(!selected()&&!samplePlan)return ['edit','准备本场节目单','这是示例，不会影响大屏。'];
+      if(s.meeting?.running)return ['check','核对当前会议','会议状态已变化，已暂停彩排。'];
+      if(!selected()&&!samplePlan)return cue?.content?.trim()?
+        ['example','试听示例台词','仅本机试听，不会影响大屏。']:['edit','准备本场节目单','这是示例，不会影响大屏。'];
       if(!cue)return ['edit','添加会议环节','还没有可用环节。'];
+      if(cue.content?.trim()){
+        if(listening())return ['stopClip','停止试听','仅在本机播放，不影响大屏。'];
+        if(audition?.state==='blocked')return ['listen','播放本段台词','请允许本网站播放声音。'];
+        if(audition?.state==='failed')return ['listen','重试试听','本段还没有播完。'];
+        if(!audition)return ['listen','试听本段台词','仅在本机播放，不影响大屏。'];
+      }
       if(next)return ['preview','预览：'+title(next),selected()?'仅本机彩排。开会前会核对节目单是否同步。':'示例只在本机练习，不影响大屏。'];
       return ['ready',selected()?'结束彩排，准备开会':'保存本场节目单',selected()?'下一步先核对节目单和大屏，不会直接开始会议。':'示例只能预览，不能直接开会。'];
     }
@@ -231,13 +441,11 @@
     if(!relevant||!st.writable||!directorStageEntry(st,s).open){
       clearTimeout(stageOpenTimer);stageOpenTimer=stageOpenUntil=0;
     }
-    if(!relevant)return '';
+    if(!relevant)return null;
     const scene=s.program?.scene;
-    const viewport=s.stage?.viewport;
-    const ack=st.connected&&!st.lastError&&!st.continuityPending&&!rehearsalSafe()&&!directorSurfaceHint(s)&&
-      Number.isFinite(viewport?.width)&&viewport.width>0&&Number.isFinite(viewport.height)&&viewport.height>0;
-    const drawn=scene==='avatar_live'?directorFrameFresh(s):scene==='lower_third';
-    return ack&&drawn?'观众画面：已确认':'观众画面：未确认';
+    const ack=st.connected&&!st.lastError&&!st.continuityPending&&!rehearsalSafe()&&!directorSurfaceHint(s)&&validScreen(s);
+    const drawn=s.graphic?.program?.kind==='deck'||(scene==='avatar_live'?directorFrameFresh(s):scene==='lower_third');
+    return !!(ack&&drawn);
   }
   function sync(current){
     if(current)phase=current;
@@ -246,13 +454,14 @@
     }
     const st=authority(),s=KunyuRehearsal.state||{};
     const mode=phase==='ended'?'ended':onAir()?'live':step==='ready'?'ready':'local';
+    if(audition&&(full||mode!=='local'||audition.key!==rehearsalKey()||s.meeting?.running))resetAudition();
     const old=document.body.dataset.guide;
     if(full)delete document.body.dataset.guide;
     else if(old!==mode){
       document.body.dataset.guide=mode;
       if(mode==='local')document.dispatchEvent(new Event('kunyu:director-local-preview'));
     }
-    if(sample&&(full||mode!=='local'))stopSample();
+    if(sample&&(full||mode!=='local'||s.meeting?.running))stopSample();
     if(panic&&panicParent){
       if(!full&&st.writable&&(mode==='live'||mode==='ready'&&rehearsalSafe())){
         if(panic.parentNode!==$('guideSafety'))$('guideSafety').append(panic);
@@ -263,7 +472,7 @@
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
     text('guideAdvanced',full?'返回会议台':'专业台');
-    if(full)return;
+    if(full){window.KunyuRehearsalWings?.show(false);return;}
     const board=agendaBoard?.guideView?.(),list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);
     const cue=mode==='live'?board?.cue:list[i],next=mode==='live'?board?.next:list[i+1];
     const run=window.KunyuDirectorMeetingReturn?.runBinding?.();
@@ -273,7 +482,7 @@
     text('guideMode',mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排');
     text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
-    show('guideStage',!!picture);text('guideStage',picture);
+    show('guideStage',picture!==null);text('guideStage',picture===null?'':picture?'观众画面：已确认':'观众画面：未确认');
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
     const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
@@ -282,31 +491,49 @@
     const owner=c=>c?.owner&&list.filter(row=>title(row)===title(c)).length>1?' · '+c.owner:'';
     show('guideOwner',mode!=='ended'&&!!owner(cue));
     text('guideOwner',cue?.owner||'');
-    show('guideFollowing',!!next&&mode!=='ended');
-    text('guideFollowingName',next?title(next)+owner(next):'');
+    show('guideFollowing',!!cue&&mode!=='ended');
+    text('guideFollowingName',next?title(next)+owner(next):mode==='live'&&board?.action!=='finish'?'等待确认':'已是最后一项');
     const clipped=id=>{const el=$(id);return el.scrollHeight>el.clientHeight+1;};
     const fullTitles=[cue&&clipped('guideTitle')?'当前：'+title(cue):'',
       next&&clipped('guideFollowingName')?'下一项：'+title(next)+owner(next):''].filter(Boolean);
     show('guideFullTitle',mode!=='ended'&&!!fullTitles.length);
     text('guideFullTitle',fullTitles.join('\n'));
     show('guideDetails',true);
-    text('guideDetailTitle',mode==='ended'?'更多操作':mode==='local'&&!selected()&&!samplePlan?'查看示例与练习':
-      mode==='local'&&selected()?'台词、物料与开会准备':'台词与物料');
+    previewSurface(mode,cue,s,picture);
+    const canPreview=mode==='local'&&(selected()||samplePlan)&&!!cue?.content?.trim()&&!s.meeting?.running&&!openGuard;
+    const reviewed=['done','skipped'].includes(audition?.state);
+    show('guideSkip',canPreview&&!reviewed&&!listening());
+    show('guideReplay',canPreview&&reviewed);
+    text('guideReplay',audition?.state==='skipped'?'试听':'重听');
+    text('guideScriptTitle',!cue||mode==='ended'?'':mode==='local'?'本机彩排台词':'计划台词');
+    text('guideVoiceState',mode==='local'?localVoice():mode!=='live'?'':s.audio?.muted||s.stage?.output_local_muted||board?.hostMuted?'已静音':
+      board?.speaking?'主持端正在播报':'会场声音未确认');
+    const last=s.captions?.recent?.at?.(-1),age=Date.now()-last?.t;
+    const subtitle=mode==='live'&&cue&&st.connected&&!st.lastError&&s.meeting?.running&&s.captions?.visible&&s.captions?.mode!=='off'&&age>=0&&age<3500&&last?.text;
+    show('guideCaption',!!subtitle);
+    text('guideCaption',subtitle?'现场字幕：'+(last.speaker?KunyuCaption.speakerName(last.speaker)+'：':'')+subtitle:'');
+    text('guideDetailTitle',mode==='local'&&selected()?'更多操作与开会准备':'更多操作');
     show('guideScript',mode!=='ended');show('guideMaterial',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
     show('guideCueEdit',mode==='live'&&!!cue&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',mode==='local'&&cursor>0);
-    show('guideRehearse',mode==='ready'||mode==='local'&&!selected()&&!samplePlan);
-    text('guideRehearse',mode==='ready'?'返回本机彩排':'用示例练习');
+    const offerExample=mode==='local'&&!selected()&&!samplePlan&&!s.meeting?.running&&!openGuard&&!!cue?.content?.trim();
+    const edit=$('guideEdit'),parent=desk.querySelector(offerExample?'.dg-script-header':'.dg-detail-actions');
+    if(edit.parentNode!==parent)parent.append(edit);
+    text('guideEdit',offerExample?'准备本场节目单':'编辑节目单');
+    show('guideRehearse',mode==='ready');
+    text('guideRehearse','返回本机彩排');
     show('guideFinish',mode==='local'&&selected()&&!!next);
-    text('guideScript',cue?.content?.trim()||'未填写台词。');
+    const script=cue?.content?.trim()||(cue?'本项没有主持台词。':'');
+    if($('guideScript').textContent!==script)$('guideScript').scrollTop=0;
+    text('guideScript',script);
     text('guideMaterial',cue?.deck?'PPT：'+cue.deck.title+' · 第 '+cue.deck.startPage+' 页':
       cue?.kind==='fixed'?'数字人主持画面':cue?'标题卡':'');
     const chosen=preparedHost()?.voice||'zh_meet_f01';
     if(voice!==chosen){stopSample();voice=chosen;}
-    const sampleAllowed=mode==='local'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
+    const sampleAllowed=mode==='local'&&!s.meeting?.running&&!listening()&&audition?.state!=='blocked'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
     show('guideAudio',sampleAllowed);show('guideAudioState',sampleAllowed);
     const [nextAction,label,hint]=action(s,st,board,cue,next,mode);
     if(active!==nextAction)pending='';
@@ -324,7 +551,7 @@
     text('guideNext',busy?checking?.[0]||'请稍候…':long?short:label);
     $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
     const forwarded=active.startsWith('rb')&&$(active);
-    const settlingPreview=(active==='preview'||active==='ready')&&performance.now()<localUntil;
+    const settlingPreview=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
     $('guideNext').disabled=busy||settlingPreview||active==='wait'||active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
     for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])$(id).disabled=busy;
     if(openingFocus){
@@ -342,7 +569,7 @@
   }
   function local(value,index=0){
     if(onAir()||busy)return;
-    stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
+    resetAudition();stopSample();step=value;cursor=index;pending='';recovery='';openingCheckIssue='';$('guideDetails').open=false;sync();focus();
   }
   function fullMode(value){
     if(busy)return;
@@ -354,9 +581,9 @@
     sync();agendaBoard?.render();$('guideAdvanced').focus({preventScroll:true});window.scrollTo({top:0});
   }
   $('guideAdvanced').onclick=()=>fullMode(!full);
-  $('guideRehearse').onclick=()=>{if(!selected())samplePlan=true;local('preview');};
+  $('guideRehearse').onclick=()=>local('preview');
   $('guideBack').onclick=()=>local('preview',Math.max(0,cursor-1));
-  $('guideEdit').onclick=()=>{if(!onAir()&&!busy&&!meetingWorkspaceKey){stopSample();openDesk();}};
+  $('guideEdit').onclick=()=>{if(!onAir()&&!busy&&!meetingWorkspaceKey){resetAudition();stopSample();sync();openDesk();}};
   $('guideCueEdit').onclick=()=>{
     const control=$('cueModify');
     if(!onAir()||busy||!authority().writable||control.hidden||control.disabled)return;
@@ -492,14 +719,16 @@
   }
   // The shared primary can change from a read-only check to Start while
   // a finger or mouse button is still down. Only honor a press for this ticket.
-  let pressedOpening=null;
+  let pressedOpening=null,pressedLocal=null;
   $('guideNext').addEventListener('pointerdown',event=>{
-    if(event.isTrusted&&event.isPrimary&&event.button===0)
+    if(event.isTrusted&&event.isPrimary&&event.button===0){
       pressedOpening=active==='start'?availability:null;
+      pressedLocal=document.body.dataset.guide==='local'?{action:active,cue:currentCue()}:null;
+    }
   });
-  $('guideNext').addEventListener('pointercancel',()=>{pressedOpening=null;});
+  $('guideNext').addEventListener('pointercancel',()=>{pressedOpening=pressedLocal=null;});
   $('guideNext').onclick=async event=>{
-    const press=pressedOpening;pressedOpening=null;
+    const press=pressedOpening,localPress=pressedLocal;pressedOpening=pressedLocal=null;
     const old=active;
     if(full||busy||document.querySelector('dialog[open]'))return;
     sync();
@@ -508,6 +737,11 @@
     if(active==='start'&&pointer&&press!==availability){
       pending='开场条件刚更新。要开会，请再点一次。';sync();return;
     }
+    // An ended event may replace Stop with Preview while a finger is down.
+    if(pointer&&localPress&&(localPress.action!==active||localPress.cue!==currentCue()))return;
+    if(active==='example'){samplePlan=true;local('preview');beginAudition();return;}
+    if(active==='listen'){beginAudition();return;}
+    if(active==='stopClip'){stopAudition();return;}
     if(active==='preview'){
       localUntil=performance.now()+400;local('preview',cursor+1);
       setTimeout(sync,405);return;

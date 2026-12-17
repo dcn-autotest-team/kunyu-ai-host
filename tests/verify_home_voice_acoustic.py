@@ -161,15 +161,23 @@ AudioContext.prototype.createMediaStreamSource = function(stream) {
 };
 const start = AudioBufferSourceNode.prototype.start;
 const stop = AudioBufferSourceNode.prototype.stop;
+const scheduled = new WeakMap();
 window.outputEvents = [];
 AudioBufferSourceNode.prototype.start = function(...args) {
   this.connect(room);
   if (!outputEvents.length) this.connect(room, 0, 1);
-  outputEvents.push({type:'start', at:this.context.currentTime, duration:this.buffer.duration});
+  const event = {type:'start', at:Math.max(args[0] || 0, this.context.currentTime), duration:this.buffer.duration};
+  scheduled.set(this, event);
+  outputEvents.push(event);
   return start.apply(this,args);
 };
 AudioBufferSourceNode.prototype.stop = function(...args) {
-  outputEvents.push({type:'stop', at:this.context.currentTime});
+  // start(when) queues a future buffer. Cancelling that buffer must not
+  // count as a second audible interruption. Keep both events for inspection.
+  const event = scheduled.get(this);
+  const at = Math.max(args[0] || 0, this.context.currentTime);
+  if (event && at < event.at) event.type = 'queued';
+  outputEvents.push({type:event?.type === 'queued' ? 'cancel' : 'stop', at});
   return stop.apply(this,args);
 };
 """.replace('ROOM_SOURCE', json.dumps(ROOM))
@@ -244,6 +252,12 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(stats['rate'], 16000)
                 starts = [x for x in events if x['type'] == 'start']
                 stops = [x for x in events if x['type'] == 'stop']
+                cancelled = [x for x in events if x['type'] == 'cancel']
+                self.assertEqual(len(cancelled), sum(x['type'] == 'queued' for x in events))
+                if manual or (talk and not after):
+                    self.assertEqual(len(cancelled), 1, events)
+                else:
+                    self.assertFalse(cancelled, events)
                 result = {
                     'case': name, 'turn_ms': round((stats['first']-stats['userEnd']) / 16, 1),
                     'output_ms': round((stats['last']-stats['first']) / 16, 1),
@@ -252,7 +266,8 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                     'echo_rms': round((stats['echoEnergy']/stats['echoSamples'])**.5, 4),
                     'far_rms': round((stats['farEnergy']/stats['echoSamples'])**.5, 4),
                     'first_sentence_ms': round((stats['sampleEnd']-stats['first'])/16, 1),
-                    'starts': len(starts), 'stops': len(stops), 'asr_turns': len(lab.packets),
+                    'starts': len(starts), 'stops': len(stops), 'cancelled': len(cancelled),
+                    'asr_turns': len(lab.packets),
                     'prompt_count': len(lab.prompts), 'log': log,
                 }
                 if manual:
@@ -416,6 +431,8 @@ class EventTurnDemo(AudioFixture):
                     self.assertGreater(report['echoEnergy'] / report['echoSamples'], .0001)
                     self.assertEqual(await page.evaluate(
                         "outputEvents.filter(e=>e.type==='stop').length"), 1)
+                    self.assertEqual(await page.evaluate(
+                        "outputEvents.filter(e=>e.type==='cancel').length"), 1)
                     self.assertEqual(len(lab.packets), 1)
                     self.assertEqual(len(lab.prompts), 1)
                 await page.locator('[data-stop]').click()

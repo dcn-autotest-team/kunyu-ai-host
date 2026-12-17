@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.async_api import TimeoutError as BrowserTimeout, async_playwright, expect
+from playwright.async_api import async_playwright, expect
 
 from deploy.relay.kunyu_path_proxy import rewrite_text
 
@@ -292,12 +292,191 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 if isinstance(result, BaseException):
                     raise result
 
+    async def test_rehearsal_plays_this_script_before_a_separate_advance(self):
+        async def walk(show, page):
+            requested = []
+            async def preview(route):
+                requested.append(route.request.post_data_json)
+                # This fixture exercises real browser media decoding, not real TTS.
+                await route.fulfill(content_type='audio/wav', body=(WEB/'assets/demo-voice-samples/zh_meet_f01.wav').read_bytes())
+            await page.route('**/kunyu/api/tts/preview', preview)
+            if self.engine=='firefox':
+                # Headless Firefox workers have no audio sink. Only substitute
+                # media progress here; Chromium must decode and play the WAV.
+                await page.evaluate('''()=>{
+                    HTMLMediaElement.prototype.play=async function(){
+                        let finished=false;
+                        Object.defineProperties(this,{
+                            currentTime:{get:()=>0.5},paused:{get:()=>false},ended:{get:()=>finished}
+                        });
+                        this.dispatchEvent(new Event('timeupdate'));
+                        window.finishClip=()=>{finished=true;this.dispatchEvent(new Event('ended'))};
+                    };
+                }''')
+            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
+            await expect(page.locator('#guideScript')).to_be_visible()
+            await expect(page.locator('#guideSurface canvas[data-tai]')).to_be_visible()
+            await expect(page.locator('#guidePosition')).to_contain_text('01／03')
+            await show.click('#guideNext','试听本段台词')
+            await expect(page.locator('#guideVoiceState')).to_contain_text('本机播放中')
+            await expect(page.locator('#guideNext')).to_have_text('停止试听')
+            await expect(page.locator('#guideSkip')).to_be_hidden()
+            if self.engine=='firefox':
+                await page.evaluate('window.finishClip()')
+            await expect(page.locator('#guideNext')).to_have_text('预览：季度回顾', timeout=18000)
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guideVoiceState')).to_have_text('本机已播完')
+            self.assertEqual(requested,[{'text':'开场致辞串词'}])
+            await show.click('#guideReplay','重听')
+            await expect(page.locator('#guideVoiceState')).to_contain_text('本机播放中')
+            await show.click('#guideNext','停止试听')
+            await expect(page.locator('#guideNext')).to_have_text('试听本段台词')
+            await show.click('#guideSkip','跳过试听')
+            await show.click('#guideNext','预览：季度回顾')
+            await expect(page.locator('#guideCard')).to_have_text('季度回顾')
+            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
+            await expect(page.locator('#guideNext')).to_have_text('试听本段台词')
+            await show.click('#guideNext')
+            await expect(page.locator('#guideVoiceState')).to_contain_text('本机播放中')
+            self.assertEqual(requested[-1],{'text':'季度回顾串词'})
+            await show.click('#guideNext','停止试听')
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,sizes=[(390,844),(1366,768)])
+
+    async def test_rehearsal_rejects_an_outdated_saved_voice_without_fallback(self):
+        plan={**PLAN,'stage_presenter':'a924-glide-b',
+              'stage_host':dict(avatar_id='a924-glide-b',voice='zh_meet_f01')}
+        async def walk(show,page):
+            calls=[]
+            async def preview(route):
+                calls.append(route.request.post_data_json)
+                await route.fulfill(status=409,json={'error':'version mismatch'})
+            await page.route('**/kunyu/api/tts/preview',preview)
+            await show.click('#guideNext','试听本段台词')
+            await expect(page.locator('#guideVoiceState')).to_contain_text('节目单已更新')
+            await expect(page.locator('#guideNext')).to_have_text('重试试听')
+            self.assertEqual(calls,[{'text':'开场致辞串词','rehearsal':dict(rundown_id=RUN,version=2)}])
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,custom=plan,sizes=[(390,844)])
+
+    async def test_stop_during_synthesis_cannot_play_late_audio_or_skip_a_cue(self):
+        async def walk(show,page):
+            async def preview(route):
+                show.waiting.set()
+                await show.release.wait()
+                await route.fulfill(content_type='audio/wav',body=(WEB/'assets/demo-voice-samples/zh_meet_f01.wav').read_bytes())
+            await page.route('**/kunyu/api/tts/preview',preview)
+            await page.evaluate("()=>{window.attempted=0; HTMLMediaElement.prototype.play=async()=>{attempted++}}")
+            await show.click('#guideNext','试听本段台词')
+            await asyncio.wait_for(show.waiting.wait(),5)
+            await show.click('#guideNext','停止试听')
+            show.release.set()
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await expect(page.locator('#guideNext')).to_have_text('试听本段台词')
+            await expect(page.locator('#guidePosition')).to_contain_text('01／03')
+            self.assertEqual(await page.evaluate('window.attempted'),0)
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,sizes=[(320,640)])
+
+    async def test_silent_wav_and_missing_art_do_not_masquerade_as_a_played_preview(self):
+        import io, wave
+        silent=io.BytesIO()
+        with wave.open(silent,'wb') as wav:
+            wav.setparams((1,2,16000,0,'NONE','not compressed'))
+            wav.writeframes(bytes(40000))
+        async def walk(show,page):
+            async def zero(route):
+                await route.fulfill(content_type='audio/wav',body=silent.getvalue())
+            async def missing(route):
+                await route.fulfill(status=404)
+            await page.route('**/kunyu/api/tts/preview',zero)
+            await page.route('**/assets/a924-*',missing)
+            await page.reload()
+            await show.settled()
+            await expect(page.locator('#guideImageRetry')).to_be_visible()
+            await page.unroute('**/assets/a924-*',missing)
+            await show.click('#guideImageRetry','重试加载画面')
+            await expect(page.locator('#guideArt')).to_be_visible()
+            await show.click('#guideNext','试听本段台词')
+            await expect(page.locator('#guideVoiceState')).to_contain_text('没有合成有效声音')
+            await expect(page.locator('#guideNext')).to_have_text('重试试听')
+            await expect(page.locator('#guidePosition')).to_contain_text('01／03')
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,sizes=[(320,640),(1366,768)])
+
+    async def test_failed_and_blocked_audio_cannot_advance_or_restart_itself(self):
+        async def walk(show, page):
+            calls = []
+            async def preview(route):
+                calls.append(route.request.post_data_json)
+                if len(calls)==1:
+                    return await route.fulfill(content_type='text/html',body='<h1>example</h1>')
+                return await route.fulfill(content_type='audio/wav',body=(WEB/'assets/demo-voice-samples/zh_meet_f01.wav').read_bytes())
+            await page.route('**/kunyu/api/tts/preview',preview)
+            # Resolve play() without time updates. Neither resolution nor a
+            # spurious "ended" event is sufficient to unlock the next cue.
+            await page.evaluate("""() => {
+              window.clips=[];
+              HTMLMediaElement.prototype.play=function() {
+                window.clips.push(this);
+                if (clips.length===1) return Promise.reject(new DOMException('','NotAllowedError'));
+                return Promise.resolve();
+              };
+            }""")
+            primary,state=page.locator('#guideNext'),page.locator('#guideVoiceState')
+            await show.click('#guideNext','试听本段台词')
+            await expect(state).to_contain_text('未收到有效音频')
+            await show.click('#guideNext','重试试听')
+            await expect(state).to_contain_text('浏览器拦截')
+            await show.click('#guideNext','播放本段台词')
+            self.assertEqual(await page.evaluate('clips[0]===clips[1]'),True)
+            await expect(primary).to_have_text('停止试听')
+            await page.evaluate("clips[1].dispatchEvent(new Event('ended'))")
+            await expect(primary).to_have_text('重试试听')
+            await expect(state).to_contain_text('未确认本机播放')
+            await expect(page.locator('#guidePosition')).to_contain_text('01／03')
+            self.assertEqual(calls,[{'text':'开场致辞串词'}]*2)
+            self.assertEqual(show.writes,[])
+        await self.matrix(walk,saved=True,sizes=[(320,640),(1366,768)])
+
+    async def test_live_missing_presented_avatar_frame_is_not_a_stage_receipt(self):
+        async def walk(show, page):
+            original=show.state
+            def stale():
+                s=original()
+                s['avatar']['video']['last_frame_age_ms']=9500
+                return s
+            show.state=stale
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await expect(page.locator('#guideStage')).to_contain_text('未确认')
+            await show.click('#guideNext','核对主持人画面')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            self.assertEqual(show.writes,[])
+            await expect(page.locator('#guideSurface')).to_be_hidden()
+            for missing in ('viewport','sound'):
+                def incomplete():
+                    s=original()
+                    if missing=='viewport':
+                        s['stage']['viewport'].pop('width')
+                    else:
+                        s['stage']['output_local_muted']=None
+                    return s
+                show.state=incomplete
+                await page.evaluate("KunyuRehearsal.freshState()")
+                await show.click('#guideNext','刷新大屏状态' if missing=='viewport' else '刷新大屏声音状态')
+                self.assertEqual(show.writes,[])
+            show.state=original
+            await page.evaluate("KunyuRehearsal.freshState()")
+            await expect(page.locator('#guideNext')).to_have_text('进入：季度回顾')
+        await self.matrix(walk,owner='me',live=True)
+
     async def test_desktop_keeps_next_to_card_and_mobile_keeps_thumb_action(self):
         async def check(show, page):
             await expect(page.locator('#guideMode')).to_have_text('本机彩排')
             await expect(page.locator('#guideStage')).to_be_hidden()
             await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
             primary = page.locator('#guideNext')
+            await show.click('#guideSkip','跳过试听')
             await expect(primary).to_have_text('预览：季度回顾')
             metrics = await primary.evaluate('''e=>{
               const card=e.closest('#directorGuide').querySelector('.dg-card').getBoundingClientRect(),
@@ -386,23 +565,31 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#rbStageOpen:visible,#rbAcquire:visible,#take:visible,dialog[open]')).to_have_count(0)
             await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
             primary = page.locator('#guideNext')
-            await expect(primary).to_have_text('准备本场节目单')
+            await expect(primary).to_have_text('试听示例台词')
+            await expect(page.locator('#guideEdit')).to_be_visible()
             async def existing_editor(route):
                 self.assertEqual(route.request.frame.parent_frame,page.main_frame)
                 await route.fulfill(content_type='text/html',body='<title>编排本场会议</title>')
             await page.route('**/kickoff.html?desk=1&theme=*',existing_editor)
-            await show.click('#guideNext','准备本场节目单')
+            await show.click('#guideEdit','准备本场节目单')
             await expect(page.locator('dialog[open] iframe')).to_be_visible()
-            await expect(page.locator('#planDeskHint')).to_contain_text('示例模板')
+            compact=page.viewport_size['width']<=700
+            feedback=page.locator('#compactDeskStatus' if compact else '#planDeskHint')
+            await expect(feedback).to_contain_text('先把示例改成本场内容' if compact else '示例模板')
             example=await page.evaluate('core.exportPlan(cues)')
-            await page.frame_locator('#deskFrame').locator('body').evaluate("(e,plan)=>parent.postMessage({type:'agenda:done',plan},location.origin)",example)
-            await expect(page.locator('#planDeskHint')).to_contain_text('原样示例')
+            editor=page.frame_locator('#deskFrame').locator('body')
+            if compact:
+                await editor.evaluate("()=>parent.postMessage({type:'agenda:initialized'},location.origin)")
+                await show.click('#saveCompactDesk','保存并返回')
+            await editor.evaluate("(e,plan)=>parent.postMessage({type:'agenda:done',plan},location.origin)",example)
+            await expect(feedback).to_contain_text('原样示例')
             self.assertEqual(show.writes,[])
             await page.keyboard.press('Escape')
+            if compact:
+                await show.click('dialog.ma-confirm[open] [data-a=yes]','放弃修改')
             await expect(page.locator('dialog[open]')).to_have_count(0)
-            await show.click('#guideDetails summary')
-            await show.click('#guideRehearse', '用示例练习')
-            await expect(primary).to_have_text('预览：领导致辞')
+            await self.preview_example(show,page)
+            await expect(primary).to_have_text('试听本段台词')
             self.assertTrue(await primary.evaluate("""e => {
               const {left, top, width, height, bottom, right} = e.getBoundingClientRect();
               return left >= 0 && top >= 0 && height >= 44 && bottom <= innerHeight + 1 &&
@@ -416,6 +603,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             if self.engine == 'firefox':
                 await page.evaluate('window.sampleClips[0].advance(0.25)')
             await expect(page.locator('#guideAudioState')).to_contain_text('仅本机播放')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：')
             await expect(page.locator('#guideAudio')).to_have_text('试听样音')
             await expect(page.locator('#guideTitle')).to_have_text('领导致辞')
@@ -426,15 +614,29 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideAdvanced', '专业台')
             await expect(page.locator('#rbAcquire')).to_be_visible()
             await show.click('#guideAdvanced', '返回会议台')
-            await expect(primary).to_have_text('预览：领导致辞')
+            await expect(primary).to_have_text('试听本段台词')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
+
+    async def preview_example(self,show,page):
+        incoming=asyncio.Event()
+        line=await page.locator('#guideScript').text_content()
+        async def speech(route):
+            self.assertEqual(route.request.post_data_json,dict(text=line))
+            incoming.set()
+            await show.release.wait()
+            await route.fulfill(status=503)
+        await page.route('**/kunyu/api/tts/preview',speech)
+        await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
+        await show.click('#guideNext','试听示例台词')
+        await asyncio.wait_for(incoming.wait(),5)
+        await show.click('#guideNext','停止试听')
+        show.release.set()
 
     async def test_sample_requires_media_progress_and_recovers_from_errors(self):
         async def check(show, page):
             await page.evaluate(MOCK_SAMPLE)
-            await show.click('#guideDetails summary')
-            await show.click('#guideRehearse','用示例练习')
+            await self.preview_example(show,page)
             await show.click('#guideDetails summary')
             audio, status = page.locator('#guideAudio'), page.locator('#guideAudioState')
             await show.click('#guideAudio', '试听样音')
@@ -459,6 +661,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(status).to_have_text('正在加载样音…')
             await expect(audio).to_have_text('重新试听', timeout=7000)
             await expect(status).to_contain_text('没有播放进度')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：')
             await expect(page.locator('#guideAudio')).to_have_text('试听样音')
             await expect(page.locator('#guideTitle')).to_have_text('领导致辞')
@@ -470,10 +673,13 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             await expect(page.locator('#guideFollowing')).to_contain_text('季度回顾')
             await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：季度回顾')
             await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：')
             await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '结束彩排')
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             await expect(page.locator('#guidePosition')).to_contain_text('开场环节')
@@ -506,14 +712,19 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         async def output(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             await expect(page.locator('#guideMode')).to_have_text('本机彩排')
-            await expect(page.locator('#guideNext')).to_have_text('预览：季度回顾')
+            await expect(page.locator('#guideNext')).to_have_text('试听本段台词')
             await show.click('#guideDetails summary')
             await show.click('#guideFinish', '结束彩排')
             await expect(page.locator('#guideMode')).to_have_text('开会准备')
             await expect(page.locator('#guideNext')).to_have_text('开始会议：开场致辞')
             await expect(page.locator('a[href*="host.html"]:visible')).to_have_count(0)
             await expect(page.locator('#guideAudio')).to_be_hidden()
-            self.assertEqual(await page.locator('#guideNext').evaluate("e => e.getBoundingClientRect().bottom >= innerHeight-28"),True)
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
+            await expect(page.locator('#guideSurfaceTag')).to_be_visible()
+            self.assertTrue(await page.locator('#guideNext').evaluate('''e=>{
+                const r=e.getBoundingClientRect(), gap=r.top-document.querySelector('.dg-card').getBoundingClientRect().bottom;
+                return r.bottom<=innerHeight+1 && (innerWidth>=900 ? gap>=0&&gap<=28 : r.bottom>=innerHeight-28);
+            }'''))
             show.output_muted = True
             await page.evaluate("KunyuRehearsal.freshState()")
             await expect(page.locator('#guideNext')).to_have_text('刷新大屏声音状态')
@@ -523,7 +734,9 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
     async def test_last_preview_requires_a_separate_click_to_finish_rehearsal(self):
         async def double_activate(show, page):
             primary = page.locator('#guideNext')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：季度回顾')
+            await show.click('#guideSkip','跳过试听')
             await expect(primary).to_have_text('预览：总结与闭幕')
             await expect(primary).to_be_enabled()
             box = await primary.bounding_box()
@@ -547,7 +760,8 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             await expect(page.locator('#guideTitle')).to_be_focused()
             self.assertEqual(show.writes, [])
-        await self.matrix(double_activate, owner='me', saved=True, fault='healthy')
+        last_silent={**PLAN,'cues':[dict(c,content='') if c['id']=='closing' else c for c in PLAN['cues']]}
+        await self.matrix(double_activate, owner='me', saved=True, fault='healthy',custom=last_silent)
 
     async def test_opening_check_explains_a_slow_read_before_recovering(self):
         async def check(show, page):
@@ -748,24 +962,25 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
     async def test_meeting_starts_then_advances_and_ends_on_same_desk(self):
         async def walk(show, page):
             primary=page.locator('#guideNext')
+            await show.click('#guideSkip','跳过试听')
             await expect(primary).to_have_text('预览：季度回顾')
             await expect(page.locator('#guideMode')).to_have_text('本机彩排')
             await show.click('#guideNext', '预览：季度回顾')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：总结与闭幕')
             show.disconnected=True
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '结束彩排')
             await page.evaluate('KunyuRehearsal.freshState()')
             await expect(primary).to_have_text('打开大屏')
             show.disconnected=False
             await page.evaluate('KunyuRehearsal.freshState()')
             await expect(primary).to_have_text(re.compile('开始会议：开场致辞|检查开会服务'))
+            # The healthy fixture responds to the auto-probe. Do not press a
+            # transient button while it is turning into a real Start action.
+            await expect(primary).to_be_enabled()
             if (await primary.text_content())=='检查开会服务':
-                try:
-                    # Do not risk clicking Start if a concurrent health probe
-                    # has already restored the primary action in the meantime.
-                    await primary.filter(has_text=re.compile('^检查开会服务$')).click(timeout=1600)
-                except BrowserTimeout:
-                    pass
+                await primary.filter(has_text=re.compile('^检查开会服务$')).click()
             await expect(primary).to_have_text('开始会议：开场致辞')
             self.assertEqual(show.writes,[])
             await show.click('#guideNext')
@@ -822,11 +1037,13 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         async def walk(show,page):
             await expect(page.locator('#guidePosition')).to_contain_text('第 01／03 项')
             await expect(page.locator('#guideOwner')).to_have_text('王同事')
+            await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext','预览：业务工作汇报')
             await expect(page.locator('#guidePosition')).to_contain_text('第 02／03 项')
             await expect(page.locator('#guideOwner')).to_have_text('陈同事')
             await expect(page.locator('#guideFollowingName')).to_have_text(long)
             await page.locator('#guideNext').evaluate("e=>e.style.fontSize='26px'")
+            await show.click('#guideSkip','跳过试听')
             footer=page.locator('#guideNext')
             await expect(footer).to_have_text('预览下一项')
             self.assertTrue(await footer.evaluate('''e=>{

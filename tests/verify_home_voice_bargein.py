@@ -105,6 +105,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         async def asr(request):
             ws = web.WebSocketResponse()
             await ws.prepare(request)
+            self.ws = ws
             async for msg in ws:
                 if msg.type == web.WSMsgType.BINARY:
                     self.packets[-1].append(msg.data)
@@ -178,6 +179,32 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
 
     async def question(self):
         await self.page.evaluate('say(4); quiet()')
+
+    async def test_recognizer_restart_preserves_audio_subtitles_and_history(self):
+        await self.question()
+        await self.phase('reply')
+        caption = self.page.locator('[data-caption]')
+        self.assertIn('第一句。', await caption.inner_text())
+        old = self.ws
+        await old.close(code=1001)
+        self.release.set()
+        await self.phase('listen')
+        self.assertIsNot(self.ws, old)
+        self.assertEqual(self.synth, ['第一句。', '第二句。'])
+        self.assertIn('第二句。', await caption.inner_text())
+        self.assertTrue(await self.page.evaluate('tracks.length===1 && framesOut.every(x=>!x.stopped)'))
+        await self.question()
+        await self.phase('reply')
+        self.assertEqual(self.prompts[-1][1]['messages'][1]['content'], '第一句。第二句。')
+
+    async def test_close_cancels_recognition_retry(self):
+        old = self.ws
+        await old.close(code=1001)
+        await self.phase('reconnect')
+        await self.page.locator('[data-stop]').click()
+        await self.page.wait_for_timeout(900)
+        self.assertIs(self.ws, old)
+        self.assertTrue(await self.page.evaluate("tracks.every(t=>t.readyState==='ended')"))
 
     async def test_first_wave_before_eof_and_ordered_completion(self):
         await self.question()

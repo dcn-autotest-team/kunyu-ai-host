@@ -219,7 +219,7 @@
             if (!document.querySelector('link[data-kon-css]')) {
                 var css = document.createElement('link');
                 css.rel = 'stylesheet';
-                css.href = '/assets/onboarding.css?v=20261215-351';
+                css.href = '/assets/onboarding.css?v=20261217-guide-trial';
                 css.setAttribute('data-kon-css', '1');
                 css.onload = loadOnboarding;
                 (document.head || document.documentElement).appendChild(css);
@@ -227,7 +227,7 @@
             }
             if (document.querySelector('script[data-kon-js]')) return;
             var script = document.createElement('script');
-            script.src = '/assets/js/onboarding.js?v=20261214e';
+            script.src = '/assets/js/onboarding.js?v=20261217-guide-trial';
             script.defer = true;
             script.setAttribute('data-kon-js', '1');
             script.onload = function () {
