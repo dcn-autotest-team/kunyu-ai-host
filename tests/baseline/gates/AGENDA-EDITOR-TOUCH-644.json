@@ -1,0 +1,2094 @@
+{
+  "chromium": {
+    "320": {
+      "base": {
+        "viewport": [
+          320,
+          640
+        ],
+        "small": 16,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 252,
+            "h": 35.38,
+            "hit": false,
+            "center": false,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": false,
+            "center": false,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": false,
+            "center": false,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": false,
+            "center": false,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": false,
+            "center": false,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 252,
+            "h": 41.17,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 122,
+            "h": 35.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 122,
+            "h": 41.17,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 252,
+            "h": 41.17,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 252,
+            "h": 115.56,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 122,
+            "h": 35.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 122,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      },
+      "candidate": {
+        "viewport": [
+          320,
+          640
+        ],
+        "small": 0,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 252,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 121.59,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 121.61,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 121.59,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 121.61,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 252,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 252,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 252,
+            "h": 115.56,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      }
+    },
+    "390": {
+      "base": {
+        "viewport": [
+          390,
+          844
+        ],
+        "small": 16,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 322,
+            "h": 35.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 322,
+            "h": 41.17,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 157,
+            "h": 35.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 157,
+            "h": 41.17,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 322,
+            "h": 41.17,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 322,
+            "h": 115.56,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 157,
+            "h": 35.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 157,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.94,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      },
+      "candidate": {
+        "viewport": [
+          390,
+          844
+        ],
+        "small": 0,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 322,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 156.59,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 156.61,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 156.59,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 156.61,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 322,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 322,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 322,
+            "h": 115.56,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      }
+    },
+    "1440": {
+      "base": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "small": 6,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 462,
+            "h": 33.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 462,
+            "h": 38.42,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 227,
+            "h": 33.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 227,
+            "h": 38.42,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 462,
+            "h": 38.42,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 462,
+            "h": 107.56,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 227,
+            "h": 33.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 227,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      },
+      "candidate": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "small": 6,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 462,
+            "h": 33.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 462,
+            "h": 38.42,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 227,
+            "h": 33.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 227,
+            "h": 38.42,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 462,
+            "h": 38.42,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 462,
+            "h": 107.56,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 227,
+            "h": 33.38,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 227,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.94,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      }
+    }
+  },
+  "firefox": {
+    "320": {
+      "base": {
+        "viewport": [
+          320,
+          640
+        ],
+        "small": 16,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 252,
+            "h": 40.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 252,
+            "h": 41.2,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 122,
+            "h": 40.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 122,
+            "h": 41.2,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 252,
+            "h": 41.2,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 252,
+            "h": 115.6,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 122,
+            "h": 40.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 122,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      },
+      "candidate": {
+        "viewport": [
+          320,
+          640
+        ],
+        "small": 0,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 252,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 121.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 121.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 121.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 121.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 252,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 252,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 252,
+            "h": 115.6,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 122,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      }
+    },
+    "390": {
+      "base": {
+        "viewport": [
+          390,
+          844
+        ],
+        "small": 16,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 322,
+            "h": 40.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 322,
+            "h": 41.2,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 157,
+            "h": 40.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 157,
+            "h": 41.2,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 322,
+            "h": 41.2,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 322,
+            "h": 115.6,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 157,
+            "h": 40.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 157,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.97,
+            "h": 33.77,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      },
+      "candidate": {
+        "viewport": [
+          390,
+          844
+        ],
+        "small": 0,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 322,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 156.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 156.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 156.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 156.6,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 322,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 322,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 322,
+            "h": 115.6,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 157,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      }
+    },
+    "1440": {
+      "base": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "small": 6,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 462,
+            "h": 38.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 462,
+            "h": 38.47,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 227,
+            "h": 38.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 227,
+            "h": 38.47,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 462,
+            "h": 38.47,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 462,
+            "h": 107.67,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 227,
+            "h": 38.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 227,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      },
+      "candidate": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "small": 6,
+        "rows": [
+          {
+            "id": "close",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "choose",
+            "w": 462,
+            "h": 38.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "add",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "up",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": true
+          },
+          {
+            "id": "down",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "remove",
+            "w": 52.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "name",
+            "w": 462,
+            "h": 38.47,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "kind",
+            "w": 227,
+            "h": 38.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "minutes",
+            "w": 227,
+            "h": 38.47,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "owner",
+            "w": 462,
+            "h": 38.47,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "content",
+            "w": 462,
+            "h": 107.67,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "save",
+            "w": 80.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "preset",
+            "w": 227,
+            "h": 38.4,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "template",
+            "w": 227,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "import",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "export",
+            "w": 94.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "saveLocal",
+            "w": 122.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          },
+          {
+            "id": "loadLocal",
+            "w": 108.97,
+            "h": 44,
+            "hit": true,
+            "center": true,
+            "within": true,
+            "disabled": false
+          }
+        ],
+        "actions": "save/add/up/down/Escape/close; focus restored",
+        "writes": 0
+      }
+    }
+  }
+}
