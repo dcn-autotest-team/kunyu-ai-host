@@ -134,16 +134,24 @@ def _piece_end(text, sent, count, early_question, limit_chars, continuous):
     if not remaining:
         return None  # the last packet is flushed only on a confirmed end
     # Don't use up the entire request budget on tiny early list items, leaving
-    # hundreds of characters in the last WAV. Reserve ~128 chars per packet.
+    # hundreds of characters in the last WAV. Reserve 64 per continuous
+    # packet (the streamable preview limit), 128 for legacy replies.
     floor = max(1, limit_chars - count - remaining * (64 if continuous else 128))
     if continuous and sent >= 2:
-        # Batch short list items so each new WAV has time to arrive.
-        floor = max(floor, 24)
+        # The first follow-up has the least headroom. Prefer an earlier
+        # natural pause there, then group short list items for prosody.
+        floor = max(floor, 12 if sent == 2 else 24)
     limit = 40 if sent < 2 else max(56, floor + 12)
+    if continuous and sent >= 2:
+        limit = min(64, max(48, floor + 12))
     end = _SENTENCE_END.search(text, floor - 1)
     if not sent or (continuous and sent == 1):
         pause = (_SHORT_OPENING.match(text) if early_question else None)
         pause = pause or _OPENING_PAUSE.search(text, 9)
+        if pause and (not end or pause.end() < end.end()):
+            end = pause
+    elif continuous and sent == 2:
+        pause = _OPENING_PAUSE.search(text, floor - 1)
         if pause and (not end or pause.end() < end.end()):
             end = pause
     if len(text) >= limit and (not end or end.end() > limit):
@@ -509,14 +517,14 @@ async def _opening_wav_header(reader):
     raise ValueError
 
 
-async def _opening_audio(request, client, text, event, *, speak=None, previous=None):
-    """Stream a short opening clause on the existing authorized turn.
+async def _opening_audio(request, client, text, event, *, speak=None, previous=None, preview_voice=None):
+    """Stream one clause on an authorized turn or a voice-checked preview.
 
     No extra round trip or cross-request audio cache. The programme chooses the
     voice, never the browser. Older deployments continue to use WAV preview.
     """
     opt = request.app.get("opt")
-    if (getattr(opt, "tts", "") != "omnitts" or len(text) > 40 or
+    if (getattr(opt, "tts", "") != "omnitts" or len(text) > (64 if preview_voice else 40) or
             os.getenv("KUNYU_HOME_CHAT_STREAM_AUDIO", "1") != "1"):
         return False
     try:
@@ -530,8 +538,10 @@ async def _opening_audio(request, client, text, event, *, speak=None, previous=N
     base = _tts_base(request)
     if not base:
         return False
-    saved = await asyncio.to_thread(programme_state.load)
-    voice = require_voice(saved.get("voice") or getattr(opt, "REF_FILE", ""))
+    voice = preview_voice
+    if voice is None:
+        saved = await asyncio.to_thread(programme_state.load)
+        voice = require_voice(saved.get("voice") or getattr(opt, "REF_FILE", ""))
     # Never ask the Omni engine for response_format=pcm. Only unpack the
     # service's validated WAV response; do not change the meeting's settings.
     payload = {"input": text.strip(), "voice": voice, "response_format": "wav",
@@ -572,6 +582,8 @@ async def _opening_audio(request, client, text, event, *, speak=None, previous=N
         maximum = min(1024 * 1024, rate * width * 20)
         # Streamed WAV may have no final length until EOF.
         known = size not in (0, 0xFFFFFFFF)
+        if known and size > maximum and preview_voice and not size % width:
+            return False  # keep the existing long-WAV path before any PCM is sent
         if known and (size > maximum or size % width):
             raise ValueError
         # Match the worklet's 16 kHz clock. A single filter spans packet
@@ -626,19 +638,70 @@ async def _opening_audio(request, client, text, event, *, speak=None, previous=N
         return True
 
 
-async def _stream_turn(request, client, url, headers, payload, *, audio=False, gate=None, key="",
-                       continuous=False, limit_chars=_REPLY_LIMIT):
-    response = web.StreamResponse(headers={
+def _sse_response():
+    return web.StreamResponse(headers={
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform",
         "X-Accel-Buffering": "no",
     })
+
+
+async def _write_event(response, name, data):
+    packet = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    await response.write(f"event: {name}\ndata: {packet}\n\n".encode())
+
+
+async def stream_preview(request, text, voice):
+    """Negotiate a single bounded follow-up without holding the model slot.
+
+    Return None only for an unsupported stream, before committing any SSE.
+    A dropped stream must never cause the browser to replay a partial clause.
+    """
+    response = _sse_response()
+    started = time.monotonic()
+
+    async def event(name, **data):
+        if name == "synthesizing":
+            return
+        if name == "opening":
+            await response.prepare(request)
+        if name == "audio-end":
+            data["synthesis_ms"] = round((time.monotonic() - started) * 1000)
+        await _write_event(response, name, data)
+
+    async with aiohttp.ClientSession() as client:
+        task = asyncio.create_task(_opening_audio(request, client, text, event, preview_voice=voice))
+        try:
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=.25)
+                if done:
+                    break
+                if not request.transport or request.transport.is_closing():
+                    return response
+                if response.prepared:
+                    await response.write(b": keepalive\n\n")
+            if not await task:
+                return None
+            await event("done")
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError):
+            if not response.prepared:
+                raise web.HTTPBadGateway(text="语音暂时不可用。")
+            if request.transport and not request.transport.is_closing():
+                await event("error", stage="voice")
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    return response
+
+
+async def _stream_turn(request, client, url, headers, payload, *, audio=False, gate=None, key="",
+                       continuous=False, limit_chars=_REPLY_LIMIT):
+    response = _sse_response()
     if isinstance(key, tuple):
         response.headers[_PLAYBACK_HEADER] = key[1]
     await response.prepare(request)
 
     async def event(name, **data):
-        packet = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        await response.write(f"event: {name}\ndata: {packet}\n\n".encode())
+        await _write_event(response, name, data)
 
     delivered = False
 
