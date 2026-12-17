@@ -59,6 +59,7 @@ class Show:
         self.opening, self.allow_opening = asyncio.Event(), asyncio.Event()
         self.attempt_reads, self.disconnected, self.changed = 0, False, False
         self.speaking=False
+        self.warm_count=0
         self.voice_reason=''
         self.custom=custom
 
@@ -97,6 +98,12 @@ class Show:
             await route.fulfill(status=status, json={'code': 0 if status == 200 else status, 'data': data},
                                 headers={'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
 
+        # The console warms the agenda on entry, independently of local playback.
+        if key == 'api/show/fixed-cache' and request.method == 'GET':
+            return await reply(dict(state='ready'))
+        if key == 'api/show/prewarm-agenda' and request.method == 'POST':
+            self.warm_count += 1
+            return await reply(dict(state='ready'))
         if request.method != 'GET':
             body = request.post_data_json or {}
             action = body.get('action', '')
@@ -841,6 +848,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             }''')
             await update({})
             await expect(primary).to_have_text('核对本机声音')
+            await expect(page.locator('#guideStatus')).to_contain_text('其他页面')
             await frame.evaluate('f=>{f.contentWindow.__kunyuViewerAudio.owner=true}')
             await update({})
             await expect(primary).to_have_text('开启本机声音')
@@ -849,6 +857,49 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.clicks'),1)
             self.assertEqual(show.writes,[])
             await expect(page.locator('#guideStage')).to_have_text('本机画面：已确认')
+            await expect(primary).to_have_text('试听本机声音')
+            # A browser may pause only the audio element without showing the
+            # stage's autoplay button. Recovery is local and gesture-only.
+            warm_count=show.warm_count
+            await frame.evaluate('''f=>{
+              const w=f.contentWindow,a=w.document.getElementById('audio');
+              w.playback.paused=true;w.playback.plays=0;
+              a.volume=0;
+              a.play=async()=>{if(++w.playback.plays===1)throw Error('blocked');w.playback.paused=false;};
+            }''')
+            await update({})
+            await expect(primary).to_have_text('核对本机声音')
+            await expect(page.locator('#guideStatus')).to_contain_text('音量')
+            await frame.evaluate("f=>f.contentDocument.getElementById('audio').volume=.4")
+            await update(dict(server_muted=True))
+            await expect(primary).to_have_text('核对本机声音')
+            await update(dict(server_muted=False))
+            await expect(primary).to_have_text('继续播放声音')
+            await expect(primary).to_be_enabled()
+            await primary.focus()
+            await page.keyboard.down('Space')
+            await frame.evaluate("f=>f.contentWindow.testTrack={readyState:'live',enabled:true,muted:false}")
+            await page.keyboard.up('Space')
+            await update({})
+            await expect(primary).to_have_text('继续播放声音')
+            await primary.evaluate('b=>b.click()')
+            await expect(primary).to_have_text('继续播放声音')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.plays'),0)
+            await show.click('#guideNext','继续播放声音')
+            await expect(page.locator('#guideStatus')).to_contain_text('声音未恢复')
+            await show.click('#guideNext','继续播放声音')
+            await expect(primary).to_have_text('试听本机声音')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.plays'),2)
+            await frame.evaluate("f=>f.contentWindow.testTrack.readyState='ended'")
+            await update({})
+            await expect(page.locator('#guideStatus')).to_contain_text('音轨已断开')
+            await show.click('#guideNext','核对本机声音')
+            self.assertEqual(await frame.evaluate('f=>f.contentWindow.playback.plays'),2)
+            self.assertEqual(await frame.evaluate("f=>f.contentDocument.getElementById('audio').volume"),.4)
+            self.assertEqual(show.warm_count,warm_count)
+            self.assertEqual(show.writes,[])
+            await frame.evaluate("f=>f.contentWindow.testTrack={readyState:'live',enabled:true,muted:false}")
+            await update({})
             await expect(primary).to_have_text('试听本机声音')
             await page.evaluate(MOCK_SAMPLE)
             await show.click('#guideNext','试听本机声音')
