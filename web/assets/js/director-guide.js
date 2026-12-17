@@ -345,7 +345,9 @@
   // A server ACK from an external screen is not a receipt for this iframe.
   // Keep the frame in one slot across workspace changes: moving it would reload it.
   let mounted=null,closedAt=null,deviceAt=0,deviceTimer=0,deviceCaption=null;
+  let captionReceipt=null;
   function watchDeviceCaption(screen){
+    captionReceipt=null;
     deviceCaption?.abort();
     deviceCaption=screen?new AbortController():null;
     if(!screen)return;
@@ -353,12 +355,43 @@
     // A real receiver event updates the one button without waiting for the
     // next poll. Re-read stage authority; never infer anything from event text.
     const changed=e=>{
-      if(screen===mounted&&onAir()&&['start','end'].includes(e.detail?.data?.status))
-        queueMicrotask(sync);
+      if(screen!==mounted||!onAir()||!['start','end'].includes(e.detail?.data?.status))return;
+      const {data,text:clipText}=e.detail,doc=screen.contentDocument;
+      if(KunyuCaption.isAudience(data))return;
+      const identity=captionIdentity(KunyuRehearsal.state||{},authority(),agendaBoard?.guideView?.());
+      const clip=compactCaption(clipText);
+      // Only a new start observed in the current applied stage context can
+      // license mirroring. Never carry an already painted line to a new cue.
+      queueMicrotask(()=>{
+        if(screen!==mounted||doc!==screen.contentDocument)return;
+        const st=authority(),s=KunyuRehearsal.state||{},board=agendaBoard?.guideView?.();
+        captionReceipt=data.status==='start'&&!data.cancelled&&identity&&clip&&
+          identity===captionIdentity(s,st,board)?{identity,clip}:null;
+        sync();
+      });
     };
+    let paint=null;
     const connect=()=>{
-      try{screen.contentWindow.addEventListener('kunyu-stage-caption',changed,{signal});}catch(_){}
+      paint?.disconnect();
+      captionReceipt=null;
+      try{
+        const doc=screen.contentDocument;
+        screen.contentWindow.addEventListener('kunyu-stage-caption',changed,{signal});
+        const caption=doc.getElementById('videoCaption');
+        if(!caption||signal.aborted)return;
+        paint=new MutationObserver(()=>{
+          if(screen===mounted&&!full&&onAir()){
+            const st=authority(),s=KunyuRehearsal.state||{};
+            const board=agendaBoard?.guideView?.();
+            syncCaption(s,liveVoice(s,st,board),captionIdentity(s,st,board));
+          }
+        });
+        paint.observe(caption,{subtree:true,childList:true,characterData:true,attributes:true,
+          attributeFilter:['class','data-caption-source']});
+        paint.observe(doc.body,{attributes:true,attributeFilter:['class']});
+      }catch(_){}
     };
+    signal.addEventListener('abort',()=>paint?.disconnect(),{once:true});
     screen.addEventListener('load',connect,{signal});
     connect();
   }
@@ -515,7 +548,33 @@
     }
     const label=playing?(mounted?(ready?'小泰正在播报':'主持端正在播报'):'现场正在播报'):
       board?.speaking?'主持端正在播报':ready?(mounted?'本机声音已就绪':'会场未静音'):unknown;
-    return {playing,label};
+    return {playing,label,captionReady:!!mounted&&playing&&ready};
+  }
+
+  // A global "recent" entry can be ASR, a previous cue, or another screen.
+  // Mirror only the current output's painted host caption, independently of
+  // the planned script. This is a subtitle, not a receipt for audible words.
+  function captionIdentity(s,st,board){
+    if(full||document.hidden||!st.connected||st.lastError||st.continuityPending||
+      s.meeting?.running!==true||!s.meeting.instance_id||!board?.cue?.id||board.wait||
+      !s.avatar?.sessionid||!currentDeviceReport(s,deviceStatus()))return null;
+    return JSON.stringify([s.meeting.instance_id,board.cue.id,s.avatar.sessionid,s.revision]);
+  }
+  const compactCaption=value=>String(value||'').replace(/\s+/g,'');
+  function syncCaption(s,voice,identity){
+    if(captionReceipt?.identity!==identity)captionReceipt=null;
+    let line='';
+    if(captionReceipt&&voice?.captionReady&&s.captions?.visible&&s.captions.mode!=='off'){
+      try{
+        const doc=mounted.contentDocument;
+        if(!doc.body.classList.contains('captions-off')){
+          line=doc.querySelector('#videoCaption.show[data-caption-source=host] #vcLine .vc-text')?.textContent?.trim()||'';
+        }
+      }catch(_){}
+    }
+    if(line&&!captionReceipt?.clip.includes(compactCaption(line)))line='';
+    show('guideCaption',!!line);
+    text('guideCaption',line?'本机主持字幕：'+line:'');
   }
 
   function proof(st,s){
@@ -832,10 +891,7 @@
     text('guideScriptTitle',!cue||mode==='ended'?'':mode==='local'?'本机彩排台词':'计划台词');
     const liveSpeech=mode==='live'?liveVoice(s,st,board):null;
     text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):liveSpeech?.label||'');
-    const last=s.captions?.recent?.at?.(-1),age=Date.now()-last?.t;
-    const subtitle=mode==='live'&&cue&&st.connected&&!st.lastError&&s.meeting?.running&&s.captions?.visible&&s.captions?.mode!=='off'&&age>=0&&age<3500&&last?.text;
-    show('guideCaption',!!subtitle);
-    text('guideCaption',subtitle?'现场字幕：'+(last.speaker?KunyuCaption.speakerName(last.speaker)+'：':'')+subtitle:'');
+    syncCaption(s,liveSpeech,mode==='live'?captionIdentity(s,st,board):null);
     text('guideDetailTitle',mode==='local'&&selected()?'更多操作与开会准备':'更多操作');
     show('guideScript',mode!=='ended');show('guideMaterial',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
