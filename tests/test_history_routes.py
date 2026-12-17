@@ -72,6 +72,23 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
             finally:
                 conn.close()
 
+
+    def seed_raw(self, key, meeting_id, *, title="", started=None, ended=None,
+                 status="closed", agenda="[]", session_dir="",
+                 stamp="2026-12-13T00:00:00"):
+        """直接插库：``ended_at`` 留空（未结束）或时长不受 close 默认值影响。"""
+        init_db(self.db)
+        conn = connect(self.db)
+        try:
+            conn.execute(
+                "INSERT INTO meetings (meeting_key, meeting_id, title, status,"
+                " started_at, ended_at, agenda_json, session_dir, created_at,"
+                " updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (key, meeting_id, title, status, started, ended, agenda,
+                 session_dir, stamp, stamp),
+            )
+        finally:
+            conn.close()
     def seed_three(self):
         self.seed_meeting(K1, meeting_id=M1, title="产品评审会", started="2026-12-09T09:00:00",
                           ended="2026-12-09T10:30:00", markdown=MD1)
@@ -404,6 +421,134 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["total"], 2)
         for item in body["meetings"]:
             self.assertNotIn("duplicate_rows", item)
+
+    # ── 3c. 二修（2026-12-17）：±30s 聚类 + 保护 + 标题兜底 ──────
+    async def test_seconds_drift_rows_cluster_with_visible_merged_info(self):
+        self.seed_meeting(K1, meeting_id=M1, started="2026-12-15T10:00:00",
+                          ended="2026-12-15T10:01:00", markdown=MD1)
+        self.seed_meeting(K2, meeting_id=M1, started="2026-12-15T10:00:20",
+                          ended="2026-12-15T10:01:22")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        item = body["meetings"][0]
+        self.assertEqual(item["meeting_key"], K1)       # 有纪要者仍是代表行
+        self.assertEqual(item["duplicate_rows"], 2)
+        self.assertEqual(len(item["merged_into"]), 1)
+        merged = item["merged_into"][0]
+        self.assertEqual(set(merged), {"title", "started_at", "ended_at",
+                                       "duration_seconds", "state"})
+        self.assertEqual(merged["started_at"], "2026-12-15T10:00:20")
+        self.assertEqual(merged["duration_seconds"], 62)
+        self.assertNotIn(K2, json.dumps(body, ensure_ascii=False))
+
+    async def test_consecutive_runs_with_same_id_are_kept_apart(self):
+        """两条都有非零时长且相差 >5s：先后两场，不合并。"""
+        self.seed_meeting(K1, meeting_id=M1, started="2026-12-15T10:00:00",
+                          ended="2026-12-15T10:01:00")
+        self.seed_meeting(K2, meeting_id=M1, started="2026-12-15T10:00:20",
+                          ended="2026-12-15T10:02:20")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 2)
+        for item in body["meetings"]:
+            self.assertNotIn("duplicate_rows", item)
+            self.assertNotIn("merged_into", item)
+
+    async def test_duration_within_five_seconds_clusters(self):
+        self.seed_meeting(K1, meeting_id=M1, started="2026-12-15T10:00:00",
+                          ended="2026-12-15T10:01:00")
+        self.seed_meeting(K2, meeting_id=M1, started="2026-12-15T10:00:10",
+                          ended="2026-12-15T10:01:12")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["meetings"][0]["duplicate_rows"], 2)
+
+    async def test_zero_duration_row_clusters_with_long_run(self):
+        self.seed_meeting(K1, meeting_id=M1, started="2026-12-15T10:00:00",
+                          ended="2026-12-15T10:00:00")
+        self.seed_meeting(K2, meeting_id=M1, started="2026-12-15T10:00:20",
+                          ended="2026-12-15T10:02:20")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["meetings"][0]["duplicate_rows"], 2)
+
+    async def test_open_rows_with_same_id_cluster(self):
+        """两条 ended_at 都空：即便时长未知也算同一场。"""
+        self.seed_raw(K1, M1, started="2026-12-15T10:00:00")
+        self.seed_raw(K2, M1, started="2026-12-15T10:00:29")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["meetings"][0]["duplicate_rows"], 2)
+        self.assertIsNone(body["meetings"][0]["merged_into"][0]["duration_seconds"])
+
+    async def test_unrecognizable_titles_get_list_fallback_only(self):
+        uuid_title = "51606abe-8c14-41d9-9758-5b48e8a59c19"
+        self.seed_meeting(K1, meeting_id=M1, started="2026-12-15T10:03:00",
+                          ended="2026-12-15T10:03:30")
+        self.seed_meeting(K2, meeting_id=M2, title=uuid_title,
+                          started="2026-12-15T10:04:00",
+                          ended="2026-12-15T10:04:30")
+        self.seed_meeting(K3, meeting_id=M3, title="QA",
+                          started="2026-12-15T10:05:00",
+                          ended="2026-12-15T10:05:30")
+        self.seed_meeting(K4, meeting_id=M4, title="复盘",
+                          started="2026-12-15T10:06:00",
+                          ended="2026-12-15T10:06:30")
+        _, body = await self.get_json("/api/history/meetings")
+        titles = {item["instance_id"]: item["title"] for item in body["meetings"]}
+        self.assertEqual(titles[M1], "未命名测试会议 · 12-15 10:03（1 行）")
+        self.assertEqual(titles[M2], "未命名测试会议 · 12-15 10:04（1 行）")
+        self.assertEqual(titles[M3], "未命名测试会议 · 12-15 10:05（1 行）")
+        self.assertEqual(titles[M4], "复盘")            # 2 字中文不兜底
+        _, detail = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(detail["meeting"]["title"], "")   # 深链读库里原值
+        conn = connect(self.db)
+        try:
+            row = conn.execute("SELECT title FROM meetings WHERE meeting_key=?",
+                               (K1,)).fetchone()
+        finally:
+            conn.close()
+        self.assertEqual(row["title"], "")                 # 不写回库
+
+    async def test_pure_a_title_gets_fallback(self):
+        self.seed_meeting(K1, meeting_id=M1, title="aaa",
+                          started="2026-12-15T10:07:00",
+                          ended="2026-12-15T10:07:30")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["meetings"][0]["title"],
+                         "未命名测试会议 · 12-15 10:07（1 行）")
+
+    async def test_fallback_title_counts_folded_rows(self):
+        self.seed_raw(K1, M1, started="2026-12-15T10:03:05")
+        self.seed_raw(K2, M1, started="2026-12-15T10:03:25")
+        _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["meetings"][0]["title"],
+                         "未命名测试会议 · 12-15 10:03（2 行）")
+
+    async def test_dedupe_switch_off_keeps_raw_titles_and_no_fold_fields(self):
+        self.seed_raw(K1, M1, started="2026-12-15T10:03:05")
+        self.seed_raw(K2, M1, started="2026-12-15T10:03:25")
+        with patch.dict(os.environ, {"KUNYU_HISTORY_DEDUPE": "0"}):
+            _, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(body["total"], 2)
+        for item in body["meetings"]:
+            self.assertEqual(item["title"], "")
+            for field in ("duplicate_rows", "alternate_title", "merged_into"):
+                self.assertNotIn(field, item)
+
+    async def test_limit_500_total_matches_csv_rows(self):
+        self.seed_dup_pair(M2, K2, "20261216-090000-999999-structured",
+                           started="2026-12-16T09:00:00", keep_title="甲",
+                           fold_title="乙", keep_markdown=MD2)
+        self.seed_meeting(K4, meeting_id=M4, title="客户沟通会",
+                          started="2026-12-15T12:00:00",
+                          ended="2026-12-15T12:30:00")
+        _, body = await self.get_json("/api/history/meetings?limit=500")
+        self.assertEqual(len(body["meetings"]), body["total"])   # 上限 200，本库更小
+        response = await self.client.get("/api/history/meetings?format=csv")
+        text = await response.text()
+        data_rows = len([line for line in text.splitlines() if line.strip()]) - 1
+        self.assertEqual(data_rows, body["total"])
 
     # ── 4. q / date 过滤 ───────────────────────────────────
     async def test_query_and_date_filters(self):
