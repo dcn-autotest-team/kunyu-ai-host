@@ -2726,6 +2726,12 @@
         html[data-theme="dark"] #pane-tts .tts-tag.is-restricted {
             color: #FFC078 !important;
         }
+        /* #566：音色库桌面档筛选/操作/连接入口的真实命中盒补到 44。 */
+        @media (min-width: 821px) {
+            #pane-tts :is(.tts-filter, .tts-act, .tts-link-action) { min-height: 44px; }
+            #pane-tts :is(.tts-filter, .tts-act, .tts-act-del, .btn-sm) { min-width: 44px; }
+            #pane-tts .tts-link-action { display: inline-flex; align-items: center; justify-content: center; }
+        }
     </style>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
     <style id="kt-settings-polish">
