@@ -313,13 +313,25 @@
 
   // A server ACK from an external screen is not a receipt for this iframe.
   // Keep the frame in one slot across workspace changes: moving it would reload it.
-  let mounted=null,closedAt=null;
+  let mounted=null,closedAt=null,deviceAt=0,deviceTimer=0;
+  function waitForDevice(){
+    clearTimeout(deviceTimer);
+    deviceAt=performance.now();
+    const incoming=mounted;
+    deviceTimer=incoming?setTimeout(()=>{if(mounted===incoming)sync();},5050):0;
+  }
+  function canRetryDevice(st,s){
+    // Re-opening an idle iframe must never replace a live screen or start media.
+    return !!mounted&&!full&&!document.hidden&&step==='ready'&&phase==='idle'&&
+      st.connected&&st.writable&&!!st.leaseId&&!st.lastError&&!st.continuityPending&&
+      Number.isSafeInteger(s?.revision)&&s?.meeting?.running===false&&s?.stage?.online===false&&!rehearsalSafe();
+  }
   function devicePanel(s){
     const screen=$('localStage'),button=$('localStageButton');
     if(screen!==mounted){
       resetOpeningProbe();
       closedAt=!screen&&s.stage?.online?performance.now():null;
-      clock=null;mounted=screen;
+      clock=null;mounted=screen;waitForDevice();
       if(button){
         if(screen)$('guideDeviceTools').append(button);
         else $('program').after(button);
@@ -379,8 +391,10 @@
     let report;
     try{report=mounted.contentWindow.ShowAgent?.status();}catch(_){}
     if(report?.role==='viewer'||report?.viewer)return 'viewer';
-    if(document.hidden||mounted.clientWidth<1||mounted.clientHeight<1||report?.role!=='stage'||
-      report.page!=='index.html'||report.accepted!==true||report.transport!=='ws'||report.viewport?.visible!==true||
+    if(document.hidden||mounted.clientWidth<1||mounted.clientHeight<1||report?.viewport?.visible===false)return 'hidden';
+    if(report?.role!=='stage'||report.page!=='index.html'||report.accepted!==true||report.transport!=='ws')
+      return 'link';
+    if(report.viewport?.visible!==true||
       ![report.viewport.width,report.viewport.height].every(n=>Number.isFinite(n)&&n>0)||
       !Number.isSafeInteger(s.revision)||report.applied_revision!==s.revision||
       directorSurfaceHint(s)||!validScreen(s))return 'pending';
@@ -508,8 +522,17 @@
     if(rehearsalSafe())return ['panic','恢复播出','现场已切安全画面并静音。'];
     const issue=deviceIssue(s);
     if(issue==='closed')return ['check','核对大屏状态','本机屏已关闭，正在核对是否有其他大屏。'];
-    if(issue==='viewer')return ['check','核对本机画面','本机只是观看端。请关闭本机屏，核对原大屏。'];
-    if(issue==='pending')return ['check','核对本机画面','等待本页画面确认。未出现时，请关闭本机屏后重试。'];
+    if(issue==='hidden')return ['check','刷新画面状态','本页画面不可见。请保持本页在前台，再刷新状态。'];
+    if(issue==='viewer'){
+      if(canRetryDevice(st,s))return ['deviceRetry','重连本机画面','本页目前只能观看。其他大屏已离线，可重新连接本页。'];
+      return ['check','刷新大屏状态','本机只在观看，不会接管其他大屏。请核对已连接的大屏。'];
+    }
+    if(issue==='link'){
+      if(performance.now()-deviceAt<5000)return ['wait','正在连接播控…','待机图片不代表主持人已连接。'];
+      const hint='本页已打开，但播控未连接。若重试仍失败，请从已授权的站点入口进入。';
+      return canRetryDevice(st,s)?['deviceRetry','重连本机画面',hint]:['check','刷新播控状态',hint];
+    }
+    if(issue==='pending')return ['check','刷新画面状态','播控已连接，尚未收到本页画面确认。'];
     if(issue==='paused')return ['deviceResume','继续播放',resumeFailed===pausedPicture()?.track?
       '播放未恢复，请重试。':'本机画面和声音已暂停。继续播放不会切换环节。'];
     if(issue==='measuring')return ['wait','正在核对本机声音…',''];
@@ -922,7 +945,7 @@
   let pointerPress=null,keyPress=null;
   function pressTarget(){
     const mode=document.body.dataset.guide;
-    if(!['board','align','device','deviceSound','deviceResume','rbConnect','rbReconnect'].includes(active))return JSON.stringify([mode,active]);
+    if(!['board','align','device','deviceSound','deviceResume','deviceRetry','rbConnect','rbReconnect'].includes(active))return JSON.stringify([mode,active]);
     const v=agendaBoard?.guideView?.(),s=KunyuRehearsal.state;
     return JSON.stringify([mode,active,v?.action,v?.rundown,v?.cue?.id,v?.next?.id,
       s?.meeting?.instance_id,s?.meeting?.meeting_key,s?.revision,authority().leaseId]);
@@ -1037,6 +1060,25 @@
       localUntil=performance.now()+500;
       p.unlock.click();
       sync();setTimeout(sync,250);setTimeout(sync,505);
+      return;
+    }
+    if(active==='deviceRetry'){
+      const frame=mounted,prior=authority(),before=KunyuRehearsal.state;
+      const src=frame?.getAttribute('src'),lease=prior.leaseId,revision=before?.revision;
+      if(!event.isTrusted||!canRetryDevice(prior,before)||!src)return;
+      busy=true;pending='正在核对播控状态…';sync();
+      try{
+        const live=await KunyuRehearsal.freshState(),now=authority();
+        if(!live||frame!==mounted||frame.getAttribute('src')!==src||now.leaseId!==lease||
+          live.revision!==revision||!canRetryDevice(now,live)||
+          !['link','viewer'].includes(deviceIssue(live))){
+          pending='播控状态已更新，未重新打开本机画面。';return;
+        }
+        pending='';resetOpeningProbe();clock=null;waitForDevice();
+        // Re-open this receiver only, never send a stage or meeting command.
+        frame.src=src;
+      }catch(_){pending='未能核对播控状态，本机画面未重开。';}
+      finally{busy=false;sync();}
       return;
     }
     if(active==='device'){

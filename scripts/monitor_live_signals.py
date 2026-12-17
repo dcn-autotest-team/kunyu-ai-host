@@ -4,6 +4,10 @@
 只读 ``/var/log/kunyu-ai-host/livetalking.log*``，不改任何运行时行为。
 行时间戳同时认 legacy ``YYYY-MM-DD HH:MM:SS,mmm``（CST 墙钟）与 #252 之后的
 ISO-8601（``…T…+08:00`` / ``…Z``）；带时区的行先换算到日志时钟再判窗口。
+发帧 fps 只在“活动段”上算：每 100 帧一条 ``actual avg final fps``，按
+``落盘时刻 - 100/fps`` 还原这 100 帧的覆盖区间；区间之间 >2s 没有帧就算空闲，
+窗口带 ``idle_mix/active_seconds/idle_seconds``，活动不足 60s 不参与掉帧告警。
+``video start`` 之后的第一条 100 帧样本是建连 warm-up（connection_warmup），单列不计。
 
 盯两类信号：
 
@@ -64,6 +68,7 @@ _TTS_POST = re.compile(r"OmniTTS POST .*?text=(.*)")
 _NOTIFY = re.compile(r"notify:(\{.*\})")
 _RESYNC = re.compile(r"video resync drops=(\d+)/(\d+) lag>")
 _FPS = re.compile(r"actual avg final fps:([0-9]{1,16}\.[0-9]{1,12})(?=\s|fps\b|$)")
+_VIDEO_START = re.compile(r"video start:[0-9]+\.[0-9]+")
 _MEETING_START = re.compile(r"\[HOST\] runner started.*?session=([^\s]+)")
 _MEETING_STOP = re.compile(r"\[HOST\] runner stopped")
 # 门禁/E2E 用的合成会议 run_id；这些会话不算“真实使用”，统计时排除。
@@ -76,6 +81,15 @@ NOTIFY_GAP_ALERT_SEC = 0.5
 GAP_CEILING_SEC = 10.0
 MIN_FPS_ALERT = 24.0
 RESYNC_DROPS_ALERT = 30
+# 发帧日志每 100 帧落一条 actual avg final fps；一条样本覆盖 100/fps 秒。
+FPS_BATCH_FRAMES = 100
+# 相邻样本的覆盖区间之间 >2s 没有帧，才切出新的 activity segment。
+ACTIVITY_GAP_SEC = 2.0
+# 窗口活动时间不足 60s 时不参与掉帧告警（空闲摊薄后的最低值没有代表性）。
+MIN_ACTIVE_SECONDS = 60.0
+# 建连首 100 帧（video start 后的第一条样本）标 connection_warmup，不计入 fps。
+# 回看窗口前 60s 只为找到跨窗口边界的 video start。
+WARMUP_LOOKBACK_SEC = 60.0
 
 
 @dataclass
@@ -87,10 +101,10 @@ class FpsStats:
     rate_sum: Decimal = Decimal(0)
     seconds: Decimal = Decimal(0)
 
-    def append(self, rate: Optional[float]) -> None:
+    def append(self, rate: Optional[float]) -> bool:
         if rate is None or not math.isfinite(rate) or rate < 0:
             self.invalid += 1
-            return
+            return False
         self.count += 1
         self.minimum = rate if self.minimum is None else min(self.minimum, rate)
         # 按日志十进制精度累加，避免同一批样本因排列顺序导致末位取整反转。
@@ -100,6 +114,7 @@ class FpsStats:
             self.rate_sum += value
             if rate:
                 self.seconds += 100 / value
+        return True
 
     def average(self) -> Optional[float]:
         if not self.count:
@@ -117,6 +132,15 @@ class FpsStats:
         with localcontext() as ctx:
             ctx.prec, ctx.rounding = 56, ROUND_HALF_EVEN
             return float(round(self.rate_sum / self.count, 4)) if self.count else None
+
+
+@dataclass(frozen=True)
+class FpsActivity:
+    """一个窗口里“有帧”的时长：按 100 帧样本还原的覆盖区间求并集。"""
+    active_seconds: float
+    idle_seconds: float
+    idle_mix: bool
+    segments: int
 
 
 @dataclass
@@ -152,6 +176,8 @@ class WindowStats:
     notify_end: list[tuple] = field(default_factory=list)
     resync_drops: list[int] = field(default_factory=list)
     fps: FpsStats = field(default_factory=FpsStats)
+    fps_timeline: list[tuple[datetime, float]] = field(default_factory=list)
+    fps_warmup: int = 0
     events: int = 0
     last_event: Optional[datetime] = None
     parse_health: ParseHealth = field(default_factory=ParseHealth)
@@ -197,6 +223,47 @@ class WindowStats:
         gaps = [b - a for a, b in zip(sorted(self.tts_posts), sorted(self.tts_posts)[1:])]
         return statistics.median(gaps)
 
+    def fps_activity(self) -> FpsActivity:
+        """按发帧时间戳切 activity segment：覆盖区间之间 >2s 无帧就算空闲。
+
+        日志只有每 100 帧一条聚合行，没有逐帧时间戳；用 ``ts - 100/rate``
+        还原样本覆盖区间。相邻区间端点间隔 >2s 才切段，所以“stage online
+        但没持续出帧”的空档不会被摊进 fps。建连首 100 帧已在 collect 剔除。
+        直接 append 到 fps 的调用没有时间戳：有样本就按整窗活动处理。
+        """
+        window_seconds = max(0.0, (self.end - self.start).total_seconds())
+        samples = sorted(self.fps_timeline)
+        if not samples:
+            active = window_seconds if self.fps.count else 0.0
+            idle = max(0.0, window_seconds - active)
+            return FpsActivity(round(active, 4), round(idle, 4), False, 0)
+        spans: list[tuple[datetime, datetime]] = []
+        seg_start: Optional[datetime] = None
+        seg_end: Optional[datetime] = None
+        prev_ts: Optional[datetime] = None
+        for ts, rate in samples:
+            covered = FPS_BATCH_FRAMES / rate if rate > 0 else 0.0
+            start = ts - timedelta(seconds=covered)
+            if seg_start is None or seg_end is None:
+                seg_start, seg_end = start, ts
+            elif prev_ts is not None and (start - prev_ts).total_seconds() > ACTIVITY_GAP_SEC:
+                spans.append((seg_start, seg_end))
+                seg_start, seg_end = start, ts
+            else:
+                seg_end = ts
+            prev_ts = ts
+        spans.append((seg_start, seg_end))
+        active = 0.0
+        for start, end in spans:
+            lo = max(start, self.start)
+            hi = min(end, self.end)
+            if hi > lo:
+                active += (hi - lo).total_seconds()
+        active = min(active, window_seconds)
+        idle = max(0.0, window_seconds - active)
+        return FpsActivity(round(active, 4), round(idle, 4),
+                           active > 0 and idle > 0, len(spans))
+
     def alerts(self) -> list[str]:
         out = []
         share = self.short_share()
@@ -212,7 +279,9 @@ class WindowStats:
             bad = [g for g in gaps if g > NOTIFY_GAP_ALERT_SEC]
             if bad:
                 out.append(f"播报段间停顿 >{NOTIFY_GAP_ALERT_SEC}s：{len(bad)} 次，最大 {max(bad):.1f}s")
-        if self.fps.minimum is not None and self.fps.minimum < MIN_FPS_ALERT:
+        activity = self.fps_activity()
+        if (self.fps.minimum is not None and self.fps.minimum < MIN_FPS_ALERT
+                and activity.active_seconds >= MIN_ACTIVE_SECONDS):
             out.append(f"渲染掉帧：最低 {self.fps.minimum:.1f}fps")
         if self.fps.invalid:
             out.append(f"帧率样本异常：{self.fps.invalid} 条，不可据此验收")
@@ -223,6 +292,7 @@ class WindowStats:
     def summary(self) -> dict:
         share = self.short_share()
         gaps = self.speech_gaps()
+        activity = self.fps_activity()
         return {
             "window": [self.start.isoformat(timespec="seconds"), self.end.isoformat(timespec="seconds")],
             "asr": {
@@ -252,7 +322,12 @@ class WindowStats:
                 "fps_avg": self.fps.average(),
                 "fps_sample_mean": self.fps.sample_mean(),
                 "fps_samples": self.fps.count,
+                "fps_warmup_samples": self.fps_warmup,
                 "fps_invalid": self.fps.invalid,
+                "idle_mix": activity.idle_mix,
+                "active_seconds": round(activity.active_seconds, 2),
+                "idle_seconds": round(activity.idle_seconds, 2),
+                "activity_segments": activity.segments,
                 "resync_drops_max": max(self.resync_drops) if self.resync_drops else 0,
             },
             "sampling": {
@@ -359,13 +434,17 @@ def log_now(log_dir: Path, offset: Optional[timedelta] = None) -> datetime:
 def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
                 until: Optional[datetime] = None,
                 offset: timedelta = timedelta(0),
-                health: Optional[ParseHealth] = None) -> Iterable[tuple]:
+                health: Optional[ParseHealth] = None,
+                warmup_lookback: timedelta = timedelta(0)) -> Iterable[tuple]:
     """Yield (timestamp, kind, payload) from log lines.
 
     legacy/ISO 时间戳都先归一成日志时钟（UTC + offset）再和 since/until 比较；
     看起来是时间戳却解析失败的行整行跳过并计入 ``health.unparsed``，其后的续
     行也不得继承上一条有效时间（否则会把废行算进窗口）。真正的多行续行（行
     首不是时间戳）沿用上一条时间戳。
+
+    窗口前的回看（``warmup_lookback``）只产出 ``video_start``：窗口边界恰好落在
+    建连首 100 帧里时，也能把那条样本标成 connection_warmup。
     """
     ts: Optional[datetime] = None
     for line in lines:
@@ -387,7 +466,14 @@ def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
                 health.unparsed += 1
         else:
             body = line  # 多行消息的续行，沿用上一条时间戳
-        if ts is None or (since and ts < since) or (until and ts > until):
+        if ts is None:
+            continue
+        if since and ts < since:
+            if (warmup_lookback and ts >= since - warmup_lookback
+                    and "video start:" in body):
+                yield ts, "video_start", None
+            continue
+        if until and ts > until:
             continue
         if m_asr := _ASR_UTT.search(body):
             yield ts, "asr_utt", float(m_asr.group(2))
@@ -408,9 +494,26 @@ def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
                 yield ts, "notify", event
         elif m_resync := _RESYNC.search(body):
             yield ts, "resync", int(m_resync.group(1))
+        elif _VIDEO_START.search(body):
+            yield ts, "video_start", None
         elif "actual avg final fps:" in body:
             m_fps = _FPS.search(body)
             yield ts, "fps", float(m_fps.group(1)) if m_fps else None
+
+
+def _is_connection_warmup(ts: datetime, rate: Optional[float],
+                          start: Optional[datetime]) -> bool:
+    """video start 后的第一条 100 帧样本 = 建连首 100 帧（包含建连等待）。
+
+    warm-up 样本的覆盖起点（track 创建时刻）早于 ``video start`` 的落盘时刻；
+    正常批次的覆盖起点在 video start 之后，所以不会误伤。
+    """
+    if start is None or ts < start:
+        return False
+    if rate is None or not math.isfinite(rate) or rate <= 0:
+        return True
+    covered = FPS_BATCH_FRAMES / rate
+    return ts - timedelta(seconds=covered) <= start
 
 
 def _gate_windows(log_dir: Path, start: datetime, until: datetime,
@@ -466,6 +569,8 @@ def collect(windows_start: datetime, until: datetime,
         offset = clock_offset(log_dir)
     gates = _gate_windows(log_dir, windows_start, until, offset)
     stats.gate_windows = len(gates)
+    # 最近一条 video start：其后第一条 100 帧样本是建连 warm-up，不计入 fps。
+    warmup_start: Optional[datetime] = None
 
     def in_gate(ts: datetime) -> bool:
         return any(a <= ts <= b for a, b in gates)
@@ -478,7 +583,13 @@ def collect(windows_start: datetime, until: datetime,
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
                 health = stats.parse_health
                 for ts, kind, payload in iter_events(
-                        handle, windows_start, until, offset, health):
+                        handle, windows_start, until, offset, health,
+                        timedelta(seconds=WARMUP_LOOKBACK_SEC)):
+                    if ts < windows_start:
+                        # 回看只产出窗口前的 video_start；不算窗口事件。
+                        if kind == "video_start":
+                            warmup_start = ts
+                        continue
                     if in_gate(ts):
                         continue
                     stats.events += 1
@@ -502,8 +613,16 @@ def collect(windows_start: datetime, until: datetime,
                             stats.notify_end.append((ts, sid))
                     elif kind == "resync":
                         stats.resync_drops.append(payload)
+                    elif kind == "video_start":
+                        warmup_start = ts
                     elif kind == "fps":
-                        stats.fps.append(payload)
+                        warmup = _is_connection_warmup(ts, payload, warmup_start)
+                        if warmup_start is not None and ts >= warmup_start:
+                            warmup_start = None
+                        if warmup:
+                            stats.fps_warmup += 1
+                        elif stats.fps.append(payload):
+                            stats.fps_timeline.append((ts, payload))
         except OSError:
             continue
     return stats
@@ -527,6 +646,9 @@ def print_report(stats: WindowStats) -> None:
     fps_avg = f"{play['fps_avg']}fps" if play["fps_avg"] is not None else "n/a"
     print(f"  音轨：段间停顿 >0.5s {play['speech_gaps_gt_0_5s']} 次（最大 {play['speech_gap_max_s']}s）"
           f"；最低 {fps_min}；按时长加权 {fps_avg}（{play['fps_samples']} 个样本）"
+          f"；活动 {play['active_seconds']}s / 空闲 {play['idle_seconds']}s"
+          f"（idle_mix={str(play['idle_mix']).lower()}，"
+          f"建连 warm-up {play['fps_warmup_samples']} 条不计）"
           f"；追帧丢帧最多 {play['resync_drops_max']} 帧")
     sampling = summary["sampling"]
     if summary["alerts"]:
@@ -535,9 +657,10 @@ def print_report(stats: WindowStats) -> None:
         print(f"  本窗口无采样：窗口内没有可用的日志事件（文件内可解析 "
               f"legacy {sampling['lines_legacy']} 行 / ISO {sampling['lines_iso']} 行，"
               f"解析失败跳过 {sampling['lines_unparsed']} 行）；"
-              f"无发帧样本，不能判断是否掉帧，也不能沿用窗口外的旧样本")
+              f"无发帧样本，无活动，不告警（不能判断是否掉帧，"
+              f"也不能沿用窗口外的旧样本）")
     elif not play["fps_samples"]:
-        print("  本窗口无发帧样本，不能判断是否掉帧")
+        print("  本窗口无发帧样本（无活动），不告警；不能判断是否掉帧")
     else:
         print("  ✓ 本窗口未发现切段/接话/掉帧异常")
     if sampling["events"] and sampling["lines_unparsed"]:
@@ -587,6 +710,10 @@ def run_follow(window: int, out_dir: Path, log_dir: Path,
                              f"，fps_min {summary['playback']['fps_min']}"
                              f"，fps_avg {summary['playback']['fps_avg']}"
                              f"，fps_samples {summary['playback']['fps_samples']}"
+                             f"，fps_warmup {summary['playback']['fps_warmup_samples']}"
+                             f"，active_seconds {summary['playback']['active_seconds']}"
+                             f"，idle_seconds {summary['playback']['idle_seconds']}"
+                             f"，idle_mix {summary['playback']['idle_mix']}"
                              f"，fps_invalid {summary['playback']['fps_invalid']}"
                              f"，events {summary['sampling']['events']}"
                              f"，lines legacy/ISO/跳过 "
