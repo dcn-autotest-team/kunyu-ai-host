@@ -341,6 +341,9 @@ class ShowState:
         self._persist_warned = False
         self._audit_warned = False
         self._audit_missing_warned = False
+        # 可选注入：返回 webrtc|lowband|none 的舞台传输判据。生产由
+        # show_routes 注入；裸状态机/单元测试不注入时按 none 处理。
+        self.stage_mode_provider: Optional[Callable[[Dict[str, Any]], str]] = None
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._inflight: Dict[str, asyncio.Future] = {}
@@ -964,7 +967,7 @@ class ShowState:
             run_stamp = self._control_run_stamp()
             if lease_view is not None:
                 lease_view["control_run"] = run_stamp
-            return {
+            snapshot = {
                 "revision": self._revision,
                 "updated_at": self._updated_at,
                 "mode": self._mode,
@@ -993,10 +996,25 @@ class ShowState:
                     "applied_revision": self._stage_applied_revision,
                     "viewport": copy.deepcopy(self._stage_viewport),
                     "output_local_muted": self._stage_output_local_muted if online and not stale else None,
+                    "mode": "none",
                 },
                 "lease": lease_view,
                 "preflight": self._preflight_data(now),
             }
+        snapshot["stage"]["mode"] = self._stage_mode(snapshot)
+        return snapshot
+
+    def _stage_mode(self, snapshot: Dict[str, Any]) -> str:
+        """舞台传输判据由外部注入；诊断字段失败不能打断状态快照。"""
+        provider = self.stage_mode_provider
+        if provider is None:
+            return "none"
+        try:
+            mode = provider(snapshot)
+        except Exception:  # noqa: BLE001 - 只读诊断，不能打断控制面
+            logger.warning("[SHOW] stage mode provider failed", exc_info=True)
+            return "none"
+        return mode if mode in ("webrtc", "lowband") else "none"
 
     # ─── 舞台上报（不改变 revision） ─────────────────────────────────
     def set_stage_online(self, online: bool, page: Optional[str] = None,

@@ -116,6 +116,51 @@ async def check_voice(proof):
     return await asyncio.to_thread(voice_source, catalogue, voice)
 
 
+def _webrtc_base(app, state, bridge, snap):
+    """Live WebRTC proof: media/presentation only, without the start-only gates."""
+    screen = snap["stage"]
+    vp = screen.get("viewport") or {}
+    avatar = snap["avatar"]
+    video = avatar["video"]
+    sid = state.presented_stage_sid()
+    view = snap["program"]
+    current = session_manager.get_session(sid) if sid else None
+    rtc = app.get("rtc_manager")
+    ready = bool(
+        state.stage_heartbeat()[0] and bridge.online() and bridge.media_key
+        and bridge.stage_owner and sid and current is not None
+        and rtc is not None and rtc.current_program_session() == sid
+        and avatar["sessionid"] == sid
+        and screen["applied_revision"] == snap["revision"]
+        and screen["last_seen_age_sec"] is not None
+        and screen["last_seen_age_sec"] <= 4.5
+        and getattr(bridge, "opening_ack", None) == (bridge.media_key, sid, snap["revision"])
+        and avatar["desired"] == "connected" and avatar["conn"] == "connected"
+        and not avatar["stalled"]
+        and vp.get("visible") is True and db.integer(vp.get("width"), 1, MAX_SAFE)
+        and db.integer(vp.get("height"), 1, MAX_SAFE)
+        and video["presented"] and video["width"] > 2 and video["height"] > 2
+        and video["frames"] > 0 and db.integer(video.get("last_frame_age_ms"), 0, 2500)
+        and view["scene"] == "avatar_live" and not snap["graphic"].get("program")
+        and not state._pending_host_cut and snap["mode"] == "live")
+    return ready, sid, current
+
+
+def stage_mode(app, snap=None):
+    """主权舞台当前能被证明的传输：webrtc | lowband | none。
+
+    与开场判定共用同一份判据：webrtc 证明现役页/媒体回执齐全；否则只要
+    ``/api/show/frame`` 有源（舞台帧 / 渲染旁路 / 待机静帧）就是 lowband。
+    """
+    from server import show_routes as show
+    state, bridge = show.get_show_state(app), app.get(show.SHOW_STAGE)
+    if snap is None:
+        snap = state.snapshot()
+    if bridge is not None and _webrtc_base(app, state, bridge, snap)[0]:
+        return "webrtc"
+    return "lowband" if show.pick_frame(app) is not None else "none"
+
+
 def observe(app, owner, expected, plan, first, *, dispatch=False):
     """Capture only scalars, never retain a media session or socket in a ticket."""
     from server import show_routes as show
@@ -129,30 +174,24 @@ def observe(app, owner, expected, plan, first, *, dispatch=False):
             "starting", "discussing", "live", "closing") or meeting.get("phase") == "starting"):
         raise Refused("meeting_changed")
     screen = snap["stage"]
-    vp = screen.get("viewport") or {}
     avatar = snap["avatar"]
-    video = avatar["video"]
-    sid = state.presented_stage_sid()
     view = snap["program"]
     binding = view.get("data") or {}
-    rtc = app.get("rtc_manager")
-    current = session_manager.get_session(sid) if sid else None
-    if not (state.stage_heartbeat()[0] and bridge.online() and bridge.media_key
-            and bridge.stage_owner and sid and current is not None
-            and rtc.current_program_session() == sid and avatar["sessionid"] == sid
-            and screen["applied_revision"] == snap["revision"]
-            and screen["last_seen_age_sec"] is not None and screen["last_seen_age_sec"] <= 4.5
-            and getattr(bridge, "opening_ack", None) == (bridge.media_key, sid, snap["revision"])
-            and avatar["desired"] == "connected" and avatar["conn"] == "connected"
-            and not avatar["stalled"] and (dispatch or not avatar["speaking"])
-            and vp.get("visible") is True and db.integer(vp.get("width"), 1, MAX_SAFE)
-            and db.integer(vp.get("height"), 1, MAX_SAFE)
-            and video["presented"] and video["width"] > 2 and video["height"] > 2
-            and video["frames"] > 0 and db.integer(video.get("last_frame_age_ms"), 0, 2500)
-            and not snap["audio"]["muted"] and screen["output_local_muted"] is False
-            and view["scene"] == "avatar_live" and not snap["graphic"].get("program")
-            and not state._pending_host_cut and snap["mode"] == "live"):
+    ready, sid, current = _webrtc_base(app, state, bridge, snap)
+    if ready and (dispatch or not avatar["speaking"]) \
+            and not snap["audio"]["muted"] and screen["output_local_muted"] is False:
+        mode = "webrtc"
+    elif ready:
         raise Refused("stage_unready")
+    else:
+        # 低带宽：没有 WebRTC 画面回执时，只要 /api/show/frame 有源就允许
+        # 开场；主持仍要投到当前节目会话，没有会话就没有可播的节目。
+        rtc = app.get("rtc_manager")
+        sid = rtc.current_program_session() if rtc is not None else None
+        current = session_manager.get_session(sid) if sid else None
+        if not (sid and current is not None and show.pick_frame(app) is not None):
+            raise Refused("stage_unready")
+        mode = "lowband"
     if (binding.get("rundown_id", expected["rundown_id"]) != expected["rundown_id"]
             or binding.get("cue_id", first) != first):
         raise Refused("first_cue")
@@ -182,7 +221,7 @@ def observe(app, owner, expected, plan, first, *, dispatch=False):
         raise Refused("host_changed")
     return (snap["revision"], sid, id(current), id(bridge.stage_ws), bridge.media_key,
             bridge.stage_owner, state.avatar_intent_revision, state._cue_epoch,
-            snap["lease"]["control_run"], presenter, native, base, voice)
+            snap["lease"]["control_run"], presenter, native, mode, base, voice)
 
 
 def register(brain, registry, expected, actor, serialized, revision, verify):
@@ -223,6 +262,9 @@ def register(brain, registry, expected, actor, serialized, revision, verify):
 def setup(app):
     from server import show_routes as show
     tickets, receipts, running = {}, {}, set()
+    state = show.get_show_state(app)
+    if getattr(state, "stage_mode_provider", None) is None:
+        state.stage_mode_provider = lambda snapshot: stage_mode(app, snapshot)
 
     def reply(**data):
         return show._no_store({"code": 0, "data": data})
@@ -330,7 +372,8 @@ def setup(app):
                 finally:
                     if runner.brain is not brain:
                         brain.release_speech_worker()
-                receipt.update(state="started", started=True, stage_confirmed=True, instance_id=instance,
+                receipt.update(state="started", started=True, stage_confirmed=True,
+                               instance_id=instance, mode=proof[-3],
                                meeting_key=brain.minutes_engine.store.meeting_key)
                 await meetings._publish_meeting(app, live_record, running=True, state="discussing")
                 return reply(**receipt)
@@ -405,5 +448,5 @@ def setup(app):
         except (ValueError, RecursionError, PlanCorrupt):
             return denied("invalid", 400)
 
-    app.router.add_get(PATH, handler, allow_head=False)
-    app.router.add_post(PATH, handler)
+    app.router.add_get("/api/show/rundown/start", handler, allow_head=False)
+    app.router.add_post("/api/show/rundown/start", handler)

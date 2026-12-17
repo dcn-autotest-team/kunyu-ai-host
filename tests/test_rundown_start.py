@@ -12,6 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import quote
 
+import numpy as np
+
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -19,6 +21,7 @@ from host import brain, runner
 from host.audio_capture import SilentSource
 from host.minutes import director as db
 from server import meeting_routes, rehearsal_plan, rundown_start as api, show_routes as show
+from server import frame_source
 from server.meeting_registry import MeetingRegistry
 from server.session_manager import session_manager
 from server.show_state import ShowState
@@ -70,6 +73,8 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         await library.start_server()
         self.addAsyncCleanup(library.close)
         self.patched(patch.dict(os.environ, KUNYU_DATA_ROOT=str(root)))
+        self.frame_source = frame_source.StageFrameSource(fps=30)
+        self.patched(patch.object(frame_source, "SOURCE", self.frame_source))
         self.app = app = web.Application()
         app["opt"] = SimpleNamespace(TTS_SERVER=str(library.make_url("/")).rstrip("/"))
         self.state = state = ShowState(str(root / "show.json"), str(root / "audit.jsonl"))
@@ -165,6 +170,8 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200, result)
         data = result["data"]
         self.assertTrue(data["stage_confirmed"])
+        self.assertEqual(data["mode"], "webrtc")
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "webrtc")
         self.assertEqual(data["instance_id"], self.registry.active()["instance_id"])
         self.assertEqual(data["meeting_key"], self.runner.brain._meeting_key())
         plan = db.read(self.path, data["meeting_key"])
@@ -237,6 +244,22 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.update()
         self.assertEqual((await self.submit(post))[0], 409)
         self.assert_idle()
+
+    async def test_lowband_frame_source_opens_with_mode(self):
+        self.state.set_stage_online(False)
+        self.assertTrue(self.frame_source.observe(
+            np.zeros((360, 640, 3), dtype=np.uint8)))
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "lowband")
+        post, _header = await self.ticket()
+        status, result = await self.submit(post)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["data"]["mode"], "lowband")
+        self.assertTrue(result["data"]["stage_confirmed"])
+
+    async def test_lowband_without_frame_source_still_refuses(self):
+        self.state.set_stage_online(False)
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+        self.assertEqual((await self.check())["reason"], "stage_unready")
 
     async def test_expired_lease_and_changed_host_at_dispatch(self):
         post, _ = await self.ticket()
