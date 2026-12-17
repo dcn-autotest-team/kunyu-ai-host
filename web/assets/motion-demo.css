@@ -688,3 +688,6 @@ body.motion-demo .btn:disabled {
 }
 /* 深色沿用原来的压暗层；浅色改用极淡的中性底，保持原视觉。 */
 html[data-theme="light"] body.motion-demo { --s-log: rgba(24, 24, 27, .035); --s-warn: #A94B08; }
+
+/* #566：动效演示页桌面档按钮真实命中盒 ≥44（伪元素/视觉高度不算）。 */
+body.motion-demo .btn { min-height: 44px; }
