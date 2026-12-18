@@ -77,12 +77,15 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 @media(max-width:600px){
   body{padding-bottom:var(--phone-bar-h,calc(78px + env(safe-area-inset-bottom)))}
   .phone-cue-bar{
-    position:fixed;inset-inline:0;bottom:0;z-index:5;display:flex;align-items:center;gap:6px;
+    position:fixed;inset-inline:0;bottom:0;z-index:5;display:flex;align-items:center;gap:6px 16px;
     padding:8px 12px calc(8px + env(safe-area-inset-bottom));
     background:var(--card);border-top:1px solid var(--line);
   }
-  /* 两个动作组各占一半；组内按钮等分，切播组仍同宽（#688）。 */
+  /* 两个动作组各占一半；组内按钮等分，切播组仍同宽（#688）。
+     #706：主操作（回切/确认上屏）与危险操作（只关画面/安全静音）之间留 16px 并加细线分隔。 */
   .phone-cue-bar .cut-actions,.phone-cue-bar .safety-actions{flex:1 1 0;min-width:0;width:auto;margin:0;flex-wrap:wrap;gap:6px}
+  .phone-cue-bar .safety-actions{position:relative}
+  .phone-cue-bar .safety-actions::before{content:"";position:absolute;left:-8px;top:2px;bottom:2px;width:1px;background:var(--line)}
   .phone-cue-bar .cut-actions > button,.phone-cue-bar .safety-actions > button{flex:1 1 0;min-width:0;min-height:46px;padding:4px 6px;font-size:13px;white-space:nowrap}
   .phone-cue-bar .cut-actions #takeOutcome{flex-basis:100%;margin:0;font-size:12px;line-height:1.35;white-space:normal}
   /* 切播/安全动作搬走后，空的动作条不再占位；大屏翻页或语音提醒出现时自动恢复。 */
@@ -704,7 +707,7 @@ compactView.addEventListener('change',foldDesktop);
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong id="planDeskName">编辑与彩排</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};

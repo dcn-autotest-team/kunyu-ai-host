@@ -80,3 +80,6 @@
     display: inline-flex; align-items: center;
   }
 }
+
+.agenda-page-meeting{min-width:0;color:var(--kt-text-2);font-size:13px;font-weight:650;overflow-wrap:anywhere;text-align:right}
+.agenda-page-meeting[hidden]{display:none}

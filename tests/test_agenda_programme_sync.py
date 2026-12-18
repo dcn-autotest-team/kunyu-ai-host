@@ -100,7 +100,7 @@ class AgendaProgrammeSync(unittest.TestCase):
         p = self.p
         p.goto(self.url + 'meeting-agenda.html')
         expect(p.locator('#agendaProgrammeAvatar')).to_have_text('坐姿会议室男主持（T16 模板）')
-        expect(p.locator('#agendaProgrammeVoice')).to_have_text('音色：杨澜（zh_spark_yanglan）')
+        expect(p.locator('#agendaProgrammeVoice')).to_have_text('音色：杨澜')
         img = p.locator('#agendaProgrammeImage')
         expect(img).to_be_visible()
         self.assertIn('/api/avatar/tpl_meeting_room_man/stage', img.get_attribute('src'))
@@ -120,7 +120,7 @@ class AgendaProgrammeSync(unittest.TestCase):
         p.locator('#meetingAgenda summary').click()
         frame = p.frame_locator('#meetingAgenda iframe')
         expect(frame.locator('#agendaProgrammeAvatar')).to_have_text('坐姿会议室男主持（T16 模板）')
-        expect(frame.locator('#agendaProgrammeVoice')).to_have_text('音色：杨澜（zh_spark_yanglan）')
+        expect(frame.locator('#agendaProgrammeVoice')).to_have_text('音色：杨澜')
         frame.get_by_role('button', name='试听音色').click()
         expect(frame.locator('#agendaAudioStatus')).to_contain_text('试听完成')
         self.assertEqual(self.tts_calls[0]['text'], '大家好，我是今天的主持人，现在开始今天的会议。')

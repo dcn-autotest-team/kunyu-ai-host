@@ -17,6 +17,7 @@
     const liveConnect = document.getElementById('agendaLiveConnect');
     const liveRelease = document.getElementById('agendaLiveRelease');
     const liveFrame = document.getElementById('agendaLiveFrame');
+    const meetingTitleNode = document.getElementById('agendaMeetingTitle');
     let active = null;
     let auditionCtl = null;
     let desk = null;
@@ -26,7 +27,7 @@
         if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
         return new Promise(resolve => {
             const script = document.createElement('script');
-            script.src = 'assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&pair=1';
+            script.src = 'assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&pair=1';
             script.defer = true;
             script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
             script.onerror = () => resolve(null);
@@ -298,6 +299,19 @@
         }
     }
 
+
+    /* 会名只随本机 rundown 记忆（不写服务端节目单，见 rehearsal-plan-client）：换人换机不冒充同一场。 */
+    function showMeetingTitle() {
+        if (!meetingTitleNode) return;
+        let title = '';
+        if (pageRundown) title = String(globalThis.KunyuRehearsalPlan?.titleFor?.(pageRundown) || '');
+        if (!title) {
+            try { title = String(sessionStorage.getItem('kunyu.meeting-agenda.title.v1') || ''); } catch (_) { /* ignore */ }
+        }
+        title = title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+        meetingTitleNode.textContent = title ? '本场：' + title : '';
+        meetingTitleNode.hidden = !title;
+    }
     /* 本场定稿只用于独立彩排。内嵌、播控和未定稿节目仍沿用节目设置。 */
     const programme = { voice: '', defaultVoice: '', voiceLabel: '', avatar: null, loaded: false, wings: false };
     const source = document.getElementById('agendaProgrammeSource');
@@ -335,13 +349,25 @@
         renderProgramme();
     }
 
+    /* 用户侧只读可读名称：音色 id、厂商前缀（如「Spark 音频」）和技术性括号都不进界面。 */
+    const VENDOR_VOICE = /(音频|语音|科技|智能|Spark|TTS)/i;
+    function readableVoice(label, id) {
+        let text = String(label || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+        if (!text) return '';
+        text = text.replace(/（([^）]*)）\s*$/, (whole, inner) =>
+            /[一-龥]/.test(inner) || !/[A-Za-z0-9]/.test(inner) ? whole : '').trim();
+        const parts = text.split('·').map(part => part.trim()).filter(Boolean);
+        if (parts.length > 1 && VENDOR_VOICE.test(parts[0])) text = parts.slice(1).join(' · ');
+        if (!text || (id && text === id)) return '';
+        return text;
+    }
     function voiceText() {
         const id = programme.voice || programme.defaultVoice || '';
-        const label = programme.voiceLabel;
+        const label = readableVoice(programme.voiceLabel, id);
         const seed = programme.wings && window.KunyuRehearsalHost?.taiVoiceLabel?.(id);
-        if (seed) return label && label !== id ? label : seed;
-        if (label && id && label !== id) return label + '（' + id + '）';
-        return id || '服务端默认音色';
+        if (seed) return label || seed;
+        if (label) return label;
+        return id ? '节目音色' : '服务端默认音色';
     }
 
     function renderProgramme() {
@@ -1193,6 +1219,8 @@
         loadProgramme();
         planClientReady.then(syncPresenter);
     }
+    showMeetingTitle();
+    planClientReady.then(showMeetingTitle);
 
     if (window.KunyuMeetingAgendaDesk && window.KunyuMeetingAgenda) {
         (async () => {
