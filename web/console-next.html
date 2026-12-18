@@ -63,24 +63,27 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .safety-actions .danger{color:var(--live);border-color:color-mix(in srgb,var(--live) 45%,transparent)}
 @media(max-width:600px){.monitor-actions{flex-wrap:wrap;gap:4px}.safety-actions{width:100%}.safety-actions button{flex:1;min-height:36px;font-size:13px}}.deck svg,.monitor-actions svg,.avatar-options svg{width:16px;height:16px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.avatar-options button{position:relative}.avatar-options svg{display:none;position:absolute;right:5px;top:5px;background:var(--kt-red);color:white;border-radius:50%;padding:2px}.avatar-options button[aria-pressed=true] svg{display:block}.output-strip button[data-output="录制"][aria-pressed=true] svg{background:radial-gradient(circle at center,currentColor 0 3px,transparent 3.5px)}
 @media(max-width:600px){.screens{grid-template-columns:1fr}.screens .pic{height:clamp(128px,36vw,200px)}.deck .actions{gap:5px}.deck .actions:last-child{padding-left:6px}}
-/* #693：监视器顺序与桌面一致——播出在前、待播随后；切播条只跟随待播卡。
-   安全动作留在播出卡，手机首屏先看到观众画面，也先摸到应急按钮。 */
-@media(max-width:380px) and (max-height:720px), (max-width:600px) and (max-height:650px){
-  .screens .mobile-cut-strip .cut-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);width:100%;margin-left:0;gap:4px!important}
-  .screens .mobile-cut-strip .cut-actions button{min-width:0;padding-inline:3px;font-size:12px;white-space:normal}
-  .screens .mobile-cut-strip .cut-actions #back{grid-column:1;grid-row:1}
-  .screens .mobile-cut-strip .cut-actions #take{grid-column:2;grid-row:1}
-  .screens .mobile-cut-strip .cut-actions #back svg{display:none}
-  .screens .mobile-cut-strip .cut-actions #takeOutcome{grid-column:1 / -1;grid-row:2}
-}
-@media(max-width:380px) and (max-height:720px), (max-width:600px) and (max-height:650px){
-  .screens .mobile-cut-strip{
-    position:fixed;inset-inline:0;bottom:0;z-index:5;
+/* #693：监视器顺序与桌面一致——播出在前、待播随后。
+   #643：手机档把切播与安全动作合成一条常驻底栏（贴视口底），首屏不滚动就能回切/上屏/关门/静音。
+   控件仍是同一套 DOM：小屏搬进底栏，桌面放回各自的监视器，不复制按钮。 */
+.phone-cue-bar{display:none}
+@media(max-width:600px){
+  body{padding-bottom:var(--phone-bar-h,calc(78px + env(safe-area-inset-bottom)))}
+  .phone-cue-bar{
+    position:fixed;inset-inline:0;bottom:0;z-index:5;display:flex;align-items:center;gap:6px;
+    padding:8px 12px calc(8px + env(safe-area-inset-bottom));
     background:var(--card);border-top:1px solid var(--line);
-    padding-block-end:max(8px,env(safe-area-inset-bottom));
   }
-  #studioLayout:has(.mobile-cut-strip){padding-bottom:calc(106px + env(safe-area-inset-bottom))}
-  #studioLayout .draft-actions{position:static}
+  /* 两个动作组各占一半；组内按钮等分，切播组仍同宽（#688）。 */
+  .phone-cue-bar .cut-actions,.phone-cue-bar .safety-actions{flex:1 1 0;min-width:0;width:auto;margin:0;flex-wrap:wrap;gap:6px}
+  .phone-cue-bar .cut-actions > button,.phone-cue-bar .safety-actions > button{flex:1 1 0;min-width:0;min-height:46px;padding:4px 6px;font-size:13px;white-space:nowrap}
+  .phone-cue-bar .cut-actions #takeOutcome{flex-basis:100%;margin:0;font-size:12px;line-height:1.35;white-space:normal}
+  /* 切播/安全动作搬走后，空的动作条不再占位；大屏翻页或语音提醒出现时自动恢复。 */
+  .screens .monitor-actions{display:none}
+  .screens .monitor-actions:has(> :not([hidden])){display:flex}
+  /* #697：底栏托着切播与安全动作，提示条必须落在底栏之上；高度由脚本实时回填。 */
+  body:has(#studioLayout #phoneCueBar) #message:not(:empty){bottom:calc(var(--phone-bar-h,calc(78px + env(safe-area-inset-bottom))) + 12px)}
+  .draft-actions{bottom:var(--phone-bar-h,calc(63px + env(safe-area-inset-bottom)))}
 }
 /* #656 手机档：模板与整场环节收进二级入口，首屏只留切播与安全动作。 */
 .rundown-fold{grid-column:1/-1}
@@ -387,7 +390,9 @@ a:hover { color: var(--kt-red-ink); }
 #program:is(.card,.guest,.black,.material):has(.prog-caption) { min-height:min-content; padding-block:12px; }
 #program:is(.card,.guest,.black,.material) .prog-caption { position:static; order:1; align-self:stretch; flex:none; margin-top:6px; }
 @media(max-width:760px) {
- .screens .bar.live { padding-inline:7px; column-gap:4px; }
+ /* #688：窄屏给两条监视器标题同一条内缩边；播出仍保留不占宽的红色内描线。 */
+ .screens .bar { padding-inline:7px; }
+ .screens .bar.live { column-gap:4px; }
  .screens .live .output-strip { gap:2px; }
  .screens .safety-actions button { min-width:0; }
  .screens #stageAudioNotice { white-space:nowrap; }
@@ -576,26 +581,53 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210g" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
 </details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><span class="monitor-detail"><span class="monitor-source" id="programSource"></span></span><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><button type="button" id="stageAudioNotice" hidden>语音提醒</button><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><span class="monitor-source" id="previewSource"></span><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
+<div class="phone-cue-bar" id="phoneCueBar" role="group" aria-label="切播与安全"></div>
 <script>
 /* #693：播出在前、待播随后；桌面两列与手机单列共用同一 DOM 顺序。
-   小屏只把模板与沿用移出首屏，切播条仍在待播卡内，不复制按钮或改播控权限。 */
+   #643：手机档把切播与安全动作搬进常驻底栏，首屏不滚动也能回切/上屏/关门/静音；
+   仍是同一套按钮，桌面放回各自监视器，模板配置在小屏移到两个监视器之后。 */
 (function placeMobileCutStrip(){
   const preview=document.getElementById('previewMonitorName').closest('section');
   const screens=preview.parentElement;
-  preview.querySelector('.monitor-actions').classList.add('mobile-cut-strip');
+  const cut=preview.querySelector('.cut-actions');
+  const safety=document.getElementById('black').closest('.safety-actions');
+  const bar=document.getElementById('phoneCueBar');
+  // 记住原位，桌面档原样放回，DOM 只有一份按钮。
+  const cutHome={parent:cut.parentElement,before:cut.nextElementSibling};
+  const safetyHome={parent:safety.parentElement,before:safety.nextElementSibling};
   const templates=document.getElementById('templateName').closest('.reuse-more');
   const templateHome=document.createComment('template bar');
   templates.before(templateHome);
   const mobile=window.matchMedia('(max-width:600px)');
+  let lastControl=null;
+  const root=document.documentElement;
+  // #697：底栏高度随时会变（状态回执换行、按钮折行都会长高），提示条与正文留白都跟着它走。
+  function syncBarHeight(){
+    if(mobile.matches)root.style.setProperty('--phone-bar-h',bar.offsetHeight+'px');
+    else root.style.removeProperty('--phone-bar-h');
+  }
   function layout(){
-    const focused=document.activeElement;
-    // 模板复用不是切播前置条件；小屏把配置放到两个监视器之后。
-    if(mobile.matches)screens.after(templates);
-    else templateHome.after(templates);
-    if(templates.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
+    // 视口切换时浏览器先丢焦点（focusout 早于媒体查询 change），记住最后一颗底栏按钮再还回去。
+    const focused=document.activeElement!==document.body?document.activeElement:lastControl;
+    if(mobile.matches){
+      bar.append(cut,safety);
+      screens.after(templates);
+    }else{
+      cutHome.parent.insertBefore(cut,cutHome.before);
+      safetyHome.parent.insertBefore(safety,safetyHome.before);
+      templateHome.after(templates);
+    }
+    if(focused&&focused!==document.activeElement&&(bar.contains(focused)||cut.contains(focused)||safety.contains(focused)))
+      focused.focus({preventScroll:true});
+    syncBarHeight();
   }
   layout();
+  document.addEventListener('focusout',event=>{
+    if(cut.contains(event.target)||safety.contains(event.target))lastControl=event.target;
+  });
   mobile.addEventListener('change',layout);
+  if(window.ResizeObserver)new ResizeObserver(syncBarHeight).observe(bar);
+  window.addEventListener('resize',syncBarHeight);
 })();
 const compactView=window.matchMedia('(max-width:760px)');
 function foldDesktop(){
