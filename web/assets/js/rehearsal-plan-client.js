@@ -9,6 +9,7 @@
   const MIRROR = 'kunyu.control.rehearsal-plan.';
   const LAST = 'kunyu.last-rundown.v1';
   const TITLES = 'kunyu.rundown-title.v1.';
+  const TITLE_WRITE_FALLBACK = 'kunyu.rundown-title.failed-write.v1.';
   const DEBOUNCE_MS = 300;
   const queues = new Map();
   let lastConflict = null;
@@ -22,18 +23,37 @@
      只接受可打印文本，最长 48 字，与页面输入框一致。 */
   const cleanTitle = value => String(value == null ? '' : value)
     .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+  const storedTitle = id => {
+    try { return localStorage.getItem(TITLES + id) || ''; } catch { return null; }
+  };
   const titleFor = id => {
     if (!validId(id)) return '';
-    try { return cleanTitle(localStorage.getItem(TITLES + String(id)) || ''); } catch { return ''; }
+    const persistent = storedTitle(id);
+    try {
+      const fallback = JSON.parse(sessionStorage.getItem(TITLE_WRITE_FALLBACK + id) || 'null');
+      // Only a failed write in this tab can outrank the exact previous persisted value.
+      // Once another tab saves a different title, use that newer durable value.
+      if (typeof fallback?.title === 'string') {
+        if (persistent === null || fallback.previous === persistent) return cleanTitle(fallback.title);
+        sessionStorage.removeItem(TITLE_WRITE_FALLBACK + id);
+      }
+    } catch { /* missing or unusable fallback */ }
+    return cleanTitle(persistent);
   };
   const setTitle = (id, value) => {
     if (!validId(id)) return false;
-    const title = cleanTitle(value);
+    const title = cleanTitle(value), previous = storedTitle(id);
     try {
-      if (title) localStorage.setItem(TITLES + String(id), title);
-      else localStorage.removeItem(TITLES + String(id));
-      return true;
-    } catch { return false; }
+      if (title) localStorage.setItem(TITLES + id, title);
+      else localStorage.removeItem(TITLES + id);
+    } catch {
+      try {
+        sessionStorage.setItem(TITLE_WRITE_FALLBACK + id, JSON.stringify({title, previous}));
+      } catch { /* neither storage can save the new title */ }
+      return false;
+    }
+    try { sessionStorage.removeItem(TITLE_WRITE_FALLBACK + id); } catch { /* persistent save succeeded */ }
+    return true;
   };
   /* 服务端时间戳是 UTC（…Z）：横幅里一律换成本机时间显示，避免心算时区。 */
   const localTime = value => {
