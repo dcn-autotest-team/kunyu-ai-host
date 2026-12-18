@@ -545,7 +545,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;local_trial=1">
+<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;local_trial=1&amp;full_nav=1">
 <style id="kt-rail-labels">
 /* #691：三个主干入口保留图标，补可见文字；竖栏图标在上，手机横条三等分铺满。 */
 .rail button{flex-direction:column;gap:4px;width:62px!important;height:auto!important;min-height:52px;padding:5px 0;justify-content:center}
@@ -1273,7 +1273,7 @@ $('cueModify').onclick=()=>{
  edit(cue.title,cueKind(cue),taskKey,cue.content,cancel?'discard':'modify');
  if(cancel){persistEditor();note('已恢复定稿，待播和播出未变')}
 };
-function markRail(sel){document.querySelectorAll('.rail button').forEach(b=>b.setAttribute('aria-pressed',String((sel&&(b.dataset.tab===sel||b.dataset.open===sel))||false)))}
+function markRail(sel){document.querySelectorAll('.rail button:is([data-tab],[data-open])').forEach(b=>b.setAttribute('aria-pressed',String((sel&&(b.dataset.tab===sel||b.dataset.open===sel))||false)))}
 function paintSourceChips(){document.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String(side==='source'&&b.dataset.source===selectedSource)))}function list(){uploadTicket++;markRail(tab);if(agendaBoard){releaseAgendaEditor();agendaBoard.destroy();agendaBoard=null}const root=$('list'),heading=el('h2',tab==='materials'?(rehearsalOn()?'资料和文档':'演示文稿'):labels[tab]);root.replaceChildren(heading);document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
 if(tab==='materials'){
  document.dispatchEvent(new Event('draft-context-change'));if(side==='edit')save();side='slides';if(deckEditorMounted)unmountDeckEditor();
@@ -4667,5 +4667,5 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=5"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1"></script>
 </body></html>
