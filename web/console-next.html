@@ -57,6 +57,13 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .cut-actions #back{color:var(--soft)}
 .monitor-actions #takeOutcome{flex:1 1 140px;min-width:0;margin-right:8px;color:var(--live);line-height:1.45}
 @media(max-width:600px){.monitor-actions #takeOutcome{flex-basis:100%;margin-right:0}}
+/* #699：上屏后按钮变灰必须写原因。提示与「回切/确认上屏」同组，手机档跟着切播条一起走。 */
+.cut-actions{flex-wrap:wrap}
+.cut-actions .take-reason{flex:1 0 100%;order:9;margin:0;font-size:12px;line-height:1.35;color:var(--kt-text-2)}
+/* #702：桌面档「全部环节」限高滚动（议程区自带滚动条，整页不再被一张议程拉到 2.4 屏）；
+   手机档仍默认折叠。 */
+@media(min-width:761px){.rundown-fold[open] .pane{max-height:min(44vh,400px);overflow:auto;overscroll-behavior:contain}}
+.template-bar select{padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--tile);color:inherit;font:inherit;max-width:min(100%,320px)}
 .safety-actions{display:inline-flex;gap:6px}
 .safety-actions button{min-width:86px;padding:5px 10px;font-size:12px;text-align:center;background:transparent;border-color:var(--line);color:var(--soft)}
 .safety-actions button:hover{border-color:var(--line);color:var(--ink)}
@@ -567,8 +574,11 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 <section class="director-phase" id="directorPhaseClock" aria-label="会议进度"><span data-phase-mode>会议进度待同步</span><strong data-phase-current></strong><span data-phase-next></span><span data-phase-time></span></section>
 <details class="reuse-more" id="reuseMore" open><summary>模板与沿用</summary>
 <div class="template-bar" aria-label="会议模板与复用">
- <label for="templateName">模板</label>
- <input id="templateName" type="text" maxlength="60" autocomplete="off" placeholder="模板名称（不超过 60 字）">
+ <label for="templatePick">我的模板</label>
+ <select id="templatePick" disabled><option value="">正在读取…</option></select>
+ <button id="applyTemplate" type="button" disabled>载入模板</button>
+ <label for="templateName">模板名称</label>
+ <input id="templateName" type="text" maxlength="60" autocomplete="off" placeholder="不超过 60 字">
  <button id="saveTemplate" type="button">另存为模板</button>
  <button id="copyLastMeeting" type="button">沿用上一场</button>
  <small id="templateStatus" role="status"></small>
@@ -630,13 +640,29 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   window.addEventListener('resize',syncBarHeight);
 })();
 const compactView=window.matchMedia('(max-width:760px)');
+/* #702：两端默认状态一致——二级详情「画面设置」默认折叠，用户开合过的（含环节编辑自动展开）
+   不再随视口重置；「全部环节」「模板与沿用」在手机档收成标题，桌面档保持展开，
+   议程区改由 CSS 限高滚动（桌面档没有折叠把手时折叠就再也点不开）。 */
 function foldDesktop(){
-  const narrow=compactView.matches,fold=document.getElementById('rundownFold'),
-    more=document.getElementById('reuseMore'),picture=document.getElementById('cuePictureSettings');
-  if(fold)fold.open=!narrow;if(more)more.open=!narrow;if(picture)picture.open=!narrow;
+  const narrow=compactView.matches;
+  for(const id of ['rundownFold','reuseMore']){
+    const block=document.getElementById(id);
+    if(block&&!block.dataset.userFold)block.open=!narrow;
+  }
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',foldDesktop,{once:true});
-else foldDesktop();
+function initFold(){
+  const picture=document.getElementById('cuePictureSettings');
+  // 正在编辑的环节由 showCueMaterial 自己开合，别抢它的状态；其余两端默认折叠。
+  if(picture&&document.getElementById('edit')?.dataset.cueMode!=='draft')picture.removeAttribute('open');
+  for(const id of ['rundownFold','reuseMore']){
+    const block=document.getElementById(id);
+    // 只有点标题才算用户选择；details 收到程序设置的 open 也会冒 toggle，不能当用户意图。
+    block?.querySelector('summary')?.addEventListener('click',()=>{block.dataset.userFold='1'});
+  }
+  foldDesktop();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initFold,{once:true});
+else initFold();
 compactView.addEventListener('change',foldDesktop);
 </script>
 <details class="rundown-fold" id="rundownFold" open><summary id="rundownFoldTitle">全部环节</summary><section class="panel"><div class="pane" id="list"></div></section></details></div>
@@ -888,7 +914,8 @@ function applyState(next){const linked=cueLink(side==='edit'?cueIdOf(taskKey):nu
  const previewOnly=next?.kind==='avatar'&&next.avatar&&next.avatar.ready===false;
  b.disabled=previewOnly||!next||same;b.textContent=same?'已在待播':'应用到待播';
  b.classList.toggle('cue-staged',!!same);
- $('applyHint').textContent=previewOnly?'这张形象只有预览图，不能上屏':!next?'填写完整后可送入待播':same?'待播已是这一版':'改稿只影响待播，不影响播出';}
+ // #703：按钮自己已经写「已在待播」/「应用到待播」，这里不再复述「改稿只影响待播」。
+ $('applyHint').textContent=previewOnly?'这张形象只有预览图，不能上屏':!next?'填写完整后可送入待播':'';}
 function stageSource(next){if(next?.kind==='avatar'&&next.avatar&&next.avatar.ready===false)return note('这张形象只有预览图，不能上屏','error');if(rehearsalOn())return rehearsalPreview(next);pv=next;rev++;frameAt=Date.now();applyState(next);paint();note(next.text+' · 已放入待播，播出未变');refreshDiag()}
 /* 画面类型 = 演示文稿：按环节挂 PPT，选页后送入待播；上屏后由「播出」条翻页，
  * 大屏（index.html）直接按 ShowState 的 graphic.program 显示同一页。 */
@@ -1100,6 +1127,24 @@ function paintProgramCaption(){
  if(box.textContent!==text)box.textContent=text;
  captionTimer=setTimeout(()=>box.remove(),CAPTION_HOLD_MS-age);
 }
+/* #699：上屏成功或被本机状态挡住时，按钮变灰要能读到原因（触屏看不到 title）。 */
+const TAKE_TITLE='把待播画面换到观众画面';
+const takeReason=el('span','take-reason');takeReason.id='takeReason';
+takeReason.setAttribute('role','status');takeReason.hidden=true;
+$('take').after(takeReason);
+function paintTakeReason(text){
+  const b=$('take'),h=takeReason;
+  if(h.textContent!==text)h.textContent=text;
+  h.hidden=!text;
+  if(text)b.setAttribute('aria-describedby','takeReason');else b.removeAttribute('aria-describedby');
+  b.title=text||TAKE_TITLE;
+}
+function demoTakeReason(){
+  if(!$('take').disabled)return '';
+  if(takeBusy)return '正在上屏，等待确认';
+  if(override)return override==='安全画面 · 静音'?'已切安全画面，恢复后才能上屏':'画面已关，恢复后才能上屏';
+  return samePicture(pv,pg)?'待播与播出一致，无需再上屏':'';
+}
 function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'black',text:override}:pg],['preview',avatarDraft||pv]]){const n=$(id);n.className='pic '+o.kind;n.querySelector('b').textContent=o.kind==='avatar'?'':o.text;
  window.KunyuTitleCard?.paint(n,o.kind==='card'&&o.titleStyle!=null?o.text:null,o.titleStyle);
  const confirmed=window.KunyuRehearsal?.state?.display?.presenter;
@@ -1130,6 +1175,7 @@ paintDeckMonitor();
  const deckReady=rehearsalOn()&&deckTakeReady();
  $('take').disabled=takeBusy||!!override||(!deckReady&&samePicture(pv,pg));$('back').disabled=!!override||!last;$('black').disabled=override==='安全画面 · 静音';$('black').textContent=override==='画面已关 · 声音不变'?'恢复画面':'只关画面';if(!rehearsalOn())$('panic').textContent=override==='安全画面 · 静音'?'恢复播出':'安全静音';
  if(!rehearsalOn())$('back').title=$('back').disabled?'没有上一画面可回切':'回切到上一画面（仅一步）';
+ if(!rehearsalOn())paintTakeReason(demoTakeReason());
  // paint 会重置 className（has-live 跟着丢），这里按当前节目状态补回来。
  if(programLive()){if(frameTs)$('program').classList.add('has-live')}else dropLiveFrame();
  paintProgramCaption();KunyuDecks.refreshStates?.()}
@@ -3846,8 +3892,23 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    if(upload){upload.disabled=!st.writable||!!rundownProblem;if(upload.previousElementSibling)upload.previousElementSibling.disabled=upload.disabled}
    if(!st.writable||rundownProblem){$('apply').disabled=true;$('applyHint').textContent=rundownProblem?'请先重新交接节目单':'需先接管播控'}
    else if(['需先接管播控','请先重新交接节目单'].includes($('applyHint').textContent))$('applyHint').textContent='';
+  paintTakeReason(liveTakeReason());
    if(deckEditorMounted)KunyuDecks.refreshAction();
  }
+/* #699：租约/节目单/安全画面/「待播与播出一致」四种禁用各自一句原因；头像链路由
+   avatarProfileHint 负责说明，这里不重复。 */
+function liveTakeReason(){
+  const b=$('take');
+  if(!b.disabled||takeIssue?.mode==='avatar')return '';
+  if(takeBusy)return '正在上屏，等待大屏确认';
+  const st=KunyuRehearsal.status();
+  if(!st.writable)return '未接管播控，接管后才能上屏';
+  if(rundownProblem)return '请先重新交接节目单';
+  if(rehearsalSafe())return '播出在安全画面，恢复后才能上屏';
+  const state=KunyuRehearsal.state||{},g=state.graphic||{};
+  if(g.preview?.kind==='material')return '资料已提交，大屏恢复后再核对';
+  return !newScenePending(state)&&!graphicTakeReady(g.preview,g.program)?'待播与播出一致，无需再上屏':'';
+}
  function render(state){
    if(!state)return;
    window.KunyuDirectorMeetingReturn?.refresh();
@@ -4357,6 +4418,7 @@ async function entryTakeover(){
  KunyuRehearsal.start({onState:render,onStatus:paintStatus});
 }
 </script>
+<script src="assets/js/meeting-agenda-templates.js?v=1"></script>
 <script>
 (() => {
   'use strict';
@@ -4423,8 +4485,62 @@ async function entryTakeover(){
       });
       status('已保存为模板「' + record.name + '」：' + record.agenda.length + ' 环节 / '
         + sumMinutes(record.agenda) + ' 分钟。', 'ok');
+      void refreshTemplates(record.id);
     } catch (error) {
       status('未保存模板：' + (error.message || '接口不可用'), 'error');
+    }
+  }
+
+  /* #700：模板库不再只进不出——「我的模板」下拉从 GET /api/templates 读回，
+     选中一份按结构替换当前节目单（先确认）；读取或确认失败都保留原节目单。 */
+  const templates = window.KunyuAgendaTemplates;
+  const pick = el('templatePick'), useButton = el('applyTemplate');
+  function paintTemplateOptions(records, placeholder) {
+    if (!pick) return;
+    const keep = pick.value;
+    pick.replaceChildren(...(records.length
+      ? records.map(record => new Option(record.label, record.id))
+      : [new Option(placeholder || '暂无我的模板', '')]));
+    pick.disabled = !records.length;
+    if (useButton) useButton.disabled = !records.length;
+    if (records.length) pick.value = records.some(record => record.id === keep) ? keep : records[0].id;
+  }
+  async function refreshTemplates(select) {
+    if (!pick || !templates) return;
+    try {
+      const payload = await readJson(API);
+      paintTemplateOptions(templates.options(payload));
+      if (select && Array.from(pick.options).some(option => option.value === select)) pick.value = select;
+    } catch (error) {
+      paintTemplateOptions([], '我的模板暂不可用');
+      status('未读取到我的模板：' + (error.message || '接口不可用'), 'error');
+    }
+  }
+  async function applyTemplate() {
+    const id = pick?.value || '';
+    if (!templates?.validId(id)) {
+      status('请先选择一份我的模板。', 'error');
+      return;
+    }
+    const label = pick.selectedOptions[0]?.textContent || '所选模板';
+    status('正在读取模板…');
+    try {
+      const record = await readJson(API + '/' + id);
+      if (!Array.isArray(record?.agenda) || !record.agenda.length || record.agenda.length > AGENDA_MAX)
+        throw new Error('无法识别此模板');
+      const copied = structureOnly(record.agenda);
+      if (window.KunyuDialog?.ask && !await window.KunyuDialog.ask(
+        '载入模板「' + (record.name || label) + '」？',
+        '用 ' + copied.length + ' 个环节替换当前的 ' + (cues?.length || 0) + ' 个环节；播出、待播和大屏都不变。',
+        '载入模板')) {
+        status('', '');
+        return;
+      }
+      receivePlan(core.exportPlan(copied), {accepted: true});
+      paintRundown();
+      status('已载入模板「' + (record.name || label) + '」：' + copied.length + ' 环节；播出未变。', 'ok');
+    } catch (error) {
+      status('未载入模板：' + (error.message || '接口不可用') + '；原节目单未更改。', 'error');
     }
   }
 
@@ -4518,7 +4634,9 @@ async function entryTakeover(){
   }
 
   el('saveTemplate')?.addEventListener('click', saveTemplate);
+  el('applyTemplate')?.addEventListener('click', applyTemplate);
   el('copyLastMeeting')?.addEventListener('click', copyLastMeeting);
+  refreshTemplates();
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>

@@ -266,7 +266,8 @@
       else if(finishing){finish.hidden=false;finish.disabled=true;notice='正在确认结束会议…';}
       else if (!snap.ok) notice = '会议状态读取失败，稍后自动重试。';
       else if (ended) notice = file ? '' : '本场纪要暂未生成，稍后自动更新。';
-      else if (!snap.live) notice = !cue?'请先载入节目单。':'仅本机预览，不改变大屏。';
+      // #703：本机预览的状态已在编导台顶栏写明一次，这里不再复述。
+      else if (!snap.live) notice = !cue?'请先载入节目单。':'';
       else if(pendingFollow) notice = '已收到大屏确认，正在核对主持进度。';
       else if(advancing) notice = '';
       else if(snap.state==='closing') notice = '正在收尾，请等待结束确认。';
