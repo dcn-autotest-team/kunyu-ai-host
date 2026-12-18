@@ -34,7 +34,9 @@ class TakeReceipt(unittest.IsolatedAsyncioTestCase):
         s._preview = {"scene":"lower_third", "data":{"name":"年度战略发布","note":"kunyu:title-card"}}
         s._graphic["preview"] = s._graphic_args({"kind":"deck", "layout":"full", "id":"a"*32,
             "title":"主讲资料","text":"主讲资料", "page":3,"pages":7}, s._now())
-        self.actions, self.acks, self.errors = [], [], []
+        if self._testMethodName == "test_late_exact_receipt_after_background_commit":
+            s._program.update(scene=s._preview["scene"], data=dict(s._preview["data"]))
+        self.actions, self.acks, self.errors, self.probes = [], [], [], []
         self.failure = ""
         self.offline = False
         self.hold, self.release = asyncio.Event(), asyncio.Event()
@@ -82,6 +84,11 @@ class TakeReceipt(unittest.IsolatedAsyncioTestCase):
         app.router.add_get("/api/show/state", state)
         app.router.add_post("/api/show/command", command)
         app.router.add_get("/api/show/ws", show_routes.show_ws)
+        if hasattr(show_routes,"show_graphic_output_verify"):
+            async def probe(q):
+                self.probes.append(await q.json())
+                return await show_routes.show_graphic_output_verify(q)
+            app.router.add_post("/api/show/verify-graphic-output", probe)
         app.router.add_route("*","/api/{tail:.*}", fixture)
         app.router.add_static("/", str(WEB))
         server = TestServer(app)
@@ -94,7 +101,14 @@ class TakeReceipt(unittest.IsolatedAsyncioTestCase):
         browser = await pw.chromium.launch(executable_path=os.getenv("KUNYU_TEST_CHROMIUM") or None)
         self.addAsyncCleanup(browser.close)
         self.stage = await browser.new_page()
-        self.p = await browser.new_page(viewport={"width":1366,"height":900})
+        w=int(os.getenv("VERIFY_DESK_WIDTH","1366"))
+        self.p = await browser.new_page(viewport={"width":w,"height":900},has_touch=w==390)
+        if self._testMethodName == "test_late_exact_receipt_after_background_commit":
+            await self.stage.add_init_script("""
+                window.qaHidden=false;
+                Object.defineProperty(document,'hidden',{get:()=>window.qaHidden});
+                Object.defineProperty(document,'visibilityState',{get:()=>window.qaHidden?'hidden':'visible'});
+            """)
         for page in (self.stage, self.p):
             page.set_default_timeout(4500)
             page.on("pageerror", lambda err: self.errors.append(str(err)))
@@ -140,9 +154,15 @@ class TakeReceipt(unittest.IsolatedAsyncioTestCase):
         msg = await self.receipt()
         self.assertIn("资料已提交",msg)
         self.assertIn("未确认",msg)
-        self.assertTrue(await self.take.is_disabled())
+        self.assertEqual(await self.take.inner_text(),"核对状态")
         self.assertTrue(await self.slide.is_visible())
         self.assertEqual(self.actions,["take","graphic_take"])
+        await self.take.click()
+        await wait_js(self.p, """document.querySelector('#message')?.textContent.includes('资料已确认上屏') &&
+            document.querySelector('#take').getAttribute('aria-busy')!=='true'""")
+        self.assertTrue(await self.take.is_disabled())
+        self.assertEqual(self.actions,["take","graphic_take"])
+        self.assertEqual(len(self.probes),1)
 
     async def test_uncertain_state_rechecks_without_writing(self):
         self.failure = "offline"
@@ -161,8 +181,13 @@ class TakeReceipt(unittest.IsolatedAsyncioTestCase):
         msg = await self.receipt()
         self.assertEqual(self.acks,[True,False])
         self.assertIn("资料已提交",msg)
-        self.assertIn("大屏未确认",await self.status.inner_text())
-        self.assertTrue(await self.take.is_disabled())
+        self.assertIn("尚未确认上屏",await self.status.inner_text())
+        self.assertEqual(await self.take.inner_text(),"核对状态")
+        await self.take.click()
+        await wait_js(self.p, """document.querySelector('#takeOutcome')?.textContent.includes('仍未确认') &&
+            document.querySelector('#take').getAttribute('aria-busy')!=='true'""")
+        self.assertEqual(self.actions,["take","graphic_take"])
+        self.assertEqual(len(self.probes),1)
 
     async def test_slow_poll_and_repeated_click_dont_replay_or_roll_back(self):
         self.failure = "slow"
@@ -203,3 +228,40 @@ class TakeReceipt(unittest.IsolatedAsyncioTestCase):
         await self.receipt()
         self.assertEqual(self.actions,["preview_set"])
         self.assertEqual(self.state.snapshot()["program"]["scene"],"avatar_live")
+
+    async def test_late_exact_receipt_after_background_commit(self):
+        self.assertTrue(await self.take.is_enabled())
+        await self.stage.evaluate("window.qaHidden=true;document.dispatchEvent(new Event('visibilitychange'))")
+        await wait_js(self.stage, "document.hidden && ShowAgent.status().viewport.visible===false")
+        await self.p.evaluate("KunyuRehearsal.freshState()")
+        await self.take.click()
+        msg=await self.receipt()
+        self.assertEqual(self.actions,["graphic_take"])
+        self.assertEqual(self.acks,[False])
+        self.assertIn("资料已提交",msg)
+        self.assertEqual(self.state.snapshot()["graphic"]["program"]["page"],3)
+        await wait_js(self.stage, "document.querySelector('#stageDeckPage').naturalWidth>0")
+        self.assertEqual(await self.take.inner_text(),"核对状态")
+        self.assertTrue(await self.take.is_enabled())
+        await self.take.click()
+        await wait_js(self.p, """document.querySelector('#takeOutcome')?.textContent.includes('仍未确认') &&
+            document.querySelector('#take').getAttribute('aria-busy')!=='true'""")
+        self.assertEqual(self.actions,["graphic_take"])
+        self.assertEqual(len(self.probes),1)
+        await self.stage.evaluate("window.qaHidden=false;document.dispatchEvent(new Event('visibilitychange'))")
+        await wait_js(self.stage, "!document.hidden && !document.querySelector('#stageDeckPage').hidden")
+        await self.take.click()
+        await wait_js(self.p, """document.querySelector('#message')?.textContent.includes('资料已确认上屏') &&
+            document.querySelector('#take').getAttribute('aria-busy')!=='true'""")
+        self.assertEqual(self.actions,["graphic_take"])
+        self.assertEqual(len(self.probes),2)
+        self.assertTrue(await self.take.is_disabled())
+        wrong={**self.probes[-1], "revision":self.probes[-1]["revision"]-1}
+        status=await self.p.evaluate("""payload => fetch('/api/show/verify-graphic-output',{method:'POST',
+            headers:{'Content-Type':'application/json','X-Control-Token':'take-fixture'},body:JSON.stringify(payload)})
+            .then(r=>r.status)""",wrong)
+        self.assertEqual(status,409)
+        self.assertEqual(self.state.snapshot()["graphic"]["program"]["page"],3)
+        self.assertEqual(self.actions,["graphic_take"])
+        self.assertEqual(self.errors,[])
+

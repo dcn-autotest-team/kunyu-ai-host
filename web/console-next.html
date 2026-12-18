@@ -3435,7 +3435,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
  }
  const outcome=el('small','');outcome.id='takeOutcome';outcome.hidden=true;outcome.setAttribute('role','status');
  $('take').parentElement.before(outcome);
- let takeIssue=null,safetyTurn=0,safetyBusy=false;
+ let takeIssue=null,safetyTurn=0,safetyBusy=false,restoreBusy=false;
  reviewingPresenter=()=>{
    if(activatingAvatar&&activatingAvatar===avatarDraft?.avatar?.id)return true;
    const a=takeIssue?.attempt,s=KunyuRehearsal.state;
@@ -3641,6 +3641,49 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      else note('未确认上屏：'+err.message,'error');
    }finally{activatingAvatar=null;takeBusy=false;refreshAvatarSelection?.();gate()}
  }
+ function graphicProofScope(s,st){
+   const g=s?.graphic?.program;
+   return {revision:s?.revision,lease_id:st.leaseId,control_run:s?.lease?.control_run,
+     meeting_instance:s?.meeting?.instance_id??null,graphic:g?
+     Object.fromEntries(['id','kind','page','rundown_id','cue_id','taken_at'].map(k=>[k,g[k]??null])):null};
+ }
+ function deferGraphicProof(attempt,s){
+   const proof=graphicProofScope(s,KunyuRehearsal.status()), item=attempt.before.graphic?.preview, g=proof.graphic;
+   // A matching preview alone, or an uncommitted response, cannot authorize a check.
+   if(!Number.isSafeInteger(proof.revision)||!proof.lease_id||proof.lease_id!==attempt.lease||
+     s.lease?.id!==proof.lease_id||!item||!g||g.kind!==item.kind||g.id!==item.id||
+     (g.cue_id||'')!==(item.cue_id||'')||(g.rundown_id||'')!==(item.rundown_id||'')||
+     Number(g.page||1)!==Number(item.page||1)||!proof.control_run)
+     return warnTake('资料已提交，但状态已变化，请核对当前播出。');
+   attempt.graphicProof=proof;
+   return warnTake(s.stage?.viewport?.visible===false?
+     '资料已提交，大屏在后台，尚未确认上屏。大屏恢复显示后可核对，不会重发。':
+     '资料已提交，尚未确认上屏。可核对状态，不会重发。','check',attempt);
+ }
+ async function checkGraphicProof(attempt,current){
+   const expected=attempt.graphicProof;
+   const matches=()=>JSON.stringify(graphicProofScope(KunyuRehearsal.state,KunyuRehearsal.status()))===
+     JSON.stringify(expected);
+   if(!matches())return warnTake('节目、资料或播控已变化，请核对当前播出。');
+   try{
+     const receipt=await KunyuRehearsal.post('/api/show/verify-graphic-output',
+       {...expected,actor:KunyuRehearsal.openingActor()}, {timeout:4000});
+     if(attempt.safetyTurn!==safetyTurn)return;
+     if(!matches()||!KunyuRehearsal.status().writable||rehearsalSafe())
+       return warnTake('节目、资料或播控已变化，请核对当前播出。');
+     if(receipt?.confirmed===true&&receipt.revision===expected.revision){
+       resetTake();note('资料已确认上屏','stage');return;
+     }
+     const hints={stage_disconnected:'大屏未连接，资料尚未确认。',probe_pending:'正在核对大屏，请稍后再试。'};
+     warnTake(hints[receipt?.reason]||(current.stage?.viewport?.visible===false?
+       '大屏在后台，仍未确认显示。请确认观众屏实际打开后重试。':'大屏仍未确认显示，请核对现场画面。'),
+       'check',attempt);
+   }catch(err){
+     if(attempt.safetyTurn!==safetyTurn)return;
+     if(!matches()||err?.code==='scope_changed')return warnTake('节目、资料或播控已变化，请核对当前播出。');
+     warnTake('未收到上屏核对结果，资料没有重发。','check',attempt);
+   }
+ }
  async function reconcileTake(attempt){
    const {scene,graphic,lease,sceneReply,before}=attempt;
    let current;
@@ -3656,6 +3699,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    const st=KunyuRehearsal.status();
    if(!current||!st.writable||st.leaseId!==lease||rehearsalSafe()||rundownProblem)
      return warnTake('播控已变化，请核对大屏');
+   if(attempt.graphicProof)return checkGraphicProof(attempt,current);
    if(attempt.avatar){
      const a=attempt;
      if(avatarDraft?.avatar!==a.avatar||a.context!==avatarContext(current)||avatarBlocked(current))
@@ -3717,7 +3761,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      return warnTake((scene?sceneLabel+'，':'')+'资料未上屏','retry',attempt);
    if(current.revision===at+1&&sceneReady&&samePreview){
      if(graphic&&(!scene||sceneReply)&&!graphicTakeReady(current.graphic?.preview,current.graphic?.program))
-       return warnTake('资料已提交，大屏未确认，请核对大屏');
+       return deferGraphicProof(attempt,current);
      if(scene&&!sceneReply){
        if(graphic&&graphicTakeReady(current.graphic?.preview,current.graphic?.program)){
          attempt.sceneReply={revision:current.revision};
@@ -3753,7 +3797,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    $('panic').disabled=!st.writable;
    $('panic').textContent=safe?'恢复直播':'安全静音';
    $('panic').title=safe?'恢复原节目声音和字幕':'长按约 1 秒，切安全画面并静音';
-   $('black').disabled=!st.writable||safe||safetyBusy;
+   $('black').disabled=!st.writable||safe||safetyBusy||(restoreBusy&&state.program?.scene==='blackout');
    $('black').textContent=state.program?.scene==='blackout'?'恢复画面':'只关画面';
    // paint() 里的 syncOutputs 会按本地信号重算 disabled，这里最后再按租约收紧。
    for(const b of outputButtons)b.disabled=outputLocked(b,st.writable);
@@ -4191,7 +4235,8 @@ async function entryTakeover(){
          current=>!graphicBlocked(preview)&&JSON.stringify(current.graphic?.preview)===JSON.stringify(preview));
      }
      if(attempt.safetyTurn!==safetyTurn)return;
-     if(!outputConfirmed(result))return warnTake((graphicPending?'资料':'场景')+'已提交，大屏未确认，请核对大屏');
+     if(!outputConfirmed(result))return graphicPending?deferGraphicProof(attempt,result?.state||KunyuRehearsal.state):
+       warnTake('场景已提交，大屏未确认，请核对大屏');
      note(graphicPending?'已上屏（含屏幕资料）':'已上屏','stage');
    }catch(err){
      if(attempt.safetyTurn!==safetyTurn)return;
@@ -4233,8 +4278,36 @@ async function entryTakeover(){
  panicBtn.addEventListener('keydown',event=>{if(event.key===' '||event.key==='Enter')panicStart()});
  panicBtn.addEventListener('keyup',panicCancel);
  panicBtn.addEventListener('blur',panicCancel);
+ async function restorePicture(){
+   const before=KunyuRehearsal.state,st=KunyuRehearsal.status(),turn=safetyTurn,revision=before?.revision;
+   if(restoreBusy||safetyBusy||rehearsalSafe()||!st.writable||st.lastError||
+       before?.program?.scene!=='blackout'||!Number.isSafeInteger(revision))return;
+   restoreBusy=true;gate();
+   try{
+     const reply=await KunyuRehearsal.command('rollback',{},{
+       guard:(current,now)=>turn===safetyTurn&&now.writable&&!now.lastError&&
+         now.leaseId===st.leaseId&&current?.revision===revision&&
+         current.program?.scene==='blackout'&&!rehearsalSafe()
+     });
+     if(turn!==safetyTurn)return;
+     if(outputConfirmed(reply)&&reply.state?.program?.scene&&reply.state.program.scene!=='blackout')
+       return note('画面已恢复','stage');
+     note('已提交恢复画面，大屏未确认；请核对现场。','error');
+   }catch(_){
+     if(turn!==safetyTurn)return;
+     let current;
+     try{current=await KunyuRehearsal.freshState()}catch(_){}
+     if(turn!==safetyTurn)return;
+     const now=KunyuRehearsal.status();
+     if(!current||now.lastError)return note('未能确认画面，请先刷新会议状态。','error');
+     if(!now.writable||now.leaseId!==st.leaseId)return note('播控权已变化，没有重试恢复。','error');
+     if(current.program?.scene==='blackout'&&!rehearsalSafe())
+       return note('画面仍处于关闭状态；核对后可再次点「恢复画面」。','error');
+     note('播出状态已变化，没有重试恢复，请核对大屏。','error');
+   }finally{restoreBusy=false;gate()}
+ }
  $('black').onclick=()=>KunyuRehearsal.state?.program?.scene==='blackout'
-   ?write('rollback',{},'画面已恢复'):write('program_set',{scene:'blackout'},'画面已关');
+   ?restorePicture():write('program_set',{scene:'blackout'},'画面已关');
  // 会议进度只读：本页不再挂会议主线流程条，这里继续按 10 秒喂 /api/host/status；
  // 相对路径与流程条一致，兼容 /kunyu 反代前缀。
  async function pollDirectorPhase(){
