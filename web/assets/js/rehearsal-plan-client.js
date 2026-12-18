@@ -8,6 +8,7 @@
   const BASE = 'api/show/rehearsal-plan';
   const MIRROR = 'kunyu.control.rehearsal-plan.';
   const LAST = 'kunyu.last-rundown.v1';
+  const TITLES = 'kunyu.rundown-title.v1.';
   const DEBOUNCE_MS = 300;
   const queues = new Map();
   let lastConflict = null;
@@ -15,6 +16,24 @@
   const validId = value => {
     const id = String(value || '');
     return /^[A-Za-z0-9._:-]{1,64}$/.test(id) && id.replace(/\./g, '') !== '';
+  };
+  /* 本场会名只做本机显示记忆，不写服务端节目单：服务端摘要把整份 plan 都算进去，
+     多一个字段会让同一个 rundown 的“带编号交接”对不上，也会把显示元数据当成演出意图。
+     只接受可打印文本，最长 48 字，与页面输入框一致。 */
+  const cleanTitle = value => String(value == null ? '' : value)
+    .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+  const titleFor = id => {
+    if (!validId(id)) return '';
+    try { return cleanTitle(localStorage.getItem(TITLES + String(id)) || ''); } catch { return ''; }
+  };
+  const setTitle = (id, value) => {
+    if (!validId(id)) return false;
+    const title = cleanTitle(value);
+    try {
+      if (title) localStorage.setItem(TITLES + String(id), title);
+      else localStorage.removeItem(TITLES + String(id));
+      return true;
+    } catch { return false; }
   };
   /* 服务端时间戳是 UTC（…Z）：横幅里一律换成本机时间显示，避免心算时区。 */
   const localTime = value => {
@@ -707,6 +726,7 @@
   window.KunyuRehearsalPlan = {
     load, save, saveChecked, peek, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
     seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost, restorePresenter,
+    titleFor, setTitle,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
     conflict: () => lastConflict,
     unsynced: unsyncedOnExit,

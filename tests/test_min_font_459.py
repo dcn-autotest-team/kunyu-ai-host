@@ -242,7 +242,6 @@ class MinFontStaticTest(unittest.TestCase):
         cases = (
             ("web/host.html", ".kt-eyebrow"),
             ("web/assets/host-brief.css", "#hostBrief .kt-brief-mark"),
-            ("web/assets/kickoff.css", ".eyebrow"),
             ("web/assets/minutes-doc.css", ".md-eyebrow"),
             ("web/assets/meeting-agenda-desk.css", ".meeting-agenda small"),
             ("web/assets/meeting-agenda-desk.css", ".meeting-agenda .ma-kicker"),

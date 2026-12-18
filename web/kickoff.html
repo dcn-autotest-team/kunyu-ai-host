@@ -14,7 +14,7 @@
   <script src="assets/theme.js"></script>
   <script src="assets/js/control-token.js?v=20261211-tokenpersist"></script>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/kickoff.css?v=20261217-kickoff44">
+  <link rel="stylesheet" href="./assets/kickoff.css?v=20261218-copy">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress&amp;host_pair=1">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
@@ -24,7 +24,6 @@
     .cue-deck img { object-fit:contain;width:120px;max-width:100%;max-height:76px }
     .cue-deck small { overflow-wrap:anywhere }
     .cue-deck select { width:auto;max-width:100% }
-    .embedded-desk .eyebrow { display:none }
     .embedded-desk .rundown .cue-tools { padding:10px 16px; border-top:1px solid var(--kt-border-2) }
     .embedded-desk #desk-tools-disclosure > summary { margin:0; width:fit-content }
     .embedded-desk .plan-actions { margin-left:auto }
@@ -37,8 +36,8 @@
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
-  <script defer src="assets/js/rehearsal-plan-client.js?v=20261216-tai-silver&amp;pair=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261216-tai-silver&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1"></script>
+  <script defer src="assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261218-meeting-title&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -59,21 +58,21 @@
 <body>
 <a class="skip" href="#desk">跳到导播台</a>
 <header class="mast"><div class="mast-in">
-  <div class="brand"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"><b>鲲语编导台</b><span class="mast-divider"></span><span>年度启动会彩排</span></div>
+  <div class="brand"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"><b>鲲语编导台</b><span class="mast-divider"></span><span id="mastMeetingTitle">年度启动会彩排</span></div>
   <div class="mast-side kt-header-actions"></div>
 </div></header>
 <main class="wrap" id="desk" tabindex="-1">
   <nav class="kt-flow" data-meeting-flow="kickoff" data-note="核对节目单后，带去彩排。接管控制不会自动开播。" aria-label="会议主线" hidden></nav>
   <header class="hero">
     <div class="hero-intro">
-      <p class="eyebrow"><span class="line"></span> EVENT CONTROL ROOM</p>
-      <h1>年度启动会<span>彩排台</span></h1>
+      <h1><span id="meetingTitleLabel">年度启动会</span><span>彩排台</span></h1>
       <p class="subtitle">神州数码 · 正式主持 / 单次受控问答</p>
       <div class="safety-note"><span class="safety-title">隔离彩排</span><p>不会控制正式会场，也不会外发声音。</p></div>
     </div>
   </header>
   <noscript><p class="noscript">当前浏览器未启用 JavaScript，无法操作彩排台。</p></noscript>
   <div class="plan-bar card" aria-label="节目单模式">
+    <label class="plan-title" for="plan-title"><span>本场会议名称</span><input id="plan-title" name="planTitle" type="text" maxlength="48" autocomplete="off" placeholder="例如：年度启动会" value="年度启动会"></label>
     <div class="mode-actions" role="group" aria-label="选择操作模式">
       <button id="mode-play" class="plain" type="button" aria-pressed="true">模拟播出</button>
       <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
@@ -89,7 +88,7 @@
   <div id="notice" class="notice plan-notice" role="status" aria-live="polite" aria-atomic="true">选择节目后，确认无误再模拟上屏。</div>
   <div id="plan-tools" class="card plan-tools" hidden>
     <div class="section-head tools-head">
-      <div><p class="eyebrow">PLAN TOOLS</p><h2>编排工具</h2></div>
+      <div><h2>编排工具</h2></div>
       <span class="tag" id="local-draft-status" role="status">编排中</span>
     </div>
     <div class="tools-rack">
@@ -180,27 +179,27 @@
   </div>
   <div class="desk-grid">
     <aside class="rundown card" aria-labelledby="rundown-title">
-      <div class="section-head"><div><p class="eyebrow">RUNDOWN</p><h2 id="rundown-title">节目单</h2></div><span id="total-duration" class="duration" aria-label="计划总时长">待加载</span></div>
+      <div class="section-head"><div><h2 id="rundown-title">节目单</h2></div><span id="total-duration" class="duration" aria-label="计划总时长">待加载</span></div>
       <p class="rundown-hint">时间从开场起算。点选只预览，不上屏。</p>
       <ol id="cue-list" aria-label="按顺序排列的节目环节"></ol>
     </aside>
     <div class="workspace">
       <section class="console card" aria-labelledby="console-title">
-        <div class="section-head"><div><p class="eyebrow">SWITCHER</p><h2 id="console-title">导播台</h2></div><span class="tag">手动切换</span></div>
+        <div class="section-head"><div><h2 id="console-title">导播台</h2></div><span class="tag">手动切换</span></div>
         <div class="monitors">
           <section class="monitor preview" aria-labelledby="preview-title">
-            <div class="monitor-head"><span class="marker" aria-hidden="true"></span><h3 id="preview-title">待播预览</h3><span lang="en">PREVIEW</span></div>
+            <div class="monitor-head"><span class="marker" aria-hidden="true"></span><h3 id="preview-title">待播预览</h3></div>
             <div id="preview-panel" class="screen-body"><p>选一个环节，先核对台本。</p></div>
           </section>
           <section class="monitor program" aria-labelledby="program-title">
-            <div class="monitor-head"><span class="marker" aria-hidden="true"></span><h3 id="program-title">上屏模拟</h3><span lang="en">PROGRAM</span></div>
+            <div class="monitor-head"><span class="marker" aria-hidden="true"></span><h3 id="program-title">上屏模拟</h3></div>
             <div id="program-panel" class="screen-body"><p>尚无上屏内容。</p></div>
           </section>
         </div>
         <div class="actions"><button id="take-button" disabled type="button" class="take">确认上屏（模拟）</button><button id="takeover-button" disabled type="button" class="takeover">停止模拟 · 真人接管</button></div>
       </section>
       <section class="script card" aria-labelledby="script-title" hidden>
-        <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑环节</h2></div><span class="tag">不会上屏</span></div>
+        <div class="section-head"><div><h2 id="script-title">编辑环节</h2></div><span class="tag">不会上屏</span></div>
         <p class="hint">时长填 0 将跳过本环节。</p>
         <form id="edit-form">
           <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
@@ -242,14 +241,14 @@
         </form>
       </section>
       <section id="qa-panel" class="qa card" aria-labelledby="qa-title">
-        <div class="section-head"><div><p class="eyebrow">MODERATED Q&amp;A</p><h2 id="qa-title">受控问答</h2></div><span class="tag">一个问答窗口</span></div>
+        <div class="section-head"><div><h2 id="qa-title">受控问答</h2></div><span class="tag">一个问答窗口</span></div>
         <div class="prompt"><span>主问题</span><p id="qa-question-text">从节目单读取</p></div>
         <div class="prompt backup"><span>备题</span><p id="qa-backup-text">从节目单读取</p></div>
         <p class="hint">从节目单中的题目选一道。草稿只给导播看，审核后才能模拟发布一次。</p>
         <label for="qa-answer">回答草稿<textarea id="qa-answer" disabled rows="3" placeholder="写下准备审核的回答"></textarea></label>
         <div class="qa-buttons"><button id="qa-draft" disabled class="plain" type="button">保存草稿</button><button id="qa-approve" disabled class="plain" type="button">审核通过</button><button id="qa-release" disabled class="take" type="button">发布已审核回答（模拟）</button></div>
       </section>
-      <section class="log card" aria-labelledby="log-title"><div class="section-head"><div><p class="eyebrow">SESSION LOG</p><h2 id="log-title">彩排记录</h2></div><button class="quiet" id="reset-button" type="button">重置彩排</button></div>
+      <section class="log card" aria-labelledby="log-title"><div class="section-head"><div><h2 id="log-title">彩排记录</h2></div><button class="quiet" id="reset-button" type="button">重置彩排</button></div>
         <ol id="event-log" aria-label="本场彩排操作记录"></ol>
       </section>
     </div>

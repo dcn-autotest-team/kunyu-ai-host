@@ -25,12 +25,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 /* 演播室大图缓慢平移：只动 background-position，尺寸/滤镜不变；窄屏为单层图，动画只在桌面生效。 */
 @keyframes kickoff-hero-drift{from{background-position:0 0,57% 60%}to{background-position:0 0,63% 66%}}
 @media(min-width:491px){.hero::after{animation:kickoff-hero-drift 26s ease-in-out infinite alternate}}
-.eyebrow,.monitor-head>span:last-child{font:650 12px/1.35 var(--mono);letter-spacing:.13em;color:var(--muted)}.hero .eyebrow{display:flex;align-items:center;gap:8px;color:var(--kt-text-3)}.line{width:23px;height:2px;background:var(--kt-red-bright)}
 h1{font-size:clamp(24px,2.3vw,36px);font-weight:700;line-height:1.2;letter-spacing:-.025em;margin:9px 0 7px}.hero h1 span{font-weight:470;margin-left:.25em}
+.hero h1 #meetingTitleLabel{font-weight:700;margin-left:0}
 .subtitle{font-size:14px;color:var(--muted)}.safety-note{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;margin-top:12px;font-size:12px;color:var(--kt-text-2)}.safety-title{border-left:2px solid var(--kt-red-line);padding-left:7px;color:var(--kt-red-ink)}
 .desk-grid{display:grid;grid-template-columns:minmax(240px,.88fr) minmax(0,2.42fr);align-items:start;gap:clamp(14px,1.5vw,24px)}
 .workspace{min-width:0;display:grid;gap:16px}.card{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--kt-radius);box-shadow:var(--kt-shadow-card)}
-.console,.script,.qa,.log{padding:clamp(16px,1.65vw,28px)}.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.section-head .eyebrow{margin-bottom:4px}h2{font-size:clamp(19px,1.54vw,25px);line-height:1.25;font-weight:700;letter-spacing:-.03em}
+.console,.script,.qa,.log{padding:clamp(16px,1.65vw,28px)}.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px}h2{font-size:clamp(19px,1.54vw,25px);line-height:1.25;font-weight:700;letter-spacing:-.03em}
 .duration,.tag{background:var(--kt-surface-2);color:var(--kt-text-2);border:1px solid var(--kt-border);padding:5px 9px;border-radius:5px;text-align:center;font-variant-numeric:tabular-nums}
 .rundown{overflow:hidden}.rundown .section-head{padding:20px 16px 0}.rundown-hint{margin:9px 16px 13px;font-size:12px;color:var(--muted)}
 #cue-list,#event-log{padding:0;list-style:none}#cue-list{border-top:1px solid var(--line);max-height:80vh;overflow:auto;scrollbar-width:thin}
@@ -38,8 +38,8 @@ h1{font-size:clamp(24px,2.3vw,36px);font-weight:700;line-height:1.2;letter-spaci
 .cue-number{grid-column:1;grid-row:1/3;align-self:center;display:block;width:max-content;min-width:23px;text-align:center;padding:2px 3px;border:1px solid var(--kt-border);border-radius:4px;font:600 12px/1.55 var(--mono);color:var(--kt-text-3)}
 .cue-name{grid-column:2;grid-row:1;font-weight:660;font-size:14px;line-height:1.45;overflow-wrap:anywhere}.cue-time{grid-column:2;grid-row:2;font:550 11px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}.cue-status{grid-column:3;grid-row:1 / 3;align-self:center;font-size:11px;color:var(--kt-text-2);overflow-wrap:anywhere}.cue-status:empty{display:none}.cue-row[aria-pressed=true]{background:var(--kt-red-soft);box-shadow:inset 3px 0 var(--kt-red-bright)}.cue-row[aria-pressed=true] .cue-number{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
 .monitors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:17px 0}.monitor{min-width:0;border:1px solid var(--line);border-radius:9px;overflow:hidden;display:flex;flex-direction:column}
-.monitor-head{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line)}.monitor-head h3{font-size:13px;font-weight:700}.monitor-head>span:last-child{font-size:12px;margin-left:auto;letter-spacing:.08em}.marker{width:9px;height:9px;border:1px solid var(--kt-text-3);border-radius:2px}
-.preview{background:var(--kt-surface-2)}.program{background:var(--kt-page-bg);color:var(--kt-text-1);border-color:var(--kt-red-line)}.program .monitor-head{border-color:var(--kt-border)}.program .monitor-head>span:last-child{color:var(--kt-text-3)}.program .marker{background:var(--kt-red-bright);border-color:var(--kt-red-bright)}
+.monitor-head{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line)}.monitor-head h3{font-size:13px;font-weight:700}.marker{width:9px;height:9px;border:1px solid var(--kt-text-3);border-radius:2px}
+.preview{background:var(--kt-surface-2)}.program{background:var(--kt-page-bg);color:var(--kt-text-1);border-color:var(--kt-red-line)}.program .monitor-head{border-color:var(--kt-border)}.program .marker{background:var(--kt-red-bright);border-color:var(--kt-red-bright)}
 .screen-body{min-height:175px;padding:clamp(14px,1.4vw,24px);overflow-wrap:anywhere;white-space:normal}
 /* The holding image occupies its own space; scripts and takeover messages use the plain monitor. */
 .program .screen-body[data-mode="idle"]{position:relative;padding-inline-end:41%}
@@ -76,6 +76,9 @@ footer{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)
 
 /* Plan authoring: a compact rack — pick a start, adjust a cue, open drawers. */
 .plan-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;margin-bottom:10px}
+.plan-title{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--kt-text-2)}
+.plan-title>span{white-space:nowrap}
+.plan-title input{width:min(38vw,232px);min-width:0;min-height:34px;padding:5px 9px;border:1px solid var(--kt-border);border-radius:6px;background:var(--surface);color:var(--ink);font-size:13px}
 .plan-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
 .mode-actions{display:flex;align-items:end;flex-wrap:wrap;gap:8px}
 .mode-actions [aria-pressed=true]{color:var(--kt-red-ink);background:var(--kt-red-soft);border-color:var(--kt-red-line)}
@@ -168,7 +171,7 @@ footer{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)
 #material-assignments select{width:100%}
 
 /* Standalone editor: keep the programme in reach; the simulator retains its full stage. */
-.is-preparing .hero,.is-preparing .eyebrow,.is-preparing .plan-tools>.hint,.is-preparing .rundown-hint,
+.is-preparing .hero,.is-preparing .plan-tools>.hint,.is-preparing .rundown-hint,
 .is-preparing #tool-template-title,.is-preparing .tool-drawer-meta{display:none}
 .is-preparing .plan-bar{margin:8px 0;padding:5px 6px;gap:4px}
 .is-preparing .mode-actions{gap:4px}
@@ -201,8 +204,7 @@ footer{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)
   .is-preparing #edit-form{margin-top:8px}
 }
 
-/* #352 次要文字 12px 下限：11px 的说明/时间/状态与工具栏副文案统一提到 12px，
-   纯装饰 eyebrow（EVENT CONTROL ROOM / PREVIEW / PLAN TOOLS 等）保持原字号。 */
+/* #352 次要文字 12px 下限：11px 的说明/时间/状态与工具栏副文案统一提到 12px。 */
 .cue-time,
 .cue-status,
 .drop-copy small,
