@@ -888,7 +888,7 @@
         };
     }
 
-    function reportOutput(ws, state) {
+    function reportOutput(ws, state, verify = null) {
         const revision = state.revision, started = nowMs(), deadline = started + 1800;
         const proof = state.confirm_presenter === true;
         const frames = proof ? videoStats().frames : 0;
@@ -902,7 +902,8 @@
             const video = proof && videoStats();
             const fresh = !proof || (sourceAdvanced(video.frames) && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
                     window.KunyuStagePresenter?.ready(state.display?.presenter));
-            if (fresh && outputReady(state)) send({type:'output_applied', revision});
+            if (fresh && outputReady(state)) send(verify ? {type:'graphic_output_verified', revision, nonce:verify}
+                : {type:'output_applied', revision});
             else setTimeout(check, 60);
         }
         requestAnimationFrame(() => requestAnimationFrame(check));
@@ -2657,6 +2658,15 @@
             }
             if (type === 'registered') {
                 handleRegistered(msg.data);
+                return;
+            }
+            if (type === 'verify_graphic_output') {
+                const revision = msg.revision, nonce = msg.nonce;
+                const snapshot = st.state;
+                if (!st.viewer && st.accepted && Number.isSafeInteger(revision) &&
+                        /^[0-9a-f]{32}$/.test(String(nonce || '')) && snapshot?.revision === revision &&
+                        ['deck', 'material'].includes(snapshot.graphic?.program?.kind))
+                    reportOutput(ws, snapshot, nonce);
                 return;
             }
             if (type === 'state') {

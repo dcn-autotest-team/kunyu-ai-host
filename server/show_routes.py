@@ -227,6 +227,7 @@ class StageBridge:
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
         self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None)
+        self._graphic_probe = None  # (primary socket, exact revision, nonce, future)
         self.monitors: set = set()
         # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
         self._reject_log: Dict[str, float] = {}
@@ -742,6 +743,34 @@ class StageBridge:
         receipt = self._output_receipts.get(revision)
         if receipt and receipt[0] is ws and not receipt[1].done():
             receipt[1].set_result(self.state.snapshot()["revision"] == revision)
+
+    async def verify_graphic_output(self, revision):
+        """Ask only the current primary for fresh visual proof. Never resend state."""
+        ws = self.stage_ws
+        if not self.online() or ws is None:
+            return "stage_disconnected"
+        if self._graphic_probe is not None:
+            return "probe_pending"
+        future = asyncio.get_running_loop().create_future()
+        probe = (ws, revision, uuid.uuid4().hex, future)
+        self._graphic_probe = probe
+        try:
+            await ws.send_json({"type": "verify_graphic_output", "revision": revision, "nonce": probe[2]})
+            confirmed = await asyncio.wait_for(future, timeout=ACK_TIMEOUT_SEC)
+            return "confirmed" if confirmed and self.stage_ws is ws and not ws.closed else "unconfirmed"
+        except (asyncio.TimeoutError, ConnectionError, RuntimeError):
+            return "unconfirmed"
+        finally:
+            if self._graphic_probe is probe:
+                self._graphic_probe = None
+            if not future.done():
+                future.cancel()
+
+    def verify_graphic_output_ack(self, ws, revision, nonce):
+        probe = self._graphic_probe
+        if (probe is not None and ws is self.stage_ws and ws is probe[0] and type(revision) is int
+                and revision == probe[1] and nonce == probe[2] and not probe[3].done()):
+            probe[3].set_result(self.state.snapshot()["revision"] == revision)
 
     async def send_command(self, action: str, args: Dict[str, Any],
                            revision: int,
@@ -1308,6 +1337,48 @@ async def show_command_post(request: web.Request) -> web.Response:
     return response
 
 
+async def show_graphic_output_verify(request: web.Request) -> web.Response:
+    # Same token contract as TAKE, plus a live lease and exact committed graphic.
+    if not _authorized(request):
+        return _unauthorized()
+    if request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+        return _unauthorized()
+    if request.content_type != "application/json":
+        return _no_store({"code": "invalid", "message": "JSON required"}, 415)
+    try:
+        payload = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except (ValueError, TypeError):
+        payload = None
+    entry = payload.get("graphic") if isinstance(payload, dict) else None
+    if (not isinstance(entry, dict) or type(payload.get("revision")) is not int
+            or not all(isinstance(payload.get(k), str) and payload[k]
+                       for k in ("actor", "lease_id", "control_run"))):
+        return _no_store({"code": "invalid", "message": "invalid graphic proof request"}, 400)
+    state = get_show_state(request.app)
+    revision = payload["revision"]
+    fields = ("id", "kind", "page", "rundown_id", "cue_id", "taken_at")
+
+    def still_exact():
+        snapshot = state.snapshot()
+        lease = state.active_lease()
+        graphic = snapshot.get("graphic", {}).get("program") or {}
+        return (lease and lease.get("id") == payload["lease_id"] and lease.get("actor") == payload["actor"]
+                and (snapshot.get("lease") or {}).get("control_run") == payload["control_run"]
+                and (snapshot.get("meeting") or {}).get("instance_id") == payload.get("meeting_instance")
+                and snapshot["revision"] == revision and graphic.get("kind") in ("deck", "material")
+                and all(graphic.get(k) == entry.get(k) for k in fields))
+
+    if not still_exact():
+        return _no_store({"code": "scope_changed", "message": "节目、资料或播控已变化，请重新核对。"}, 409)
+    reason = await request.app[SHOW_STAGE].verify_graphic_output(revision)
+    if not still_exact():
+        return _no_store({"code": "scope_changed", "message": "节目、资料或播控已变化，请重新核对。"}, 409)
+    return _no_store({"code": 0, "data": {"confirmed": reason == "confirmed", "reason": reason,
+                                           "revision": revision}})
+
+
 async def show_audio_post(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
@@ -1457,6 +1528,8 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 await bridge.broadcast_audio(data)
             elif kind == "output_applied":
                 bridge.confirm_output(ws, payload.get("revision"))
+            elif kind == "graphic_output_verified":
+                bridge.verify_graphic_output_ack(ws, payload.get("revision"), payload.get("nonce"))
             elif kind == "ack" and ws is bridge.stage_ws:
                 bridge.resolve_ack(payload)
             elif kind == "error":
@@ -1681,6 +1754,7 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.router.add_get("/api/show/materials", show_materials)
     app.router.add_post("/api/show/materials", show_materials)
     app.router.add_post("/api/show/command", show_command_post)
+    app.router.add_post("/api/show/verify-graphic-output", show_graphic_output_verify)
     app.router.add_post("/api/show/audio", show_audio_post)
     app.router.add_get("/api/show/ws", show_ws)
     app.router.add_get("/api/show/monitor", show_monitor)
