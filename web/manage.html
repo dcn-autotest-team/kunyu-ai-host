@@ -4902,13 +4902,12 @@
         function renderAvatarsError(error) {
             document.getElementById('avatarCount').textContent = '形象数量未知';
             const grid = document.getElementById('avatarGrid');
-            const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
             grid.innerHTML = `
                 <div class="col-12">
                     <div class="empty-state glass-card">
                         <i class="bi bi-exclamation-triangle"></i>
                         <h5>形象列表加载失败</h5>
-                        <p>${msg}。请确认 8010 服务正常后重试。</p>
+                        <p>没读到形象列表，请稍后重试；仍失败请联系会议管理员。</p>
                         <button class="btn btn-outline-custom mt-3" onclick="loadAvatars()" title="重新加载" aria-label="重新加载"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                     </div>
                 </div>`;
