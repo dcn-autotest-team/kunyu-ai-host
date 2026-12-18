@@ -76,6 +76,10 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .phone-cue-bar{display:none}
 @media(max-width:600px){
   body{padding-bottom:var(--phone-bar-h,calc(78px + env(safe-area-inset-bottom)))}
+  html{scroll-padding-bottom:calc(var(--phone-bar-h,calc(78px + env(safe-area-inset-bottom))) + 8px)}
+  /* 展开的二级区先展示名单，再展示选中环节的编辑器；避免第一条环节藏在大段文案之后。 */
+  #rundownFold .director-agenda .ma-main{grid-row:auto}
+  #reuseMore>summary,#rundownFold>summary{scroll-margin-top:8px}
   .phone-cue-bar{
     position:fixed;inset-inline:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:6px 16px;
     padding:8px 12px calc(8px + env(safe-area-inset-bottom));
@@ -646,6 +650,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   window.addEventListener('resize',syncBarHeight);
 })();
 const compactView=window.matchMedia('(max-width:760px)');
+const cueBarView=window.matchMedia('(max-width:600px)');
 /* #702：两端默认状态一致——二级详情「画面设置」默认折叠，用户开合过的（含环节编辑自动展开）
    不再随视口重置；「全部环节」「模板与沿用」在手机档收成标题，桌面档保持展开，
    议程区改由 CSS 限高滚动（桌面档没有折叠把手时折叠就再也点不开）。 */
@@ -663,7 +668,20 @@ function initFold(){
   for(const id of ['rundownFold','reuseMore']){
     const block=document.getElementById(id);
     // 只有点标题才算用户选择；details 收到程序设置的 open 也会冒 toggle，不能当用户意图。
-    block?.querySelector('summary')?.addEventListener('click',()=>{block.dataset.userFold='1'});
+    const summary=block?.querySelector('summary');
+    summary?.addEventListener('click',event=>{
+      block.dataset.userFold='1';
+      if(!event.isTrusted||event.defaultPrevented||block.open||!cueBarView.matches)return;
+      // 等原生 details 展开后，只在控件被遮挡时定位标题；不抢焦点或打开键盘。
+      requestAnimationFrame(()=>{
+        if(!block.open||!cueBarView.matches||document.querySelector('dialog[open]'))return;
+        const bar=document.getElementById('phoneCueBar').getBoundingClientRect();
+        const last=block.querySelector(id==='reuseMore'?'#copyLastMeeting':'.ma-listbox li:first-child button')
+          ||block.querySelector('.desk-open');
+        if(last&&bar.height&&last.getBoundingClientRect().bottom>bar.top-8)
+          summary.scrollIntoView({block:'start',behavior:'instant'});
+      });
+    });
   }
   foldDesktop();
 }
