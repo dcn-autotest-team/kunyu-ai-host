@@ -947,7 +947,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await update(dict(video=dict(paused=False,presented=True,width=1280,height=720,last_frame_age_ms=30)))
             await expect(primary).to_contain_text('开始会议')
             if not await page.locator('#guideAdvanced').is_visible():await show.click('#guideDetailTitle')
-            for label in ['专业台','返回会议台']:
+            for label in ['进入编导台','返回会议台']:
                 await show.click('#guideAdvanced',label)
                 await expect(frame).to_be_visible()
                 rect=await frame.bounding_box()
@@ -1077,12 +1077,35 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideBack')
             await expect(page.locator('#guideTitle')).to_have_text('正式开场')
             await show.click('#guideDetails summary')
-            await show.click('#guideAdvanced', '专业台')
+            await show.click('#guideAdvanced', '进入编导台')
             await expect(page.locator('#rbAcquire')).to_be_visible()
             await show.click('#guideAdvanced', '返回会议台')
             await expect(primary).to_have_text('试听本段台词')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
+
+    async def test_desk_entry_is_outside_the_more_panel_and_survives_reload(self):
+        for size in ((390, 844), (1366, 768)):
+            show = Show(owner='')
+            try:
+                page = await show.open(self.browser, size)
+                advanced = page.locator('#guideAdvanced')
+                await expect(advanced).to_have_text('进入编导台')
+                self.assertFalse(await advanced.evaluate('b=>!!b.closest("details")'))
+                await show.click('#guideAdvanced')
+                await expect(page.locator('#studioLayout')).to_be_visible()
+                await expect(page.locator('#rbReadonly')).to_have_text('只读彩排 · 不会上屏')
+                await page.reload()
+                await show.settled()
+                self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), '')
+                await expect(page.locator('#studioLayout')).to_be_visible()
+                await expect(page.locator('#guideAdvanced')).to_have_text('返回会议台')
+                await expect(page.locator('#rbLease')).to_have_text('未接管')
+                self.assertEqual(show.errors, [])
+            finally:
+                show.release.set(); show.allow_opening.set()
+                if hasattr(show, 'context'):
+                    await show.context.close()
 
     async def preview_example(self,show,page):
         incoming=asyncio.Event()
@@ -1417,7 +1440,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             primary=page.locator('#guideNext')
             await expect(primary).to_have_text('进入：季度回顾')
             async def more():
-                if not await page.locator('#guideAdvanced').is_visible():
+                if not await page.locator('#guideDetails').evaluate('d=>d.open'):
                     await show.click('#guideDetailTitle')
             await more()
             await show.click('#guideAdvanced')

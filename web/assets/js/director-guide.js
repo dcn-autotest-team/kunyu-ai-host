@@ -30,7 +30,9 @@
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
-  let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
+  const deskSeenKey=()=>'kunyu.director.desk-seen.'+(rundownId||'none');
+  const deskSeen=()=>{try{return sessionStorage.getItem(deskSeenKey())==='1'}catch(_){return false}};
+  let full=deskSeen()&&!KunyuRehearsal.state?.meeting?.running,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
   let localAudioPlayed=false,openingSampleSkipped=false,openingSampleFailed=false;
   const needsOpeningSample=()=>!!mounted&&!localAudioPlayed&&!openingSampleSkipped;
@@ -981,10 +983,11 @@
       }
       else if(panic.parentNode!==panicParent)panicParent.insertBefore(panic,panicNext?.parentNode===panicParent?panicNext:null);
     }
-    const tools=$(full?'guideExit':'guideModeTools');
+    const tools=full?$('guideExit'):$('guideMode').parentElement;
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
-    text('guideAdvanced',full?'返回会议台':'专业台');
+    text('guideAdvanced',full?'返回会议台':'进入编导台');
+    $('guideAdvanced').title=full?'回到会议台，这里不操作播控':'打开完整编导台，核对监视器、议程与播控';
     devicePanel(s);
     if(full){window.KunyuRehearsalWings?.show(false);return;}
     const board=agendaBoard?.guideView?.(),list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);
@@ -1096,7 +1099,9 @@
   }
   function fullMode(value){
     if(busy)return;
-    stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();}
+    stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();
+      try{sessionStorage.setItem(deskSeenKey(),'1')}catch(_){}
+      if($('rundownFold'))$('rundownFold').open=true;}
     if(!value){
       if(mounted&&!onAir())step='ready';
       if(!$('diagView').hidden)closeDiag();

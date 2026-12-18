@@ -909,8 +909,11 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.route("**/api/avatar", missing_avatars)
         await self.page.locator('[data-tab="agenda"]').click()
         await self.page.locator('[data-source="avatar"]').click()
-        await self.wait_text("#avatarProfileHint", "形象库暂不可用")
-        self.assertNotIn("正在读取形象", await self.page.locator("#avatarProfileHint").inner_text())
+        await self.wait_text("#avatarProfileHint", "没读到形象库")
+        hint = await self.page.locator("#avatarProfileHint").inner_text()
+        self.assertNotIn("正在读取形象", hint)
+        self.assertNotIn("8010", hint)
+        self.assertIn("重新加载形象", hint)
 
     async def test_main_take_also_takes_screen_material(self):
         """待播里的屏幕资料也算待播：主面板「确认上屏」必须把它一起上屏。

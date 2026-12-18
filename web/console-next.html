@@ -84,6 +84,11 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
   #studioLayout:has(.mobile-cut-strip){padding-bottom:calc(106px + env(safe-area-inset-bottom))}
   #studioLayout .draft-actions{position:static}
 }
+/* #656 手机档：模板与整场环节收进二级入口，首屏只留切播与安全动作。 */
+.rundown-fold{grid-column:1/-1}
+.reuse-more>summary,.rundown-fold>summary{display:flex;align-items:center;min-height:44px;padding:0 var(--inset);cursor:pointer;color:var(--ink)}
+.rundown-fold[open]>summary{border-bottom:1px solid var(--line)}
+@media(min-width:761px){.reuse-more>summary{display:none}}
 .host-voice{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.host-voice .actions{margin:6px 0}.host-voice select{min-width:0;max-width:100%}.host-voice>small{display:block;color:var(--soft)}
 #message[data-tone=error]{background:var(--live);color:#1a1a1a}
 #message:not(:empty){position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10;width:max-content;max-width:calc(100% - 32px);padding:7px 13px;background:var(--ink);color:var(--bg);border-radius:6px;pointer-events:none}
@@ -548,13 +553,14 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 </section>
 </section><div class="head" id="studioHead"><h1>年度工作会议</h1><small class="rundown-summary" id="rundownSummary" role="status">示例节目单</small><button type="button" id="saveMeetingPlan" hidden>保存到本场</button><small id="meetingPlanStatus" role="status" hidden></small>
 <section class="director-phase" id="directorPhaseClock" aria-label="会议进度"><span data-phase-mode>会议进度待同步</span><strong data-phase-current></strong><span data-phase-next></span><span data-phase-time></span></section>
+<details class="reuse-more" id="reuseMore" open><summary>模板与沿用</summary>
 <div class="template-bar" aria-label="会议模板与复用">
  <label for="templateName">模板</label>
  <input id="templateName" type="text" maxlength="60" autocomplete="off" placeholder="模板名称（不超过 60 字）">
  <button id="saveTemplate" type="button">另存为模板</button>
  <button id="copyLastMeeting" type="button">沿用上一场</button>
  <small id="templateStatus" role="status"></small>
-</div>
+</div></details>
 </div><details class="agenda-entry" id="meetingAgenda">
  <summary>会议议程与串讲 <span>在本机彩排</span></summary>
  <div class="agenda-entry-body">
@@ -574,11 +580,10 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   safety.before(safetyHome);
   const mobileActions=preview.querySelector('.monitor-actions');
   mobileActions.classList.add('mobile-cut-strip');
-  const templates=document.getElementById('templateName').closest('.template-bar');
+  const templates=document.getElementById('templateName').closest('.reuse-more');
   const templateHome=document.createComment('template bar');
   const programActions=program.querySelector('.monitor-actions');
   const previewActions=preview.querySelector('.monitor-actions');
-  const safety=program.querySelector('.safety-actions');
   templates.before(templateHome);
   const mobile=window.matchMedia('(max-width:600px)');
   function placeSafety(){
@@ -607,8 +612,17 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   layout();
   mobile.addEventListener('change',layout);
 })();
+const compactView=window.matchMedia('(max-width:760px)');
+function foldDesktop(){
+  const narrow=compactView.matches,fold=document.getElementById('rundownFold'),
+    more=document.getElementById('reuseMore'),picture=document.getElementById('cuePictureSettings');
+  if(fold)fold.open=!narrow;if(more)more.open=!narrow;if(picture)picture.open=!narrow;
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',foldDesktop,{once:true});
+else foldDesktop();
+compactView.addEventListener('change',foldDesktop);
 </script>
-<section class="panel"><div class="pane" id="list"></div></section></div>
+<details class="rundown-fold" id="rundownFold" open><summary id="rundownFoldTitle">全部环节</summary><section class="panel"><div class="pane" id="list"></div></section></details></div>
 <aside class="panel" id="editorHome" aria-label="当前任务"><div class="draft-heading"><h3 id="title"></h3></div>
 <section id="edit" aria-labelledby="title">
 <div id="cueMaterials" hidden>
@@ -795,10 +809,11 @@ function paintRundown(state=window.KunyuRehearsal?.state){
  const preferred=presenterDraft();
  const labelHost=state?.display?.presenter==='a924-glide-b'?'播控已选双翼':wingsAvailable&&preferred==='a924-glide-b'?'双翼待确认':'主画面';
  if(chip&&chip.textContent!==labelHost)chip.textContent=labelHost;
- const summary=$('rundownSummary');
+ const summary=$('rundownSummary'),foldTitle=$('rundownFoldTitle');
  const total=cues.reduce((sum,c)=>sum+c.minutes,0);
  summary.textContent=rundownProblem?'节目单未交接，先打开正确节目单':(rundownId?'本场节目单':'示例节目单')+' · '+cues.length+' 项 / '+total+' 分钟';
  summary.title=rundownProblem||'';
+ if(foldTitle)foldTitle.textContent='全部环节（'+cues.length+'）';
  const pgId=confirmedCue(state,'program'),pvId=confirmedCue(state,'preview');
  const stage=state?.stage,receipt=rundownReceiptFloor;
  const primary=stage?.online&&!stage.stale&&stage.viewport?.visible!==false&&['index','index.html'].includes(stage.page);
@@ -841,6 +856,7 @@ async function loadActiveAvatar(){
    const next={id:active.avatar_id,name:active.name,thumb:!!active.thumbnail,poster:!!active.poster,stage:!!active.stage};
    if(activeAvatar&&activeAvatar.id===next.id)return;
    activeAvatar=next;paint();
+  refreshAvatarSelection?.();
  }catch{}
 }
 const brandCover=stageCoverAsset('builtin-1');
@@ -850,10 +866,11 @@ function collectCovers(){for(const url of coverUrls)if(![localCover?.url,pv.url,
 function samePicture(a,b){return a?.kind===b.kind&&a.text===b.text&&(a.titleStyle||'')===(b.titleStyle||'')&&a.avatar?.id===b.avatar?.id&&a.voice?.id===b.voice?.id&&a.url===b.url&&(a.role||'')===(b.role||'')&&(a.photo||null)===(b.photo||null)}
 function applyState(next){const linked=cueLink(side==='edit'?cueIdOf(taskKey):null);
  const same=next&&samePicture(next,pv)&&(!linked.cue_id||!rehearsalOn()||confirmedCue(KunyuRehearsal.state,'preview')===linked.cue_id), b=$('apply');
- b.disabled=!next||same;b.textContent=same?'已在待播':'应用到待播';
+ const previewOnly=next?.kind==='avatar'&&next.avatar&&next.avatar.ready===false;
+ b.disabled=previewOnly||!next||same;b.textContent=same?'已在待播':'应用到待播';
  b.classList.toggle('cue-staged',!!same);
- $('applyHint').textContent=!next?'填写完整后可送入待播':same?'待播已是这一版':'改稿只影响待播，不影响播出';}
-function stageSource(next){if(rehearsalOn())return rehearsalPreview(next);pv=next;rev++;frameAt=Date.now();applyState(next);paint();note(next.text+' · 已放入待播，播出未变');refreshDiag()}
+ $('applyHint').textContent=previewOnly?'这张形象只有预览图，不能上屏':!next?'填写完整后可送入待播':same?'待播已是这一版':'改稿只影响待播，不影响播出';}
+function stageSource(next){if(next?.kind==='avatar'&&next.avatar&&next.avatar.ready===false)return note('这张形象只有预览图，不能上屏','error');if(rehearsalOn())return rehearsalPreview(next);pv=next;rev++;frameAt=Date.now();applyState(next);paint();note(next.text+' · 已放入待播，播出未变');refreshDiag()}
 /* 画面类型 = 演示文稿：按环节挂 PPT，选页后送入待播；上屏后由「播出」条翻页，
  * 大屏（index.html）直接按 ShowState 的 graphic.program 显示同一页。 */
 let deckEditorMounted=false, inlineDeckId='';
@@ -1541,7 +1558,7 @@ function selectSource(kind){
    avatarDraft=value;
    const newFace=value&&value.avatar.id!==activeAvatar?.id;
    profileHint.textContent=activatingAvatar?'正在应用形象和音色…':
-     !value?(avatarLibState==='error'?'形象库暂不可用，检查 8010 服务后重试':
+     !value?(avatarLibState==='error'?'没读到形象库，请点「重新加载形象」再试；仍失败请联系会议管理员':
        avatarLibState==='empty'?'暂无已就绪的形象':'正在读取形象…'):!value.avatar.ready?'此形象仅可预览':
      profileWouldInterrupt(value)?'数字人连接保留中；结束会议后再换形象':
      newFace&&!value.voice?'换形象时请选择音色':'在上方点「确认上屏」';
@@ -1793,30 +1810,43 @@ function selectSource(kind){
      avatarLibState='ready';
      if(current&&epoch===avatarEpoch)activeAvatar={id:current.id,name:current.name,thumb:current.thumb,poster:current.poster,stage:current.stage};
      toggle.disabled=false;
-     refreshAvatarSelection=()=>{
-       if(!tools.isConnected||!sourceAvatar)return;
-       const a=sourceAvatar;
-       const isActive=a.id===(activeAvatar?.id||choices.find(x=>x.inUse)?.id);
-       meta.textContent=[a.version,isActive?'在用人像':a.ready?'待播预览':'仅预览'].filter(Boolean).join(' · ');
-       refreshApply();
-     };
-     function choose(a,fromLibrary){
-       const changed=sourceAvatar?.id!==a.id;sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
-       if(fromLibrary&&changed&&oneTake)voice.reset();
-       refreshAvatarSelection();
-       for(const item of library.querySelectorAll('button[data-id]'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
-       if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
-     }
-     for(const ready of [true,false]){
-       const items=choices.filter(a=>a.ready===ready);if(!items.length)continue;
-       library.append(el('h4',ready?'真人模板':'仅预览'));
-       const grid=el('div','');grid.className='host-grid';library.append(grid);
-       for(const a of items){
-         const card=button('',()=>choose(a,true)),picture=el('div','');
-         card.dataset.id=a.id;card.title=[a.name,a.version].filter(Boolean).join(' · ');portrait(picture,a);
-         card.append(picture,el('strong',a.name));if(a.version)card.append(el('small',a.version));grid.append(card);
-       }
-     }
+    refreshAvatarSelection=()=>{
+      if(!tools.isConnected||!sourceAvatar)return;
+      const a=sourceAvatar,isDefault=/默认形象/.test(a.name);
+      const isActive=a.id===(activeAvatar?.id||choices.find(x=>x.inUse)?.id);
+      const state=isActive?'在用人像':isDefault?'默认形象':a.ready?'待播预览':'仅预览';
+      meta.textContent=[a.version,state,isDefault&&!a.ready&&!isActive?'仅预览':''].filter(Boolean).join(' · ');
+      refreshApply();
+    };
+    function choose(a,fromLibrary){
+      const changed=sourceAvatar?.id!==a.id;sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
+      if(fromLibrary&&changed&&oneTake)voice.reset();
+      refreshAvatarSelection();
+      for(const item of library.querySelectorAll('button[data-id]'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
+      if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
+    }
+    const activeId=()=>activeAvatar?.id||current?.id||'',isDefault=a=>/默认形象/.test(a.name),isHistory=a=>/^历史版/.test(a.version);
+    function cards(grid,items){
+      for(const a of items){
+        const card=button('',()=>choose(a,true)),picture=el('div',''),sub=[a.id===activeId()?'在用':isDefault(a)?'默认':'',a.version].filter(Boolean).join(' · ');
+        card.dataset.id=a.id;card.title=[a.name,a.version,a.id===activeId()?'在用':isDefault(a)?'默认':''].filter(Boolean).join(' · ');portrait(picture,a);
+        card.append(picture,el('strong',a.name));if(sub)card.append(el('small',sub));grid.append(card);
+      }
+    }
+    function group(title,items){
+      if(!items.length)return;
+      library.append(el('h4',title));
+      const grid=el('div','');grid.className='host-grid';library.append(grid);cards(grid,items);
+    }
+    group('在用形象',choices.filter(a=>a.id===activeId()));
+    group('默认形象',choices.filter(a=>a.id!==activeId()&&isDefault(a)));
+    group('可用模板',choices.filter(a=>a.id!==activeId()&&!isDefault(a)&&a.ready&&!isHistory(a)));
+    const history=choices.filter(a=>a.id!==activeId()&&isHistory(a));
+    if(history.length){
+      const fold=el('details','');fold.className='host-history';fold.append(el('summary','历史版本（'+history.length+'）'));
+      const grid=el('div','');grid.className='host-grid';cards(grid,history);fold.append(grid);library.append(fold);
+    }
+    group('仅预览',choices.filter(a=>a.id!==activeId()&&!isDefault(a)&&!isHistory(a)&&!a.ready));
      const wings=saved?.avatar_id==='a924-glide-b';
      const preset=wings?(procedural&&current):choices.find(a=>a.id===saved?.avatar_id&&a.ready);
      if(expected&&(!saved||!preset)){
@@ -1847,7 +1877,7 @@ function selectSource(kind){
        library.addEventListener('click',e=>{if(e.target.closest('[data-id]'))changed()});
      }else choose(choices.find(a=>a.inUse)||choices.find(a=>a.id===sourceAvatar?.id)||choices[0],false);
    }catch{if(tools.isConnected){sourceAvatar=null;avatarLibState='error';refreshApply();title.textContent='形象库暂不可用';
-     meta.textContent='检查 8010 服务后重试；音色仍可先选';
+     meta.textContent='没读到形象库，请点「重新加载形象」再试；仍失败请联系会议管理员。音色仍可先选';
      toggle.textContent='重新加载形象';toggle.disabled=false;toggle.setAttribute('aria-expanded','false');library.hidden=true;
      toggle.onclick=()=>selectSource(kind)}}})();
 
@@ -2431,7 +2461,7 @@ function bindVisualApply(){
  apply.onclick=()=>{if(!draft)return;if(rehearsalOn())rehearsalPreview(draft);else stageSource(draft)};
 }
 for(const id of ['copy','kind','cueTitleStyle'])$(id).addEventListener('input',()=>{if(side==='edit')bindVisualApply()});
-$('take').onclick=()=>{last=pg;pg={...pv};rev++;frameAt=Date.now();note('模拟上屏：'+pg.text,'stage');paint();refreshDiag()};$('back').onclick=()=>{if(!last)return;pg=last;last=null;rev++;frameAt=Date.now();note('已回切：'+pg.text,'stage');paint();refreshDiag()};
+$('take').onclick=()=>{last=pg;pg={...pv};if(pg.kind==='avatar'&&pg.avatar)activeAvatar={...pg.avatar};refreshAvatarSelection?.();rev++;frameAt=Date.now();note('模拟上屏：'+pg.text,'stage');paint();refreshDiag()};$('back').onclick=()=>{if(!last)return;pg=last;last=null;rev++;frameAt=Date.now();note('已回切：'+pg.text,'stage');paint();refreshDiag()};
 $('panic').onclick=()=>{override=override==='安全画面 · 静音'?'':'安全画面 · 静音';rev++;frameAt=Date.now();note(override||'已恢复模拟输出','stage');paint();refreshDiag()};$('black').onclick=()=>{override=override?'':'画面已关 · 声音不变';rev++;frameAt=Date.now();note(override||'画面已恢复','stage');paint();refreshDiag()};
 $('standby').onclick=()=>{standby=!standby;$('standby').textContent=standby?'交还自动主持':'人工待命';note(standby?'自动主持待命 · 不自动续播':'已交还 · 不补播旧句','stage')};$('say').onclick=()=>{const t=$('speech').value.trim();if(t){lastSpeech=t;note('手动播报示意：'+t,'stage');refreshDiag()}else note('请先填写口播草稿','error')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('diagView').hidden&&!dialog?.open)closeDiag()});
@@ -3546,6 +3576,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
          {avatar_id:target.id,force:false,...(chosenVoice?{voice:chosenVoice.id}:{})});
        if(result?.avatar_id!==target.id||(chosenVoice&&result?.voice!==chosenVoice.id))throw Error('未收到形象和音色的确认');
        avatarEpoch++;activeAvatar={...target};
+       refreshAvatarSelection?.();
        const s=KunyuRehearsal.state;
        if(a.safetyTurn!==safetyTurn)return;
        if(!KunyuRehearsal.status().writable||avatarBlocked(s)||a.context!==avatarContext(s)||s.revision!==before.revision)
