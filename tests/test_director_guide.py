@@ -1107,6 +1107,47 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 if hasattr(show, 'context'):
                     await show.context.close()
 
+    async def test_guide_entry_keeps_the_rundown_folded(self):
+        # Reopened #656: 进入编导台 must not expand the rundown the reload folds.
+        for size in ((390, 844), (1440, 900)):
+            show = Show(owner='')
+            try:
+                page = await show.open(self.browser, size)
+
+                async def layout():
+                    return await page.evaluate("""() => ({
+                      open: document.getElementById('rundownFold').open,
+                      height: document.documentElement.scrollHeight})""")
+
+                narrow = size[0] <= 760
+                initial = await layout()
+                self.assertEqual(initial['open'], not narrow, f'initial fold at {size}')
+                await show.click('#guideAdvanced', '进入编导台')
+                await expect(page.locator('#studioLayout')).to_be_visible()
+                await asyncio.sleep(0.2)
+                entered = await layout()
+                self.assertEqual(entered['open'], not narrow, f'guide entry fold at {size}')
+                if narrow:
+                    self.assertLessEqual(entered['height'], 1300, f'first screen at {size}')
+                await page.reload()
+                await show.settled()
+                await asyncio.sleep(0.2)
+                reloaded = await layout()
+                self.assertEqual(reloaded['open'], entered['open'], f'reload fold at {size}')
+                self.assertLessEqual(abs(reloaded['height'] - entered['height']), 2, f'entry equals reload at {size}')
+                if narrow:
+                    await page.locator('#rundownFoldTitle').click()
+                    expanded = await layout()
+                    self.assertTrue(expanded['open'])
+                    self.assertGreater(expanded['height'], reloaded['height'])
+                    await page.locator('#rundownFoldTitle').click()
+                    self.assertFalse((await layout())['open'])
+                self.assertEqual(show.errors, [])
+            finally:
+                show.release.set(); show.allow_opening.set()
+                if hasattr(show, 'context'):
+                    await show.context.close()
+
     async def preview_example(self,show,page):
         incoming=asyncio.Event()
         line=await page.locator('#guideScript').text_content()
