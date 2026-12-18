@@ -228,7 +228,8 @@
       } catch (_) { return ''; }
     }
     let boundScope=standalone ? draftScope() : '';
-    /* #708 会名本机存储：按「当前草稿范围 + 本标签页」分桶，不同标签页/不同场互不覆盖；
+    /* #708 会名本机存储：按「页面路径 + 本标签页」分桶——query/hash 不参与，
+       `?from=agenda` 回到同一页取自同一桶；不同标签页互不覆盖。
        rundown 存在时再写一份 rundown 会名键（rehearsal-plan-client 的 TITLES），恢复时以它为准。
        会名不进 {schema,cues}：服务端 plan_sha256 只该由节目单内容变化引起。 */
     const TITLE_DRAFT = 'kunyu.kickoff.meeting-title.v1';
@@ -242,7 +243,9 @@
         return tab;
       } catch (_) { return ''; }
     })();
-    const titleScope = () => JSON.stringify([draftScope(), titleTab]);
+    const titleScope = () => JSON.stringify([location.pathname, titleTab]);
+    // 旧版把完整草稿范围（含 query/from）当分桶键；升级后先读回旧桶，下次输入再写新桶。
+    const legacyTitleScope = () => JSON.stringify([draftScope(), titleTab]);
     const titleDrafts = () => {
       try {
         const stored = JSON.parse(localStorage.getItem(TITLE_DRAFT) || 'null');
@@ -253,7 +256,8 @@
       const id = knownRundown();
       const fromRundown = id ? cleanTitle(globalThis.KunyuRehearsalPlan?.titleFor?.(id) || '') : '';
       if (fromRundown) return fromRundown;
-      return cleanTitle(titleDrafts()[titleScope()] || '');
+      const drafts = titleDrafts();
+      return cleanTitle(drafts[titleScope()] || drafts[legacyTitleScope()] || '');
     }
     function writeStoredTitle() {
       const title = cleanTitle(meetingTitle), id = knownRundown();
