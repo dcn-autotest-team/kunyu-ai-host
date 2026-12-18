@@ -123,6 +123,19 @@ class MeetingTitle(unittest.TestCase):
                 expect(p.locator("#plan-title")).to_have_value(NAME)
                 expect(p.locator("#meetingTitleLabel")).to_have_text(NAME)
 
+                # 4) 主控复验路径：普通 kickoff 改名 -> 直接打开 ?from=agenda（query 不能另开一桶）
+                p.goto(BASE)
+                p.wait_for_selector("#plan-title", state="visible")
+                p.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+                self.reload(p)
+                self.rename_without_blur(p, NAME)
+                p.goto(BASE + "?from=agenda")
+                p.wait_for_selector("#plan-title", state="visible")
+                expect(p.locator("#plan-title")).to_have_value(NAME)
+                expect(p.locator("#meetingTitleLabel")).to_have_text(NAME)
+                buckets = [json.loads(k)[0] for k in json.loads(self.state(p)["local"][TITLE_DRAFT])]
+                self.assertEqual(set(buckets), {"/kunyu/kickoff.html"})
+
 
 if __name__ == "__main__":
     unittest.main()
