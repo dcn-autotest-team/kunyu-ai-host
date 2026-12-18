@@ -82,10 +82,57 @@ def read_plan(record, expected, *, fixed_opening=True):
 
 
 AUTHORIZATION_FILE = Path("voice-seeds", "owner-authorizations.json")
+# Owner decisions must survive production INFO filtering: a dedicated JSONL file
+# next to the service logs, plus one WARNING line in the application log.
+AUDIT_FILE = Path(__file__).resolve().parents[1] / "logs" / "voice-auth-audit.log"
 
 
 def _authorization_path():
     return data_root(Path(__file__).resolve().parents[1] / "data") / AUTHORIZATION_FILE
+
+
+def _audit_path():
+    return AUDIT_FILE
+
+
+def _audit_error(message):
+    """Best-effort error report: it must never become the audit's failure."""
+    try:
+        logger.error(message)
+    except Exception:
+        pass
+
+
+def _record_owner_authorization(voice, item):
+    """Append one audit line and one WARNING for an owner authorization hit.
+
+    Both sinks are best effort and independent: a read-only ``logs/`` directory
+    still yields the WARNING, and a broken handler still yields the audit line.
+    The opening never depends on either. No audio, path or token is recorded.
+    """
+    path = _audit_path()
+    try:
+        line = json.dumps({
+            "voice": voice, "authorized_by": item["authorized_by"], "at": item["at"],
+            "reason": item["reason"], "scope": item["scope"],
+            "ts": datetime.datetime.now(datetime.timezone.utc)
+                  .isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "pid": os.getpid(),
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            os.write(fd, (line + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+    except Exception as exc:
+        _audit_error("[VOICE-AUTH] audit append failed (%s): %s"
+                     % (path, type(exc).__name__))
+    try:
+        logger.warning("[VOICE-AUTH] owner authorized voice=%s scope=%s by=%s at=%s",
+                       voice, item["scope"], item["authorized_by"], item["at"])
+    except Exception as exc:
+        _audit_error("[VOICE-AUTH] warning failed: %s" % type(exc).__name__)
 
 
 def owner_authorization(voice, *, log=False):
@@ -111,7 +158,7 @@ def owner_authorization(voice, *, log=False):
             return None
         datetime.datetime.fromisoformat(at.strip().replace("Z", "+00:00"))
         if log:
-            logger.info("[VOICE] owner authorized voice=%s by=%s at=%s", voice, by, at)
+            _record_owner_authorization(voice, item)
         return item
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return None
