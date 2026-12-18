@@ -56,6 +56,7 @@
   // Explicit comparison only. Starting a private call authorizes the
   // first turn, never any of the following turns in the event demo.
   const turnDemo = q.get('voice_turn_demo') === '1';
+  const previewEarly = q.get('voice_prefetch_test') === '1';
   const nextTurn = dlg.querySelector('[data-next-turn]');
   let session = null, viewer = false, granted = false, meetingRunning = false;
   // 入口只在确认可用后才允许打开弹窗：未配置的设备显示禁用态，不弹死白框。
@@ -1467,12 +1468,13 @@
     let playing = Promise.resolve(), opening, followup;
     let scheduled = Promise.resolve(), voiceError;
     let mainDone = false, latestPreview = 0, failedPreview = null;
+    let speculative = null, acceptedHint = false;
     const stream = !!s.room && !navigator.connection?.saveData;
-    async function preview(reply) {
+    async function preview(reply, requestTurn=turn) {
       const requested = performance.now();
       const body = {text:reply};
       if (stream) body.home_audio = 'pcm-v1';
-      const tts = await post(turn, 'api/tts/preview', body);
+      const tts = await post(requestTurn, 'api/tts/preview', body);
       if (stream && /^text\/event-stream(?:;|$)/i.test(tts.headers.get('Content-Type') || '')) {
         audioTiming(turn, 'stream', {waitMs:Math.round(performance.now() - requested)});
         return {response:tts};
@@ -1480,6 +1482,65 @@
       const wav = await tts.arrayBuffer();
       audioTiming(turn, 'wav', {waitMs:Math.round(performance.now() - requested)});
       if (active()) return s.ctx.decodeAudioData(wav);
+    }
+    function cancelSpeculative() {
+      if (!speculative) return;
+      speculative.controller.abort();
+      speculative.reader?.return().catch(() => {});
+      speculative.release();
+      speculative = null;
+    }
+    function beginSpeculative(value) {
+      if (!previewEarly || acceptedHint || !stream || typeof value !== 'string' || !active()) return;
+      const reply = plainReply(value);
+      if (!reply || reply === BAD_REPLY || [...reply].length > 64) return;
+      acceptedHint = true;
+      const controller = new AbortController();
+      const source = turn.abort.signal;
+      const cancel = () => controller.abort();
+      source.addEventListener('abort', cancel, {once:true});
+      // Only bound speculative header wait. Once a response exists, the
+      // normal validated player owns it and its stream watchdog remains.
+      const deadline = setTimeout(cancel, 3000);
+      const release = () => {
+        clearTimeout(deadline);
+        source.removeEventListener('abort', cancel);
+      };
+      const ready = preview(reply, {...turn, abort:controller}).then(audio => ({audio}), error => ({error}))
+        .finally(() => clearTimeout(deadline));
+      const record = {reply, release, controller, reader:null, usable:null};
+      speculative = record;
+      // The pre-reader owns this one reader and at most three frames. It
+      // stops on the first valid matching PCM block; no unbounded clone/tee.
+      ready.then(async ({audio}) => {
+        if (!audio?.response || controller.signal.aborted) return;
+        const reader = record.reader = sentences(audio.response, true, 'tts');
+        const prefix = [];
+        let channels = 0, delivered = false;
+        try {
+          for (let i = 0; i < 3; i++) {
+            const {value:part, done} = await reader.next();
+            if (done || controller.signal.aborted) return;
+            if (part.event === 'synthesizing' && !i) prefix.push(part);
+            else if (part.event === 'opening' && !channels && part.text === reply &&
+                     (part.channels === 1 || part.channels === 2) && part.seconds > 0 && part.seconds <= 20) {
+              channels = part.channels; prefix.push(part);
+            } else if (part.event === 'audio' && channels) {
+              const bytes = atob(part.samples).length, width = channels * 2;
+              if (bytes <= 0 || bytes % width || bytes > width * 2400) return;
+              prefix.push(part);
+              record.usable = {audio:{response:audio.response, events:(async function*() {
+                try { yield* prefix; yield* reader; }
+                finally { await reader.return(); }
+              })()}};
+              delivered = true;
+              return;
+            } else return;
+          }
+        } finally {
+          if (!delivered) await reader.return();
+        }
+      }).catch(() => {});
     }
     async function schedulePreview(reply, ready) {
       const {audio, error} = await ready;
@@ -1492,7 +1553,7 @@
         if (!active()) return;
         let ended = false, hasDeclaredDuration = false;
         try {
-          for await (const part of sentences(audio.response, true, 'tts')) {
+          for await (const part of (audio.events || sentences(audio.response, true, 'tts'))) {
             if (!active()) return;
             if (ended) throw Error('语音数据无效。');
             if (part.event === 'synthesizing' && !followup) continue;
@@ -1542,7 +1603,7 @@
       const request = {messages:turn.history, reply_mode:'continuous'};
       turn.pendingGate = !!s.room && !turnDemo;
       if (turn.pendingGate) request.playback_gate = 'v1';
-      if (stream) request.opening_audio = 'wav-v1';
+      if (stream) { request.opening_audio = 'wav-v1'; if (previewEarly) request.preview_prefetch = 'v1'; }
       const response = await post(turn, 'api/home-chat/turn', request);
       if (!active()) return;
       const gate = request.playback_gate && response.headers.get('X-Kunyu-Playback-Id');
@@ -1550,10 +1611,11 @@
       turn.pendingGate = false;
       if (s.candidate) openCandidate(s);
       let length = 0, inline = stream ? 2 : 0;
-      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream, 'reply',
+      for await (const {event, text, channels, seconds, samples, pace, prefetch_text} of sentences(response, stream, 'reply',
         () => { mainDone = true; })) {
         if (!active()) return;
         if (opening) {
+          if (!inline && event === 'audio') beginSpeculative(prefetch_text);
           if (event === 'audio') opening.append(samples, pace);
           else if (event === 'audio-end') { playing = opening.end(); opening = null; }
           else throw Error('语音中途断开，请重试。');
@@ -1596,12 +1658,32 @@
         // Start the next request before waiting for the previous one. Consume
         // even an early failure in sentence order, without delaying the first
         // playable WAV until the model sends another sentence or closes SSE.
-        const ready = preview(reply).then(audio => ({audio}), error => ({error}));
+        const match = speculative?.usable && speculative.reply === reply ? speculative : null;
+        if (!match) cancelSpeculative();
+        const ordinary = () => preview(reply).then(audio => ({audio}), error => ({error}));
+        const ready = match ? Promise.resolve(match.usable) : ordinary();
         await scheduled;
         if (!active()) return;
         if (voiceError) throw voiceError;
+        if (match) speculative = null; // Ordered consumer owns this exact preview now.
         const previewNumber = ++latestPreview;
-        scheduled = schedulePreview(reply, ready).catch(error => {
+        const consume = async () => {
+          if (!match) return schedulePreview(reply, ready);
+          const early = await ready;
+          if (!early.error) {
+            try { return await schedulePreview(reply, early); }
+            catch (error) {
+              if (!error.previewUnheard) throw error;
+            }
+          }
+          // Normal request once, only for an authoritative sentence whose
+          // speculative transport did not create a clip or queue samples.
+          if (active() && !turn.abort.signal.aborted) {
+            match.controller.abort();
+            return schedulePreview(reply, ordinary());
+          }
+        };
+        scheduled = consume().finally(() => match?.release()).catch(error => {
           voiceError = error;
           if (error.previewUnheard) failedPreview = {reply, previewNumber};
           turn.abort.abort(); // wake a pending SSE read and cancel any successor
@@ -1617,6 +1699,7 @@
       s.turn = null;
       handoff(s, '回答完毕，麦克风已暂停');
     } catch (error) {
+      cancelSpeculative();
       // A failed speculative next sentence must not cut off good audio.
       // Explicit stop, role loss and interruption still settle this immediately.
       await scheduled;
@@ -1671,6 +1754,8 @@
       }
       if (turn.line && !turn.line.mark) mark(turn, '未播完');
       fail(s, error.name === 'Error' ? error.message : '这一轮对话未能完成。');
+    } finally {
+      cancelSpeculative();
     }
   }
   function connectRecognition(s) {
