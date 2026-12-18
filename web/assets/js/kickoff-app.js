@@ -45,15 +45,15 @@
       try { globalThis.KunyuRehearsalPlan?.remember?.(id); } catch (_) { /* ignore */ }
       return id;
     };
-    /* 本场会议名称：普通彩排入口自己可改，随本机 rundown 记住；只做显示，不进节目单/播控。 */
+    /* 本场会议名称：普通彩排入口自己可改，只做显示，不进节目单/播控。
+       本机会名要过刷新、议程往返和模板起步三关（#708）：有 rundown 时同时写
+       rundown 会名键与本页标题草稿，恢复时 rundown 键优先；两者都只在本机存储里。 */
     const DEFAULT_MEETING_TITLE = '年度启动会';
     const titleInput = el('plan-title');
     const cleanTitle = value => String(value == null ? '' : value)
       .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
-    let meetingTitle = (() => {
-      const id = knownRundown();
-      return id ? globalThis.KunyuRehearsalPlan?.titleFor?.(id) || DEFAULT_MEETING_TITLE : DEFAULT_MEETING_TITLE;
-    })();
+    // 草稿范围在下方确定后才读本机；节目单客户端的 titleFor 也可能稍后才加载完成。
+    let meetingTitle = DEFAULT_MEETING_TITLE, titleTouched = false, titleStoreWarned = false, titleTimer = 0;
     const shownMeetingTitle = () => meetingTitle || DEFAULT_MEETING_TITLE;
     function paintMeetingTitle(syncInput = true) {
       text(el('meetingTitleLabel'), shownMeetingTitle());
@@ -65,14 +65,12 @@
       meetingTitle = cleanTitle(value);
       paintMeetingTitle();
     }
-    function persistMeetingTitle() {
+    // createRundown：只有改完（change）或交接时才给这场会分配 rundown；
+    // 边打字边分配会把临时输入当成一场新会，还会顺手写入主持人偏好。
+    function persistMeetingTitle(createRundown = false) {
       if (!knownRundown() && !meetingTitle) return true;
-      const id = planRundown();
-      const client = globalThis.KunyuRehearsalPlan;
-      if (!client?.setTitle) return true;
-      const saved = client.setTitle(id, meetingTitle);
-      if (!saved) say('会名只保留在当前页面：浏览器本地存储不可用。');
-      return saved;
+      if (createRundown) planRundown();
+      return writeStoredTitle();
     }
     function rememberHandoffTitle(plan, extraKeys = []) {
       try {
@@ -84,7 +82,7 @@
     const saveRehearsalPlan = planText => {
       try {
         const id = planRundown();
-        if (id) globalThis.KunyuRehearsalPlan?.setTitle?.(id, meetingTitle);
+        if (id) writeStoredTitle();
         if (id && planText) globalThis.KunyuRehearsalPlan?.save(id, '', JSON.parse(planText));
         return id;
       } catch (_) { return ''; }
@@ -230,16 +228,77 @@
       } catch (_) { return ''; }
     }
     let boundScope=standalone ? draftScope() : '';
+    /* #708 会名本机存储：按「当前草稿范围 + 本标签页」分桶，不同标签页/不同场互不覆盖；
+       rundown 存在时再写一份 rundown 会名键（rehearsal-plan-client 的 TITLES），恢复时以它为准。
+       会名不进 {schema,cues}：服务端 plan_sha256 只该由节目单内容变化引起。 */
+    const TITLE_DRAFT = 'kunyu.kickoff.meeting-title.v1';
+    const titleTab = (() => {
+      try {
+        let tab = sessionStorage.getItem('kunyu.kickoff.tab.v1') || '';
+        if (!clientId(tab)) {
+          tab = globalThis.crypto?.randomUUID?.() || 'tab-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+          sessionStorage.setItem('kunyu.kickoff.tab.v1', tab);
+        }
+        return tab;
+      } catch (_) { return ''; }
+    })();
+    const titleScope = () => JSON.stringify([draftScope(), titleTab]);
+    const titleDrafts = () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem(TITLE_DRAFT) || 'null');
+        return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+      } catch (_) { return {}; }
+    };
+    function readStoredTitle() {
+      const id = knownRundown();
+      const fromRundown = id ? cleanTitle(globalThis.KunyuRehearsalPlan?.titleFor?.(id) || '') : '';
+      if (fromRundown) return fromRundown;
+      return cleanTitle(titleDrafts()[titleScope()] || '');
+    }
+    function writeStoredTitle() {
+      const title = cleanTitle(meetingTitle), id = knownRundown();
+      let saved = true;
+      if (id && globalThis.KunyuRehearsalPlan?.setTitle)
+        saved = globalThis.KunyuRehearsalPlan.setTitle(id, title) !== false && saved;
+      try {
+        const drafts = titleDrafts();
+        if (title) drafts[titleScope()] = title; else delete drafts[titleScope()];
+        const keys = Object.keys(drafts);
+        for (const key of keys.slice(0, Math.max(0, keys.length - 8))) delete drafts[key];
+        localStorage.setItem(TITLE_DRAFT, JSON.stringify(drafts));
+      } catch (_) { saved = false; }
+      if (!saved && !titleStoreWarned) {
+        titleStoreWarned = true;
+        say('会名只保留在当前页面：浏览器本地存储不可用。');
+      }
+      return saved;
+    }
+    const restoredTitle = readStoredTitle();
+    if (restoredTitle) meetingTitle = restoredTitle;
     if (titleInput) {
       if (params.has('desk') && window.parent !== window) titleInput.closest('.plan-title').hidden = true;
       titleInput.addEventListener('input', () => {
+        titleTouched = true;
         meetingTitle = String(titleInput.value || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 48);
         paintMeetingTitle(false);
+        // 不等失焦/change：刷新常常发生在输入框还有焦点时（#708）。
+        clearTimeout(titleTimer);
+        titleTimer = setTimeout(() => {
+          titleTimer = 0;
+          writeStoredTitle();
+          if (standalone) storeDraft();
+        }, 250);
       });
       titleInput.addEventListener('change', () => {
+        titleTouched = true;
         setMeetingTitle(titleInput.value);
-        persistMeetingTitle();
-        if (standalone) storeDraft();
+        const hadRundown = !!knownRundown();
+        persistMeetingTitle(true);
+        if (standalone) {
+          // 首次改名会给这场会分配 rundown，草稿范围随之变化：先重新绑定再存草稿。
+          if (!hadRundown && knownRundown()) boundScope = draftScope();
+          storeDraft();
+        }
       });
     }
     // 与草稿一起持久化本场「模拟上屏」与彩排记录，刷新后恢复并给提示（#215）。
@@ -285,6 +344,7 @@
       }
     }
     function flushDraft() {
+      if(titleTimer) {clearTimeout(titleTimer);titleTimer=0;writeStoredTitle();}
       if(draftTimer || pendingDecks.size) storeDraft();
     }
     function restoreDraft() {
@@ -994,7 +1054,18 @@
     }
     if (resumedFromBack) say('已从议程彩排返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
     restoreDraft();
+    // 会话草稿里的标题可能比本机会名旧：恢复后以本机存储为准（rundown 键 > 标题草稿）。
+    if (!titleTouched) {
+      const keptTitle = readStoredTitle();
+      if (keptTitle && keptTitle !== meetingTitle) setMeetingTitle(keptTitle);
+    }
     paintMeetingTitle();
+    // 节目单客户端可能晚于本页启动加载完成：晚到后再补一次，但不覆盖用户正在输入的值。
+    planClientReady.then(client => {
+      if (!client || titleTouched) return;
+      const keptTitle = readStoredTitle();
+      if (keptTitle && keptTitle !== meetingTitle) setMeetingTitle(keptTitle);
+    });
     render();
     if (standalone && !params.get('meeting_key')) {
       const current = () => JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || 'null');
