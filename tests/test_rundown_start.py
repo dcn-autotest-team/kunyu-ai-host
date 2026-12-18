@@ -33,6 +33,20 @@ def digest(plan):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def masked_digest(data):
+    """Capability payload digest with the one-use tokens masked."""
+    data = dict(data)
+    data["start_token"] = data["attempt_id"] = "<masked>"
+    raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+# Captured from this fixture before owner registration existed. With no registry
+# present the capability payloads must stay byte-identical.
+WEBRTC_CAPABILITY_SHA = "bd83228b2b514f4270902904418421fa442a373a3521a489fe46e5f020bb9f28"
+LOWBAND_CAPABILITY_SHA = "74c23863da3b5b54140fc8e3c87113ca8f875ef887ebb7ccf41a2164f9a67c18"
+
+
 class OpeningTest(unittest.IsolatedAsyncioTestCase):
     def patched(self, cm):
         value = cm.start()
@@ -588,3 +602,91 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.submit(post))[0], 409)
         self.assertEqual((await self.check(h))["reason"], "voice_unverified")
         self.assert_idle()
+
+    def authorizations(self, *records):
+        folder = self.path.parent / "voice-seeds"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "owner-authorizations.json"
+        path.write_text(json.dumps(dict(authorizations=list(records))))
+        return path
+
+    def authorization(self, **changes):
+        record = dict(voice="zh_spark_yanglan", authorized_by="owner",
+                      at="2026-12-18T00:00:00Z", reason="owner decision 2026-12-18",
+                      scope="formal_host")
+        record.update(changes)
+        return record
+
+    async def test_owner_registered_uploaded_voice_opens_formally(self):
+        name = "zh_spark_yanglan"
+        self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")]
+        self.authorizations(self.authorization())
+        self.session.opt.REF_FILE = self.session.opt.programme_voice = name
+        self.plan["stage_host"]["voice"] = name
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        with patch.object(api.logger, "info") as info:
+            d = await self.check()
+            self.assertTrue(d["ready"], d)
+            info.assert_any_call("[VOICE] owner authorized voice=%s by=%s at=%s",
+                                 name, "owner", "2026-12-18T00:00:00Z")
+        post, _ = await self.ticket()
+        status, result = await self.submit(post)
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["data"]["stage_confirmed"])
+        self.assertEqual(self.runner.capture, "none")
+
+    async def test_other_uploaded_voices_stay_restricted_without_their_own_record(self):
+        self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")
+            for name in ("zh_spark_yanglan", "yanwh", "zh_spark_nezha", "clone_x")]
+        self.authorizations(self.authorization())
+        self.assertEqual(api.voice_source(self.catalog, "zh_spark_yanglan"), "owner-authorization")
+        for name in ("yanwh", "zh_spark_nezha", "clone_x"):
+            with self.assertRaises(api.Refused) as raised:
+                api.voice_source(self.catalog, name)
+            self.assertEqual(str(raised.exception), "voice_restricted")
+        for version, name in enumerate(("yanwh", "zh_spark_nezha"), 1):
+            self.session.opt.REF_FILE = self.session.opt.programme_voice = name
+            self.plan["stage_host"]["voice"] = name
+            await self.save(version)
+            self.params.update(plan_version=str(version + 1), plan_sha256=digest(self.plan))
+            self.assertEqual((await self.check())["reason"], "voice_restricted")
+        self.assert_idle()
+
+    async def test_owner_registry_corrupt_incomplete_or_mismatched_never_grants(self):
+        name = "zh_spark_yanglan"
+        self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")]
+        path = self.path.parent / "voice-seeds" / "owner-authorizations.json"
+        path.parent.mkdir(parents=True)
+        missing_voice = {k: v for k, v in self.authorization().items() if k != "voice"}
+        cases = (None, "not-json", json.dumps({}), json.dumps(dict(authorizations="x")),
+                 json.dumps(dict(authorizations=[{**self.authorization(), "voice": "zh_spark_other"}])),
+                 json.dumps(dict(authorizations=[missing_voice])),
+                 json.dumps(dict(authorizations=[self.authorization(scope="rehearsal")])),
+                 json.dumps(dict(authorizations=[self.authorization(authorized_by="")])),
+                 json.dumps(dict(authorizations=[self.authorization(reason="  ")])),
+                 json.dumps(dict(authorizations=[self.authorization(at=None)])),
+                 json.dumps(dict(authorizations=[self.authorization(at="not-a-date")])),
+                 json.dumps(dict(authorizations=[self.authorization(), self.authorization()])))
+        for data in cases:
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(data)
+            with self.assertRaises(api.Refused) as raised:
+                api.voice_source(self.catalog, name)
+            self.assertEqual(str(raised.exception), "voice_restricted")
+        path.unlink()
+        path.mkdir()  # an unreadable path must never fail open
+        with self.assertRaises(api.Refused):
+            api.voice_source(self.catalog, name)
+        path.rmdir()
+        path.write_text(json.dumps(dict(authorizations=[self.authorization()])))
+        self.assertEqual(api.voice_source(self.catalog, name), "owner-authorization")
+
+    async def test_capability_payloads_unchanged_without_owner_registry(self):
+        self.assertFalse((self.path.parent / "voice-seeds" / "owner-authorizations.json").exists())
+        self.assertEqual(masked_digest(await self.check()), WEBRTC_CAPABILITY_SHA)
+        self.state.set_stage_online(False)
+        self.frame_source.observe(np.zeros((360, 640, 3), dtype=np.uint8))
+        self.assertEqual(masked_digest(await self.check()), LOWBAND_CAPABILITY_SHA)
