@@ -1,0 +1,11 @@
+{
+  "authorizations": [
+    {
+      "voice": "zh_spark_yanglan",
+      "authorized_by": "owner",
+      "at": "2026-12-18T00:00:00Z",
+      "reason": "owner decision 2026-12-18",
+      "scope": "formal_host"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ No lease acquisition, reservation adoption, input capture, media creation or
 legacy start fallback. An attempt id is a read receipt, never a write token.
 """
 import asyncio
+import datetime
 import hashlib
 import json
 import os
@@ -80,11 +81,48 @@ def read_plan(record, expected, *, fixed_opening=True):
     return plan, agenda, serialized, approved
 
 
+AUTHORIZATION_FILE = Path("voice-seeds", "owner-authorizations.json")
+
+
+def _authorization_path():
+    return data_root(Path(__file__).resolve().parents[1] / "data") / AUTHORIZATION_FILE
+
+
+def owner_authorization(voice, *, log=False):
+    """Explicit owner registration: exact voice, formal_host scope, full provenance.
+
+    Advertised names, descriptions and deployment seeds never grant this. A
+    missing, unreadable, corrupt or ambiguous registry grants nothing.
+    """
+    if not isinstance(voice, str) or not voice.strip():
+        return None
+    try:
+        payload = json.loads(_authorization_path().read_text(encoding="utf-8"))
+        records = payload["authorizations"]
+        if not isinstance(records, list):
+            return None
+        matched = [r for r in records if isinstance(r, dict) and r.get("voice") == voice]
+        if len(matched) != 1:
+            return None
+        item = matched[0]
+        by, at, reason = (item.get(k) for k in ("authorized_by", "at", "reason"))
+        if (item.get("scope") != "formal_host"
+                or not all(isinstance(v, str) and v.strip() for v in (by, at, reason))):
+            return None
+        datetime.datetime.fromisoformat(at.strip().replace("Z", "+00:00"))
+        if log:
+            logger.info("[VOICE] owner authorized voice=%s by=%s at=%s", voice, by, at)
+        return item
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+
+
 def voice_source(catalogue, voice):
     """Match the provider's preset/upload distinction, never display text.
 
     Curated uploads also need an independent deployment seed record. Neither
-    the advertised name nor free-form uploaded metadata grants permission.
+    the advertised name nor free-form uploaded metadata grants permission; only
+    an explicit owner registration for this exact voice replaces that refusal.
     """
     if (not isinstance(catalogue, dict) or not isinstance(catalogue.get("voices"), list)
             or not isinstance(catalogue.get("uploaded_voices"), list)):
@@ -109,6 +147,8 @@ def voice_source(catalogue, voice):
     # See scripts/seed_{aishell,fleurs}_voices.py and web/manage.html.
     source = re.fullmatch(r"consent_seed_(aishell|fleurs)_[0-9]+", consent)
     if not source:
+        if owner_authorization(voice, log=True) is not None:
+            return "owner-authorization"
         raise Refused("voice_restricted")
     try:
         folder = data_root(Path(__file__).resolve().parents[1] / "data") / "voice-seeds"
@@ -250,7 +290,9 @@ def observe(app, owner, expected, plan, first, *, dispatch=False):
             or voice != getattr(opt, "programme_voice", None)
             or fixed and fixed != voice or loaded and loaded != voice):
         raise Refused("host_changed")
-    if voice.casefold().startswith("zh_spark_") or voice.casefold() in {"zh_f5_basic", "yanwh", "lele"}:
+    if (voice.casefold().startswith("zh_spark_")
+            or voice.casefold() in {"zh_f5_basic", "yanwh", "lele"}) \
+            and owner_authorization(voice) is None:
         raise Refused("voice_restricted")
     base = str(getattr(app.get("opt"), "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
     if not base or str(getattr(opt, "TTS_SERVER", base) or base).rstrip("/") != base:
