@@ -14,6 +14,35 @@
         } catch (err) { notice.textContent = '未载入交接节目单：' + err.message; }
         details.open = true;
     }
+    // Private bridge key never travels in HTTP or carries API authorization.
+    const templateBridge = Array.from(crypto.getRandomValues(new Uint32Array(4)), n=>n.toString(16).padStart(8,'0')).join('');
+    if(frame){
+        const url=new URL(frame.src,location.href);
+        const fragment=new URLSearchParams(url.hash.slice(1));
+        fragment.set('template_bridge',templateBridge);
+        url.hash=fragment.toString();
+        frame.src=url.href;
+    }
+    async function readTemplate(event){
+        const port=event.ports[0], {bridge,id}=event.data;
+        const child=new URL(frame.src,location.href), target=new URL('./meeting-agenda.html',location.href);
+        if(!port||event.origin!=='null'||!details.open||bridge!==templateBridge||
+           child.origin!==target.origin||child.pathname!==target.pathname||child.searchParams.get('embedded')!=='1'||
+           !(id===null||typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))){
+            port?.close();
+            return;
+        }
+        try{
+            const credential=window.KunyuControlToken?.get?.();
+            const r=await fetch('./api/templates'+(id===null?'':'/'+id),{
+                cache:'no-store',credentials:'same-origin',headers:credential?{'X-Control-Token':credential}:{}
+            });
+            const body=await r.json().catch(()=>null);
+            if(!r.ok||body?.code!==0)port.postMessage({ok:false,status:r.status});
+            else port.postMessage({ok:true,data:body.data});
+        }catch(_){port.postMessage({ok:false});}
+        finally{port.close();}
+    }
     function send(data) {
         // The frame has an opaque origin; the target window is the fixed sandboxed child.
         frame?.contentWindow?.postMessage(data, '*');
@@ -125,6 +154,7 @@
     window.addEventListener('message', event => {
         if (!frame || event.source !== frame.contentWindow || !event.data) return;
         const data = event.data;
+        if(data.type==='kunyu-agenda-template-read'){void readTemplate(event);return;}
         if (data.type === 'kunyu-agenda-height') applyHeight(data.height);
         if (data.type === 'kunyu-agenda-tts') forwardTts(data);
         if (data.type === 'kunyu-agenda-tts-cancel') {

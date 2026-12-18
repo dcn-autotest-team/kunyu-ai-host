@@ -68,7 +68,32 @@
         try { Promise.resolve(globalThis.KunyuRehearsalPlan?.flush?.()).then(run, run); } catch (_) { run(); }
         setTimeout(run, 700); // 服务端不可达时不阻塞跳转
     };
-    const agendaMount = initialCues => ({ createController, initialCues, liveReady,
+    const templateError=status=>new Error(status===401||status===403
+        ?'无权限读取我的模板，内置示例仍可使用。':'我的模板暂不可用，原节目单未更改。');
+    async function loadTemplate(id=null){
+        if(embedded){
+            const bridge=new URLSearchParams(location.hash.slice(1)).get('template_bridge');
+            if(!bridge)throw templateError();
+            return new Promise((resolve,reject)=>{
+                const {port1,port2}=new MessageChannel();
+                const done=(result)=>{
+                    clearTimeout(timer);port1.close();
+                    if(result?.ok)resolve(result.data);else reject(templateError(result?.status));
+                };
+                const timer=setTimeout(()=>done(),6000);
+                port1.onmessage=e=>done(e.data);
+                window.parent.postMessage({type:'kunyu-agenda-template-read',bridge,id},'*',[port2]);
+            });
+        }
+        const credential=window.KunyuControlToken?.get?.();
+        const r=await fetch('./api/templates'+(id===null?'':'/'+id),{
+            cache:'no-store',credentials:'same-origin',headers:credential?{'X-Control-Token':credential}:{}
+        });
+        const body=await r.json().catch(()=>null);
+        if(!r.ok||body?.code!==0)throw templateError(r.status);
+        return body.data;
+    }
+    const agendaMount = initialCues => ({ createController, initialCues, liveReady, loadTemplate,
         onPlanChange: () => {
             if (!embedded) window.KunyuMeetingFlow?.refreshPlan?.();
             // 组件保持无网络代码：plan 变更由页面 debounce 保存到服务端（内嵌编导台由父页负责）。
@@ -1191,7 +1216,7 @@
                         sessionStorage.removeItem('kunyu.meeting-agenda.incoming');
                     } catch (_) { fragment = ''; }
                 } else if (location.hash.startsWith('#plan=')) {
-                    fragment = location.hash.slice(6);
+                    fragment = new URLSearchParams(location.hash.slice(1)).get('plan') || '';
                 } else if (pageParams.get('from') && localMatches) {
                     /* 流程条“上一步”从编导台回来：按本标签页的交接单恢复议程，不退回默认模板。 */
                     try {
@@ -1200,7 +1225,7 @@
                     } catch (_) { fragment = ''; }
                 }
                 // #plan= 是地址栏里的编码串，其余来源（sessionStorage）都是原始 JSON，不能再解码一次。
-                const planText = fragment && location.hash.startsWith('#plan=') ? decodeURIComponent(fragment) : fragment;
+                const planText = fragment;
                 let initialCues = planText ? KunyuKickoffCore.importPlan(planText) : undefined;
                 let serverVersion = 0;
                 // 没有指定场次时才可用默认范例。指定场次恢复失败时不挂载编辑器，
