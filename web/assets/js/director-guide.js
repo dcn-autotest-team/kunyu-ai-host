@@ -645,7 +645,7 @@
         }
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
         if(r.fatal)throw Error(r.reason);
-        if(r.ok&&!directorSurfaceHint(s)&&(lowbandStage(s)||(validScreen(s)&&directorFrameFresh(s)))){
+        if(r.ok&&(lowbandStage(s)||(!directorSurfaceHint(s)&&validScreen(s)&&directorFrameFresh(s)))){
           if(!t.receipt)t.receipt=r.clock;
           if(t.receipt!==r.clock)throw Error('大屏播放源已更换，未开会。');
           await capability();
