@@ -3898,12 +3898,12 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    if(upload){upload.disabled=!st.writable||!!rundownProblem;if(upload.previousElementSibling)upload.previousElementSibling.disabled=upload.disabled}
    if(!st.writable||rundownProblem){$('apply').disabled=true;$('applyHint').textContent=rundownProblem?'请先重新交接节目单':'需先接管播控'}
    else if(['需先接管播控','请先重新交接节目单'].includes($('applyHint').textContent))$('applyHint').textContent='';
-  paintTakeReason(liveTakeReason());
+  paintTakeReason(liveTakeReason(hiddenMaterial));
    if(deckEditorMounted)KunyuDecks.refreshAction();
  }
 /* #699：租约/节目单/安全画面/「待播与播出一致」四种禁用各自一句原因；头像链路由
    avatarProfileHint 负责说明，这里不重复。 */
-function liveTakeReason(){
+function liveTakeReason(hiddenMaterial){
   const b=$('take');
   if(!b.disabled||takeIssue?.mode==='avatar')return '';
   if(takeBusy)return '正在上屏，等待大屏确认';
@@ -3912,7 +3912,7 @@ function liveTakeReason(){
   if(rundownProblem)return '请先重新交接节目单';
   if(rehearsalSafe())return '播出在安全画面，恢复后才能上屏';
   const state=KunyuRehearsal.state||{},g=state.graphic||{};
-  if(g.preview?.kind==='material')return '资料已提交，大屏恢复后再核对';
+  if(hiddenMaterial)return '当前画面不支持资料上屏';
   return !newScenePending(state)&&!graphicTakeReady(g.preview,g.program)?'待播与播出一致，无需再上屏':'';
 }
  function render(state){

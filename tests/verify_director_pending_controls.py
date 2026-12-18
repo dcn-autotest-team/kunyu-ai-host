@@ -48,7 +48,14 @@ class PendingControls(unittest.TestCase):
                 with self.subTest(viewport=f"{width}x{height}"):
                     self.check_viewport(browser, width, height)
 
-    def check_viewport(self, browser, width, height):
+    def test_graphic_receipt_recovery_and_holding(self):
+        executable = os.environ.get("KUNYU_TEST_CHROMIUM")
+        with sync_playwright() as pw, pw.chromium.launch(**({"executable_path": executable} if executable else {})) as browser:
+            for outcome in ("disconnected", "wrong-revision", "holding"):
+                with self.subTest(outcome=outcome):
+                    self.check_viewport(browser, 390, 844, outcome)
+
+    def check_viewport(self, browser, width, height, outcome="confirmed"):
         p = browser.new_page(viewport={"width": width,"height": height}, has_touch=width<=600)
         actions, errors = [], []
         p.on("pageerror", lambda err: errors.append(str(err)))
@@ -64,6 +71,10 @@ class PendingControls(unittest.TestCase):
                      program={**deepcopy(shot),"prev":[]},preview=deepcopy(shot),graphic={"preview":material},
                      audio={"muted":False},captions={"visible":True},meeting={"instance_id":"test-live"},
                      display={},avatar={"desired":"disconnected","conn":"idle"})
+
+        if outcome == "holding":
+            state["program"] = {"scene":"holding","data":{},"prev":[]}
+            state["preview"] = {"scene":"holding","data":{}}
 
         def mock(route):
             req=route.request
@@ -91,7 +102,12 @@ class PendingControls(unittest.TestCase):
                 req_data=req.post_data_json
                 assert req_data["revision"]==state["revision"] and req_data["graphic"]["id"]==material["id"]
                 actions.append("verify")
-                return route.fulfill(json={"code":0,"data":{"confirmed":True,"revision":state["revision"]}})
+                receipt = {"confirmed":True,"revision":state["revision"]}
+                if outcome == "disconnected":
+                    receipt.update(confirmed=False, reason="stage_disconnected")
+                elif outcome == "wrong-revision":
+                    receipt["revision"] -= 1
+                return route.fulfill(json={"code":0,"data":receipt})
             if path.startswith("/api/"):
                 return route.fulfill(json={"code":0,"data":{}})
             file=WEB/path.lstrip("/")
@@ -106,6 +122,14 @@ class PendingControls(unittest.TestCase):
         # Lease setup is controlled; the two actual UI clicks below send the tested actions.
         p.evaluate("KunyuRehearsal.acquire()")
         take=p.locator("#take")
+        if outcome == "holding":
+            expect(take).to_be_disabled()
+            expect(p.locator("#takeReason")).to_have_text("当前画面不支持资料上屏")
+            expect(p.locator("#takeOutcome")).to_be_hidden()
+            self.assertEqual(actions, ["lease_acquire"])
+            self.assertEqual(errors, [])
+            p.close()
+            return
         expect(take).to_be_enabled()
         take.click()
         expect(take).to_have_text("核对状态")
@@ -123,10 +147,24 @@ class PendingControls(unittest.TestCase):
             self.assertGreaterEqual(pending["groupGap"],16,pending)
         self.assertEqual(actions,["lease_acquire","graphic_take"])
         take.click()
-        expect(p.locator("#message")).to_have_text("资料已确认上屏")
-        expect(take).to_be_disabled()
+        if outcome != "confirmed":
+            hints = {
+                "disconnected": "大屏未连接，资料尚未确认。",
+                "wrong-revision": "大屏仍未确认显示，请核对现场画面。",
+            }
+            expect(p.locator("#takeOutcome")).to_contain_text(hints[outcome])
+            expect(take).to_be_enabled()
+            expect(take).to_have_text("核对状态")
+            expect(p.locator("#takeReason")).to_be_hidden()
+            self.assertNotEqual(p.locator("#message").text_content(), "资料已确认上屏")
+        else:
+            expect(p.locator("#message")).to_have_text("资料已确认上屏")
+            expect(p.locator("#takeOutcome")).to_be_hidden()
+            expect(take).to_be_disabled()
+            expect(p.locator("#takeReason")).to_have_text("待播与播出一致，无需再上屏")
         self.assertEqual(actions,["lease_acquire","graphic_take","verify"])
         self.assertEqual(errors,[])
+        p.close()
 
 
 if __name__=="__main__":
