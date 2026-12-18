@@ -13,7 +13,7 @@
       if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
       return new Promise(resolve => {
         const script = document.createElement('script');
-        script.src = './assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&pair=1';
+        script.src = './assets/js/rehearsal-plan-client.js?v=20261218-title-write-fallback&pair=1';
         script.defer = true;
         script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
         script.onerror = () => resolve(null);

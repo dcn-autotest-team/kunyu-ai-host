@@ -139,6 +139,55 @@ class BlockedStorage(unittest.TestCase):
                 scoped = {k: v for k, v in stored["session"].items() if k.startswith(SESSION_TITLE)}
                 self.assertEqual(sorted(scoped.values()), ["北区模拟会议", "南区复盘会"], scoped)
 
+    def test_failed_rename(self):
+        for width, height in ((390, 844), (1366, 768)):
+            with self.subTest(width=width):
+                p = self.page_at(width, height, """(() => {
+                    const set = Storage.prototype.setItem;
+                    Storage.prototype.setItem = function(key, value) {
+                        if (this === localStorage && sessionStorage.getItem('title-test-block') &&
+                            key.startsWith('kunyu.rundown-title.v1.')) {
+                            throw new DOMException('blocked', 'QuotaExceededError');
+                        }
+                        return set.call(this, key, value);
+                    };
+                })()""")
+                title_key = 'kunyu.rundown-title.v1.existing-a'
+                self.open_kickoff(p, '?rundown=existing-a&edit=1')
+                p.evaluate("(key) => localStorage.setItem(key, '北区旧名')", title_key)
+                p.reload()
+                expect(p.locator('#meetingTitleLabel')).to_have_text('北区旧名')
+                p.evaluate("() => sessionStorage.setItem('title-test-block', '1')")
+                p.locator('#plan-title').fill('北区新名')
+                p.locator('#plan-title').press('Tab')
+                p.wait_for_function("sessionStorage.getItem('kunyu.meeting-agenda.title.v1.existing-a') === '北区新名'")
+                self.handoff_to_agenda(p)
+                expect(self.title(p)).to_have_text('本场：北区新名')
+                p.reload()
+                expect(self.title(p)).to_have_text('本场：北区新名')
+                self.assertEqual(p.evaluate('(key) => localStorage.getItem(key)', title_key), '北区旧名')
+                p.goto(AGENDA + '?rundown=other&rehearsal=1')
+                p.wait_for_function('!!window.KunyuRehearsalPlan')
+                expect(self.title(p)).to_be_hidden()
+                # Another tab never sees this tab's fallback.
+                other = p.context.new_page()
+                self.addCleanup(other.close)
+                other.route('**/*', self.serve)
+                other.goto(AGENDA + '?rundown=existing-a&rehearsal=1')
+                expect(self.title(other)).to_have_text('本场：北区旧名')
+                other.evaluate("(key) => localStorage.setItem(key, '外部已保存')", title_key)
+                p.goto(AGENDA + '?rundown=existing-a&rehearsal=1')
+                expect(self.title(p)).to_have_text('本场：外部已保存')
+                # Recovery must publish normal local updates again.
+                p.evaluate("() => sessionStorage.removeItem('title-test-block')")
+                self.open_kickoff(p, '?rundown=existing-a&edit=1')
+                p.locator('#plan-title').fill('本机已恢复')
+                p.locator('#plan-title').press('Tab')
+                self.handoff_to_agenda(p)
+                expect(self.title(p)).to_have_text('本场：本机已恢复')
+                other.reload()
+                expect(self.title(other)).to_have_text('本场：本机已恢复')
+
     def test_both_storages_blocked_warn_before_handoff(self):
         p = self.page_at(390, 844, BLOCK_BOTH)
         p.goto(KICKOFF + "?edit=1")
