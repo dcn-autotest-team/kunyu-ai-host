@@ -1,5 +1,6 @@
 """Offline real registry/sqlite/runner. Fake stage telemetry; no hardware or remote calls."""
 import asyncio
+import datetime
 import hashlib
 import json
 import os
@@ -68,6 +69,9 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.runner = runner.HostRunner()
         self.patched(patch.object(runner, "runner", self.runner))
         self.patched(patch.object(brain, "MINUTES_DIR", root))
+        # 音色授权审计只写本用例临时目录：任何用例都不碰仓库 logs/。
+        self.audit_log = root / "logs" / "voice-auth-audit.log"
+        self.patched(patch.object(api, "AUDIT_FILE", self.audit_log))
         self.patched(patch.object(brain.llm_pool, "get_pool", return_value=None))
         self.patched(patch.object(brain.vocab, "set_active_meeting"))
         self.patched(patch.object(brain.trace, "begin_meeting"))
@@ -617,6 +621,12 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         record.update(changes)
         return record
 
+    def audit_rows(self):
+        if not self.audit_log.exists():
+            return []
+        return [json.loads(line) for line in
+                self.audit_log.read_text(encoding="utf-8").splitlines()]
+
     async def test_owner_registered_uploaded_voice_opens_formally(self):
         name = "zh_spark_yanglan"
         self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")]
@@ -625,11 +635,14 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.plan["stage_host"]["voice"] = name
         await self.save(1)
         self.params.update(plan_version="2", plan_sha256=digest(self.plan))
-        with patch.object(api.logger, "info") as info:
+        with patch.object(api.logger, "warning") as warning:
             d = await self.check()
             self.assertTrue(d["ready"], d)
-            info.assert_any_call("[VOICE] owner authorized voice=%s by=%s at=%s",
-                                 name, "owner", "2026-12-18T00:00:00Z")
+            warning.assert_any_call("[VOICE-AUTH] owner authorized voice=%s scope=%s by=%s at=%s",
+                                    name, "formal_host", "owner", "2026-12-18T00:00:00Z")
+        rows = self.audit_rows()
+        self.assertGreaterEqual(len(rows), 1)
+        self.assertEqual(rows[0]["voice"], name)
         post, _ = await self.ticket()
         status, result = await self.submit(post)
         self.assertEqual(status, 200, result)
@@ -683,6 +696,79 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         path.rmdir()
         path.write_text(json.dumps(dict(authorizations=[self.authorization()])))
         self.assertEqual(api.voice_source(self.catalog, name), "owner-authorization")
+
+    async def test_owner_authorization_audit_is_one_json_line_per_hit(self):
+        name = "zh_spark_yanglan"
+        self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")]
+        self.authorizations(self.authorization())
+        with patch.object(api.logger, "warning") as warning:
+            for _ in range(2):
+                self.assertEqual(api.voice_source(self.catalog, name), "owner-authorization")
+        self.assertEqual(warning.call_count, 2)
+        rows = self.audit_rows()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(set(row), {"voice", "authorized_by", "at", "reason", "scope",
+                                        "ts", "pid"})
+            self.assertEqual(row["voice"], name)
+            self.assertEqual(row["scope"], "formal_host")
+            self.assertEqual(row["authorized_by"], "owner")
+            self.assertEqual(row["at"], "2026-12-18T00:00:00Z")
+            self.assertEqual(row["reason"], "owner decision 2026-12-18")
+            stamp = datetime.datetime.fromisoformat(row["ts"].replace("Z", "+00:00"))
+            self.assertIsNotNone(stamp.tzinfo)
+            self.assertLess(abs((datetime.datetime.now(datetime.timezone.utc)
+                                 - stamp).total_seconds()), 60)
+            self.assertIsInstance(row["pid"], int)
+            self.assertGreater(row["pid"], 0)
+            self.assertNotIn(str(self.path.parent), json.dumps(row, ensure_ascii=False))
+
+    async def test_voice_without_owner_record_writes_no_audit_line(self):
+        name = "zh_spark_yanglan"
+        self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")]
+        registry = self.path.parent / "voice-seeds" / "owner-authorizations.json"
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        for data in (None, "not-json",
+                     json.dumps(dict(authorizations=[self.authorization(scope="rehearsal")]))):
+            if data is None:
+                registry.unlink(missing_ok=True)
+            else:
+                registry.write_text(data)
+            with self.assertRaises(api.Refused) as raised:
+                api.voice_source(self.catalog, name)
+            self.assertEqual(str(raised.exception), "voice_restricted")
+        for other in ("yanwh", "zh_spark_nezha"):
+            catalogue = dict(self.catalog,
+                             uploaded_voices=[dict(name=other, consent="consent_v1_10")])
+            with self.assertRaises(api.Refused) as raised:
+                api.voice_source(catalogue, other)
+            self.assertEqual(str(raised.exception), "voice_restricted")
+        self.assertFalse(self.audit_log.exists())
+
+    async def test_audit_write_failure_keeps_opening_and_warning(self):
+        name = "zh_spark_yanglan"
+        self.catalog["uploaded_voices"] = [dict(name=name, consent="consent_v1_10")]
+        self.authorizations(self.authorization())
+        # 用普通文件占住 logs/：mkdir 与 O_APPEND 必失败，不依赖 chmod 语义。
+        self.audit_log.parent.write_text("not a directory")
+        with patch.object(api.logger, "warning") as warning, \
+                patch.object(api.logger, "error") as error:
+            self.assertEqual(api.voice_source(self.catalog, name), "owner-authorization")
+            warning.assert_called_once_with(
+                "[VOICE-AUTH] owner authorized voice=%s scope=%s by=%s at=%s",
+                name, "formal_host", "owner", "2026-12-18T00:00:00Z")
+            self.assertEqual(error.call_count, 1)
+            self.session.opt.REF_FILE = self.session.opt.programme_voice = name
+            self.plan["stage_host"]["voice"] = name
+            await self.save(1)
+            self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+            post, _ = await self.ticket()
+            status, result = await self.submit(post)
+            self.assertEqual(status, 200, result)
+            self.assertTrue(result["data"]["stage_confirmed"])
+            self.assertGreaterEqual(warning.call_count, 2)
+        self.assertEqual(self.runner.capture, "none")
+        self.assertFalse(self.audit_log.exists())
 
     async def test_capability_payloads_unchanged_without_owner_registry(self):
         self.assertFalse((self.path.parent / "voice-seeds" / "owner-authorizations.json").exists())
