@@ -1100,8 +1100,7 @@
   function fullMode(value){
     if(busy)return;
     stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();
-      try{sessionStorage.setItem(deskSeenKey(),'1')}catch(_){}
-      if($('rundownFold'))$('rundownFold').open=true;}
+      try{sessionStorage.setItem(deskSeenKey(),'1')}catch(_){}}
     if(!value){
       if(mounted&&!onAir())step='ready';
       if(!$('diagView').hidden)closeDiag();
