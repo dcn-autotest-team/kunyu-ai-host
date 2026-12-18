@@ -3,12 +3,13 @@
 (() => {
   'use strict';
   if(!guidedEntry)return;
+  const fullNav=document.querySelector('.rail');
   const desk=document.createElement('section');
   desk.id='directorGuide';
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
     '<div class="dg-head"><div><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
-      '<div class="dg-head-tools"><span id="guideSafety"></span><span id="guideExit"></span></div></div>'+
+      '<div class="dg-head-tools"><span id="guideSafety"></span></div></div>'+
     '<div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div>'+
     '<div class="dg-card"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p>'+
       '<div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
@@ -1001,7 +1002,7 @@
       else if(panic.parentNode!==panicParent)panicParent.insertBefore(panic,panicNext?.parentNode===panicParent?panicNext:null);
     }
     const modeLabel=mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排';
-    const tools=full?$('guideExit'):$('guideMode').parentElement;
+    const tools=full?fullNav:$('guideMode').parentElement;
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
     // 返回按钮写的是它真正回到的那张卡的标题，不再新造页面名。

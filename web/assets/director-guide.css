@@ -4,12 +4,10 @@ body[data-guide]{padding-left:0;--dg-max:660px}
 body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding-bottom:150px}
 body[data-guide] header,body[data-guide] .rail,
 body[data-guide] :is(.kon-launcher,.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
-#directorGuide [hidden],#directorGuide.dg-full > :not(.dg-head):not(#guideDevice),
-#directorGuide.dg-full :is(#guideMode,#guidePlan,#guideSafety){display:none!important}
+#directorGuide [hidden],#directorGuide.dg-full > :not(#guideDevice){display:none!important}
 #directorGuide{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
 #directorGuide :is(.dg-head,.dg-head-tools,.dg-detail-actions,.dg-listen){display:flex;align-items:center;gap:8px}
 #directorGuide .dg-head{justify-content:space-between;min-height:60px;padding:8px 0 12px}
-#directorGuide.dg-full .dg-head{justify-content:end;padding:0 0 8px}
 #guideMode{font-size:var(--kt-fs-subhead)}
 #guidePlan{display:block;color:var(--soft);font-size:var(--kt-fs-meta)}
 #directorGuide .dg-head-tools{flex:none}
@@ -59,8 +57,13 @@ body[data-guide] #guideSafety:not(:empty){
  position:fixed;top:max(8px,env(safe-area-inset-top));right:max(calc((100% - var(--dg-max))/2 + 12px),12px);z-index:42;
  border-radius:12px;background:var(--bg);
 }
-#guideModeTools,#guideExit{display:inline-flex}
-#guideExit:empty{display:none}
+#guideModeTools{display:inline-flex}
+.rail #guideAdvanced{font-size:var(--kt-fs-meta);line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.rail #guideAdvanced:focus-visible{outline:3px solid var(--live);outline-offset:-3px}
+@media(max-width:420px){
+ .rail:has(#guideAdvanced) button:not(#guideAdvanced) svg{display:none}
+ .rail:has(#guideAdvanced) .rail-label{white-space:normal}
+}
 
 #guideTitle,#guideFollowingName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #guideOwner{margin:-15px 0 15px;color:var(--soft)}
