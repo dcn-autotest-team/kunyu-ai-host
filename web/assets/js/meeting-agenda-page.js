@@ -301,12 +301,16 @@
 
 
     /* 会名只随本机 rundown 记忆（不写服务端节目单，见 rehearsal-plan-client）：换人换机不冒充同一场。
-       #711：只认当前 rundown 自己的会名键；没有就不显示，绝不回退到上一场交接的
-       sessionStorage 标题或 kickoff 草稿桶，避免切到另一场后还顶着上一场的名字。 */
+       #711：只认当前 rundown 自己的键；没有就不显示，绝不回退到上一场交接的标题或 kickoff 草稿桶。
+       #715：localStorage 不可用（隐私/配额）时，读同标签页交接留下的 rundown 专属 sessionStorage 键；
+       键里带 rundown id，因此另一场即使还有旧键也不会被借用。 */
     function showMeetingTitle() {
         if (!meetingTitleNode) return;
-        const title = String(pageRundown ? globalThis.KunyuRehearsalPlan?.titleFor?.(pageRundown) || '' : '')
-            .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+        let title = String(pageRundown ? globalThis.KunyuRehearsalPlan?.titleFor?.(pageRundown) || '' : '');
+        if (!title && pageRundown) {
+            try { title = String(sessionStorage.getItem('kunyu.meeting-agenda.title.v1.' + pageRundown) || ''); } catch (_) { /* ignore */ }
+        }
+        title = title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
         meetingTitleNode.textContent = title ? '本场：' + title : '';
         meetingTitleNode.hidden = !title;
     }

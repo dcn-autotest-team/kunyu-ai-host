@@ -80,6 +80,21 @@
         for (const key of extraKeys) sessionStorage.setItem(key, plan);
       } catch (_) { /* ignore */ }
     }
+    /* #715 交接前判断会名能否跟走：同一标签页的 sessionStorage 可用就带得走；
+       它也不可用时，只有 localStorage 能写才算安全，否则交接前明确告知会丢。 */
+    const titleHandoffRisk = () => {
+      if (!meetingTitle) return '';
+      try {
+        const probe = 'kunyu.storage-probe.v1';
+        sessionStorage.setItem(probe, '1'); sessionStorage.removeItem(probe);
+        return '';
+      } catch (_) { /* 继续试探 localStorage */ }
+      try {
+        const probe = 'kunyu.storage-probe.v1';
+        localStorage.setItem(probe, '1'); localStorage.removeItem(probe);
+        return titleStoreWarned ? '会名仅本次页面保留，交接后可能丢失。' : '';
+      } catch (_) { return '会名仅本次页面保留，交接后可能丢失。'; }
+    };
     const saveRehearsalPlan = planText => {
       try {
         const id = planRundown();
@@ -234,6 +249,8 @@
        rundown 存在时再写一份 rundown 会名键（rehearsal-plan-client 的 TITLES），恢复时以它为准。
        会名不进 {schema,cues}：服务端 plan_sha256 只该由节目单内容变化引起。 */
     const TITLE_DRAFT = 'kunyu.kickoff.meeting-title.v1';
+    // #715 同标签页交接/刷新的兜底键，按 rundown 分开，绝不跨场共用。
+    const TITLE_SESSION = 'kunyu.meeting-agenda.title.v1.';
     const titleTab = (() => {
       try {
         let tab = sessionStorage.getItem('kunyu.kickoff.tab.v1') || '';
@@ -255,15 +272,26 @@
     };
     function readStoredTitle() {
       const id = knownRundown();
-      if (id) return cleanTitle(globalThis.KunyuRehearsalPlan?.titleFor?.(id) || '');
+      if (id) {
+        const fromRundown = cleanTitle(globalThis.KunyuRehearsalPlan?.titleFor?.(id) || '');
+        if (fromRundown) return fromRundown;
+        // localStorage 不可用（隐私/配额）时，同一标签页的交接与刷新靠 rundown 专属的 sessionStorage 键。
+        try { return cleanTitle(sessionStorage.getItem(TITLE_SESSION + id) || ''); } catch (_) { return ''; }
+      }
       const drafts = titleDrafts();
       return cleanTitle(drafts[titleScope()] || drafts[legacyTitleScope()] || '');
     }
     function writeStoredTitle() {
       const title = cleanTitle(meetingTitle), id = knownRundown();
-      let saved = true;
-      if (id && globalThis.KunyuRehearsalPlan?.setTitle)
-        saved = globalThis.KunyuRehearsalPlan.setTitle(id, title) !== false && saved;
+      let saved = true, sessionSaved = true;
+      if (id) {
+        if (globalThis.KunyuRehearsalPlan?.setTitle)
+          saved = globalThis.KunyuRehearsalPlan.setTitle(id, title) !== false && saved;
+        try {
+          if (title) sessionStorage.setItem(TITLE_SESSION + id, title);
+          else sessionStorage.removeItem(TITLE_SESSION + id);
+        } catch (_) { sessionSaved = false; }
+      }
       try {
         const drafts = titleDrafts();
         if (title) drafts[titleScope()] = title; else delete drafts[titleScope()];
@@ -273,9 +301,9 @@
       } catch (_) { saved = false; }
       if (!saved && !titleStoreWarned) {
         titleStoreWarned = true;
-        say('会名只保留在当前页面：浏览器本地存储不可用。');
+        say('会名只保留在当前标签页：浏览器本地存储不可用。');
       }
-      return saved;
+      return saved || sessionSaved;
     }
     const restoredTitle = readStoredTitle();
     if (restoredTitle) meetingTitle = restoredTitle;
@@ -915,10 +943,13 @@
     async function toAgendaHandoff() {
       try {
         const plan = outgoingPlan(true);
-        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去彩排？不会上屏或开播。')) return false;
+        const risk = titleHandoffRisk();
+        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去彩排？不会上屏或开播。'
+            + (risk ? '\n' + risk : ''))) return false;
         const id = saveRehearsalPlan(plan);
         try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
         rememberHandoffTitle(plan,['kunyu.meeting-agenda.incoming']);
+        if (risk) say(risk);
         if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
         // 交接跳转前把挂起的保存发出去；服务端不可达时最多等 700ms，不阻塞进入议程页。
         leaving = true;
