@@ -125,6 +125,41 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await self.page.bring_to_front();await self.show.click('#guideNext')
         await expect(self.page.locator('#guideStatus')).to_contain_text('未覆盖')
         self.assertEqual(p.url,url);self.assertEqual(self.show.writes,[])
+    async def test_legacy_receiver_can_reopen_without_overwriting(self):
+        async def legacy(route):
+            await route.fulfill(content_type='text/html', body='<title>旧版大屏（隔离测试）</title>')
+        await self.show.context.route('**/kunyu/index.html?show_control=0', legacy)
+        await self.page.evaluate('''() => {
+          const button=document.createElement('button');button.id='qaLegacy';
+          button.textContent='测试：提前打开旧版大屏';
+          button.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(button);
+          button.onclick=()=>window.open('./index.html?show_control=0','kunyu-flow-stage');
+        }''')
+        async with self.show.context.expect_page() as found:
+            await self.page.locator('#qaLegacy').click()
+        old=await found.value
+        await old.wait_for_load_state()
+        original=old.url
+        await self.page.bring_to_front()
+        await self.show.click('#guideNext','在大屏开始会议')
+        await expect(self.page.locator('#guideStatus')).to_contain_text('旧版播控，本次未开会',timeout=4000)
+        await expect(self.page.locator('#guideNext')).to_have_text('重试大屏开场')
+        self.assertEqual(old.url,original)
+        self.assertEqual(len(self.show.context.pages),2)
+        self.assertEqual(self.show.writes,[])
+        await expect(self.page.locator('#rbStageOpen')).to_have_attribute('href','./index.html?show_control=1')
+
+        await old.close()
+        async with self.show.context.expect_page() as found:
+            await self.show.click('#guideNext','重试大屏开场')
+        stage=await found.value
+        await stage.bring_to_front()
+        await stage.wait_for_load_state()
+        await stage.wait_for_url('**/kunyu/index.html?show_control=1&*')
+        self.assertIn('show_control=1',stage.url)
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+
     async def test_window_closed_during_readiness(self):
         await self.page.evaluate("localStorage.setItem('qa-pause','1')")
         p=await self.open();await p.close()

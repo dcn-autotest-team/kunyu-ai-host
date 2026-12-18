@@ -33,7 +33,11 @@
       if(!matches(win,target.target,target.plan))return reject('大屏已切换，未开会。',true);
       const doc=win.document;
       if(target.document&&target.document!==doc)return reject('大屏已刷新，请重新开始。',true);
-      if(!win.ShowAgent?.status)return reject('观众页未加载播控，请在观众标签刷新后重试。');
+      if(!win.ShowAgent?.status){
+        if(new URL(win.location.href).searchParams.get('show_control')==='0')
+          return reject('大屏打开的是旧版播控，本次未开会。请关闭这个观众标签，再点「重试大屏开场」。',true);
+        return reject('观众页未加载播控，请在观众标签刷新后重试。');
+      }
       target.document=doc;
       const r=win.ShowAgent.status();
       if(r.viewer||r.role==='viewer')return reject('这个窗口是旁观屏，未接管其他正在使用的大屏。',true);
