@@ -63,7 +63,7 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 /* #702：桌面档「全部环节」限高滚动（议程区自带滚动条，整页不再被一张议程拉到 2.4 屏）；
    手机档仍默认折叠。 */
 @media(min-width:761px){.rundown-fold[open] .pane{max-height:min(44vh,400px);overflow:auto;overscroll-behavior:contain}}
-.template-bar select{padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--tile);color:inherit;font:inherit;max-width:min(100%,320px)}
+.template-bar select{padding:5px 8px;border:1px solid var(--line);background:var(--tile);color:inherit;max-width:min(100%,320px)}
 .safety-actions{display:inline-flex;gap:6px}
 .safety-actions button{min-width:86px;padding:5px 10px;font-size:12px;text-align:center;background:transparent;border-color:var(--line);color:var(--soft)}
 .safety-actions button:hover{border-color:var(--line);color:var(--ink)}
@@ -454,8 +454,10 @@ a:hover { color: var(--kt-red-ink); }
 .rundown-summary { color:var(--soft); font-size:12px; }
 .template-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 var(--gutter);padding:8px var(--inset);border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:13px}
 .template-bar label{color:var(--soft)}
-.template-bar input{flex:1 1 180px;min-width:0;max-width:360px;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--tile);color:inherit;font:inherit}
-.template-bar button{padding:5px 10px;font-size:13px}
+.template-bar input{flex:1 1 180px;min-width:0;max-width:360px;padding:5px 8px;border:1px solid var(--line);background:var(--tile);color:inherit}
+.template-bar :is(select,input,button){min-height:44px;border-radius:8px;font:inherit}
+.template-bar button{padding:5px 10px}
+@media(max-width:820px){.template-bar :is(select,input,button){font-size:16px}}
 .template-bar small{margin-left:auto;color:var(--soft);font-size:12px}
 .template-bar small[data-tone=ok]{color:var(--kt-red-ink)}
 .template-bar small[data-tone=error]{color:var(--live)}
