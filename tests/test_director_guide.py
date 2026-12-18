@@ -50,8 +50,9 @@ BLOCK_MEDIA = """(() => {
 
 
 class Show:
-    def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None):
+    def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None, rollback=False):
         self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
+        self.rollback = rollback
         self.done, self.index, self.rev, self.actor = False, 0, 17, ACTOR
         self.stage_online = self.output_muted = False
         self.errors, self.writes = [], []
@@ -71,6 +72,8 @@ class Show:
                          control_run=CONTROL, expires_at=int(time.time() * 1000) + 290000)
         running = dict(rundown_id=RUN, cue_id=ACTIVE[self.index]['id']) if active else {}
         scene = dict(scene='avatar_live', data=running)
+        if self.rollback:
+            scene['prev'] = [dict(scene='holding', data={})]
         preview = dict(scene='lower_third', data={'name': '待播嘉宾'}) if self.fault == 'pending' else scene
         online = (active or self.fault in ('pending', 'healthy','start','start-timeout')) and not self.disconnected
         return dict(
@@ -947,7 +950,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await update(dict(video=dict(paused=False,presented=True,width=1280,height=720,last_frame_age_ms=30)))
             await expect(primary).to_contain_text('开始会议')
             if not await page.locator('#guideAdvanced').is_visible():await show.click('#guideDetailTitle')
-            for label in ['进入编导台','返回会议台']:
+            for label in ['进入编导台','返回开会准备']:
                 await show.click('#guideAdvanced',label)
                 await expect(frame).to_be_visible()
                 rect=await frame.bounding_box()
@@ -1079,7 +1082,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideDetails summary')
             await show.click('#guideAdvanced', '进入编导台')
             await expect(page.locator('#rbAcquire')).to_be_visible()
-            await show.click('#guideAdvanced', '返回会议台')
+            await show.click('#guideAdvanced', '返回本机彩排')
             await expect(primary).to_have_text('试听本段台词')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
@@ -1099,7 +1102,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await show.settled()
                 self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), '')
                 await expect(page.locator('#studioLayout')).to_be_visible()
-                await expect(page.locator('#guideAdvanced')).to_have_text('返回会议台')
+                await expect(page.locator('#guideAdvanced')).to_have_text('返回本机彩排')
                 await expect(page.locator('#rbLease')).to_have_text('未接管')
                 self.assertEqual(show.errors, [])
             finally:
@@ -1923,3 +1926,118 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#localStage')).to_have_count(0)
             self.assertEqual(show.writes,[('POST',ADVANCE,'')])
         await self.matrix(verify,saved=True,owner='me',live=True,fault='committed-timeout',sizes=[(320,640),(390,844),(1366,768)])
+
+    async def open_demo(self, show, size=(1440, 900), seed=None):
+        """Open the page without ?rehearsal: the banner is what starts the takeover."""
+        width, height = size
+        options = dict(viewport=dict(width=width, height=height), has_touch=width < 660, locale='zh-CN')
+        if self.browser.browser_type.name == 'chromium':
+            options['is_mobile'] = width < 660
+        ctx = show.context = await self.browser.new_context(**options)
+        ctx.set_default_timeout(5000)
+        ctx.set_default_navigation_timeout(20000)
+        await ctx.route('**/*', show.serve)
+        await ctx.add_init_script(BLOCK_MEDIA)
+        if seed:
+            await ctx.add_init_script(seed)
+        page = show.page = await ctx.new_page()
+        page.on('pageerror', lambda e: show.errors.append(str(e)))
+        page.on('console', lambda m: show.errors.append(m.text) if m.text.startswith('Forbidden:') else None)
+        await page.goto(BASE + '/console-next.html', referer=BASE + '/console.html')
+        return page
+
+    async def test_guide_card_uses_only_the_shared_type_steps(self):
+        # #681: the entry card is the desk's own 6-step scale, not a 15/17/18 family.
+        probe = """() => {
+          const px = v => parseFloat(v) || 0;
+          const shown = el => {
+            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && px(s.opacity) > 0;
+          };
+          const card = document.querySelector('#directorGuide .dg-card');
+          const buttons = [...document.querySelectorAll('#directorGuide button')].filter(shown)
+            .map(b => ({id: b.id, size: px(getComputedStyle(b).fontSize), text: b.textContent.trim().slice(0, 10)}));
+          const sizes = []; let node;
+          const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          while ((node = walker.nextNode())) {
+            const el = node.parentElement;
+            if (!node.nodeValue.trim() || !el || !shown(el)) continue;
+            sizes.push(px(getComputedStyle(el).fontSize));
+          }
+          return {buttons, sizes, title: px(getComputedStyle(document.querySelector('#guideTitle')).fontSize),
+                  entry: px(getComputedStyle(document.querySelector('#guideAdvanced')).fontSize)};
+        }"""
+        async def verify(show, page, size):
+            m = await page.evaluate(probe)
+            self.assertTrue({'guideAdvanced', 'guideNext', 'guideEdit'}.issubset({b['id'] for b in m['buttons']}))
+            self.assertEqual({b['size'] for b in m['buttons']}, {14.0}, m['buttons'])
+            self.assertEqual(m['entry'], 14.0)
+            self.assertEqual(m['title'], 24.0 if size[0] < 420 else 32.0)
+            self.assertLessEqual(set(m['sizes']), {12.0, 13.0, 14.0, 16.0, 24.0, 32.0}, m['sizes'])
+            await show.click('#guideAdvanced')
+            await expect(page.locator('#guideAdvanced')).to_contain_text('返回')
+            desk = await page.evaluate(probe)
+            self.assertEqual(desk['entry'], 14.0)
+        for size in ((390, 844), (1440, 900)):
+            show = Show()
+            try:
+                page = await show.open(self.browser, size)
+                await verify(show, page, size)
+                self.assertEqual([e for e in show.errors if isinstance(e, str)], [])
+            finally:
+                show.release.set(); show.allow_opening.set()
+                if hasattr(show, 'context'): await show.context.close()
+
+    async def test_back_button_names_the_card_it_returns_to(self):
+        # #683: "会议台" exists nowhere; the label must say where it really goes.
+        for size in ((390, 844), (1440, 900)):
+            show = Show()
+            try:
+                page = await show.open(self.browser, size)
+                heading = (await page.locator('#guideMode').text_content()).strip()
+                self.assertEqual(heading, '本机彩排')
+                await show.click('#guideAdvanced')
+                await expect(page.locator('#guideAdvanced')).to_have_text('返回' + heading)
+                self.assertNotIn('会议台', await page.locator('body').inner_text())
+                await show.click('#guideAdvanced')
+                await expect(page.locator('#guideMode')).to_have_text(heading)
+                await expect(page.locator('#guideAdvanced')).to_have_text('进入编导台')
+            finally:
+                show.release.set(); show.allow_opening.set()
+                if hasattr(show, 'context'): await show.context.close()
+
+    async def test_demo_banner_takes_control_in_one_click(self):
+        # #682: the banner promises control, so one click must end leased, not read-only.
+        for size in ((390, 844), (1440, 900)):
+            show = Show(owner='', rollback=True, fault='pending')
+            try:
+                page = await self.open_demo(show, size, seed="try{sessionStorage.setItem('kunyu.director.desk-seen.none','1')}catch(_){}")
+                link = page.locator('.rehearsal-bar a')
+                await expect(link).to_have_text('接管真实播控')
+                self.assertIn('takeover=1', await link.get_attribute('href') or '')
+                await link.click()
+                await expect(page.locator('#rbLease')).to_have_text('已接管', timeout=8000)
+                await expect(page.locator('#rbReadonly')).to_be_hidden()
+                await expect(page.locator('#studioLayout')).to_be_visible()
+                await expect(page.locator('#take')).to_be_enabled()
+                self.assertTrue(await page.evaluate('() => window.KunyuRehearsal.status().writable'))
+                for selector in ('#take', '#back', '#black', '#panic'):
+                    self.assertFalse(await page.locator(selector).is_disabled(), selector)
+                self.assertIn(('POST', 'api/show/command', 'lease_acquire'), show.writes)
+                self.assertEqual([e for e in show.errors if isinstance(e, str)], [])
+            finally:
+                show.release.set(); show.allow_opening.set()
+                if hasattr(show, 'context'): await show.context.close()
+
+    async def test_demo_banner_says_why_it_kept_read_only(self):
+        show = Show(owner='other', rollback=True)
+        try:
+            page = await self.open_demo(show)
+            link = page.locator('.rehearsal-bar a')
+            await link.click()
+            await expect(page.locator('#rbLease')).to_have_text('别人在控制', timeout=8000)
+            await expect(page.locator('#message')).to_contain_text('另一位编导正在控制')
+            self.assertEqual(show.writes, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'): await show.context.close()

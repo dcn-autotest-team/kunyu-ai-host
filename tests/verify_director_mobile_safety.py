@@ -111,7 +111,7 @@ async def live(browser,view):
         assert await panic.evaluate("p=>p.parentElement.id==='guideSafety'")
         await page.locator('#guideDetailTitle').click()
         await page.locator('#guideAdvanced').click()
-        await expect(page.locator('#guideAdvanced')).to_have_text('返回会议台')
+        await expect(page.locator('#guideAdvanced')).to_have_text('返回会议进行中')
         await expect(panic).to_be_visible()
         assert await panic.evaluate("p=>p.parentElement.classList.contains('safety-actions')")
         await page.evaluate('window.__qaPanic=document.getElementById("panic");window.__qaHome=window.__qaPanic.parentElement;scrollTo(0,0)')

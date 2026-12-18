@@ -1000,11 +1000,13 @@
       }
       else if(panic.parentNode!==panicParent)panicParent.insertBefore(panic,panicNext?.parentNode===panicParent?panicNext:null);
     }
+    const modeLabel=mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排';
     const tools=full?$('guideExit'):$('guideMode').parentElement;
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
-    text('guideAdvanced',full?'返回会议台':'进入编导台');
-    $('guideAdvanced').title=full?'回到会议台，这里不操作播控':'打开完整编导台，核对监视器、议程与播控';
+    // 返回按钮写的是它真正回到的那张卡的标题，不再新造页面名。
+    text('guideAdvanced',full?'返回'+modeLabel:'进入编导台');
+    $('guideAdvanced').title=full?'回到「'+modeLabel+'」，这里不操作播控':'打开完整编导台，核对监视器、议程与播控';
     devicePanel(s);
     if(full){window.KunyuRehearsalWings?.show(false);return;}
     const board=agendaBoard?.guideView?.(),list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);
@@ -1013,7 +1015,7 @@
     if(mode==='live'&&opened&&s.meeting?.running&&s.meeting.instance_id===opened.instance_id&&
        run?.meeting_key===opened.meeting_key&&run?.rundown_id===opened.rundown_id&&
        openGuard?.rundown_id===opened.rundown_id){protect(null);attemptToken='';opened=null;recovery='';}
-    text('guideMode',mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排');
+    text('guideMode',modeLabel);
     text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
     show('guideStage',picture!==null);

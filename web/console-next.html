@@ -523,7 +523,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261217-listen-desk-layout-device&amp;local_trial=1"></head><body>
+<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;local_trial=1"></head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
@@ -2893,7 +2893,7 @@ function showModeBadge(){
  }else{
    bar.dataset.tone='down';
    bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span>演示模式 · 操作不会上屏</span>'+
-     '<a href="?rehearsal=1&amp;remote=1">连真实播控</a>';
+     '<a href="?rehearsal=1&amp;remote=1&amp;takeover=1" title="接管播控并打开真实舞台，操作会上屏">接管真实播控</a>';
  }
  $('studioHead').append(bar);
 }
@@ -3944,6 +3944,34 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      return false;
    }finally{autoConnectingAvatar=false;paintStatus()}
  }
+
+// #682：横幅「接管真实播控」一次点击就接管空闲租约，不再落在只读彩排。
+// 别人正持有租约时不抢，只说清原因并保留「交接控制」。
+const takeoverEntry=REHEARSAL&&new URLSearchParams(location.search).get('takeover')==='1';
+let takeoverTried=false;
+async function entryTakeover(){
+  if(!takeoverEntry||takeoverTried)return;
+  const st=KunyuRehearsal.status();
+  if(!st.connected||st.lastError||st.continuityPending||st.writable||endingMeeting||
+     window.KunyuDirectorMeetingReturn?.initialSettled===false)return;
+  takeoverTried=true;
+  // 意图只兑现一次：刷新不再重新拿控制权，之后的接管仍由操作员点按钮。
+  try{const url=new URL(location.href);url.searchParams.delete('takeover');history.replaceState(history.state,'',url.href);}catch(_){}
+  if(st.lease&&st.lease.id!==st.leaseId)
+    return note('另一位编导正在控制，已保持只读。需要时点「交接控制」。','error');
+  const ticket=setupEpoch;
+  note('正在接管播控…','stage');
+  try{
+    const grant=await KunyuRehearsal.acquire();
+    if(ticket!==setupEpoch)return;
+    const now=KunyuRehearsal.status();
+    if(!now.writable||now.leaseId!==grant?.lease_id)
+      return note('接管未确认，仍是只读。请核对后再点「接管播控」。','error');
+    if(!await connectAvatarAfterTakeover())note('已接管播控','stage');
+  }catch(err){
+    note(err.code==='lease_held'?'另一位编导正在控制，已保持只读':('接管失败：'+err.message),'error');
+  }
+}
  $('rbStageOpen').onclick=event=>{
    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
    const link=$('rbStageOpen');
@@ -4059,6 +4087,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    paintEntryConsent(st,live);
    prepareRemoteStage(live);
    window.KunyuDirectorGuide?.sync();
+ entryTakeover();
  }
  async function write(action,args,label){
    if(action==='panic'||action==='program_set'&&args.scene==='blackout'){
@@ -4404,5 +4433,5 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=5"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1"></script>
 </body></html>
