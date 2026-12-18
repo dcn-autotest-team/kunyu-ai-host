@@ -37,8 +37,8 @@
     function view(live, plan, snap, age = 0) {
         const idle = snap?.mode === 'idle';
         if (!live || (idle && age < MAX_AGE)) {
-            const label = !live ? '本机演示' : '会议未开始';
-            return [label, plan.first ? '计划首项：' + plan.first : '', plan.next ? '随后：' + plan.next : '', ''];
+            // #703：孤立的「本机演示」标签删掉；同一件事只由顶栏状态条说一次。
+            return ['会议未开始', plan.first ? '计划首项：' + plan.first : '', plan.next ? '随后：' + plan.next : '', ''];
         }
         if (!snap || age >= MAX_AGE || snap.mode === 'unknown') return ['会议进度待同步', '', '', ''];
         if (snap.mode === 'closed') return ['会议已结束', '', '', ''];

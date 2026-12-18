@@ -25,7 +25,7 @@ test('manual takeover never scheduled; closing/closed have no next or timer',()=
 });
 test('未开会来自 brain，不把 ASR running 或本地彩排当正式会议',()=>{
  assert.equal(view(true,plan,snapshot({brain:null,running:true}))[0],'会议未开始');
- assert.deepEqual(observe(b,0,false),['本机演示','计划首项：编排首项','随后：编排次项','']);
+ assert.deepEqual(observe(b,0,false),['会议未开始','计划首项：编排首项','随后：编排次项','']);
  assert.equal(observe({...b,state:'idle'})[0],'会议未开始');
 });
 test('失联、非 JSON、缺主持数据、过期、游标错误时不保留上次倒计时',()=>{
