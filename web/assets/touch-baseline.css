@@ -160,3 +160,86 @@ body:has(#studioLayout) #preview.pic > b { font-size: var(--kt-fs-display); }
 /* 标题卡预览跟着同一档标题走；正式投影卡的尺寸仍由 title-card.css 的容器单位决定。 */
 body:has(#studioLayout) #edit #visual .kt-title-card > b,
 #meetingAgendaDesk .meeting-agenda .kt-title-card > b { font-size: var(--kt-fs-title); }
+
+/* #688：切播组同组按钮等宽；播出条去掉参与排版的左边框，改用不占宽的内描线。 */
+body:has(#studioLayout) .screens .cut-actions > button { min-width: 96px !important; }
+@media (max-width: 380px) {
+    body:has(#studioLayout) .screens .cut-actions > button { min-width: 0 !important; }
+}
+body:has(#studioLayout) .screens .bar.live { border-left: 0; box-shadow: inset 3px 0 0 var(--kt-red); }
+
+/* #689：操作提示条落在视口底部，不再和顶栏的品牌、搜索抢同一块位置。 */
+body:has(#studioLayout) #message:not(:empty) {
+    top: auto;
+    bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+/* #690：一页只留「确认上屏」一个实心主色；其余动作改描边，选中行用左线 + 浅底。 */
+body:has(#studioLayout) .director-agenda button.ma-primary,
+body:has(#studioLayout) #previewAi :is([data-ai-action=polish], [data-ai-action=undo], [data-ai-action=generate], [data-ai-action=adopt]) {
+    background: transparent;
+    border-color: var(--kt-red-line);
+    color: var(--kt-red-ink);
+}
+body:has(#studioLayout) .director-agenda [data-v=list] button[aria-pressed=true] {
+    background: color-mix(in srgb, var(--kt-red) 8%, var(--tile, var(--kt-surface-2)));
+    border-color: transparent;
+    box-shadow: inset 3px 0 0 var(--kt-red);
+}
+
+/* #692：待机态监视器压成一条预览带，空画面用品牌待机卡与环节名占位。
+ * 有真实画面（.has-live）或指定了形象图（style 里带 /api/avatar/）时不启用。 */
+body:has(#studioLayout) #program.pic.avatar:not(.has-live):not([style*="/api/avatar/"])::after {
+    content: attr(aria-label);
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: flex;
+    align-items: flex-end;
+    padding: 8px 10px;
+    background:
+        url("/assets/kutai-logo-white.png") center 28% / min(40%, 150px) auto no-repeat,
+        linear-gradient(145deg, rgba(215, 0, 27, .20), transparent 55%),
+        #121316;
+    color: var(--kt-on-red, #fff);
+    font-size: var(--kt-fs-subhead);
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+@media (max-width: 600px) {
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .bar,
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .monitor-actions {
+        min-height: 44px;
+        padding-block: 4px;
+    }
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .monitor-actions {
+        gap: 4px !important;
+    }
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .mobile-cut-strip > .safety-actions {
+        padding-top: 4px;
+    }
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .pic {
+        height: 60px;
+        min-height: 60px;
+    }
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) #preview.pic {
+        padding: 8px 10px;
+    }
+    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) #preview.pic > b {
+        font-size: var(--kt-fs-body);
+        line-height: 1.35;
+        display: -webkit-box;
+        -webkit-line-clamp: 1;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    body:has(#studioLayout) #program.pic.avatar:not(.has-live):not([style*="/api/avatar/"])::after {
+        background-size: min(32%, 110px) auto;
+        background-position: center 8px;
+        font-size: var(--kt-fs-body);
+        padding: 6px 8px;
+    }
+}
