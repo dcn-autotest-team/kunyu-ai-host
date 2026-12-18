@@ -359,6 +359,34 @@
             ready: !!(element && hasTrack && !element.paused && !muted && element.readyState >= 2)};
     }
 
+    // Pair the current background document with its server-side primary
+    // status. This opaque ID is not a credential and is never reused on reload.
+    let openingReceiverId = '', backgroundAudioClock = null, openingSentAt = -Infinity;
+    function backgroundOpening(output, revision) {
+        if (!document.hidden || !st.accepted || st.viewer || st.standby ||
+            st.ws?.readyState !== WebSocket.OPEN || st.programScene !== 'avatar_live' ||
+            st.serverAudioMuted || !output.ready || output.localMuted ||
+            output.viewer?.avatarOwnerMuted || output.viewer?.owner === false && !output.viewer.override) {
+            backgroundAudioClock = null;
+            return null;
+        }
+        const a=output.element, stream=output.stream, sid=readSessionId();
+        const track=stream?.getAudioTracks?.().find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
+        if(!sid||!track||!Number.isFinite(a.currentTime)){backgroundAudioClock=null;return null;}
+        const now=performance.now(), time=a.currentTime;
+        let mark=backgroundAudioClock;
+        if(!mark||mark.a!==a||mark.stream!==stream||mark.track!==track||mark.sid!==sid||
+           mark.revision!==revision||mark.ws!==st.ws||time<mark.time) {
+            mark=backgroundAudioClock={a,stream,track,sid,revision,ws:st.ws,time,first:time,at:now};
+        }
+        if(time>mark.time){mark.time=time;mark.at=now;}
+        const video=window.stageOpeningBackgroundVideo?.();
+        if(!video||now-mark.at>1600||time-mark.first<.12)return null;
+        if(!openingReceiverId)openingReceiverId=Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            x=>x.toString(16).padStart(2,'0')).join('');
+        return {...video,receiver:openingReceiverId,audio_age_ms:Math.max(0,Math.round(now-mark.at))};
+    }
+
     function statusPayload() {
         const output = observeStageAudio();
         const conn = readConnState();
@@ -372,6 +400,7 @@
             recording: readRecording(),
             speaking: !!st.speaking,
             video: videoStats(),
+            opening_background: backgroundOpening(output,revision),
             applied_revision: (() => {
                 // 收到黑场不等于本机正在显示它，尤其是退出大屏但节目版本没变时。
                 if (st.state?.program?.scene === 'blackout' &&
@@ -2851,6 +2880,14 @@
         __showAgent: true,
         version: VERSION,
         status: function () { return statusPayload(); },
+        reportOpening: function () {
+            const now=performance.now();
+            if(now-openingSentAt<500)return false;
+            const data=statusPayload();
+            if(!data.opening_background)return false;
+            openingSentAt=now;
+            return send({type:'status',data});
+        },
         // 页面角色：operator 持有舞台位并写控制面；display 只订阅 ShowState/媒体。
         role: function () { return st.viewer ? 'display' : 'operator'; },
         isDisplay: function () { return !!st.viewer; },

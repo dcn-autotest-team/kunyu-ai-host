@@ -215,16 +215,30 @@ async def check_voice(proof):
     return await asyncio.to_thread(voice_source, catalogue, voice)
 
 
-def _webrtc_base(app, state, bridge, snap):
+def _webrtc_base(app, state, bridge, snap, receiver=None):
     """Live WebRTC proof: media/presentation only, without the start-only gates."""
     screen = snap["stage"]
     vp = screen.get("viewport") or {}
     avatar = snap["avatar"]
     video = avatar["video"]
-    sid = state.presented_stage_sid()
+    sid = state.stage_session_id() if receiver else state.presented_stage_sid()
     view = snap["program"]
     current = session_manager.get_session(sid) if sid else None
     rtc = app.get("rtc_manager")
+    bg = getattr(bridge, "background_opening_ack", None)
+    if receiver:
+        # Do not treat an earlier visible ACK or someone else's background
+        # page as the receipt for this director-paired document.
+        now = time.monotonic()
+        media = bool(bg and bg[0] == (bridge.media_key, sid, snap["revision"])
+                     and bg[1] == receiver and vp.get("visible") is False
+                     and 0 <= (now-bg[2])*1000 + bg[3] <= 2500
+                     and 0 <= (now-bg[2])*1000 + bg[4] <= 2000)
+    else:
+        media = (vp.get("visible") is True
+                 and getattr(bridge, "opening_ack", None) == (bridge.media_key, sid, snap["revision"])
+                 and video["presented"] and video["width"] > 2 and video["height"] > 2
+                 and video["frames"] > 0 and db.integer(video.get("last_frame_age_ms"), 0, 2500))
     ready = bool(
         state.stage_heartbeat()[0] and bridge.online() and bridge.media_key
         and bridge.stage_owner and sid and current is not None
@@ -233,13 +247,9 @@ def _webrtc_base(app, state, bridge, snap):
         and screen["applied_revision"] == snap["revision"]
         and screen["last_seen_age_sec"] is not None
         and screen["last_seen_age_sec"] <= 4.5
-        and getattr(bridge, "opening_ack", None) == (bridge.media_key, sid, snap["revision"])
         and avatar["desired"] == "connected" and avatar["conn"] == "connected"
-        and not avatar["stalled"]
-        and vp.get("visible") is True and db.integer(vp.get("width"), 1, MAX_SAFE)
-        and db.integer(vp.get("height"), 1, MAX_SAFE)
-        and video["presented"] and video["width"] > 2 and video["height"] > 2
-        and video["frames"] > 0 and db.integer(video.get("last_frame_age_ms"), 0, 2500)
+        and not avatar["stalled"] and media
+        and db.integer(vp.get("width"), 1, MAX_SAFE) and db.integer(vp.get("height"), 1, MAX_SAFE)
         and view["scene"] == "avatar_live" and not snap["graphic"].get("program")
         and not state._pending_host_cut and snap["mode"] == "live")
     return ready, sid, current
@@ -287,7 +297,7 @@ def audio_source(app):
         return False
 
 
-def observe(app, owner, expected, plan, first, *, dispatch=False):
+def observe(app, owner, expected, plan, first, *, dispatch=False, receiver=None):
     """Capture only scalars, never retain a media session or socket in a ticket."""
     from server import show_routes as show
     state, bridge = show.get_show_state(app), app[show.SHOW_STAGE]
@@ -303,11 +313,11 @@ def observe(app, owner, expected, plan, first, *, dispatch=False):
     avatar = snap["avatar"]
     view = snap["program"]
     binding = view.get("data") or {}
-    ready, sid, current = _webrtc_base(app, state, bridge, snap)
+    ready, sid, current = _webrtc_base(app, state, bridge, snap, receiver)
     if ready and (dispatch or not avatar["speaking"]) \
             and not snap["audio"]["muted"] and screen["output_local_muted"] is False:
         mode = "webrtc"
-    elif ready:
+    elif ready or receiver:
         raise Refused("stage_unready")
     else:
         # 低带宽：没有 WebRTC 画面回执时，开场前置只看帧源（舞台帧 / 渲染
@@ -412,7 +422,7 @@ def setup(app):
             raise Refused("unsupported")
         return app[meetings.LIFECYCLE_LOCK], app[meetings.REGISTRY_KEY], app[REHEARSAL_READER][0]
 
-    async def inspect_plan(expected, owner):
+    async def inspect_plan(expected, owner, receiver):
         lock, registry, store = dependencies()
         if lock.locked() or store._lock.locked():
             raise Refused("busy")
@@ -424,28 +434,30 @@ def setup(app):
             record, expected, fixed_opening=state.snapshot()["stage"]["mode"] == "webrtc")
         if await asyncio.to_thread(registry.active) is not None:
             raise Refused("meeting_changed")
-        proof = observe(app, owner, expected, plan, agenda[0]["id"])
+        proof = observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver)
         if proof[-3] == "webrtc" and not approved:
             raise Refused("first_cue")
         prior = state._host_meeting_stamp()
         source = await check_voice(proof)
-        if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"]) != proof:
+        if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver) != proof:
             raise Refused("stage_unready")
         if len(tickets) >= 128:
             raise Refused("busy")
         token, attempt = secrets.token_urlsafe(32), uuid.uuid4().hex
         tickets[token] = (time.monotonic() + TOKEN_TTL, expected, owner, proof,
-                          prior, source, attempt)
+                          prior, source, attempt, receiver)
         data = dict(supported=True, ready=True, capture=["none"],
                     reason="lowband_stage_ok" if proof[-3] == "lowband" else "",
                     start_token=token, expected_revision=proof[0], attempt_id=attempt)
         if proof[-3] != "webrtc":
             # 仅信息字段，不参与 ready：/api/show/audio 那一路 PCM 是否在推。
             data["audio_source"] = audio_source(app)
+        if receiver:
+            data['opening_receiver'] = receiver
         return reply(**data)
 
     async def start(ticket, receipt):
-        deadline, expected, owner, proof, prior, source, _ = ticket
+        deadline, expected, owner, proof, prior, source, _, receiver = ticket
         try:
             lock, registry, store = dependencies()
             if lock.locked() or store._lock.locked():
@@ -459,7 +471,7 @@ def setup(app):
                 def verify():
                     if time.monotonic() >= deadline or state._host_meeting_stamp() != prior:
                         raise Refused("meeting_changed")
-                    if observe(app, owner, expected, plan, agenda[0]["id"]) != proof:
+                    if observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver) != proof:
                         raise Refused("stage_unready")
 
                 verify()
@@ -494,7 +506,7 @@ def setup(app):
                             return (runner.brain is brain and brain.sessionid == proof[1]
                                     and brain.state == "discussing" and brain.current == 0
                                     and brain._cue_epoch == 0 and not brain._standby and not brain._muted
-                                    and observe(app, owner, expected, plan, agenda[0]["id"], dispatch=True) == proof)
+                                    and observe(app, owner, expected, plan, agenda[0]["id"], dispatch=True, receiver=receiver) == proof)
                         except Exception:
                             return False
 
@@ -535,7 +547,7 @@ def setup(app):
         # Expiration before POST is a certain refusal. Differentiate this
         # from a consumed POST whose receipt may have been lost in transit.
         for key in [key for key, ticket in tickets.items() if ticket[0] <= now]:
-            _, target, _, _, _, _, attempt = tickets.pop(key)
+            _, target, _, _, _, _, attempt, _ = tickets.pop(key)
             receipts[attempt] = dict(target, state="declined", reason="expired")
         while len(receipts) > 256:
             receipts.pop(next(iter(receipts)))
@@ -557,7 +569,10 @@ def setup(app):
                 owner = req.headers.get("X-Show-Lease"), unquote(req.headers.get("X-Show-Actor", ""))
                 if not owner[0] or not valid_actor(owner[1]):
                     raise Refused("lease_changed")
-                return await inspect_plan(expected, owner)
+                receiver = req.headers.get("X-Show-Opening-Receiver")
+                if receiver is not None and not re.fullmatch(r"[0-9a-f]{32}", receiver):
+                    raise ValueError
+                return await inspect_plan(expected, owner, receiver)
 
             raw = bytearray()
             async for part in req.content.iter_chunked(2048):
@@ -573,7 +588,7 @@ def setup(app):
             ticket = tickets.pop(p["start_token"], None)
             if ticket is None:
                 return denied("unknown")
-            _, target, owner, proof, _, _, attempt = ticket
+            _, target, owner, proof, _, _, attempt, _ = ticket
             receipt = receipts[attempt] = dict(target, state="pending")
             if (target != expected or (p["lease_id"], p["actor"]) != owner
                     or p["expected_revision"] != proof[0]):
