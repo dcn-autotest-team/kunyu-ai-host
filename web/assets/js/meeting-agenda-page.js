@@ -300,15 +300,13 @@
     }
 
 
-    /* 会名只随本机 rundown 记忆（不写服务端节目单，见 rehearsal-plan-client）：换人换机不冒充同一场。 */
+    /* 会名只随本机 rundown 记忆（不写服务端节目单，见 rehearsal-plan-client）：换人换机不冒充同一场。
+       #711：只认当前 rundown 自己的会名键；没有就不显示，绝不回退到上一场交接的
+       sessionStorage 标题或 kickoff 草稿桶，避免切到另一场后还顶着上一场的名字。 */
     function showMeetingTitle() {
         if (!meetingTitleNode) return;
-        let title = '';
-        if (pageRundown) title = String(globalThis.KunyuRehearsalPlan?.titleFor?.(pageRundown) || '');
-        if (!title) {
-            try { title = String(sessionStorage.getItem('kunyu.meeting-agenda.title.v1') || ''); } catch (_) { /* ignore */ }
-        }
-        title = title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+        const title = String(pageRundown ? globalThis.KunyuRehearsalPlan?.titleFor?.(pageRundown) || '' : '')
+            .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
         meetingTitleNode.textContent = title ? '本场：' + title : '';
         meetingTitleNode.hidden = !title;
     }

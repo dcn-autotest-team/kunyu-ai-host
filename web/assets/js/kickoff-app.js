@@ -72,10 +72,11 @@
       if (createRundown) planRundown();
       return writeStoredTitle();
     }
+    /* #711 会名只随 rundown 身份：交接时不再写一个全标签页共用的标题键，
+       否则另一个 rundown 的议程页会顶着上一场的会名；顺手清掉旧版留下的全局键。 */
     function rememberHandoffTitle(plan, extraKeys = []) {
       try {
-        if (meetingTitle) sessionStorage.setItem('kunyu.meeting-agenda.title.v1', meetingTitle);
-        else sessionStorage.removeItem('kunyu.meeting-agenda.title.v1');
+        sessionStorage.removeItem('kunyu.meeting-agenda.title.v1');
         for (const key of extraKeys) sessionStorage.setItem(key, plan);
       } catch (_) { /* ignore */ }
     }
@@ -254,8 +255,7 @@
     };
     function readStoredTitle() {
       const id = knownRundown();
-      const fromRundown = id ? cleanTitle(globalThis.KunyuRehearsalPlan?.titleFor?.(id) || '') : '';
-      if (fromRundown) return fromRundown;
+      if (id) return cleanTitle(globalThis.KunyuRehearsalPlan?.titleFor?.(id) || '');
       const drafts = titleDrafts();
       return cleanTitle(drafts[titleScope()] || drafts[legacyTitleScope()] || '');
     }
