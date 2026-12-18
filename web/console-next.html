@@ -55,8 +55,9 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .tools .quiet,.source-tools .quiet{background:none;border:0;color:var(--soft);text-decoration:underline;padding:4px 0;align-self:start}.pane>h2,.draft-heading{padding:0 0 12px;margin:0 0 12px;border-bottom:1px solid var(--line)}.pane>h2,.draft-heading h3{font-size:18px;line-height:1.4}.draft-heading h3{margin:0;min-width:0;overflow-wrap:anywhere}.draft-heading #apply{flex:none}.output-strip{display:flex;align-items:center;gap:3px}.output-strip button{display:grid;place-items:center;padding:7px;min-width:34px;min-height:34px;color:var(--soft);background:none;border:1px solid transparent}.output-strip button[aria-pressed=true]{color:var(--ink);background:var(--tile)}.output-strip button[data-output="录制"][aria-pressed=true]{color:var(--live)}.output-strip button[aria-pressed=true] .off-mark{display:none}.output-strip .off-mark{stroke-width:2.2}.output-strip svg{width:18px;height:18px}@media(max-width:680px){.deck .output-strip{order:3;width:100%;justify-content:center;border-top:1px solid var(--line);padding-top:6px}}
 .screens>section{display:flex;flex-direction:column;min-width:0}.screens .bar{align-items:center;min-height:52px;padding:8px var(--inset);flex-wrap:wrap;gap:4px}.monitor-actions{display:flex;align-items:center;justify-content:space-between;padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));min-height:52px;border-top:1px solid var(--line);margin-top:auto}.screens .pic{border:0;border-radius:0;box-shadow:none}.monitor-actions{padding-inline:var(--inset);min-height:56px}.monitor-actions small{color:var(--soft)}.monitor-actions .deck-pages{margin:0}.cut-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}.cut-actions #take{min-width:104px;background:var(--kt-red);color:var(--kt-on-red);border-color:transparent;font-weight:700}
 .cut-actions #back{color:var(--soft)}
-.monitor-actions #takeOutcome{flex:1 1 140px;min-width:0;margin-right:8px;color:var(--live);line-height:1.45}
-@media(max-width:600px){.monitor-actions #takeOutcome{flex-basis:100%;margin-right:0}}
+.cut-actions:has(>:is(#takeOutcome,#cutReason):not([hidden])){flex-wrap:wrap;justify-content:flex-end}
+.cut-actions > :is(#takeOutcome,#cutReason){order:1;flex:0 0 100%;min-width:0;overflow-wrap:anywhere;color:var(--soft);line-height:1.35}
+.cut-actions > #takeOutcome{color:var(--live)}
 .safety-actions{display:inline-flex;gap:6px}
 .safety-actions button{min-width:86px;padding:5px 10px;font-size:12px;text-align:center;background:transparent;border-color:var(--line);color:var(--soft)}
 .safety-actions button:hover{border-color:var(--line);color:var(--ink)}
@@ -77,7 +78,7 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
   /* 两个动作组各占一半；组内按钮等分，切播组仍同宽（#688）。 */
   .phone-cue-bar .cut-actions,.phone-cue-bar .safety-actions{flex:1 1 0;min-width:0;width:auto;margin:0;flex-wrap:wrap;gap:6px}
   .phone-cue-bar .cut-actions > button,.phone-cue-bar .safety-actions > button{flex:1 1 0;min-width:0;min-height:46px;padding:4px 6px;font-size:13px;white-space:nowrap}
-  .phone-cue-bar .cut-actions #takeOutcome{flex-basis:100%;margin:0;font-size:12px;line-height:1.35;white-space:normal}
+  .phone-cue-bar .cut-actions > :is(#takeOutcome,#cutReason){margin:0;font-size:12px;white-space:normal}
   /* 切播/安全动作搬走后，空的动作条不再占位；大屏翻页或语音提醒出现时自动恢复。 */
   .screens .monitor-actions{display:none}
   .screens .monitor-actions:has(> :not([hidden])){display:flex}
@@ -580,7 +581,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
   <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210g" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
-</details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><span class="monitor-detail"><span class="monitor-source" id="programSource"></span></span><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><button type="button" id="stageAudioNotice" hidden>语音提醒</button><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><span class="monitor-source" id="previewSource"></span><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
+</details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><span class="monitor-detail"><span class="monitor-source" id="programSource"></span></span><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><button type="button" id="stageAudioNotice" hidden>语音提醒</button><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><span class="monitor-source" id="previewSource"></span><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button><small id="cutReason" role="status" hidden></small></span></div></section></div>
 <div class="phone-cue-bar" id="phoneCueBar" role="group" aria-label="切播与安全"></div>
 <script>
 /* #693：播出在前、待播随后；桌面两列与手机单列共用同一 DOM 顺序。
@@ -1100,6 +1101,16 @@ function paintProgramCaption(){
  if(box.textContent!==text)box.textContent=text;
  captionTimer=setTimeout(()=>box.remove(),CAPTION_HOLD_MS-age);
 }
+function showCutReason(text, warning=null){
+ const reason=$('cutReason'),take=$('take');
+ const visibleWarning=warning&&!warning.hidden&&warning.textContent;
+ const value=visibleWarning?'':text;
+ if(reason.textContent!==value)reason.textContent=value;
+ reason.hidden=!value;
+ const id=visibleWarning?warning.id:value?reason.id:'';
+ if(id){if(take.getAttribute('aria-describedby')!==id)take.setAttribute('aria-describedby',id)}
+ else take.removeAttribute('aria-describedby');
+}
 function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'black',text:override}:pg],['preview',avatarDraft||pv]]){const n=$(id);n.className='pic '+o.kind;n.querySelector('b').textContent=o.kind==='avatar'?'':o.text;
  window.KunyuTitleCard?.paint(n,o.kind==='card'&&o.titleStyle!=null?o.text:null,o.titleStyle);
  const confirmed=window.KunyuRehearsal?.state?.display?.presenter;
@@ -1129,7 +1140,11 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
 paintDeckMonitor();
  const deckReady=rehearsalOn()&&deckTakeReady();
  $('take').disabled=takeBusy||!!override||(!deckReady&&samePicture(pv,pg));$('back').disabled=!!override||!last;$('black').disabled=override==='安全画面 · 静音';$('black').textContent=override==='画面已关 · 声音不变'?'恢复画面':'只关画面';if(!rehearsalOn())$('panic').textContent=override==='安全画面 · 静音'?'恢复播出':'安全静音';
- if(!rehearsalOn())$('back').title=$('back').disabled?'没有上一画面可回切':'回切到上一画面（仅一步）';
+ if(!rehearsalOn()){
+   $('back').title=$('back').disabled?'没有上一画面可回切':'回切到上一画面（仅一步）';
+   showCutReason(!$('take').disabled?'':override?'请先恢复本机画面':
+     last?'本机演示已应用 · 不会上屏':'待播与本机画面一致');
+ }
  // paint 会重置 className（has-live 跟着丢），这里按当前节目状态补回来。
  if(programLive()){if(frameTs)$('program').classList.add('has-live')}else dropLiveFrame();
  paintProgramCaption();KunyuDecks.refreshStates?.()}
@@ -3466,8 +3481,35 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      ||!samePicture(scenePicture(state.preview?.scene,a),scenePicture(state.program?.scene,b)));
  }
  const outcome=el('small','');outcome.id='takeOutcome';outcome.hidden=true;outcome.setAttribute('role','status');
- $('take').parentElement.before(outcome);
- let takeIssue=null,safetyTurn=0,safetyBusy=false,restoreBusy=false;
+ $('take').parentElement.append(outcome);
+ let takeIssue=null,safetyTurn=0,safetyBusy=false,restoreBusy=false,confirmedTakeKey='';
+ // An acknowledged TAKE only describes the exact moment/output the audience confirmed.
+ function takeProofKey(s,st){
+   return Number.isSafeInteger(s?.revision)&&st.leaseId
+     ?JSON.stringify([s.revision,st.leaseId,s.lease?.control_run,s.meeting?.instance_id]):'';
+ }
+ function explainTake(state,st,safe,hiddenMaterial,blockedGraphic){
+   const key=takeProofKey(state,st);
+   const hidden=state.stage?.viewport?.visible===false;
+   const unavailable=!st.connected||!!st.lastError||!st.stageOnline||st.stageStale||hidden;
+   if(unavailable||!st.writable||key!==confirmedTakeKey)confirmedTakeKey='';
+   if(outcome.textContent&&!outcome.hidden)return showCutReason('',outcome);
+   const take=$('take');
+   if(!take.disabled)return showCutReason('');
+   const verified=confirmedTakeKey||takeIssue?.mode==='avatar'&&takeIssue.attempt?.confirmed;
+   showCutReason(takeBusy?'正在处理上屏':
+     !st.connected||st.lastError?'播控未连接，请核对连接':
+     !st.writable?(st.lease?'另一位编导正在控制':'只读：请先接管播控'):
+     rundownProblem?'请先核对节目单':
+     safe||safetyBusy?'请先恢复播出':
+     !st.stageOnline||st.stageStale?'大屏未连接，无法确认':
+     hidden?'大屏在后台，无法确认当前画面':
+     verified?'大屏已确认显示':
+     hiddenMaterial?'当前场景不支持该资料':
+     blockedGraphic?'请先核对资料预览':
+     avatarDraft?'请先核对主持画面':
+     '待播没有新画面');
+ }
  reviewingPresenter=()=>{
    if(activatingAvatar&&activatingAvatar===avatarDraft?.avatar?.id)return true;
    const a=takeIssue?.attempt,s=KunyuRehearsal.state;
@@ -3704,7 +3746,8 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      if(!matches()||!KunyuRehearsal.status().writable||rehearsalSafe())
        return warnTake('节目、资料或播控已变化，请核对当前播出。');
      if(receipt?.confirmed===true&&receipt.revision===expected.revision){
-       resetTake();note('资料已确认上屏','stage');return;
+       resetTake();confirmedTakeKey=takeProofKey(KunyuRehearsal.state,KunyuRehearsal.status());
+       note('资料已确认上屏','stage');return;
      }
      const hints={stage_disconnected:'大屏未连接，资料尚未确认。',probe_pending:'正在核对大屏，请稍后再试。'};
      warnTake(hints[receipt?.reason]||(current.stage?.viewport?.visible===false?
@@ -3835,6 +3878,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    for(const b of outputButtons)b.disabled=outputLocked(b,st.writable);
    avatarTakeGate();
    if(safetyBusy)$('take').disabled=true;
+   explainTake(state,st,safe,hiddenMaterial,graphicBlocked(g.preview));
    paintAvatarLink?.();
    gateSpeech(st.writable);
    // 控制权变化立即同步议程按钮，不等下次主持轮询，也不在每次状态推送时重绘。
@@ -4269,6 +4313,7 @@ async function entryTakeover(){
      if(attempt.safetyTurn!==safetyTurn)return;
      if(!outputConfirmed(result))return graphicPending?deferGraphicProof(attempt,result?.state||KunyuRehearsal.state):
        warnTake('场景已提交，大屏未确认，请核对大屏');
+     confirmedTakeKey=takeProofKey(result.state,KunyuRehearsal.status());
      note(graphicPending?'已上屏（含屏幕资料）':'已上屏','stage');
    }catch(err){
      if(attempt.safetyTurn!==safetyTurn)return;
