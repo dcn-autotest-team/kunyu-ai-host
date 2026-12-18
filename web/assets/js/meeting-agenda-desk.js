@@ -59,6 +59,7 @@
       <small>文稿请在编导台「编辑节目单」添加。</small><div class="ma-actions"><button type="button" class="ma-primary" data-a="save">保存环节</button></div>
       <details><summary>整场节目单</summary>
       <div class="ma-pair"><label>模板<select data-v="preset"></select></label><button type="button" data-a="template">使用模板</button></div>
+      <p data-v="templateNote" role="status" hidden></p>
       <div class="ma-actions"><button type="button" data-a="import">导入节目单</button><button type="button" data-a="export">导出节目单</button>
       <button type="button" data-a="saveLocal">保存到此浏览器</button><button type="button" data-a="loadLocal">读取本机存档</button></div></details>
       <p class="ma-note" role="status" data-v="editorNote"></p></form></dialog>
@@ -100,7 +101,43 @@
     const editing = () => editor.open && editable();
     const labelOption = (select,value,label) => { const o=document.createElement('option');o.value=value;o.textContent=label;select.add(o); };
     Object.entries(kinds).forEach(([value,label]) => labelOption(el('kind'),value,label));
-    presets.forEach(p=>labelOption(el('preset'),p.id,p.label)); el('preset').value=def.id;
+    const picker=el('preset'), templates=root.KunyuAgendaTemplates;
+    const presetGroup=label=>{const g=document.createElement('optgroup');g.label=label;picker.append(g);return g;};
+    const put=(group,id,label)=>{const o=document.createElement('option');o.value=id;o.textContent=label;group.append(o);};
+    const builtins=presetGroup('内置示例'), mine=presetGroup('我的模板');
+    presets.forEach(p=>put(builtins,p.id,p.label));picker.value=def.id;
+    let listEpoch=0, pickEpoch=0;
+    function templateNote(message){
+      const n=el('templateNote');n.textContent=message;n.hidden=!message;
+    }
+    async function readSavedTemplates(){
+      if(!templates||!options.loadTemplate)return;
+      const stamp=++listEpoch, same=()=>!detached&&editing()&&stamp===listEpoch;
+      templateNote('正在读取我的模板…');
+      try{
+        const records=templates.options(await options.loadTemplate());
+        if(!same())return;
+        const prev=picker.value;mine.replaceChildren();records.forEach(r=>put(mine,r.id,r.label));
+        picker.value=Array.from(picker.options).some(o=>o.value===prev)?prev:def.id;
+        templateNote(records.length?'':'暂无我的模板，可在编导台另存。');
+      }catch(err){
+        if(!same())return;
+        if(templates.validId(picker.value))picker.value=def.id;
+        mine.replaceChildren();templateNote(err.message||'我的模板暂不可用，内置示例仍可使用。');
+      }
+    }
+    async function useSavedTemplate(){
+      const id=picker.value, stamp=++pickEpoch, rev=revision, draft=draftEpoch, f=fileVersion, cue=chosen;
+      const same=()=>!detached&&editing()&&stamp===pickEpoch&&rev===revision&&draft===draftEpoch&&f===fileVersion&&cue===chosen&&picker.value===id;
+      templateNote('正在读取所选模板…');
+      try{
+        const record=await options.loadTemplate(id);
+        if(!same())return;
+        const next=templates.toCues(record,id);
+        templateNote('');
+        await replacePlan(next,same);
+      }catch(err){if(same())templateNote(err.message||'未载入模板，原节目单未更改。');}
+    }
 
     const cards = root.KunyuTitleCard;
     cards?.setup(el('titleStyle'));
@@ -193,8 +230,8 @@
     }
     const okayToLose=async()=>!dirty||await ask('放弃本环节的修改？','未保存的修改将丢失。','放弃修改');
     async function closeEditor(){if(!await okayToLose())return;dirty=false;fileVersion++;editor.close();}
-    async function replacePlan(cues){
-      if(!editing()||!await okayToLose()||!await ask('替换整场节目单？','当前所有环节都将被替换。','替换节目单'))return;
+    async function replacePlan(cues, same=editing){
+      if(!same()||!await okayToLose()||!same()||!await ask('替换整场节目单？','当前所有环节都将被替换。','替换节目单')||!same())return;
       if(action({type:'loadPlan',cues},cues[0]?.id))note('已载入节目单，尚未开始。',true);
     }
     async function start(mode){
@@ -250,6 +287,7 @@
       }
     }
     async function onChange(e){
+      if(e.target===picker){pickEpoch++;templateNote('');}
       if(e.target===choose){const value=choose.value;if(!await okayToLose()){choose.value=chosen;return;}chooseEditor(value);note('',true);}
       if(e.target!==file)return;
       const f=file.files?.[0];file.value='';if(!f||!editing())return;
@@ -297,7 +335,7 @@
         if(a==='deckNext')deckPage=Math.min(reading.pages,deckPage+1);
         showDeck(c,true);return;
       }
-      if(a==='editor'&&editable()){chooseEditor(chosen);note('',true);editor.showModal();return;}
+      if(a==='editor'&&editable()){chooseEditor(chosen);note('',true);editor.showModal();void readSavedTemplates();return;}
       if(a==='start'||a==='live'){start(a==='live'?'live':'rehearsal');return;}
       if(a==='auto'){if(snap.phase==='waiting'&&controller){operate('auto');return;}start('auto');return;}
       if(['takeover','continue','stopped','resume','finish'].includes(a)){operate(a);return;}
@@ -305,7 +343,7 @@
       try{
         if(a==='save'){onSubmit(e);return;}
         if(a==='close')closeEditor();
-        if(a==='template'){const t=presets.find(p=>p.id===el('preset').value);if(t)replacePlan(t.cues);}
+        if(a==='template'){const t=presets.find(p=>p.id===picker.value);if(t)replacePlan(t.cues);else if(templates?.validId(picker.value)&&options.loadTemplate)void useSavedTemplate();}
         if(a==='import')file.click();
         if(a==='export'||a==='saveLocal'){
           if(dirty){note('请先保存当前环节。',true);return;}
