@@ -8,6 +8,18 @@
  *   视觉尺寸、行高和排版都不动。表单控件（input/select/audio）不能用伪元素外扩，
  *   由各页按需要给 min-height，剩余缺口在 issue #458 里登记为例外。
  */
+
+/* #655/#675：字号基线。全产品只从这 6 档取值，同类控件同档；
+ * 12 说明与状态 / 13 控件 / 14 正文 / 16 小标题与朗读文本 / 24 标题 / 32 强调大字。
+ * 页面里不再出现 12.48、12.8、13.92、14.4 这类相差 0.1–0.5px 的自造档位。 */
+:root {
+    --kt-fs-meta: 12px;
+    --kt-fs-ui: 13px;
+    --kt-fs-body: 14px;
+    --kt-fs-subhead: 16px;
+    --kt-fs-title: 24px;
+    --kt-fs-display: 32px;
+}
 /* #493：英文工具页使用真实触控盒，避免相邻图标共用扩展热区。 */
 .en-tools :is(a[href], button, input:not([type="checkbox"]), select, textarea, label[for]),
 .tap {
@@ -130,3 +142,21 @@ html[data-theme] .en-tools :is(.glass-card, .avatar-card, .session-card):hover:h
         align-self: center;
     }
 }
+
+/* #655：编导台的 <style> 写在页面里、位于这些样式表之前，15 / 17 / 18 / 23 / 33
+ * 这几档只能在这里收敛。只收敛字号，不改结构、行高与颜色。 */
+body:has(#studioLayout) { font-size: var(--kt-fs-body); }
+body:has(#studioLayout) .word,
+body:has(#studioLayout) #studioLayout .pane > h2 { font-size: var(--kt-fs-subhead); }
+/* 监视器标题行：页面 <style> 写的是 15px，与其它小标题不同档。 */
+body:has(#studioLayout) #studioLayout .monitor-name { font-size: var(--kt-fs-subhead); }
+
+body:has(#studioLayout) #studioHead > h1,
+body:has(#studioLayout) #preview.pic > b { font-size: var(--kt-fs-display); }
+@media (max-width: 820px) {
+    body:has(#studioLayout) #studioHead > h1,
+    body:has(#studioLayout) #preview.pic > b { font-size: var(--kt-fs-title); }
+}
+/* 标题卡预览跟着同一档标题走；正式投影卡的尺寸仍由 title-card.css 的容器单位决定。 */
+body:has(#studioLayout) #edit #visual .kt-title-card > b,
+#meetingAgendaDesk .meeting-agenda .kt-title-card > b { font-size: var(--kt-fs-title); }

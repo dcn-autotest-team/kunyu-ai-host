@@ -18,7 +18,7 @@
 #agendaProgrammeEmpty[hidden]{display:none}
 .agenda-programme-meta{display:grid;gap:2px;min-width:0}
 .agenda-programme-kicker{font:11px/1.4 ui-monospace,monospace;letter-spacing:.12em;color:#B9BDC6}
-.agenda-programme-meta strong{font-size:15px;overflow-wrap:anywhere;color:#F2F3F5}
+.agenda-programme-meta strong{font-size:var(--kt-fs-body);overflow-wrap:anywhere;color:#F2F3F5}
 .agenda-programme-meta span{color:#DEE1E6;font-size:13px;overflow-wrap:anywhere}
 .agenda-programme-meta small{color:#B4B9C2;font-size:12px}
 #agendaVoiceAudition{border:1px solid var(--kt-border);border-radius:8px;background:var(--kt-surface-2);color:var(--kt-text-2);padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}

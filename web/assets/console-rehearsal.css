@@ -120,3 +120,27 @@
 /* #459：彩排页「回切」键的下一画面说明是状态文案，9.5px 提到 12px；
  * 只作用于 .rehearsal 页，旧版编导台（console-legacy）保持原样。 */
 body.console.studio-demo.rehearsal .deck-key small { font-size: 12px; }
+
+/* #675：本机彩排整页只用 4 档——12 说明 / 13 控件 / 16 小标题与主句 / 24–32 标题。
+ * 原先 clamp() 与 rem 混用，让 12.48、12.5、12.8、13.12、14.72、21、21.6 同页并存。
+ * 工具行的「品牌待机 / 嘉宾名牌 / 信号源」现在是同一档；标题与主句不再随视口挤档。 */
+.rehearsal .lesson-kicker,
+.rehearsal .bus-who,
+.rehearsal .bus-foot span,
+.rehearsal .lesson-footer { font-size: var(--kt-fs-meta); }
+body.console.studio-demo.rehearsal .btn,
+.rehearsal .lesson-sourcebar > strong,
+.rehearsal .local-label,
+.rehearsal .bus-foot strong,
+body.console.studio-demo.rehearsal .deck-key strong { font-size: var(--kt-fs-ui); }
+body.console.studio-demo.rehearsal .monitor-label strong,
+.rehearsal .lesson-deck-copy h2,
+.rehearsal #lessonCue,
+.rehearsal #take strong { font-size: var(--kt-fs-subhead); }
+.rehearsal #lessonHint { font-size: var(--kt-fs-body); }
+.rehearsal .lesson-intro h1,
+.rehearsal .lesson-exit h1 { font-size: var(--kt-fs-title); }
+@media (min-width: 821px) {
+    .rehearsal .lesson-intro h1,
+    .rehearsal .lesson-exit h1 { font-size: var(--kt-fs-display); }
+}

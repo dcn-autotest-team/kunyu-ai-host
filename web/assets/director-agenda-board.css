@@ -2,8 +2,8 @@
  * 只补编导台特有的行状态、宽窄屏与「收起文案编辑」布局。 */
 .da-host{min-width:0}
 .director-agenda .ma-top{margin-bottom:.55rem}
-.director-agenda .da-summary{color:var(--kt-text-3);font-size:.85em}
-.director-agenda .ma-badge{font-size:.8rem;padding:.2em .72em}
+.director-agenda .da-summary{color:var(--kt-text-3);font-size:var(--kt-fs-ui)}
+.director-agenda .ma-badge{font-size:var(--kt-fs-meta);padding:.2em .72em}
 .director-agenda[data-tone=live] .ma-badge{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
 .director-agenda .ma-grid{grid-template-columns:minmax(12.5rem,.9fr) minmax(0,1.7fr);gap:.8rem}
 .director-agenda .ma-listbox,.director-agenda .ma-main{background:var(--tile)}
@@ -22,7 +22,7 @@
 .director-agenda .ma-line{min-height:4.6em}
 .director-agenda .ma-next{margin:.45rem 0 .7rem}
 .director-agenda .da-run{align-items:center}
-.director-agenda .ma-link{color:var(--soft);font-size:.85em;text-decoration:none;padding:.4em .2em}
+.director-agenda .ma-link{color:var(--soft);font-size:var(--kt-fs-ui);text-decoration:none;padding:.4em .2em}
 .director-agenda .ma-link:hover{color:var(--kt-red-ink)}
 .director-agenda .ma-note{min-height:1.3em}
 /* 「收起文案编辑」：议程 tab 让运行单占满整行，切回其它 tab 自动恢复。 */
@@ -43,11 +43,11 @@
 .da-editor #voice{order:0}
 .da-editor #visual{order:1}
 .da-editor #edit[data-kind=deck] #visual{order:-1}
-#cuePictureSettings>summary,.cue-audio-more>summary{width:fit-content;cursor:pointer;color:var(--soft);font-size:.87rem;padding:.35rem .1rem}
+#cuePictureSettings>summary,.cue-audio-more>summary{width:fit-content;cursor:pointer;color:var(--soft);font-size:var(--kt-fs-ui);padding:.35rem .1rem}
 #editorHome #cuePictureSettings>summary{display:none}
 .da-editor #cuePictureSettings{margin:.15rem 0}
 .da-editor:not(:has(#edit[data-kind=deck])) #cuePictureSettings:not([open]):not([hidden])~#draftActions{display:none}
-.da-editor #edit #speech{resize:vertical;min-height:5.3em;width:100%;max-width:100%;font-size:1.05rem;line-height:1.65;color:var(--ink);background:var(--card)}
+.da-editor #edit #speech{resize:vertical;min-height:5.3em;width:100%;max-width:100%;font-size:var(--kt-fs-subhead);line-height:1.65;color:var(--ink);background:var(--card)}
 .da-editor .copy-head label{color:var(--soft)}
 .da-editor .ma-actions{gap:.4rem}
 .da-editor #voice>.actions{display:inline-flex;flex-wrap:wrap;gap:.4rem}
@@ -82,31 +82,31 @@
 .da-editor #previewAi :is([data-ai-choices],[data-ai-progress]){grid-column:2;grid-row:1;justify-content:flex-end}
 .da-editor #voice.with-inline-ai .copy-head{grid-row:1;grid-column:1;min-height:44px}
 .da-editor :is(#speech,#speechError,[data-ai-panel],[data-ai-saved]){grid-column:1/-1;min-width:0}
-#previewAi button{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;min-width:44px;min-height:44px;padding:.32rem .65rem;font-size:.9rem;font-weight:550;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--soft);white-space:nowrap}
+#previewAi button{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;min-width:44px;min-height:44px;padding:.32rem .65rem;font-size:var(--kt-fs-ui);font-weight:550;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--soft);white-space:nowrap}
 #previewAi [hidden]{display:none!important}
 #previewAi button svg{width:1.1em;height:1.1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 #previewAi :is([data-ai-action=polish],[data-ai-action=undo]){color:var(--kt-red-ink);background:var(--kt-red-soft)}
 #previewAi :is([data-ai-action=generate],[data-ai-action=adopt]){color:var(--kt-on-red);background:var(--kt-red);padding-inline:1rem}
 #previewAi button:enabled:hover{border-color:var(--kt-red-line)}
 #previewAi [data-ai-panel]{padding:.7rem;background:var(--tile);border-radius:10px;margin-top:.2rem}
-#previewAi [data-ai-panel] label{display:block;margin:0;color:var(--ink);font-size:.9rem;font-weight:600}
+#previewAi [data-ai-panel] label{display:block;margin:0;color:var(--ink);font-size:var(--kt-fs-body);font-weight:600}
 #previewAi [data-ai-panel] :is(input,textarea){display:block;width:100%;max-width:100%;min-width:0;min-height:44px;font-family:inherit;font-size:1rem;line-height:1.6;font-weight:400;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:.48rem;margin-top:.4rem}
 #previewAi [data-ai-panel] textarea{field-sizing:content;min-height:5.8em;max-height:11em;resize:vertical}
 #previewAi [data-ai-panel] input::placeholder{color:var(--soft);opacity:1}
 #previewAi [data-ai-footer]{justify-content:flex-end;margin-top:.45rem}
-#previewAi [data-ai-status]:not(:empty){display:block;color:var(--kt-red-ink);font-size:.9rem;margin-top:.3rem}
-#previewAi [data-ai-saved],#previewAi [data-ai-progress]{color:var(--soft);font-size:.86rem;justify-content:space-between}
+#previewAi [data-ai-status]:not(:empty){display:block;color:var(--kt-red-ink);font-size:var(--kt-fs-ui);margin-top:.3rem}
+#previewAi [data-ai-saved],#previewAi [data-ai-progress]{color:var(--soft);font-size:var(--kt-fs-meta);justify-content:space-between}
 #previewAi [data-ai-loading]{color:var(--kt-red-ink)}
 @media(max-width:420px){
-  #previewAi button{font-size:.84rem;padding-inline:.46rem}
-  #previewAi [data-ai-panel] input::placeholder{font-size:.84rem}
+  #previewAi button{padding-inline:.46rem}
+  #previewAi [data-ai-panel] input::placeholder{font-size:var(--kt-fs-ui)}
 }
 @media(max-width:360px){
   .da-editor #voice.with-inline-ai .copy-field{grid-template-columns:minmax(0,1fr)}
   .da-editor #previewAi :is([data-ai-choices],[data-ai-progress]){grid-column:1;grid-row:3;justify-content:flex-start}
   .da-editor #voice.with-inline-ai .copy-head{min-height:0}
 }
-.da-editor #visual [data-ai=copy]{display:inline-flex;gap:.25rem;align-items:center;font-size:.85rem}
+.da-editor #visual [data-ai=copy]{display:inline-flex;gap:.25rem;align-items:center;font-size:var(--kt-fs-ui)}
 .da-editor #voice>.actions button{padding-inline:.55rem}
 .da-editor :is(.cue-audio-more,#cuePictureSettings)>summary{padding-block:.65rem}
 .da-editor .cue-audio-more{margin-inline-start:.4rem}
@@ -114,7 +114,7 @@
 /* 正式台：定稿和临时稿复用同一份播报、待播和翻页控件。 */
 #cueMaterials:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.55rem;order:-2;width:100%}
 #cueMaterials>div{min-width:0;flex:1 1 auto;overflow-wrap:anywhere}
-#cueMaterialType{display:block;color:var(--ink);font-size:.92rem}
+#cueMaterialType{display:block;color:var(--ink);font-size:var(--kt-fs-body)}
 #cueMaterialDetail:not(:empty){display:block;margin-top:.2rem;color:var(--soft);line-height:1.45}
 #cueModify{min-height:44px;flex:none;color:var(--kt-red-ink);background:var(--kt-red-soft);border-color:transparent}
 #edit[data-cue-mode=locked] #voice :is(.copy-head,#previewAi,#speechError){display:none}
