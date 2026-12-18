@@ -240,3 +240,14 @@ body:has(#studioLayout) #program.pic.avatar:not(.has-live):not([style*="/api/ava
         padding: 6px 8px;
     }
 }
+
+/* Fixed cut strip: keep emergency controls and transient feedback out of its way. */
+@media (max-width: 380px) and (max-height: 720px) {
+    body:not([data-guide]):has(#studioLayout .mobile-cut-strip) #message:not(:empty) {
+        bottom: calc(max(184px, 100dvh - 432px) + env(safe-area-inset-bottom));
+    }
+    body:not([data-guide]):has(#studioLayout .mobile-cut-strip)
+        .screens [aria-labelledby="programMonitorName"] > #program.pic {
+        order: 1;
+    }
+}
