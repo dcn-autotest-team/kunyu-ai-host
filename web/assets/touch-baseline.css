@@ -218,9 +218,6 @@ body:has(#studioLayout) #program.pic.avatar:not(.has-live):not([style*="/api/ava
     body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .monitor-actions {
         gap: 4px !important;
     }
-    body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .mobile-cut-strip > .safety-actions {
-        padding-top: 4px;
-    }
     body:has(#studioLayout) .screens:has(#program.pic.avatar:not(.has-live)) .pic {
         height: 60px;
         min-height: 60px;
