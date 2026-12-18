@@ -1,3 +1,11 @@
 {
-  "authorizations": []
+  "authorizations": [
+    {
+      "voice": "zh_spark_yanglan",
+      "authorized_by": "owner(严文会)",
+      "at": "2026-12-18T00:28:55Z",
+      "reason": "owner decision 2026-12-18",
+      "scope": "formal_host"
+    }
+  ]
 }
