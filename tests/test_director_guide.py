@@ -947,7 +947,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await update(dict(video=dict(paused=False,presented=True,width=1280,height=720,last_frame_age_ms=30)))
             await expect(primary).to_contain_text('开始会议')
             if not await page.locator('#guideAdvanced').is_visible():await show.click('#guideDetailTitle')
-            for label in ['进入编导台','返回会议台']:
+            for label in ['进入编导台','返回开会准备']:
                 await show.click('#guideAdvanced',label)
                 await expect(frame).to_be_visible()
                 rect=await frame.bounding_box()
@@ -1079,7 +1079,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideDetails summary')
             await show.click('#guideAdvanced', '进入编导台')
             await expect(page.locator('#rbAcquire')).to_be_visible()
-            await show.click('#guideAdvanced', '返回会议台')
+            await show.click('#guideAdvanced', '返回本机彩排')
             await expect(primary).to_have_text('试听本段台词')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
@@ -1094,18 +1094,45 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await advanced.evaluate('b=>!!b.closest("details")'))
                 await show.click('#guideAdvanced')
                 await expect(page.locator('#studioLayout')).to_be_visible()
-                await expect(page.locator('#rbReadonly')).to_have_text('只读彩排 · 不会上屏')
+                await expect(page.locator('#rbReadonly')).to_have_text('只读彩排 · 接管后才能上屏')
                 await page.reload()
                 await show.settled()
                 self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), '')
                 await expect(page.locator('#studioLayout')).to_be_visible()
-                await expect(page.locator('#guideAdvanced')).to_have_text('返回会议台')
+                await expect(page.locator('#guideAdvanced')).to_have_text('返回本机彩排')
                 await expect(page.locator('#rbLease')).to_have_text('未接管')
                 self.assertEqual(show.errors, [])
             finally:
                 show.release.set(); show.allow_opening.set()
                 if hasattr(show, 'context'):
                     await show.context.close()
+
+    async def test_demo_link_enters_read_only_desk_without_taking_control(self):
+        for width, height in ((320, 640), (390, 844), (1440, 900)):
+            with self.subTest(width=width):
+                show = Show(owner='')
+                context = await self.browser.new_context(
+                    viewport={'width': width, 'height': height}, has_touch=width < 660)
+                try:
+                    await context.route('**/*', show.serve)
+                    page = await context.new_page()
+                    page.on('pageerror', lambda error: show.errors.append(str(error)))
+                    await page.goto(BASE + '/console-next.html')
+                    link = page.locator('.mode-badge a')
+                    await expect(link).to_have_text('查看编导台（只读）')
+                    await link.click()
+                    await expect(page).to_have_url(re.compile(r'workspace=full'))
+                    await expect(page.locator('#studioLayout')).to_be_visible()
+                    await expect(page.locator('#rbReadonly')).to_have_text('只读彩排 · 接管后才能上屏')
+                    await expect(page.locator('#rbAcquire')).to_be_visible()
+                    for control in ('#take', '#back', '#black', '#panic'):
+                        await expect(page.locator(control)).to_be_disabled()
+                    self.assertEqual(show.writes, [])
+                    self.assertEqual(show.errors, [])
+                finally:
+                    show.release.set()
+                    show.allow_opening.set()
+                    await context.close()
 
     async def test_guide_entry_keeps_the_rundown_folded(self):
         # Reopened #656: 进入编导台 must not expand the rundown the reload folds.

@@ -523,7 +523,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261217-listen-desk-layout-device&amp;local_trial=1"></head><body>
+<link rel="stylesheet" href="assets/director-guide.css?v=20261217-listen-desk-layout-device&amp;local_trial=1&amp;type_scale=1"></head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
@@ -2889,11 +2889,11 @@ function showModeBadge(){
  if(client.blocked){
    bar.dataset.tone='readonly';
    bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span>彩排参数被忽略：本机只允许只读演示</span>'+
-     '<a href="?rehearsal=1&amp;remote=1">用真实播控打开</a>';
+     '<a href="?rehearsal=1&amp;remote=1&amp;workspace=full">查看编导台（只读）</a>';
  }else{
    bar.dataset.tone='down';
    bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span>演示模式 · 操作不会上屏</span>'+
-     '<a href="?rehearsal=1&amp;remote=1">连真实播控</a>';
+     '<a href="?rehearsal=1&amp;remote=1&amp;workspace=full">查看编导台（只读）</a>';
  }
  $('studioHead').append(bar);
 }
@@ -3006,7 +3006,7 @@ function mountRehearsal(){
  const bar=document.createElement('div');
  bar.className='rehearsal-bar';bar.setAttribute('role','status');
  bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span id="rbLease">连接中…</span>'+
-   '<span id="rbReadonly" hidden>只读彩排 · 不会上屏</span>'+
+   '<span id="rbReadonly" hidden>只读彩排 · 接管后才能上屏</span>'+
    '<button type="button" id="rbAcquire">接管播控</button>'+
    '<button type="button" id="rbRelease" hidden>交还控制</button>'+
    '<a id="rbStageOpen" href="./index.html" target="kunyu-flow-stage" rel="noopener" title="在本机打开大屏，已打开时切回该窗口" hidden>打开大屏</a>'+
@@ -4404,5 +4404,5 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=5"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;return_label=1"></script>
 </body></html>
