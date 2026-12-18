@@ -3378,8 +3378,8 @@ window.__kunyuFrameFallback = {start: startFrameFallback, stop: stopFrameFallbac
     }};
 // An off-air or collapsed surface cannot prove playback has frozen. Layout is
 // not transport state: do not cancel the receiver or reset the programme here.
-function stageSurfaceCanPresent(video) {
-    if (!video || document.hidden || !(window.innerWidth > 0 && window.innerHeight > 0)) return false;
+function stageSurfaceCanPresent(video, allowHidden = false) {
+    if (!video || (!allowHidden && document.hidden) || !(window.innerWidth > 0 && window.innerHeight > 0)) return false;
     const deck = document.getElementById('stageDeckPage'), title = document.getElementById('showLowerThird');
     if ((deck && !deck.hidden) || (title && !title.hidden && title.classList.contains('is-title-card'))) return false;
     // These on-air scenes deliberately cover the avatar without ending its media.
@@ -3393,6 +3393,76 @@ function stageHasProgrammePixels(video) {
         video.videoWidth > 2 && video.videoHeight > 2 &&
         !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
 }
+// Hidden documents cannot claim a compositor receipt. For opening only,
+// measure fresh decoded frames on the same active video/stream/connection.
+let stageOpeningDecode = null;
+function retireStageOpeningDecode() {
+    const mark=stageOpeningDecode;
+    stageOpeningDecode=null;
+    if(mark?.callback!=null)mark.video.cancelVideoFrameCallback?.(mark.callback);
+}
+function stageOpeningBackgroundVideo() {
+    const video=activeStageVideo();
+    if(!document.hidden||connState!=='connected'||drivingState!=='live'||
+       !sessionid||video?.srcObject!==_remoteVideoStream||
+       !stageSurfaceCanPresent(video,true)||!stageHasProgrammePixels(video)){
+        retireStageOpeningDecode();return null;
+    }
+    const stream=video.srcObject;
+    const track=stream.getVideoTracks().find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
+    if(!track){retireStageOpeningDecode();return null;}
+    const now=performance.now(),width=video.videoWidth,height=video.videoHeight;
+    let mark=stageOpeningDecode;
+    if(!mark||mark.video!==video||mark.stream!==stream||mark.track!==track||mark.sid!==sessionid||
+       mark.link!==pc||mark.generation!==connectSeq||mark.width!==width||mark.height!==height){
+        retireStageOpeningDecode();
+        mark=stageOpeningDecode={video,stream,track,sid:sessionid,link:pc,generation:connectSeq,width,height,
+            counters:{},frames:0,at:null,callback:null,statsAt:-Infinity,checking:false};
+    }
+    const current=()=>stageOpeningDecode===mark&&document.hidden&&activeStageVideo()===video&&
+        video.srcObject===stream&&track.readyState==='live'&&track.enabled&&!track.muted&&
+        pc===mark.link&&connectSeq===mark.generation&&sessionid===mark.sid&&connState==='connected'&&drivingState==='live';
+    const count=(kind,n,when)=>{
+        if(!current()||!Number.isSafeInteger(n)||n<0)return;
+        const old=mark.counters[kind];
+        mark.counters[kind]=n;
+        // A first sample, or reset, never proves this hidden surface progressed.
+        if(old!=null&&n>old){mark.frames+=n-old;mark.at=when;}
+    };
+    const q=video.getVideoPlaybackQuality?.();
+    if(q)count('quality',q.totalVideoFrames-q.droppedVideoFrames,now);
+    if(mark.callback==null&&typeof video.requestVideoFrameCallback==='function'){
+        const next=(at,meta)=>{
+            mark.callback=null;
+            if(!current()){if(stageOpeningDecode===mark)retireStageOpeningDecode();return;}
+            if(stageSurfaceCanPresent(video,true)&&stageHasProgrammePixels(video)&&meta?.width>2&&meta?.height>2)
+                count('compositor',meta.presentedFrames,Number.isFinite(meta.presentationTime)?Math.min(at,meta.presentationTime):at);
+            mark.callback=video.requestVideoFrameCallback(next);
+        };
+        mark.callback=video.requestVideoFrameCallback(next);
+    }
+    // Some browsers stop compositor callbacks for hidden tabs, yet continue
+    // decoding RTP. Only the receiver whose track feeds this video may attest.
+    const receiver=mark.link?.getReceivers?.().find(r=>r.track===track);
+    if(receiver&&!mark.checking&&now-mark.statsAt>=400){
+        mark.statsAt=now;mark.checking=true;
+        Promise.resolve().then(()=>receiver.getStats()).then(report=>{
+            if(!current())return;
+            let frames=0,matched=false;
+            for(const entry of report.values()){
+                if(entry.type==='inbound-rtp'&&(entry.kind||entry.mediaType)==='video'&&
+                   (!entry.trackIdentifier||entry.trackIdentifier===track.id)&&Number.isSafeInteger(entry.framesDecoded)){
+                    frames+=entry.framesDecoded;matched=true;
+                }
+            }
+            // Do not assign a fresh time to a report that was returned late.
+            if(matched&&performance.now()-now<900)count('receiver',frames,now);
+        }).catch(()=>{}).finally(()=>{mark.checking=false;});
+    }
+    const age=mark.at===null?Infinity:now-mark.at;
+    return age>=0&&age<=1800 ? {width,height,frames:mark.frames,frame_age_ms:Math.round(age)} : null;
+}
+window.stageOpeningBackgroundVideo = stageOpeningBackgroundVideo;
 // Firefox reports zero quality counters for a playing MediaStream. Use the
 // active compositor's own counter, scoped to this exact receiver and surface.
 function sameStageFrameTarget(s, video) {
@@ -6619,7 +6689,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1&background_opening=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。

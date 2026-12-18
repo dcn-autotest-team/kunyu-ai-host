@@ -2954,12 +2954,12 @@ function directorReportAge(s){
  const seen=s.stage?.last_seen_age_sec;
  return Number.isFinite(seen)&&seen>=0?seen*1000+performance.now()-directorReportAt:Infinity;
 }
-function directorSurfaceHint(s){
+function directorSurfaceHint(s, openingBackground=false){
  const stage=s?.stage;
  if(!s||KunyuRehearsal.status().lastError)return '大屏待确认';
  if(!stage?.online)return '大屏未连接';
  if(stage.stale)return '大屏暂未响应';
- if(!['index','index.html'].includes(stage.page)||stage.viewport?.visible!==true||
+ if(!['index','index.html'].includes(stage.page)||(!openingBackground&&stage.viewport?.visible!==true)||
     stage.viewport.width<=0||stage.viewport.height<=0||directorReportAge(s)>=6000||
     !Number.isSafeInteger(s.revision)||stage.applied_revision!==s.revision)return '大屏待确认';
  return '';
@@ -2969,7 +2969,7 @@ function directorFrameFresh(s){
  return conn==='connected'&&s.avatar?.video?.presented===true&&!s.avatar.stalled&&v.width>2&&v.height>2&&
    Number.isFinite(v.last_frame_age_ms)&&v.last_frame_age_ms>=0&&v.last_frame_age_ms+directorReportAge(s)<6000;
 }
-function directorStageEntry(st,s){
+function directorStageEntry(st,s, openingBackground=false){
    const stage=s.stage||{},avatar=s.avatar||{};
    const vp=stage.viewport;
    // 舞台窗口尺寸为 0 不再是连接/重连的否决条件：虚拟屏、最小化后刚恢复的
@@ -2985,7 +2985,7 @@ function directorStageEntry(st,s){
    // - open 覆盖舞台离线，以及在线但不可呈现（stale/后台/不是舞台页），
    //   点击统一走命名窗口复用，不会重开一页顶掉正在播的画面。
    const reconnect=!!(st.connected&&st.writable&&!rundownProblem&&!endingMeeting&&!rehearsalSafe()
-     &&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible
+     &&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&(visible||openingBackground)
      &&avatar.desired==='connected'&&avatar.video?.presented!==true);
    return {open:!!(st.connected&&st.writable&&!st.lastError&&(!stage.online||!primary||!visible)),
      prepare:!!(st.connected&&st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&primary
@@ -4403,6 +4403,6 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
-<script src="assets/js/director-audience-opening.js?v=4"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=4"></script>
+<script src="assets/js/director-audience-opening.js?v=5"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5"></script>
 </body></html>

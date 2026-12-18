@@ -217,6 +217,7 @@ class StageBridge:
         self.stage_ws: Optional[web.WebSocketResponse] = None
         self.media_key = ""
         self.opening_ack = None
+        self.background_opening_ack = None
         self.stage_audio = StageAudio(self)
         self.media_viewer = None
         self._media_hold = None
@@ -410,6 +411,7 @@ class StageBridge:
             await self.media_viewer.close()
         self.media_key = secrets.token_urlsafe(32)
         self.opening_ack = None
+        self.background_opening_ack = None
         self.stage_ws = ws
         self.stage_audio.rotate(online=True)
         self.stage_owner = owner
@@ -543,14 +545,28 @@ class StageBridge:
         if ws is not self.stage_ws:
             return
         self.opening_ack = None
-        if (isinstance(data, dict) and data.get("program_scene") == "avatar_live"
+        self.background_opening_ack = None
+        if not (isinstance(data, dict) and data.get("program_scene") == "avatar_live"
                 and data.get("muted") is False and data.get("output_local_muted") is False
                 and type(data.get("applied_revision")) is int and data.get("sessionid")
-                and isinstance(data.get("viewport"), dict) and data["viewport"].get("visible") is True
-                and isinstance(data.get("video"), dict) and data["video"].get("presented") is True
-                and all(type(data["video"].get(name)) is int for name in
-                        ("width", "height", "frames", "last_frame_age_ms"))):
-            self.opening_ack = (self.media_key, data["sessionid"], data["applied_revision"])
+                and isinstance(data.get("viewport"), dict)):
+            return
+        key = (self.media_key, data["sessionid"], data["applied_revision"])
+        vp, video = data["viewport"], data.get("video")
+        if (vp.get("visible") is True and isinstance(video, dict) and video.get("presented") is True
+                and all(type(video.get(name)) is int for name in ("width", "height", "frames", "last_frame_age_ms"))):
+            self.opening_ack = key
+        b = data.get("opening_background")
+        if (vp.get("visible") is False and data.get("conn") == "connected" and isinstance(b, dict)
+                and isinstance(b.get("receiver"), str) and len(b["receiver"]) == 32
+                and all(c in "0123456789abcdef" for c in b["receiver"])
+                and all(type(b.get(name)) is int for name in
+                        ("width", "height", "frames", "frame_age_ms", "audio_age_ms"))
+                and b["width"] > 2 and b["height"] > 2 and b["frames"] > 0
+                and 0 <= b["frame_age_ms"] <= 1800 and 0 <= b["audio_age_ms"] <= 1600):
+            # Age the last genuine frame/clock sample, not the next HTTP poll.
+            self.background_opening_ack = (key, b["receiver"], time.monotonic(),
+                                           b["frame_age_ms"], b["audio_age_ms"])
 
     def note_stage_status(self, ws: web.WebSocketResponse) -> None:
         """收到现役页的 hello/status 后校准不可呈现计时（只认现役 ws）。"""

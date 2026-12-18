@@ -624,7 +624,7 @@
   function audienceReceipt(t,s){
     if(!audienceScope(t))return false;
     const r=window.KunyuAudienceOpening.read(t.target,s);
-    return r.ok&&t.receipt===r.clock;
+    return r.ok&&t.receipt===r.clock&&t.receiver===r.receiver;
   }
   async function beginAudience(event){
     if(busy||!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||active!=='audienceStart'||openGuard)return;
@@ -634,7 +634,7 @@
     // The user's click authorizes just this rundown, lease, window and short deadline.
     const st=authority(),duration=14000,t=audienceIntent={target,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
       link:document.querySelector('#list [data-v=hostlink]')?.getAttribute('href'),until:performance.now()+duration,deadline:Date.now()+duration};
-    const timeout=()=>releaseAudience(t,(t.last||'未收到大屏回执。请确认大屏已打开并保持可见。')+
+    const timeout=()=>releaseAudience(t,(t.last||'未收到大屏回执。请确认大屏标签已打开、播放没有暂停。')+
       ' 本次未开会。处理后点「重试大屏开场」。');
     t.timer=setTimeout(timeout,duration);
     busy=true;recovery='';pending='正在打开观众大屏…';sync();
@@ -647,12 +647,20 @@
         }
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
         if(r.fatal)throw Error(r.reason);
-        const surface=directorSurfaceHint(s);
-        if(r.ok&&!surface&&validScreen(s)&&directorFrameFresh(s)){
+        const surface=directorSurfaceHint(s,!!(r.receiver||r.background));
+        if(r.ok&&!surface&&validScreen(s)&&(r.receiver||directorFrameFresh(s))){
           if(!t.receipt)t.receipt=r.clock;
           if(t.receipt!==r.clock)throw Error('大屏播放源已更换，未开会。');
+          t.receiver=r.receiver;
+          if(r.receiver)target.win.ShowAgent?.reportOpening?.();
           await capability();
           if(!audienceScope(t))break;
+          const observed=window.KunyuAudienceOpening.read(target,KunyuRehearsal.state||{});
+          if(!observed.ok&&observed.reason)throw Error(observed.reason+' 本次未开会。');
+          if(!availability&&t.receiver&&availabilityReason==='stage_unready'){
+            t.last='正在等待服务器确认这个大屏的实际播放。';pending=t.last;sync();
+            await window.KunyuAudienceOpening.wait(700);continue;
+          }
           if(!availability){
             const why=({no_frame_source:'没有主持人画面，待机图不能开会。请恢复大屏连接。',
               stage_unready:'节目播放通道还没就绪。请检查大屏画面和声音。',
@@ -677,10 +685,10 @@
           // One media-only action per opening gesture, never after its deadline.
           // Recheck this exact, visible target at command dispatch.
           const valid=now=>{
-            if(window.KunyuDirectorMediaBusy?.()!==false||!audienceScope(t)||directorSurfaceHint(now)||
+            if(window.KunyuDirectorMediaBusy?.()!==false||!audienceScope(t)||directorSurfaceHint(now,!!r.background)||
                now.stage?.output_local_muted===true)return false;
             const targetReport=window.KunyuAudienceOpening.read(target,now);
-            const entry=directorStageEntry(authority(),now);
+            const entry=directorStageEntry(authority(),now,!!targetReport.background);
             return mediaAction==='avatar_start'?targetReport.prepare===true&&entry.prepare:
               targetReport.reconnect===true&&entry.reconnect;
           };
@@ -691,7 +699,7 @@
           }
           if(!audienceScope(t))break;
         }
-        t.last=r.reason||(surface?surface+'。请保持观众大屏可见，检查连接。':
+        t.last=r.reason||(surface?surface+'。请检查观众大屏和网络连接。':
           '还没有本场主持人画面的确认回执，请检查观众大屏。');pending=t.last;sync();
         await window.KunyuAudienceOpening.wait(220);
       }
@@ -706,7 +714,9 @@
     if(compactUnconfirmed()||!selected()||phase!=='idle'||meetingWorkspaceKey||endingMeeting||s.meeting?.running||!st.connected||
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
-      (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||directorSurfaceHint(s)||!validScreen(s)||!soundKnown(s)||!directorFrameFresh(s)||needsPreparedFace()||
+      (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||
+      directorSurfaceHint(s,!!audienceIntent?.receiver)||!validScreen(s)||!soundKnown(s)||
+      (!audienceIntent?.receiver&&!directorFrameFresh(s))||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
     const params=new URL(anchor.href,location.href).searchParams;
@@ -759,9 +769,12 @@
       const storedHash=await linkHash(record.plan);
       if(!current()||!sameProof())return;
       const query=new URLSearchParams({rundown_id:expected.rundown_id,plan_sha256:storedHash,plan_version:String(record.version)});
-      const data=(await get(api+'?'+query,{...headers,'X-Show-Lease':expected.lease_id,'X-Show-Actor':encodeURIComponent(expected.actor)}))?.data;
+      const receiver=audienceIntent?.receiver||'';
+      const data=(await get(api+'?'+query,{...headers,'X-Show-Lease':expected.lease_id,
+        'X-Show-Actor':encodeURIComponent(expected.actor),...(receiver?{'X-Show-Opening-Receiver':receiver}:{})}))?.data;
       if(!current()||!sameProof())return;
       availabilityReason=data?.reason||'';
+      if(receiver&&data?.ready===true&&(data.opening_receiver!==receiver||data.reason==='lowband_stage_ok')){availabilityReason='stage_unready';return;}
       if(data?.supported===true&&data.ready===true&&data.expected_revision===expected.expected_revision&&typeof data.start_token==='string'&&data.start_token&&
         Array.isArray(data.capture)&&data.capture.includes('none'))
         availability={...expected,capture:data.capture,preferred:data.preferred_capture,
@@ -955,6 +968,10 @@
       clearTimeout(stageOpenTimer);stageOpenTimer=stageOpenUntil=0;
     }
     if(!relevant)return null;
+    const receiver=audienceIntent?.target||heldAudience;
+    if(receiver&&st.connected&&!st.lastError&&!st.continuityPending&&!rehearsalSafe()&&
+       s.audio?.muted===false&&s.stage?.output_local_muted===false&&s.program?.scene==='avatar_live'&&
+       !s.graphic?.program&&window.KunyuAudienceOpening.read(receiver,s)?.receiver)return true;
     const scene=s.program?.scene;
     const ack=st.connected&&!st.lastError&&!st.continuityPending&&!rehearsalSafe()&&!directorSurfaceHint(s)&&validScreen(s);
     const drawn=s.graphic?.program?.kind==='deck'||(scene==='avatar_live'?directorFrameFresh(s):scene==='lower_third');
