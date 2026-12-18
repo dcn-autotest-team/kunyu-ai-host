@@ -709,7 +709,7 @@ async def stream_preview(request, text, voice):
 
 
 async def _stream_turn(request, client, url, headers, payload, *, audio=False, gate=None, key="",
-                       continuous=False, limit_chars=_REPLY_LIMIT):
+                       continuous=False, prefetch=False, limit_chars=_REPLY_LIMIT):
     response = _sse_response()
     if isinstance(key, tuple):
         response.headers[_PLAYBACK_HEADER] = key[1]
@@ -756,9 +756,36 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
             # Only one speculative request. Neither a model error nor an
             # unavailable second WAV should truncate a healthy first WAV.
             second = await anext(pieces, None)
-            if second and not await synthesize(second, event, previous=opening):
-                await opening
-                await event("sentence", text=speak(second))
+            if not second:
+                return
+            third_job = asyncio.create_task(anext(pieces, None)) if prefetch else None
+            hinted = False
+
+            async def second_event(name, **data):
+                nonlocal hinted
+                if not hinted and third_job is not None and third_job.done() and not third_job.cancelled() and name == "audio":
+                    if third_job.exception() is None and third_job.result():
+                        text = _plain_text(third_job.result())
+                        proposed = {"prefetch_text": text, **data}
+                        packet = json.dumps(proposed, ensure_ascii=False, separators=(",", ":"))
+                        # Do not expand a legal pre-existing frame past the client's cap.
+                        if 0 < len(text) <= 64 and len(f"event: {name}\ndata: {packet}".encode("utf-8")) <= 13000:
+                            data = proposed
+                            hinted = True
+                await event(name, **data)
+
+            try:
+                if not await synthesize(second, second_event, previous=opening):
+                    await opening
+                    await event("sentence", text=speak(second))
+                third = await third_job if third_job is not None else None
+                if third:
+                    await event("sentence", text=speak(third))
+            finally:
+                if third_job is not None:
+                    if not third_job.done():
+                        third_job.cancel()
+                    await asyncio.gather(third_job, return_exceptions=True)
         except asyncio.CancelledError:
             opening.cancel()
             raise
@@ -1027,7 +1054,10 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
                     return await _stream_turn(request, client, url, headers, payload,
                                               audio=body.get("opening_audio") == "wav-v1",
                                               continuous=continuous, limit_chars=_LONG_LIMIT if long_reply else _REPLY_LIMIT,
-                                              gate=playback, key=playback_key)
+                                              gate=playback, key=playback_key,
+                                              prefetch=(continuous and body.get("opening_audio") == "wav-v1"
+                                                        and body.get("preview_prefetch") == "v1"
+                                                        and os.environ.get("KUNYU_HOME_PREVIEW_PREFETCH") == "1"))
                 async with client.post(url, json=payload, allow_redirects=False, headers=headers) as res:
                     if res.status != 200:
                         raise ValueError
