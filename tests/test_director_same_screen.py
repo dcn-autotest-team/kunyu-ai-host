@@ -117,8 +117,16 @@ class UnifiedDirector(unittest.IsolatedAsyncioTestCase):
                 await expect(slide).to_have_attribute('alt','编导 · 讲者演示 · 第 2 页')
 
                 await desk.set_viewport_size({'width':390,'height':844})
+                # 手机档默认折叠「全部环节」。从真实入口展开后，仍应是刚才的 PPT 和台词。
+                await expect(desk.locator('#rundownFold')).not_to_have_attribute('open', '')
+                await desk.locator('#rundownFoldTitle').click()
                 await expect(desk.locator('#speech')).to_be_visible()
-                visual,voice=[await desk.locator(x).bounding_box() for x in ('#visual','#voice')]
+                await expect(desk.locator('#speech')).to_have_value('还有两分钟。')
+                # 展开后的自动滚动可能落在两次 Playwright 读取之间，须在同一帧比较位置。
+                visual,voice=await desk.evaluate("""() => ['visual','voice'].map(id=>{
+                    const {y,height}=document.getElementById(id).getBoundingClientRect();
+                    return {y,height};
+                })""")
                 self.assertGreaterEqual(voice['y']+1,visual['y']+visual['height'])
                 self.assertTrue(await desk.evaluate('document.documentElement.scrollWidth<=innerWidth'))
                 await desk.locator('[data-source="avatar"]').click()
