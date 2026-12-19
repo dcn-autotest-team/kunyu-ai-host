@@ -14,6 +14,18 @@
         win.location.replace(target.href);
       }else if(!matches(win,target,plan)){
         throw Error('已有其他窗口使用大屏位置。请先确认该窗口；未覆盖、未开会。');
+      }else{
+        const url=new URL(win.location.href);
+        // Older big screens may have been opened without the v1 parameter.
+        // Reusing them as-is leaves a tab with no receiver proof. This click
+        // authorizes one reload into the current control plane; an explicit
+        // legacy (show_control=0) tab is still never overwritten.
+        if(!url.searchParams.has('show_control')){
+          url.searchParams.set('show_control','1');url.searchParams.set('rundown_id',plan);url.searchParams.delete('rundown');
+          const from=win.document;
+          win.location.replace(url.href);
+          return {win,target,plan,clock:null,document:null,reloading:from};
+        }
       }
     }catch(error){throw Error(error.name==='SecurityError'?'已有其他站点使用大屏窗口，未覆盖、未开会。':error.message);}
     return {win,target,plan,clock:null,document:null};
@@ -24,6 +36,15 @@
       ['rundown_id','rundown'].every(k=>!url.searchParams.has(k)||url.searchParams.get(k)===plan)&&
       !url.searchParams.has('meeting_key')&&!url.searchParams.has('director_screen');
   }
+  function loadState(win){
+    try{const v=win.__kunyuShowAgentLoad;return v&&typeof v==='object'?v:null;}catch(_){return null;}
+  }
+  function controlIssue(r){
+    const text=String(r?.control_error||'').slice(0,160);
+    if(Number(r?.control_error_code)===4403||/same-origin Origin|4403|origin/i.test(text))
+      return '服务器的来源校验拒绝了播控连接（4403）。请从这个公网入口打开大屏，不要换成内网地址；仍失败请让运维核对公网入口。';
+    return text?'服务器拒绝了播控连接：'+text+'。':'请检查网络，或在大屏标签刷新。';
+  }
   function read(target,s){
     const {win}=target;
     const reject=(reason,fatal=false)=>{target.clock=null;return {reason,fatal};};
@@ -32,17 +53,34 @@
       if(win.location.href==='about:blank'&&!target.document)return reject('观众标签还没打开，请检查浏览器弹窗或页面加载。');
       if(!matches(win,target.target,target.plan))return reject('大屏已切换，未开会。',true);
       const doc=win.document;
+      if(target.reloading){
+        if(doc===target.reloading)return reject('观众大屏正在切换到本场新版播控…请保持大屏打开。');
+        target.reloading=null;
+      }
       if(target.document&&target.document!==doc)return reject('大屏已刷新，请重新开始。',true);
       if(!win.ShowAgent?.status){
-        if(new URL(win.location.href).searchParams.get('show_control')==='0')
-          return reject('大屏打开的是旧版播控，本次未开会。请关闭这个观众标签，再点「重试大屏开场」。',true);
-        return reject('观众页未加载播控，请在观众标签刷新后重试。');
+        let forced='';
+        try{forced=new URL(win.location.href).searchParams.get('show_control')||'';}catch(_){/* keep the last reason */}
+        const load=loadState(win);
+        if(forced==='0'||load?.state==='legacy'||win.StageControl){
+          const older=load?.reason==='show_agent_load_failed'?
+            '大屏打开的是旧版播控（新版脚本加载失败后已回退），本次未开会。请关闭这个观众标签，再点「重试大屏开场」。':
+            '大屏打开的是旧版播控，本次未开会。请关闭这个观众标签，再点「重试大屏开场」。';
+          return reject(older,true);
+        }
+        if(load?.state==='retrying')
+          return reject('观众页的新版播控加载失败，正在自动重试…请保持大屏打开。');
+        if(load?.state==='loading')
+          return reject('观众页正在加载新版播控（网络较慢）…请保持大屏打开。');
+        if(load?.state==='executed')
+          return reject('观众页的新版播控脚本没有接管本页（可能是旧缓存）。请在大屏刷新后重试。');
+        return reject('观众页未加载播控。请在大屏刷新；仍不行就关闭这个观众标签，再点「重试大屏开场」。');
       }
       target.document=doc;
       const r=win.ShowAgent.status();
       if(r.viewer||r.role==='viewer')return reject('这个窗口是旁观屏，未接管其他正在使用的大屏。',true);
       if(!r.accepted||r.role!=='stage'||r.page!=='index.html'||r.transport!=='ws')
-        return reject('观众页已打开，但播控没连上。请检查网络，或在大屏标签刷新。');
+        return reject('观众页已打开，但播控没连上。'+controlIssue(r));
       if(!validView(r.viewport))return reject('观众大屏画面不可见。请还原或放大大屏窗口。');
       if(!s.stage?.online||s.stage.stale||!validView(s.stage.viewport))
         return reject('服务器还没收到观众大屏确认。请检查大屏连接或网络。');

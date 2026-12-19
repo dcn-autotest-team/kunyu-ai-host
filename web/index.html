@@ -6687,25 +6687,53 @@ initCaptionUi();
         applyStageCaptionPolicy(!on && standalone ? 'local' : 'pending');
         syncDirectedProjection();
     }
-    function load(src) {
+    window.__kunyuShowAgentLoad = {state: 'idle', src: '', at: 0, attempt: 0, reason: ''};
+    function markLoad(state, src, reason, attempt) {
+        window.__kunyuShowAgentLoad = {state: state, src: src, at: Date.now(),
+            attempt: attempt || 0, reason: reason || ''};
+    }
+    function load(src, attempt) {
+        var showAgent = src.indexOf('show-agent.js') >= 0;
+        var tries = attempt || 0;
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1&background_opening=1&verify_graphic_output=1' : src;
+        s.src = showAgent ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1&output_receipt=1&idle_home=1&presenter_sync=1&source_frames=1&source_probe=1&home_blackout=4&surface_frames=1&background_opening=1&verify_graphic_output=1'
+            + (tries ? '&load_retry=' + tries : '') : src;
         s.async = false;
-        s.onerror = function () {
-            // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。
-            if (src.indexOf('show-agent') >= 0) { load(legacySrc); }
+        if (showAgent) markLoad('loading', s.src, '', tries);
+        s.onload = function () {
+            if (!showAgent || window.__kunyuShowAgentLoad?.src !== s.src) return;
+            markLoad(window.ShowAgent && window.ShowAgent.__showAgent === true ? 'loaded' : 'executed', s.src, '', tries);
         };
-        setShowActive(src.indexOf('show-agent') >= 0);
+        s.onerror = function () {
+            if (!showAgent) return;
+            // A transient public-proxy failure must not silently downgrade an
+            // explicit v1 audience to the legacy bridge. Retry once with a
+            // distinct URL, then keep a visible legacy fallback so the stage is
+            // not left without a bridge; the director reads this mark and
+            // reports the precise reason instead of a generic "not loaded".
+            if (forced !== '0' && tries < 1) {
+                markLoad('retrying', s.src, 'load_error', tries);
+                setTimeout(function () { load(src, tries + 1); }, 1200);
+                return;
+            }
+            markLoad('legacy', s.src, 'show_agent_load_failed', tries);
+            load(legacySrc);
+        };
+        setShowActive(showAgent);
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1';
-    if (forced === '0') return load(legacy);
+    var show = '/assets/js/show-agent.js?v=20261219-opening-reasons&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1';
+    if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
     // 这样升级不需要和 8010 重启精确对齐，回滚用 ?show_control=0 即可。
     var done = false;
-    function pick(src) { if (done) return; done = true; load(src); }
+    function pick(src, reason) {
+        if (done) return; done = true;
+        if (src === legacy) markLoad('legacy', legacy, reason || 'probe', 0);
+        load(src);
+    }
     var timer = setTimeout(function () { pick(show); }, 1200);
     var token = q.get('control_token') || q.get('token') || q.get('show_token') || '';
     try { token = token || localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* keep URL token */ }
@@ -6715,7 +6743,7 @@ initCaptionUi();
         // 慢网、启动中或鉴权错误不能永久锁死在旧桥；v1 自己负责重连和提示。
         var unsupported = r.status === 404 || r.status === 405;
         standalone = !programOutputRequested && unsupported;
-        pick(unsupported ? legacy : show);
+        pick(unsupported ? legacy : show, unsupported ? 'unsupported' : '');
     }).catch(function () {
         clearTimeout(timer);
         pick(show);

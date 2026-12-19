@@ -147,6 +147,11 @@ class HomeStatusReconnect(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.page.evaluate("ShowAgent.status().accepted"))
         self.assertEqual(await self.page.evaluate(
             "document.getElementById('monitorLiveText').textContent"), '待机')
+        # The director needs the real refusal reason, not a generic "network".
+        self.assertIn('same-origin Origin', await self.page.evaluate(
+            "ShowAgent.status().control_error"))
+        self.assertEqual(await self.page.evaluate(
+            "ShowAgent.status().control_error_code"), 4403)
 
     async def test_offline_shows_disconnect_and_online_recovers(self):
         await self.open_home(self.server_url('/index.html?show_control=1'))

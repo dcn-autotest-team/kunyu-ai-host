@@ -23,6 +23,38 @@ window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accep
  server_muted:false,output_local_muted:false,muted:a.muted})};
 </script>"""
 
+FALLBACK = """<title>旧版回退页</title><script>
+window.name='kunyu-flow-stage';window.StageControl={};
+window.__kunyuShowAgentLoad={state:'legacy',src:'/assets/js/show-agent.js',at:Date.now(),attempt:1,reason:'show_agent_load_failed'};
+</script>"""
+
+REJECTED = """<title>播控被拒页</title><script>
+window.name='kunyu-flow-stage';
+window.__kunyuShowAgentLoad={state:'loaded',src:'/assets/js/show-agent.js',at:Date.now(),attempt:0,reason:''};
+window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accepted:false,transport:'poll',
+ control_error:'stage role requires a same-origin Origin or X-Kunyu-Stage: 1',control_error_code:0,
+ viewport:{visible:true,width:innerWidth,height:innerHeight},applied_revision:17})};
+</script>"""
+
+DELAYED = """<script>
+const a=document.querySelector('#audio'),v=document.querySelector('#video');
+const sheet=document.createElement('canvas');sheet.width=48;sheet.height=32;
+const g=sheet.getContext('2d');let frame=0;setInterval(()=>{g.fillStyle='rgb('+((frame++*7)%255)+',0,0)';g.fillRect(0,0,48,32)},50);
+v.muted=true;v.srcObject=sheet.captureStream(20);v.play().catch(()=>{});
+const ctx=new AudioContext(),osc=ctx.createOscillator(),volume=ctx.createGain(),out=ctx.createMediaStreamDestination();
+volume.gain.value=.025;osc.connect(volume).connect(out);osc.start();a.srcObject=out.stream;
+ctx.resume();a.play().catch(()=>{});
+window.name='kunyu-flow-stage';
+window.__kunyuShowAgentLoad={state:'loading',src:'/assets/js/show-agent.js',at:Date.now(),attempt:0,reason:''};
+setTimeout(()=>{
+ window.__kunyuShowAgentLoad={state:'loaded',src:'/assets/js/show-agent.js',at:Date.now(),attempt:0,reason:''};
+ window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
+  viewport:{visible:!document.hidden,width:innerWidth,height:innerHeight},applied_revision:17,conn:'connected',sessionid:'qa-stage',
+  video:{presented:!v.paused&&v.videoWidth>2,width:v.videoWidth,height:v.videoHeight,last_frame_age_ms:100},
+  server_muted:false,output_local_muted:false,muted:a.muted})};
+},2500);
+</script>"""
+
 class TwoTab(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         p=await async_playwright().start();self.addAsyncCleanup(p.stop)
@@ -40,6 +72,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
             source=re.sub(r'<link\b[^>]*>','',source,flags=re.I)
             source=source.rsplit('</body>',1)[0]+STAGE+'</body></html>'
             await route.fulfill(content_type='text/html',body=source)
+        self.stage_route=stage
         await self.show.context.route('**/kunyu/index.html*',stage)
     async def cleanup(self):
         self.show.release.set();self.show.allow_opening.set()
@@ -159,6 +192,81 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         self.assertIn('show_control=1',stage.url)
         await asyncio.wait_for(self.show.opening.wait(),10)
         self.assertEqual(self.show.writes,[('POST',START,'')])
+
+    async def test_untagged_audience_tab_is_upgraded_once(self):
+        await self.show.context.unroute('**/kunyu/index.html*', self.stage_route)
+        async def old_then_stage(route):
+            if 'show_control' in route.request.url: return await self.stage_route(route)
+            await route.fulfill(content_type='text/html', body='<title>旧的大屏标签</title>')
+        await self.show.context.route('**/kunyu/index.html*', old_then_stage)
+        await self.page.evaluate("""()=>{
+            const b=document.createElement('button');b.textContent='专用测试：提前打开无参大屏';b.id='qaOpenPlain';
+            b.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(b);
+            b.onclick=()=>window.open('./index.html','kunyu-flow-stage');
+        }""")
+        async with self.show.context.expect_page() as obj:await self.page.locator('#qaOpenPlain').click()
+        stage=await obj.value;await stage.wait_for_load_state()
+        self.assertNotIn('show_control',stage.url)
+        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await stage.wait_for_url('**/kunyu/index.html?show_control=1*',timeout=8000)
+        self.assertIn('rundown_id=',stage.url)
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertEqual(len(self.show.context.pages),2)
+        self.assertTrue(await stage.locator('#audio').evaluate('a=>!a.paused&&a.currentTime>0&&!a.muted'))
+
+    async def test_script_failure_fallback_is_narrated(self):
+        async def fallback(route):
+            await route.fulfill(content_type='text/html', body=FALLBACK)
+        await self.show.context.route('**/kunyu/index.html?show_control=1&qa_fallback=1', fallback)
+        await self.page.evaluate("""()=>{
+            const b=document.createElement('button');b.textContent='专用测试：回退大屏';b.id='qaFallback';
+            b.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(b);
+            b.onclick=()=>window.open('./index.html?show_control=1&qa_fallback=1','kunyu-flow-stage');
+        }""")
+        async with self.show.context.expect_page() as obj:await self.page.locator('#qaFallback').click()
+        old=await obj.value;await old.wait_for_load_state();original=old.url
+        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await expect(self.page.locator('#guideStatus')).to_contain_text('新版脚本加载失败后已回退',timeout=5000)
+        await expect(self.page.locator('#guideNext')).to_have_text('重试大屏开场')
+        self.assertEqual(old.url,original)
+        self.assertEqual(self.show.writes,[])
+        self.assertEqual(len(self.show.context.pages),2)
+
+    async def test_control_rejection_is_named(self):
+        async def rejected(route):
+            await route.fulfill(content_type='text/html', body=REJECTED)
+        await self.show.context.route('**/kunyu/index.html?show_control=1&qa_reject=1', rejected)
+        await self.page.evaluate("""()=>{
+            const b=document.createElement('button');b.textContent='专用测试：拒绝大屏';b.id='qaReject';
+            b.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(b);
+            b.onclick=()=>window.open('./index.html?show_control=1&qa_reject=1','kunyu-flow-stage');
+        }""")
+        async with self.show.context.expect_page() as obj:await self.page.locator('#qaReject').click()
+        old=await obj.value;await old.wait_for_load_state()
+        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await expect(self.page.locator('#guideStatus')).to_contain_text('服务器的来源校验拒绝了播控连接（4403）',timeout=5000)
+        self.assertEqual(self.show.writes,[])
+
+    async def test_loading_audience_still_starts(self):
+        async def delayed(route):
+            source=(WEB/'index.html').read_text()
+            source=re.sub(r'<script\b[^>]*>[\s\S]*?</script>', '', source,flags=re.I)
+            source=re.sub(r'<link\b[^>]*>','',source,flags=re.I)
+            await route.fulfill(content_type='text/html',body=source.rsplit('</body>',1)[0]+DELAYED+'</body></html>')
+        await self.show.context.route('**/kunyu/index.html?show_control=1&qa_delay=1', delayed)
+        await self.page.evaluate("""()=>{
+            const b=document.createElement('button');b.textContent='专用测试：慢加载大屏';b.id='qaDelay';
+            b.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(b);
+            b.onclick=()=>window.open('./index.html?show_control=1&qa_delay=1','kunyu-flow-stage');
+        }""")
+        async with self.show.context.expect_page() as obj:await self.page.locator('#qaDelay').click()
+        stage=await obj.value;await stage.wait_for_load_state('domcontentloaded')
+        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await expect(self.page.locator('#guideStatus')).to_contain_text('正在加载新版播控',timeout=4000)
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertTrue(await stage.locator('#audio').evaluate('a=>!a.paused&&a.currentTime>0&&!a.muted'))
 
     async def test_window_closed_during_readiness(self):
         await self.page.evaluate("localStorage.setItem('qa-pause','1')")
