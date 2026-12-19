@@ -60,6 +60,13 @@ body[data-guide] #guideSafety:not(:empty){
 #guideModeTools{display:inline-flex}
 .rail #guideAdvanced{font-size:var(--kt-fs-meta);line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;text-align:center}
 .rail #guideAdvanced:focus-visible{outline:3px solid var(--live);outline-offset:-3px}
+.dg-return-icon{display:none}
+@media(min-width:761px){
+ .rail #guideAdvanced{font-size:12px;white-space:normal;overflow-wrap:normal}
+ .rail #guideAdvanced .dg-advanced-label{display:block;max-width:100%;text-align:center}
+ .rail #guideAdvanced .dg-advanced-label>span{display:inline-block;white-space:nowrap}
+ .rail #guideAdvanced .dg-return-icon{display:block;width:18px;height:18px;flex:none}
+}
 @media(max-width:420px){
  .rail:has(#guideAdvanced) button:not(#guideAdvanced) svg{display:none}
  .rail:has(#guideAdvanced) .rail-label{white-space:normal}

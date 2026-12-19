@@ -28,6 +28,9 @@
       '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
       '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
   $('studioHead').before(desk);
+  const advanced=$('guideAdvanced');
+  advanced.innerHTML='<svg class="dg-return-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 7l-5 5 5 5M5 12h14"/></svg><span class="dg-advanced-label"><span></span><span></span></span>';
+  const [advancedPrefix,advancedDestination]=advanced.querySelector('.dg-advanced-label').children;
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
@@ -1006,7 +1009,11 @@
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
     // 返回按钮写的是它真正回到的那张卡的标题，不再新造页面名。
-    text('guideAdvanced',full?'返回'+modeLabel:'进入编导台');
+    const advancedLead=full?'返回':'进入编导台',advancedTarget=full?modeLabel:'';
+    if(advancedPrefix.textContent!==advancedLead)advancedPrefix.textContent=advancedLead;
+    if(advancedDestination.textContent!==advancedTarget)advancedDestination.textContent=advancedTarget;
+    const advancedName=advancedLead+advancedTarget;
+    if(advanced.getAttribute('aria-label')!==advancedName)advanced.setAttribute('aria-label',advancedName);
     $('guideAdvanced').title=full?'回到「'+modeLabel+'」，这里不操作播控':'打开完整编导台，核对监视器、议程与播控';
     devicePanel(s);
     if(full){window.KunyuRehearsalWings?.show(false);return;}
