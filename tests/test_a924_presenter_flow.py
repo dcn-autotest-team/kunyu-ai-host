@@ -131,6 +131,29 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await stage.wait_for_timeout(2100)
         self.assertEqual(self.state.snapshot()['avatar']['conn'],'connected')
         return original
+    async def test_fixed_cue_ack_uses_current_programme_video_without_logo_overlay(self):
+        self.state._display['presenter']='a924-glide-b'
+        track=await self.boot_stage()
+        lease=await self.fixture_lease()
+
+        async def take(cue):
+            return await self.state.execute(dict(
+                action='rundown_take', actor='fixture', command_id='take-'+cue, lease_id=lease,
+                expected_revision=self.state.snapshot()['revision'],
+                args=dict(scene='avatar_live', data=dict(rundown_id='run-1', cue_id=cue))),
+                deliver=self, internal=True)
+
+        result=await take('progress')
+        self.assertTrue(result['ack']['acked'],result['ack'])
+        self.assertFalse(result['degraded'])
+        self.assertEqual(await self.stage.locator('.a924-programme-plane').count(),0)
+        self.assertEqual(await self.stage.evaluate("fixtureFeed.getVideoTracks()[0].id"),track)
+        await self.stage.locator('#video').evaluate('v=>v.pause()')
+        blocked=await take('summary')
+        self.assertFalse(blocked['ack']['acked'])
+        self.assertTrue(blocked['degraded'])
+        self.assertFalse(self.stage_events)
+
     async def test_actual_nav_select_take_and_restore(self):
         stage,desk=self.stage,self.console
         original=await self.boot_stage()

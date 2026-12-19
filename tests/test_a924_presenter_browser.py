@@ -60,6 +60,31 @@ class LiveSurface(unittest.TestCase):
         if not getattr(self,'missing_art',False):
             self.pg.wait_for_selector('.a924-programme-plane[data-tai]',timeout=4000)
 
+    def test_direct_programme_frame_confirms_and_feeds_the_director_monitor(self):
+        p=self.pg
+        p.evaluate("""() => {
+            window._remoteVideoStream=feed;window.connState='connected';window.drivingState='live';
+            window.age=25;window.stagePresentedFrameAgeMs=()=>window.age;
+            window.ready=()=>KunyuStagePresenter.ready('a924-glide-b');
+            window.monitor=document.createElement('canvas').getContext('2d');
+            window.copy=()=>KunyuStagePresenter.copyFrame(monitor,64,36);
+            apply();
+        }""")
+        self.assertIsNone(p.query_selector('.a924-programme-plane'))
+        self.assertTrue(p.evaluate("ready() && copy()"))
+        self.assertGreater(p.evaluate("monitor.getImageData(30,25,1,1).data[1]"),60)
+        for change in ('age=null','age=6001','_remoteVideoStream=new MediaStream()',
+                       "connState='disconnected'", "drivingState='idle'",
+                       "document.querySelector('#video').style.visibility='hidden'",
+                       "feed.getVideoTracks()[0].enabled=false"):
+            p.evaluate(change)
+            self.assertFalse(p.evaluate("ready() || copy()"),change)
+            p.evaluate("""age=25;_remoteVideoStream=feed;connState='connected';drivingState='live';
+                document.querySelector('#video').style.visibility='visible';feed.getVideoTracks()[0].enabled=true""")
+        p.evaluate("document.querySelector('#video').pause()")
+        self.assertFalse(p.evaluate("ready() || copy()"))
+        self.assertFalse(self.events)
+
     def test_halo_envelope_settles_on_elapsed_time(self):
         p=self.pg
         for n in (13,32,132):

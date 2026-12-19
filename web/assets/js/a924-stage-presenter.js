@@ -336,15 +336,18 @@
       // Match the programme watchdog rather than treating a cached last frame as proof.
       if(typeof stagePresentedFrameAgeMs==='function'){
         const age=stagePresentedFrameAgeMs();
-        if(age==null||age>6000||typeof drivingState==='undefined'||drivingState!=='live'||
+        if(!Number.isFinite(age)||age<0||age>6000||typeof drivingState==='undefined'||drivingState!=='live'||
             typeof connState==='undefined'||connState!=='connected'||
             typeof _remoteVideoStream==='undefined'||v.srcObject!==_remoteVideoStream)return false;
       }
       if(want==='native')return !selected()&&!canvas;
       if(videoTrack(v)!==sourceTrack||v.srcObject!==sourceStream)return false;
+      // align() removes the opaque plane once the programme video is live.
+      // Only the stage's current, presented frame can stand in for that plane.
+      if(!canvas)return want===id&&selected()&&typeof stagePresentedFrameAgeMs==='function'&&liveProgramme(v);
       if(want!==id||!selected()||!painted||!canvas?.isConnected||!activeSurface||video!==currentVideo())return false;
       const b=canvas.getBoundingClientRect(); return b.width>0&&b.height>0;},
-    copyFrame(c,w,h){if(!api.ready(id))return false;c.drawImage(canvas,0,0,w,h);return true;}
+    copyFrame(c,w,h){if(!api.ready(id))return false;c.drawImage(canvas||currentVideo(),0,0,w,h);return true;}
   };
   window.KunyuStagePresenter=Object.freeze(api);
 })();
