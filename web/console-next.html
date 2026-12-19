@@ -4560,6 +4560,12 @@ async function entryTakeover(){
         '用 ' + copied.length + ' 个环节替换当前的 ' + (cues?.length || 0) + ' 个环节；播出、待播和大屏都不变。',
         '载入模板')) {
         status('', '');
+        // Mobile taps and a pending read need not leave focus on the trigger.
+        if (useButton?.isConnected && !useButton.disabled && useButton.closest('#reuseMore')?.open &&
+            !useButton.closest('[inert], [hidden]') && useButton.getClientRects().length &&
+            getComputedStyle(useButton).visibility === 'visible' && !document.querySelector('dialog[open]')) {
+          useButton.focus({preventScroll: true});
+        }
         return;
       }
       receivePlan(core.exportPlan(copied), {accepted: true});
