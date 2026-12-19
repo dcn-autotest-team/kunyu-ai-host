@@ -22,7 +22,7 @@
         '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
         '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
         '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
-        '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced">专业台</button></span></div>'+
+        '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">专业台</span></button></span></div>'+
       '</details></div>'+
     '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideStatus" role="status"></p>'+
       '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
@@ -1006,8 +1006,12 @@
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
     // 返回按钮写的是它真正回到的那张卡的标题，不再新造页面名。
-    text('guideAdvanced',full?'返回'+modeLabel:'进入编导台');
-    $('guideAdvanced').title=full?'回到「'+modeLabel+'」，这里不操作播控':'打开完整编导台，核对监视器、议程与播控';
+    // #742：竖栏只有 62px，标签压到 4 个字，单行；完整说法留给 aria-label 和鼠标提示。
+    const railLabel=mode==='ended'?'返回会后':mode==='live'?'返回会议':mode==='ready'?'返回开会':'返回彩排';
+    text('guideAdvancedText',full?railLabel:'进入编导台');
+    const advanced=$('guideAdvanced');
+    advanced.title=full?'回到「'+modeLabel+'」，这里不操作播控':'打开完整编导台，核对监视器、议程与播控';
+    advanced.setAttribute('aria-label',full?'返回'+modeLabel:'进入编导台');
     devicePanel(s);
     if(full){window.KunyuRehearsalWings?.show(false);return;}
     const board=agendaBoard?.guideView?.(),list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);

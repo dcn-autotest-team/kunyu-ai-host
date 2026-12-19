@@ -188,7 +188,8 @@ class Show:
             data = {'api/show/state': state, 'api/show/meeting-session': session if self.live else None,
                     'api/host/status': host, 'api/avatar': {'avatars': []}, 'api/show/decks': {'decks': []},
                     'api/host/voices': {'voices':['zh_meet_f01'],'default':'zh_meet_f01'},
-                    'api/programme': {'voice':'zh_meet_f01'}}
+                    'api/programme': {'voice':'zh_meet_f01'},
+                    'api/templates': {'templates': [], 'count': 0}}
             if key not in data:
                 self.errors.append(('unmapped request', key))
                 return await reply(None, 404)
@@ -1082,7 +1083,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideDetails summary')
             await show.click('#guideAdvanced', '进入编导台')
             await expect(page.locator('#rbAcquire')).to_be_visible()
-            await show.click('#guideAdvanced', '返回本机彩排')
+            await show.click('#guideAdvanced', '返回彩排')
             await expect(primary).to_have_text('试听本段台词')
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
@@ -1102,7 +1103,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await show.settled()
                 self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), '')
                 await expect(page.locator('#studioLayout')).to_be_visible()
-                await expect(page.locator('#guideAdvanced')).to_have_text('返回本机彩排')
+                await expect(page.locator('#guideAdvanced')).to_have_text('返回彩排')
                 await expect(page.locator('#rbLease')).to_have_text('未接管')
                 self.assertEqual(show.errors, [])
             finally:
@@ -1996,8 +1997,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 page = await show.open(self.browser, size)
                 heading = (await page.locator('#guideMode').text_content()).strip()
                 self.assertEqual(heading, '本机彩排')
+                # #742：竖栏只放得下 4 个字，完整说法留在 aria-label，仍点名返回的那张卡。
                 await show.click('#guideAdvanced')
-                await expect(page.locator('#guideAdvanced')).to_have_text('返回' + heading)
+                await expect(page.locator('#guideAdvanced')).to_have_text('返回彩排')
+                self.assertEqual(await page.locator('#guideAdvanced').get_attribute('aria-label'), '返回' + heading)
                 self.assertNotIn('会议台', await page.locator('body').inner_text())
                 await show.click('#guideAdvanced')
                 await expect(page.locator('#guideMode')).to_have_text(heading)
@@ -2005,6 +2008,36 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             finally:
                 show.release.set(); show.allow_opening.set()
                 if hasattr(show, 'context'): await show.context.close()
+
+    async def test_rail_guide_entry_matches_the_other_nav_items(self):
+        # #742：第四项在 62px 竖栏里单行、12px，与前三项同图标、同一基线。
+        show = Show()
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            if not await page.locator('#guideAdvanced').is_visible():
+                await show.click('#guideDetailTitle')
+            await show.click('#guideAdvanced')
+            await expect(page.locator('#studioLayout')).to_be_visible()
+            rail = await page.evaluate("""() => [...document.querySelectorAll('.rail button')].map(button => {
+              const span = button.querySelector('span');
+              const range = document.createRange(); range.selectNodeContents(span);
+              const rect = button.getBoundingClientRect();
+              const svg = button.querySelector('svg');
+              return {id: button.id || button.dataset.tab || button.dataset.open, text: span.textContent,
+                w: Math.round(rect.width), h: Math.round(rect.height),
+                font: getComputedStyle(span).fontSize, lines: range.getClientRects().length,
+                svg: !!svg && getComputedStyle(svg).display !== 'none'};
+            })""")
+            self.assertEqual([row['id'] for row in rail], ['agenda', 'materials', 'check', 'guideAdvanced'])
+            self.assertEqual([row['text'] for row in rail], ['会议议程', '资料和文档', '工具与诊断', '返回彩排'])
+            for row in rail:
+                self.assertEqual((row['w'], row['h']), (62, 50), row)
+                self.assertEqual((row['font'], row['lines'], row['svg']), ('12px', 1, True), row)
+            self.assertEqual(await page.locator('#guideAdvanced').get_attribute('aria-label'), '返回本机彩排')
+            self.assertEqual(show.writes, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'): await show.context.close()
 
     async def test_demo_banner_takes_control_in_one_click(self):
         # #682: the banner promises control, so one click must end leased, not read-only.

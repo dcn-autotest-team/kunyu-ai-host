@@ -269,10 +269,10 @@ class MeetingTemplatesBrowserTest(unittest.TestCase):
                 # 同名再存：先问「覆盖 / 改名」，选择改名时不得新增第二份。
                 page.locator("#saveTemplate").click()
                 dialog = page.locator("dialog.ma-confirm[open]")
-                expect(dialog).to_contain_text("已存在同名模板「" + name + "」")
+                expect(dialog).to_contain_text("已有同名模板「" + name + "」")
                 expect(dialog).to_contain_text("覆盖同名模板")
                 dialog.locator("[data-a=no]").click()
-                expect(page.locator("#templateStatus")).to_contain_text("本次未保存")
+                expect(page.locator("#templateStatus")).to_contain_text("名字重复")
                 self.assertEqual(len(self.store_items()), 1)
                 self.assertEqual(page.locator("#templatePick").input_value(), first["id"])
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
@@ -306,6 +306,75 @@ class MeetingTemplatesBrowserTest(unittest.TestCase):
                 expect(page.locator("#templatePick")).to_be_disabled()
                 expect(page.locator("#deleteTemplate")).to_be_disabled()
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+
+    def test_template_5xx_is_plain_and_retries_once(self):
+        # #743：5xx 不把 HTTP 码端给编导；中性文案，2 秒后自动重试一次，模板条宽度不动。
+        for width in (1440, 390):
+            with self.subTest(width=width):
+                page = self.page(width, "console-next.html")
+                self.open_template_bar(page)
+                posts = {"n": 0}
+
+                def serve(route):
+                    request = route.request
+                    if request.method == "POST":
+                        posts["n"] += 1
+                        if posts["n"] == 1:
+                            route.fulfill(status=502, content_type="text/html", body="<html>bad gateway</html>")
+                            return
+                        route.fulfill(json={"code": 0, "data": {
+                            "id": "0f7c2a4e-8b1d-4c3e-9a2b-6d5e4f3a2b1c", "name": "季度经营复盘",
+                            "agenda": [{"title": "开场", "minutes": 5, "goal": ""}],
+                            "created_at": "2026-12-20T00:00:00Z"}})
+                        return
+                    route.fulfill(json={"code": 0, "data": {"templates": [], "count": 0}})
+
+                page.route("**/api/templates**", serve)
+                before = page.locator("#reuseMore").bounding_box()["width"]
+                page.locator("#templateName").fill("季度经营复盘")
+                page.locator("#saveTemplate").click()
+                status = page.locator("#templateStatus")
+                expect(status).to_contain_text("模板库暂时没有响应")
+                self.assertEqual(status.get_attribute("data-tone"), "")
+                text = status.inner_text()
+                self.assertNotIn("HTTP", text)
+                self.assertNotIn("502", text)
+                expect(status).to_contain_text("已保存为模板", timeout=6000)
+                self.assertEqual(posts["n"], 2)
+                self.assertLessEqual(abs(page.locator("#reuseMore").bounding_box()["width"] - before), 1)
+
+    def test_template_5xx_offers_retry_without_growing_the_bar(self):
+        # #743：一直失败时留一个 44px 的「重试」，文案中性，宽度不变。
+        for width in (1440, 390):
+            with self.subTest(width=width):
+                page = self.page(width, "console-next.html")
+                self.open_template_bar(page)
+
+                def serve(route):
+                    if route.request.method == "POST":
+                        route.fulfill(status=500, content_type="text/html", body="<html>oops</html>")
+                        return
+                    route.fulfill(json={"code": 0, "data": {"templates": [], "count": 0}})
+
+                page.route("**/api/templates**", serve)
+                before = page.locator("#reuseMore").bounding_box()["width"]
+                page.locator("#templateName").fill("季度经营复盘")
+                page.locator("#saveTemplate").click()
+                status = page.locator("#templateStatus")
+                expect(status).to_contain_text("模板库暂时没有响应")
+                retry = page.locator("#templateRetry")
+                expect(retry).to_be_visible(timeout=6000)
+                self.assertEqual(status.get_attribute("data-tone"), "")
+                text = status.inner_text()
+                self.assertNotIn("HTTP", text)
+                self.assertNotIn("500", text)
+                box = retry.bounding_box()
+                self.assertGreaterEqual(box["width"], 44)
+                self.assertGreaterEqual(box["height"], 44)
+                retry.click()
+                expect(status).to_contain_text("模板库暂时没有响应")
+                expect(retry).to_be_visible()
+                self.assertLessEqual(abs(page.locator("#reuseMore").bounding_box()["width"] - before), 1)
 
     def test_duplicate_names_are_disambiguated_in_dropdown(self):
         page = self.page(1440, "console-next.html")

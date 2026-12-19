@@ -58,11 +58,14 @@ body[data-guide] #guideSafety:not(:empty){
  border-radius:12px;background:var(--bg);
 }
 #guideModeTools{display:inline-flex}
-.rail #guideAdvanced{font-size:var(--kt-fs-meta);line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;text-align:center}
+/* #742：第四项按前三项同规格（图标在上、12px 单行）；标签已压到 4 个字，不换行。 */
+.rail #guideAdvanced{font-weight:600;white-space:nowrap}
+.rail #guideAdvanced svg{display:block}
+.rail #guideAdvanced span{font-size:var(--kt-fs-meta);line-height:1.25;letter-spacing:0;text-align:center}
+#directorGuide #guideAdvanced svg{display:none}
 .rail #guideAdvanced:focus-visible{outline:3px solid var(--live);outline-offset:-3px}
 @media(max-width:420px){
- .rail:has(#guideAdvanced) button:not(#guideAdvanced) svg{display:none}
- .rail:has(#guideAdvanced) .rail-label{white-space:normal}
+ .rail:has(#guideAdvanced) button svg{display:none}
 }
 
 #guideTitle,#guideFollowingName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

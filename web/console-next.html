@@ -461,6 +461,10 @@ a:hover { color: var(--kt-red-ink); }
 .template-bar small{margin-left:auto;color:var(--soft);font-size:12px}
 .template-bar small[data-tone=ok]{color:var(--kt-red-ink)}
 .template-bar small[data-tone=error]{color:var(--live)}
+/* #743：状态行只占自己那一行；「重试」是行内按钮，不参与模板条的列宽计算。 */
+#templateStatus{display:flex;align-items:center;gap:8px;min-inline-size:0}
+#templateStatusText{min-inline-size:0;overflow-wrap:anywhere}
+#templateRetry{flex:none;background:none;border:0;padding:0 2px;color:inherit;font:inherit;font-size:12px;text-decoration:underline;text-underline-offset:3px}
 /* 桌面模板卡固定占一整行；状态反馈不参与控件列的尺寸计算。 */
 @media(min-width:761px){
   #studioHead > #reuseMore{flex:0 0 100%;min-inline-size:0}
@@ -605,7 +609,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
  <input id="templateName" type="text" maxlength="60" autocomplete="off" placeholder="不超过 60 字">
  <button id="saveTemplate" type="button">另存为模板</button>
  <button id="copyLastMeeting" type="button">沿用上一场</button>
- <small id="templateStatus" role="status"></small>
+ <small id="templateStatus" role="status"><span id="templateStatusText"></span><button id="templateRetry" type="button" hidden>重试</button></small>
 </div></details>
 </div><details class="agenda-entry" id="meetingAgenda">
  <summary>会议议程与串讲 <span>在本机彩排</span></summary>
@@ -4504,11 +4508,37 @@ async function entryTakeover(){
     const value = token();
     return value ? {'X-Control-Token': value} : {};
   };
-  const status = (text, tone) => {
+  let retryTimer = 0;
+  const cancelRetry = () => { clearTimeout(retryTimer); retryTimer = 0; };
+  const status = (text, tone, retry) => {
     const node = el('templateStatus');
     if (!node) return;
-    node.textContent = text;
+    const label = el('templateStatusText');
+    if (label) label.textContent = text; else node.textContent = text;
     node.dataset.tone = tone || '';
+    const button = el('templateRetry');
+    if (button) {
+      button.hidden = typeof retry !== 'function';
+      button.onclick = typeof retry === 'function' ? retry : null;
+    }
+  };
+  /* #743：状态行只说人话，不向外端 HTTP 码或接口名；超时/5xx 自动重试一次，
+     仍失败才留一个「重试」按钮；恢复后由下一次操作的成功文案覆盖。 */
+  const transient = error => !!error?.transient || !Number.isInteger(error?.status);
+  const plain = error => {
+    if (error?.status === 401 || error?.status === 403) return '没有操作模板的权限，请从已授权入口进入';
+    const text = String(error?.message || '').trim().replace(/。$/, '');
+    // 字段名、HTTP 码、fetch 报错都是实现细节，换成编导能照做的一句话。
+    const technical = !text || /HTTP\s*\d{3}/i.test(text) ||
+      /failed to fetch|networkerror|load failed|[A-Za-z][\w.[\]]*\s*(必须是|不能|最多)/i.test(text);
+    return technical ? '这次操作没有完成，请稍后再试' : text;
+  };
+  const invalid = message => Object.assign(new Error(message), {status: 422});
+  const afterTransient = (subject, again, run) => {
+    cancelRetry();
+    if (again) return status(subject + '模板库暂时没有响应，请稍后重试。', '', run);
+    status('模板库暂时没有响应，2 秒后自动重试。');
+    retryTimer = setTimeout(() => { retryTimer = 0; run(); }, 2000);
   };
   const readJson = async (url, options = {}) => {
     const response = await fetch(url, {
@@ -4518,15 +4548,18 @@ async function entryTakeover(){
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error(payload.message || ('模板接口返回 HTTP ' + response.status));
+      const message = typeof payload?.message === 'string' ? payload.message.trim() : '';
+      const error = new Error(message);
       error.status = response.status;
+      error.transient = response.status >= 500 || response.status === 408 || response.status === 429;
       throw error;
     }
     return payload.data || payload;
   };
   const sumMinutes = agenda => agenda.reduce((total, item) => total + (Number(item.minutes) || 0), 0);
 
-  async function saveTemplate() {
+  async function saveTemplate(again) {
+    if (!again) cancelRetry();
     const name = el('templateName')?.value ?? '';
     if (!name.trim()) {
       status('请先填写模板名称。', 'error');
@@ -4549,10 +4582,10 @@ async function entryTakeover(){
       const rows = await fetchTemplateRows();
       const same = rows.find(row => row.name.trim() === name.trim()) || null;
       if (same && !(window.KunyuDialog?.ask && await window.KunyuDialog.ask(
-        '已存在同名模板「' + same.name + '」',
-        '选「覆盖同名模板」会用当前节目单替换它；选「取消，改名」不会保存，也不会悄悄新增第二份。',
+        '已有同名模板「' + same.name + '」',
+        '覆盖会替换这份模板的内容；当前节目单、播出和大屏都不变。',
         '覆盖同名模板', {cancelLabel: '取消，改名'}))) {
-        status('已存在同名模板「' + same.name + '」：本次未保存，也没有新增第二份；请改名后再保存。', 'error');
+        status('未保存：名字重复，改名后再保存。');
         const input = el('templateName');
         input?.focus();
         input?.select();
@@ -4567,7 +4600,8 @@ async function entryTakeover(){
         + sumMinutes(record.agenda) + ' 分钟' + (same ? '（原同名模板已替换）。' : '。'), 'ok');
       void refreshTemplates(record.id);
     } catch (error) {
-      status('未保存模板：' + (error.message || '接口不可用'), 'error');
+      if (transient(error)) return afterTransient('未保存模板。', again, () => saveTemplate(true));
+      status('未保存模板：' + plain(error), 'error');
     }
   }
   /* #730：同名覆盖或改名前先看已有模板；读不到列表时宁可不保存，也不能悄悄压第二份。 */
@@ -4595,18 +4629,22 @@ async function entryTakeover(){
     if (deleteButton) deleteButton.disabled = !records.length;
     if (records.length) pick.value = records.some(record => record.id === keep) ? keep : records[0].id;
   }
-  async function refreshTemplates(select) {
+  async function refreshTemplates(select, again) {
     if (!pick || !templates) return;
+    if (!again) cancelRetry();
     try {
       const payload = await readJson(API);
       paintTemplateOptions(templates.options(payload));
       if (select && Array.from(pick.options).some(option => option.value === select)) pick.value = select;
     } catch (error) {
-      paintTemplateOptions([], '我的模板暂不可用');
-      status('未读取到我的模板：' + (error.message || '接口不可用'), 'error');
+      paintTemplateOptions([], '我的模板稍后重连');
+      if (transient(error))
+        return afterTransient('我的模板暂时读不到。', again, () => refreshTemplates(null, true));
+      status('未读取到我的模板：' + plain(error), 'error');
     }
   }
-  async function applyTemplate() {
+  async function applyTemplate(again) {
+    if (!again) cancelRetry();
     const id = pick?.value || '';
     if (!templates?.validId(id)) {
       status('请先选择一份我的模板。', 'error');
@@ -4617,7 +4655,7 @@ async function entryTakeover(){
     try {
       const record = await readJson(API + '/' + id);
       if (!Array.isArray(record?.agenda) || !record.agenda.length || record.agenda.length > AGENDA_MAX)
-        throw new Error('无法识别此模板');
+        throw invalid('无法识别此模板');
       const copied = structureOnly(record.agenda);
       if (window.KunyuDialog?.ask && !await window.KunyuDialog.ask(
         '载入模板「' + (record.name || label) + '」？',
@@ -4636,11 +4674,13 @@ async function entryTakeover(){
       paintRundown();
       status('已载入模板「' + (record.name || label) + '」：' + copied.length + ' 环节；播出未变。', 'ok');
     } catch (error) {
-      status('未载入模板：' + (error.message || '接口不可用') + '；原节目单未更改。', 'error');
+      if (transient(error)) return afterTransient('未载入模板。', again, () => applyTemplate(true));
+      status('未载入模板：' + plain(error) + '；原节目单未更改。', 'error');
     }
   }
   /* #730：模板库也要能删；先确认，再走删除接口，失败保留原列表并给出原因。 */
-  async function removeTemplate() {
+  async function removeTemplate(again) {
+    if (!again) cancelRetry();
     const id = pick?.value || '';
     if (!templates?.validId(id)) {
       status('请先选择一份我的模板。', 'error');
@@ -4657,16 +4697,22 @@ async function entryTakeover(){
       status('已保留模板「' + name + '」。');
       return;
     }
+    await deleteTemplateById(id, name, again);
+  }
+  /* #743：自动重试不能再弹一次确认，所以请求单独拆出来，重试只重复删除本身。 */
+  async function deleteTemplateById(id, name, again) {
     status('正在删除模板「' + name + '」…');
     try {
       await readJson(API + '/' + id, {method: 'DELETE'});
       status('已删除模板「' + name + '」。', 'ok');
+      void refreshTemplates();
     } catch (error) {
-      status('未删除模板「' + name + '」：' + (error.message || '接口不可用'), 'error');
+      if (transient(error))
+        return afterTransient('未删除模板「' + name + '」。', again, () => deleteTemplateById(id, name, true));
+      status('未删除模板「' + name + '」：' + plain(error), 'error');
     }
-    void refreshTemplates();
   }
-  deleteButton?.addEventListener('click', removeTemplate);
+  deleteButton?.addEventListener('click', () => removeTemplate());
 
   const RUNDOWN_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
   function validRundown(value) {
@@ -4729,7 +4775,8 @@ async function entryTakeover(){
   }
 
   let copyLastBusy = false;
-  async function copyLastMeeting() {
+  async function copyLastMeeting(again) {
+    if (!again) cancelRetry();
     if (copyLastBusy) return;
     copyLastBusy = true;
     const loading = '正在读取上一场节目单…';
@@ -4757,7 +4804,7 @@ async function entryTakeover(){
         }) + '。'
         : '';
       const copied = structureOnly(list);
-      if (el('templateStatus')?.textContent === loading) status('');
+      if (el('templateStatusText')?.textContent === loading) status('');
       if (typeof window.KunyuDialog?.ask !== 'function') {
         status('无法打开沿用确认；当前节目单未更改。', 'error');
         return;
@@ -4773,15 +4820,16 @@ async function entryTakeover(){
       status('已沿用' + sourceLabel + '的 ' + copied.length + ' 个环节。' + saved +
         '上一场待办与结论未复制。', 'ok');
     } catch (error) {
-      status('未沿用：' + (error.message || '接口不可用'), 'error');
+      if (transient(error)) return afterTransient('未沿用上一场。', again, () => copyLastMeeting(true));
+      status('未沿用：' + plain(error), 'error');
     } finally {
       copyLastBusy = false;
     }
   }
 
-  el('saveTemplate')?.addEventListener('click', saveTemplate);
-  el('applyTemplate')?.addEventListener('click', applyTemplate);
-  el('copyLastMeeting')?.addEventListener('click', copyLastMeeting);
+  el('saveTemplate')?.addEventListener('click', () => saveTemplate());
+  el('applyTemplate')?.addEventListener('click', () => applyTemplate());
+  el('copyLastMeeting')?.addEventListener('click', () => copyLastMeeting());
   refreshTemplates();
 })();
 </script>
