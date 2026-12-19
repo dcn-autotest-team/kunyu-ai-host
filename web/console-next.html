@@ -461,6 +461,17 @@ a:hover { color: var(--kt-red-ink); }
 .template-bar small{margin-left:auto;color:var(--soft);font-size:12px}
 .template-bar small[data-tone=ok]{color:var(--kt-red-ink)}
 .template-bar small[data-tone=error]{color:var(--live)}
+/* 桌面模板卡固定占一整行；状态反馈不参与控件列的尺寸计算。 */
+@media(min-width:761px){
+  #studioHead > #reuseMore{flex:0 0 100%;min-inline-size:0}
+  #reuseMore .template-bar{display:grid;grid-template-columns:auto minmax(0,1fr) repeat(3,auto) minmax(0,1fr) repeat(2,auto)}
+  #reuseMore .template-bar :is(input,select){inline-size:100%;min-inline-size:0;max-inline-size:none}
+  #reuseMore .template-bar :is(label,button){white-space:nowrap}
+  #templateStatus{grid-column:1/-1;min-block-size:1lh;margin-inline-start:0;overflow-wrap:anywhere}
+}
+@media(min-width:761px) and (max-width:980px){
+  #reuseMore .template-bar{grid-template-columns:auto minmax(0,1fr) auto auto}
+}
 @media(max-width:600px){.template-bar small{flex-basis:100%;margin-left:0}.screens+.template-bar{margin-top:var(--gutter)}}
 @media(max-width:360px) and (max-height:700px){.screens #preview{height:108px;min-height:108px;padding:4%}}
 .rundown-cue-mark { color:var(--soft); font-size:12px; white-space:nowrap; }
