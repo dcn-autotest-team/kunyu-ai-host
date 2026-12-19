@@ -174,11 +174,22 @@ class MeetingTemplatesBrowserTest(unittest.TestCase):
     def newest_id(self, before):
         return (set(item["id"] for item in self.store_items()) - before).pop()
 
+
+    def open_template_bar(self, page):
+        # #702 起手机档把「模板与沿用」默认收成标题；这里按用户路径展开再操作。
+        if not page.locator("#reuseMore").evaluate("el => el.open"):
+            page.locator("#reuseMore summary").click()
+        expect(page.locator("#templateName")).to_be_visible()
+
     def test_save_template_then_create_meeting_from_dropdown(self):
         for width in (390, 1440):
             with self.subTest(width=width):
-                before = set(item["id"] for item in self.store_items())
+                # 每个宽度都从空模板库开始，免得上一个宽度的同名模板触发 #730 覆盖确认。
+                for path in self.root.glob("*.json"):
+                    path.unlink()
                 page = self.page(width, "console-next.html")
+                before = set(item["id"] for item in self.store_items())
+                self.open_template_bar(page)
                 page.locator("#templateName").fill("季度经营复盘")
                 page.locator("#saveTemplate").click()
                 expect(page.locator("#templateStatus")).to_contain_text("已保存为模板")
@@ -214,6 +225,7 @@ class MeetingTemplatesBrowserTest(unittest.TestCase):
             with self.subTest(width=width):
                 page = self.page(width, "console-next.html")
                 page.evaluate("localStorage.setItem('kunyu.last-rundown.v1', %s)" % json.dumps(PREV_RUNDOWN))
+                self.open_template_bar(page)
                 page.locator("#copyLastMeeting").click()
                 page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
                 expect(page.locator("#rundownSummary")).to_contain_text("本场节目单 · 3 项 / 42 分钟")
@@ -240,6 +252,89 @@ class MeetingTemplatesBrowserTest(unittest.TestCase):
                     self.assertNotIn(secret, body)
                 expect(page.locator("#templateStatus")).to_contain_text("待办与结论未复制")
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+
+
+    def test_duplicate_save_asks_then_overwrite_or_rename_and_delete(self):
+        for width in (390, 1440):
+            with self.subTest(width=width):
+                page = self.page(width, "console-next.html")
+                self.open_template_bar(page)
+                name = "季度经营复盘"
+                page.locator("#templateName").fill(name)
+                page.locator("#saveTemplate").click()
+                expect(page.locator("#templateStatus")).to_contain_text("已保存为模板")
+                first = self.store_items()[0]
+                expect(page.locator('#templatePick option[value="' + first["id"] + '"]')).to_have_count(1)
+
+                # 同名再存：先问「覆盖 / 改名」，选择改名时不得新增第二份。
+                page.locator("#saveTemplate").click()
+                dialog = page.locator("dialog.ma-confirm[open]")
+                expect(dialog).to_contain_text("已存在同名模板「" + name + "」")
+                expect(dialog).to_contain_text("覆盖同名模板")
+                dialog.locator("[data-a=no]").click()
+                expect(page.locator("#templateStatus")).to_contain_text("本次未保存")
+                self.assertEqual(len(self.store_items()), 1)
+                self.assertEqual(page.locator("#templatePick").input_value(), first["id"])
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+
+                # 选择覆盖：仍是同一份记录，内容换成当前节目单，不产生同名副本。
+                page.evaluate("() => { cues[0].title = '改后开场'; }")
+                page.locator("#saveTemplate").click()
+                dialog = page.locator("dialog.ma-confirm[open]")
+                dialog.locator("[data-a=yes]").click()
+                expect(page.locator("#templateStatus")).to_contain_text("已覆盖模板")
+                items = self.store_items()
+                self.assertEqual(len(items), 1)
+                record = self.server.store.get(first["id"])
+                self.assertEqual(record["created_at"], first["created_at"])
+                self.assertEqual(record["agenda"][0]["title"], "改后开场")
+
+                # 删除要确认；取消保留，确认后从下拉与磁盘一起消失。
+                page.locator("#deleteTemplate").click()
+                dialog = page.locator("dialog.ma-confirm[open]")
+                expect(dialog).to_contain_text("删除模板「" + name + "」")
+                dialog.locator("[data-a=no]").click()
+                expect(page.locator("#templateStatus")).to_contain_text("已保留模板")
+                self.assertEqual(len(self.store_items()), 1)
+
+                page.locator("#deleteTemplate").click()
+                page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
+                expect(page.locator("#templateStatus")).to_contain_text("已删除模板")
+                expect(page.locator("#templatePick option[value=\"" + first["id"] + "\"]")).to_have_count(0)
+                self.assertEqual(self.store_items(), [])
+                page.reload()
+                expect(page.locator("#templatePick")).to_be_disabled()
+                expect(page.locator("#deleteTemplate")).to_be_disabled()
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+
+    def test_duplicate_names_are_disambiguated_in_dropdown(self):
+        page = self.page(1440, "console-next.html")
+        headers = {"Content-Type": "application/json", "X-Control-Token": TOKEN}
+
+        def post(agenda):
+            return page.evaluate(
+                """async ({headers, agenda}) => {
+                    const response = await fetch('/api/templates', {
+                      method: 'POST', headers,
+                      body: JSON.stringify({name: '同名模板', agenda})
+                    });
+                    return (await response.json()).data;
+                }""",
+                {"headers": headers, "agenda": agenda})
+
+        first = post([{"title": "第一份", "minutes": 5, "goal": ""}])
+        second = post([{"title": "第二份", "minutes": 8, "goal": ""}, {"title": "收尾", "minutes": 2, "goal": ""}])
+        # 连环节摘要也一样的第三份：标签仍要靠日期/编号彼此不同，不能出现两个一样的选项。
+        third = post([{"title": "第一份", "minutes": 5, "goal": ""}])
+        page.reload()
+        labels = page.locator("#templatePick option").all_inner_texts()
+        self.assertEqual(len(labels), 3)
+        self.assertEqual(len(set(labels)), 3, labels)
+        for label in labels:
+            self.assertTrue(label.startswith("同名模板 · "), label)
+        expect(page.locator('#templatePick option[value="' + first["id"] + '"]')).to_have_count(1)
+        expect(page.locator('#templatePick option[value="' + second["id"] + '"]')).to_have_count(1)
+        expect(page.locator('#templatePick option[value="' + third["id"] + '"]')).to_have_count(1)
 
     def test_reverse_cases_empty_agenda_limits_and_no_token(self):
         page = self.page(1440, "kickoff.html")

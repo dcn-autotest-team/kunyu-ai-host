@@ -1,7 +1,8 @@
 """#338 会议模板路由（aiohttp，走 venv 门）。
 
-覆盖三条 API、400/401/404/405、64KB 与 name/agenda 上限、客户端 id 拒绝和
-控制令牌鉴权。本文件 import aiohttp，不进免服务静态清单。
+覆盖列表/保存/读取/覆盖/删除、400/401/404/405、64KB 与 name/agenda 上限、客户端 id
+拒绝和控制令牌鉴权（#730 起同名模板可 PUT 覆盖、DELETE 删除）。本文件 import aiohttp，
+不进免服务静态清单。
 """
 import json
 import os
@@ -123,11 +124,72 @@ class TemplateRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status, 404)
             self.assertEqual((await resp.json())["code"], "not_found")
 
-    async def test_no_delete_or_put(self):
+    async def test_collection_rejects_delete_put_patch(self):
         for method in ("delete", "put", "patch"):
             with self.subTest(method=method):
                 async with getattr(self.client, method)("/api/templates") as resp:
                     self.assertEqual(resp.status, 405)
+
+    async def test_replace_keeps_id_and_created_at(self):
+        async with self.client.post("/api/templates",
+                                    json={"name": "同名模板", "agenda": [item("开场", 5)]}) as resp:
+            saved = (await resp.json())["data"]
+        async with self.client.put("/api/templates/" + saved["id"],
+                                   json={"name": "同名模板", "agenda": [item("新版开场", 8), item("收尾", 3)]}) as resp:
+            self.assertEqual(resp.status, 200)
+            replaced = (await resp.json())["data"]
+        self.assertEqual(replaced["id"], saved["id"])
+        self.assertEqual(replaced["created_at"], saved["created_at"])
+        self.assertEqual([row["title"] for row in replaced["agenda"]], ["新版开场", "收尾"])
+        async with self.client.get("/api/templates/" + saved["id"]) as resp:
+            self.assertEqual((await resp.json())["data"], replaced)
+
+    async def test_replace_missing_or_invalid_is_404_and_400(self):
+        async with self.client.put("/api/templates/" + str(uuid.uuid4()),
+                                   json={"name": "不存在", "agenda": []}) as resp:
+            self.assertEqual(resp.status, 404)
+            self.assertEqual((await resp.json())["code"], "not_found")
+        async with self.client.post("/api/templates", json={"name": "保留", "agenda": []}) as resp:
+            saved = (await resp.json())["data"]
+        for payload in ({"name": "", "agenda": []},
+                        {"name": "x", "agenda": [item() for _ in range(template_store.AGENDA_MAX + 1)]},
+                        {"id": str(uuid.uuid4()), "name": "x", "agenda": []}):
+            with self.subTest(payload=payload):
+                async with self.client.put("/api/templates/" + saved["id"], json=payload) as resp:
+                    self.assertEqual(resp.status, 400)
+                    self.assertEqual((await resp.json())["code"], "invalid")
+        async with self.client.get("/api/templates/" + saved["id"]) as resp:
+            self.assertEqual((await resp.json())["data"], saved)
+        async with self.client.put("/api/templates/..%2f..%2fx", json={"name": "x", "agenda": []}) as resp:
+            self.assertEqual(resp.status, 400)
+
+    async def test_delete_removes_record_and_persists(self):
+        async with self.client.post("/api/templates", json={"name": "待删", "agenda": [item()]}) as resp:
+            saved = (await resp.json())["data"]
+        async with self.client.delete("/api/templates/" + saved["id"]) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual((await resp.json())["data"], {"id": saved["id"], "deleted": True})
+        async with self.client.get("/api/templates") as resp:
+            self.assertEqual((await resp.json())["data"]["count"], 0)
+        async with self.client.get("/api/templates/" + saved["id"]) as resp:
+            self.assertEqual(resp.status, 404)
+        async with self.client.delete("/api/templates/" + saved["id"]) as resp:
+            self.assertEqual(resp.status, 404)
+            self.assertEqual((await resp.json())["code"], "not_found")
+
+    async def test_replace_and_delete_require_token_when_configured(self):
+        # 不走带令牌的 POST：auth_middleware 会回写会话 cookie，随后无头请求也算授权。
+        saved = self.store.create({"name": "授权", "agenda": []})
+        with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "tpl-token"}, clear=False):
+            async with self.client.put("/api/templates/" + saved["id"],
+                                       json={"name": "授权", "agenda": []}) as resp:
+                self.assertEqual(resp.status, 401)
+            async with self.client.delete("/api/templates/" + saved["id"]) as resp:
+                self.assertEqual(resp.status, 401)
+            async with self.client.delete("/api/templates/" + saved["id"],
+                                          headers={"X-Control-Token": "tpl-token"}) as resp:
+                self.assertEqual(resp.status, 200)
+        self.assertEqual(self.store.list(), [])
 
     async def test_control_token_required_only_when_configured(self):
         with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "tpl-token"}, clear=False):

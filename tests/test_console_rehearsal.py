@@ -440,9 +440,21 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.start_stage()
         await self.open_console()
         self.assertTrue(await self.page.locator("#take").is_disabled())
+        # #728：四个切播/安全按钮同一原因变灰时，title 与 aria 都要写原因，不能只有上屏解释。
+        for control in ("#take", "#back", "#black", "#panic"):
+            with self.subTest(control=control):
+                self.assertTrue(await self.page.locator(control).is_disabled())
+                self.assertIn("未接管播控", await self.page.locator(control).get_attribute("title"))
+                self.assertEqual(await self.page.locator(control).get_attribute("aria-describedby"),
+                                 "takeReason")
+        self.assertIn("未接管播控", await self.page.locator("#takeReason").inner_text())
         self.assertIsNone((await self.state())["lease"])
         await self.take_lease()
         self.assertIsNotNone((await self.state())["lease"])
+        for control in ("#back", "#black", "#panic"):
+            with self.subTest(control=control):
+                self.assertNotIn("未接管播控", await self.page.locator(control).get_attribute("title") or "")
+                self.assertIsNone(await self.page.locator(control).get_attribute("aria-describedby"))
         self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
         self.assertEqual(self.errors, [])
 
@@ -458,6 +470,10 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 已被别人占用：不主动弹窗，只在条上给「交接控制」，由操作员自己决定。
         self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
         self.assertTrue(await self.page.locator("#take").is_disabled())
+        # #728：别人持租时原因写「别人正在控制」，而不是沿用未接管的措辞。
+        self.assertIn("别人正在控制", await self.page.locator("#back").get_attribute("title"))
+        self.assertIn("别人正在控制", await self.page.locator("#black").get_attribute("title"))
+        self.assertIn("别人正在控制", await self.page.locator("#panic").get_attribute("title"))
         self.assertEqual(await self.page.locator("#rbAcquire").inner_text(), "交接控制")
         self.assertEqual(self.errors, [])
 

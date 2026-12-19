@@ -1,4 +1,4 @@
-"""会议模板 API（#338）：GET 列表 / POST 保存 / GET 单份，没有 DELETE/PUT/复制。
+"""会议模板 API（#338）：GET 列表 / POST 保存 / GET 单份 / PUT 覆盖 / DELETE 删除。
 
 鉴权不另起一套：``/api/`` 本来就在 ``server/auth_middleware.py`` 的受保护前缀内，
 这里再按同一规则做一次路由级兜底（配置了控制令牌时，令牌可从
@@ -18,6 +18,23 @@ from server import template_store
 from utils.logger import logger
 
 MAX_BODY_BYTES = template_store.MAX_BYTES
+
+
+class _BadPayload(Exception):
+    """请求体不合格，路由层统一回 400 invalid。"""
+
+
+async def _read_payload(request: web.Request) -> dict:
+    declared = request.content_length
+    if declared is not None and declared > MAX_BODY_BYTES:
+        raise _BadPayload(f"整份模板 JSON 最多 {MAX_BODY_BYTES} 字节。")
+    raw = await request.content.read(MAX_BODY_BYTES + 1)
+    if len(raw) > MAX_BODY_BYTES:
+        raise _BadPayload(f"整份模板 JSON 最多 {MAX_BODY_BYTES} 字节。")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise _BadPayload("请求体必须是合法 JSON。") from None
 
 
 def _no_store(payload, status: int = 200) -> web.Response:
@@ -79,16 +96,10 @@ def setup_template_routes(app: web.Application, store: template_store.TemplateSt
     async def create_template(request: web.Request) -> web.Response:
         if not _authorized(request):
             return _unauthorized()
-        declared = request.content_length
-        if declared is not None and declared > MAX_BODY_BYTES:
-            return _error("invalid", f"整份模板 JSON 最多 {MAX_BODY_BYTES} 字节。", 400)
-        raw = await request.content.read(MAX_BODY_BYTES + 1)
-        if len(raw) > MAX_BODY_BYTES:
-            return _error("invalid", f"整份模板 JSON 最多 {MAX_BODY_BYTES} 字节。", 400)
         try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return _error("invalid", "请求体必须是合法 JSON。", 400)
+            payload = await _read_payload(request)
+        except _BadPayload as exc:
+            return _error("invalid", str(exc), 400)
         try:
             record = await asyncio.to_thread(store.create, payload)
         except template_store.TemplateInvalid as exc:
@@ -96,9 +107,49 @@ def setup_template_routes(app: web.Application, store: template_store.TemplateSt
         except OSError:
             logger.warning("[TEMPLATE] create failed", exc_info=True)
             return _error("internal", "模板保存失败", 500)
-        logger.info("[TEMPLATE] saved id=%s items=%s bytes=%s",
-                    record["id"], len(record["agenda"]), len(raw))
+        logger.info("[TEMPLATE] saved id=%s items=%s",
+                    record["id"], len(record["agenda"]))
         return _ok(record)
+
+    async def replace_template(request: web.Request) -> web.Response:
+        if not _authorized(request):
+            return _unauthorized()
+        template_id = request.match_info.get("template_id", "")
+        try:
+            payload = await _read_payload(request)
+        except _BadPayload as exc:
+            return _error("invalid", str(exc), 400)
+        try:
+            record = await asyncio.to_thread(store.replace, template_id, payload)
+        except template_store.TemplateInvalid as exc:
+            return _error("invalid", str(exc), 400)
+        except template_store.TemplateNotFound:
+            return _error("not_found", "模板不存在", 404)
+        except template_store.TemplateCorrupt:
+            logger.warning("[TEMPLATE] corrupt id=%r", template_id)
+            return _error("internal", "模板记录损坏，无法覆盖", 500)
+        except OSError:
+            logger.warning("[TEMPLATE] replace failed", exc_info=True)
+            return _error("internal", "模板保存失败", 500)
+        logger.info("[TEMPLATE] replaced id=%s items=%s",
+                    template_id, len(record["agenda"]))
+        return _ok(record)
+
+    async def delete_template(request: web.Request) -> web.Response:
+        if not _authorized(request):
+            return _unauthorized()
+        template_id = request.match_info.get("template_id", "")
+        try:
+            await asyncio.to_thread(store.delete, template_id)
+        except template_store.TemplateInvalid as exc:
+            return _error("invalid", str(exc), 400)
+        except template_store.TemplateNotFound:
+            return _error("not_found", "模板不存在", 404)
+        except template_store.TemplateCorrupt:
+            logger.warning("[TEMPLATE] delete failed id=%r", template_id)
+            return _error("internal", "模板删除失败", 500)
+        logger.info("[TEMPLATE] deleted id=%s", template_id)
+        return _ok({"id": template_id, "deleted": True})
 
     async def get_template(request: web.Request) -> web.Response:
         if not _authorized(request):
@@ -121,3 +172,5 @@ def setup_template_routes(app: web.Application, store: template_store.TemplateSt
     app.router.add_get("/api/templates", list_templates)
     app.router.add_post("/api/templates", create_template)
     app.router.add_get("/api/templates/{template_id}", get_template)
+    app.router.add_put("/api/templates/{template_id}", replace_template)
+    app.router.add_delete("/api/templates/{template_id}", delete_template)
