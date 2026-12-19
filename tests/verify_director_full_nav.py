@@ -43,7 +43,7 @@ with sync_playwright() as pw, pw.chromium.launch(**({"executable_path": exe} if 
         toggle = page.locator("#guideAdvanced")
         expect(toggle).to_have_text("进入编导台")
         toggle.click()
-        expect(toggle).to_have_text("返回本机彩排")
+        expect(toggle).to_have_text("返回彩排")
         expect(toggle).to_be_focused()
         result = page.evaluate("""() => {
             const rect = s => document.querySelector(s).getBoundingClientRect();
@@ -78,7 +78,7 @@ with sync_playwright() as pw, pw.chromium.launch(**({"executable_path": exe} if 
         expect(toggle).to_be_focused()
         expect(page.locator("body")).to_have_attribute("data-guide", "local")
         page.keyboard.press("Enter")
-        expect(toggle).to_have_text("返回本机彩排")
+        expect(toggle).to_have_text("返回彩排")
         assert toggle.count() == 1 and not writes, writes
         page.goto(entry + "&workspace=full")
         expect(toggle).to_have_count(0)

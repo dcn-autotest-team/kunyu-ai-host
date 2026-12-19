@@ -1,0 +1,272 @@
+{
+  "rail1440": [
+    {
+      "id": "agenda",
+      "text": "会议议程",
+      "w": 62,
+      "h": 50,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        48
+      ],
+      "svg": true,
+      "wrap": "nowrap"
+    },
+    {
+      "id": "materials",
+      "text": "资料和文档",
+      "w": 62,
+      "h": 50,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        60
+      ],
+      "svg": true,
+      "wrap": "nowrap"
+    },
+    {
+      "id": "check",
+      "text": "工具与诊断",
+      "w": 62,
+      "h": 50,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        60
+      ],
+      "svg": true,
+      "wrap": "nowrap"
+    },
+    {
+      "id": "guideAdvanced",
+      "text": "返回彩排",
+      "w": 62,
+      "h": 50,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        48
+      ],
+      "svg": true,
+      "wrap": "nowrap"
+    }
+  ],
+  "rail390": [
+    {
+      "id": "agenda",
+      "text": "会议议程",
+      "w": 94,
+      "h": 44,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        48
+      ],
+      "svg": false,
+      "wrap": "nowrap"
+    },
+    {
+      "id": "materials",
+      "text": "资料和文档",
+      "w": 94,
+      "h": 44,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        60
+      ],
+      "svg": false,
+      "wrap": "nowrap"
+    },
+    {
+      "id": "check",
+      "text": "工具与诊断",
+      "w": 94,
+      "h": 44,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        60
+      ],
+      "svg": false,
+      "wrap": "nowrap"
+    },
+    {
+      "id": "guideAdvanced",
+      "text": "返回彩排",
+      "w": 94,
+      "h": 44,
+      "font": "12px",
+      "weight": "600",
+      "lines": 1,
+      "lineWidths": [
+        48
+      ],
+      "svg": false,
+      "wrap": "nowrap"
+    }
+  ],
+  "transient1440": {
+    "first": {
+      "text": "模板库暂时没有响应，2 秒后自动重试。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 1288,
+      "pageWidth": 1440
+    },
+    "after": {
+      "text": "已保存为模板「季度经营复盘」：1 环节 / 5 分钟。",
+      "tone": "ok",
+      "color": "rgb(255, 107, 120)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 1288,
+      "pageWidth": 1440
+    },
+    "width_before": 1288,
+    "requests": 2
+  },
+  "persistent1440": {
+    "first": {
+      "text": "模板库暂时没有响应，2 秒后自动重试。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 1288,
+      "pageWidth": 1440
+    },
+    "final": {
+      "text": "未保存模板。模板库暂时没有响应，请稍后重试。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": true,
+      "retry": {
+        "w": 44,
+        "h": 44
+      },
+      "reuseWidth": 1288,
+      "pageWidth": 1440
+    },
+    "width_before": 1288,
+    "width_after": 1288
+  },
+  "transient390": {
+    "first": {
+      "text": "模板库暂时没有响应，2 秒后自动重试。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 362,
+      "pageWidth": 390
+    },
+    "after": {
+      "text": "已保存为模板「季度经营复盘」：1 环节 / 5 分钟。",
+      "tone": "ok",
+      "color": "rgb(255, 107, 120)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 362,
+      "pageWidth": 390
+    },
+    "width_before": 362,
+    "requests": 2
+  },
+  "persistent390": {
+    "first": {
+      "text": "模板库暂时没有响应，2 秒后自动重试。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 362,
+      "pageWidth": 390
+    },
+    "final": {
+      "text": "未保存模板。模板库暂时没有响应，请稍后重试。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": true,
+      "retry": {
+        "w": 44,
+        "h": 44
+      },
+      "reuseWidth": 362,
+      "pageWidth": 390
+    },
+    "width_before": 362,
+    "width_after": 362
+  },
+  "duplicate1440": {
+    "dialog": {
+      "text": "已有同名模板「还是不错」\n\n覆盖会替换这份模板的内容；当前节目单、播出和大屏都不变。\n\n取消，改名\n覆盖同名模板",
+      "buttons": [
+        "取消，改名",
+        "覆盖同名模板"
+      ]
+    },
+    "status": {
+      "text": "未保存：名字重复，改名后再保存。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 1288,
+      "pageWidth": 1440
+    }
+  },
+  "duplicate390": {
+    "dialog": {
+      "text": "已有同名模板「还是不错」\n\n覆盖会替换这份模板的内容；当前节目单、播出和大屏都不变。\n\n取消，改名\n覆盖同名模板",
+      "buttons": [
+        "取消，改名",
+        "覆盖同名模板"
+      ]
+    },
+    "status": {
+      "text": "未保存：名字重复，改名后再保存。",
+      "tone": "",
+      "color": "rgb(154, 160, 170)",
+      "retryVisible": false,
+      "retry": {
+        "w": 0,
+        "h": 0
+      },
+      "reuseWidth": 362,
+      "pageWidth": 390
+    }
+  }
+}
