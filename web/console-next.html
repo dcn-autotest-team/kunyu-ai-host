@@ -589,6 +589,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
  <label for="templatePick">我的模板</label>
  <select id="templatePick" disabled><option value="">正在读取…</option></select>
  <button id="applyTemplate" type="button" disabled>载入模板</button>
+ <button id="deleteTemplate" type="button" disabled>删除模板</button>
  <label for="templateName">模板名称</label>
  <input id="templateName" type="text" maxlength="60" autocomplete="off" placeholder="不超过 60 字">
  <button id="saveTemplate" type="button">另存为模板</button>
@@ -1158,12 +1159,34 @@ const TAKE_TITLE='把待播画面换到观众画面';
 const takeReason=el('span','take-reason');takeReason.id='takeReason';
 takeReason.setAttribute('role','status');takeReason.hidden=true;
 $('take').after(takeReason);
-function paintTakeReason(text){
+function paintTakeReason(text, title){
   const b=$('take'),h=takeReason;
   if(h.textContent!==text)h.textContent=text;
   h.hidden=!text;
   if(text)b.setAttribute('aria-describedby','takeReason');else b.removeAttribute('aria-describedby');
-  b.title=text||TAKE_TITLE;
+  b.title=title||text||TAKE_TITLE;
+}
+/* #728：只读彩排里回切/只关画面/安全静音和「确认上屏」一起变灰，四个按钮都要能读到
+   同一句原因；title 再按各自的动作补一句，触屏（读不到 title）仍有下面那条可见说明。 */
+function readOnlyAll(st){
+  if(st.writable)return '';
+  const who=!st.connected?(st.lastError?'播控连接失败':'正在连接播控'):st.lease&&st.lease.id!==st.leaseId?'别人正在控制':'未接管播控';
+  return who+'：确认上屏、回切、只关画面、安全静音都要'+(st.connected?who==='别人正在控制'?'先取回控制':'先接管播控':'先接通播控')+'。';
+}
+function readOnlyAction(st,action){
+  if(st.writable)return '';
+  const who=!st.connected?(st.lastError?'播控连接失败':'正在连接播控'):st.lease&&st.lease.id!==st.leaseId?'别人正在控制':'未接管播控';
+  const then=!st.connected?(st.lastError?'恢复后':'连接后'):st.lease&&st.lease.id!==st.leaseId?'取回后':'接管后';
+  return who+'，'+then+'才能'+action;
+}
+/* 有原因就写进 title；只读时四个按钮共用下面那条可见说明（takeReason），
+   读屏用 aria-describedby 指向它，不再给另外三个留空标题。 */
+function setGateReason(button,base,hint,shared){
+  button.title=hint||base;
+  if(hint&&shared)button.setAttribute('aria-describedby','takeReason');
+  else button.removeAttribute('aria-describedby');
+  if(hint&&!shared)button.setAttribute('aria-label',base+'；'+hint);
+  else button.removeAttribute('aria-label');
 }
 function demoTakeReason(){
   if(!$('take').disabled)return '';
@@ -3900,9 +3923,17 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    $('back').textContent=back==='deck_back'?'上份文稿':back==='rollback'?'回切画面':'回切';
    $('panic').disabled=!st.writable;
    $('panic').textContent=safe?'恢复直播':'安全静音';
-   $('panic').title=safe?'恢复原节目声音和字幕':'长按约 1 秒，切安全画面并静音';
    $('black').disabled=!st.writable||safe||safetyBusy||(restoreBusy&&state.program?.scene==='blackout');
    $('black').textContent=state.program?.scene==='blackout'?'恢复画面':'只关画面';
+   // #728：四个切播/安全按钮的灰态都要写原因，不能只有「确认上屏」解释。
+   const readOnly=!st.writable;
+   setGateReason($('back'),'回切到上一画面（仅一步）',
+     $('back').disabled?(readOnly?readOnlyAction(st,'回切'):'没有上一画面可回切'):'',readOnly);
+   setGateReason($('black'),'只关画面，声音不变',
+     $('black').disabled?(readOnly?readOnlyAction(st,'关闭画面'):safe?'播出在安全画面，恢复后才能关闭画面':
+       safetyBusy?'正在处理安全操作，等待确认':'正在恢复画面，等待确认'):'',readOnly);
+   setGateReason($('panic'),safe?'恢复原节目声音和字幕':'长按约 1 秒，切安全画面并静音',
+     $('panic').disabled?readOnlyAction(st,'安全静音'):'',readOnly);
    // paint() 里的 syncOutputs 会按本地信号重算 disabled，这里最后再按租约收紧。
    for(const b of outputButtons)b.disabled=outputLocked(b,st.writable);
    avatarTakeGate();
@@ -3918,7 +3949,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    if(upload){upload.disabled=!st.writable||!!rundownProblem;if(upload.previousElementSibling)upload.previousElementSibling.disabled=upload.disabled}
    if(!st.writable||rundownProblem){$('apply').disabled=true;$('applyHint').textContent=rundownProblem?'请先重新交接节目单':'需先接管播控'}
    else if(['需先接管播控','请先重新交接节目单'].includes($('applyHint').textContent))$('applyHint').textContent='';
-  paintTakeReason(liveTakeReason(hiddenMaterial));
+  paintTakeReason(liveTakeReason(hiddenMaterial), readOnly?readOnlyAction(st,'上屏'):undefined);
    if(deckEditorMounted)KunyuDecks.refreshAction();
  }
 /* #699：租约/节目单/安全画面/「待播与播出一致」四种禁用各自一句原因；头像链路由
@@ -3928,7 +3959,7 @@ function liveTakeReason(hiddenMaterial){
   if(!b.disabled||takeIssue?.mode==='avatar')return '';
   if(takeBusy)return '正在上屏，等待大屏确认';
   const st=KunyuRehearsal.status();
-  if(!st.writable)return '未接管播控，接管后才能上屏';
+  if(!st.writable)return readOnlyAll(st);
   if(rundownProblem)return '请先重新交接节目单';
   if(rehearsalSafe())return '播出在安全画面，恢复后才能上屏';
   const state=KunyuRehearsal.state||{},g=state.graphic||{};
@@ -4444,7 +4475,7 @@ async function entryTakeover(){
  KunyuRehearsal.start({onState:render,onStatus:paintStatus});
 }
 </script>
-<script src="assets/js/meeting-agenda-templates.js?v=1"></script>
+<script src="assets/js/meeting-agenda-templates.js?v=20261219-dup-delete"></script>
 <script>
 (() => {
   'use strict';
@@ -4504,31 +4535,53 @@ async function entryTakeover(){
       goal: String(cue.topic || '')
     }));
     try {
-      const record = await readJson(API, {
-        method: 'POST',
+      const rows = await fetchTemplateRows();
+      const same = rows.find(row => row.name.trim() === name.trim()) || null;
+      if (same && !(window.KunyuDialog?.ask && await window.KunyuDialog.ask(
+        '已存在同名模板「' + same.name + '」',
+        '选「覆盖同名模板」会用当前节目单替换它；选「取消，改名」不会保存，也不会悄悄新增第二份。',
+        '覆盖同名模板', {cancelLabel: '取消，改名'}))) {
+        status('已存在同名模板「' + same.name + '」：本次未保存，也没有新增第二份；请改名后再保存。', 'error');
+        const input = el('templateName');
+        input?.focus();
+        input?.select();
+        return;
+      }
+      const record = await readJson(same ? API + '/' + same.id : API, {
+        method: same ? 'PUT' : 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({name, agenda})
       });
-      status('已保存为模板「' + record.name + '」：' + record.agenda.length + ' 环节 / '
-        + sumMinutes(record.agenda) + ' 分钟。', 'ok');
+      status((same ? '已覆盖模板「' : '已保存为模板「') + record.name + '」：' + record.agenda.length + ' 环节 / '
+        + sumMinutes(record.agenda) + ' 分钟' + (same ? '（原同名模板已替换）。' : '。'), 'ok');
       void refreshTemplates(record.id);
     } catch (error) {
       status('未保存模板：' + (error.message || '接口不可用'), 'error');
     }
   }
+  /* #730：同名覆盖或改名前先看已有模板；读不到列表时宁可不保存，也不能悄悄压第二份。 */
+  async function fetchTemplateRows() {
+    const payload = await readJson(API);
+    const rows = payload?.templates;
+    if (!Array.isArray(rows)) throw new TypeError('无法识别我的模板列表');
+    return rows.filter(row => templates?.validId(row?.id) && typeof row.name === 'string');
+  }
 
   /* #700：模板库不再只进不出——「我的模板」下拉从 GET /api/templates 读回，
      选中一份按结构替换当前节目单（先确认）；读取或确认失败都保留原节目单。 */
   const templates = window.KunyuAgendaTemplates;
-  const pick = el('templatePick'), useButton = el('applyTemplate');
+  const pick = el('templatePick'), useButton = el('applyTemplate'), deleteButton = el('deleteTemplate');
+  let templateChoices = [];
   function paintTemplateOptions(records, placeholder) {
     if (!pick) return;
+    templateChoices = records;
     const keep = pick.value;
     pick.replaceChildren(...(records.length
       ? records.map(record => new Option(record.label, record.id))
       : [new Option(placeholder || '暂无我的模板', '')]));
     pick.disabled = !records.length;
     if (useButton) useButton.disabled = !records.length;
+    if (deleteButton) deleteButton.disabled = !records.length;
     if (records.length) pick.value = records.some(record => record.id === keep) ? keep : records[0].id;
   }
   async function refreshTemplates(select) {
@@ -4575,6 +4628,34 @@ async function entryTakeover(){
       status('未载入模板：' + (error.message || '接口不可用') + '；原节目单未更改。', 'error');
     }
   }
+  /* #730：模板库也要能删；先确认，再走删除接口，失败保留原列表并给出原因。 */
+  async function removeTemplate() {
+    const id = pick?.value || '';
+    if (!templates?.validId(id)) {
+      status('请先选择一份我的模板。', 'error');
+      return;
+    }
+    const name = templateChoices.find(row => row.id === id)?.name || '所选模板';
+    if (!window.KunyuDialog?.ask) {
+      status('未删除模板「' + name + '」：需要确认弹窗才能删除。', 'error');
+      return;
+    }
+    if (!await window.KunyuDialog.ask('删除模板「' + name + '」？',
+      '只删除这份模板；当前节目单、播出和大屏都不变，删除后不能恢复。', '删除模板',
+      {cancelLabel: '保留模板'})) {
+      status('已保留模板「' + name + '」。');
+      return;
+    }
+    status('正在删除模板「' + name + '」…');
+    try {
+      await readJson(API + '/' + id, {method: 'DELETE'});
+      status('已删除模板「' + name + '」。', 'ok');
+    } catch (error) {
+      status('未删除模板「' + name + '」：' + (error.message || '接口不可用'), 'error');
+    }
+    void refreshTemplates();
+  }
+  deleteButton?.addEventListener('click', removeTemplate);
 
   const RUNDOWN_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
   function validRundown(value) {

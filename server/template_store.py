@@ -2,7 +2,8 @@
 
 存储 ``data/templates/<uuid4>.json``（``KUNYU_TEMPLATE_ROOT`` 可覆盖，测试用临时目录）。
 一份记录形如 ``{id, name, agenda:[{title, minutes, goal}], created_at}``；id 只由服务端
-生成 uuid4，客户端传入的 id 一律拒绝。写入先用同目录临时文件（0o600）+ fsync +
+生成 uuid4，客户端传入的 id 一律拒绝。#730 起同名模板可显式覆盖（保留 id 与创建时间）
+或删除，不再靠再压一份同名记录。写入先用同目录临时文件（0o600）+ fsync +
 ``os.replace``，读者只会看到上一份完整记录或新完整记录。
 
 本模块只依赖标准库（json/os/re/tempfile/time/uuid），不 import aiohttp 或 host/，
@@ -167,13 +168,10 @@ class TemplateStore:
                   "created_at": record.get("created_at") or ""}
         return record
 
-    def create(self, payload) -> dict:
-        normalized = normalize_payload(payload)
-        record = {"id": str(uuid.uuid4()), **normalized, "created_at": _iso(self._clock)}
+    def _write(self, record: dict, path: str) -> None:
         data = _record_bytes(record)
         if len(data) > self._max_bytes:
             raise TemplateInvalid(f"整份模板 JSON 最多 {self._max_bytes} 字节。")
-        path = self.path_for(record["id"])
         root = os.path.abspath(self.root)
         os.makedirs(root, mode=0o700, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".json", dir=root)
@@ -196,7 +194,30 @@ class TemplateStore:
             except OSError:
                 pass
             raise
+
+    def create(self, payload) -> dict:
+        normalized = normalize_payload(payload)
+        record = {"id": str(uuid.uuid4()), **normalized, "created_at": _iso(self._clock)}
+        self._write(record, self.path_for(record["id"]))
         return record
+
+    def replace(self, template_id: str, payload) -> dict:
+        """整份覆盖同名模板：保留编号与第一次保存时间，只换 name/agenda。"""
+        path = self.path_for(template_id)
+        previous = self._read(path)
+        normalized = normalize_payload(payload)
+        record = {"id": template_id, **normalized,
+                  "created_at": previous.get("created_at") or ""}
+        self._write(record, path)
+        return record
+
+    def delete(self, template_id: str) -> None:
+        try:
+            os.unlink(self.path_for(template_id))
+        except FileNotFoundError:
+            raise TemplateNotFound("模板不存在。") from None
+        except OSError as exc:
+            raise TemplateCorrupt("模板删除失败。") from exc
 
     def list(self) -> list:
         root = os.path.abspath(self.root)
