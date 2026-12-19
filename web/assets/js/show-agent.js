@@ -112,6 +112,11 @@
         accepted: false,
         everConnected: false,
         linkNotice: false,
+        // Last control-plane rejection (for example a 4403 same-origin refusal
+        // behind the public path proxy). Exposed in statusPayload so the
+        // director can name the real blocker instead of guessing "network".
+        controlError: '',
+        controlCloseCode: 0,
 
         // 最近一次 ShowState 里的会议实例/状态：display 媒体据此加入当前节目，
         // 会议 closed 或实例切换时立即停播。
@@ -424,6 +429,8 @@
             transport: (st.ws && st.ws.readyState === WebSocket.OPEN)
                 ? 'ws'
                 : (st.pollTimer ? 'poll' : 'off'),
+            control_error: st.controlError || '',
+            control_error_code: st.controlCloseCode || null,
             viewport: viewportInfo(),
             url: location.pathname,
         };
@@ -2522,6 +2529,8 @@
         st.accepted = true;
         st.everConnected = true;
         st.retry = 0;
+        st.controlError = '';
+        st.controlCloseCode = 0;
         stopPolling();
         if (st.linkNotice) {
             st.linkNotice = false;
@@ -2697,7 +2706,8 @@
                 } else {
                     // 握手后即被拒绝（如路径代理下的 4403）不是断线，也不该
                     // 弹给首页访客看；留一条控制台线索足够定位部署问题。
-                    console.info('[ShowAgent] 控制面拒绝：' + String(text).slice(0, 160));
+                    st.controlError = String(text).slice(0, 160);
+                    console.info('[ShowAgent] 控制面拒绝：' + st.controlError);
                 }
             }
         };
@@ -2716,7 +2726,11 @@
             resetAudioBuffers();
             clearSyncFallback();
             const code = event && Number(event.code);
-            if (code === 4403 && !st.everConnected) syncBlackoutSurface();
+            st.controlCloseCode = Number.isFinite(code) ? code : 0;
+            if (code === 4403 && !st.everConnected) {
+                if (!st.controlError) st.controlError = '舞台播控被服务器以 4403 拒绝（来源校验未通过）';
+                syncBlackoutSurface();
+            }
             if (code === 4008 || code === 4009) {
                 // 另一个舞台页在控制/已接管：本页不再空等，转为只读观众屏，
                 // 继续显示同一份节目状态（名牌/资料/字幕/安全画面）。让出舞台位

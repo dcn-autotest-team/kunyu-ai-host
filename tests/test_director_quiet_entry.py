@@ -296,7 +296,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         await self.enter()
         link=self.page.locator('#rbStageOpen')
         self.assertTrue(await link.is_visible())
-        self.assertEqual(await link.get_attribute('href'), './index.html')
+        self.assertEqual(await link.get_attribute('href'), './index.html?show_control=1')
         self.assertEqual(await self.page.locator('#rbConnect:visible').count(),0)
         await self.start_stage(conn='idle')
         await self.page.evaluate('KunyuRehearsal.refresh()')
@@ -341,6 +341,33 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         for key in ('program','graphic','audio','captions'):
             self.assertEqual((await self.state())[key],stopped[key],key)
         self.assertEqual(self.errors, [])
+
+    async def test_index_show_agent_load_failure_retries_then_marks_legacy(self):
+        attempts=[]
+        async def fail(route):
+            attempts.append(route.request.url)
+            await route.abort()
+        await self.context.route('**/assets/js/show-agent.js*', fail)
+        await self.page.goto(self.base+'/index.html?show_control=1')
+        for _ in range(60):
+            mark=await self.page.evaluate('window.__kunyuShowAgentLoad||null')
+            if mark and mark.get('state')=='legacy': break
+            await asyncio.sleep(.2)
+        else: self.fail('show-agent did not reach the legacy mark')
+        self.assertEqual(mark['reason'],'show_agent_load_failed')
+        self.assertEqual(len(attempts),2)
+        self.assertIn('load_retry=1',attempts[1])
+        self.assertFalse(await self.page.evaluate('!!window.ShowAgent'))
+        self.assertTrue(await self.page.evaluate('!!window.StageControl'))
+
+    async def test_index_show_agent_load_is_marked_loaded(self):
+        await self.page.goto(self.base+'/index.html?show_control=1')
+        for _ in range(60):
+            mark=await self.page.evaluate('window.__kunyuShowAgentLoad||null')
+            if mark and mark.get('state') in ('loaded','executed'): break
+            await asyncio.sleep(.2)
+        else: self.fail('show-agent load state never settled')
+        self.assertEqual(mark['state'],'loaded')
 
 if __name__=='__main__':
     unittest.main()
