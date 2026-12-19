@@ -1155,6 +1155,7 @@ function paintProgramCaption(){
 }
 /* #699：上屏成功或被本机状态挡住时，按钮变灰要能读到原因（触屏看不到 title）。 */
 const TAKE_TITLE='把待播画面换到观众画面';
+const CUE_READ_ONLY='未接管播控，接管后才能操作';
 const takeReason=el('span','take-reason');takeReason.id='takeReason';
 takeReason.setAttribute('role','status');takeReason.hidden=true;
 $('take').after(takeReason);
@@ -3900,7 +3901,6 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    $('back').textContent=back==='deck_back'?'上份文稿':back==='rollback'?'回切画面':'回切';
    $('panic').disabled=!st.writable;
    $('panic').textContent=safe?'恢复直播':'安全静音';
-   $('panic').title=safe?'恢复原节目声音和字幕':'长按约 1 秒，切安全画面并静音';
    $('black').disabled=!st.writable||safe||safetyBusy||(restoreBusy&&state.program?.scene==='blackout');
    $('black').textContent=state.program?.scene==='blackout'?'恢复画面':'只关画面';
    // paint() 里的 syncOutputs 会按本地信号重算 disabled，这里最后再按租约收紧。
@@ -3918,7 +3918,16 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    if(upload){upload.disabled=!st.writable||!!rundownProblem;if(upload.previousElementSibling)upload.previousElementSibling.disabled=upload.disabled}
    if(!st.writable||rundownProblem){$('apply').disabled=true;$('applyHint').textContent=rundownProblem?'请先重新交接节目单':'需先接管播控'}
    else if(['需先接管播控','请先重新交接节目单'].includes($('applyHint').textContent))$('applyHint').textContent='';
-  paintTakeReason(liveTakeReason(hiddenMaterial));
+   // 首屏沿用切播组的同一条可见提示，不为四个按钮分别加一行。
+   paintTakeReason(st.writable?liveTakeReason(hiddenMaterial):CUE_READ_ONLY);
+   const cueHints=[['back',''],['black','只关画面，声音不变'],
+     ['panic',safe?'恢复原节目声音和字幕':'长按约 1 秒，切安全画面并静音']];
+   for(const [id,title] of cueHints){
+     const button=$(id);
+     button.title=st.writable?title:CUE_READ_ONLY;
+     if(st.writable)button.removeAttribute('aria-describedby');
+     else button.setAttribute('aria-describedby',takeReason.id);
+   }
    if(deckEditorMounted)KunyuDecks.refreshAction();
  }
 /* #699：租约/节目单/安全画面/「待播与播出一致」四种禁用各自一句原因；头像链路由
@@ -3927,8 +3936,6 @@ function liveTakeReason(hiddenMaterial){
   const b=$('take');
   if(!b.disabled||takeIssue?.mode==='avatar')return '';
   if(takeBusy)return '正在上屏，等待大屏确认';
-  const st=KunyuRehearsal.status();
-  if(!st.writable)return '未接管播控，接管后才能上屏';
   if(rundownProblem)return '请先重新交接节目单';
   if(rehearsalSafe())return '播出在安全画面，恢复后才能上屏';
   const state=KunyuRehearsal.state||{},g=state.graphic||{};
