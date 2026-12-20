@@ -4,11 +4,20 @@ The root director console is linked as ``/console.html`` from the stage and
 host pages. When those pages are served under ``/kunyu/``, the proxy must
 rewrite that link too, while leaving the separate event console at
 ``/event/console.html`` with a single prefix.
+
+It also pins the relay's conditional-request semantics (#733): a 304 may only
+come from validators the relay itself issued, and it never carries a body.
 """
+import hashlib
+import http.client
 import importlib.util
 import json
+import os
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PROXY = ROOT / "deploy" / "relay" / "kunyu_path_proxy.py"
@@ -198,6 +207,233 @@ class KunyuPathProxyWebSocketHeadersTests(unittest.TestCase):
         self.assertEqual(lines[-4:], ["Upgrade: websocket", "Connection: Upgrade", "", ""])
         self.assertEqual("\r\n".join(lines).count("Upgrade: websocket"), 1)
 
+
+
+LAST_MODIFIED = "Wed, 16 Dec 2026 04:51:09 GMT"
+OLDER = "Tue, 15 Dec 2026 04:51:09 GMT"
+HTML_PAGES = ("/index.html", "/console-next.html")
+
+
+def _serve(handler_class):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_class)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def _etag_for(body):
+    return '"%s"' % hashlib.sha1(body).hexdigest()[:16]
+
+
+class UpstreamApp(BaseHTTPRequestHandler):
+    """Stand-in for aiohttp's static handler (server/routes.py:913).
+
+    A matching If-None-Match/If-Modified-Since gets the 304 aiohttp sends:
+    validators only, no Content-Type, no body. Paths in ``force_304`` answer
+    304 to every request, which no correct origin does.
+    """
+    protocol_version = "HTTP/1.1"
+    files = {}
+    force_304 = set()
+
+    def log_message(self, *args):
+        pass
+
+    @staticmethod
+    def _validators(etag):
+        # server/routes.py:918 gives static files this 5-minute cache.
+        return [("ETag", etag), ("Last-Modified", LAST_MODIFIED),
+                ("Cache-Control", "public, max-age=300")]
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        entry = self.files.get(path)
+        if entry is None:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body, content_type = entry
+        etag = _etag_for(body)
+        if (path in self.force_304
+                or self.headers.get("If-Modified-Since")
+                or etag in [token.strip() for token
+                            in self.headers.get("If-None-Match", "").split(",")]):
+            self.send_response(304)
+            for key, value in self._validators(etag):
+                self.send_header(key, value)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        for key, value in self._validators(etag):
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    do_HEAD = do_GET
+
+
+class KunyuPathProxyConditionalTests(unittest.TestCase):
+    """#733：304 只能来自中继自己发出的校验器，且永远不带 body。"""
+
+    JS = ROOT / "web" / "assets" / "js" / "caption-text.js"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.proxy = load_proxy()
+        cls.js_bytes = cls.JS.read_bytes()
+        files = {
+            "/assets/js/caption-text.js": (cls.js_bytes, "application/javascript"),
+            "/assets/js/forced.js": (b"forced", "application/javascript"),
+        }
+        for page in HTML_PAGES:
+            files[page] = ((ROOT / "web" / page.lstrip("/")).read_bytes(), "text/html")
+        UpstreamApp.files = files
+        UpstreamApp.force_304 = {"/assets/js/forced.js"}
+        cls.upstream, _ = _serve(UpstreamApp)
+
+        class Relay(cls.proxy.Handler):
+            def log_message(self, fmt, *args):
+                pass
+
+        Relay.config = cls.proxy.ProxyConfig(
+            "/kunyu", ("127.0.0.1", cls.upstream.server_port), ("127.0.0.1", 1),
+            "", "", "http", "http")
+        cls.relay, _ = _serve(Relay)
+
+    @classmethod
+    def tearDownClass(cls):
+        for server in (cls.relay, cls.upstream):
+            server.shutdown()
+            server.server_close()
+
+    def setUp(self):
+        self.proxy._TEXT_CACHE.clear()
+        self.proxy._TEXT_CACHE_BYTES = 0
+
+    def get(self, path, headers=None, method="GET"):
+        request_headers = {"Host": "kunyu.yanwh.ggff.net"}
+        request_headers.update(headers or {})
+        conn = http.client.HTTPConnection("127.0.0.1", self.relay.server_port, timeout=15)
+        try:
+            conn.request(method, "/kunyu" + path, headers=request_headers)
+            response = conn.getresponse()
+            return (response.status,
+                    {key.lower(): value for key, value in response.getheaders()},
+                    response.read())
+        finally:
+            conn.close()
+
+    def test_unconditional_js_is_200_with_the_whole_file(self):
+        status, headers, body = self.get("/assets/js/caption-text.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body), os.path.getsize(self.JS))
+        self.assertIn("no-cache", headers["cache-control"])
+        self.assertTrue(headers["etag"])
+
+    def test_matching_relay_etag_is_a_bodyless_304(self):
+        _, etagged, _ = self.get("/assets/js/caption-text.js")
+        status, headers, body = self.get(
+            "/assets/js/caption-text.js", {"If-None-Match": etagged["etag"]})
+        self.assertEqual(status, 304)
+        self.assertEqual(body, b"")
+        self.assertNotIn("content-length", headers)
+        self.assertEqual(headers["etag"], etagged["etag"])
+        self.assertIn("no-cache", headers["cache-control"])
+        self.assertEqual(headers["vary"], "Accept-Encoding")
+
+    def test_a_foreign_validator_never_becomes_a_304(self):
+        # The app's own ETag/Last-Modified must not validate a rewritten body:
+        # forwarding them used to return 304 with 0 bytes (#733).
+        status, _, body = self.get("/assets/js/caption-text.js", {
+            "If-None-Match": _etag_for(self.js_bytes),
+            "If-Modified-Since": LAST_MODIFIED,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body), os.path.getsize(self.JS))
+
+    def test_if_modified_since_uses_the_files_last_modified(self):
+        _, headers, _ = self.get("/assets/js/caption-text.js")
+        self.assertEqual(headers["last-modified"], LAST_MODIFIED)
+        status, not_modified, body = self.get(
+            "/assets/js/caption-text.js", {"If-Modified-Since": LAST_MODIFIED})
+        self.assertEqual(status, 304)
+        self.assertEqual(body, b"")
+        self.assertTrue(not_modified["etag"])
+        self.assertIn("no-cache", not_modified["cache-control"])
+        status, _, body = self.get(
+            "/assets/js/caption-text.js", {"If-Modified-Since": OLDER})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body), os.path.getsize(self.JS))
+
+    def test_versioned_js_is_immutable(self):
+        path = "/assets/js/caption-text.js?v=20261216-xiaotai-1"
+        status, headers, body = self.get(path)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body), os.path.getsize(self.JS))
+        self.assertEqual(headers["cache-control"], "public, max-age=31536000, immutable")
+        status, not_modified, body = self.get(path, {"If-None-Match": headers["etag"]})
+        self.assertEqual(status, 304)
+        self.assertEqual(body, b"")
+        self.assertEqual(not_modified["cache-control"], headers["cache-control"])
+
+    def test_html_pages_are_always_revalidated(self):
+        for page in HTML_PAGES:
+            with self.subTest(page=page):
+                status, headers, body = self.get(page)
+                self.assertEqual(status, 200)
+                self.assertTrue(body)
+                self.assertEqual(headers["cache-control"], "no-cache, must-revalidate")
+
+    def test_an_upstream_304_is_never_forwarded(self):
+        status, _, _ = self.get("/assets/js/forced.js")
+        self.assertEqual(status, 502)
+
+    def test_a_304_does_not_leave_an_empty_body_behind(self):
+        _, headers, _ = self.get("/assets/js/caption-text.js")
+        self.get("/assets/js/caption-text.js", {"If-None-Match": headers["etag"]})
+        status, _, body = self.get("/assets/js/caption-text.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body), os.path.getsize(self.JS))
+
+
+class KunyuPathProxyConditionalHelperTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.proxy = load_proxy()
+
+    def test_etags_compare_weakly_and_in_lists(self):
+        check = self.proxy.is_not_modified
+        self.assertTrue(check('W/"a"', "", '"a"', ""))
+        self.assertTrue(check('"a", W/"b"', "", '"b"', ""))
+        self.assertTrue(check("*", "", '"a"', ""))
+        self.assertFalse(check('"b"', LAST_MODIFIED, '"a"', LAST_MODIFIED))
+        self.assertFalse(check('""', "", "", ""))
+
+    def test_if_none_match_wins_over_if_modified_since(self):
+        check = self.proxy.is_not_modified
+        self.assertFalse(check('"other"', LAST_MODIFIED, '"a"', LAST_MODIFIED))
+        self.assertTrue(check("", LAST_MODIFIED, '"a"', LAST_MODIFIED))
+        self.assertFalse(check("", OLDER, '"a"', LAST_MODIFIED))
+        self.assertFalse(check("", "not a date", '"a"', LAST_MODIFIED))
+        self.assertFalse(check("", LAST_MODIFIED, "", ""))
+
+    def test_versioned_query_and_text_cache_policy(self):
+        proxy = self.proxy
+        self.assertTrue(proxy.is_versioned_query("v=20261216-xiaotai-1"))
+        self.assertTrue(proxy.is_versioned_query("notice_paging=1&v=2026"))
+        self.assertFalse(proxy.is_versioned_query(""))
+        self.assertFalse(proxy.is_versioned_query("v="))
+        self.assertEqual(proxy.text_cache_control("application/javascript", "v=1"),
+                         proxy.CACHE_IMMUTABLE)
+        self.assertEqual(proxy.text_cache_control("application/javascript", ""),
+                         proxy.CACHE_REVALIDATE)
+        self.assertEqual(proxy.text_cache_control("text/css", "x=1"), proxy.CACHE_REVALIDATE)
+        self.assertEqual(proxy.text_cache_control("text/html", "v=1"), proxy.CACHE_REVALIDATE)
 
 if __name__ == "__main__":
     unittest.main()

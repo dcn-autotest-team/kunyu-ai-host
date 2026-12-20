@@ -28,12 +28,15 @@ Performance notes (2026-12-06, external access was ~250ms slower per page):
   - Rewritten text is gzipped here, before the SSH/frp tunnel, instead of only
     at the Apache hop: ~5x fewer bytes on the 150 -> relay link.
   - Rewritten text responses are cached (keyed by upstream validator + client
-    encoding) and served with a weak ETag, so reloads can get a 304.
+    encoding) and served with a weak ETag. Conditional requests are answered
+    here, never by the app: text validators belong to the rewritten body.
   - Large/binary and TTS audio responses stream through instead of being
     buffered; upstream HTTP(S) connections are reused per thread.
 """
 import argparse
 import base64
+import datetime
+import email.utils
 import gzip
 import hashlib
 import json
@@ -65,6 +68,17 @@ TEXT_TYPES = (
 # the app with ETag/Last-Modified, so revalidation still works after expiry.
 STATIC_CACHE_PREFIXES = ("/assets/", "/vendor/")
 STATIC_CACHE_MAX_AGE = 300
+
+# Conditional requests (#733): text bodies are rewritten and their validators
+# replaced here, so a browser's validator must never reach the app -- the app
+# would answer 304 for a representation the browser never received, and a
+# cacheable, bodyless "not modified" would be handed back. The relay answers
+# If-None-Match/If-Modified-Since itself, against validators it issued.
+CONDITIONAL_REQUEST_HEADERS = frozenset({"if-none-match", "if-modified-since"})
+CACHE_REVALIDATE = "no-cache, must-revalidate"
+CACHE_IMMUTABLE = "public, max-age=31536000, immutable"
+# ``?v=`` marks the asset version, so that exact URL never changes again.
+_VERSION_PARAMS = frozenset({"v", "ver", "version"})
 
 TEXT_CACHE_LIMIT = 64
 TEXT_CACHE_MAX_BYTES = 64 * 1024 * 1024
@@ -235,6 +249,70 @@ def _header_lookup(headers, name):
         if key.lower() == name:
             return value
     return ""
+
+
+def _http_date(value):
+    """HTTP-date -> epoch seconds; None when absent or unparseable."""
+    if not value:
+        return None
+    try:
+        parsed = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.timestamp()
+
+
+def _opaque_etag(tag):
+    tag = tag.strip()
+    return tag[2:].strip() if tag.startswith("W/") else tag
+
+
+def is_not_modified(if_none_match, if_modified_since, etag, last_modified):
+    """RFC 7232 GET/HEAD result for one representation.
+
+    If-None-Match wins over If-Modified-Since; tags compare *weakly* because
+    rewritten text only carries weak validators. Last-Modified has one-second
+    resolution, so a copy at or after it counts as current.
+    """
+    if if_none_match:
+        if not etag:
+            return False
+        for candidate in if_none_match.split(","):
+            candidate = candidate.strip()
+            if candidate and (candidate == "*"
+                              or _opaque_etag(candidate) == _opaque_etag(etag)):
+                return True
+        return False
+    since = _http_date(if_modified_since)
+    modified = _http_date(last_modified)
+    return since is not None and modified is not None and since >= modified
+
+
+def is_versioned_query(query):
+    for part in query.split("&"):
+        name, sep, value = part.partition("=")
+        if sep and value and name.strip().lower() in _VERSION_PARAMS:
+            return True
+    return False
+
+
+def text_cache_control(content_type, query):
+    """Versioned JS/CSS may stay in the browser cache; the rest revalidates."""
+    if "javascript" in content_type or "text/css" in content_type:
+        return CACHE_IMMUTABLE if is_versioned_query(query) else CACHE_REVALIDATE
+    return CACHE_REVALIDATE
+
+
+def stream_cache_control(resp_headers, is_tts, upstream_path):
+    """Pass-through cache policy: the app's own, or a short static one."""
+    value = _header_lookup(resp_headers, "cache-control")
+    if not value and not is_tts and upstream_path.startswith(STATIC_CACHE_PREFIXES):
+        return "public, max-age=%d" % STATIC_CACHE_MAX_AGE
+    return value
 
 
 # WS 握手转发给上游时丢弃的逐跳/客户端头。X-Forwarded-* 必须由中继自己写：
@@ -592,6 +670,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _send_304(self, etag, cache_control, vary="", content_encoding=""):
+        # Self-terminating: no body, and no Content-Length invented for one.
+        self.send_response(304)
+        if etag:
+            self.send_header("ETag", etag)
+        if cache_control:
+            self.send_header("Cache-Control", cache_control)
+        if vary:
+            self.send_header("Vary", vary)
+        if content_encoding:
+            self.send_header("Content-Encoding", content_encoding)
+        self.end_headers()
+
     def _send_stream(self, resp, resp_headers, is_tts, upstream_path):
         cfg = self.config
         status, reason = resp.status, resp.reason
@@ -610,9 +701,10 @@ class Handler(BaseHTTPRequestHandler):
                     "Path=/,", "Path=" + cfg.prefix + "/,"
                 )
             self.send_header(key, value)
-        if (not is_tts and not has_cache_control
-                and upstream_path.startswith(STATIC_CACHE_PREFIXES)):
-            self.send_header("Cache-Control", "public, max-age=%d" % STATIC_CACHE_MAX_AGE)
+        if not has_cache_control:
+            value = stream_cache_control(resp_headers, is_tts, upstream_path)
+            if value:
+                self.send_header("Cache-Control", value)
         if length:
             self.send_header("Content-Length", length)
         else:
@@ -727,7 +819,10 @@ class Handler(BaseHTTPRequestHandler):
         headers = {}
         for key, value in self.headers.items():
             lower = key.lower()
-            if lower in ("host", "authorization", "content-length", "connection", "accept-encoding", "x-kunyu-voice-proof"):
+            if lower in ("host", "authorization", "content-length", "connection",
+                         "accept-encoding", "x-kunyu-voice-proof"):
+                continue
+            if lower in CONDITIONAL_REQUEST_HEADERS:
                 continue
             if app_origin is not None and lower == "origin":
                 value = app_origin
@@ -769,6 +864,11 @@ class Handler(BaseHTTPRequestHandler):
                 resp_headers = list(resp.getheaders())
                 status = resp.status
                 reason = resp.reason
+                if status == 304:
+                    # No conditional header is sent upstream, so this answers a
+                    # request the relay did not make. Forwarding it would claim
+                    # the browser has a body the relay never sent (#733).
+                    raise RuntimeError("upstream answered 304 without a conditional request")
                 break
             except Exception as exc:
                 _drop_upstream_connection(scheme, host, port)
@@ -803,6 +903,19 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if not rewrite:
+            if status == 200 and is_not_modified(
+                    self.headers.get("If-None-Match", ""),
+                    self.headers.get("If-Modified-Since", ""),
+                    _header_lookup(resp_headers, "etag"),
+                    _header_lookup(resp_headers, "last-modified")):
+                # The client's copy is this exact, unrewritten representation.
+                if self.command != "HEAD":
+                    # The body is unread, so the pooled socket cannot be reused.
+                    _drop_upstream_connection(scheme, host, port)
+                self._send_304(_header_lookup(resp_headers, "etag"),
+                               stream_cache_control(resp_headers, is_tts, upstream_path),
+                               _header_lookup(resp_headers, "vary"))
+                return
             self._send_stream(resp, resp_headers, is_tts, upstream_path)
             return
 
@@ -825,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
         cache_key = (upstream_path, public_base, gzip_ok)
         validator = hashlib.sha1(upstream_body).hexdigest()
         entry = _cache_get(cache_key)
-        if entry is not None and entry["validator"] == validator:
+        if entry is not None and entry["body"] and entry["validator"] == validator:
             body_out = entry["body"]
             etag = entry["etag"]
             encoded = entry["encoded"]
@@ -846,29 +959,27 @@ class Handler(BaseHTTPRequestHandler):
                 ).hexdigest()[:16],
                 encoded or "id",
             )
-            _cache_put(cache_key, {
-                "validator": validator,
-                "body": body_out,
-                "etag": etag,
-                "encoded": encoded,
-            })
+            if body_out:
+                # An empty body is never a cacheable representation.
+                _cache_put(cache_key, {
+                    "validator": validator,
+                    "body": body_out,
+                    "etag": etag,
+                    "encoded": encoded,
+                })
 
-        if_none_match = self.headers.get("If-None-Match", "")
-        if if_none_match and etag in [tag.strip() for tag in if_none_match.split(",")]:
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            if encoded:
-                self.send_header("Content-Encoding", encoded)
-            self.send_header("Cache-Control", "no-cache, max-age=0")
-            self.send_header("Vary", "Accept-Encoding")
-            self.end_headers()
+        cache_control = text_cache_control(ctype, split.query)
+        if is_not_modified(self.headers.get("If-None-Match", ""),
+                           self.headers.get("If-Modified-Since", ""),
+                           etag, _header_lookup(resp_headers, "last-modified")):
+            self._send_304(etag, cache_control, "Accept-Encoding", encoded)
             return
 
         self.send_response(status, reason)
         for key, value in resp_headers:
             lower = key.lower()
-            if lower in ("content-length", "connection", "transfer-encoding", "content-encoding",
-                         "cache-control", "expires", "etag", "last-modified"):
+            if lower in ("content-length", "connection", "transfer-encoding",
+                         "content-encoding", "cache-control", "expires", "etag"):
                 continue
             if lower == "location":
                 value = self._rewrite_location(value, cfg.prefix)
@@ -878,7 +989,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             self.send_header(key, value)
         self.send_header("ETag", etag)
-        self.send_header("Cache-Control", "no-cache, max-age=0")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("Vary", "Accept-Encoding")
         if encoded:
             self.send_header("Content-Encoding", encoded)
