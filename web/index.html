@@ -6725,7 +6725,15 @@ initCaptionUi();
     var legacy = legacySrc;
     var show = '/assets/js/show-agent.js?v=20261219-opening-reasons&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1';
     if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
-    if (forced === '1') return load(show);
+    if (forced === '1') {
+        load(show);
+        setTimeout(function () {
+            if (window.ShowAgent && window.ShowAgent.__showAgent === true) return;
+            markLoad('retrying', show, 'show_agent_global_missing', 1);
+            load(show, 1);
+        }, 1500);
+        return;
+    }
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
     // 这样升级不需要和 8010 重启精确对齐，回滚用 ?show_control=0 即可。
     var done = false;
