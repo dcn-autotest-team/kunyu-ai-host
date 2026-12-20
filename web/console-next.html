@@ -4138,9 +4138,10 @@ async function entryTakeover(){
    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
    const link=$('rbStageOpen');
    if(!directorStageEntry(KunyuRehearsal.status(),KunyuRehearsal.state||{}).open){event.preventDefault();return}
-   // A real link click is a user gesture and opens a normal stage tab. The
-   // old blank-window + location.replace path could execute no stage scripts
-   // in some browsers, leaving ShowAgent unloaded.
+   // Let a direct click on the link navigate normally; the guided button
+   // forwards its trusted gesture here, so re-dispatch the link once.
+   if(event.target===link)return;
+   event.preventDefault();
    try{
      const target=new URL(link.href,location.href);
      target.searchParams.set('show_control','1');
@@ -4148,6 +4149,7 @@ async function entryTakeover(){
      if(plan)target.searchParams.set('rundown_id',plan);
      link.href=target.href;
    }catch(_){/* keep the explicit href */}
+   link.click();
  };
  $('rbConnect').onclick=requestAvatarConnect;
  const consent=$('directorConsent'),formalEntry=new URLSearchParams(location.search).get('remote')==='1';
