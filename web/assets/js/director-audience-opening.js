@@ -99,6 +99,22 @@
         r.video?.presented!==true&&avatar.video?.presented!==true){
         target.clock=null;return {reconnect:true,doc,background,reason:'大屏的实时连接已断开，请在观众大屏核对连接。'};
       }
+      // Low-band stage has no WebRTC receiver proof. Its opening contract is
+      // the live frame source plus an advancing WS audio stream in this exact
+      // visible window; do not pretend this is a real-time receiver.
+      if(s.stage?.mode==='lowband'){
+        const low=r.lowband||{};
+        const frameFresh=Number.isFinite(low.frame_at)&&Date.now()-low.frame_at<=1800&&
+          ['live','render','stage'].includes(low.frame_source);
+        const audioFresh=Number.isFinite(low.audio_at)&&Date.now()-low.audio_at<=1800&&
+          Number(low.audio_packets)>0;
+        if(!frameFresh)return reject('低带宽大屏没有新画面，未开会。请恢复舞台帧或实时连接。');
+        if(!audioFresh)return reject('低带宽大屏音频断流，未开会。请检查大屏声音。');
+        if(background||doc.hidden===true||r.viewport?.visible===false)
+          return reject('低带宽大屏不在前台，未开会。请把大屏切回前台。');
+        target.lowbandClock??={};
+        return {ok:true,clock:target.lowbandClock,doc,receiver:'',background,lowband:true};
+      }
       const v=r.video,a=doc.getElementById('audio');
       const picture=doc.getElementById(r.bigscreen?'bigscreenVideo':'video');
       if(r.conn!=='connected'||!r.sessionid||r.sessionid!==avatar.sessionid||!picture||
