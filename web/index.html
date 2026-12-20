@@ -3050,7 +3050,7 @@ function activeStageVideo() {
 }
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
-    lastFrameAt: 0, misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
+    lastFrameAt: 0, frameWallAt: 0, misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
     wsRetry: 0, wsTimer: null, watchTimer: null, pendingTs: null, tsPerFrame: false,
     paintLag: [], tsPairErrors: 0, canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
@@ -3069,7 +3069,7 @@ function frameFallbackBadge() {
     return el;
 }
 let _lowAudio = {active: false, connected: false, ws: null, ctx: null, meta: null, retry: 0,
-    retryTimer: null, nextAt: 0, nodes: []};
+    packets: 0, lastPacketAt: 0, retryTimer: null, nextAt: 0, nodes: []};
 function startLowAudio() {
     if (_lowAudio.active) return;
     _lowAudio.active = true;
@@ -3099,7 +3099,12 @@ function connectLowAudio() {
             } catch (_) {}
             return;
         }
-        const handle = data => { if (data && _lowAudio.active) playLowAudio(data); };
+        const handle = data => {
+            if (!data || !_lowAudio.active) return;
+            _lowAudio.packets += 1;
+            _lowAudio.lastPacketAt = Date.now();
+            playLowAudio(data);
+        };
         if (event.data instanceof ArrayBuffer) handle(event.data);
         else if (event.data && event.data.arrayBuffer) event.data.arrayBuffer().then(handle).catch(() => {});
     };
@@ -3169,6 +3174,17 @@ function stopLowAudio() {
 }
 window.addEventListener('pagehide', stopLowAudio);
 
+window.__kunyuLowbandEvidence = () => ({
+    active: _frameFallback.active,
+    frame_at: _frameFallback.frameWallAt,
+    frame_source: _frameFallback.source,
+    frame_ws: _frameFallback.wsOpen,
+    audio_active: _lowAudio.active,
+    audio_connected: _lowAudio.connected,
+    audio_at: _lowAudio.lastPacketAt,
+    audio_packets: _lowAudio.packets,
+});
+
 function frameFallbackWsUrl() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     let url = proto + '//' + location.host + '/api/show/frame/ws?fps=30';
@@ -3188,6 +3204,7 @@ function drawFrameBuffer(buffer) {
         target.getContext('2d')?.drawImage(bitmap, 0, 0);
         bitmap.close?.();
         _frameFallback.lastFrameAt = performance.now();
+        _frameFallback.frameWallAt = Date.now();
         _frameFallback.wsFrameAt = _frameFallback.lastFrameAt;
         if (pendingTs && Number.isFinite(pendingTs)) {
             _frameFallback.paintLag.push(Math.max(0, Date.now() - pendingTs));

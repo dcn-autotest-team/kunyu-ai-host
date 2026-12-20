@@ -405,6 +405,8 @@
             recording: readRecording(),
             speaking: !!st.speaking,
             video: videoStats(),
+            lowband: typeof window.__kunyuLowbandEvidence === 'function'
+                ? window.__kunyuLowbandEvidence() : null,
             opening_background: backgroundOpening(output,revision),
             applied_revision: (() => {
                 // 收到黑场不等于本机正在显示它，尤其是退出大屏但节目版本没变时。

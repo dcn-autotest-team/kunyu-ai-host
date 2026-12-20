@@ -926,8 +926,8 @@
         !s.meeting?.running&&!endingMeeting&&!meetingWorkspaceKey&&!rehearsalSafe()&&s.audio?.muted===false&&
         s.program?.scene!=='blackout'&&window.KunyuDirectorMeetingReturn?.initialSettled!==false){
       if(needsPreparedFace())return ['more','确认主持人画面','本场人选尚未确认，未开会。'];
-      return ['audienceStart',audienceRetry===cues?'重试大屏开场':s.stage?.mode==='lowband'?'打开大屏并检查':'在大屏开始会议',
-        s.stage?.mode==='lowband'?'低带宽画面仅供预览。观众大屏确认实时画面和声音后才正式开始。':
+      return ['audienceStart',audienceRetry===cues?'重试大屏开场':s.stage?.mode==='lowband'?'低带宽投屏开始会议':'在大屏开始会议',
+        s.stage?.mode==='lowband'?'低带宽画面和 WS 音频已用于开场；非实时。':
           '会打开独立的观众大屏。它有画面和声音后自动开始，导播页不发声。'];
     }
     if(separateOutput&&mounted&&st.writable&&!rehearsalSafe()&&phase==='idle'&&!s.meeting?.running)
