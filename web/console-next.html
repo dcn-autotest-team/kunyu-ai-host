@@ -4064,38 +4064,6 @@ function liveTakeReason(hiddenMaterial){
      .catch(()=>note('连接未确认，请核对大屏状态。','error'))
      .finally(()=>{preparingAvatar=false;paintStatus()});
  }
- async function prepareOpenedStage(win){
-   const grant=firstStageGrant;
-   if(!grant||grant!==stageSetupKey())return;
-   firstStageGrant=null;
-   // 手机打开新页后编导台可能转后台（普通轮询暂停）。只等刚打开的窗口注册，超时不补发。
-   const expires=Date.now()+10000;
-   function ready(current){
-     try{
-       const status=win.ShowAgent?.status();
-       if(current&&(!directorStageEntry(KunyuRehearsal.status(),current).prepare||
-           current.stage.viewport?.visible!==true||current.stage.applied_revision!==current.revision))return false;
-       return !win.closed&&status?.role==='stage'&&status.transport==='ws'&&status.viewport?.visible===true
-         &&status.conn==='idle'&&!status.sessionid&&Date.now()<expires&&grant===stageSetupKey();
-     }catch{return false}
-   }
-   try{
-     for(const delay of [160,320,640,1000,1500,2000,2500]){
-       await new Promise(resolve=>setTimeout(resolve,delay));
-       if(win.closed||grant!==stageSetupKey()||Date.now()>=expires)return;
-       if(!ready())continue;
-       const s=await KunyuRehearsal.freshState(),st=KunyuRehearsal.status();
-       if(preparingAvatar||autoConnectingAvatar)return;
-       if(!ready(s))continue;
-       preparingAvatar=true;paintStatus();
-       try{
-         await checkedOutput('avatar_start',{},s,st.leaseId,ready);
-         note('已请求连接数字人，等待大屏出画','stage');
-       }finally{preparingAvatar=false;paintStatus()}
-       return;
-     }
-   }catch{if(grant===stageSetupKey())note('连接未确认，请核对大屏状态。','error')}
- }
  async function connectAvatarAfterTakeover(){
    if(guidedOpening()){firstStageGrant=null;return false;}
    if(localGuide())return false;
@@ -4170,18 +4138,16 @@ async function entryTakeover(){
    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
    const link=$('rbStageOpen');
    if(!directorStageEntry(KunyuRehearsal.status(),KunyuRehearsal.state||{}).open){event.preventDefault();return}
-   let win;
-   try{win=window.open('','kunyu-flow-stage')}catch(_){}
-   if(!win||win.closed){
-     if(event.currentTarget!==link)note('未打开大屏，请允许弹窗或在投屏设备上打开大屏。','error');
-     return;
-   }
+   // A real link click is a user gesture and opens a normal stage tab. The
+   // old blank-window + location.replace path could execute no stage scripts
+   // in some browsers, leaving ShowAgent unloaded.
    try{
-     const target=new URL(link.href);
-     if(win.location.pathname!==target.pathname||win.location.origin!==target.origin)win.location.replace(target.href);
-     win.focus();event.preventDefault();
-     if(event.isTrusted)prepareOpenedStage(win);
-   }catch(_){/* Unrelated named window: use the safe, explicit link. */}
+     const target=new URL(link.href,location.href);
+     target.searchParams.set('show_control','1');
+     const plan=window.KunyuRehearsalPlan?.lastRundown?.();
+     if(plan)target.searchParams.set('rundown_id',plan);
+     link.href=target.href;
+   }catch(_){/* keep the explicit href */}
  };
  $('rbConnect').onclick=requestAvatarConnect;
  const consent=$('directorConsent'),formalEntry=new URLSearchParams(location.search).get('remote')==='1';
