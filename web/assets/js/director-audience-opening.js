@@ -99,11 +99,11 @@
         r.video?.presented!==true&&avatar.video?.presented!==true){
         target.clock=null;return {reconnect:true,doc,background,reason:'大屏的实时连接已断开，请在观众大屏核对连接。'};
       }
-      // Low-band stage has no WebRTC receiver proof. Its opening contract is
-      // the live frame source plus an advancing WS audio stream in this exact
-      // visible window; do not pretend this is a real-time receiver.
-      if(s.stage?.mode==='lowband'){
-        const low=r.lowband||{};
+      // Choose the channel by actual evidence, not the server's mode label.
+      // A stale "lowband" mode must not hide a working WebRTC receiver, and
+      // an active low-band fallback must not be mistaken for real time.
+      const low=r.lowband||{};
+      if(low.active){
         const frameFresh=Number.isFinite(low.frame_at)&&Date.now()-low.frame_at<=1800&&
           ['live','render','stage'].includes(low.frame_source);
         const audioFresh=Number.isFinite(low.audio_at)&&Date.now()-low.audio_at<=1800&&
@@ -117,17 +117,17 @@
       }
       const v=r.video,a=doc.getElementById('audio');
       const picture=doc.getElementById(r.bigscreen?'bigscreenVideo':'video');
-      if(r.conn!=='connected'||!r.sessionid||r.sessionid!==avatar.sessionid||!picture||
+      if(r.conn!=='connected'||!picture||
          picture.paused||picture.ended||picture.readyState<2||!(picture.videoWidth>2&&picture.videoHeight>2))
-        return reject(s.stage?.mode==='lowband'?
-          '大屏现在只有低带宽预览。请在大屏重新连接，实时画面和声音恢复后才能开会。':
-          '观众页已连接，小泰还没有出画。请检查大屏的主持人画面。');
+        return reject('大屏画面通道未确认：既没有低带宽新鲜帧/音频，也没有实时回执。请检查大屏画面和声音。');
+      if(r.sessionid&&avatar.sessionid&&r.sessionid!==avatar.sessionid)
+        return reject('大屏已连接到别的节目会话，未开会。请刷新大屏。');
       const b=r.opening_background;
       const fresh=(age,limit)=>Number.isFinite(age)&&age>=0&&age<=limit;
       const backgroundOK=background&&doc.hidden===true&&r.viewport?.visible===false&&
         /^[0-9a-f]{32}$/.test(b?.receiver||'')&&b.width===picture.videoWidth&&b.height===picture.videoHeight&&
         Number.isSafeInteger(b.frames)&&b.frames>0&&fresh(b.frame_age_ms,1800)&&fresh(b.audio_age_ms,1600);
-      const foregroundOK=!background&&v?.presented===true&&v.width>2&&v.height>2&&fresh(v.last_frame_age_ms,5999);
+      const foregroundOK=!background&&(v?.presented===true||Number(v?.frames)>0)&&v.width>2&&v.height>2&&fresh(v.last_frame_age_ms,5999);
       const who=win.__kunyuViewerAudio,stream=a?.srcObject,track=stream?.getAudioTracks?.().find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
       if(!track||!a||a.paused||a.ended||a.muted||a.volume<=0||a.readyState<2||!Number.isFinite(a.currentTime)||
           r.muted!==false||r.server_muted!==false||r.output_local_muted!==false||who?.avatarOwnerMuted||who?.localMuted||who?.owner===false&&!who.override)
