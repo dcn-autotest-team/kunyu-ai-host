@@ -9,10 +9,10 @@ function section(a, b) {
     assert.ok(i >= 0 && j > i, 'missing host fixture boundary: ' + a);
     return source.slice(i, j);
 }
-function harness(search = '') {
+function harness(search = '', {gathering = false} = {}) {
     let now = 0, seq = 0, offers = 0, autoStarts = 0;
     const timers = new Map(), elements = new Map(), pcs = [], firstFrames = new Map();
-    const log = [], offerTimes=[];
+    const log = [], offerTimes=[], offerBodies=[];
     let resolveInitial;
     const initialHostStatus=new Promise(resolve=>{resolveInitial=resolve;});
     function timer(fn, delay, repeat = false) {
@@ -47,7 +47,7 @@ function harness(search = '') {
         return scheduleControls;
     };
     class PC extends EventTarget {
-        constructor() { super(); pcs.push(this); this.iceGatheringState='complete'; }
+        constructor() { super(); pcs.push(this); this.iceGatheringState=gathering?'gathering':'complete'; }
         addTransceiver() {}
         async createOffer() { return {sdp:'fixture'}; }
         async setLocalDescription(s) { this.localDescription=s; this.signalingState='have-local-offer'; }
@@ -56,12 +56,13 @@ function harness(search = '') {
     }
     class MediaStream {constructor(tracks) {this.tracks=tracks;}}
     const fixture = vm.createContext({
-        initialHostStatus, URLSearchParams, window:{}, location:{hostname:'127.0.0.1', search}, document:{getElementById:el},
+        initialHostStatus, URLSearchParams, window:{addEventListener(){},removeEventListener(){}}, location:{hostname:'127.0.0.1', search}, document:{getElementById:el},
         console:{info:(...a)=>log.push(a),error:console.error,warn(){}}, performance:{now:()=>now},
         setTimeout:timer, setInterval:(fn,ms)=>timer(fn,ms,true),
         clearTimeout:id=>timers.delete(id), clearInterval:id=>timers.delete(id),
         RTCPeerConnection:PC, RTCSessionDescription:class {}, MediaStream, AbortController,
-        fetch:async url=>{assert.equal(url,'/offer');const id=++offers;offerTimes.push(now);
+        fetch:async (url, opts)=>{assert.equal(url,'/offer');const id=++offers;offerTimes.push(now);
+            offerBodies.push(opts&&opts.body?JSON.parse(opts.body):null);
             return {json:async()=>({sessionid:'fixture-'+id,sdp:'answer'})};},
         startLoopback:()=>{autoStarts++;},
     });
@@ -93,7 +94,7 @@ function harness(search = '') {
         if (typeof v.requestVideoFrameCallback==='function') { for(const fn of [...firstFrames.values()]) fn(); }
         else v.dispatchEvent(new Event('loadeddata'));};
     const boot = () => run(section('if (ONE_CLICK_MODE && APP_CAPTURE_MODE', '\nif (typeof restoreMeetingInstance'));
-    return {el,run,track,frame,advance,pcs,firstFrames,log,boot,resolveInitial,offerTimes,get offers(){return offers;},get starts(){return autoStarts;}};
+    return {el,run,track,frame,advance,pcs,firstFrames,log,boot,resolveInitial,offerTimes,offerBodies,get offers(){return offers;},get starts(){return autoStarts;}};
 }
 test('signaling success alone does not advertise or enable starting; the first frame enables both entry points immediately',async()=>{
     const h=harness(); await h.run('connect()');
@@ -203,4 +204,26 @@ test('a director link cannot autostart unattended or use an unverified plan, eve
     for (const id of ['btnStart','btnStartTop','btnPlaybackOnly','btnPrepareStart']) assert.equal(h.el(id).disabled,true,id);
     h.run('boundShow={agenda:[]};updateButtons()'); assert.equal(h.el('btnStart').disabled,false);
     assert.equal(h.starts,0);
+});
+
+test('ICE gathering finishes on the first usable candidate and carries it into the offer SDP', async () => {
+    const h = harness('', {gathering: true});
+    h.run("location.hostname = 'stage.example'");
+    const pending = h.run('connect()');
+    await new Promise(r=>setImmediate(r));
+    const peer = h.pcs[0];
+    const sdp='v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=ice-ufrag:x\r\na=ice-pwd:y\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:x\r\na=ice-pwd:y\r\n';
+    peer.localDescription={sdp};
+    const mdns=new Event('icecandidate');
+    mdns.candidate={candidate:'candidate:1 1 udp 100 1234-abcd.local 5000 typ host'};
+    peer.dispatchEvent(mdns);
+    h.advance(1000);
+    assert.equal(h.offers,0);
+    const relay=new Event('icecandidate');
+    relay.candidate={candidate:'candidate:2 1 tcp 90 203.0.113.9 33829 typ relay raddr 0.0.0.0 rport 0 tcptype tcp'};
+    peer.dispatchEvent(relay);
+    await pending; await new Promise(r=>setImmediate(r));
+    assert.equal(h.offers,1);
+    assert.match(h.offerBodies[0].sdp,/a=candidate:2 1 tcp 90 203\.0\.113\.9 33829 typ relay/);
+    assert.doesNotMatch(h.offerBodies[0].sdp,/1234-abcd\.local/);
 });

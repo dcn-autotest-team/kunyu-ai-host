@@ -9,9 +9,10 @@ function section(a,b) {
 }
 function deferred() {let resolve; const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 const settle = ()=>new Promise(r=>setImmediate(r));
-function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gathering=false,recovery=[]}={}) {
+function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gathering=false,recovery=[],stageMedia=false,firstOffer=200}={}) {
     let now=0,seq=0,sid=resume,offers=0,readApplied=0,stuck=block;
     const emitted=[];const gate=deferred(), pcs=[], errors=[], requests=[], timers=new Map(), elements=new Map();
+    const stageLinks=[];
     function later(fn,ms,repeat=false){const id=++seq;timers.set(id,{fn,ms,at:now+ms,repeat});return id;}
     async function advance(ms){
         const end=now+ms;let calls=0;await settle();
@@ -32,7 +33,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
     }
     class Element extends EventTarget {
         constructor(){super();this.style={};this.classList=new ClassList();this.callbacks=new Map();
-            this.readyState=0;this.videoWidth=0;this.videoHeight=0;this.hidden=true;this.volume=1;}
+            this.readyState=0;this.videoWidth=0;this.videoHeight=0;this.hidden=true;this.volume=1;this.paused=true;this.currentTime=0;}
         play(){return Promise.resolve();}
         requestVideoFrameCallback(fn){const id=++seq;this.callbacks.set(id,fn);return id;}
         cancelVideoFrameCallback(id){this.callbacks.delete(id);}
@@ -48,8 +49,14 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         async setRemoteDescription(){if(stuck==='setRemote')await gate.promise;this.signalingState='stable';}
         close(){this.connectionState=this.signalingState='closed';}
     }
-    const ctx=vm.createContext({window:{dispatchEvent(){},addEventListener(){}},
-        document:{body:el('body'),getElementById:el,hidden:false,addEventListener(){},querySelectorAll:()=>[]},
+    const win={dispatchEvent(){},addEventListener(){}};
+    if(stageMedia){
+        win.KunyuStageMedia={supported:()=>true,hasTurn:()=>true,
+            open(opt){stageLinks.push(opt);return {transport:'https',close(){}};}};
+        win.ShowAgent={mediaAvailable:()=>true,supportsMediaResume:true,mediaTicket:async()=>'ticket'};
+    }
+    const ctx=vm.createContext({window:win,
+        document:{body:el('body'),getElementById:el,hidden:false,addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null},
         AbortController,location:{hostname:'127.0.0.1'},performance:{now:()=>now},Date:{now:()=>now},Event,
         RTCPeerConnection:PC, RTCSessionDescription:class{}, MediaStream:Stream,console:{warn(){},info(){},error(){},log(){}},
         setTimeout:later,setInterval:(fn,ms)=>later(fn,ms,true),clearTimeout:id=>timers.delete(id), clearInterval:id=>timers.delete(id),
@@ -66,7 +73,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
             else {
                 assert.ok(['/offer','/api/rtc/stage-resume'].includes(url)); key='offer';const n=++offers;
                 const body=JSON.parse(options.body);
-                const result=n===1?200:(recovery.shift()??200);
+                const result=n===1?firstOffer:(recovery.shift()??200);
                 emitted.push({url,body,at:now});
                 if(result==='hang') await gate.promise;
                 if(result==='network') throw new TypeError('network lost');
@@ -100,7 +107,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         const e=el(id);e.readyState=2;e.videoWidth=size;e.videoHeight=size;
         for(const cb of [...e.callbacks.values()])cb();e.dispatchEvent(new Event('playing'));
     }
-    return {run,el,pcs,gate,requests,emitted,errors,advance,track,frame,get offers(){return offers;},
+    return {run,el,pcs,gate,requests,emitted,errors,advance,track,frame,stageLinks,get offers(){return offers;},
         async start(){await run('start()');await settle();},unblock(){stuck='';gate.resolve();}};
 }
 test('hung programme lookup is bounded and cannot submit an offer later, even when its fetch ignores abort',async()=>{
@@ -211,6 +218,74 @@ for (const lateRelay of [true, false]) {
         assert.equal(offers[0].body.sdp, lateRelay ? host + relay : host);
     });
 }
+test('ICE gathering ends on the first usable candidate instead of waiting for every server', async () => {
+    const h=setup({gathering:true});
+    h.run("location.hostname = 'stage.example'");
+    await h.start();
+    const peer=h.pcs[0];
+    const sdp='v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=ice-ufrag:x\r\na=ice-pwd:y\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:x\r\na=ice-pwd:y\r\n';
+    peer.localDescription={type:'offer',sdp};
+    const mdns=new Event('icecandidate');
+    mdns.candidate={candidate:'candidate:1 1 udp 100 1234-abcd.local 5000 typ host'};
+    peer.dispatchEvent(mdns);
+    await h.advance(1000);
+    assert.equal(h.requests.filter(r=>r.key==='offer').length,0);
+    const relay=new Event('icecandidate');
+    relay.candidate={candidate:'candidate:2 1 tcp 90 203.0.113.9 33829 typ relay raddr 0.0.0.0 rport 0 tcptype tcp'};
+    peer.dispatchEvent(relay);
+    await h.advance(0);
+    const offer=h.requests.find(r=>r.key==='offer');
+    assert.ok(offer && offer.at<3500, JSON.stringify(offer));
+    assert.match(offer.body.sdp,/a=candidate:2 1 tcp 90 203\.0\.113\.9 33829 typ relay/);
+    assert.doesNotMatch(offer.body.sdp,/1234-abcd\.local/);
+});
+test('ICE gathering with only mDNS candidates stops at the public hard cap (3.5s)', async () => {
+    const h=setup({gathering:true});
+    h.run("location.hostname = 'stage.example'");
+    await h.start();
+    const peer=h.pcs[0];
+    const mdns=new Event('icecandidate');
+    mdns.candidate={candidate:'candidate:1 1 udp 100 1234-abcd.local 5000 typ host'};
+    peer.dispatchEvent(mdns);
+    await h.advance(3499);
+    assert.equal(h.requests.filter(r=>r.key==='offer').length,0);
+    await h.advance(1);
+    await h.advance(0);
+    const offer=h.requests.find(r=>r.key==='offer');
+    assert.ok(offer);
+    assert.equal(offer.at,3500);
+});
+test('recoverable initial offer failure falls back to same-origin media instead of error', async () => {
+    const h=setup({stageMedia:true,firstOffer:'network'});
+    await h.start();
+    await h.advance(0);
+    assert.equal(h.stageLinks.length,1);
+    assert.equal(h.run('drivingState'),'opening');
+    assert.equal(h.run('pc && pc.transport'),'https');
+    assert.equal(h.errors.length,0);
+});
+test('terminal refusal still stays on the error layer without switching media', async () => {
+    for (const status of [403,404]) {
+        const h=setup({stageMedia:true,firstOffer:status});
+        await h.start();
+        await h.advance(0);
+        assert.equal(h.stageLinks.length,0, 'status '+status);
+        assert.equal(h.run('drivingState'),'error', 'status '+status);
+    }
+});
+test('failed peer before first live frame falls back to same-origin media when granted', async () => {
+    const h=setup({stageMedia:true});
+    await h.start();
+    await h.advance(1000);
+    assert.equal(h.run('sessionid'),'sid-1');
+    h.run('_answerAppliedAt = null');
+    const peer=h.pcs[0];
+    peer.connectionState='failed';
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    assert.equal(h.stageLinks.length,1);
+    assert.equal(h.run('drivingState'),'opening');
+    assert.equal(h.run('pc && pc.transport'),'https');
+});
 
 async function dropLive(h) {
     await h.start();

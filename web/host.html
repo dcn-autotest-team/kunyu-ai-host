@@ -3993,15 +3993,107 @@ function isPrivateLanHost(hostname) {
         || (a === 172 && b >= 16 && b <= 31);
 }
 
+// #757：aioice 无法解析 mDNS(.local) 候选；只把服务端可用的候选视为
+// “已可用”（relay/srflx 或非 .local 的 host），拿到一个就结束等待。
+function isUsableIceCandidate(candidate) {
+    const raw = String(candidate && candidate.candidate !== undefined
+        ? candidate.candidate : candidate || '').replace(/^a=/, '').trim();
+    if (!raw || /end-of-candidates/i.test(raw)) return false;
+    const parts = raw.split(/\s+/);
+    const typIndex = parts.indexOf('typ');
+    const type = typIndex >= 0 ? String(parts[typIndex + 1] || '').toLowerCase() : '';
+    if (type === 'relay' || type === 'srflx') return true;
+    if (type !== 'host') return false;
+    const address = String(parts[4] || '');
+    return !!address && !/\.local$/i.test(address) && address !== '0.0.0.0' && address !== '::';
+}
+
+function iceCandidateKey(raw) {
+    const parts = String(raw || '').replace(/^a=/, '').replace(/^candidate:/, '').trim().split(/\s+/);
+    return parts.slice(0, 6).join(' ');
+}
+
+// 单次 /offer 不补发候选：把已收集的可用候选补进每个 media section，
+// 避免浏览器 localDescription 没带上候选时服务端只看到空/仅 mDNS 候选。
+function ensureIceCandidatesInSdp(sdp, candidates) {
+    if (!sdp) return sdp;
+    const lines = [];
+    const seen = new Set((String(sdp).match(/^a=candidate:.*$/gm) || []).map(iceCandidateKey));
+    for (const raw of (candidates || [])) {
+        const text = String(raw || '').replace(/^a=/, '').trim();
+        const key = iceCandidateKey(text);
+        if (!text || !key || seen.has(key)) continue;
+        seen.add(key);
+        lines.push('a=' + text);
+    }
+    if (!lines.length) return sdp;
+    const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
+    const parts = sdp.split(new RegExp('(?=' + (eol === '\r\n' ? '\\r\\n' : '\\n') + 'm=)'));
+    if (parts.length < 2) return sdp;
+    return parts.map((part, index) => {
+        if (index === 0) return part;
+        const existing = new Set((part.match(/^a=candidate:.*$/gm) || []).map(iceCandidateKey));
+        const missing = lines.filter(line => !existing.has(iceCandidateKey(line)));
+        if (!missing.length) return part;
+        const endMarker = eol + 'a=end-of-candidates';
+        if (part.includes(endMarker)) {
+            return part.replace(endMarker, eol + missing.join(eol) + endMarker);
+        }
+        return part + eol + missing.join(eol);
+    }).join('');
+}
+
+// 收集到可用候选（或 gathering 完成）立刻结束；最坏只等 cap。
+function waitIceGather(peer, cap, gathered, tag, signal) {
+    return new Promise(resolve => {
+        let finished = false;
+        let timer = null;
+        const onCandidate = evt => {
+            if (evt && evt.candidate && isUsableIceCandidate(evt.candidate)) finish('usable-candidate');
+        };
+        const check = () => {
+            if (peer.iceGatheringState === 'complete') finish('complete');
+            else if (Array.isArray(gathered) && gathered.some(isUsableIceCandidate)) finish('usable-candidate');
+        };
+        const onSignaling = () => {
+            if (peer.signalingState === 'closed') finish('signaling closed');
+        };
+        const onAbort = () => finish('aborted');
+        const cleanup = () => {
+            if (timer) clearTimeout(timer);
+            try { peer.removeEventListener('icecandidate', onCandidate); } catch (_) {}
+            try { peer.removeEventListener('icegatheringstatechange', check); } catch (_) {}
+            try { peer.removeEventListener('signalingstatechange', onSignaling); } catch (_) {}
+            if (signal) signal.removeEventListener('abort', onAbort);
+        };
+        const finish = reason => {
+            if (finished) return;
+            finished = true;
+            cleanup();
+            console.info('[%s] ICE gather finish %s (state=%s, cap=%dms)',
+                tag, reason, peer.iceGatheringState, cap);
+            resolve();
+        };
+        if (signal && signal.aborted) return resolve();
+        if (peer.iceGatheringState === 'complete') return finish('complete');
+        if (Array.isArray(gathered) && gathered.some(isUsableIceCandidate)) return finish('usable-candidate');
+        peer.addEventListener('icecandidate', onCandidate);
+        peer.addEventListener('icegatheringstatechange', check);
+        peer.addEventListener('signalingstatechange', onSignaling);
+        if (signal) signal.addEventListener('abort', onAbort, {once: true});
+        timer = setTimeout(() => finish('cap'), Math.max(0, cap));
+    });
+}
+
 // How long to wait for ICE gathering before sending the offer. On the LAN,
 // host candidates arrive in a few ms and public STUN is unreachable, so the
-// old 5000ms cap was pure first-connection delay. Public/cross-NAT hosts keep
-// the 5000ms cap so srflx candidates have time to arrive. Override with
-// window.KUNYU_ICE_GATHER_MAX_MS.
+// old 5000ms cap was pure first-connection delay. Public/cross-NAT hosts use
+// a 3.5s hard cap and finish early once one usable candidate arrives.
+// Override with window.KUNYU_ICE_GATHER_MAX_MS.
 function iceGatherMaxMs() {
     const raw = Number(window.KUNYU_ICE_GATHER_MAX_MS);
     if (Number.isFinite(raw) && raw >= 0) return Math.min(raw, 5000);
-    return isPrivateLanHost(location.hostname) ? 600 : 5000;
+    return isPrivateLanHost(location.hostname) ? 600 : 3500;
 }
 
 async function connect(silent, recovery = null) {
@@ -4037,6 +4129,15 @@ async function connect(silent, recovery = null) {
             ...(iceServers.length ? { iceServers } : {}),
         });
         trackIceDiagnostics(myPc);
+        const gatheredIceCandidates = [];
+        const onHostIceCandidate = evt => {
+            const candidate = evt && evt.candidate;
+            const raw = candidate ? String(candidate.candidate || '') : '';
+            if (raw && isUsableIceCandidate(candidate) && !gatheredIceCandidates.includes(raw)) {
+                gatheredIceCandidates.push(raw);
+            }
+        };
+        myPc.addEventListener('icecandidate', onHostIceCandidate);
         myPc.addTransceiver('video', { direction: 'recvonly' });
         myPc.addTransceiver('audio', { direction: 'recvonly' });
         if (!recovery) attachCaptionChannel(myPc);
@@ -4134,41 +4235,17 @@ async function connect(silent, recovery = null) {
         if (gen !== frameGen || myPc !== pc) return;
         showOpeningStep('正在收集媒体连接信息…');
         const gatherCap = iceGatherMaxMs();
-        await new Promise(resolve => {
-            if (myPc.iceGatheringState === 'complete') {
-                console.info('[host] ICE already complete at +%dms', Math.round(performance.now() - t0));
-                return resolve();
-            }
-            let finished = false;
-            let timer = null;
-            const finish = reason => {
-                if (finished) return;
-                finished = true;
-                if (timer) clearTimeout(timer);
-                myPc.removeEventListener('icegatheringstatechange', check);
-                console.info('[host] ICE gather finish %s at +%dms (state=%s, cap=%dms)',
-                    reason, Math.round(performance.now() - t0), myPc.iceGatheringState, gatherCap);
-                resolve();
-            };
-            const check = () => { if (myPc.iceGatheringState === 'complete') finish('complete'); };
-            myPc.addEventListener('icegatheringstatechange', check);
-            // STUN 服务器不可达时不要等 5s：host candidate 通常几毫秒就齐了，
-            // 到点用已收集到的候选发 offer，后续候选由服务端 trickle 不适用，
-            // 但内网 host candidate 已足以连上。
-            timer = setTimeout(() => finish('cap'), gatherCap);
-            // 关闭/重开时别让这里永久挂住，释放 finally 里的 connecting 锁
-            myPc.addEventListener('signalingstatechange', function onSignalingChange() {
-                if (myPc.signalingState === 'closed') {
-                    myPc.removeEventListener('signalingstatechange', onSignalingChange);
-                    finish('signaling closed');
-                }
-            });
-        });
-        if (gen !== frameGen) return;
+        await waitIceGather(myPc, gatherCap, gatheredIceCandidates, 'host', abort.signal);
+        if (gen !== frameGen || myPc !== pc) return;
         console.info('[host] ICE gathered after %dms', Math.round(performance.now() - t0));
+        myPc.removeEventListener('icecandidate', onHostIceCandidate);
         // 音色由编导台「节目设置」统一管理：/offer 不传 refaudio，服务端按节目
         // 设置建会话；设置变了会重建节目（下一次打开/重连画面生效）。
-        const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer', role: 'host' };
+        const offerBody = {
+            sdp: ensureIceCandidatesInSdp(myPc.localDescription.sdp, gatheredIceCandidates),
+            type: 'offer',
+            role: 'host',
+        };
         if (recovery) {
             await verifyPictureRun(recovery, abort.signal);
             // viewer 只订阅现有节目；不带 viewer_id，不替换任何其他连接。
