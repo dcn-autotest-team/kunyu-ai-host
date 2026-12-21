@@ -258,8 +258,10 @@ def _webrtc_base(app, state, bridge, snap, receiver=None):
 def stage_mode(app, snap=None):
     """主权舞台当前能被证明的传输：webrtc | lowband | none。
 
-    与开场判定共用同一份判据：webrtc 证明现役页/媒体回执齐全；否则只要
-    ``/api/show/frame`` 有源（舞台帧 / 渲染旁路 / 待机静帧）就是 lowband。
+    与开场判定共用同一份判据：webrtc 证明现役页/媒体回执齐全；低带宽只在
+    有真实且新鲜的低带宽画面时成立 —— 渲染旁路画面在 2.5s 内，或舞台帧在
+    2.5s 内且舞台页在线、心跳不陈旧、视口可见。待机静帧、陈旧帧或后台/离线
+    舞台都只是 none，不能把过期画面说成低带宽预览。
     """
     from server import show_routes as show
     state, bridge = show.get_show_state(app), app.get(show.SHOW_STAGE)
@@ -267,7 +269,46 @@ def stage_mode(app, snap=None):
         snap = state.snapshot()
     if bridge is not None and _webrtc_base(app, state, bridge, snap)[0]:
         return "webrtc"
-    return "lowband" if show.pick_frame(app) is not None else "none"
+    return "lowband" if _lowband_proven(app, state, snap) else "none"
+
+
+LOWBAND_FRAME_FRESH_SEC = 2.5
+LOWBAND_FRAME_SOURCES = {"live", "render", "stage"}
+
+
+def _viewport_proven(viewport):
+    """舞台视口必须可见且非零尺寸；缺失视口不能当作可见。"""
+    if not isinstance(viewport, dict):
+        return False
+    width, height = viewport.get("width"), viewport.get("height")
+    if (not isinstance(width, (int, float)) or isinstance(width, bool) or width <= 0
+            or not isinstance(height, (int, float)) or isinstance(height, bool) or height <= 0):
+        return False
+    return viewport.get("visible") is not False
+
+
+def _lowband_proven(app, state, snap):
+    """新鲜且可证明的低带宽画面证据；受与前端一致的新鲜度约束。"""
+    from server import show_routes as show
+    picked = show.pick_frame(app)
+    if picked is None:
+        return False
+    _blob, ts, _size, source = picked
+    if source not in LOWBAND_FRAME_SOURCES:
+        return False
+    stage = snap.get("stage") or {}
+    if source == "stage":
+        if not (stage.get("connected") and not stage.get("stale")):
+            return False
+        if not _viewport_proven(stage.get("viewport")):
+            return False
+        age = (stage.get("frame") or {}).get("age_sec")
+    else:
+        if not isinstance(ts, (int, float)) or isinstance(ts, bool):
+            return False
+        age = (state._now() - ts) / 1000.0
+    return (isinstance(age, (int, float)) and not isinstance(age, bool)
+            and 0 <= age <= LOWBAND_FRAME_FRESH_SEC)
 
 
 # 开场可用的帧源：舞台帧 stage、渲染旁路（内部 live / 对外 render）。

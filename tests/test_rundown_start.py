@@ -1,5 +1,6 @@
 """Offline real registry/sqlite/runner. Fake stage telemetry; no hardware or remote calls."""
 import asyncio
+import base64
 import datetime
 import hashlib
 import json
@@ -8,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -283,6 +285,51 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
         self.assertEqual((await self.check())["reason"], "no_frame_source")
 
+    def stage_frame(self, ts=None):
+        raw = b"\xff\xd8\xff\xd9"
+        payload = {"jpeg": base64.b64encode(raw).decode("ascii"), "w": 640, "h": 360,
+                   "ts": self.state._now() if ts is None else ts}
+        self.assertTrue(self.state.set_frame(payload))
+
+    def non_webrtc_stage(self):
+        # 舞台页在线、可见，但 WebRTC 媒体回执不成立 -> 走低带宽证据判据。
+        self.update(video={"width": 640, "height": 360, "frames": 0,
+                           "presented": False, "last_frame_age_ms": 0})
+
+    async def test_stage_mode_fresh_stage_frame_is_lowband(self):
+        self.non_webrtc_stage()
+        self.stage_frame()
+        snap = self.state.snapshot()
+        self.assertEqual(snap["stage"]["mode"], "lowband")
+        self.assertLessEqual(snap["stage"]["frame"]["age_sec"], 2.5)
+
+    async def test_stage_mode_stale_stage_frame_is_not_lowband(self):
+        self.non_webrtc_stage()
+        self.stage_frame(ts=self.state._now() - 3000)
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+
+    async def test_stage_mode_stale_render_frame_is_not_lowband(self):
+        self.state.set_stage_online(False)
+        self.frame_source._live = (b"\xff\xd8\xff\xd9",
+                                   int(time.time() * 1000) - 3000, (640, 360))
+        self.assertEqual(show.pick_frame(self.app)[3], "render")
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+
+    async def test_stage_mode_hidden_or_offline_stage_is_not_lowband(self):
+        self.non_webrtc_stage()
+        self.stage_frame()
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "lowband")
+        self.update(viewport={"visible": False, "width": 1280, "height": 720})
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+        self.update(viewport={"visible": True, "width": 1280, "height": 720})
+        self.state.set_stage_online(False)
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+
+    async def test_stage_mode_webrtc_proof_wins_over_lowband_frame(self):
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "webrtc")
+        self.stage_frame()
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "webrtc")
+
     async def test_lowband_silent_opening_opens_with_frame_source(self):
         # Live evidence (b620b993, ver 3): first cue kind=fixed, no deck, content empty.
         self.plan["cues"][1]["content"] = ""
@@ -362,7 +409,7 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.frame_source, "fallback", return_value=still):
             # frame/ws 仍推待机图（页面能看），但开场判据不认 still。
             self.assertEqual(show.pick_frame(self.app)[3], "still")
-            self.assertEqual(self.state.snapshot()["stage"]["mode"], "lowband")
+            self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
             d = await self.check()
         self.assertFalse(d["ready"])
         self.assertEqual(d["reason"], "no_frame_source")
