@@ -256,6 +256,22 @@ class KuntaiSmartTurnGateTest(unittest.TestCase):
         self.assertEqual(fake.calls, 0)
         self.assertEqual(asr.sent, 1)
 
+    def test_default_on_when_env_unset(self):
+        from host.kuntai_asr import _smart_turn_enabled
+        old = os.environ.pop("HOST_SMART_TURN", None)
+        try:
+            self.assertTrue(_smart_turn_enabled())   # 默认开
+            for value in ("0", "false", "off", "no"):
+                os.environ["HOST_SMART_TURN"] = value
+                self.assertFalse(_smart_turn_enabled())
+            os.environ["HOST_SMART_TURN"] = "1"
+            self.assertTrue(_smart_turn_enabled())
+        finally:
+            if old is None:
+                os.environ.pop("HOST_SMART_TURN", None)
+            else:
+                os.environ["HOST_SMART_TURN"] = old
+
 
 if __name__ == "__main__":
     unittest.main()
