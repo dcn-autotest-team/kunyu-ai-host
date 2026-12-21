@@ -127,9 +127,10 @@
       const backgroundOK=background&&doc.hidden===true&&r.viewport?.visible===false&&
         /^[0-9a-f]{32}$/.test(b?.receiver||'')&&b.width===picture.videoWidth&&b.height===picture.videoHeight&&
         Number.isSafeInteger(b.frames)&&b.frames>0&&fresh(b.frame_age_ms,1800)&&fresh(b.audio_age_ms,1600);
-      const foregroundOK=!background&&(v?.presented===true||Number(v?.frames)>0)&&v.width>2&&v.height>2&&fresh(v.last_frame_age_ms,5999);
+      const foregroundOK=!background&&(v?.presented===true||Number(v?.frames)>0)&&v.width>2&&v.height>2&&
+        (!Number.isFinite(v?.last_frame_age_ms)||fresh(v.last_frame_age_ms,5999));
       const who=win.__kunyuViewerAudio,stream=a?.srcObject,track=stream?.getAudioTracks?.().find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
-      if(!track||!a||a.paused||a.ended||a.muted||a.volume<=0||a.readyState<2||!Number.isFinite(a.currentTime)||
+      if(!a||a.paused||a.ended||a.muted||a.volume<=0||a.readyState<2||!Number.isFinite(a.currentTime)||
           r.muted!==false||r.server_muted!==false||r.output_local_muted!==false||who?.avatarOwnerMuted||who?.localMuted||who?.owner===false&&!who.override)
         return reject('大屏声音尚未播放。若浏览器拦截，请在大屏点「开启声音」。');
       const then=performance.now();
@@ -147,7 +148,7 @@
       }
       if(time>c.time){c.progress+=time-c.time;c.time=time;c.at=now;}
       if(now-c.at>1600){target.clock=null;return {reason:'正在等待大屏声音恢复…'};}
-      return c.progress>=.12&&now-c.start>=160?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:''}:{reason:'正在等待大屏播放…'};
+      return c.progress>=.12&&now-c.start>=160?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:'',webrtc:true}:{reason:'正在等待大屏播放…'};
     }catch(_){return reject('无法确认这个大屏窗口，未开会。',true);}
   }
   window.KunyuAudienceOpening={take,read,wait};

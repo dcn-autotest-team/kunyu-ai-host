@@ -649,9 +649,10 @@
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
         if(r.fatal)throw Error(r.reason);
         const surface=directorSurfaceHint(s,!!(r.receiver||r.background));
-        if(r.ok&&!surface&&validScreen(s)&&(r.receiver||directorFrameFresh(s))){
+        if(r.ok&&!surface&&validScreen(s)&&(r.receiver||r.webrtc||r.lowband||directorFrameFresh(s))){
           if(!t.receipt)t.receipt=r.clock;
           if(t.receipt!==r.clock)throw Error('大屏播放源已更换，未开会。');
+          t.webrtc=r.webrtc;t.lowband=r.lowband;
           t.receiver=r.receiver;
           if(r.receiver)target.win.ShowAgent?.reportOpening?.();
           await capability();
@@ -717,7 +718,7 @@
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
       (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||
       directorSurfaceHint(s,!!audienceIntent?.receiver)||!validScreen(s)||!soundKnown(s)||
-      (!audienceIntent?.receiver&&!directorFrameFresh(s))||needsPreparedFace()||
+      (!audienceIntent?.receiver&&!audienceIntent?.webrtc&&!audienceIntent?.lowband&&!directorFrameFresh(s))||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
     const params=new URL(anchor.href,location.href).searchParams;
