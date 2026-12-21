@@ -63,7 +63,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.browser.close)
         self.show=Show(owner='me',saved=True,fault='start');self.addAsyncCleanup(self.cleanup)
         self.page=await self.show.open(self.browser,(1366,768),entry=DEFAULT_ENTRY)
-        await expect(self.page.locator('#guideNext')).to_have_text('在大屏开始会议')
+        await expect(self.page.locator('#guideNext')).to_have_text('开始会议')
         async def stage(route):
             # Keep actual audience media elements; replace its remote sources, not
             # the director code. No socket, audio hardware or outside URL is used.
@@ -79,7 +79,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         if hasattr(self.show,'context'): await self.show.context.close()
     async def open(self):
         async with self.show.context.expect_page() as new:
-            await self.show.click('#guideNext','在大屏开始会议')
+            await self.show.click('#guideNext','开始会议')
         p=await new.value;await p.bring_to_front();await p.wait_for_load_state('domcontentloaded');return p
     async def test_success_and_duplicate(self):
         p=await self.open()
@@ -174,9 +174,9 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await old.wait_for_load_state()
         original=old.url
         await self.page.bring_to_front()
-        await self.show.click('#guideNext','在大屏开始会议')
+        await self.show.click('#guideNext','开始会议')
         await expect(self.page.locator('#guideStatus')).to_contain_text('旧版播控，本次未开会',timeout=4000)
-        await expect(self.page.locator('#guideNext')).to_have_text('重试大屏开场')
+        await expect(self.page.locator('#guideNext')).to_have_text('开始会议')
         self.assertEqual(old.url,original)
         self.assertEqual(len(self.show.context.pages),2)
         self.assertEqual(self.show.writes,[])
@@ -184,7 +184,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
 
         await old.close()
         async with self.show.context.expect_page() as found:
-            await self.show.click('#guideNext','重试大屏开场')
+            await self.show.click('#guideNext','开始会议')
         stage=await found.value
         await stage.bring_to_front()
         await stage.wait_for_load_state()
@@ -207,7 +207,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         async with self.show.context.expect_page() as obj:await self.page.locator('#qaOpenPlain').click()
         stage=await obj.value;await stage.wait_for_load_state()
         self.assertNotIn('show_control',stage.url)
-        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await self.page.bring_to_front();await self.show.click('#guideNext','开始会议')
         await stage.wait_for_url('**/kunyu/index.html?show_control=1*',timeout=8000)
         self.assertIn('rundown_id=',stage.url)
         await asyncio.wait_for(self.show.opening.wait(),10)
@@ -226,9 +226,9 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         }""")
         async with self.show.context.expect_page() as obj:await self.page.locator('#qaFallback').click()
         old=await obj.value;await old.wait_for_load_state();original=old.url
-        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await self.page.bring_to_front();await self.show.click('#guideNext','开始会议')
         await expect(self.page.locator('#guideStatus')).to_contain_text('新版脚本加载失败后已回退',timeout=5000)
-        await expect(self.page.locator('#guideNext')).to_have_text('重试大屏开场')
+        await expect(self.page.locator('#guideNext')).to_have_text('开始会议')
         self.assertEqual(old.url,original)
         self.assertEqual(self.show.writes,[])
         self.assertEqual(len(self.show.context.pages),2)
@@ -244,7 +244,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         }""")
         async with self.show.context.expect_page() as obj:await self.page.locator('#qaReject').click()
         old=await obj.value;await old.wait_for_load_state()
-        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await self.page.bring_to_front();await self.show.click('#guideNext','开始会议')
         await expect(self.page.locator('#guideStatus')).to_contain_text('服务器的来源校验拒绝了播控连接（4403）',timeout=5000)
         self.assertEqual(self.show.writes,[])
 
@@ -262,7 +262,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         }""")
         async with self.show.context.expect_page() as obj:await self.page.locator('#qaDelay').click()
         stage=await obj.value;await stage.wait_for_load_state('domcontentloaded')
-        await self.page.bring_to_front();await self.show.click('#guideNext','在大屏开始会议')
+        await self.page.bring_to_front();await self.show.click('#guideNext','开始会议')
         await expect(self.page.locator('#guideStatus')).to_contain_text('正在加载新版播控',timeout=4000)
         await asyncio.wait_for(self.show.opening.wait(),10)
         self.assertEqual(self.show.writes,[('POST',START,'')])
