@@ -49,8 +49,10 @@ services:
       REMOTE_RENDER_CHUNK_SEC: ${REMOTE_RENDER_CHUNK_SEC:-1.6}
       REMOTE_RENDER_CHUNK_MIN_SEC: ${REMOTE_RENDER_CHUNK_MIN_SEC:-1.2}
       REMOTE_RENDER_SENTENCE_MAX_SEC: ${REMOTE_RENDER_SENTENCE_MAX_SEC:-12}
+      KUNYU_HOME_TURN_ENDPOINT_URL: ${KUNYU_HOME_TURN_ENDPOINT_URL:-http://127.0.0.1:18022/prob}
     volumes:
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/config.yaml:/app/config.yaml:ro
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/smart-turn/smart-turn-v3.2-cpu.onnx:/app/models/smart-turn-v3.2-cpu.onnx:ro
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/certs:/app/certs:ro
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/data:/app/data
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/meeting_host:/app/meeting_host
@@ -139,6 +141,38 @@ services:
       timeout: 10s
       retries: 20
       start_period: 90s
+
+  jev:
+    image: ${VLLM_ASCEND_IMAGE:-quay.nju.edu.cn/ascend/vllm-ascend:nightly-main-openeuler}
+    container_name: kunyu-jev
+    profiles: ["full", "jev"]
+    network_mode: host
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/davinci${JEV_NPU:-3}
+      - /dev/davinci_manager
+      - /dev/devmm_svm
+      - /dev/hisi_hdc
+    environment:
+      ASCEND_RT_VISIBLE_DEVICES: ${JEV_NPU:-3}
+      PYTHONPATH: /jev/sdkroot/src
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/jev/jev-tiny:/jev/checkpoints/jev-tiny:ro
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/jev/sdk:/jev/sdkroot/src:ro
+      - ../jev:/app:ro
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /usr/local/dcmi:/usr/local/dcmi
+      - /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro
+      - /etc/ascend_install.info:/etc/ascend_install.info
+    command: ["python", "/app/turn_endpoint_server.py", "--port", "${JEV_PORT:-18022}"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${JEV_PORT:-18022}/health', timeout=5).read(1)"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
 
   tts:
     image: ${VLLM_OMNI_IMAGE:-quay.io/ascend/vllm-omni:v0.20.0}

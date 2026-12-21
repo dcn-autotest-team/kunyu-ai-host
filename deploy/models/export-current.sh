@@ -16,11 +16,14 @@ STATE_ROOT="${2:-}"
 RENDER_SRC="${RENDER_SRC:-/root/musetalk-poc}"
 ASR_SRC="${ASR_SRC:-/root/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17}"
 TTS_SRC="${TTS_SRC:-/root/qwen3tts-vllm/weights/Qwen3-TTS-12Hz-1.7B-Base}"
+SMART_TURN_SRC="${SMART_TURN_SRC:-/root/kunyu-app/models/smart-turn-v3.2-cpu.onnx}"
+JEV_CKPT_SRC="${JEV_CKPT_SRC:-/root/jev-npu/checkpoints/jev-tiny}"
+JEV_SDK_SRC="${JEV_SDK_SRC:-/root/jev-npu/sdkroot/src}"
 VOICE_SEEDS_SRC="${VOICE_SEEDS_SRC:-/root/kunyu-app/data/voice-seeds}"
 CACHE_SRC="${CACHE_SRC:-/root/kunyu-app/meeting_host/cache/clips/wave_stage_man}"
 AVATAR_ID="${KUNYU_AVATAR_ID:-wave_stage_man}"
 
-mkdir -p "$ROOT/render" "$ROOT/asr" "$ROOT/tts"
+mkdir -p "$ROOT/render" "$ROOT/asr" "$ROOT/tts" "$ROOT/smart-turn" "$ROOT/jev"
 
 put() { # $1 src $2 dst
   local src="$1" dst="$2"
@@ -42,6 +45,10 @@ mkdir -p "$ROOT/render/code/kernel_meta"
 
 put "$ASR_SRC" "$ROOT/asr/sensevoice"
 put "$TTS_SRC" "$ROOT/tts/Qwen3-TTS-12Hz-1.7B-Base"
+# 句尾判定：Smart Turn ONNX（默认开启）与 Jev-Tiny（首页对话端点，可选）
+put "$SMART_TURN_SRC" "$ROOT/smart-turn/smart-turn-v3.2-cpu.onnx"
+put "$JEV_CKPT_SRC" "$ROOT/jev/jev-tiny"
+put "$JEV_SDK_SRC" "$ROOT/jev/sdk"
 
 # 音色种子（m01 默认；m02 保留回退）与固定话术缓存。
 if [ -n "$STATE_ROOT" ]; then
@@ -69,6 +76,9 @@ cat > "$ROOT/local-manifest.json" <<EOF
     "render_avatar": "$ROOT/render/code/data/avatars/$AVATAR_ID",
     "asr_sensevoice": "$ROOT/asr/sensevoice",
     "tts_qwen3_base": "$ROOT/tts/Qwen3-TTS-12Hz-1.7B-Base",
+    "smart_turn": "$ROOT/smart-turn/smart-turn-v3.2-cpu.onnx",
+    "jev_tiny": "$ROOT/jev/jev-tiny",
+    "jev_sdk": "$ROOT/jev/sdk",
     "voice_seeds": "$VOICE_OUT",
     "fixed_cache": "$CACHE_OUT"
   }

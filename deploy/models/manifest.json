@@ -110,6 +110,46 @@
       "size_hint": "约 75 GB（目录；含 bf16 另一份时总计约 170 GB）",
       "required_for": ["llm"],
       "sha256": "not computed（体量大；生产按挂载路径校验）"
+    },
+    {
+      "id": "smart-turn-v32",
+      "kind": "model",
+      "host_source": "/root/kunyu-app/models/smart-turn-v3.2-cpu.onnx",
+      "bundle_path": "smart-turn/smart-turn-v3.2-cpu.onnx",
+      "size_hint": "8.7 MB（Pipecat Smart Turn v3.2 CPU ONNX）",
+      "required_for": ["app"],
+      "source_urls": [
+        "https://huggingface.co/pipecat-ai/smart-turn-v3",
+        "pip wheel pipecat-ai==1.17.0: pipecat/audio/turn/smart_turn/data/smart-turn-v3.2-cpu.onnx"
+      ],
+      "files": ["smart-turn-v3.2-cpu.onnx"],
+      "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f",
+      "notes": "Smart Turn 语义句尾（HOST_SMART_TURN 默认开）。缺文件或缺 onnxruntime 时 turn_detector fail-open，等同旧行为。"
+    },
+    {
+      "id": "jev-tiny",
+      "kind": "model",
+      "host_source": "/root/jev-npu/checkpoints/jev-tiny",
+      "bundle_path": "jev/jev-tiny",
+      "size_hint": "1.73 GB（Qwen-Audio-3.1-Jev-Tiny，revision 63057b78）",
+      "required_for": ["jev"],
+      "source_urls": [
+        "https://huggingface.co/FunAudioLLM/Qwen-Audio-3.1-Jev-Tiny (revision 63057b786f90c0faf5a98ffaa285e05c9bb76a5d)"
+      ],
+      "files": ["config.json", "part-00001.safetensors", "tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt", "mel_filters.npz", "modeling_jev.py", "audio_jev.py", "configuration_jev.py", "preprocessor_config.json"],
+      "sha256": "part-00001.safetensors: 72fbe9eac8c61e70bbb814a6cce835de8ce0e4f0a2b98d03f414bd2166f17560",
+      "notes": "首页对话句尾判定（可选）。权重 CC BY-NC-SA 4.0（非商用）。"
+    },
+    {
+      "id": "jev-sdk",
+      "kind": "code",
+      "host_source": "/root/jev-npu/sdkroot/src",
+      "bundle_path": "jev/sdk",
+      "size_hint": "约 1 MB（qwen_audio_jev 0.6.2 源码 + 内嵌 funasr）",
+      "required_for": ["jev"],
+      "source_urls": ["https://github.com/QwenAudio/Qwen-Audio-Jev"],
+      "files": ["qwen_audio_jev/"],
+      "sha256": "computed_by_export-current.sh"
     }
   ]
 }
