@@ -3595,16 +3595,109 @@ function isPrivateLanHost(hostname) {
         || (a === 172 && b >= 16 && b <= 31);
 }
 
+// #757：aioice 无法解析 mDNS(.local) 候选；只把服务端可用的候选视为
+// “已可用”（relay/srflx 或非 .local 的 host），拿到一个就结束等待。
+function isUsableIceCandidate(candidate) {
+    const raw = String(candidate && candidate.candidate !== undefined
+        ? candidate.candidate : candidate || '').replace(/^a=/, '').trim();
+    if (!raw || /end-of-candidates/i.test(raw)) return false;
+    const parts = raw.split(/\s+/);
+    const typIndex = parts.indexOf('typ');
+    const type = typIndex >= 0 ? String(parts[typIndex + 1] || '').toLowerCase() : '';
+    if (type === 'relay' || type === 'srflx') return true;
+    if (type !== 'host') return false;
+    const address = String(parts[4] || '');
+    return !!address && !/\.local$/i.test(address) && address !== '0.0.0.0' && address !== '::';
+}
+
+function iceCandidateKey(raw) {
+    const parts = String(raw || '').replace(/^a=/, '').replace(/^candidate:/, '').trim().split(/\s+/);
+    return parts.slice(0, 6).join(' ');
+}
+
+// 单次 /offer 不补发候选：把已收集的可用候选补进每个 media section，
+// 避免浏览器 localDescription 没带上候选时服务端只看到空/仅 mDNS 候选。
+function ensureIceCandidatesInSdp(sdp, candidates) {
+    if (!sdp) return sdp;
+    const lines = [];
+    const seen = new Set((String(sdp).match(/^a=candidate:.*$/gm) || []).map(iceCandidateKey));
+    for (const raw of (candidates || [])) {
+        const text = String(raw || '').replace(/^a=/, '').trim();
+        const key = iceCandidateKey(text);
+        if (!text || !key || seen.has(key)) continue;
+        seen.add(key);
+        lines.push('a=' + text);
+    }
+    if (!lines.length) return sdp;
+    const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
+    const parts = sdp.split(new RegExp('(?=' + (eol === '\r\n' ? '\\r\\n' : '\\n') + 'm=)'));
+    if (parts.length < 2) return sdp;
+    return parts.map((part, index) => {
+        if (index === 0) return part;
+        const existing = new Set((part.match(/^a=candidate:.*$/gm) || []).map(iceCandidateKey));
+        const missing = lines.filter(line => !existing.has(iceCandidateKey(line)));
+        if (!missing.length) return part;
+        const endMarker = eol + 'a=end-of-candidates';
+        if (part.includes(endMarker)) {
+            return part.replace(endMarker, eol + missing.join(eol) + endMarker);
+        }
+        return part + eol + missing.join(eol);
+    }).join('');
+}
+
+// 收集到可用候选（或 gathering 完成）立刻结束；最坏只等 cap。
+function waitIceGather(peer, cap, gathered, tag, signal) {
+    return new Promise(resolve => {
+        let finished = false;
+        let timer = null;
+        const onCandidate = evt => {
+            if (evt && evt.candidate && isUsableIceCandidate(evt.candidate)) finish('usable-candidate');
+        };
+        const check = () => {
+            if (peer.iceGatheringState === 'complete') finish('complete');
+            else if (Array.isArray(gathered) && gathered.some(isUsableIceCandidate)) finish('usable-candidate');
+        };
+        const onSignaling = () => {
+            if (peer.signalingState === 'closed') finish('signaling closed');
+        };
+        const onAbort = () => finish('aborted');
+        const cleanup = () => {
+            if (timer) clearTimeout(timer);
+            try { peer.removeEventListener('icecandidate', onCandidate); } catch (_) {}
+            try { peer.removeEventListener('icegatheringstatechange', check); } catch (_) {}
+            try { peer.removeEventListener('signalingstatechange', onSignaling); } catch (_) {}
+            if (signal) signal.removeEventListener('abort', onAbort);
+        };
+        const finish = reason => {
+            if (finished) return;
+            finished = true;
+            cleanup();
+            console.info('[%s] ICE gather finish %s (state=%s, cap=%dms)',
+                tag, reason, peer.iceGatheringState, cap);
+            resolve();
+        };
+        if (signal && signal.aborted) return resolve();
+        if (peer.iceGatheringState === 'complete') return finish('complete');
+        if (Array.isArray(gathered) && gathered.some(isUsableIceCandidate)) return finish('usable-candidate');
+        peer.addEventListener('icecandidate', onCandidate);
+        peer.addEventListener('icegatheringstatechange', check);
+        peer.addEventListener('signalingstatechange', onSignaling);
+        if (signal) signal.addEventListener('abort', onAbort, {once: true});
+        timer = setTimeout(() => finish('cap'), Math.max(0, cap));
+    });
+}
+
 function iceGatherMaxMs() {
     const raw = Number(window.KUNYU_ICE_GATHER_MAX_MS);
     if (Number.isFinite(raw) && raw >= 0) return Math.min(raw, 5000);
-    return isPrivateLanHost(location.hostname) ? 600 : 5000;
+    return isPrivateLanHost(location.hostname) ? 600 : 3500;
 }
 
 async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
     const stale = () => myPc !== pc || mySeq !== connectSeq || myPc.signalingState === 'closed';
     const t0 = performance.now();
     let timer;
+    let iceCandidateListener = null;
     const clearDeadline = () => clearTimeout(timer);
     myAbort.signal.addEventListener('abort', clearDeadline, {once:true});
     const deadline = (phase, ms) => {
@@ -3614,6 +3707,7 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
             if (stale()) return;
             // HTTP 取消并不证明远端已停止。只清理本页连接，保留可续接凭据，不自动创建新会话。
             const message = phase + '超时（' + ms / 1000 + ' 秒）。' + (resumeOnlySid ? '将自动续接本场节目。' : '点「重新连接」再试。');
+            if (fallbackToStageMedia(mySeq, myPc, resumeOnlySid)) return;
             pc = null;
             myAbort.abort();
             if (dc) { try { dc.close(); } catch (_) {} dc = null; }
@@ -3632,26 +3726,16 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         await myPc.setLocalDescription(await myPc.createOffer());
         if (stale()) return;
         const gatherCap = iceGatherMaxMs();
-        await new Promise(resolve => {
-            if (myPc.iceGatheringState === 'complete') return resolve();
-            let finished = false;
-            let timer = null;
-            const finish = reason => {
-                if (finished) return;
-                finished = true;
-                if (timer) clearTimeout(timer);
-                myPc.removeEventListener('icegatheringstatechange', check);
-                console.info('[index] ICE gather finish %s (state=%s, cap=%dms)',
-                    reason, myPc.iceGatheringState, gatherCap);
-                resolve();
-            };
-            const check = () => {
-                if (myPc.iceGatheringState === 'complete') finish('complete');
-            };
-            myPc.addEventListener('icegatheringstatechange', check);
-            // 内网 host candidate 几毫秒就齐；公网保留 5s 等 srflx。
-            timer = setTimeout(() => finish('cap'), gatherCap);
-        });
+        const gatheredIceCandidates = [];
+        iceCandidateListener = evt => {
+            const candidate = evt && evt.candidate;
+            const raw = candidate ? String(candidate.candidate || '') : '';
+            if (raw && isUsableIceCandidate(candidate) && !gatheredIceCandidates.includes(raw)) {
+                gatheredIceCandidates.push(raw);
+            }
+        };
+        myPc.addEventListener('icecandidate', iceCandidateListener);
+        await waitIceGather(myPc, gatherCap, gatheredIceCandidates, 'index', myAbort.signal);
         if (stale()) return;
         // 形象由编导台「节目设置」通过 /api/avatar/activate 热切换；音色取上一场
         // 保存的节目设置。音色是会话级参数：续接旧会话会保留旧音色，所以与当前
@@ -3670,10 +3754,15 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         const [programmeVoice] = resumeOnlySid ? [''] : await Promise.all([readProgramme(),
             resumeSid ? syncAppliedVoice(resumeSid, myAbort.signal, mySeq) : null]);
         if (stale()) return;
-        // 单次 /offer 不补发候选；节目设置读取期间，浏览器可能又收到了中继候选。
+        // 单次 /offer 不补发候选；节目设置读取期间还可能收到新候选。把已收集
+        // 的可用候选补进 SDP，确保服务端 aioice 不会只看到空/仅 mDNS 候选。
         const offer = myPc.localDescription;
         if (!offer) throw new Error('浏览器没有生成可用的媒体协商信息');
-        const body = {sdp: offer.sdp, type: offer.type, refaudio: programmeVoice || undefined, role: 'stage'};
+        if (iceCandidateListener) {
+            myPc.removeEventListener('icecandidate', iceCandidateListener);
+            iceCandidateListener = null;
+        }
+        const body = {sdp: ensureIceCandidatesInSdp(offer.sdp, gatheredIceCandidates), type: offer.type, refaudio: programmeVoice || undefined, role: 'stage'};
         // 节目音色设置为空表示“用服务端默认/当前音色”，不是一次变更。
         // 旧逻辑把空串与会话实际音色的差异当成换声，每次重连都 new_session；
         // 服务端据此关闭旧节目、重建渲染会话（生产上就是 15s 一换 / 画面断）。
@@ -3775,6 +3864,10 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
             return;
         }
         const terminal = isTerminalConnectError(errMsg, e.status);
+        // #757：可恢复的协商失败优先落到同源低带宽通道，不把 conn 永久留在
+        // error；明确拒绝/占用（terminal）仍走原有错误层，开场门禁不变。
+        if (isRecoverableConnectError(errMsg, e.status)
+                && fallbackToStageMedia(mySeq, myPc, resumeOnlySid)) return;
         if (terminal) {
             manualDisconnect = true;  // 会议占用/明确拒绝时不和后台会议抢会话
             clearTimeout(autoReconnectTimer);
@@ -3801,6 +3894,10 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
     } finally {
         clearDeadline();
         myAbort.signal.removeEventListener('abort', clearDeadline);
+        if (iceCandidateListener) {
+            try { myPc.removeEventListener('icecandidate', iceCandidateListener); } catch (_) {}
+            iceCandidateListener = null;
+        }
         // 只清理自己这一代的中止器，别把新连接的覆盖掉
         if (connectAbort === myAbort) connectAbort = null;
     }
@@ -3808,6 +3905,11 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
 
 function canSwitchStageMedia() {
     return !!(window.KunyuStageMedia?.supported() && window.ShowAgent?.mediaAvailable?.());
+}
+function fallbackToStageMedia(seq, previous, resumeOnlySid = '') {
+    if (manualDisconnect || drivingState === 'live' || !canSwitchStageMedia()) return false;
+    if (pc !== previous) return false;
+    return switchStageMedia(seq, previous, resumeOnlySid);
 }
 
 // Kept for the entire HTTPS route, including terminal failures: showing a tab
@@ -4032,6 +4134,7 @@ async function start(resumeOnlySid = '') {
     } catch (e) {
         if (myPc) { try { myPc.close(); } catch (_) {} }
         myAbort.abort(); connectAbort = null;
+        if (fallbackToStageMedia(mySeq, null)) return;
         updateStatus(false); setSessionId(null);
         const message = netErrText(e); showError(message); failOpening(message);
         if (!manualDisconnect && !everConnected && !isTerminalConnectError(message, 0)) {
@@ -4081,8 +4184,8 @@ async function start(resumeOnlySid = '') {
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
             const state = myPc.connectionState;
-            if (state === 'failed' && _answerAppliedAt !== null &&
-                !resumeOnlySid && drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
+            if (state === 'failed' && drivingState !== 'live'
+                    && fallbackToStageMedia(mySeq, myPc, resumeOnlySid)) return;
             const videoEl = document.getElementById('video');
             const playing = () => pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl);
             const finish = () => {
@@ -4289,6 +4392,11 @@ function isTerminalConnectError(message, status) {
             .test(String(message || ''))) return true;
     return /同一时间只允许一个页面|已有会议/.test(String(message || ''));
 }
+function isRecoverableConnectError(message, status) {
+    const code = Number(status) || 0;
+    if (code >= 400 && code < 500 && code !== 408 && code !== 425 && code !== 429) return false;
+    return !isTerminalConnectError(message, status);
+}
 
 function scheduleColdReconnect() {
     if (manualDisconnect || everConnected || coldReconnectTimer) return;
@@ -4471,26 +4579,9 @@ function watchDisplayFirstFrame(peer, generation, stream) {
     }
 }
 
-function waitDisplayIce(peer, signal) {
-    const cap = typeof iceGatherMaxMs === 'function' ? iceGatherMaxMs() : 5000;
-    return new Promise(function (resolve) {
-        if (signal && signal.aborted) return resolve();
-        if (peer.iceGatheringState === 'complete') return resolve();
-        let done = false;
-        let timer = null;
-        const finish = function () {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            peer.removeEventListener('icegatheringstatechange', check);
-            resolve();
-        };
-        const check = function () {
-            if (peer.iceGatheringState === 'complete') finish();
-        };
-        peer.addEventListener('icegatheringstatechange', check);
-        timer = setTimeout(finish, cap);
-    });
+function waitDisplayIce(peer, signal, gathered) {
+    const cap = typeof iceGatherMaxMs === 'function' ? iceGatherMaxMs() : 3500;
+    return waitIceGather(peer, cap, gathered, 'display', signal);
 }
 
 function startDisplayMedia() {
@@ -4525,6 +4616,15 @@ async function beginDisplayMedia() {
         resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
         trackIceDiagnostics(myPc);
+        const displayIceCandidates = [];
+        const onDisplayIceCandidate = evt => {
+            const candidate = evt && evt.candidate;
+            const raw = candidate ? String(candidate.candidate || '') : '';
+            if (raw && isUsableIceCandidate(candidate) && !displayIceCandidates.includes(raw)) {
+                displayIceCandidates.push(raw);
+            }
+        };
+        myPc.addEventListener('icecandidate', onDisplayIceCandidate);
         // 只收：显式 recvonly 收发器，服务端才能复用同一路节目媒体。
         if (typeof myPc.addTransceiver === 'function') {
             myPc.addTransceiver('video', {direction: 'recvonly'});
@@ -4588,13 +4688,13 @@ async function beginDisplayMedia() {
     });
     try {
         await myPc.setLocalDescription(await myPc.createOffer());
-        await waitDisplayIce(myPc, abort.signal);
+        await waitDisplayIce(myPc, abort.signal, displayIceCandidates);
         if (myPc !== displayPc || generation !== displayGen || abort.signal.aborted) return false;
         const offer = myPc.localDescription;
         if (!offer) throw new Error('浏览器没有生成 display offer');
         // 契约：display 只加入当前节目，绝不携带 new_session/resume/refaudio。
         const body = {
-            sdp: offer.sdp,
+            sdp: ensureIceCandidatesInSdp(offer.sdp, displayIceCandidates),
             type: offer.type,
             role: 'display',
             meeting: instance,
