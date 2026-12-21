@@ -31,9 +31,7 @@
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
-  const deskSeenKey=()=>'kunyu.director.desk-seen.'+(rundownId||'none');
-  const deskSeen=()=>{try{return sessionStorage.getItem(deskSeenKey())==='1'}catch(_){return false}};
-  let full=deskSeen()&&!KunyuRehearsal.state?.meeting?.running,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
+  let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
   let localAudioPlayed=false,openingSampleSkipped=false,openingSampleFailed=false;
   const needsOpeningSample=()=>!!mounted&&!localAudioPlayed&&!openingSampleSkipped;
@@ -1124,8 +1122,7 @@
   }
   function fullMode(value){
     if(busy)return;
-    stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();
-      try{sessionStorage.setItem(deskSeenKey(),'1')}catch(_){}}
+    stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();}
     if(!value){
       if(mounted&&!onAir())step='ready';
       if(!$('diagView').hidden)closeDiag();

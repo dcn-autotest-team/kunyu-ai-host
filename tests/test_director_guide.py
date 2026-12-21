@@ -1088,7 +1088,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
         await self.matrix(walk)
 
-    async def test_desk_entry_is_outside_the_more_panel_and_survives_reload(self):
+    async def test_desk_entry_is_outside_the_more_panel_and_reload_returns_to_simple_desk(self):
         for size in ((390, 844), (1366, 768)):
             show = Show(owner='')
             try:
@@ -1099,12 +1099,25 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 await show.click('#guideAdvanced')
                 await expect(page.locator('#studioLayout')).to_be_visible()
                 await expect(page.locator('#rbReadonly')).to_have_text('只读彩排 · 不会上屏')
+                # 进入编导台只是本页切换，不再写入会粘住刷新结果的会话记忆。
+                self.assertEqual(await page.evaluate(
+                    'Object.keys(sessionStorage).filter(k=>k.startsWith("kunyu.director.desk-seen"))'), [])
+                await page.reload()
+                await show.settled()
+                self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), 'local')
+                await expect(page.locator('#directorGuide')).to_be_visible()
+                await expect(page.locator('#studioLayout')).to_be_hidden()
+                await expect(page.locator('#guideAdvanced')).to_have_text('进入编导台')
+                # 只有显式的 ?workspace=full 才直接进入专业台，刷新后仍是专业台。
+                await page.goto(ENTRY + '&workspace=full')
+                await show.settled()
+                self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), '')
+                await expect(page.locator('#studioLayout')).to_be_visible()
+                await expect(page.locator('#rbLease')).to_have_text('未接管')
                 await page.reload()
                 await show.settled()
                 self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), '')
                 await expect(page.locator('#studioLayout')).to_be_visible()
-                await expect(page.locator('#guideAdvanced')).to_have_text('返回彩排')
-                await expect(page.locator('#rbLease')).to_have_text('未接管')
                 self.assertEqual(show.errors, [])
             finally:
                 show.release.set(); show.allow_opening.set()
@@ -1135,6 +1148,9 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                     self.assertLessEqual(entered['height'], 1300, f'first screen at {size}')
                 await page.reload()
                 await show.settled()
+                self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), 'local')
+                await show.click('#guideAdvanced', '进入编导台')
+                await expect(page.locator('#studioLayout')).to_be_visible()
                 await asyncio.sleep(0.2)
                 reloaded = await layout()
                 self.assertEqual(reloaded['open'], entered['open'], f'reload fold at {size}')
@@ -2044,16 +2060,19 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         for size in ((390, 844), (1440, 900)):
             show = Show(owner='', rollback=True, fault='pending')
             try:
-                page = await self.open_demo(show, size, seed="try{sessionStorage.setItem('kunyu.director.desk-seen.none','1')}catch(_){}")
+                page = await self.open_demo(show, size)
                 link = page.locator('.rehearsal-bar a')
-                await expect(link).to_have_text('接管真实播控')
                 self.assertIn('takeover=1', await link.get_attribute('href') or '')
                 await link.click()
                 await expect(page.locator('#rbLease')).to_have_text('已接管', timeout=8000)
                 await expect(page.locator('#rbReadonly')).to_be_hidden()
+                self.assertTrue(await page.evaluate('() => window.KunyuRehearsal.status().writable'))
+                await expect(page.locator('#directorGuide')).to_be_visible()
+                self.assertEqual(await page.evaluate('document.body.dataset.guide||""'), 'local')
+                await page.locator('#guideDetails summary').click()
+                await page.locator('#guideAdvanced').click()
                 await expect(page.locator('#studioLayout')).to_be_visible()
                 await expect(page.locator('#take')).to_be_enabled()
-                self.assertTrue(await page.evaluate('() => window.KunyuRehearsal.status().writable'))
                 for selector in ('#take', '#back', '#black', '#panic'):
                     self.assertFalse(await page.locator(selector).is_disabled(), selector)
                 self.assertIn(('POST', 'api/show/command', 'lease_acquire'), show.writes)

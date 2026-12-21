@@ -780,7 +780,8 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
             # 模板/文案 label 的上沿（外扩出来的 12px）必须能把焦点交给输入框
             page.goto(self.base_url + "/console-next.html", wait_until="domcontentloaded")
             page.wait_for_timeout(300)
-            click_top(".template-bar > label")
+            page.locator("#reuseMore > summary").click()
+            click_top('.template-bar > label[for="templateName"]')
             self.assertEqual("templateName", page.evaluate("document.activeElement.id"))
             page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
             click_top('.copy-head label[for="copy"]')

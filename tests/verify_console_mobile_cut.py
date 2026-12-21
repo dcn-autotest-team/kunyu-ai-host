@@ -234,15 +234,14 @@ def run(browser, base, label, evidence):
         page.close()
         result[str(w)] = state
 
-    # #620：从引导进入专业台（deskSeen 持久化）后刷新，四条动作仍停在首屏。
+    # #620：显式 ?workspace=full 进入专业台并刷新，四条动作仍停在首屏；
+    # 2026-12-21 起默认入口刷新回到简洁台，只有 workspace=full 保持专业台。
     for w, h in [(390, 844), (320, 640)]:
-        page = open_page(browser, base, w, h, query="?rehearsal=1&remote=1")
-        page.locator("#guideAdvanced").wait_for()
-        page.locator("#guideDetails summary").click()
-        page.locator("#guideAdvanced").click()
+        page = open_page(browser, base, w, h, query="?rehearsal=1&remote=1&workspace=full")
+        page.locator("#phoneCueBar").wait_for()
         page.wait_for_function("() => !document.body.dataset.guide")
         assert page.locator("#studioLayout").is_visible()
-        assert page.evaluate("sessionStorage.getItem('kunyu.director.desk-seen.none')") == "1"
+        assert page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('kunyu.director.desk-seen'))") is False
         page.reload(wait_until="commit")
         page.locator("#phoneCueBar").wait_for()
         page.wait_for_function("() => !document.body.dataset.guide")

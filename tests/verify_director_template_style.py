@@ -29,8 +29,9 @@ with sync_playwright() as pw, pw.chromium.launch(**({"executable_path":exe} if e
         p.route('**/*',reply)
         p.goto(origin+"/kunyu/console-next.html?rehearsal=0&remote=1")
         summary=p.locator('#reuseMore > summary')
-        if w < 600: expect(summary).to_be_visible()
-        if w < 600 and not p.locator('#reuseMore').evaluate('el=>el.open'): summary.click()
+        expect(summary).to_be_visible()
+        expect(p.locator('#reuseMore')).not_to_have_attribute('open','')
+        summary.click()
         expect(p.locator('#templateName')).to_be_visible()
         result=p.evaluate("""() => Object.fromEntries([...document.querySelectorAll('.template-bar select,.template-bar input,.template-bar button')].map(e=>{
             const r=e.getBoundingClientRect(),s=getComputedStyle(e);
