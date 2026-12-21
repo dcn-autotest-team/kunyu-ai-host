@@ -57,9 +57,8 @@ with sync_playwright() as pw, pw.chromium.launch(**({"executable_path": exe} if 
         if not page.locator("#studioHead").is_visible():
             page.locator("#guideAdvanced").click()
         block = page.locator("#reuseMore")
-        if w == 390:
-            assert not block.evaluate("e=>e.open")
-            block.locator("summary").click()
+        assert not block.evaluate("e=>e.open"), (w, "模板条应默认折叠")
+        block.locator("summary").click()
         status = page.locator("#templateStatus")
         name = page.locator("#templateName")
         save = page.locator("#saveTemplate")

@@ -133,6 +133,12 @@ class MobileDisclosures(unittest.TestCase):
     def test_desktop_keeps_existing_order_and_no_bar(self):
         page, writes, errors = self.page(1440, 900)
         expect(page.locator("#phoneCueBar")).to_be_hidden()
+        # 2026-12-21：模板条在桌面档也默认折叠，标题可见且点开后才显示模板控件。
+        expect(page.locator("#reuseMore")).not_to_have_attribute("open", "")
+        summary = page.locator("#reuseMore>summary")
+        expect(summary).to_be_visible()
+        expect(page.locator("#templateName")).to_be_hidden()
+        summary.click()
         expect(page.locator("#reuseMore")).to_have_attribute("open", "")
         expect(page.locator("#rundownFold")).to_have_attribute("open", "")
         self.check_hits(page, TEMPLATE, False)

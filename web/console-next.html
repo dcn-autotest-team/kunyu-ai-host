@@ -106,7 +106,6 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 .rundown-fold{grid-column:1/-1}
 .reuse-more>summary,.rundown-fold>summary{display:flex;align-items:center;min-height:44px;padding:0 var(--inset);cursor:pointer;color:var(--ink)}
 .rundown-fold[open]>summary{border-bottom:1px solid var(--line)}
-@media(min-width:761px){.reuse-more>summary{display:none}}
 .host-voice{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.host-voice .actions{margin:6px 0}.host-voice select{min-width:0;max-width:100%}.host-voice>small{display:block;color:var(--soft)}
 #message[data-tone=error]{background:var(--live);color:#1a1a1a}
 #message:not(:empty){position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10;width:max-content;max-width:calc(100% - 32px);padding:7px 13px;background:var(--ink);color:var(--bg);border-radius:6px;pointer-events:none}
@@ -599,7 +598,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 </section>
 </section><div class="head" id="studioHead"><h1>年度工作会议</h1><small class="rundown-summary" id="rundownSummary" role="status">示例节目单</small><button type="button" id="saveMeetingPlan" hidden>保存到本场</button><small id="meetingPlanStatus" role="status" hidden></small>
 <section class="director-phase" id="directorPhaseClock" aria-label="会议进度"><span data-phase-mode>会议进度待同步</span><strong data-phase-current></strong><span data-phase-next></span><span data-phase-time></span></section>
-<details class="reuse-more" id="reuseMore" open><summary>模板与沿用</summary>
+<details class="reuse-more" id="reuseMore"><summary>模板与沿用</summary>
 <div class="template-bar" aria-label="会议模板与复用">
  <label for="templatePick">我的模板</label>
  <select id="templatePick" disabled><option value="">正在读取…</option></select>
@@ -670,13 +669,13 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 const compactView=window.matchMedia('(max-width:760px)');
 const cueBarView=window.matchMedia('(max-width:600px)');
 /* #702：两端默认状态一致——二级详情「画面设置」默认折叠，用户开合过的（含环节编辑自动展开）
-   不再随视口重置；「全部环节」「模板与沿用」在手机档收成标题，桌面档保持展开，
-   议程区改由 CSS 限高滚动（桌面档没有折叠把手时折叠就再也点不开）。 */
+   不再随视口重置；「全部环节」在手机档收成标题、桌面档保持展开，议程区由 CSS 限高滚动。
+   2026-12-21：模板与沿用（#reuseMore）两端默认折叠，标题在桌面档也显示，点开才展开。 */
 function foldDesktop(){
   const narrow=compactView.matches;
   for(const id of ['rundownFold','reuseMore']){
     const block=document.getElementById(id);
-    if(block&&!block.dataset.userFold)block.open=!narrow;
+    if(block&&!block.dataset.userFold)block.open=id==='rundownFold'&&!narrow;
   }
 }
 function initFold(){
