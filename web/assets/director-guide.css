@@ -8,6 +8,13 @@ body[data-guide] :is(.kon-launcher,.agenda-entry,#studioHead,#studioLayout,#edit
 #directorGuide{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
 #directorGuide :is(.dg-head,.dg-head-tools,.dg-detail-actions,.dg-listen){display:flex;align-items:center;gap:8px}
 #directorGuide .dg-head{justify-content:space-between;min-height:60px;padding:8px 0 12px}
+/* 开会/进行中只留当前、下一项和唯一主操作；台词与画面收进「更多操作」。 */
+body[data-guide="ready"] #directorGuide .dg-head,
+body[data-guide="live"] #directorGuide .dg-head{justify-content:flex-end}
+body[data-guide="ready"] #directorGuide .dg-head > div:first-child,
+body[data-guide="live"] #directorGuide .dg-head > div:first-child{display:none}
+body[data-guide="ready"] #directorGuide :is(#guideSurface,.dg-script-header,#guideScript,#guideCaption),
+body[data-guide="live"] #directorGuide :is(#guideSurface,.dg-script-header,#guideScript,#guideCaption){display:none!important}
 #guideMode{font-size:var(--kt-fs-subhead)}
 #guidePlan{display:block;color:var(--soft);font-size:var(--kt-fs-meta)}
 #directorGuide .dg-head-tools{flex:none}
@@ -87,6 +94,8 @@ body[data-guide] #guideSafety:not(:empty){
  }
  body[data-guide] #directorGuide .dg-footer .primary{grid-column:2;font-size:var(--kt-fs-body)}
  body[data-guide] #guideStatus{grid-column:1;margin:0}
+ body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .dg-footer-caption{display:none}
+ body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .primary{grid-column:1/-1}
  body[data-guide] #guideTitle{margin-bottom:18px}
  body[data-guide] #guideFollowing{padding:12px 0 6px}
  body[data-guide] #guideDetails{margin-top:8px}
