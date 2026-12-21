@@ -22,6 +22,20 @@
 3. 在非会议窗口更新两端版本、载入配置。从外网已登录的操作员浏览器点“和 AI 对话”：先验证权限通过，然后本机麦克风说两轮、耳机听两轮。另验内网直连仍按原授权，访客没有新增权限，投影屏没有私聊。要撤销，只需去掉中继上的语音操作员配置并重新载入服务；密钥可在两端轮换。
 4. 登录密码不转发；仅对首页的权限检查和对话 POST 逐次签发 15 秒凭据，绑定方法、路径及请求体，并限一次；浏览器及会议控制路由不接收凭据。现有模型并发和限流仍生效。两端日志不要增加请求头/请求正文记录。此模式不替代部署验收。
 
+## 句尾判定（可选，Jev-Tiny）
+
+配置 `KUNYU_HOME_TURN_ENDPOINT_URL=http://127.0.0.1:18022/prob` 后，服务端每次收到
+`is_speaking:false`、在转写前先问一次句尾判定服务（Jev-Tiny：到这段末尾，说话人这一轮
+说完了吗）。概率低于 `KUNYU_HOME_TURN_ENDPOINT_THRESHOLD`（默认 0.5）时回
+`{"is_final": false, "action": "continue"}`，浏览器重置静音计数继续收音，服务器保留
+已收到的音频继续累积，最多 `KUNYU_HOME_TURN_ENDPOINT_MAX_CONTINUES`（默认 2）次，
+之后按原流程出 final。未配置、超时（`KUNYU_HOME_TURN_ENDPOINT_TIMEOUT` 默认 0.8s）、
+不可达或返回不合法一律按原流程出 final；判定失败后 30 秒内不再尝试。
+
+服务实现见 `deploy/jev/turn_endpoint_server.py`（nightly 容器 + NPU，一次约 37ms）。
+只对首页对话（`wav_name="home-chat"`）生效，会议主持的 `/api/asr` 不受影响；
+打断候选（`barge_candidate`）不做判定。
+
 ## 验证范围
 
 `python -m unittest discover -s tests -p test_home_voice_chat.py` 验证接口权限、来源、模型边界和限流；`python tests/verify_home_voice_browser.py` 使用本地替身和 Chromium 生成音频，覆盖多轮、结束、权限等待和投影隔离。可指定 `CHROMIUM_EXECUTABLE` 选择已安装的 Chromium。部署验收仍需在实际域名和内网分别用耳机 / 麦克风对话两轮，确认实际语音识别、回复和发声。

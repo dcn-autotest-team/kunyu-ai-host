@@ -200,6 +200,9 @@ async def asr_websocket_handler(request):
     gate_key = str(client_ip or "")
     home_chat = False
     candidate_fields = {}
+    # 首页对话的「说完了吗」判定（env 没配时 enabled=False，零开销、行为不变）。
+    home_turn_judge = None
+    home_turn_checks = 0
 
     try:
         async for msg in ws:
@@ -224,6 +227,7 @@ async def asr_websocket_handler(request):
                     audio_buffer = bytearray()
                     chunks_received = 0
                     session_start = time.perf_counter()
+                    home_turn_checks = 0
                     logger.info(
                         f"[ASR] 🎙️  Recording started | "
                         f"mode={config.get('mode', 'offline')} | "
@@ -232,7 +236,7 @@ async def asr_websocket_handler(request):
                     )
 
                 elif data.get("is_speaking") is False:
-                    pcm, audio_buffer = audio_buffer, None
+                    pcm = audio_buffer
                     if pcm is None:
                         continue
                     buf_bytes = len(pcm)
@@ -248,6 +252,7 @@ async def asr_websocket_handler(request):
                     )
 
                     if buf_bytes < 640:  # < 20 ms — skip
+                        audio_buffer = None
                         logger.warning("[ASR] Audio too short (< 20ms), returning empty")
                         await ws.send_str(json.dumps({
                             **candidate_fields,
@@ -257,6 +262,33 @@ async def asr_websocket_handler(request):
                             "timestamp": None,
                         }))
                         continue
+
+                    # 首页语音对话：静音阈值到了不等于说完了。先问一次 Jev
+                    # 「这一轮说完了吗」；说没完就先回 action=continue，让浏览器
+                    # 重置静音计数继续收音（audio_buffer 保留、继续累积）。
+                    # 最多 home_turn_judge.max_continues 次，之后按原流程出 final。
+                    if home_chat and config.get("barge_candidate") is not True:
+                        if home_turn_judge is None:
+                            from server.home_turn_endpoint import HomeTurnEndpoint
+                            home_turn_judge = HomeTurnEndpoint()
+                        if home_turn_judge.enabled and home_turn_checks < home_turn_judge.max_continues:
+                            prob = await home_turn_judge.prob(pcm)
+                            if prob is not None:
+                                logger.info(
+                                    f"[ASR] 🧭 home turn endpoint prob={prob:.3f} "
+                                    f"threshold={home_turn_judge.threshold:.2f} "
+                                    f"check={home_turn_checks + 1}"
+                                )
+                            if prob is not None and prob < home_turn_judge.threshold:
+                                home_turn_checks += 1
+                                await ws.send_json({
+                                    "is_final": False,
+                                    "action": "continue",
+                                    "wait_ms": 1200,
+                                })
+                                continue
+                    audio_buffer = None
+                    home_turn_checks = 0
 
                     if buf_bytes % 2 != 0:
                         logger.warning(f"[ASR] Odd number of bytes received ({buf_bytes}), dropping incomplete sample")

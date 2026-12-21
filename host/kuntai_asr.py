@@ -30,15 +30,21 @@ MAX_SPEECH_FRAMES = 180     # 18 s
 # 0 表示保持旧的硬切行为；默认 0.5s，只影响“说满 18s 仍没有 600ms 停顿”的长句。
 SPLIT_OVERLAP_FRAMES = max(0, int(round(float(os.getenv("HOST_ASR_SPLIT_OVERLAP_SEC", "0.5") or 0.5) * 10)))
 
-# Optional Smart Turn v3.2 integration (default OFF). When HOST_SMART_TURN=1,
-# a pause only ends the utterance if the model says the turn is complete.
+# Smart Turn v3.2 sentence-end check. On by default since 2026-12-21: a
+# pause only ends the utterance if the model says the turn is complete.
+# Set HOST_SMART_TURN=0 to fall back to the plain silence split.
+# Missing onnxruntime / model fails open (is_complete -> True), so the old
+# behavior is kept on hosts without the model.
 # Short utterances (<2 s, e.g. “下一项/散会”) never call the detector.
 SMART_TURN_MIN_SPEECH_FRAMES = 20   # >2 s
 SMART_TURN_EXTRA_SILENCE_FRAMES = 12  # wait at most 1.2 s more
 
+_SMART_TURN_OFF = ("0", "false", "no", "off", "none")
+
 
 def _smart_turn_enabled() -> bool:
-    return os.getenv("HOST_SMART_TURN", "").strip().lower() in ("1", "true", "yes", "on")
+    value = os.getenv("HOST_SMART_TURN", "").strip().lower()
+    return value not in _SMART_TURN_OFF
 
 
 # SenseVoice frequently writes the host name as a kun-yu homophone. Keep the

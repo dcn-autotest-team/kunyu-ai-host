@@ -1821,6 +1821,13 @@
           if (!s.candidate) throw error;
           return s.candidate.waiting && dismissCandidate(s);
         }
+        if (value?.action === 'continue' && !s.candidate) {
+          // 服务器觉得这一句可能还没说完：不结束、不转写；重置静音计数
+          // 继续收音（同一段音频接着送，服务器保留已收到的缓冲区）。
+          s.quiet = 0;
+          phase(s, 'listen', '请继续说…');
+          return;
+        }
         if (!value?.is_final) return;
         if (value.candidate_id !== undefined || value.playback_id !== undefined)
           return await candidateResult(s, value);

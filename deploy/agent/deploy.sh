@@ -88,6 +88,16 @@ preflight() {
     [ -e "$f" ] && check_line "model:$(basename "$f")" ok "$f" || check_line "model:$(basename "$f")" fail "缺 $f"
   done
 
+  # 句尾判定（2026-12-21）：两个都可选——缺了只 warn，不阻断（各自 fail-open）。
+  local smart="$MODELS_DIR/smart-turn/smart-turn-v3.2-cpu.onnx"
+  [ -f "$smart" ] && check_line "model:smart-turn" ok "$smart" || \
+    check_line "model:smart-turn" warn "缺 $smart；Smart Turn 默认开会 fail-open（等同旧静音切句）"
+  if [ -f "$MODELS_DIR/jev/jev-tiny/config.json" ] && [ -d "$MODELS_DIR/jev/sdk/qwen_audio_jev" ]; then
+    check_line "model:jev-tiny" ok "$MODELS_DIR/jev"
+  else
+    check_line "model:jev-tiny" warn "缺 $MODELS_DIR/jev/{jev-tiny,sdk}；首页句尾判定 fail-open（不影响对话）"
+  fi
+
   # 音色种子：默认 m01；目标机也可通过 config.yaml 的 REF_FILE 指定。
   local voice_dir="$STATE_DIR/data/voice-seeds"
   [ -d "$voice_dir" ] || voice_dir="$ROOT/data/voice-seeds"
@@ -226,7 +236,7 @@ compose_down() {
 }
 
 status_json() {
-  local names=(kunyu-app kunyu-asr kunyu-render kunyu-tts kunyu-llm)
+  local names=(kunyu-app kunyu-asr kunyu-render kunyu-jev kunyu-tts kunyu-llm)
   local containers=""
   for n in "${names[@]}"; do
     local st; st=$(docker inspect -f '{{.State.Status}}' "$n" 2>/dev/null | tr -d '\n' || true); [ -n "$st" ] || st=missing
@@ -239,6 +249,7 @@ status_json() {
   add_ep render "http://127.0.0.1:${RENDER_PORT:-18830}/health"
   add_ep tts "http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices"
   add_ep llm "http://127.0.0.1:${LLM_PORT:-18010}/v1/models"
+  add_ep jev "http://127.0.0.1:${JEV_PORT:-18022}/health"
   printf '{"containers":[%s],"endpoints":[%s]}\n' "$containers" "$endpoints"
 }
 
@@ -262,6 +273,12 @@ verify() {
   check_ep render "http://127.0.0.1:${RENDER_PORT:-18830}/health"
   check_ep tts "http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices"
   check_ep llm "http://127.0.0.1:${LLM_PORT:-18010}/v1/models"
+  # 首页句尾判定（可选）：没起 jev 只记 warn，不算验证失败
+  if curl -sS --max-time 5 "http://127.0.0.1:${JEV_PORT:-18022}/health" >/dev/null 2>&1; then
+    checks+="${checks:+,}{\"name\":\"jev\",\"ok\":true}"
+  else
+    checks+="${checks:+,}{\"name\":\"jev\",\"ok\":false,\"hint\":\"optional: jev profile not running; home-chat endpoint judge is fail-open\"}"
+  fi
 
   local voice="${KUNYU_TTS_VOICE:-zh_meet_m01}"
   if curl -sS --max-time 5 "http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices" 2>/dev/null | grep -q "$voice"; then
