@@ -65,6 +65,7 @@ body[data-guide] #guideSafety:not(:empty){
  border-radius:12px;background:var(--bg);
 }
 #guideModeTools{display:inline-flex}
+#guideDetails:not([open]) #guideModeTools{display:none}
 /* #742：第四项按前三项同规格（图标在上、12px 单行）；标签已压到 4 个字，不换行。 */
 .rail #guideAdvanced{font-weight:600;white-space:nowrap}
 .rail #guideAdvanced svg{display:block}
