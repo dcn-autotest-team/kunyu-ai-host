@@ -333,7 +333,8 @@ class FrameSourceSemanticsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_still_frame_without_render_session(self):
         self._write_still()
-        self.assertEqual(self.state.snapshot()["stage"]["mode"], "lowband")
+        # 待机静帧只占位，不是新鲜低带宽画面证据。
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
         resp = await self.client.get("/api/show/frame")
         self.assertEqual(resp.headers["X-Frame-Source"], "avatar-still")
         ws, hello = await self._hello()
