@@ -397,11 +397,7 @@ class LiveSurface(unittest.TestCase):
             self.assertLessEqual(box['h'], hi)
             self.assertLessEqual(box['w'], max_w)
             self.assertGreater(box['top'], 542)
-        # Dotted spectrum row sits right under the wordmark and above the accessory.
-        self.assertGreater(result['sy'], 542)
-        self.assertLess(result['sy'], lf['top'])
-        self.assertLess(result['sy'], lm['top'])
-        self.assertLess(result['sy'], 600)
+        # Spectrum sits below the accessory, clear of wordmark/wings/bow/tie.
         self.assertTrue(result['animDiff'])
         self.assertTrue(result['stillSame'])
         # Spectrum row: 41 colorful rounded bars, dynamic heights up to ~30px;
@@ -416,6 +412,8 @@ class LiveSurface(unittest.TestCase):
         self.assertLessEqual(bars['maxOp'], .97)
         self.assertGreater(bars['sumLoud'], bars['sumQuiet'] * 1.3)
         self.assertAlmostEqual(bars['span'], (41-1)*6.4*(1920/1080)*.92, delta=1)
+        self.assertGreater(result['sy'] - bars['maxH'] / 2, lf['top'] + lf['h'] + 8)
+        self.assertLess(result['sy'] + bars['maxH'] / 2, 830)
         self.assertGreater(result['spectrumLoud'], result['spectrumQuiet'] + 1)
         self.assertLess(result['spectrumLoud'] - result['spectrumQuiet'], 25)
         # Rings are drawn but capped to a faint additive lift.

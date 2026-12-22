@@ -308,7 +308,9 @@ function accessoryLayout(theme,img){
  return {cx:960,cy:top+h/2,w,h,top};
 }
 function spectrumY(theme,img){
- return 540+40;
+ // Sit clear below the accessory (bow bottom ~714 / tie bottom ~766) so bars
+ // never cover the wordmark, wings or accessory.
+ return theme==='male'?540+260:540+206;
 }
 const SPECTRUM={n:41,span:(41-1)*6.4*(1920/1080)*.92/2,bw:4};
 function spectrumBars(time,energy,still){
@@ -327,7 +329,7 @@ function spectrumBars(time,energy,still){
 // Reference spectrum row: 41 rounded bars cycling cyan/violet/pink/pearl
 // (male: ivory/gold), clearly taller near centre and breathing with rms.
 function drawSpectrum(c,theme,time,still,energy,y0){
- y0=y0||580;
+ y0=y0||746;
  const bw=SPECTRUM.bw, bars=spectrumBars(time,energy,still);
  const palette=theme==='male'
    ?[[255,246,224],[248,214,140],[255,252,240],[232,196,106]]
