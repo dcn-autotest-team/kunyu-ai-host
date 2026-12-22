@@ -286,29 +286,33 @@ class LiveSurface(unittest.TestCase):
             }""", [x0, y0, x1, y1])
 
         female_wing = wing_mean()
-        # Premium composition: female bow at (center+7.2%W, center-16%H), no tie below wordmark.
-        female_bow = region_mean(.52, .30, .62, .38)
-        female_tie = region_mean(.485, .58, .515, .66)
+        # Restrained composition: small accessory centred directly below the wordmark.
+        female_center = region_mean(.46, .575, .54, .65)
         female_top = region_mean(.45, .03, .55, .09)
+        female_corner = region_mean(.55, .30, .60, .36)
         p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_m_yunyang',theme:'male'})")
         p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='male'")
         self.assertEqual(canvas.get_attribute('data-voice'), 'zh_xt_m_yunyang')
         male = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
         male_wing = wing_mean()
-        male_bow = region_mean(.52, .30, .62, .38)
-        male_tie = region_mean(.485, .58, .515, .66)
+        male_center = region_mean(.46, .575, .54, .65)
         male_top = region_mean(.45, .03, .55, .09)
+        male_corner = region_mean(.55, .30, .60, .36)
         self.assertNotEqual(female, male)
+        # Soft pearl wings keep only a faint cool/warm tint, never harsh saturation.
         self.assertGreater(female_wing[2], female_wing[0])
         self.assertGreater(male_wing[0], male_wing[2])
-        self.assertGreater(female_bow[0], 120)
-        self.assertGreater(female_bow[0], female_tie[0] + 50)
-        self.assertLess(male_bow[0], female_bow[0] - 40)
-        self.assertGreater(male_tie[0], 120)
-        self.assertGreater(male_tie[0], male_tie[2] + 30)
-        self.assertGreater(male_tie[0], female_tie[0] + 50)
-        self.assertGreater(female_top[2], female_top[0])
-        self.assertGreater(male_top[0], male_top[2])
+        self.assertLess(max(female_wing), 120)
+        self.assertLess(max(male_wing), 120)
+        # Female bow is cool pearl, male tie is champagne gold; both sit below the mark.
+        self.assertGreater(female_center[2], female_center[0])
+        self.assertGreater(male_center[0], male_center[2] + 5)
+        self.assertGreater(female_center[0], male_center[0] + 25)
+        self.assertLess(female_corner[0], 30)
+        self.assertLess(male_corner[0], 30)
+        # Near-black background, not a saturated tinted wash.
+        self.assertLess(female_top[0], 26)
+        self.assertLess(male_top[0], 26)
         # Reduced motion holds one static frame.
         still_a = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
         p.wait_for_timeout(220)
@@ -316,6 +320,149 @@ class LiveSurface(unittest.TestCase):
         self.assertEqual(canvas.get_attribute('data-motion'), 'still')
         self.assertFalse(self.events)
 
+    def test_wing_packets_follow_alpha_and_effects_stay_restrained(self):
+        p = self.pg
+        result = p.evaluate("""async () => {
+          const load = src => new Promise((ok, fail) => {
+            const img = new Image(); img.onload = () => ok(img); img.onerror = fail;
+            img.src = src + '?asset_theme=20261222&motion_fx=20261222';
+          });
+          const [fw, fb, mw, mt, wm] = await Promise.all([
+            load('assets/a924-theme/female-wings.png'), load('assets/a924-theme/female-bow.png'),
+            load('assets/a924-theme/male-wings.png'), load('assets/a924-theme/male-tie.png'),
+            load('assets/a924-theme/kuntai-wordmark.png')]);
+          const G = KunyuA924Geometry;
+          const assets = {'female-wings': fw, 'female-bow': fb, 'male-wings': mw, 'male-tie': mt, wordmark: wm};
+          const geoF = G.wingGeometry(fw), geoM = G.wingGeometry(mw);
+          const alphaSampler = img => {
+            const cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+            const x = cv.getContext('2d'); x.drawImage(img, 0, 0);
+            return (px, py) => x.getImageData(Math.min(cv.width - 1, Math.round(px * cv.width)),
+              Math.min(cv.height - 1, Math.round(py * cv.height)), 1, 1).data[3];
+          };
+          const aF = alphaSampler(fw), aM = alphaSampler(mw);
+          const alphaHits = (geo, sample) => [0.2, 0.4, 0.6, 0.8, 1].map(u => {
+            const pt = G.sampleCurve(geo.centerline, u); return sample(pt[0], pt[1]);
+          });
+          const mk = () => { const c = document.createElement('canvas'); c.width = 960; c.height = 540; return [c, c.getContext('2d')]; };
+          const frame = (o = {}) => { const [c, x] = mk(); const ok = G.draw(x, null,
+            Object.assign({width: 960, height: 540, theme: 'female', assets, rms: .5, time: 1.6}, o));
+            return [c, x, ok]; };
+          const [fa, xa] = frame({time: 1.6}); const [fbt] = frame({time: 3.6});
+          const [s1, sx1] = frame({time: 1.6, reducedMotion: true}); const [s2] = frame({time: 3.6, reducedMotion: true});
+          const mean = (ctx, x0, y0, x1, y1) => {
+            const d = ctx.getImageData(Math.floor(x0 * 960), Math.floor(y0 * 540),
+              Math.max(1, Math.floor((x1 - x0) * 960)), Math.max(1, Math.floor((y1 - y0) * 540))).data;
+            let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i+1] + d[i+2];
+            return s / (d.length / 4 * 3);
+          };
+          const sy = G.spectrumY('female', fb);
+          const [q, qx] = frame({time: 2.0, rms: 0}); const [l, lx] = frame({time: 2.0, rms: 1});
+          const specBand = ctx => mean(ctx, .42, (sy - 12) / 1080, .58, (sy + 12) / 1080);
+          const [r1, rx1] = frame({time: 1.8, rms: .2});
+          const [r0, rx0] = frame({time: 1.8, rms: .2, reducedMotion: true});
+          const barsQ = G.spectrumBars(2.0, 0, false), barsL = G.spectrumBars(2.0, 1, false);
+          const bars = {
+            n: barsL.length,
+            minH: Math.min(...barsL.map(b => b.h)), maxH: Math.max(...barsL.map(b => b.h)),
+            minOp: Math.min(...barsL.map(b => b.opacity)), maxOp: Math.max(...barsL.map(b => b.opacity)),
+            sumQuiet: barsQ.reduce((s, b) => s + b.h, 0), sumLoud: barsL.reduce((s, b) => s + b.h, 0),
+            span: barsL[barsL.length - 1].x - barsL[0].x
+          };
+          return {
+            curve: [geoF.L.centerline.length, geoF.L.edge.length, geoM.R.centerline.length, geoM.R.edge.length],
+            monotonic: geoF.L.centerline[0][0] > geoF.L.centerline[63][0] && geoF.R.centerline[0][0] < geoF.R.centerline[63][0],
+            alphaHitsF: alphaHits(geoF.L, aF), alphaHitsM: alphaHits(geoM.R, aM),
+            sampleEnds: [G.sampleCurve(geoF.L.centerline, 0), G.sampleCurve(geoF.L.centerline, 1)],
+            firstLast: [geoF.L.centerline[0], geoF.L.centerline[63]],
+            layoutF: G.accessoryLayout('female', fb), layoutM: G.accessoryLayout('male', mt), sy,
+            animDiff: fa.toDataURL() !== fbt.toDataURL(), stillSame: s1.toDataURL() === s2.toDataURL(),
+            spectrumQuiet: specBand(qx), spectrumLoud: specBand(lx), bars,
+            ringBand: mean(rx1, .45, .67, .55, .70), ringStillBand: mean(rx0, .45, .67, .55, .70),
+            ok: [xa, sx1]
+          };
+        }""")
+        self.assertEqual(result['curve'], [64, 64, 64, 64])
+        self.assertTrue(result['monotonic'])
+        self.assertTrue(all(a >= 32 for a in result['alphaHitsF']), result['alphaHitsF'])
+        self.assertTrue(all(a >= 32 for a in result['alphaHitsM']), result['alphaHitsM'])
+        for i in (0, 1):
+            self.assertAlmostEqual(result['sampleEnds'][i][0], result['firstLast'][i][0], places=6)
+            self.assertAlmostEqual(result['sampleEnds'][i][1], result['firstLast'][i][1], places=6)
+        lf, lm = result['layoutF'], result['layoutM']
+        # Centred below the mark: bow ~92px high, tie ~150px high at 1080p.
+        for box, lo, hi, max_w in ((lf, 85, 100, 1920 * .15), (lm, 140, 160, 1920 * .04)):
+            self.assertEqual(box['cx'], 960)
+            self.assertGreaterEqual(box['h'], lo)
+            self.assertLessEqual(box['h'], hi)
+            self.assertLessEqual(box['w'], max_w)
+            self.assertGreater(box['top'], 542)
+        # Dotted spectrum row sits right under the wordmark and above the accessory.
+        self.assertGreater(result['sy'], 542)
+        self.assertLess(result['sy'], lf['top'])
+        self.assertLess(result['sy'], lm['top'])
+        self.assertLess(result['sy'], 600)
+        self.assertTrue(result['animDiff'])
+        self.assertTrue(result['stillSame'])
+        # Spectrum row: 48 tiny ticks, <=6px tall, low opacity; rms nudges height.
+        bars = result['bars']
+        self.assertEqual(bars['n'], 48)
+        self.assertGreaterEqual(bars['minH'], 1.5)
+        self.assertGreaterEqual(bars['maxH'], 4)
+        self.assertLessEqual(bars['maxH'], 6.2)
+        self.assertGreaterEqual(bars['minOp'], .27)
+        self.assertLessEqual(bars['maxOp'], .63)
+        self.assertGreater(bars['sumLoud'], bars['sumQuiet'] * 1.3)
+        self.assertAlmostEqual(bars['span'], 1920 * .40, delta=1)
+        self.assertGreater(result['spectrumLoud'], result['spectrumQuiet'] + 1)
+        self.assertLess(result['spectrumLoud'] - result['spectrumQuiet'], 25)
+        # Rings are drawn but capped to a faint additive lift.
+        ring = result['ringBand'] - result['ringStillBand']
+        self.assertGreater(ring, 0.2)
+        self.assertLess(ring, 9)
+        self.assertFalse(self.events)
+
+    def test_preview_animates_and_holds_static_reduced_motion_at_1440_and_390(self):
+        p = self.pg
+        for width, height in ((1440, 900), (390, 844)):
+            p.set_viewport_size({'width': width, 'height': height})
+            html = '''<!DOCTYPE html><meta charset="utf-8"><style>
+              html,body{margin:0;background:#000}
+              #agendaProgrammeStage{position:relative;width:100%;max-width:960px;aspect-ratio:16/9}
+            </style><div id="agendaProgrammeStage"></div>
+            <script src="assets/js/a924-geometry.js"></script>
+            <script data-rehearsal-preview src="assets/js/a924-stage-presenter.js"></script>'''
+            p.route(URL + 'vp-' + str(width),
+                    (lambda body: lambda r: r.fulfill(body=body, content_type='text/html; charset=utf-8'))(html))
+            p.goto(URL + 'vp-' + str(width))
+            p.emulate_media(reduced_motion='no-preference')
+            p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_f_doubao',theme:'female'});"
+                       "KunyuRehearsalWings.show(true)")
+            p.wait_for_selector('#agendaProgrammeStage canvas[data-tai]', timeout=4000)
+            p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.layer==='assets'")
+            a = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+            p.wait_for_timeout(200)
+            b = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+            self.assertNotEqual(a, b, 'preview should animate at %d' % width)
+            p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_m_yunyang',theme:'male'})")
+            p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='male'")
+            male = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+            self.assertNotEqual(a, male)
+            box = p.locator('#agendaProgrammeStage canvas').bounding_box()
+            self.assertGreater(box['width'], 0)
+            self.assertLessEqual(box['width'], 961)
+            p.emulate_media(reduced_motion='reduce')
+            p.wait_for_timeout(160)
+            p.wait_for_selector('#agendaProgrammeStage canvas[data-motion=still]', timeout=4000)
+            s1 = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+            p.wait_for_timeout(250)
+            self.assertEqual(s1, p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()"),
+                             'reduced motion must hold one static frame at %d' % width)
+            p.emulate_media(reduced_motion='no-preference')
+            p.wait_for_timeout(250)
+            self.assertNotEqual(s1, p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()"))
+            p.evaluate("KunyuRehearsalWings.show(false)")
+        self.assertFalse(self.events)
     def _preview(self, path, theme='female', voice='zh_xt_f_doubao'):
         p = self.pg
         html = '''<!DOCTYPE html><meta charset="utf-8"><style>
