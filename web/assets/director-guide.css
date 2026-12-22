@@ -3,7 +3,7 @@
 body[data-guide]{padding-left:0;--dg-max:660px}
 body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding-bottom:150px}
 body[data-guide] header,body[data-guide] .rail,
-body[data-guide] :is(.kon-launcher,.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
+body[data-guide] :is(.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
 #directorGuide [hidden],#directorGuide.dg-full > :not(#guideDevice){display:none!important}
 #directorGuide{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
 #directorGuide :is(.dg-head,.dg-head-tools,.dg-detail-actions,.dg-listen){display:flex;align-items:center;gap:8px}

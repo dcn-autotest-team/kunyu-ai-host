@@ -1,4 +1,8 @@
-"""Click through the real onboarding pages. No remote HTTP, live WS, meeting or microphone."""
+"""Browser contract for the in-context console-next onboarding (#235).
+
+No remote HTTP, live WS, meeting or microphone. Console pages are served from
+the real web/ files with a synthetic idle host/show so the simple desk mounts.
+"""
 import json
 import mimetypes
 import os
@@ -16,18 +20,29 @@ except ImportError:
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 ORIGIN = "https://guide.invalid"
-PAGES = ["index.html", "kickoff.html", "meeting-agenda.html", "console-next.html",
-         "console-next.html", "host.html", "minutes.html"]
+CONSOLE = "console-next.html?rehearsal=1&remote=1"
 LAYER = ".kon-layer:not([hidden])"
 NEXT = ".kon-layer .kon-next"
-TRIAL = ".kon-rehearse"
-REHEARSAL = "console-next.html?rehearsal=1&remote=1"
-PREV = ".kon-layer .kon-prev"
+SKIP = ".kon-layer .kon-skip"
 LAUNCHER = ".kon-launcher"
+RUN = "qa-program"
+MEETING = "qa-meeting"
+PLAN = {"schema": "kunyu-kickoff-plan/1", "cues": [
+    dict(id=key, title=title, kind=kind, minutes=minutes, owner="", content=title + "串词",
+         backup="", topic="", question="", backupQuestion="")
+    for key, title, kind, minutes in [
+        ("opening", "开场致辞", "fixed", 5), ("reserve", "机动", "buffer", 0),
+        ("review", "季度回顾", "human", 15), ("closing", "总结与闭幕", "fixed", 5)]
+]}
+STEPS = [
+    ("#guideNext", "只需要按这个按钮"),
+    ("#guideDetails > summary", "更多操作"),
+    ("#panic", "安全静音"),
+]
 
 
 @unittest.skipUnless(sync_playwright, "requires Playwright")
-class OnboardingClicks(unittest.TestCase):
+class OnboardingNotion(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         pw = sync_playwright().start()
@@ -39,30 +54,64 @@ class OnboardingClicks(unittest.TestCase):
         cls.browser = pw.chromium.launch(executable_path=exe)
         cls.addClassCleanup(cls.browser.close)
 
+    def idle(self):
+        self.host = {"running": False, "brain": None}
+        self.show = {
+            "revision": 17, "lease": None,
+            "program": {"scene": "avatar_live", "data": {}},
+            "preview": {"scene": "avatar_live", "data": {}},
+            "graphic": {"program": None, "preview": None},
+            "display": {"presenter": "a924-glide-b", "bigscreen": False},
+            "captions": {"visible": True, "mode": "all"}, "audio": {"muted": False},
+            "stage": {"online": True, "connected": True, "page": "index.html", "stale": False,
+                      "last_seen_age_sec": 0,
+                      "output_local_muted": False,
+                      "viewport": {"visible": True, "width": 1920, "height": 1080},
+                      "applied_revision": 17},
+            "meeting": {"running": False, "state": "idle", "phase": None, "instance_id": "qa-instance",
+                        "meeting_key": ""},
+            "avatar": {"desired": "disconnected", "conn": "idle", "sessionid": None,
+                       "recording": False, "speaking": False,
+                       "video": {"presented": False, "width": 0, "height": 0, "last_frame_age_ms": 0}},
+        }
+        self.unavailable = False
+
     def route(self, route):
         req = route.request
         path = urlsplit(req.url).path
-        if req.resource_type == "document":
-            self.documents.append(path)
-            if self.on_document:
-                change, self.on_document = self.on_document, None
-                change()
         if not req.url.startswith(self.entry):
             return route.abort()
-        key = path[len(self.prefix) + 1:] or 'index.html'
-        if req.method != "GET":
-            self.writes.append(key)
-            return route.fulfill(status=405, body="")
+        key = path[len(self.prefix) + 1:] or "index.html"
         if req.resource_type == "image":
             return route.fulfill(content_type="image/svg+xml",
                                  body='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="24"/>')
+        if key == "api/show/fixed-cache":
+            return route.fulfill(json={"code": 0, "data": {"state": "ready"}})
+        if key == "api/show/prewarm-agenda":
+            return route.fulfill(json={"code": 0, "data": {"state": "ready"}})
+        if key == "api/show/frame":
+            return route.fulfill(status=204)
+        if key == "api/show/rehearsal-plan":
+            return route.fulfill(status=404, body="")
         if key in ("api/host/status", "api/show/state"):
             if self.unavailable:
                 return route.fulfill(status=503, body="")
             data = self.host if key == "api/host/status" else self.show
             return route.fulfill(json={"code": 0, "data": data})
         if key.startswith("api/"):
-            return route.fulfill(json={"code": 0, "data": []})
+            if req.method != "GET":
+                self.writes.append(key)
+                return route.fulfill(json={"code": 0, "data": {}})
+            data = {
+                "api/avatar": {"avatars": []},
+                "api/show/decks": {"decks": []},
+                "api/host/voices": {"voices": ["zh_meet_f01"], "default": "zh_meet_f01"},
+                "api/programme": {"voice": "zh_meet_f01"},
+                "api/templates": {"templates": [], "count": 0},
+                "api/show/meeting-session": None,
+            }.get(key, [])
+            return route.fulfill(json={"code": 0, "data": data})
+        self.assets.append(key)
         asset = (WEB / key).resolve()
         if WEB not in asset.parents or not asset.is_file() or key == self.blocked:
             return route.fulfill(status=404, body="")
@@ -72,453 +121,267 @@ class OnboardingClicks(unittest.TestCase):
             body = rewrite_text(body, self.prefix, mime, ORIGIN + self.prefix)
         return route.fulfill(content_type=mime, body=body)
 
-    def idle(self):
-        self.host = {"running": False, "brain": None}
-        self.show = {"stage": {"online": True, "connected": True, "stale": False,
-                               "page": "index.html", "last_seen_age_sec": 0, "viewport": {"visible": False}},
-                     "meeting": {"running": False, "state": None, "phase": None},
-                     "program": {"scene": "avatar_live"}, "graphic": {"program": None},
-                     "avatar": {"conn": "idle", "recording": False, "speaking": False},
-                     "display": {"bigscreen": False}}
-        self.unavailable = False
-
-    def start(self, prefix="/kunyu", width=390):
+    def start(self, prefix="", width=390, blocked=""):
         self.touch = width < 600
         self.prefix, self.entry = prefix, ORIGIN + prefix + "/"
         self.idle()
-        self.blocked = ""
-        self.on_document = None
-        self.documents, self.writes, self.errors = [], [], []
+        self.blocked = blocked
+        self.documents, self.writes, self.assets, self.errors = [], [], [], []
         ctx = self.browser.new_context(
             has_touch=self.touch, is_mobile=self.touch,
             viewport={"width": width, "height": {320: 680, 390: 844, 1366: 768}[width]})
         self.addCleanup(ctx.close)
         ctx.route("**/*", self.route)
-        self.stage_sockets = []
-        ctx.route_web_socket("**/*", lambda ws: self.stage_sockets.append(ws)
-                             if urlsplit(ws.url).path.endswith("/api/show/ws") else None)
+        ctx.route_web_socket("**/*", lambda ws: None)
         self.page = p = ctx.new_page()
-        p.set_default_timeout(4000)
+        p.set_default_timeout(5000)
         p.on("pageerror", lambda error: self.errors.append(str(error)))
+        p.on("framenavigated", lambda frame: self.documents.append(urlsplit(frame.url).path)
+             if frame == p.main_frame else None)
         return p
 
     def click(self, selector):
         target = self.page.locator(selector)
         target.tap() if self.touch else target.click()
 
-    def step(self, n, query=""):
-        self.page.locator(LAYER + " .kon-progress", has_text=f"{n} / 7").wait_for()
-        self.assertEqual(self.page.url, self.entry + PAGES[n-1] + query)
-        self.assertTrue(self.page.locator(".kon-card").evaluate("""el => {
-            const hole = document.querySelector('.kon-hole');
-            const r = el.getBoundingClientRect();
-            return !hole.hidden && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
-                [...el.querySelectorAll('button')].every(b => {
-                    const box = b.getBoundingClientRect();
-                    return document.elementFromPoint(box.x + box.width/2, box.y + box.height/2) === b;
-                });
-        }"""))
+    def open_simple_desk(self, query=CONSOLE):
+        p = self.page
+        p.goto(self.entry + query)
+        p.locator("#directorGuide").wait_for()
+        p.locator("#directorGuide #guideNext").wait_for()
+        p.locator(LAUNCHER).wait_for()
+        return p
 
     def assertQuiet(self):
-        self.assertEqual(self.page.locator(LAYER + ", .kon-prompt").count(), 0)
-        self.assertFalse(self.writes)
+        self.assertEqual(self.page.locator(LAYER + ", .kon-prompt, .kon-launcher").count(), 0)
         self.assertFalse(self.errors)
 
-    def test_real_tour_in_both_mounts(self):
+    def assert_step(self, n, anchor, title, anchored=True):
+        p = self.page
+        p.locator(LAYER + " .kon-progress").wait_for()
+        p.wait_for_timeout(260)  # 等挖孔 180ms 过渡落位
+        self.assertEqual(p.locator(LAYER + " .kon-progress").inner_text(), f"{n} / 3")
+        self.assertEqual(p.locator(LAYER + " .kon-title").inner_text(), title)
+        self.assertTrue(p.locator(LAYER + " .kon-body").inner_text().strip())
+        self.assertEqual(p.locator(LAYER + " .kon-skip").inner_text(), "跳过")
+        self.assertEqual(p.locator(LAYER + " " + NEXT.split()[-1]).inner_text(),
+                         "完成" if n == 3 else "下一步")
+        self.assertTrue(p.locator(LAYER + " .kon-card").evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 &&
+                [...el.querySelectorAll('button')].every(b => {
+                    const box = b.getBoundingClientRect();
+                    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === b;
+                });
+        }"""))
+        if anchored:
+            detail = p.locator(LAYER + " .kon-card").evaluate("""(el, sel) => {
+                const anchor = document.querySelector(sel);
+                const hole = document.querySelector('.kon-hole');
+                if (!anchor || hole.hidden) return {ok: false, why: 'missing-or-hidden'};
+                const a = anchor.getBoundingClientRect(), h = hole.getBoundingClientRect();
+                const c = el.getBoundingClientRect();
+                const covers = h.left <= a.left + 1 && h.right >= a.right - 1 &&
+                    h.top <= a.top + 1 && h.bottom >= a.bottom - 1;
+                const overlaps = !(c.right <= h.left || c.left >= h.right || c.bottom <= h.top || c.top >= h.bottom);
+                return {ok: covers && !overlaps, covers, overlaps, anchor: sel,
+                    a: [a.left, a.top, a.right, a.bottom], h: [h.left, h.top, h.right, h.bottom],
+                    c: [c.left, c.top, c.right, c.bottom]};
+            }""", anchor)
+            self.assertTrue(detail["ok"], detail)
+        else:
+            self.assertTrue(p.locator(LAYER + " .kon-hole").evaluate("el => el.hidden"))
+            self.assertTrue(p.locator(LAYER + " .kon-card").evaluate("""el => {
+                const r = el.getBoundingClientRect();
+                return Math.abs((r.left + r.right) / 2 - innerWidth / 2) < innerWidth * 0.25 &&
+                    r.top >= -1 && r.bottom <= innerHeight + 1;
+            }"""))
+
+    def test_three_anchored_steps_on_simple_desk(self):
         for width in (320, 390, 1366):
             for prefix in ("", "/kunyu"):
                 with self.subTest(width=width, prefix=prefix):
                     p = self.start(prefix, width)
-                    p.goto(self.entry + PAGES[0])
-                    self.click(".kon-prompt .kon-tour")
-                    self.step(1)
-                    previous = 1
-                    for n in (2, 3, 4, 5, 6, 7, 6, 5, 6, 7):
-                        self.click(PREV if n < previous else NEXT)
-                        self.step(n)
-                        previous = n
-                    self.click(NEXT)
-                    p.wait_for_url(self.entry + PAGES[0])
+                    self.open_simple_desk()
+                    before = list(self.documents)
+                    self.click(LAUNCHER)
+                    for i, (anchor, title) in enumerate(STEPS, start=1):
+                        self.assert_step(i, anchor, title)
+                        self.assertNotIn("会议未确认空闲", p.locator(LAYER).inner_text())
+                        if i == 1:
+                            p.keyboard.press("Tab")
+                            self.assertEqual(p.locator(LAYER + " .kon-skip").evaluate("el => el === document.activeElement"), True)
+                        self.click(NEXT)
+                    p.locator(LAYER).wait_for(state="hidden")
+                    self.assertEqual(self.documents, before)
+                    self.assertEqual(p.url, self.entry + CONSOLE)
+                    self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).done"))
+                    self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"))
                     p.locator(LAUNCHER).wait_for()
-                    self.assertQuiet()
-                    self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v1).done"))
-                    self.assertTrue(all(path.startswith(prefix + "/") for path in self.documents))
+                    self.assertFalse(self.errors)
                     p.context.close()
 
-    def test_rehearsal_shortcuts_are_explicit_and_do_not_start_a_meeting(self):
-        for step, width, prefix in ((0, 320, "/kunyu"), (1, 390, ""), (3, 390, "/kunyu"), (7, 1366, "/kunyu")):
-            with self.subTest(step=step):
-                p = self.start(prefix, width)
-                p.goto(self.entry + PAGES[0] + "?test=1#local")
-                if step:
-                    self.click(LAUNCHER)
-                    self.step_after_home(step)
-                trial = p.locator(TRIAL)
-                trial.wait_for()
-                self.assertEqual(trial.inner_text(), "去本机彩排")
-                self.assertTrue(trial.evaluate("""el => {
-                    const b = el.getBoundingClientRect();
-                    return b.width >= 44 && b.height >= 44 && b.left >= 0 && b.right <= innerWidth &&
-                        b.top >= 0 && b.bottom <= innerHeight &&
-                        document.elementFromPoint(b.x + b.width/2, b.y + b.height/2) === el;
-                }"""))
-                if step == 1:
-                    self.assertTrue(trial.evaluate("el => el === document.activeElement"))
-                    p.keyboard.press("Enter")
-                else:
-                    self.click(TRIAL)
-                p.wait_for_url(self.entry + REHEARSAL)
-                p.locator("#directorGuide #guideNext").wait_for()
-                self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"))
-                self.assertQuiet()
-                p.go_back()
-                p.locator(LAUNCHER).wait_for()
-                self.assertQuiet()
-                p.context.close()
-
-    def step_after_home(self, end):
-        self.page.locator(LAYER + " .kon-progress", has_text="1 / 7").wait_for()
-        for i in range(2, end + 1):
-            self.click(NEXT)
-            self.step(i)
-
-    def test_rehearsal_rechecks_and_deep_link_exit(self):
-        p = self.start()
-        for query in ("?role=display", "?role=viewer", "?viewer=1"):
-            p.goto(self.entry + PAGES[0] + query)
-            self.click(LAUNCHER)
-            p.locator(LAUNCHER, has_text="当前页不适用").wait_for()
-            self.assertQuiet()
-        p.goto(self.entry + PAGES[0])
+    def test_skip_escape_replay_and_legacy_v1(self):
+        p = self.start(width=1366)
+        self.open_simple_desk()
         self.click(LAUNCHER)
-        self.step(1)
-        self.host["running"] = True
-        self.click(TRIAL)
-        p.locator(LAUNCHER, has_text="会议未确认空闲").wait_for()
-        self.assertEqual(p.url, self.entry + PAGES[0])
-        self.assertQuiet()
-        self.idle()
-        url = self.entry + PAGES[-1] + "#local"
-        p.goto(url)
+        self.assert_step(1, *STEPS[0])
+        self.click(SKIP)
+        p.locator(LAYER).wait_for(state="hidden")
+        self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).done"))
         self.click(LAUNCHER)
-        p.locator(LAYER + " .kon-progress", has_text="7 / 7").wait_for()
-        self.click(NEXT)
-        self.assertEqual(p.url, url)
-        self.assertQuiet()
-
-    def test_dismiss_reload_and_legacy_active(self):
-        p = self.start()
-        p.goto(self.entry + PAGES[0])
-        self.click(".kon-prompt .kon-skip")
+        self.assert_step(1, *STEPS[0])
+        p.keyboard.press("Escape")
+        p.locator(LAYER).wait_for(state="hidden")
+        self.assertTrue(p.locator(LAUNCHER).is_visible())
+        # Manual replay works even after completion and for a v1-completed user.
+        p.evaluate("localStorage.setItem('kunyu_onboarding_v1', JSON.stringify({done: true, prompted: true}))")
+        p.evaluate("localStorage.removeItem('kunyu_onboarding_v2')")
         p.reload()
-        p.wait_for_timeout(850)
-        self.assertQuiet()
-        p.evaluate("sessionStorage.setItem('kunyu_onboarding_active', '1')")
-        self.host["running"] = True
-        p.goto(self.entry + PAGES[1])
-        p.locator(LAUNCHER).wait_for()
-        self.assertQuiet()
-        self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"))
-        self.host["running"] = False
+        p.locator("#directorGuide #guideNext").wait_for()
         self.click(LAUNCHER)
-        self.step(2)
-        p.reload()
-        p.locator(LAUNCHER).wait_for()
-        self.assertQuiet()
+        self.assert_step(1, *STEPS[0])
+        p.keyboard.press("Escape")
+        p.locator(LAYER).wait_for(state="hidden")
+        self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).done"))
+        self.assertFalse(self.errors)
+        p.context.close()
 
-    def test_button_and_next_recheck_the_authorities(self):
-        p = self.start()
-        url = self.entry + PAGES[1]
-        for case, label in (("host", "会议未确认空闲"), ("closing", "会议未确认空闲"),
-                            ("missing", "会议未确认空闲"), ("meeting", "会议未确认空闲"),
-                            ("screen", "大屏已开启"), ("visible", "大屏已开启"),
-                            ("unknown", "大屏未确认"), ("stale", "大屏未确认"),
-                            ("partial", "大屏未确认"), ("no-display", "大屏未确认"),
-                            ("other-screen", "大屏未确认"), ("unknown-age", "大屏未确认"),
-                            ("missing-phase", "会议未确认空闲"), ("missing-scene", "播出状态未确认"),
-                            ("missing-graphic", "播出状态未确认"), ("missing-avatar", "播出状态未确认"),
-                            ("speaking", "正在播出"), ("recording", "正在播出"),
-                            ("blackout", "正在播出"),
-                            ("outage", "状态未确认")):
+    def test_manual_open_works_when_meeting_busy_or_state_unknown(self):
+        for case in ("busy", "unavailable", "projecting"):
             with self.subTest(case=case):
-                self.idle()
-                p.goto(url)
-                self.click(LAUNCHER)
-                self.step(2)
-                if case == "host":
-                    self.host["running"] = True
-                elif case == "closing":
-                    self.host["brain"] = {"state": "closing"}
-                elif case == "missing":
-                    self.show["meeting"] = {}
-                elif case == "meeting":
-                    self.show["meeting"]["running"] = True
-                elif case == "screen":
+                p = self.start(width=1366)
+                if case == "busy":
+                    self.host = {"running": True, "brain": {"state": "discussing"}}
+                    self.show["meeting"].update({"running": True, "state": "discussing"})
+                    self.show["program"] = {"scene": "avatar_live", "data": {}}
+                elif case == "projecting":
                     self.show["display"]["bigscreen"] = True
-                elif case == "visible":
+                    self.show["program"] = {"scene": "blackout", "data": {}}
                     self.show["stage"]["viewport"]["visible"] = True
-                elif case == "unknown":
-                    self.show["stage"]["viewport"] = None
-                elif case == "stale":
-                    self.show["stage"]["stale"] = True
-                elif case == "partial":
-                    del self.show["stage"]["stale"]
-                elif case == "no-display":
-                    del self.show["display"]
-                elif case == "other-screen":
-                    self.show["stage"]["page"] = "viewer"
-                elif case == "unknown-age":
-                    self.show["stage"]["last_seen_age_sec"] = None
-                elif case == "missing-phase":
-                    del self.show["meeting"]["phase"]
-                elif case == "missing-scene":
-                    del self.show["program"]
-                elif case == "missing-graphic":
-                    del self.show["graphic"]["program"]
-                elif case == "missing-avatar":
-                    del self.show["avatar"]["speaking"]
-                elif case in ("speaking", "recording"):
-                    self.show["avatar"][case] = True
-                elif case == "blackout":
-                    self.show["program"] = {"scene": "blackout"}
                 else:
                     self.unavailable = True
+                p.goto(self.entry + CONSOLE)
+                p.locator(LAUNCHER).wait_for()
+                self.click(LAUNCHER)
+                self.assert_step(1, *STEPS[0])
+                text = p.locator(LAYER).inner_text()
+                for phrase in ("会议未确认空闲", "当前页不适用", "状态未确认", "大屏未确认"):
+                    self.assertNotIn(phrase, text)
                 self.click(NEXT)
-                p.locator(LAUNCHER, has_text=label).wait_for()
-                self.assertEqual(p.url, url)
-                self.assertQuiet()
-                self.click(LAUNCHER)
-                p.locator(LAUNCHER, has_text=label).wait_for()
-                self.assertQuiet()
-
-    def test_home_own_stage_viewport_opens_guide(self):
-        # 首页自己就是舞台页：stage.page=index.html 时 viewport.visible=true 只是
-        # “这个窗口没被最小化”，不能当成“在别处投屏”而把引导锁死（#355）。
-        for width in (390, 1366):
-            with self.subTest(width=width):
-                p = self.start(width=width)
-                self.show["stage"]["viewport"]["visible"] = True
-                p.goto(self.entry + PAGES[0])
-                p.locator(".kon-prompt").wait_for()
-                self.click(".kon-prompt .kon-tour")
-                self.step(1)
-                self.assertTrue(p.evaluate("""() => {
-                    const h = document.querySelector('.site-header').getBoundingClientRect();
-                    const hole = document.querySelector('.kon-hole').getBoundingClientRect();
-                    // 挖孔必须落在首页页头上（全宽页头左右会被夹到窗口内）。
-                    return Math.abs(hole.top - Math.max(6, h.top - 6)) < 1.5 &&
-                        Math.abs(hole.left - Math.max(6, h.left - 6)) < 1.5;
-                }"""))
+                self.assert_step(2, *STEPS[1])
+                self.click(NEXT)
+                self.assert_step(3, *STEPS[2])
                 p.keyboard.press("Escape")
-                self.assertQuiet()
-                self.click(LAUNCHER)
-                self.step(1)
-                p.keyboard.press("Tab")
-                self.assertTrue(p.locator(".kon-skip").evaluate("el=>el===document.activeElement"))
-                self.click(".kon-skip")
-                self.assertQuiet()
-                # 编导台确实开了大屏：仍然拦。
-                self.show["display"]["bigscreen"] = True
-                self.click(LAUNCHER)
-                p.locator(LAUNCHER, has_text="大屏已开启").wait_for()
-                self.assertQuiet()
-                # 带基线/彩排参数的首页不算普通首页。
-                p.goto(self.entry + PAGES[0] + "?baseline=1")
-                self.click(LAUNCHER)
-                p.locator(LAUNCHER, has_text="当前页不适用").wait_for()
+                p.locator(LAYER).wait_for(state="hidden")
+                self.assertFalse(self.errors)
+                p.context.close()
+
+    def test_full_desk_uses_centered_fallback_without_crashing(self):
+        p = self.start(width=1366)
+        self.open_simple_desk()
+        self.click("#guideDetails > summary")
+        self.click("#guideAdvanced")
+        p.locator("#directorGuide.dg-full").wait_for(state="attached")
+        p.locator("#guideAdvanced").wait_for()
+        p.locator(LAUNCHER).wait_for()
+        self.assertTrue(p.locator(LAUNCHER).evaluate("el => el.getBoundingClientRect().width > 2"))
+        self.click(LAUNCHER)
+        self.assert_step(1, *STEPS[0], anchored=False)
+        self.click(NEXT)
+        self.assert_step(2, *STEPS[1], anchored=False)
+        self.click(NEXT)
+        panic_visible = p.locator("#panic").evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return r.width > 2 && r.height > 2;
+        }""")
+        self.assert_step(3, *STEPS[2], anchored=panic_visible)
+        self.click(NEXT)
+        p.locator(LAYER).wait_for(state="hidden")
+        self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).done"))
+        self.assertFalse(self.errors)
+        p.context.close()
+
+    def test_auto_prompt_only_on_index_first_visit_and_safe_idle(self):
+        p = self.start(width=1366)
+        p.goto(self.entry + "index.html")
+        p.locator(".kon-prompt").wait_for()
+        self.assertEqual(p.locator(LAUNCHER).count(), 0)
+        self.assertIn("新手引导", p.locator(".kon-prompt").inner_text())
+        self.click(".kon-prompt .kon-ack")
+        p.locator(".kon-prompt").wait_for(state="detached")
+        p.reload()
+        p.wait_for_timeout(900)
+        self.assertQuiet()
+        self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).prompted"))
+        p.context.close()
+
+        # 会议进行中、投屏中、全屏或彩排参数：不自动提示。
+        for case in ("meeting", "bigscreen", "rehearsal", "fullscreen", "display"):
+            with self.subTest(case=case):
+                p = self.start(width=1366)
+                if case == "meeting":
+                    self.host = {"running": True, "brain": {"state": "discussing"}}
+                    self.show["meeting"].update({"running": True, "state": "discussing"})
+                elif case == "bigscreen":
+                    self.show["display"]["bigscreen"] = True
+                query = "index.html?rehearsal=1" if case == "rehearsal" else "index.html"
+                p.goto(self.entry + query)
+                if case == "fullscreen":
+                    p.evaluate("document.documentElement.requestFullscreen()")
+                    p.wait_for_timeout(200)
+                    if not p.evaluate("!!document.fullscreenElement"):
+                        p.context.close()
+                        continue
+                if case == "display":
+                    p.goto(self.entry + "index.html?role=display")
+                p.wait_for_timeout(1000)
                 self.assertQuiet()
                 p.context.close()
 
-    def test_status_changes_during_navigation_do_not_resume_or_replay(self):
-        p = self.start()
-        dest = self.entry + PAGES[2]
-        for case, label in (("live", "会议未确认空闲"), ("unknown", "大屏未确认"),
-                            ("screen", "大屏已开启"), ("outage", "状态未确认")):
-            with self.subTest(case=case):
-                self.idle()
-                p.goto(self.entry + PAGES[1])
-                self.click(LAUNCHER)
-                self.step(2)
-
-                def change():
-                    if case == "live":
-                        self.show["meeting"]["running"] = True
-                    elif case == "unknown":
-                        self.show["stage"] = {}
-                    elif case == "screen":
-                        self.show["stage"]["viewport"]["visible"] = True
-                    else:
-                        self.unavailable = True
-
-                self.on_document = change
-                self.click(NEXT)
-                p.wait_for_url(dest)
-                p.locator(LAUNCHER, has_text=label).wait_for()
-                self.assertQuiet()
-                self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"))
-                self.idle()
-                p.reload()
-                p.locator(LAUNCHER).wait_for()
-                self.assertQuiet()
-
-    def test_unregistered_display_is_manual_only(self):
-        p = self.start()
-        self.show["stage"] = {"online": False, "connected": False, "stale": False,
-                              "page": None, "last_seen_age_sec": None, "viewport": None}
-        p.goto(self.entry + PAGES[0])
-        p.locator(LAUNCHER).wait_for()
-        p.wait_for_timeout(950)
-        self.assertQuiet()
-        self.click(LAUNCHER)
-        self.step(1)
-        self.click(NEXT)
-        self.step(2)
-        del self.show["avatar"]["recording"]
-        self.click(NEXT)
-        p.locator(LAUNCHER, has_text="播出状态未确认").wait_for()
-        self.assertQuiet()
-        self.show["avatar"]["recording"] = False
-        self.click(LAUNCHER)
-        self.step(2)
-        self.show["stage"]["last_seen_age_sec"] = 1  # Disconnect does not mean output stopped.
-        self.click(NEXT)
-        p.locator(LAUNCHER, has_text="大屏未确认").wait_for()
-        self.assertQuiet()
-
-    def test_prompt_race_live_events_and_history(self):
-        p = self.start()
-        p.goto(self.entry)
-        p.locator(LAUNCHER).wait_for()
-        self.host["running"] = True
-        p.wait_for_timeout(950)
-        self.assertQuiet()
-        self.idle()
-        for event in ("document.body.classList.add('directed-projection')",
-                      "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))",
-                      "window.dispatchEvent(new CustomEvent('kunyu-show-meeting-state',{detail:{running:true}}))"):
-            p.goto(self.entry + PAGES[1])
-            self.click(LAUNCHER)
-            self.step(2)
-            p.evaluate(event)
-            p.locator(LAYER).wait_for(state="hidden")
-            self.assertQuiet()
-        p.goto(self.entry + PAGES[1])
-        self.click(LAUNCHER)
-        self.step(2)
-        self.click(NEXT)
-        self.step(3)
-        p.go_back()
-        p.locator(LAUNCHER).wait_for()
-        self.assertQuiet()
-
-    def test_flagged_pages_and_failed_resources(self):
-        p = self.start()
-        for query in ("?baseline=1", "?rehearsal=1", "?director_screen=1", "?program_output=1"):
-            with self.subTest(query=query):
-                p.goto(self.entry + PAGES[1] + query)
-                if query.startswith(("?baseline", "?rehearsal")):
-                    self.click(LAUNCHER)
-                    p.locator(LAUNCHER, has_text="当前页不适用").wait_for()
-                else:
-                    self.assertEqual(p.locator(LAUNCHER).count(), 0)
-                self.assertQuiet()
-        for asset in ("assets/onboarding.css", "assets/js/onboarding.js"):
-            self.blocked = asset
-            p.goto(self.entry + PAGES[1])
-            p.locator("#kunyuThemeToggle").wait_for()
-            p.wait_for_timeout(200)
-            self.assertEqual(p.locator(LAUNCHER).count(), 0)
-            self.assertQuiet()
-
-    def test_stale_handoffs_keyboard_and_recheck(self):
-        p = self.start()
-        p.goto(self.entry + PAGES[1])
-        for spec in ("{step:1, path:location.pathname, at:Date.now()-31000}",
-                     "{step:1, path:'/kickoff.html', at:Date.now()}",
-                     "{step:4, path:location.pathname, at:Date.now()}", "'legacy'"):
-            p.evaluate("sessionStorage.kunyu_onboarding_active = JSON.stringify(" + spec + ")")
-            p.goto(self.entry + PAGES[1])
-            p.locator(LAUNCHER).wait_for()
-            self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"))
-            self.assertQuiet()
-        self.click(LAUNCHER)
-        self.step(2)
-        p.keyboard.press("Tab")
-        self.assertTrue(p.locator(".kon-skip").evaluate("el=>el===document.activeElement"))
-        p.keyboard.press("Escape")
-        self.assertQuiet()
-        self.click(LAUNCHER)
-        self.step(2)
-        self.host["running"] = True
-        p.locator(LAYER).wait_for(state="hidden", timeout=5500)
-        self.assertQuiet()
-
-    def test_fullscreen_and_embedded_stage_do_not_resume(self):
+        # 首页自己就是舞台页时，本窗 viewport.visible 不等于别处投屏（#355）。
         p = self.start(width=1366)
-        p.goto(self.entry + PAGES[0])
-        p.locator(LAUNCHER).wait_for()
-        p.evaluate("document.documentElement.requestFullscreen()")
-        p.wait_for_timeout(950)
-        self.assertTrue(p.evaluate("!!document.fullscreenElement"))
-        self.assertQuiet()
-        p.evaluate("document.exitFullscreen()")
-        p.goto(self.entry + PAGES[1])
-        p.evaluate("""() => {
-            sessionStorage.kunyu_onboarding_active = '1';
-            const frame = document.createElement('iframe');
-            frame.src = 'index.html?director_screen=1';
-            document.body.appendChild(frame);
-        }""")
-        frame = p.frame_locator('iframe[src*="director_screen"]')
-        frame.locator(".site-header").wait_for(state="attached")
-        p.wait_for_timeout(950)
-        self.assertEqual(frame.locator(".kon-launcher, .kon-layer, .kon-prompt").count(), 0)
-        self.assertEqual(p.evaluate("sessionStorage.getItem('kunyu_onboarding_active')"), "1")
-        self.assertQuiet()
+        self.show["stage"]["viewport"]["visible"] = True
+        p.goto(self.entry + "index.html")
+        p.locator(".kon-prompt").wait_for()
+        self.assertEqual(p.locator(LAUNCHER).count(), 0)
+        p.context.close()
 
-    def test_live_overlays_take_precedence_immediately(self):
-        p = self.start()
-        p.goto(self.entry + PAGES[0])
-        for name in ("guestStandby", "showBlackout", "showQaCard", "meetingPhaseOverlay",
-                     "stageDeckPage", "showLowerThird", "bigscreen"):
-            with self.subTest(name=name):
-                self.click(LAUNCHER)
-                self.step(1)
-                p.evaluate("id => document.getElementById(id).hidden = false", name)
-                p.locator(LAYER).wait_for(state="hidden", timeout=700)
-                self.assertQuiet()
-                p.evaluate("id => document.getElementById(id).hidden = true", name)
+    def test_launcher_only_on_console_and_fail_safe_assets(self):
+        p = self.start(width=1366)
+        for page in ("kickoff.html", "meeting-agenda.html", "host.html", "minutes.html", "index.html"):
+            with self.subTest(page=page):
+                self.assets.clear()
+                p.goto(self.entry + page)
+                p.wait_for_timeout(350)
+                self.assertEqual(p.locator(LAUNCHER).count(), 0)
+                self.assertEqual(p.locator(".kon-layer").count(), 0)
+                if page != "index.html":
+                    self.assertFalse(any("onboarding" in a for a in self.assets), page)
+                self.assertFalse(self.errors)
+        for blocked in ("assets/js/onboarding.js", "assets/onboarding.css"):
+            with self.subTest(blocked=blocked):
+                p.context.close()
+                p = self.start(width=1366, blocked=blocked)
+                p.goto(self.entry + CONSOLE)
+                p.locator("#directorGuide #guideNext").wait_for()
+                p.wait_for_timeout(350)
+                self.assertEqual(p.locator(LAUNCHER).count(), 0)
+                self.assertEqual(p.locator(".kon-layer").count(), 0)
+                self.assertEqual(p.locator(".kon-prompt").count(), 0)
+                self.assertTrue(p.locator("#directorGuide #guideNext").is_visible())
+                self.assertFalse(self.errors)
+        p.context.close()
 
-    def test_ordinary_home_never_jumps_to_rehearsal_during_blackout(self):
-        p = self.start()
-        p.goto(self.entry + PAGES[0])
-        self.click(LAUNCHER)
-        self.step(1)
-        self.show["program"] = {"scene": "blackout"}
-        self.click(TRIAL)
-        p.locator(LAUNCHER, has_text="正在播出").wait_for()
-        self.assertEqual(p.url, self.entry + PAGES[0])
-        self.assertQuiet()
+    def test_auto_prompt_closes_when_live_state_starts(self):
+        p = self.start(width=1366)
+        p.goto(self.entry + "index.html")
+        p.locator(".kon-prompt").wait_for()
+        p.evaluate("document.body.classList.add('directed-projection')")
+        p.locator(".kon-prompt").wait_for(state="detached")
+        self.assertFalse(self.errors)
+        p.context.close()
 
-    def test_real_stage_events_dismiss_the_guide(self):
-        for prefix in ("", "/kunyu"):
-            p = self.start(prefix)
-            for scene, overlay in (("holding", "guestStandby"), ("emergency_line", "guestStandby"),
-                                   ("blackout", "showBlackout"), ("qa_card", "showQaCard")):
-                with self.subTest(prefix=prefix, scene=scene):
-                    self.stage_sockets.clear()
-                    # 普通首页延后显示旧黑场。明确的播出页才需要看见黑场并立即让位。
-                    query = "?show_control=1" if scene == "blackout" else ""
-                    p.goto(self.entry + PAGES[0] + query)
-                    self.click(LAUNCHER)
-                    self.step(1, query)
-                    self.assertTrue(self.stage_sockets)
-                    self.stage_sockets[-1].send(json.dumps({"type": "state", "data": {
-                        "revision": 2, "meeting": {"running": False, "state": "idle"},
-                        "program": {"scene": scene, "data": {"title": "Test", "question": "Test?"}},
-                        "display": {"bigscreen": False},
-                    }}))
-                    p.locator("#" + overlay + ":not([hidden])").wait_for()
-                    p.locator(LAYER).wait_for(state="hidden", timeout=700)
-                    self.assertQuiet()
-            p.context.close()
+
+if __name__ == "__main__":
+    unittest.main()
