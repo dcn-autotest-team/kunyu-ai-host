@@ -170,6 +170,34 @@ class RehearsalPlanStore:
             return None
         return record
 
+    def _latest_sync(self) -> Optional[Dict[str, Any]]:
+        """最新保存的一份节目单（按 updated_at，再按文件 mtime）。损坏文件跳过。"""
+        try:
+            paths = list(self.root.glob("*.json"))
+        except OSError:
+            return None
+        best: Optional[Dict[str, Any]] = None
+        best_key = None
+        for path in paths:
+            rid = path.stem
+            if not valid_rundown_id(rid):
+                continue
+            try:
+                record = self._load_sync(rid)
+                mtime = path.stat().st_mtime
+            except (PlanCorrupt, OSError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            key = (str(record.get("updated_at") or ""), float(mtime))
+            if best_key is None or key > best_key:
+                best, best_key = record, key
+        return best
+
+    async def latest(self) -> Optional[Dict[str, Any]]:
+        async with self._lock:
+            return await asyncio.to_thread(self._latest_sync)
+
     async def save(self, *, rundown_id: str, meeting_key: str, actor: str,
                    version: int, plan: Dict[str, Any]) -> Dict[str, Any]:
         """CAS on version; returns the new record or raises PlanConflict/PlanCorrupt."""
@@ -251,6 +279,17 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
         if not authorized(request):
             return _unauthorized()
         rundown_id = request.query.get("rundown_id", "")
+        if not rundown_id and request.query.get("latest") in ("1", "true"):
+            try:
+                record = await store.latest()
+            except OSError:
+                logger.warning("[REHEARSAL] latest plan read failed", exc_info=True)
+                return _unavailable()
+            if record is None:
+                return _no_store({"plan": None, "version": 0})
+            logger.info("[REHEARSAL] latest plan read rundown=%s version=%s",
+                        record.get("rundown_id"), record.get("version"))
+            return _no_store({"plan": record, "version": record["version"]})
         if not valid_rundown_id(rundown_id):
             return _bad_request("rundown_id 缺失或不合法（1-64 位字母数字 ._: -）。")
         meeting_key = request.query.get("meeting_key")
