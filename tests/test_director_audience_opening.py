@@ -23,6 +23,26 @@ window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accep
  server_muted:false,output_local_muted:false,muted:a.muted})};
 </script>"""
 
+LOWBAND = """<script>
+window.name='kunyu-flow-stage';
+const test=JSON.parse(localStorage.getItem('qa-lowband'));
+// Headless Chromium may report both tabs visible. Model the visibility signal
+// separately from the real AudioContext and injected relay timestamps.
+Object.defineProperty(document,'hidden',{value:test.background});
+const ctx=new AudioContext();
+(test.paused?ctx.suspend():ctx.resume()).then(()=>{
+window.ShowAgent={status:()=>({
+ page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
+ viewport:{visible:!document.hidden,width:innerWidth,height:innerHeight},
+ applied_revision:17,conn:'connected',sessionid:'qa-stage',
+ server_muted:false,output_local_muted:false,muted:false,
+ lowband:{active:true,frame_at:Date.now()-test.frameAge,frame_source:'render',
+          audio_at:Date.now()-test.audioAge,audio_packets:10,audio_connected:true,
+          audio_running:ctx.state==='running'}
+})};
+});
+</script>"""
+
 FALLBACK = """<title>旧版回退页</title><script>
 window.name='kunyu-flow-stage';window.StageControl={};
 window.__kunyuShowAgentLoad={state:'legacy',src:'/assets/js/show-agent.js',at:Date.now(),attempt:1,reason:'show_agent_load_failed'};
@@ -70,7 +90,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
             source=(WEB/'index.html').read_text()
             source=re.sub(r'<script\b[^>]*>[\s\S]*?</script>', '', source,flags=re.I)
             source=re.sub(r'<link\b[^>]*>','',source,flags=re.I)
-            source=source.rsplit('</body>',1)[0]+STAGE+'</body></html>'
+            source=source.rsplit('</body>',1)[0]+getattr(self,'stage_script',STAGE)+'</body></html>'
             await route.fulfill(content_type='text/html',body=source)
         self.stage_route=stage
         await self.show.context.route('**/kunyu/index.html*',stage)
@@ -91,6 +111,68 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.show.context.pages),2)
         self.assertEqual(await self.page.locator('#localStage').count(),0)
         self.assertTrue(await p.locator('#audio').evaluate('a=>!a.paused&&a.currentTime>0&&!a.muted'))
+    async def lowband(self, *, background=True, frame_age=80, audio_age=80, paused=False):
+        self.stage_script=LOWBAND
+        await self.page.evaluate("test=>localStorage.setItem('qa-lowband',JSON.stringify(test))",
+            dict(background=background,frameAge=frame_age,audioAge=audio_age,paused=paused))
+        original=self.show.state
+        def state():
+            s=original()
+            s['stage']['mode']='lowband'
+            s['stage']['viewport']['visible']=not background
+            s['avatar']['video']['presented']=False
+            return s
+        self.show.state=state
+        await self.page.evaluate('KunyuRehearsal.freshState()')
+        async with self.show.context.expect_page() as opened:
+            await self.show.click('#guideNext','开始会议')
+        p=await opened.value
+        await p.wait_for_url('**/kunyu/index.html?show_control=1&*',wait_until='domcontentloaded')
+        if background:await self.page.bring_to_front()
+        self.assertEqual(await p.evaluate('document.hidden'),background)
+        self.show.allow_opening.set()
+        if paused or max(frame_age,audio_age)>1800:
+            reason='声音尚未播放' if paused else '没有新画面' if frame_age>1800 else '音频断流'
+            await expect(self.page.locator('#guideStatus')).to_contain_text(reason)
+            await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=19000)
+            await expect(self.page.locator('#guideNext')).to_be_enabled()
+            self.assertEqual(self.show.writes,[])
+        else:
+            await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+            self.assertEqual(self.show.writes,[('POST',START,'')])
+
+    async def test_lowband_background(self):
+        await self.lowband()
+
+    async def test_lowband_foreground(self):
+        await self.lowband(background=False)
+
+    async def test_lowband_stale_frame(self):
+        await self.lowband(frame_age=4000)
+
+    async def test_lowband_stale_audio(self):
+        await self.lowband(audio_age=4000)
+
+    async def test_lowband_suspended_audio(self):
+        await self.lowband(paused=True)
+
+    async def test_webrtc_waits_for_first_frame_without_reposting(self):
+        reads=[]
+        async def late_frame(route):
+            if route.request.method=='GET':
+                reads.append(route.request.url)
+                if len(reads)==1:
+                    return await route.fulfill(json=dict(code=0,data=dict(
+                        supported=True,ready=False,reason='no_frame_source')))
+            await route.fallback()
+        await self.page.route('**/'+START+'?*',late_frame)
+        self.show.allow_opening.set()
+        await self.open()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=14000)
+        self.assertEqual(len(reads),2)
+        self.assertEqual(reads[0],reads[1])
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+
     async def test_blocked_popup(self):
         await self.page.evaluate('window.open=()=>null')
         await self.show.click('#guideNext')

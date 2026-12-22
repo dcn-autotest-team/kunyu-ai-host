@@ -941,6 +941,39 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["captions"]["recent"][0]["text"], "各位来宾，大家好。")
 
     # ─── 监看音频 ─────────────────────────────────────────────────
+    async def test_background_receipt_only_for_current_unmuted_rundown(self):
+        ws = await self._stage()
+        snap = self.state.snapshot()
+        rev = snap["revision"]
+        status = {"viewport": {"visible": False, "width": 1280, "height": 720},
+                  "applied_revision": rev, "output_local_muted": False}
+        ack = {"type": "rundown_applied", "revision": rev}
+        task = asyncio.create_task(self.bridge.push_confirmed_output(snap))
+        self.assertNotIn("confirm_rundown", await ws.receive_json(timeout=2))
+        await ws.send_json({"type": "status", "data": status})
+        await ws.send_json(ack)
+        # A following visible receipt, not the background one, must win.
+        await ws.send_json({"type": "output_applied", "revision": rev})
+        self.assertNotIn("background", await task)
+
+        task = asyncio.create_task(self.bridge.push_confirmed_rundown(snap))
+        self.assertTrue((await ws.receive_json(timeout=2))["confirm_rundown"])
+        await ws.send_json({"type": "status", "data": dict(status, output_local_muted=True)})
+        await ws.send_json(ack)
+        await ws.send_json({"type": "status", "data": status})
+        await ws.send_json(dict(ack, revision=rev+1))
+        # A caption on the ordered socket is a barrier for all previous messages.
+        await ws.send_json({"type": "caption", "data": {"speaker": "主持", "text": "检查", "final": True}})
+        for _ in range(100):
+            if self.state.snapshot()["captions"]["recent"]:
+                break
+            await asyncio.sleep(.01)
+        self.assertTrue(self.state.snapshot()["captions"]["recent"])
+        self.assertFalse(task.done())
+        await ws.send_json(ack)
+        result = await task
+        self.assertTrue(result["background"] and result["acked"])
+
     async def test_monitor_changes_cannot_start_a_weaker_presenter_receipt(self):
         stage = await self._stage()
         frame = dict(self.state.snapshot(), confirm_presenter=True)

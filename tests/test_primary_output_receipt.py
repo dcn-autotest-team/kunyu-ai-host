@@ -46,9 +46,19 @@ class PrimaryOutputReceipt(unittest.IsolatedAsyncioTestCase):
             "layout":"full","title":"年会","text":"年会","compose_deck_preview":True,"pages":2,"page":1})
         return await self.command("graphic_take", {})
 
-    async def test_normal_title_and_decoded_deck_acknowledged(self):
+    async def test_lower_third_without_live_picture_is_not_acknowledged(self):
         await self.open_stage()
-        title = await self.command("program_set",{"scene":"lower_third","data":{"name":"开场"},"confirm":True})
+        with patch("server.show_routes.ACK_TIMEOUT_SEC", .75):
+            result = await self.command("program_set", {
+                "scene": "lower_third", "data": {"name": "开场"}, "confirm": True})
+        self.assertTrue(result["ack"]["delivered"])
+        self.assertFalse(result["ack"]["acked"])
+        self.assertTrue(result["degraded"])
+
+    async def test_title_card_and_decoded_deck_acknowledged(self):
+        await self.open_stage()
+        title = await self.command("program_set", {
+            "scene": "lower_third", "data": {"name": "开场", "note": "kunyu:title-card"}, "confirm": True})
         self.assertTrue(title["ack"]["acked"])
         await self.page.locator("#showLowerName").wait_for(state="visible")
         deck = await self.deck()

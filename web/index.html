@@ -3073,6 +3073,7 @@ let _lowAudio = {active: false, connected: false, ws: null, ctx: null, meta: nul
 function startLowAudio() {
     if (_lowAudio.active) return;
     _lowAudio.active = true;
+    _lowAudio.packets = _lowAudio.lastPacketAt = 0;
     _lowAudio.retry = 0;
     connectLowAudio();
 }
@@ -3181,6 +3182,7 @@ window.__kunyuLowbandEvidence = () => ({
     frame_ws: _frameFallback.wsOpen,
     audio_active: _lowAudio.active,
     audio_connected: _lowAudio.connected,
+    audio_running: _lowAudio.ctx?.state === 'running',
     audio_at: _lowAudio.lastPacketAt,
     audio_packets: _lowAudio.packets,
 });
@@ -3290,6 +3292,7 @@ function startFrameFallback() {
     _frameFallback.video = video;
     _frameFallback.lastTs = 0;
     _frameFallback.lastFrameAt = 0;
+    _frameFallback.frameWallAt = 0;
     _frameFallback.misses = 0;
     _frameFallback.source = '';
     _frameFallback.fps = 0;
@@ -3372,6 +3375,7 @@ function frameFallbackPoll() {
             bitmap.close?.();
             _frameFallback.lastTs = ts;
             _frameFallback.lastFrameAt = performance.now();
+            _frameFallback.frameWallAt = Date.now();
         })
         .catch(() => {})
         .finally(() => {
@@ -3410,7 +3414,7 @@ function stageHasProgrammePixels(video) {
         video.videoWidth > 2 && video.videoHeight > 2 &&
         !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
 }
-// Hidden documents cannot claim a compositor receipt. For opening only,
+// Hidden documents cannot claim a compositor receipt. For meeting cues,
 // measure fresh decoded frames on the same active video/stream/connection.
 let stageOpeningDecode = null;
 function retireStageOpeningDecode() {
@@ -6840,7 +6844,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261221-lowband&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1';
+    var show = '/assets/js/show-agent.js?v=20261221-lowband&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1';
     if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
     if (forced === '1') {
         load(show);

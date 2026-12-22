@@ -53,6 +53,7 @@
     let pending = false, safetyWrite = null;
     let pollTimer = null;
     let renewTimer = null;
+    let departed = false;
     let stateRequest = null;
 
     // 编导令牌未配置时，服务端对 /api/show/meeting-session 回 403 director_auth_required。
@@ -660,12 +661,14 @@
         pollTimer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL_MS);
         clearInterval(renewTimer);
         renewTimer = setInterval(() => {
-            if (document.hidden || !status().writable || pending) return;
+            // A background director still owns the room. Never acquire or resume
+            // here. The server rejects expired leases and any intervening handoff.
+            if (departed || !status().writable || pending) return;
             command('lease_renew', {ttl_sec: LEASE_TTL_SEC}).catch(() => {});
         }, RENEW_MS);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
-        window.addEventListener('pagehide', dropLock);
-        window.addEventListener('pageshow', () => refresh().catch(() => {}));
+        window.addEventListener('pagehide', () => { departed = true; dropLock(); });
+        window.addEventListener('pageshow', () => { departed = false; refresh().catch(() => {}); });
         window.addEventListener('online', () => refresh().catch(() => {}));
         // Navigation sends no release, acquisition or media command. A closed
         // controller still expires under the existing server TTL.

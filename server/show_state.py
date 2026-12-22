@@ -2015,6 +2015,8 @@ class ShowState:
             on_air = (action in {"rundown_take", "take", "rollback", "program_set", "graphic_take", "deck_back"} or
                       (action in {"graphic_page", "graphic_clear"} and _text(args.get("target"), 20).lower() != "preview"))
             receipt = getattr(deliver, "push_confirmed_output", None)
+            if action == "rundown_take":
+                receipt = getattr(deliver, "push_confirmed_rundown", receipt)
             if on_air and callable(receipt):
                 ack_meta = await receipt(snapshot)
                 degraded = not (ack_meta["delivered"] and ack_meta["acked"] and not ack_meta["error"])
