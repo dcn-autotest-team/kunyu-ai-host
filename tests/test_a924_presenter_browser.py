@@ -46,6 +46,10 @@ class LiveSurface(unittest.TestCase):
         if not name: return r.fulfill(body=HTML,content_type='text/html; charset=utf-8')
         if name in ('assets/js/a924-stage-presenter.js','assets/js/a924-geometry.js'):
             return r.fulfill(path=ROOT/'web'/name,content_type='application/javascript; charset=utf-8')
+        if name.startswith('assets/a924-theme/'):
+            if getattr(self,'missing_theme',False) or name in getattr(self,'missing_theme_files',set()):
+                return r.fulfill(status=404,body='')
+            return r.fulfill(path=ROOT/'web'/name,content_type='image/png')
         if name=='assets/a924-kuntai.jpg':
             if getattr(self,'missing_art',False):return r.fulfill(status=404,body='')
             return r.fulfill(path=ROOT/'web'/name,content_type='image/jpeg')
@@ -57,8 +61,7 @@ class LiveSurface(unittest.TestCase):
         raise AssertionError(name)
     def ready(self):
         self.pg.wait_for_function("KunyuStagePresenter.ready('a924-glide-b')",timeout=4000)
-        if not getattr(self,'missing_art',False):
-            self.pg.wait_for_selector('.a924-programme-plane[data-tai]',timeout=4000)
+        self.pg.wait_for_selector('.a924-programme-plane[data-tai]',timeout=4000)
 
     def test_direct_programme_frame_confirms_and_feeds_the_director_monitor(self):
         p=self.pg
@@ -99,7 +102,7 @@ class LiveSurface(unittest.TestCase):
         self.assertFalse(self.events)
 
     def test_brand_load_failure_keeps_the_selected_static_poster(self):
-        self.missing_art=True
+        self.missing_art=self.missing_theme=True
         p=self.pg;p.emulate_media(reduced_motion='reduce')
         with p.expect_response("**/a924-kuntai.jpg*") as image:
             p.evaluate("apply()")
@@ -110,7 +113,7 @@ class LiveSurface(unittest.TestCase):
         self.assertFalse(self.events)
 
     def test_both_art_assets_missing_do_not_mask_the_video_or_ack(self):
-        self.missing_art=self.missing_poster=True
+        self.missing_art=self.missing_poster=self.missing_theme=True
         p=self.pg
         with p.expect_response("**/a924-stage-poster.webp*") as image:
             p.evaluate("apply()")
@@ -148,40 +151,43 @@ class LiveSurface(unittest.TestCase):
               a.onpause=()=>KunyuRehearsalWings.phase('idle');
               document.querySelector('button').onclick=()=>{a.volume=.06;a.play()};
               KunyuRehearsalWings.show(true);
-              const halo=c=>{
+              const wavePeak=c=>{
           const w=c.width,h=c.height,k=Math.min(w/1920,h/1080);
-          const x=Math.floor(w/2), y=Math.round(h/2+(6+100)*k);
-          const px=c.getContext('2d').getImageData(x-1,y,3,Math.max(1,Math.round(93*k))).data;
+          const y=Math.round(h*.745);
+          const x0=Math.floor(w/2-400*k), x1=Math.ceil(w/2+400*k);
+          const py0=Math.max(0,y-Math.round(40*k)), py1=Math.min(h,y+Math.round(40*k));
+          const px=c.getContext('2d').getImageData(x0,py0,x1-x0,Math.max(1,py1-py0)).data;
           let peak=0;
           for(let i=0;i<px.length;i+=4)peak=Math.max(peak,px[i+1]);
           return peak;
         };
-              window.light=()=>halo(document.querySelector('canvas'));
+              window.light=()=>wavePeak(document.querySelector('canvas'));
             </script>'''.replace('CLIP',base64.b64encode(buf.getvalue()).decode('ascii'))
         p.route(URL+'rehearse',lambda r:r.fulfill(body=html,content_type='text/html; charset=utf-8'))
         p.goto(URL+'rehearse')
         p.wait_for_selector('canvas[data-tai][data-motion=still]')
+        p.wait_for_function("document.querySelector('canvas').dataset.layer==='assets'")
         quiet=p.evaluate('window.light()')
-        self.assertGreater(quiet,6)
-        self.assertLess(quiet,27)
+        self.assertGreater(quiet,30)
+        self.assertLess(quiet,140)
         p.get_by_role('button',name='开始彩排').click()
-        p.wait_for_function('a.currentTime>.4 && window.light()>=29',timeout=5000)
+        p.wait_for_function('a.currentTime>.4 && window.light()>=85',timeout=5000)
         low=p.evaluate('window.light()')
         p.evaluate('a.volume=1')
-        p.wait_for_function('window.light()>53',timeout=4000)
-        self.assertGreater(p.evaluate('window.light()'),low+12)
+        p.wait_for_function('window.light()>180',timeout=4000)
+        self.assertGreater(p.evaluate('window.light()'),low+30)
         p.evaluate('a.muted=true')
-        p.wait_for_function('window.light()<27',timeout=3000)
+        p.wait_for_function('window.light()<140',timeout=3000)
         p.evaluate('a.muted=false')
-        p.wait_for_function('window.light()>53',timeout=3000)
+        p.wait_for_function('window.light()>180',timeout=3000)
         p.emulate_media(reduced_motion='reduce')
         p.wait_for_selector('canvas[data-motion=still]')
-        self.assertLess(p.evaluate('window.light()'),27)
+        self.assertLess(p.evaluate('window.light()'),140)
         p.emulate_media(reduced_motion='no-preference')
-        p.wait_for_function('window.light()>53',timeout=3000)
+        p.wait_for_function('window.light()>180',timeout=3000)
         p.evaluate('a.pause()')
         p.wait_for_selector('canvas[data-motion=still]')
-        self.assertLess(p.evaluate('window.light()'),27)
+        self.assertLess(p.evaluate('window.light()'),140)
         self.assertEqual(p.evaluate('[playStarts,extras]'),[1,0])
         self.assertFalse(self.events)
 
@@ -255,6 +261,7 @@ class LiveSurface(unittest.TestCase):
                    "KunyuRehearsalWings.show(true)")
         p.wait_for_selector('#agendaProgrammeStage canvas[data-tai]', timeout=4000)
         p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='female'")
+        p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.layer==='assets'")
         canvas = p.locator('#agendaProgrammeStage canvas')
         self.assertEqual(canvas.get_attribute('data-voice'), 'zh_xt_f_doubao')
         female = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
@@ -267,13 +274,104 @@ class LiveSurface(unittest.TestCase):
               let r=0,g=0,b=0,n=0; for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}
               return [r/n,g/n,b/n];
             }""")
+
+        def region_mean(x0, y0, x1, y1):
+            return p.evaluate("""([x0,y0,x1,y1]) => {
+              const c=document.querySelector('#agendaProgrammeStage canvas'),x=c.getContext('2d');
+              const d=x.getImageData(Math.floor(c.width*x0),Math.floor(c.height*y0),
+                                     Math.max(1,Math.floor(c.width*(x1-x0))),
+                                     Math.max(1,Math.floor(c.height*(y1-y0)))).data;
+              let r=0,g=0,b=0,n=0; for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}
+              return [r/n,g/n,b/n];
+            }""", [x0, y0, x1, y1])
+
         female_wing = wing_mean()
+        # Premium composition: female bow at (center+7.2%W, center-16%H), no tie below wordmark.
+        female_bow = region_mean(.52, .30, .62, .38)
+        female_tie = region_mean(.485, .58, .515, .66)
+        female_top = region_mean(.45, .03, .55, .09)
         p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_m_yunyang',theme:'male'})")
         p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='male'")
         self.assertEqual(canvas.get_attribute('data-voice'), 'zh_xt_m_yunyang')
         male = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
         male_wing = wing_mean()
+        male_bow = region_mean(.52, .30, .62, .38)
+        male_tie = region_mean(.485, .58, .515, .66)
+        male_top = region_mean(.45, .03, .55, .09)
         self.assertNotEqual(female, male)
         self.assertGreater(female_wing[2], female_wing[0])
         self.assertGreater(male_wing[0], male_wing[2])
+        self.assertGreater(female_bow[0], 120)
+        self.assertGreater(female_bow[0], female_tie[0] + 50)
+        self.assertLess(male_bow[0], female_bow[0] - 40)
+        self.assertGreater(male_tie[0], 120)
+        self.assertGreater(male_tie[0], male_tie[2] + 30)
+        self.assertGreater(male_tie[0], female_tie[0] + 50)
+        self.assertGreater(female_top[2], female_top[0])
+        self.assertGreater(male_top[0], male_top[2])
+        # Reduced motion holds one static frame.
+        still_a = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+        p.wait_for_timeout(220)
+        self.assertEqual(still_a, p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()"))
+        self.assertEqual(canvas.get_attribute('data-motion'), 'still')
+        self.assertFalse(self.events)
+
+    def _preview(self, path, theme='female', voice='zh_xt_f_doubao'):
+        p = self.pg
+        html = '''<!DOCTYPE html><meta charset="utf-8"><style>
+          body{margin:0}#agendaProgrammeStage{position:relative;width:960px;height:540px}
+        </style><div id="agendaProgrammeStage"></div>
+        <script src="assets/js/a924-geometry.js"></script>
+        <script data-rehearsal-preview src="assets/js/a924-stage-presenter.js"></script>'''
+        p.route(URL + path, lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
+        p.goto(URL + path)
+        p.emulate_media(reduced_motion='reduce')
+        p.evaluate("([theme,voice]) => {KunyuRehearsalWings.theme({voice,theme});KunyuRehearsalWings.show(true)}",
+                   [theme, voice])
+        return p
+
+    def test_theme_asset_failure_falls_back_to_vector_art(self):
+        self.missing_theme = True
+        p = self._preview('fallback-theme')
+        p.wait_for_selector('#agendaProgrammeStage canvas[data-tai]', timeout=5000)
+        p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.layer==='vector'")
+        canvas = p.locator('#agendaProgrammeStage canvas')
+        self.assertIsNone(canvas.get_attribute('data-still-fallback'))
+        self.assertGreater(p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL().length"), 3000)
+        self.assertFalse(self.events)
+
+    def test_missing_main_art_still_uses_premium_theme_assets(self):
+        self.missing_art = True
+        p = self._preview('assets-only')
+        p.wait_for_selector('#agendaProgrammeStage canvas[data-tai]', timeout=5000)
+        p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.layer==='assets'")
+        self.assertTrue(p.evaluate("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='female'"))
+        self.assertFalse(self.events)
+
+    def test_geometry_asset_layer_requires_theme_wings_and_accessory(self):
+        p = self.pg
+        result = p.evaluate("""async () => {
+          const load = src => new Promise((ok, fail) => {
+            const img = new Image(); img.onload = () => ok(img); img.onerror = fail;
+            img.src = src + '?asset_theme=20261222';
+          });
+          const [fw, fb, mw, mt, wm] = await Promise.all([
+            load('assets/a924-theme/female-wings.png'), load('assets/a924-theme/female-bow.png'),
+            load('assets/a924-theme/male-wings.png'), load('assets/a924-theme/male-tie.png'),
+            load('assets/a924-theme/kuntai-wordmark.png')]);
+          const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+          const x = c.getContext('2d');
+          const assets = {'female-wings': fw, 'female-bow': fb, 'male-wings': mw, 'male-tie': mt, wordmark: wm};
+          const okFemale = KunyuA924Geometry.draw(x, null, {width: 640, height: 360, theme: 'female', reducedMotion: true, assets});
+          const female = c.toDataURL();
+          const okMale = KunyuA924Geometry.draw(x, null, {width: 640, height: 360, theme: 'male', reducedMotion: true, assets});
+          const male = c.toDataURL();
+          return {okFemale, okMale, different: female !== male,
+            fallback: KunyuA924Geometry.draw(x, null, {width: 640, height: 360, theme: 'female', reducedMotion: true,
+              assets: {'female-wings': fw, wordmark: wm}})};
+        }""")
+        self.assertTrue(result['okFemale'])
+        self.assertTrue(result['okMale'])
+        self.assertTrue(result['different'])
+        self.assertFalse(result['fallback'])
         self.assertFalse(self.events)
