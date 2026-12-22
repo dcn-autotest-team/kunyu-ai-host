@@ -91,6 +91,38 @@
   // Read existing programme audio only. No microphone, AudioContext, media rerouting,
   // or extra playback. Missing/suspended sources leave the halo at its neutral height.
   let meter=null, rehearsalAudio=null, rehearsalClip=null;
+  const BAND_FREQS=[120,250,450,800,1400,2400,3800];
+  function bandsFromWindow(data,offset,count,rate){
+    const n=Math.min(count,512);
+    if(!data||n<128||!rate)return null;
+    const step=Math.max(1,Math.floor(count/n));
+    let sumW=0;
+    for(let i=0;i<n;i++)sumW+=0.5-0.5*Math.cos(2*Math.PI*i/(n-1));
+    if(!(sumW>0))return null;
+    const out=[];
+    for(const f of BAND_FREQS){
+      if(f>=rate*.46){out.push(0);continue}
+      const coeff=2*Math.cos(2*Math.PI*f/rate);
+      let s1=0,s2=0;
+      for(let i=0;i<n;i++){
+        const w=0.5-0.5*Math.cos(2*Math.PI*i/(n-1));
+        const s0=(data[offset+i*step]||0)*w+s1*coeff-s2;
+        s2=s1;s1=s0;
+      }
+      const power=Math.max(0,s1*s1+s2*s2-s1*s2*coeff);
+      const amp=2*Math.sqrt(power)/sumW;
+      out.push(Math.min(1,Math.pow(amp*6,.5)));
+    }
+    return out;
+  }
+  function smoothBands(prev,next){
+    const out=new Array(next.length);
+    for(let i=0;i<next.length;i++){
+      const p=prev&&prev.length===next.length?prev[i]:0, v=next[i];
+      out[i]=v>p?p+(v-p)*.6:p+(v-p)*.18;
+    }
+    return out;
+  }
   // Firefox may have neither an audio TrackProcessor nor a safe captureStream.
   // Read a short RMS window from the WAV already returned for this rehearsal,
   // timed to actual playback. No second fetch, decoder graph, device or play().
@@ -111,7 +143,7 @@
            view.getUint16(p+12,true)!==channels*2)return;
       }else if(tag===0x64617461 && rate){
         const start=p,end=p+length, stride=channels*2;
-        return time=>{
+        const readLevelAt=time=>{
           const at=start+Math.floor(time*rate)*stride;
           const until=Math.min(end,at+Math.ceil(.025*rate)*stride);
           if(!Number.isFinite(at)||at<start||at>=end)return 0;
@@ -122,6 +154,20 @@
           }
           return n?Math.sqrt(sum/n):0;
         };
+        readLevelAt.bands=time=>{
+          const n=Math.min(512,Math.ceil(.032*rate));
+          const at0=start+Math.floor(time*rate)*stride;
+          if(!Number.isFinite(at0)||at0<start||at0>=end)return null;
+          const samples=new Float32Array(n);
+          let got=0;
+          for(let i=0;i<n;i++){
+            const pos=at0+i*stride;
+            if(pos+2>end)break;
+            samples[i]=view.getInt16(pos,true)/32768;got++;
+          }
+          return got>=128?bandsFromWindow(samples,0,got,rate):null;
+        };
+        return readLevelAt;
       }
       p+=length+(length&1);
     }
@@ -151,7 +197,7 @@
         const m=meter;
         if(rehearsalClip.size<=12*1024*1024 && rehearsalClip.arrayBuffer)
           rehearsalClip.arrayBuffer().then(bytes=>{
-            if(meter===m)m.atTime=waveMeter(bytes);
+            if(meter===m){const wm=waveMeter(bytes);if(wm){m.atTime=wm;m.atBands=wm.bands;}}
           }).catch(()=>{ /* Audio playback remains independent of the visual meter. */ });
         return 0;
       }
@@ -165,9 +211,16 @@
       }catch(_){/* Firefox/Safari or a restricted browser: use RTC levels if available. */}
     }
     const m=meter;
-    if(m.atTime)return m.atTime(element.currentTime)*element.volume;
+    if(m.atTime){
+      const lvl=m.atTime(element.currentTime)*element.volume;
+      const raw=m.atBands?m.atBands(element.currentTime):null;
+      m.bandsNow=raw?smoothBands(m.bandsNow,raw):null;
+      m.bandsAt=raw?performance.now():0;
+      return lvl;
+    }
     if(!m.track||m.track.readyState!=='live'||!m.track.enabled||m.track.muted)return 0;
     if(!m.reader){
+      m.bandsAt=0;
       if(rehearsalAudio)return 0;
       try{
         const peer=(typeof pc!=='undefined'&&pc)||(typeof displayPc!=='undefined'&&displayPc);
@@ -192,6 +245,9 @@
             for(const sample of m.data)sum+=sample*sample;
           }
           m.level=Math.sqrt(sum/(count*channels));m.at=performance.now();
+          m.rate=audio.sampleRate||m.rate||16000;
+          const rawBands=bandsFromWindow(m.data,0,count,m.rate);
+          if(rawBands){m.bandsNow=smoothBands(m.bandsNow,rawBands);m.bandsAt=m.at;}
         }finally{audio?.close()}
       }).catch(()=>{m.reader?.cancel().catch(()=>{});m.reader=null;m.level=0}).finally(()=>{m.pending=false});
     }
@@ -206,6 +262,7 @@
     if(!force&&last&&now-last<(ambient?FRAME_MS:15)){request();return}
     const dt=last?(now-last)/1000:0;last=now;
     const rms=phase==='reply'?readLevel(now):0;
+    const bands=(phase==='reply'&&meter?.bandsNow&&now-(meter.bandsAt||0)<180)?meter.bandsNow:null;
     const shot=step(phase,geometry.normalize(rms),dt);
     const level=Math.round(shot.level*256)/256;
     const theme=previewTheme||themeOf(lastState),voice=previewVoice||voiceOf(lastState);
@@ -215,7 +272,7 @@
     if(force||liveFx||paintLevel!==level||paintTheme!==theme||paintVoice!==voice){
       force=false;paintLevel=level;paintTheme=theme;paintVoice=voice;
       const width=canvas.width,height=canvas.height;
-      const opts={width,height,rms:level,reducedMotion:reduce.matches,voice,theme,time:now/1000,assets};
+      const opts={width,height,rms:level,bands,reducedMotion:reduce.matches,voice,theme,time:now/1000,assets};
       const ready=geometry.draw(ctx,art,opts);
       const fallback=!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
       animatable=ready;

@@ -62,7 +62,7 @@ function assetLayer(theme,assets){
 }
 // --- Light ring, wing packet and spectrum effects (ported from the motion demos).
 // All geometry is in the 1920x1080 design space and scaled by the draw() matrix.
-const K=1920/1080, WING_WIDTH=1920*.80, WORDMARK_W=1920*.12, WORDMARK_Y=540-22;
+const K=1920/1080, WING_WIDTH=1920*.80, WORDMARK_W=1920*.135, WORDMARK_Y=540-22;
 const FX_PAL={
  female:[[107,232,255],[183,140,255],[255,134,208],[255,255,255]],
  male:[[246,220,160],[222,184,110],[255,245,220],[200,154,82]]
@@ -213,11 +213,12 @@ function drawCoreGlow(c,theme,time,still,energy){
 function drawRings(c,theme,time,still,energy){
  if(still)return;
  const pal=FX_PAL[theme], period=6.4;
+ const resp=.55+.65*min(1.2,max(0,energy));
  c.save();c.globalCompositeOperation='lighter';
  for(let k=0;k<3;k++){
    const p=((time/period)+k/3)%1;
    const r=118+(.43*1920-118)*p;
-   const op=min(.085,.10*min(1,p*4)*pow(1-p,.5))*(.9+.1*min(1,energy));
+   const op=min(.12,.14*min(1,p*4)*pow(1-p,.5))*resp;
    const col=palCol(pal,(.55+.25*p)%.999);
    c.strokeStyle=rgba(col,op);
    c.lineWidth=2;
@@ -312,33 +313,49 @@ function spectrumY(theme,img){
  // never cover the wordmark, wings or accessory.
  return theme==='male'?540+260:540+206;
 }
-const SPECTRUM={n:41,span:(41-1)*6.4*(1920/1080)*.92/2,bw:4};
-function spectrumBars(time,energy,still){
+const SPECTRUM={n:41,span:(41-1)*12/2,bw:5};
+const BAND_GRID=7;
+function bandAt(bands,p){
+ const x=max(0,min(1,p))*(bands.length-1), i=Math.floor(x), f=x-i;
+ return (bands[i]||0)+( (bands[min(bands.length-1,i+1)]||0) - (bands[i]||0))*f;
+}
+function spectrumBars(time,energy,still,bands){
  const lvl=still?.18:max(.18,min(1.0,energy)), out=[];
+ const live=!still&&Array.isArray(bands)&&bands.length>=3&&energy>.02;
  for(let k=0;k<SPECTRUM.n;k++){
-   const t=k/(SPECTRUM.n-1), edge=pow(sin(PI*t),.9);
-   const wv=.55+.45*sin(time*5.2+k*.38)+.25*sin(time*8.8+k*.38*1.7);
-   out.push({
-     x:960-SPECTRUM.span+2*SPECTRUM.span*t,
-     h:2+max(0,wv)*lvl*edge*(12.5*(1920/1080)*.74),
-     edge,opacity:.30+.65*edge
-   });
+   const t=k/(SPECTRUM.n-1), edge=pow(sin(PI*t),1.1);
+   let h;
+   if(live){
+     const p=Math.abs(t*2-1);
+     const bv=bandAt(bands,p);
+     const shimmer=.92+.08*sin(time*9.5+k*.9);
+     h=2+edge*(2+26*min(1,bv)*shimmer)*max(.35,min(1,lvl*2.2));
+   }else{
+     const wv=.55+.45*sin(time*5.2+k*.38)+.25*sin(time*8.8+k*.38*1.7);
+     h=2+max(0,wv)*lvl*edge*(18*(1920/1080)*.74);
+   }
+   if(edge<.16)h=min(h,2+8*edge/.16);
+   out.push({x:960-SPECTRUM.span+2*SPECTRUM.span*t,h,edge,opacity:.30+.65*edge});
  }
  return out;
 }
-// Reference spectrum row: 41 rounded bars cycling cyan/violet/pink/pearl
-// (male: ivory/gold), clearly taller near centre and breathing with rms.
-function drawSpectrum(c,theme,time,still,energy,y0){
+// 41 rounded bars under the accessory: real 7-band speech energy when
+// available (low bands centred, high bands tapering to dots at the ends),
+// multi-phase fallback when only a scalar level exists.
+function drawSpectrum(c,theme,time,still,energy,y0,bands){
  y0=y0||746;
- const bw=SPECTRUM.bw, bars=spectrumBars(time,energy,still);
- const palette=theme==='male'
-   ?[[255,246,224],[248,214,140],[255,252,240],[232,196,106]]
-   :[[125,240,255],[201,162,255],[255,150,216],[255,242,251]];
+ const bw=SPECTRUM.bw, bars=spectrumBars(time,energy,still,bands);
+ const palF=[[125,240,255],[201,162,255],[255,150,216],[255,242,251]];
  c.save();c.globalCompositeOperation='lighter';c.lineCap='round';c.lineWidth=bw;
  for(let k=0;k<bars.length;k++){
-   const bar=bars[k], col=palette[Math.floor(k/3)%palette.length];
+   const bar=bars[k], t=k/(bars.length-1);
+   let col;
+   if(theme==='male'){
+     const g=1-Math.abs(t*2-1);
+     col=[Math.round(255-7*g),Math.round(246-32*g),Math.round(224-84*g)];
+   }else col=palF[Math.floor(k/3)%palF.length];
    c.strokeStyle=rgba(col,bar.opacity);
-   if(bar.h<=bw){
+   if(bar.h<=bw+1){
      c.fillStyle=rgba(col,bar.opacity);
      c.beginPath();c.arc(bar.x,y0,bw/2,0,PI*2);c.fill();
    }else{
@@ -670,7 +687,7 @@ function draw(c,art,o={}){
     if(theme==='male') drawAssetTie(c,o.assets,time,still,a); else drawAssetBow(c,o.assets,time,still,a);
     const accImg=o.assets[theme==='male'?'male-tie':'female-bow'];
     drawRings(c,theme,time,still,energy);
-    drawSpectrum(c,theme,time,still,energy,spectrumY(theme,accImg));
+    drawSpectrum(c,theme,time,still,energy,spectrumY(theme,accImg),o.bands);
     // Asset themes use only the restrained dotted spectrum row (no bottom waveform).
   }else{
     drawHalo(c,theme,r,.15+.85*max(a,warm*.82),a,warm,still,time);
@@ -678,7 +695,7 @@ function draw(c,art,o={}){
     drawLogo(c,art);
     if(theme==='male') drawTie(c,time,still,a); else drawBow(c,time,still,a);
     drawRings(c,theme,time,still,energy);
-    drawSpectrum(c,theme,time,still,energy,590);
+    drawSpectrum(c,theme,time,still,energy,590,o.bands);
     drawWave(c,theme,a,warm,still,time);
   }
   c.restore();
