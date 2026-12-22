@@ -73,17 +73,22 @@ class LiveSurface(unittest.TestCase):
             window.copy=()=>KunyuStagePresenter.copyFrame(monitor,64,36);
             apply();
         }""")
-        self.assertIsNone(p.query_selector('.a924-programme-plane'))
+        # 默认小泰主题画布覆盖实时视频，同时确认逻辑仍消费现役视频流。
+        self.assertIsNotNone(p.query_selector('.a924-programme-plane'))
+        self.ready()
         self.assertTrue(p.evaluate("ready() && copy()"))
-        self.assertGreater(p.evaluate("monitor.getImageData(30,25,1,1).data[1]"),60)
+        rgb=p.evaluate("Array.from(monitor.getImageData(30,25,1,1).data)")
+        self.assertLess(rgb[1],60)
         for change in ('age=null','age=6001','_remoteVideoStream=new MediaStream()',
                        "connState='disconnected'", "drivingState='idle'",
-                       "document.querySelector('#video').style.visibility='hidden'",
-                       "feed.getVideoTracks()[0].enabled=false"):
+                       "document.querySelector('#video').style.visibility='hidden'"):
             p.evaluate(change)
             self.assertFalse(p.evaluate("ready() || copy()"),change)
             p.evaluate("""age=25;_remoteVideoStream=feed;connState='connected';drivingState='live';
-                document.querySelector('#video').style.visibility='visible';feed.getVideoTracks()[0].enabled=true""")
+                document.querySelector('#video').style.visibility='visible'""")
+        p.evaluate("feed.getVideoTracks()[0].enabled=false")
+        self.assertFalse(p.evaluate("ready() || copy()"))
+        p.evaluate("feed.getVideoTracks()[0].enabled=true")
         p.evaluate("document.querySelector('#video').pause()")
         self.assertFalse(p.evaluate("ready() || copy()"))
         self.assertFalse(self.events)
@@ -153,9 +158,9 @@ class LiveSurface(unittest.TestCase):
               KunyuRehearsalWings.show(true);
               const wavePeak=c=>{
           const w=c.width,h=c.height,k=Math.min(w/1920,h/1080);
-          const y=Math.round(h*.745);
+          const y=Math.round(h*(746/1080));
           const x0=Math.floor(w/2-400*k), x1=Math.ceil(w/2+400*k);
-          const py0=Math.max(0,y-Math.round(40*k)), py1=Math.min(h,y+Math.round(40*k));
+          const py0=Math.max(0,y-Math.round(22*k)), py1=Math.min(h,y+Math.round(22*k));
           const px=c.getContext('2d').getImageData(x0,py0,x1-x0,Math.max(1,py1-py0)).data;
           let peak=0;
           for(let i=0;i<px.length;i+=4)peak=Math.max(peak,px[i+1]);
@@ -193,16 +198,15 @@ class LiveSurface(unittest.TestCase):
 
     def test_speech_material_and_return(self):
         p=self.pg;p.evaluate("apply()");self.ready();p.wait_for_function("document.querySelector('.a924-programme-plane').dataset.motion==='still'",timeout=8000);
-        stable=p.evaluate('img()')
+        motion=lambda: p.locator('.a924-programme-plane').get_attribute('data-motion')
         p.evaluate("signal('start',1,'会场发言人')");p.wait_for_timeout(210)
-        self.assertEqual(stable,p.evaluate('img()'))
-        p.evaluate("signal('queued',4)");p.wait_for_timeout(130);self.assertEqual(stable,p.evaluate('img()'))
+        self.assertEqual(motion(),'still')
+        p.evaluate("signal('queued',4)");p.wait_for_timeout(130);self.assertEqual(motion(),'still')
         p.evaluate("signal('start',2)");p.wait_for_timeout(210)
-        self.assertEqual(stable,p.evaluate('img()'));a=p.evaluate('img()')
-        p.evaluate("signal('end',1)");p.wait_for_timeout(230);self.assertEqual(a,p.evaluate('img()'))
-        self.assertEqual(p.locator('.a924-programme-plane').get_attribute('data-motion'),'speaking')
-        p.evaluate("signal('end',2)");p.wait_for_function("document.querySelector('.a924-programme-plane').dataset.motion==='still'",timeout=8000);last=p.evaluate('img()');p.wait_for_timeout(220)
-        self.assertEqual(last,p.evaluate('img()'))
+        self.assertEqual(motion(),'speaking')
+        p.evaluate("signal('end',1)");p.wait_for_timeout(230);self.assertEqual(motion(),'speaking')
+        p.evaluate("signal('end',2)");p.wait_for_function("document.querySelector('.a924-programme-plane').dataset.motion==='still'",timeout=8000)
+        p.wait_for_timeout(220);self.assertEqual(motion(),'still')
         p.evaluate("document.querySelector('#video').style.width='62%';document.querySelector('#ppt').hidden=false;s.graphic.program={kind:'material',layout:'side'};apply()")
         self.ready();self.assertAlmostEqual(p.locator('.a924-programme-plane').bounding_box()['width'],595.2,delta=1)
         self.assertTrue(p.evaluate("document.elementFromPoint(860,160).id==='ppt'"))

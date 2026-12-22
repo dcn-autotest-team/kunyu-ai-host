@@ -334,7 +334,7 @@ function spectrumBars(time,energy,still,bands){
      h=2+max(0,wv)*lvl*edge*(18*(1920/1080)*.74);
    }
    if(edge<.16)h=min(h,2+8*edge/.16);
-   out.push({x:960-SPECTRUM.span+2*SPECTRUM.span*t,h,edge,opacity:.30+.65*edge});
+   out.push({x:960-SPECTRUM.span+2*SPECTRUM.span*t,h,edge,opacity:(.30+.65*edge)*max(.36,min(1,lvl))});
  }
  return out;
 }
