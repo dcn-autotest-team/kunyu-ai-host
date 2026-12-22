@@ -420,6 +420,10 @@
                 // 收到黑场不等于本机正在显示它，尤其是退出大屏但节目版本没变时。
                 if (st.state?.program?.scene === 'blackout' &&
                     (st.programScene !== 'blackout' || !isShown(document.getElementById('showBlackout')))) return null;
+                // 普通首页在会议未运行时隐藏残留节目覆盖层，也不算已上屏。
+                const deferredScene = st.state?.program?.scene;
+                if (deferredScene && deferredScene !== 'avatar_live' && deferredScene !== 'blackout'
+                    && homeProgramDeferred(st.state)) return null;
                 const slide = document.getElementById('stageDeckPage');
                 return slide && !slide.hidden && !(slide.complete && slide.naturalWidth) ? null : revision;
             })(),
@@ -777,15 +781,23 @@
         image.src = src;
     }
 
-    function applyProgram(program) {
+    function applyProgram(program, state) {
         ensureOverlays();
+        const source = state || st.state;
         const data = (program && typeof program.data === 'object' && program.data) ? program.data : {};
         let scene = String((program && program.scene) || 'avatar_live');
         if (scene === '') scene = 'avatar_live';
 
         hideAllProgramOverlays();
 
-        if (scene === 'holding' || scene === 'emergency_line') {
+        if (scene === 'blackout') {
+            setText('showBlackoutNote', data.note || '');
+            if (deferHomeBlackout()) scene = 'avatar_live';
+            else setShown(document.getElementById('showBlackout'), true);
+        } else if (homeProgramDeferred(source)) {
+            // 普通首页在会议未运行时不是节目输出面：旧名牌/问答/待机不能盖住入口。
+            scene = 'avatar_live';
+        } else if (scene === 'holding' || scene === 'emergency_line') {
             const standby = document.getElementById('guestStandby');
             const emergency = scene === 'emergency_line';
             setText('guestStandbyTitle',
@@ -798,10 +810,6 @@
                 document.body.classList.add('guest-standby-on');
                 document.body.classList.toggle('show-scene-emergency', emergency);
             } catch (e) { /* ignore */ }
-        } else if (scene === 'blackout') {
-            setText('showBlackoutNote', data.note || '');
-            if (deferHomeBlackout()) scene = 'avatar_live';
-            else setShown(document.getElementById('showBlackout'), true);
         } else if (scene === 'qa_card') {
             setText('showQaQuestion', data.question || data.text || '');
             setText('showQaAsker', data.asker || '');
@@ -1310,11 +1318,36 @@
             && window.isPersonalStagePage?.() === true;
     }
 
+    // 普通首页（非大屏、非观众/待命、无 show_control/role）在会议未运行时
+    // 不是节目输出面：上一场残留的名牌/问答卡/资料不能盖住首页入口。
+    // 会议进行中的主舞台、正式大屏、观众页与 show_control 入口不受影响。
+    function homeProgramDeferred(state) {
+        if (bigscreenOn() || st.viewer || st.standby) return false;
+        if (params.has('show_control') || params.has('role')) return false;
+        if (window.isPersonalStagePage?.() !== true) return false;
+        const meeting = state && state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        return !meeting || meeting.running !== true;
+    }
+
+    function syncHomeProgramSurface(state) {
+        const source = state || st.state;
+        if (!source) return;
+        const scene = source.program?.scene;
+        if (!scene || scene === 'avatar_live' || scene === 'blackout') return;
+        const shouldShow = !homeProgramDeferred(source);
+        const id = {holding:'guestStandby', emergency_line:'guestStandby',
+            qa_card:'showQaCard', lower_third:'showLowerThird'}[scene];
+        if (!id || isShown(document.getElementById(id)) === shouldShow) return;
+        applyProgram(source.program, source);
+        applyGraphic(source.graphic || {}, shouldShow ? scene : 'holding');
+        statusNow();
+    }
+
     function syncBlackoutSurface() {
         if (st.state?.program?.scene !== 'blackout') return;
         const shouldShow = !deferHomeBlackout();
         if (isShown(document.getElementById('showBlackout')) === shouldShow) return;
-        applyProgram(st.state.program);
+        applyProgram(st.state.program, st.state);
         statusNow();
     }
 
@@ -1580,6 +1613,11 @@
         if (stale && revisionEqual && state.program?.scene === 'blackout'
                 && st.state?.program?.scene === 'blackout'
                 && (options.stageAuthority || !st.accepted)) syncBlackoutSurface();
+        // 会议结束/取消可能不推进节目版本：普通首页要同步收起残留覆盖层。
+        if (stale && revisionEqual && state.meeting && state.meeting.running !== true
+                && state.program?.scene && state.program.scene !== 'avatar_live'
+                && state.program.scene !== 'blackout'
+                && (options.stageAuthority || !st.accepted)) syncHomeProgramSurface(state);
         if (stale) {
             if (revisionEqual && options.stageAuthority && pendingPresenter &&
                     (state.lease?.id !== pendingPresenter.lease || state.lease?.control_run !== pendingPresenter.run))
@@ -1626,9 +1664,11 @@
             } catch (e) { /* 宿主无 CustomEvent 时忽略 */ }
         }
 
-        const scene = applyProgram(state.program || {});
-        // 本机保留首页不等于真实节目已切回直播。黑场背后的资料和 PPT 不得显露。
-        applyGraphic(state.graphic || {}, state.program?.scene === 'blackout' ? 'blackout' : scene);
+        const scene = applyProgram(state.program || {}, state);
+        // 本机保留首页不等于真实节目已切回直播。黑场与普通首页残留资料/PPT 不得显露。
+        const graphicScene = (state.program?.scene === 'blackout' || homeProgramDeferred(state))
+            ? 'blackout' : scene;
+        applyGraphic(state.graphic || {}, graphicScene);
         if (!audition) window.KunyuStagePresenter?.apply(state);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
