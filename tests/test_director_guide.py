@@ -1370,6 +1370,120 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(390, 844), (1440, 900)])
 
+    async def test_rundown_list_previews_cues_without_stage_writes(self):
+        async def check(show, page):
+            rows = page.locator('#guideRundown button[data-guide-cue]')
+            await expect(rows).to_have_count(3)
+            await expect(rows.nth(0)).to_contain_text('01')
+            await expect(rows.nth(0)).to_contain_text('开场致辞')
+            await expect(rows.nth(0)).to_contain_text('5 分钟')
+            await expect(rows.nth(1)).to_contain_text('02')
+            await expect(rows.nth(1)).to_contain_text('季度回顾')
+            await expect(rows.nth(1)).to_contain_text('15 分钟')
+            await expect(rows.nth(2)).to_contain_text('03')
+            await expect(rows.nth(2)).to_contain_text('总结与闭幕')
+            await expect(rows.nth(2)).to_contain_text('5 分钟')
+            await expect(rows.nth(0)).to_have_attribute('aria-current', 'step')
+            await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
+            self.assertEqual(await page.locator('#directorGuide [role="tab"]:visible').count(), 0)
+
+            # Local preview: clicking a cue previews it on the right and moves the highlight.
+            await show.click('#guideRundown button[data-guide-cue="review"]')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
+            await expect(rows.nth(1)).to_have_attribute('aria-current', 'step')
+            await expect(rows.nth(0)).not_to_have_attribute('aria-current', 'step')
+            await expect(rows.nth(0)).to_have_class(re.compile(r'\bis-done\b'))
+            await expect(rows.nth(2)).to_have_class(re.compile(r'\bis-next\b'))
+            await expect(page.locator('#guidePosition')).to_contain_text('02／03')
+            self.assertEqual(show.writes, [])
+            await expect(page.locator('#guideNext')).to_contain_text('试听本段台词')
+            await show.click('#guideRundown button[data-guide-cue="closing"]')
+            await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕')
+            await expect(page.locator('#guideScript')).to_have_text('总结与闭幕串词')
+            await expect(rows.nth(2)).to_have_attribute('aria-current', 'step')
+
+            layout = await page.evaluate("""() => {
+              const list=document.querySelector('#directorGuide .dg-rundown').getBoundingClientRect();
+              const content=document.querySelector('#directorGuide .dg-content').getBoundingClientRect();
+              const strip=document.querySelector('#guideRundown');
+              const card=document.querySelector('#directorGuide .dg-card').getBoundingClientRect();
+              const primary=document.querySelector('#guideNext').getBoundingClientRect();
+              return {listLeft:list.left,listRight:list.right,listTop:list.top,listBottom:list.bottom,
+                contentLeft:content.left,contentTop:content.top,
+                direction:getComputedStyle(strip).flexDirection,overflowX:getComputedStyle(strip).overflowX,
+                cardLeft:card.left,cardRight:card.right,primaryTop:primary.top,primaryBottom:primary.bottom,
+                width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth-innerWidth};
+            }""")
+            if page.viewport_size['width'] >= 900:
+                self.assertLessEqual(layout['listRight'], layout['contentLeft'] + 1, layout)
+                self.assertAlmostEqual(layout['listTop'], layout['contentTop'], delta=2)
+                self.assertEqual(layout['direction'], 'column')
+            else:
+                self.assertLessEqual(layout['listBottom'], layout['contentTop'] + 1, layout)
+                self.assertEqual(layout['direction'], 'row')
+                self.assertEqual(layout['overflowX'], 'auto')
+                self.assertGreaterEqual(layout['listLeft'], layout['cardLeft'] - 1, layout)
+                self.assertLessEqual(layout['listRight'], layout['cardRight'] + 1, layout)
+            self.assertLessEqual(layout['overflow'], 1, layout)
+            self.assertGreaterEqual(layout['primaryTop'], 0, layout)
+            self.assertLessEqual(layout['primaryBottom'], layout['height'] + 1, layout)
+            for theme in ('dark', 'light'):
+                await page.evaluate("t => { document.documentElement.dataset.theme = t; }", theme)
+                self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
+            await page.evaluate("document.documentElement.dataset.theme = 'dark'")
+
+            await show.click('#guideRundown button[data-guide-cue="opening"]')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            # Ready mode: the list still previews privately, with no stage command or plan write.
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            await show.click('#guideRundown button[data-guide-cue="review"]')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
+            await expect(rows.nth(1)).to_have_attribute('aria-current', 'step')
+            await expect(page.locator('#guidePosition')).to_contain_text('当前预览')
+            await expect(page.locator('#guideSurface')).to_be_visible()
+            await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.plan_saves, [])
+            for sel in ('#directorGuide #guideNext', '#guideDetails > summary', '#panic'):
+                await expect(page.locator(sel)).to_be_visible()
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          sizes=[(390, 844), (1440, 900)])
+
+    async def test_live_rundown_is_read_only_and_follows_current_cue(self):
+        async def check(show, page):
+            show.release.set()
+            rows = page.locator('#guideRundown button[data-guide-cue]')
+            await expect(rows).to_have_count(3)
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(rows.nth(0)).to_have_attribute('aria-current', 'step')
+            await expect(rows.nth(0)).to_be_enabled()
+            await expect(rows.nth(1)).to_be_disabled()
+            await expect(rows.nth(2)).to_be_disabled()
+            await page.evaluate("""() => {
+              document.querySelector('#guideRundown button[data-guide-cue="review"]').click();
+              document.querySelector('#guideRundown button[data-guide-cue="opening"]').click();
+            }""")
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(rows.nth(0)).to_have_attribute('aria-current', 'step')
+            self.assertEqual(show.writes, [])
+            self.assertEqual(await page.locator('#directorGuide .primary:visible').count(), 1)
+            self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
+
+            await show.click('#guideNext', '下一步：季度回顾')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(rows.nth(1)).to_have_attribute('aria-current', 'step')
+            await expect(rows.nth(0)).to_have_class(re.compile(r'\bis-done\b'))
+            await expect(rows.nth(1)).to_be_enabled()
+            await expect(rows.nth(2)).to_be_disabled()
+            self.assertEqual(show.writes, [('POST', ADVANCE, '')])
+        await self.matrix(check, owner='me', saved=True, live=True,
+                          sizes=[(390, 844), (1366, 768)])
+
+
     async def test_last_preview_requires_a_separate_click_to_finish_rehearsal(self):
         async def double_activate(show, page):
             primary = page.locator('#guideNext')

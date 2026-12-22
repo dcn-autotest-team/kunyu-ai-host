@@ -11,7 +11,7 @@
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><span id="guideSafety"></span></div></div>'+
     '<div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div>'+
-    '<div class="dg-card"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
+    '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div></div>'+
@@ -33,7 +33,7 @@
         '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
         '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
         '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
-      '</details></div>'+
+     '</details></div></div></div>'+
     '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideStatus" role="status"></p>'+
       '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
       '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
@@ -1186,7 +1186,7 @@
   }
   function scriptMode(){return document.body.dataset.guide||'';}
   function guideCue(mode){
-    const list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);
+    const list=playable(),i=Math.min(cursor,list.length-1);
     return mode==='live'?agendaBoard?.guideView?.().cue:list[i];
   }
   function scriptContextKey(mode,cue){
@@ -1377,6 +1377,81 @@
   $('guideScriptAiSuggestion').addEventListener('input',validateAiSuggestion);
   for(const button of $('guideScriptAiStyles').querySelectorAll('[data-guide-ai]'))
     button.addEventListener('click',()=>void generateScriptDraft(button.dataset.guideAi));
+  // The left rundown mirrors the agenda rehearsal page: browsing a cue only
+  // changes this desk's private preview, never the stage or the programme.
+  function previewCue(id){
+    const mode=document.body.dataset.guide;
+    if(full||busy||onAir()||!['local','ready'].includes(mode)||document.querySelector('dialog[open]'))return;
+    const list=playable(),index=list.findIndex(c=>c.id===id);
+    if(index<0)return;
+    if(mode==='ready'){
+      if(cursor===index)return;
+      cursor=index;pending='';recovery='';sync();
+      return;
+    }
+    if(KunyuRehearsal.state?.meeting?.running||index===cursor)return;
+    skippedArt=null;resetAudition();stopSample();step='preview';cursor=index;
+    pending='';recovery='';resetOpeningProbe();$('guideDetails').open=false;sync();
+  }
+  let rundownKey='',rundownActive='';
+  function revealRundown(row){
+    const list=$('guideRundown');
+    if(!row||!list)return;
+    const horizontal=window.matchMedia('(max-width:899px)').matches||!!desk.querySelector('#guideDevice:not([hidden])');
+    if(horizontal){
+      const left=row.offsetLeft,right=left+row.offsetWidth;
+      if(left<list.scrollLeft)list.scrollLeft=Math.max(0,left-8);
+      else if(right>list.scrollLeft+list.clientWidth)list.scrollLeft=right-list.clientWidth+8;
+    }else{
+      const top=row.offsetTop,bottom=top+row.offsetHeight;
+      if(top<list.scrollTop)list.scrollTop=Math.max(0,top-8);
+      else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=bottom-list.clientHeight+8;
+    }
+  }
+  function syncRundown(mode,list,activeIndex){
+    const host=$('guideRundown');
+    if(!host)return;
+    const key=JSON.stringify(list.map(c=>[c.id,title(c),Number(c.minutes)||0]));
+    if(key!==rundownKey){
+      rundownKey=key;rundownActive='';
+      host.replaceChildren(...list.map((c,index)=>{
+        const li=document.createElement('li'),row=document.createElement('button');
+        row.type='button';row.className='dg-rundown-row';row.dataset.guideCue=c.id;
+        const num=document.createElement('span');num.className='dg-cue-num';
+        num.textContent=String(index+1).padStart(2,'0');
+        const body=document.createElement('span');body.className='dg-cue-body';
+        const name=document.createElement('span');name.className='dg-cue-name';name.textContent=title(c);
+        const meta=document.createElement('span');meta.className='dg-cue-meta';
+        const minutes=document.createElement('span');minutes.className='dg-cue-min';
+        minutes.textContent=(Number(c.minutes)||0)+' 分钟';
+        const state=document.createElement('span');state.className='dg-cue-state';
+        meta.append(minutes,state);body.append(name,meta);row.append(num,body);li.append(row);
+        return li;
+      }));
+    }
+    const rows=Array.from(host.querySelectorAll('button[data-guide-cue]')),live=mode==='live';
+    rows.forEach((row,index)=>{
+      const current=index===activeIndex,cue=list[index];
+      if(current)row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');
+      row.classList.toggle('is-done',activeIndex>=0&&index<activeIndex);
+      row.classList.toggle('is-next',activeIndex>=0&&index===activeIndex+1);
+      const state=row.querySelector('.dg-cue-state');
+      if(state)state.textContent=index===activeIndex+1?'下一项':activeIndex>=0&&index<activeIndex?'已完成':'';
+      row.disabled=live&&!current;
+      if(live&&!current)row.title='会议进行中，只能由主按钮推进';else row.removeAttribute('title');
+      row.setAttribute('aria-label',String(index+1).padStart(2,'0')+' '+title(cue)+'，'+(Number(cue.minutes)||0)+' 分钟'+(current?'，当前环节':''));
+    });
+    const active=rows[activeIndex],stamp=activeIndex+':'+(active?.dataset.guideCue||'');
+    if(active&&stamp!==rundownActive){
+      rundownActive=stamp;
+      revealRundown(active);
+    }
+  }
+  $('guideRundown').addEventListener('click',event=>{
+    const row=event.target.closest?.('button[data-guide-cue]');
+    if(!row||row.disabled)return;
+    previewCue(row.dataset.guideCue);
+  });
   function sync(current){
     if(current)phase=current;
     if(heldAudience&&(heldAudience.plan!==rundownId||phase==='ended'||full))heldAudience=null;
@@ -1417,7 +1492,7 @@
       scriptEditing=false;
       window.KunyuRehearsalWings?.show(false);return;
     }
-    const board=agendaBoard?.guideView?.(),list=playable(),i=mode==='ready'?0:Math.min(cursor,list.length-1);
+    const board=agendaBoard?.guideView?.(),list=playable(),i=Math.min(cursor,list.length-1);
     const cue=mode==='live'?board?.cue:list[i],next=mode==='live'?board?.next:list[i+1];
     const run=window.KunyuDirectorMeetingReturn?.runBinding?.();
     if(mode==='live'&&opened&&s.meeting?.running&&s.meeting.instance_id===opened.instance_id&&
@@ -1431,8 +1506,9 @@
       (mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认'));
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
+    syncRundown(mode,list,at);
     const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
-    text('guidePosition',(mode==='ready'?'开场环节':mode==='local'?'当前预览':'当前环节')+order);
+    text('guidePosition',(mode==='ready'?(i>0?'当前预览':'开场环节'):mode==='local'?'当前预览':'当前环节')+order);
     text('guideTitle',mode==='ended'?'会议已结束':cue?title(cue):mode==='live'?'正在核对当前环节':'还没有会议环节');
     const owner=c=>c?.owner&&list.filter(row=>title(row)===title(c)).length>1?' · '+c.owner:'';
     show('guideOwner',mode!=='ended'&&!!owner(cue));

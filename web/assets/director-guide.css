@@ -51,6 +51,39 @@ html[data-theme="light"] #directorGuide .dg-card,
 html[data-theme="light"] #directorGuide .dg-footer{
   box-shadow:0 1px 2px rgba(24,24,27,.05),0 12px 28px -30px rgba(24,24,27,.30)
 }
+/* Left agenda column + right cue document, like the agenda rehearsal page. */
+#directorGuide .dg-panes{display:grid;grid-template-columns:clamp(250px,24vw,290px) minmax(0,1fr);gap:24px;align-items:start;min-width:0}
+#directorGuide .dg-content{min-width:0}
+#directorGuide .dg-rundown{position:sticky;top:0;align-self:start;min-width:0;padding-right:16px;border-right:1px solid var(--kt-border-2)}
+#directorGuide .dg-rundown-title{margin:0;padding:0 0 10px;border-bottom:1px solid var(--kt-border-2);
+  font-size:var(--kt-fs-meta);font-weight:650;letter-spacing:.04em;color:var(--kt-text-3)}
+#directorGuide .dg-rundown-list{position:relative;display:flex;flex-direction:column;gap:2px;list-style:none;
+  margin:0;padding:6px 0 0;max-height:calc(100vh - 330px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#directorGuide .dg-rundown-list li{min-width:0}
+#directorGuide .dg-rundown-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:9px;width:100%;min-width:0;
+  min-height:50px;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:transparent;
+  color:var(--kt-text-2);text-align:left;font-weight:600}
+#directorGuide .dg-rundown-row:hover:not(:disabled){background:var(--kt-hover-bg);border-color:transparent}
+#directorGuide .dg-rundown-row[aria-current]{background:var(--kt-red-soft);border-color:var(--kt-red-line);
+  box-shadow:inset 3px 0 var(--kt-red-bright);color:var(--kt-text-1)}
+#directorGuide .dg-cue-num{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:26px;
+  padding:2px 4px;border:1px solid var(--kt-border);border-radius:5px;background:var(--kt-surface-2);
+  font:600 12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em;
+  color:var(--kt-text-3);font-variant-numeric:tabular-nums}
+#directorGuide .dg-rundown-row[aria-current] .dg-cue-num{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
+#directorGuide .dg-cue-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+#directorGuide .dg-cue-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  font-size:var(--kt-fs-ui);font-weight:650;line-height:1.45;color:var(--kt-text-1);overflow-wrap:anywhere}
+#directorGuide .dg-cue-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#directorGuide .dg-cue-min,#directorGuide .dg-cue-state{font-size:var(--kt-fs-meta);line-height:1.4;color:var(--kt-text-3);white-space:nowrap}
+#directorGuide .dg-cue-min{font-variant-numeric:tabular-nums}
+#directorGuide .dg-cue-state:empty{display:none}
+#directorGuide .dg-rundown-row.is-done .dg-cue-name{color:var(--kt-text-3);font-weight:550}
+#directorGuide .dg-rundown-row.is-done .dg-cue-num{opacity:.6}
+#directorGuide .dg-rundown-row.is-next .dg-cue-state{color:var(--kt-red-ink)}
+#directorGuide .dg-rundown-row:disabled{opacity:.62;color:var(--kt-text-3);background:transparent}
+body[data-guide="ended"] #directorGuide .dg-rundown{display:none}
+body[data-guide="ended"] #directorGuide .dg-panes{display:block}
 #directorGuide .dg-hero{display:block}
 #guidePosition{margin:0 0 8px;font:500 var(--kt-fs-meta)/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   letter-spacing:.06em;color:var(--kt-text-3)}
@@ -171,6 +204,21 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
   #directorGuide .dg-card{padding:22px 20px 8px}
   #guideScript{max-height:8em}
   #guideScriptInput{max-height:14em}
+  #directorGuide .dg-panes{display:block}
+  #directorGuide .dg-rundown{position:static;max-height:none;margin:0 0 16px;padding:0 0 12px;
+    border-right:0;border-bottom:1px solid var(--kt-border-2)}
+  #directorGuide .dg-rundown-title{padding-bottom:8px}
+  #directorGuide .dg-rundown-list{flex-direction:row;max-width:100%;max-height:none;padding:6px 0 4px;
+    overflow-x:auto;overflow-y:hidden;gap:8px}
+  #directorGuide .dg-rundown-list li{flex:0 0 auto;max-width:min(78vw,260px)}
+  #directorGuide .dg-rundown-row{width:auto;min-height:44px;align-items:center;gap:8px;padding:7px 10px;
+    border-color:var(--kt-border);background:var(--kt-surface-2)}
+  #directorGuide .dg-rundown-row[aria-current]{border-color:var(--kt-red-line);background:var(--kt-red-soft)}
+  #directorGuide .dg-cue-body{flex-direction:row;align-items:baseline;gap:6px;flex-wrap:nowrap;overflow:hidden}
+  #directorGuide .dg-cue-name{display:block;flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;-webkit-line-clamp:unset}
+  #directorGuide .dg-cue-meta{flex:none;gap:4px}
+  #directorGuide .dg-cue-state{display:none}
 }
 @media(max-width:420px){
   body[data-guide]{--dg-pad:12px}
@@ -224,6 +272,9 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
   body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-card{grid-column:2;margin-top:0}
   body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-footer{grid-column:2}
   body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-main{display:block}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-panes{grid-template-columns:minmax(0,1fr)}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-rundown{position:static;padding-right:0;
+    margin-bottom:14px;padding-bottom:10px;border-right:0;border-bottom:1px solid var(--kt-border-2)}
 }
 
 /* Full desk rail entry (#742): icon above a 4-character label, same as the other items. */
