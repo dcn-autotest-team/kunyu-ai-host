@@ -1,152 +1,192 @@
-/* The same meeting card during rehearsal and live: all existing expert
-   controls remain mounted, but none are other actions on the simple desk. */
-body[data-guide]{padding-left:0;--dg-max:660px}
-body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding-bottom:150px}
+/* Default simple desk: one calm, document-like meeting card on the agenda
+   page's 1180px column and shared surface / border / type tokens. All expert
+   controls stay mounted; none are extra choices on the simple path. */
+html[data-theme] body[data-guide]{background-image:none!important}
+body[data-guide]{padding-left:0;--dg-max:1180px;--dg-pad:18px;--dg-radius:10px}
+body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding:0 var(--dg-pad) 150px}
 body[data-guide] header,body[data-guide] .rail,
 body[data-guide] :is(.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
 #directorGuide [hidden],#directorGuide.dg-full > :not(#guideDevice){display:none!important}
 #directorGuide{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
-#directorGuide :is(.dg-head,.dg-head-tools,.dg-detail-actions,.dg-listen){display:flex;align-items:center;gap:8px}
-#directorGuide .dg-head{justify-content:space-between;min-height:60px;padding:8px 0 12px}
-/* 开会/进行中只留当前、下一项和唯一主操作；台词与画面收进「更多操作」。 */
-body[data-guide="ready"] #directorGuide .dg-head,
-body[data-guide="live"] #directorGuide .dg-head{justify-content:flex-end}
-body[data-guide="ready"] #directorGuide .dg-head > div:first-child,
-body[data-guide="live"] #directorGuide .dg-head > div:first-child{display:none}
-body[data-guide="ready"] #directorGuide :is(#guideSurface,.dg-script-header,#guideScript,#guideCaption),
-body[data-guide="live"] #directorGuide :is(#guideSurface,.dg-script-header,#guideScript,#guideCaption){display:none!important}
-#guideMode{font-size:var(--kt-fs-subhead)}
-#guidePlan{display:block;color:var(--soft);font-size:var(--kt-fs-meta)}
+#directorGuide :is(.dg-head,.dg-head-tools,.dg-status,.dg-hero,.dg-copy,#guideSafety,.dg-footer-caption){min-width:0}
+#directorGuide :is(.dg-head,.dg-head-tools,.dg-status,#guideSafety){display:flex;align-items:center}
+
+/* Top row: live state on the left, the two always-available actions on the right. */
+#directorGuide .dg-head{
+  position:sticky;top:0;z-index:30;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;
+  min-height:56px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--kt-border-2)
+}
+#directorGuide .dg-status{flex:1 1 auto;flex-wrap:wrap;gap:6px 10px}
+#guideMode{display:inline-flex;align-items:center;gap:8px;font-size:var(--kt-fs-body);font-weight:700;line-height:1.4;color:var(--kt-text-1)}
+#guideMode::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--kt-text-3)}
+body[data-guide="live"] #guideMode::before{background:var(--kt-red)}
+body[data-guide="ready"] #guideMode::before{background:var(--kt-success)}
+#guidePlan{font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3);border:1px solid var(--kt-border);border-radius:999px;padding:1px 9px;white-space:nowrap}
+#guidePlan:empty{display:none}
+#guideStage{font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3)}
+#guideStage:empty{display:none}
 #directorGuide .dg-head-tools{flex:none}
+#guideSafety{flex:none;gap:8px;min-width:0}
+#guideSafety:empty{display:none}
+
+/* One calm text-control scale for every simple-desk button. */
 #directorGuide button,#directorGuide .primary,#guideDetails summary{min-width:44px;min-height:44px}
 #directorGuide button,#directorGuide .primary{
- display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;border:1px solid var(--line);
- border-radius:12px;background:transparent;color:var(--ink);text-decoration:none;font-family:inherit;font-size:var(--kt-fs-body);font-weight:600;line-height:1.35;text-align:center
+  display:inline-flex;align-items:center;justify-content:center;padding:8px 14px;border:1px solid var(--kt-border);
+  border-radius:8px;background:var(--kt-surface-2);color:var(--kt-text-1);text-decoration:none;
+  font-family:inherit;font-size:var(--kt-fs-body);font-weight:600;line-height:1.35;text-align:center;cursor:pointer
 }
-#directorGuide :is(a,button,summary):focus-visible{outline:3px solid var(--live);outline-offset:3px}
-#guideSafety{display:flex}
-#guideSafety:empty{display:none}
-#directorGuide #panic{color:var(--live);min-height:44px}
-#directorGuide .dg-card{margin:10px 0;padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--card)}
-#guidePosition,#guideFollowing>span{margin:0 0 6px;font-size:var(--kt-fs-ui);letter-spacing:.07em;color:var(--soft)}
-#guideTitle{margin:0 0 22px;font-size:var(--kt-fs-display);line-height:1.24;letter-spacing:-.025em}
-#guideFollowing{display:grid;gap:2px;padding:16px 0 10px;border-top:1px solid var(--line)}
-#guideFollowing strong{font-size:var(--kt-fs-subhead)}
-#guideDetails{margin-top:12px;border-top:1px solid var(--line)}
-#guideDetails summary{box-sizing:border-box;padding:13px 0;color:var(--soft);cursor:pointer;font-size:var(--kt-fs-body)}
-#guideDetails p{font-size:var(--kt-fs-body);line-height:1.6;white-space:pre-wrap}
-#guideScript{max-height:10em;overflow:auto;overscroll-behavior:contain}
-#guideMaterial,#guideAudioState{color:var(--soft);font-size:var(--kt-fs-ui)}
-#directorGuide :is(.dg-listen,.dg-detail-actions){flex-wrap:wrap;margin:10px 0 0}
-#directorGuide .dg-footer{
- position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:41;box-sizing:border-box;width:min(100%,var(--dg-max));
- padding:10px max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
- background:var(--bg);border-top:1px solid var(--line)
-}
-#guideStatus{margin:0 0 7px;color:var(--soft);font-size:var(--kt-fs-ui);line-height:1.4}
-#guideStatus:empty{display:none}
-#directorGuide .dg-footer-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-#directorGuide #guideOpeningSkip{flex:none;min-height:44px;min-width:44px;padding:6px 4px;border:0;
- background:none;color:var(--soft);text-decoration:underline;white-space:nowrap}
-#directorGuide .primary{width:100%;min-height:52px!important;background:var(--kt-red);color:var(--kt-on-red);border-color:transparent;font-weight:700;font-size:var(--kt-fs-body)}
-#directorGuide .primary:disabled{opacity:.62;cursor:default}
-@media(max-width:420px){
- #directorGuide .dg-card{padding:18px 16px}
- #directorGuide .dg-head{padding-top:2px;min-height:52px}
- #directorGuide .dg-head-tools button{padding-inline:10px;font-size:var(--kt-fs-body)}
- #guideTitle{margin-bottom:17px}
-}
-/* 与 #655 对桌面大标题的映射一致：窄屏改用 24 档，不把 32 挤在手机卡里。 */
-@media(max-width:820px){#guideTitle{font-size:var(--kt-fs-title)}}
-@media(prefers-reduced-motion:reduce){#directorGuide *{scroll-behavior:auto!important}}
+#directorGuide button:hover:not(:disabled){border-color:var(--kt-red-line)}
+#directorGuide button:disabled{opacity:.55;cursor:default}
+#directorGuide :is(a,button,summary):focus-visible{outline:2px solid var(--kt-red-ink);outline-offset:2px}
+#directorGuide #panic{padding:0 14px;border-radius:999px;border-color:var(--kt-red-line);background:transparent;color:var(--kt-red-ink)}
+#directorGuide #panic.is-holding{background:var(--kt-red);border-color:transparent;color:var(--kt-on-red)}
 
-body[data-guide] #guideSafety:not(:empty){
- position:fixed;top:max(8px,env(safe-area-inset-top));right:max(calc((100% - var(--dg-max))/2 + 12px),12px);z-index:42;
- border-radius:12px;background:var(--bg);
+/* Document card: the meeting cue reads from top to bottom like a page. */
+#directorGuide .dg-card{
+  margin:18px 0 0;padding:26px 28px 10px;border:1px solid var(--kt-border);border-radius:var(--dg-radius);
+  background:var(--kt-surface-solid)
 }
-#guideModeTools{display:inline-flex}
-#guideDetails:not([open]) #guideModeTools{display:none}
-/* #742：第四项按前三项同规格（图标在上、12px 单行）；标签已压到 4 个字，不换行。 */
-.rail #guideAdvanced{font-weight:600;white-space:nowrap}
-.rail #guideAdvanced svg{display:block}
-.rail #guideAdvanced span{font-size:var(--kt-fs-meta);line-height:1.25;letter-spacing:0;text-align:center}
-#directorGuide #guideAdvanced svg{display:none}
-.rail #guideAdvanced:focus-visible{outline:3px solid var(--live);outline-offset:-3px}
-@media(max-width:420px){
- .rail:has(#guideAdvanced) button svg{display:none}
+html[data-theme="light"] #directorGuide .dg-card,
+html[data-theme="light"] #directorGuide .dg-footer{
+  box-shadow:0 1px 2px rgba(24,24,27,.05),0 12px 28px -30px rgba(24,24,27,.30)
 }
-
+#directorGuide .dg-hero{display:block}
+#guidePosition{margin:0 0 8px;font:500 var(--kt-fs-meta)/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.06em;color:var(--kt-text-3)}
+#guideTitle{margin:0;font-size:var(--kt-fs-display);font-weight:700;line-height:1.2;letter-spacing:-.02em;color:var(--kt-text-1)}
 #guideTitle,#guideFollowingName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#guideOwner{margin:-15px 0 15px;color:var(--soft)}
+#guideOwner{margin:8px 0 0;color:var(--kt-text-3);font-size:var(--kt-fs-body)}
 
-/* On desktop the task and its button are one group, not a mobile bottom bar. */
-#guideStage{display:block;margin-top:3px;color:var(--soft);font-size:var(--kt-fs-meta)}
-@media(min-width:900px){
- body[data-guide]{--dg-max:740px}
- body[data-guide] main{padding-bottom:48px}
- body[data-guide] #directorGuide .dg-head{min-height:52px}
- body[data-guide] #directorGuide .dg-card{
-   margin:0;padding:22px 24px 6px;border-bottom:0;border-radius:16px 16px 0 0
- }
- body[data-guide] #directorGuide .dg-footer{
-   position:static;transform:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(205px,48%);
-   align-items:center;gap:14px;width:auto;padding:12px 24px;
-   border:1px solid var(--line);border-radius:0 0 16px 16px;background:var(--card)
- }
- body[data-guide] #directorGuide .dg-footer .primary{grid-column:2;font-size:var(--kt-fs-body)}
- body[data-guide] #guideStatus{grid-column:1;margin:0}
- body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .dg-footer-caption{display:none}
- body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .primary{grid-column:1/-1}
- body[data-guide] #guideTitle{margin-bottom:18px}
- body[data-guide] #guideFollowing{padding:12px 0 6px}
- body[data-guide] #guideDetails{margin-top:8px}
+/* Local rehearsal: preview and script sit side by side like the agenda preview. */
+#directorGuide .dg-main{display:block;margin:20px 0 0}
+body[data-guide="ready"] #directorGuide .dg-main,
+body[data-guide="live"] #directorGuide .dg-main,
+body[data-guide="ended"] #directorGuide .dg-main{display:none}
+body[data-guide="local"] #directorGuide .dg-main{
+  display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.45fr);gap:22px;align-items:stretch
 }
-
-/* One local preview. Never imply that the programme has reached the stage. */
+body[data-guide="local"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))){display:block}
 #guideSurface{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;
-  width:min(100%,360px);aspect-ratio:16/9;margin-inline:auto;border-radius:12px;background:var(--bg);color:var(--soft)}
+  width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
+  background:#06070A;color:#B4B9C2}
 #guideSurface :is(img,#guideCard,#agendaProgrammeStage){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #guideSurface #agendaProgrammeStage{pointer-events:none}
-#guideSurface #guideSurfaceTag{position:absolute;z-index:1;bottom:6px;left:6px;padding:3px 7px;border-radius:5px;
-  font-size:var(--kt-fs-meta);background:var(--card);color:var(--ink)}
-#guideSurface #guideImageRetry{position:absolute;z-index:1;background:var(--card)}
+#guideSurface #guideSurfaceTag{position:absolute;z-index:1;bottom:8px;left:8px;padding:2px 8px;border-radius:999px;
+  font-size:var(--kt-fs-meta);line-height:1.5;background:rgba(10,11,14,.72);color:#F2F3F5}
+#guideSurface #guideImageRetry{position:absolute;z-index:1}
 #guideSurface:has(canvas[data-tai]) #guideImageRetry{display:none}
-#guideSurface #guideFallback{font-size:var(--kt-fs-ui);text-align:center}
-#directorGuide .dg-script-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;
-  font-size:var(--kt-fs-body);color:var(--soft);margin:10px 0 4px}
+#guideSurface #guideFallback{font-size:var(--kt-fs-ui);text-align:center;color:#B4B9C2}
+#directorGuide .dg-script-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;
+  margin:0 0 10px;font-size:var(--kt-fs-ui);line-height:1.45;color:var(--kt-text-3)}
 #directorGuide .dg-script-header:empty{display:none}
-#guideVoiceState:not(:empty){color:var(--ink)}
-#directorGuide .dg-script-header button{margin-left:auto;padding:6px;border:none;color:var(--soft);font-size:var(--kt-fs-body)}
-#guideScript,#guideCaption{margin:0 0 14px;font-size:var(--kt-fs-subhead);line-height:1.55;white-space:pre-wrap}
-#guideScript{max-height:6.2em;overscroll-behavior:auto;scrollbar-width:thin}
-#guideCaption{font-size:var(--kt-fs-body);color:var(--soft)}
-#directorGuide #guideFollowing{display:flex;gap:10px;align-items:baseline}
-#guideFollowing>span{flex-shrink:0;margin:0;letter-spacing:0}
-#guideFollowingName{min-width:0}
-@media(min-width:900px) and (max-height:760px){#guideSurface{width:246px}}
-@media(max-width:420px){
- #directorGuide #guideTitle{margin-bottom:12px}
- #directorGuide #guideOwner:not([hidden]){margin-top:-8px}
- #directorGuide .dg-card{margin-top:0;padding:12px 14px}
- #guideSurface{width:min(100%,302px)}
- #guideScript{max-height:4.65em}
-}
+#guideVoiceState:not(:empty){color:var(--kt-text-1)}
+#directorGuide .dg-script-header button{margin-left:auto}
+#guideScript,#guideCaption{margin:0;font-size:var(--kt-fs-subhead);line-height:1.8;white-space:pre-wrap}
+#guideScript{max-height:11em;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  padding:14px 16px;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);background:var(--kt-surface-2)}
+#guideCaption{font-size:var(--kt-fs-body);color:var(--kt-text-3)}
 
-/* 桌面档：详情展开时把卡片限制在首屏内，底部“下一步”不被推到屏幕外（#570）。 */
+#directorGuide #guideFollowing{display:flex;gap:10px;align-items:baseline;max-width:760px;margin:20px 0 0;padding-top:14px;border-top:1px solid var(--kt-border-2)}
+body[data-guide="ready"] #directorGuide #guideFollowing,
+body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-top:0;border-top:0}
+#guideFollowing>span{flex:none;margin:0;font-size:var(--kt-fs-meta);letter-spacing:0;color:var(--kt-text-3)}
+#guideFollowing strong{min-width:0;font-size:var(--kt-fs-subhead);font-weight:650;color:var(--kt-text-1)}
+
+/* More actions: a quiet Notion-style toggle under the cue. */
+#guideDetails{margin:18px 0 0;border-top:1px solid var(--kt-border-2)}
+#guideDetails summary{display:flex;align-items:center;gap:8px;box-sizing:border-box;min-height:44px;padding:11px 0;
+  list-style:none;color:var(--kt-text-3);cursor:pointer;font-size:var(--kt-fs-body);line-height:1.45}
+#guideDetails summary::-webkit-details-marker{display:none}
+#guideDetails summary::before{content:"";flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;
+  border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s ease}
+#guideDetails[open] summary::before{transform:rotate(45deg)}
+#guideDetails summary:hover{color:var(--kt-text-1)}
+#guideDetails p{margin:0 0 12px;font-size:var(--kt-fs-body);line-height:1.7;white-space:pre-wrap}
+#guideDetailScript,#guideFullTitle{padding:12px 14px;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
+  background:var(--kt-surface-2);color:var(--kt-text-2);max-height:10em;overflow:auto}
+#guideMaterial,#guideAudioState{color:var(--kt-text-3);font-size:var(--kt-fs-meta)}
+#guideMaterial:empty{display:none}
+#directorGuide :is(.dg-listen,.dg-detail-actions){display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+#directorGuide .dg-detail-actions{padding-bottom:6px}
+#guideModeTools{display:inline-flex}
+#guideDetails:not([open]) #guideModeTools{display:none}
+#directorGuide #guideAdvanced svg{display:none}
+
+/* Bottom action bar: one red button, one status line. Mobile pins it to the thumb. */
+#directorGuide .dg-footer{
+  position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:41;box-sizing:border-box;width:min(100%,var(--dg-max));
+  padding:10px max(16px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background:var(--kt-surface-solid);border-top:1px solid var(--kt-border)
+}
+#directorGuide .dg-footer-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin-bottom:8px}
+#guideStatus{margin:0;color:var(--kt-text-3);font-size:var(--kt-fs-ui);line-height:1.45}
+#guideStatus:empty{display:none}
+#directorGuide #guideOpeningSkip{flex:none;min-height:44px;min-width:44px;padding:6px 4px;border:0;
+  background:none;color:var(--kt-text-3);text-decoration:underline;white-space:nowrap}
+#directorGuide .primary{width:100%;min-height:52px!important;padding:10px 20px;border-color:transparent;border-radius:var(--dg-radius);
+  background:var(--kt-red);color:var(--kt-on-red);font-weight:700;font-size:var(--kt-fs-body)}
+#directorGuide .primary:hover:not(:disabled){background:var(--kt-red-bright);border-color:transparent;color:var(--kt-on-red)}
+#directorGuide .primary:disabled{opacity:.62;cursor:default}
+#directorGuide a.primary{text-decoration:none}
+
+/* Narrow: one column, full-width preview, fixed thumb bar. */
+@media(max-width:899px){
+  body[data-guide]{--dg-pad:16px}
+  body[data-guide="local"] #directorGuide .dg-main{display:block;margin-top:18px}
+  #directorGuide .dg-stage{margin-bottom:16px}
+  #directorGuide .dg-card{padding:22px 20px 8px}
+  #guideScript{max-height:8em}
+}
+@media(max-width:420px){
+  body[data-guide]{--dg-pad:12px}
+  #directorGuide .dg-card{margin-top:14px;padding:18px 16px 6px}
+  #directorGuide .dg-head{min-height:52px}
+  #guideTitle{font-size:var(--kt-fs-title)}
+  #guideOwner{margin-top:6px}
+  #guideScript{padding:12px 14px;max-height:7.5em}
+  #directorGuide .dg-footer{padding-top:8px}
+}
+@media(prefers-reduced-motion:reduce){#directorGuide *{scroll-behavior:auto!important}#guideDetails summary::before{transition:none}}
+
+/* Desktop: the action bar is part of the page flow, aligned under the card. */
 @media(min-width:900px){
- body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 180px);overflow:auto;overscroll-behavior:contain}
+  body[data-guide="local"] #directorGuide .dg-copy{display:flex;flex-direction:column}
+  body[data-guide="local"] #directorGuide #guideScript{flex:1 1 auto;max-height:none}
+  body[data-guide] main{padding-bottom:48px}
+  body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 220px);overflow:auto;overscroll-behavior:contain}
+  body[data-guide] #directorGuide .dg-footer{
+    position:static;transform:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,42%);
+    align-items:center;gap:14px;width:auto;margin-top:12px;padding:12px 16px;
+    border:1px solid var(--kt-border);border-radius:var(--dg-radius);background:var(--kt-surface-solid)
+  }
+  body[data-guide] #directorGuide .dg-footer .dg-footer-caption{margin:0}
+  body[data-guide] #directorGuide .dg-footer .primary{grid-column:2}
+  body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .dg-footer-caption{display:none}
+  body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .primary{grid-column:1/-1}
 }
 
 /* Preserve one live index frame when switching to or from the professional desk. */
-#guideDevice{margin:0 auto 10px;width:min(100%,560px)}
-#guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--soft);font-size:var(--kt-fs-ui)}
-#guideDeviceTools #localStageButton{margin:0 0 4px;flex:none}
-#guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
+#guideDevice{margin:0 auto 12px;width:min(100%,720px)}
+#guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--kt-text-3);font-size:var(--kt-fs-ui)}
+#guideDeviceTools #localStageButton{margin:0 0 6px;flex:none}
+#guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border);border-radius:var(--dg-radius);background:#111}
 @media(min-width:900px){
- body[data-guide]:has(#guideDevice:not([hidden])){--dg-max:1188px}
- body[data-guide] #directorGuide:has(#guideDevice:not([hidden])){
-   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start
- }
- body[data-guide] #directorGuide .dg-head{grid-column:1/-1}
- body[data-guide] #guideDevice{grid-column:1;grid-row:2/4}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])){
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start
+  }
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-head{grid-column:1/-1}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) #guideDevice{grid-column:1;grid-row:2/4;margin:0}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-card{grid-column:2;margin-top:0}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-footer{grid-column:2}
+  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-main{display:block}
+}
+
+/* Full desk rail entry (#742): icon above a 4-character label, same as the other items. */
+.rail #guideAdvanced{font-weight:600;white-space:nowrap}
+.rail #guideAdvanced svg{display:block}
+.rail #guideAdvanced span{font-size:var(--kt-fs-meta);line-height:1.25;letter-spacing:0;text-align:center}
+.rail #guideAdvanced:focus-visible{outline:3px solid var(--live);outline-offset:-3px}
+@media(max-width:420px){
+ .rail:has(#guideAdvanced) button svg{display:none}
 }
