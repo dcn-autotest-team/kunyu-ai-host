@@ -25,7 +25,9 @@ body[data-guide="ready"] #guideMode::before{background:var(--kt-success)}
 #guidePlan:empty{display:none}
 #guideStage{font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3)}
 #guideStage:empty{display:none}
-#directorGuide .dg-head-tools{flex:none}
+#directorGuide .dg-head-tools{flex:none;gap:8px}
+#directorGuide #guideCaptions{padding:0 12px;border-radius:999px;border-color:var(--kt-border);background:transparent;color:var(--kt-text-2);font-size:var(--kt-fs-meta);font-weight:600;white-space:nowrap}
+#directorGuide #guideCaptions[aria-pressed="true"]{color:var(--kt-text-1);border-color:var(--kt-border-2)}
 #guideSafety{flex:none;gap:8px;min-width:0}
 #guideSafety:empty{display:none}
 
