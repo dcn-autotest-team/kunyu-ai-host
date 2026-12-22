@@ -3,14 +3,22 @@
 <script>
 /* 交接单入口不在编导台里嵌一个小编辑器：直接进完整议程工作区，改完再带回编导台。 */
 (function(){
-  if(new URLSearchParams(location.search).get('agenda')!=='handoff')return;
-  var plan='',target='./meeting-agenda.html';try{plan=sessionStorage.getItem('kunyu.console.agenda')||''}catch(e){}
-  if(plan){
-    /* 交接单走一次性 sessionStorage（#handoff），不把整份 JSON 塞进地址栏；存储不可用时退回 fragment。 */
-    try{sessionStorage.setItem('kunyu.meeting-agenda.incoming',plan);target+='#handoff';}
-    catch(e){target+='#plan='+encodeURIComponent(plan);}
+  var p=new URLSearchParams(location.search);
+  if(p.get('agenda')==='handoff'){
+    var plan='',target='./meeting-agenda.html';try{plan=sessionStorage.getItem('kunyu.console.agenda')||''}catch(e){}
+    if(plan){
+      /* 交接单走一次性 sessionStorage（#handoff），不把整份 JSON 塞进地址栏；存储不可用时退回 fragment。 */
+      try{sessionStorage.setItem('kunyu.meeting-agenda.incoming',plan);target+='#handoff';}
+      catch(e){target+='#plan='+encodeURIComponent(plan);}
+    }
+    location.replace(target);
+    return;
   }
-  location.replace(target);
+  /* 默认进入新版简洁编导台（只读彩排）；显式 rehearsal/remote/panel/workspace=full 保持原样。 */
+  if(!p.has('rehearsal')&&!p.has('remote')&&!p.has('panel')&&p.get('workspace')!=='full'){
+    p.set('rehearsal','1');p.set('remote','1');
+    location.replace('console-next.html?'+p.toString()+location.hash);
+  }
 }());
 </script>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
