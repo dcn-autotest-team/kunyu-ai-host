@@ -745,7 +745,7 @@ compactView.addEventListener('change',foldDesktop);
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong id="planDeskName">编辑与彩排</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -795,7 +795,9 @@ function mountAgendaBoard(root){
    if(state.audio?.muted)return {message:'大屏已静音，取消静音后再推进。',id:'sound',label:'查看舞台声音'};
    if(state.program?.scene==='blackout')return {message:'画面已关闭，恢复画面后再推进。',id:'black',label:'去恢复画面'};
    if(!['avatar_live','lower_third'].includes(state.program?.scene))return {message:'请先将本环节画面送上大屏。',id:'take',label:'查看待播画面'};
-   if(directorStageEntry(st,state).open)return {message:state.stage?.viewport?.visible===false?'大屏在后台，请切回前台。':'大屏未就绪，请先打开大屏。',id:'rbStageOpen',label:'去打开大屏'};
+   if(state.stage?.output_local_muted===true)return {message:'大屏本机已静音，请先恢复声音。'};
+   if(directorStageEntry(st,state).open&&!directorBackgroundStage(state))
+     return {message:'大屏未就绪，请检查连接和声音。',id:'rbStageOpen',label:'去打开大屏'};
    return null;
   },
   finish:(button,same)=>endMeetingAndStage(button,same),
@@ -3090,6 +3092,12 @@ function directorSurfaceHint(s, openingBackground=false){
     !Number.isSafeInteger(s.revision)||stage.applied_revision!==s.revision)return '大屏待确认';
  return '';
 }
+// Only permits requesting a meeting transition. The current stage must still
+// acknowledge that exact revision and prove media progress before speech.
+function directorBackgroundStage(s){
+ return s.stage?.viewport?.visible===false&&s.stage.output_local_muted===false&&
+   s.audio?.muted===false&&!directorSurfaceHint(s,true);
+}
 function directorFrameFresh(s){
  const conn=s.avatar?.conn,v=s.avatar?.video;
  return conn==='connected'&&s.avatar?.video?.presented===true&&!s.avatar.stalled&&v.width>2&&v.height>2&&
@@ -4801,6 +4809,6 @@ async function entryTakeover(){
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
-<script src="assets/js/director-audience-opening.js?v=20261221-lowband"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221"></script>
+<script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1"></script>
 </body></html>

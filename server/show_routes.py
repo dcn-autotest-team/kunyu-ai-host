@@ -226,7 +226,7 @@ class StageBridge:
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
-        self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None)
+        self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None, rundown)
         self._graphic_probe = None  # (primary socket, exact revision, nonce, future)
         self.monitors: set = set()
         # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
@@ -693,6 +693,8 @@ class StageBridge:
                 if (waiting and waiting[0] is ws and not waiting[1].done()
                         and (waiting[2] is None or waiting[2] is payload)):
                     message["confirm_output"] = True
+                    if waiting[3]:
+                        message["confirm_rundown"] = True
                 self.note_blackout_snapshot(payload)
                 await ws.send_json(message)
                 delivered = True
@@ -705,13 +707,17 @@ class StageBridge:
             await self.broadcast_state(payload)
         return delivered
 
-    async def push_confirmed_output(self, state):
+    async def push_confirmed_rundown(self, state):
+        # Only the internal meeting transition accepts a background receipt.
+        return await self.push_confirmed_output(state, rundown=True)
+
+    async def push_confirmed_output(self, state, *, rundown=False):
         """A committed programme is not necessarily visible on the primary index.html."""
         ws = self.stage_ws
         revision = state["revision"]
         future = asyncio.get_running_loop().create_future()
         protected = state if state.get("confirm_presenter") is True else None
-        receipt = (ws, future, protected)
+        receipt = (ws, future, protected, rundown)
         if ws and self.online():
             self._output_receipts[revision] = receipt
         started = time.monotonic()
@@ -723,7 +729,8 @@ class StageBridge:
                     confirmed = await asyncio.wait_for(future, ACK_TIMEOUT_SEC)
                 except asyncio.TimeoutError:
                     pass
-            return {"stage_online": self.online(), "delivered": bool(pushed), "acked": confirmed,
+            return {"stage_online": self.online(), "delivered": bool(pushed), "acked": bool(confirmed),
+                    **({"background": True} if confirmed == "background" else {}),
                     "effect_ms": int((time.monotonic() - started) * 1000) if pushed else None,
                     "error": None if confirmed or not pushed else "主舞台未确认当前画面"}
         finally:
@@ -737,12 +744,23 @@ class StageBridge:
         return bool(receipt and receipt[0] is self.stage_ws and receipt[2] is not None
                     and not receipt[1].done())
 
-    def confirm_output(self, ws, revision):
+    def confirm_output(self, ws, revision, *, background=False):
         if type(revision) is not int or ws is not self.stage_ws:
             return
         receipt = self._output_receipts.get(revision)
-        if receipt and receipt[0] is ws and not receipt[1].done():
-            receipt[1].set_result(self.state.snapshot()["revision"] == revision)
+        if not receipt or receipt[0] is not ws or receipt[1].done():
+            return
+        snap = self.state.snapshot()
+        if background:
+            stage = snap["stage"]
+            if (not receipt[3] or not self.state.stage_viewport_hidden()
+                    or not stage["online"] or stage["stale"] or stage["applied_revision"] != revision
+                    or stage["output_local_muted"] is not False or snap["audio"]["muted"]):
+                return
+        if snap["revision"] == revision:
+            receipt[1].set_result("background" if background else True)
+        else:
+            receipt[1].set_result(False)
 
     async def verify_graphic_output(self, revision):
         """Ask only the current primary for fresh visual proof. Never resend state."""
@@ -849,7 +867,7 @@ class StageBridge:
         })
 
     def _fail_pending(self, message: str) -> None:
-        for _, future, _ in self._output_receipts.values():
+        for _, future, _, _ in self._output_receipts.values():
             if not future.done():
                 future.set_result(False)
         for entry in list(self.pending.values()):
@@ -1528,6 +1546,8 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 await bridge.broadcast_audio(data)
             elif kind == "output_applied":
                 bridge.confirm_output(ws, payload.get("revision"))
+            elif kind == "rundown_applied":
+                bridge.confirm_output(ws, payload.get("revision"), background=True)
             elif kind == "graphic_output_verified":
                 bridge.verify_graphic_output_ack(ws, payload.get("revision"), payload.get("nonce"))
             elif kind == "ack" and ws is bridge.stage_ws:

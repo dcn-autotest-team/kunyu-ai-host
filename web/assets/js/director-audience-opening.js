@@ -104,14 +104,16 @@
       // an active low-band fallback must not be mistaken for real time.
       const low=r.lowband||{};
       if(low.active){
-        const frameFresh=Number.isFinite(low.frame_at)&&Date.now()-low.frame_at<=1800&&
+        const now=Date.now();
+        const fresh=at=>Number.isFinite(at)&&at<=now&&now-at<=1800;
+        const frameFresh=fresh(low.frame_at)&&
           ['live','render','stage'].includes(low.frame_source);
-        const audioFresh=Number.isFinite(low.audio_at)&&Date.now()-low.audio_at<=1800&&
+        const audioFresh=fresh(low.audio_at)&&
           Number(low.audio_packets)>0;
         if(!frameFresh)return reject('低带宽大屏没有新画面，未开会。请恢复舞台帧或实时连接。');
         if(!audioFresh)return reject('低带宽大屏音频断流，未开会。请检查大屏声音。');
-        if(background||doc.hidden===true||r.viewport?.visible===false)
-          return reject('低带宽大屏不在前台，未开会。请把大屏切回前台。');
+        if(!low.audio_connected||!low.audio_running||r.server_muted!==false||r.output_local_muted!==false)
+          return reject('低带宽大屏声音尚未播放，请在大屏检查声音。');
         target.lowbandClock??={};
         return {ok:true,clock:target.lowbandClock,doc,receiver:'',background,lowband:true};
       }

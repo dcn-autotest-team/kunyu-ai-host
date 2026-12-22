@@ -367,9 +367,9 @@
     // Pair the current background document with its server-side primary
     // status. This opaque ID is not a credential and is never reused on reload.
     let openingReceiverId = '', backgroundAudioClock = null, openingSentAt = -Infinity;
-    function backgroundOpening(output, revision) {
+    function backgroundAudioAge(output, revision) {
         if (!document.hidden || !st.accepted || st.viewer || st.standby ||
-            st.ws?.readyState !== WebSocket.OPEN || st.programScene !== 'avatar_live' ||
+            st.ws?.readyState !== WebSocket.OPEN ||
             st.serverAudioMuted || !output.ready || output.localMuted ||
             output.viewer?.avatarOwnerMuted || output.viewer?.owner === false && !output.viewer.override) {
             backgroundAudioClock = null;
@@ -385,11 +385,19 @@
             mark=backgroundAudioClock={a,stream,track,sid,revision,ws:st.ws,time,first:time,at:now};
         }
         if(time>mark.time){mark.time=time;mark.at=now;}
+        if(now-mark.at>1600||time-mark.first<.12)return null;
+        return Math.max(0,Math.round(now-mark.at));
+    }
+    function backgroundOpening(output, revision) {
+        const age=backgroundAudioAge(output, revision);
+        if(!document.hidden||st.programScene!=='avatar_live')return null;
+        // Start measuring video alongside the audio clock. A throttled tab
+        // may get only one timer tick before the receipt deadline.
         const video=window.stageOpeningBackgroundVideo?.();
-        if(!video||now-mark.at>1600||time-mark.first<.12)return null;
+        if(!video||age===null)return null;
         if(!openingReceiverId)openingReceiverId=Array.from(crypto.getRandomValues(new Uint8Array(16)),
             x=>x.toString(16).padStart(2,'0')).join('');
-        return {...video,receiver:openingReceiverId,audio_age_ms:Math.max(0,Math.round(now-mark.at))};
+        return {...video,receiver:openingReceiverId,audio_age_ms:age};
     }
 
     function statusPayload() {
@@ -897,7 +905,41 @@
         };
     }
 
-    function reportOutput(ws, state, verify = null) {
+    // A background meeting cue can be applied without a compositor paint.
+    // Check its own media and binding. This must never acknowledge a normal TAKE.
+    function backgroundCueReady(state) {
+        const data = state.program?.data, deck = state.graphic?.program;
+        if (!data?.rundown_id || !data.cue_id || st.programScene !== state.program.scene ||
+                !st.accepted || st.serverAudioMuted || !state.lease?.id ||
+                stageAudioLease?.id !== state.lease.id || stageAudioLease.control_run !== state.lease.control_run)
+            return false;
+        const slide = document.getElementById('stageDeckPage');
+        if (deck) {
+            if (deck.kind !== 'deck' || deck.rundown_id !== data.rundown_id || deck.cue_id !== data.cue_id ||
+                    !slide || slide.hidden || !slide.complete || !slide.naturalWidth || slide.currentSrc !== slide.src ||
+                    !new URL(slide.currentSrc).pathname.endsWith('/api/show/decks/' + deck.id + '/' + Number(deck.page) + '.jpg'))
+                return false;
+        } else if (slide && !slide.hidden) return false;
+        const card = document.getElementById('showLowerThird');
+        if (st.programScene === 'lower_third') {
+            if (data.note !== 'kunyu:title-card' || !card || card.hidden ||
+                    !card.classList.contains('is-title-card') || document.getElementById('showLowerName')?.textContent !== data.name)
+                return false;
+        } else if (st.programScene !== 'avatar_live' || (card && !card.hidden)) return false;
+        const low = window.__kunyuLowbandEvidence?.();
+        if (low?.active) {
+            const now = Date.now();
+            const fresh = at => Number.isFinite(at) && at <= now && now-at <= 1800;
+            return low.audio_running && low.audio_connected && low.audio_packets > 0 && fresh(low.audio_at) &&
+                fresh(low.frame_at) && ['live','render','stage'].includes(low.frame_source);
+        }
+        if (readConnState() !== 'connected' || !state.avatar?.sessionid || state.avatar.sessionid !== readSessionId())
+            return false;
+        const picture = !!deck || st.programScene === 'lower_third' || !!window.stageOpeningBackgroundVideo?.();
+        return backgroundAudioAge(observeStageAudio(), state.revision) !== null && picture;
+    }
+
+    function reportOutput(ws, state, verify = null, rundown = false) {
         const revision = state.revision, started = nowMs(), deadline = started + 1800;
         const proof = state.confirm_presenter === true;
         const frames = proof ? videoStats().frames : 0;
@@ -915,7 +957,17 @@
                 : {type:'output_applied', revision});
             else setTimeout(check, 60);
         }
-        requestAnimationFrame(() => requestAnimationFrame(check));
+        if (rundown && !proof && !verify && document.hidden) {
+            // Background requestAnimationFrame can be suspended indefinitely.
+            const applied = () => {
+                if (ws !== st.ws || st.viewer || st.standby || st.stopped || st.lastAppliedRevision !== revision ||
+                        !Number.isSafeInteger(revision) || nowMs() >= deadline) return;
+                if (!document.hidden) return requestAnimationFrame(() => requestAnimationFrame(check));
+                if (!backgroundCueReady(state)) return setTimeout(applied, 60);
+                if (statusNow()) send({type:'rundown_applied', revision});
+            };
+            applied();
+        } else requestAnimationFrame(() => requestAnimationFrame(check));
     }
 
     function applyCaptions(captions) {
@@ -2684,7 +2736,8 @@
                 const state = extractState(msg.data);
                 if (state) {
                     applyState(state, {readOnly: st.viewer, stageAuthority: true});
-                    if (msg.confirm_output === true && !st.viewer) reportOutput(ws, state);
+                    if (msg.confirm_output === true && !st.viewer)
+                        reportOutput(ws, state, null, msg.confirm_rundown === true);
                 }
                 return;
             }

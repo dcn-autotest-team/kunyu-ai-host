@@ -98,6 +98,33 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         again=await self.open();await expect(again.locator("#directorConsentAllow")).to_be_visible()
         self.assertIsNone(self.state.active_lease())
 
+    async def test_hidden_director_renews_only_its_own_lease(self):
+        page=await self.ctx.new_page()
+        await page.clock.install()
+        await page.goto(self.url)
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        original=self.state.active_lease()
+        await page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        await page.clock.fast_forward(60000)
+        await page.wait_for_function("until => KunyuRehearsal.state.lease.expires_at > until",
+                                     arg=original['expires_at'], timeout=4000)
+        self.assertEqual(self.state.active_lease()['id'],original['id'])
+        self.assertGreater(self.state.active_lease()['expires_at'],original['expires_at'])
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew'])
+        await page.evaluate("""() => {
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        await page.locator('#rbRelease').click()
+        await expect(page.locator('#rbLease')).not_to_have_text('已接管')
+        await page.clock.fast_forward(60000)
+        self.assertIsNone(self.state.active_lease())
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew','lease_release'])
+
     async def test_older_state_poll_does_not_undo_acknowledged_renewal(self):
         import asyncio
         page=await self.open()

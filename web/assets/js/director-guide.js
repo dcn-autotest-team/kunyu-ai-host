@@ -666,7 +666,9 @@
           if(!audienceScope(t))break;
           const observed=window.KunyuAudienceOpening.read(target,KunyuRehearsal.state||{});
           if(!observed.ok&&observed.reason)throw Error(observed.reason+' 本次未开会。');
-          if(!availability&&t.receiver&&availabilityReason==='stage_unready'){
+          // The browser can start decoding before the first matching server
+          // heartbeat. Retry only the read within the original click deadline.
+          if(!availability&&['stage_unready','no_frame_source'].includes(availabilityReason)){
             t.last='正在等待服务器确认这个大屏的实际播放。';pending=t.last;sync();
             await window.KunyuAudienceOpening.wait(700);continue;
           }
@@ -724,7 +726,7 @@
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
       (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||
-      directorSurfaceHint(s,!!audienceIntent?.receiver)||!validScreen(s)||!soundKnown(s)||
+      directorSurfaceHint(s,!!(audienceIntent?.receiver||audienceIntent?.lowband))||!validScreen(s)||!soundKnown(s)||
       (!audienceIntent?.receiver&&!audienceIntent?.webrtc&&!audienceIntent?.lowband&&!directorFrameFresh(s))||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
@@ -951,20 +953,23 @@
     if(s.audio?.muted)return mounted?['sound','恢复播出声音','播出已静音。']:['sound','恢复大屏声音','大屏已静音。'];
     if(s.program?.scene==='blackout')return mounted?['black','恢复播出画面','播出画面已关闭。']:['black','恢复大屏画面','大屏画面已关闭。'];
     const entry=directorStageEntry(st,s);
-    if(entry.open){
+    const background=onAir()&&!mounted&&directorBackgroundStage(s);
+    if(entry.open&&!background){
+      if(s.stage?.viewport?.visible===false&&s.stage.online&&!s.stage.stale)
+        return ['check','刷新大屏状态','大屏在后台，正在核对播控连接和声音。'];
       if(performance.now()<stageOpenUntil)
-        return ['check','核对大屏状态','大屏页已打开，画面还未确认。请保持投屏窗口在前台，再回这里核对。'];
+        return ['check','核对大屏状态','大屏页已打开，正在等待连接和播放确认。'];
       if($('localStageButton')&&!$('localStageButton').hidden)
         return ['device','在本页打开画面','不用切换页面。仅打开画面，不会开会。'];
-      return $('rbStageOpen')?.hidden?['check','刷新大屏状态','请在投屏设备把大屏切回前台。']:
-        ['rbStageOpen','打开大屏','请让投屏设备上的大屏保持在前台。'];
+      return $('rbStageOpen')?.hidden?['check','刷新大屏状态','请检查投屏设备的连接。']:
+        ['rbStageOpen','打开大屏','保持大屏窗口打开即可。'];
     }
     if(onAir()){
       // Title cards and slides do not require a live avatar stream mid-meeting.
-      if(directorSurfaceHint(s)||!validScreen(s))return ['check','刷新大屏状态','正在等大屏确认当前画面。'];
+      if(directorSurfaceHint(s,background)||!validScreen(s))return ['check','刷新大屏状态','正在等大屏确认当前画面。'];
       if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!soundKnown(s))
         return mounted?['check','核对本机声音','还没收到本机声音状态。']:['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
-      if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!directorFrameFresh(s)){
+      if(!background&&s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!directorFrameFresh(s)){
         if(entry.reconnect&&!$('rbReconnect')?.hidden)return ['rbReconnect','重新连接画面','未收到主持人画面，暂不推进。'];
         return ['check','核对主持人画面',mounted?'未收到新画面，请核对本机连接。':'未收到新画面，请检查大屏连接。'];
       }
@@ -1141,7 +1146,8 @@
     text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
     show('guideStage',picture!==null);
-    text('guideStage',picture===null?'':(mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认'));
+    text('guideStage',picture===null?'':!mounted&&directorBackgroundStage(s)?'大屏在后台 · 已连接':
+      (mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认'));
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
     const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
