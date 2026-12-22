@@ -58,15 +58,17 @@ html[data-theme="light"] #directorGuide .dg-footer{
 #guideTitle,#guideFollowingName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #guideOwner{margin:8px 0 0;color:var(--kt-text-3);font-size:var(--kt-fs-body)}
 
-/* Local rehearsal: preview and script sit side by side like the agenda preview. */
+/* Local rehearsal, ready and live: preview and script sit side by side like the agenda preview. */
 #directorGuide .dg-main{display:block;margin:20px 0 0}
-body[data-guide="ready"] #directorGuide .dg-main,
-body[data-guide="live"] #directorGuide .dg-main,
 body[data-guide="ended"] #directorGuide .dg-main{display:none}
-body[data-guide="local"] #directorGuide .dg-main{
+body[data-guide="local"] #directorGuide .dg-main,
+body[data-guide="ready"] #directorGuide .dg-main,
+body[data-guide="live"] #directorGuide .dg-main{
   display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.45fr);gap:22px;align-items:stretch
 }
-body[data-guide="local"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))){display:block}
+body[data-guide="local"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))),
+body[data-guide="ready"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))),
+body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))){display:block}
 #guideSurface{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;
   width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
   background:#06070A;color:#B4B9C2}
@@ -133,7 +135,9 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 /* Narrow: one column, full-width preview, fixed thumb bar. */
 @media(max-width:899px){
   body[data-guide]{--dg-pad:16px}
-  body[data-guide="local"] #directorGuide .dg-main{display:block;margin-top:18px}
+  body[data-guide="local"] #directorGuide .dg-main,
+  body[data-guide="ready"] #directorGuide .dg-main,
+  body[data-guide="live"] #directorGuide .dg-main{display:block;margin-top:18px}
   #directorGuide .dg-stage{margin-bottom:16px}
   #directorGuide .dg-card{padding:22px 20px 8px}
   #guideScript{max-height:8em}
@@ -151,8 +155,12 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 
 /* Desktop: the action bar is part of the page flow, aligned under the card. */
 @media(min-width:900px){
-  body[data-guide="local"] #directorGuide .dg-copy{display:flex;flex-direction:column}
-  body[data-guide="local"] #directorGuide #guideScript{flex:1 1 auto;max-height:none}
+  body[data-guide="local"] #directorGuide .dg-copy,
+  body[data-guide="ready"] #directorGuide .dg-copy,
+  body[data-guide="live"] #directorGuide .dg-copy{display:flex;flex-direction:column}
+  body[data-guide="local"] #directorGuide #guideScript,
+  body[data-guide="ready"] #directorGuide #guideScript,
+  body[data-guide="live"] #directorGuide #guideScript{flex:1 1 auto;max-height:none}
   body[data-guide] main{padding-bottom:48px}
   body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 220px);overflow:auto;overscroll-behavior:contain}
   body[data-guide] #directorGuide .dg-footer{
