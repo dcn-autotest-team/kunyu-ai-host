@@ -10,6 +10,7 @@
   let ctx,canvas,video,art,poster,lastState=null,spoken=null,frame=0,last=0,preparing=false;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
   let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
+  let assets=null;
   const voiceOf=state=>String(state?.voice||state?.display?.voice||'').trim();
   const themeOf=state=>{
     const given=String(state?.voice_theme||state?.display?.voice_theme||'').toLowerCase();
@@ -17,7 +18,19 @@
     return geometry.themeFor?geometry.themeFor({voice:voiceOf(state)}):'female';
   };
   // Load only when this composition is visible, never while the home page is idle.
+  const assetFiles={'female-wings':'female-wings.png','female-bow':'female-bow.png',
+    'male-wings':'male-wings.png','male-tie':'male-tie.png','wordmark':'kuntai-wordmark.png'};
   function prepareArt(){
+    if(!assets){
+      assets={};
+      for(const key of Object.keys(assetFiles)){
+        const img=new Image();
+        img.onload=()=>{force=true;request()};
+        img.onerror=()=>{force=true;request()};
+        img.src=new URL('../a924-theme/'+assetFiles[key]+'?asset_theme=20261222',src).href;
+        assets[key]=img;
+      }
+    }
     if(art)return;
     art=new Image();
     art.onload=()=>{force=true;request()};
@@ -197,7 +210,7 @@
     if(force||paintLevel!==level||paintTheme!==theme||paintVoice!==voice){
       force=false;paintLevel=level;paintTheme=theme;paintVoice=voice;
       const width=canvas.width,height=canvas.height;
-      const opts={width,height,rms:level,reducedMotion:reduce.matches,voice,theme,time:now/1000};
+      const opts={width,height,rms:level,reducedMotion:reduce.matches,voice,theme,time:now/1000,assets};
       const ready=geometry.draw(ctx,art,opts);
       const fallback=!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
       painted=ready||fallback;
@@ -206,6 +219,8 @@
       canvas.toggleAttribute('data-still-fallback',fallback);
       if(canvas.dataset.theme!==theme)canvas.dataset.theme=theme;
       if((canvas.dataset.voice||'')!==voice)canvas.dataset.voice=voice;
+      const layer=!ready?'poster':(geometry.layer?geometry.layer(opts):'vector');
+      if(canvas.dataset.layer!==layer)canvas.dataset.layer=layer;
     }
     if(canvas.dataset.motion!==shot.kind)canvas.dataset.motion=shot.kind;
     // Keep sampling only for actual programme speech. No permanent redraw while

@@ -1069,12 +1069,13 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.posts,[])
         desk=self.console
         await desk.set_viewport_size(viewport)
-        # At the wing centre, sample below the badge and across the full
-        # possible radius of the silver halo. Playback energy, not cue flags.
+        # Sample the themed soundwave near 74.5% height. Playback energy, not cue flags.
         crest="""c=>{
           const w=c.width,h=c.height,k=Math.min(w/1920,h/1080);
-          const x=Math.floor(w/2), y=Math.round(h/2+(6+100)*k);
-          const px=c.getContext('2d').getImageData(x-1,y,3,Math.max(1,Math.round(93*k))).data;
+          const y=Math.round(h*.745);
+          const x0=Math.floor(w/2-400*k), x1=Math.ceil(w/2+400*k);
+          const py0=Math.max(0,y-Math.round(40*k)), py1=Math.min(h,y+Math.round(40*k));
+          const px=c.getContext('2d').getImageData(x0,py0,x1-x0,Math.max(1,py1-py0)).data;
           let peak=0;
           for(let i=0;i<px.length;i+=4)peak=Math.max(peak,px[i+1]);
           return peak;
@@ -1084,9 +1085,9 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
             for _ in range(45):
                 size=await canvas.evaluate(crest)
                 values.append(round(size,1))
-                if (high and size>51) or (not high and 7<size<27):return size
+                if (high and size>160) or (not high and 30<size<140):return size
                 await asyncio.sleep(.05)
-            self.fail('Unexpected silver halo luma: '+repr(values))
+            self.fail('Unexpected soundwave luma: '+repr(values))
         gate=asyncio.Event()
         buf=io.BytesIO()
         with wave.open(buf,'wb') as wav:

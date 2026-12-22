@@ -54,6 +54,92 @@
    colors.forEach((col,i)=>g.addColorStop(i/(colors.length-1),col));
    return g;
  }
+const readyImage=img=>!!img&&img.complete!==false&&(img.naturalWidth||img.width)>0&&(img.naturalHeight||img.height)>0;
+function assetLayer(theme,assets){
+ if(!assets||!readyImage(assets.wordmark))return null;
+ const wings=assets[theme+'-wings'],accent=assets[theme==='male'?'male-tie':'female-bow'];
+ return readyImage(wings)&&readyImage(accent)?{wings,accent,wordmark:assets.wordmark}:null;
+}
+function drawAssetBackground(c,theme,time,still,warm){
+ const male=theme==='male';
+ c.fillStyle=male?'#080605':'#06050e';
+ c.fillRect(0,0,1920,1080);
+ const pulse=still?0:.05*sin((time||0)*1.8)*warm;
+ const base=male?[168,120,44]:[112,72,190];
+ const g=c.createRadialGradient(960,430,0,960,470,980);
+ g.addColorStop(0,rgba(base,male?.34+pulse:.58+pulse));
+ g.addColorStop(.32,rgba(male?[104,72,26]:[62,44,126],male?.24:.46));
+ g.addColorStop(.62,rgba(male?[44,30,12]:[28,22,62],male?.14:.28));
+ g.addColorStop(1,'rgba(0,0,0,0)');
+ c.fillStyle=g;c.fillRect(0,0,1920,1080);
+ c.save();
+ c.globalCompositeOperation='lighter';
+ const halo=c.createRadialGradient(960,540,0,960,540,820);
+ const tint=male?[240,190,90]:[120,120,255];
+ halo.addColorStop(0,rgba(tint,.05+.09*warm));
+ halo.addColorStop(.55,rgba(tint,.03+.04*warm));
+ halo.addColorStop(1,'rgba(0,0,0,0)');
+ c.fillStyle=halo;c.fillRect(0,0,1920,1080);
+ c.restore();
+}
+function drawAssetWings(c,theme,assets,a,warm,still,time){
+ const img=assets[theme+'-wings'];
+ const w=1920*.86,h=w*img.naturalHeight/img.naturalWidth;
+ const bob=still?0:sin((time||0)*1.15)*4*(.35+warm);
+ c.save();
+ c.globalAlpha=.9+.1*max(a,warm*.8);
+ c.shadowColor=theme==='male'?'rgba(245,198,96,.72)':'rgba(140,120,255,.72)';
+ c.shadowBlur=still?30:34+28*warm;
+ c.drawImage(img,960-w/2,540-h/2+bob,w,h);
+ c.restore();
+ if(!still&&warm>.02){
+   c.save();c.globalCompositeOperation='lighter';
+   const p=(time*.35)%1;
+   for(const dir of [-1,1]){
+     const x=960+dir*(160+560*p),y=520+60*p;
+     const g=c.createRadialGradient(x,y,0,x,y,100);
+     g.addColorStop(0,theme==='male'?'rgba(255,236,170,.10)':'rgba(200,240,255,.10)');
+     g.addColorStop(1,'rgba(0,0,0,0)');
+     c.fillStyle=g;c.fillRect(x-100,y-100,200,200);
+   }
+   c.restore();
+ }
+}
+function drawAssetWordmark(c,assets,theme,still,warm){
+ const img=assets.wordmark;
+ const w=1920*.135,h=w*img.naturalHeight/img.naturalWidth;
+ c.save();
+ c.shadowColor=theme==='male'?'rgba(255,214,120,.5)':'rgba(170,150,255,.45)';
+ c.shadowBlur=still?10:12+8*warm;
+ c.drawImage(img,960-w/2,540-h/2,w,h);
+ c.restore();
+}
+function drawAssetBow(c,assets,time,still,rms){
+ const img=assets['female-bow'];
+ const h=1080*.12,w=h*img.naturalWidth/img.naturalHeight;
+ const cx=960+1920*.072,cy=540-1080*.16;
+ const bob=still?0:sin((time||0)*1.5)*3;
+ c.save();
+ c.translate(cx,cy+bob);
+ c.rotate(-.06+(still?0:sin((time||0)*1.2)*.02));
+ c.shadowColor='rgba(240,150,230,.75)';
+ c.shadowBlur=still?24:28+20*rms;
+ c.drawImage(img,-w/2,-h/2,w,h);
+ c.restore();
+}
+function drawAssetTie(c,assets,time,still,rms){
+ const img=assets['male-tie'];
+ const h=1080*.14,w=h*img.naturalWidth/img.naturalHeight;
+ const cx=960,cy=540+1080*.05+h/2;
+ const bob=still?0:sin((time||0)*1.4)*1.5;
+ c.save();
+ c.translate(cx,cy+bob);
+ c.rotate(still?0:sin((time||0)*1.1)*.012);
+ c.shadowColor='rgba(245,196,88,.7)';
+ c.shadowBlur=still?20:24+18*rms;
+ c.drawImage(img,-w/2,-h/2,w,h);
+ c.restore();
+}
 function drawBackground(c,theme,time,still,warm){
   const glows=theme==='male'
     ? [[960,520,720,'rgba(212,160,46,0.008)'],[960,560,420,'rgba(255,220,130,0.005)']]
@@ -163,28 +249,29 @@ function drawHalo(c,theme,r,gain,a,warm,still,time){
    c.drawImage(art,950,560,210,100,886,475,210,100);
    c.restore();
  }
- function drawWave(c,theme,a,warm,still,time){
-   const palette=theme==='male'?['#fff0b8','#e6bf5a','#d4a017','#f4cf6a']
-     :['#35e0d0','#38b6ff','#8064ff','#e45fc8','#ffb15c'];
-  const span=300, baseY=792;
-  const amp=still?(4+4*warm):(4+14*warm+20*a);
-   c.save();
-   c.globalCompositeOperation='lighter';
-   c.lineWidth=3.2;
-   c.shadowColor=theme==='male'?'rgba(240,190,80,.65)':'rgba(130,200,255,.6)';
-   c.shadowBlur=still?8:10+10*warm;
-   c.strokeStyle=gradient(c,center.x-span,0,center.x+span,0,palette);
-   c.beginPath();
-   for(let x=-span;x<=span;x+=6){
-     const u=x/span, env=pow(max(0,1-u*u),1.35);
-     const ph=still?0:(time||0)*6.4;
-     const w=sin(x*.047+ph)*cos(x*.019-ph*.55);
-     const y=baseY+w*env*amp;
-     if(x===-span)c.moveTo(center.x+x,y);else c.lineTo(center.x+x,y);
-   }
-   c.stroke();
-   c.restore();
- }
+function drawWave(c,theme,a,warm,still,time){
+  const palette=theme==='male'?['#fff0b8','#e6bf5a','#d4a017','#f4cf6a']
+    :['#35e0d0','#38b6ff','#8064ff','#e45fc8','#ffb15c'];
+  const span=420, baseY=1080*.745;
+  const amp=still?(3+3*warm):(3+12*warm+17*a);
+  c.save();
+  c.globalCompositeOperation='lighter';
+  c.globalAlpha=still?.35:(.25+.75*min(1,max(a,warm*.8)*1.5));
+  c.lineWidth=3.2;
+  c.shadowColor=theme==='male'?'rgba(240,190,80,.65)':'rgba(130,200,255,.6)';
+  c.shadowBlur=still?8:10+10*warm;
+  c.strokeStyle=gradient(c,center.x-span,0,center.x+span,0,palette);
+  c.beginPath();
+  for(let x=-span;x<=span;x+=6){
+    const u=x/span, env=pow(max(0,1-u*u),1.35);
+    const ph=still?0:(time||0)*6.4;
+    const w=sin(x*.047+ph)*cos(x*.019-ph*.55);
+    const y=baseY+w*env*amp;
+    if(x===-span)c.moveTo(center.x+x,y);else c.lineTo(center.x+x,y);
+  }
+  c.stroke();
+  c.restore();
+}
  function drawBow(c,time,still,rms){
    // A refined multi-color hair bow on Xiaotai's right side.
   const cx=1150, cy=446, s=1;
@@ -250,26 +337,38 @@ function drawHalo(c,theme,r,gain,a,warm,still,time){
   c.beginPath();c.moveTo(x-7,606);c.lineTo(x-15,648);c.stroke();
    c.restore();
  }
- function draw(c,art,o={}){
-   if(!c||!art||art.complete===false||!(art.naturalWidth||art.width)||!(art.naturalHeight||art.height))return false;
-   const w=Number(o.width)||c.canvas.width,h=Number(o.height)||c.canvas.height;
-   const scale=min(w/1920,h/1080),still=!!o.reducedMotion,theme=themeFor(o);
-   if(!(scale>0))return false;
-   const a=still?0:cap(o.rms),l=still?0:cap(o.low==null?a:o.low);
-   const warm=still?0:cap(o.presence==null?l*.62+a*.38:o.presence);
-   const time=still?0:(Number(o.time)||0);
-   const r=115+32*warm+32*pow(a,.75);
-   c.save();
-   c.translate(w/2,h/2);c.scale(scale,scale);c.translate(-960,-540);
-   if(o.background!==false) drawBackground(c,theme,time,still,warm);
-   drawHalo(c,theme,r,.15+.85*max(a,warm*.82),a,warm,still,time);
-   drawWings(c,theme,a,warm,still,time);
-   drawLogo(c,art);
-   if(theme==='male') drawTie(c,time,still,a); else drawBow(c,time,still,a);
-   drawWave(c,theme,a,warm,still,time);
-   c.restore();
-   return true;
- }
+function draw(c,art,o={}){
+  const w=Number(o.width)||c.canvas.width,h=Number(o.height)||c.canvas.height;
+  const scale=min(w/1920,h/1080),still=!!o.reducedMotion,theme=themeFor(o);
+  if(!(scale>0))return false;
+  const a=still?0:cap(o.rms),l=still?0:cap(o.low==null?a:o.low);
+  const warm=still?0:cap(o.presence==null?l*.62+a*.38:o.presence);
+  const time=still?0:(Number(o.time)||0);
+  const r=115+32*warm+32*pow(a,.75);
+  const assets=assetLayer(theme,o.assets),artReady=readyImage(art);
+  if(!assets&&!artReady)return false;
+  c.save();
+  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+  c.translate(w/2,h/2);c.scale(scale,scale);c.translate(-960,-540);
+  if(o.background!==false){
+    if(assets)drawAssetBackground(c,theme,time,still,warm);
+    else drawBackground(c,theme,time,still,warm);
+  }
+  if(assets){
+    drawAssetWings(c,theme,o.assets,a,warm,still,time);
+    drawAssetWordmark(c,o.assets,theme,still,warm);
+    if(theme==='male') drawAssetTie(c,o.assets,time,still,a); else drawAssetBow(c,o.assets,time,still,a);
+    drawWave(c,theme,a,warm,still,time);
+  }else{
+    drawHalo(c,theme,r,.15+.85*max(a,warm*.82),a,warm,still,time);
+    drawWings(c,theme,a,warm,still,time);
+    drawLogo(c,art);
+    if(theme==='male') drawTie(c,time,still,a); else drawBow(c,time,still,a);
+    drawWave(c,theme,a,warm,still,time);
+  }
+  c.restore();
+  return true;
+}
  // Per-surface envelope; no red accents, geometric animation or phantom
  // speech. Render the same halo as the approved film and stop when at rest.
  function motion(){
@@ -309,5 +408,8 @@ function drawHalo(c,theme,r,gain,a,warm,still,time){
    }
    return true;
  }
- scope.KunyuA924Geometry=Object.freeze({draw,motion,normalize,poster,themeFor});
+function layer(o={}){
+  return assetLayer(themeFor(o),o.assets)?'assets':'vector';
+}
+scope.KunyuA924Geometry=Object.freeze({draw,layer,motion,normalize,poster,themeFor});
 })(typeof window==='object'?window:globalThis);
