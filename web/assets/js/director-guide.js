@@ -340,6 +340,18 @@
     const src=!visible?'':deck?'./api/show/decks/'+encodeURIComponent(deck.id)+'/'+page+'.jpg':
       !avatar?'':silver?'./assets/a924-stage-poster.webp?v=20261216-tai-silver':
       face?'./api/avatar/'+encodeURIComponent(face)+'/thumbnail':'';
+    // Preview follows the same effective-voice theme as the stage canvas.
+    const baseVoice=String(pair?.voice||s?.voice||s?.display?.voice||'').trim();
+    const cueVoice=String(cue?.voice||'').trim();
+    const previewVoice=cueVoice||(cue&&String(cue.title||'').includes('颁奖')?'zh_xt_m_yunyang':baseVoice);
+    const previewTheme=window.KunyuA924Geometry?.themeFor?.({voice:previewVoice})||
+      (/(^|[_.-])(m\d+|male|man|yunyang)([_.-]|$)/i.test(previewVoice)?'male':'female');
+    const surfaceNode=$('guideSurface'),stageNode=$('agendaProgrammeStage');
+    if(surfaceNode&&surfaceNode.dataset.theme!==previewTheme)surfaceNode.dataset.theme=previewTheme;
+    if(stageNode){
+      if(stageNode.dataset.theme!==previewTheme)stageNode.dataset.theme=previewTheme;
+      if((stageNode.dataset.voice||'')!==previewVoice)stageNode.dataset.voice=previewVoice;
+    }
     show('guideSurface',visible);
     const showCard=visible&&!avatar&&!deck;
     show('guideCard',showCard);
@@ -367,6 +379,7 @@
         artTimer=setTimeout(()=>settle(false),8000);image.src=src;
       }else{image.onload=image.onerror=null;image.removeAttribute('src');}
     }
+    window.KunyuRehearsalWings?.theme?.({voice:previewVoice,theme:previewTheme});
     window.KunyuRehearsalWings?.show(!!silver);
     const painted=silver&&$('agendaProgrammeStage').querySelector('canvas[data-tai]');
     const missing=visible&&!showCard&&image.hidden&&!painted;

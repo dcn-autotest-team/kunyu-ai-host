@@ -421,7 +421,7 @@ def _agenda_item(title, minutes, raw=None):
     # Optional conference fields. They are only used when present, so an
     # agenda without them keeps the exact legacy behavior.
     for key in ("id", "speaker", "speaker_title", "script", "cue", "notes",
-                "type", "start_at"):
+                "type", "start_at", "voice"):
         value = str(raw.get(key) or "").strip()
         if value:
             item[key] = value
@@ -506,10 +506,11 @@ def _speech_producer(method):
 
 class _SpeechEntry(tuple):
     """Preserve the legacy seven tuple fields for trace and queue observers."""
-    def __new__(cls, values, generation, cue_dispatch=None):
+    def __new__(cls, values, generation, cue_dispatch=None, voice=""):
         entry = super().__new__(cls, values)
         entry.generation = generation
         entry.cue_dispatch = cue_dispatch
+        entry.voice = voice or ""
         return entry
 
 
@@ -614,6 +615,8 @@ class MeetingHost:
         self._speech_generation = 0
         self._standby_transition = threading.Lock()
         self._floor_owner = None
+        self._floor_voice = ""
+        self.base_voice = ""
         self._floor_cue_dispatch = None
         self._closing = False
         self._minutes_written = False
@@ -676,6 +679,7 @@ class MeetingHost:
         if not (0 <= self.current < len(self.agenda)):
             self.current = 0
         self.agenda[self.current]["status"] = "active"
+        cue_voice = str(self.agenda[self.current].get("voice") or "").strip()
         # 后台预热 KB 索引，不阻塞开场白；失败只记日志。
         self._kb_warm_async()
         opening = str(self.event.get("opening") or "").strip()
@@ -700,9 +704,15 @@ class MeetingHost:
                     f"预计{item['minutes']}分钟。"
                 )
         if opening_guard is None:
-            self.speak(opening, kind="opening")
+            if cue_voice:
+                self.speak(opening, kind="opening", voice=cue_voice)
+            else:
+                self.speak(opening, kind="opening")
         else:
-            self.speak(opening, kind="opening", cue_dispatch=opening_guard)
+            if cue_voice:
+                self.speak(opening, kind="opening", cue_dispatch=opening_guard, voice=cue_voice)
+            else:
+                self.speak(opening, kind="opening", cue_dispatch=opening_guard)
         self._start_state_worker()
 
     def stop(self):
@@ -1217,8 +1227,18 @@ class MeetingHost:
             return (last is not None and tuple(turn) == tuple(last)
                     and self.current == last[1])
 
+    def _cue_voice_locked(self):
+        if 0 <= self.current < len(self.agenda):
+            return str(self.agenda[self.current].get("voice") or "").strip()
+        return ""
+
+    def current_voice(self):
+        """Effective voice for the current cue (falls back to global TTS_VOICE)."""
+        with self._lock:
+            return self._cue_voice_locked() or TTS_VOICE
+
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
-              force=False, display_text=None, cue_dispatch=None):
+              force=False, display_text=None, cue_dispatch=None, voice=None):
         with self._lock:
             generation = _origin_generation(self)
             if self._speech_worker_closed or not self._permits_generation(generation, kind):
@@ -1233,9 +1253,11 @@ class MeetingHost:
                 turn = (self._turn_id, self.current)
             trace_id = trace.new_line_id(turn[0] if turn else self._turn_id)
             display = display_text if display_text is not None else text
+            line_voice = voice if voice is not None else self._cue_voice_locked()
+            line_voice = str(line_voice or "").strip()
             self._say_queue.put(_SpeechEntry(
                 (text, display, kind, interrupt, list(citations or []), turn, trace_id),
-                generation, cue_dispatch))
+                generation, cue_dispatch, line_voice))
             trace.event("host_line_queued", trace_id=trace_id,
                         turn_id=turn[0] if turn else self._turn_id,
                         kind=kind, text=text)
@@ -1257,6 +1279,7 @@ class MeetingHost:
             # Legacy untagged tuples are accepted only before the first takeover.
             generation = getattr(entry, "generation", 0)
             cue_dispatch = getattr(entry, "cue_dispatch", None)
+            line_voice = getattr(entry, "voice", "") or ""
             try:
                 with self._lock:
                     if not self._permits_generation(generation, kind):
@@ -1298,7 +1321,9 @@ class MeetingHost:
                             # Inert for older avatars; lets the cache match the
                             # exact opening/closing line. Off by default.
                             payload["kind"] = kind
-                        if TTS_VOICE:
+                        if line_voice:
+                            payload["tts"] = {"ref_file": line_voice}
+                        elif TTS_VOICE:
                             payload["tts"] = {"ref_file": TTS_VOICE}
                         if not posted_marked:
                             # 记录“请求发出”的时刻：/human 内部是异步 TTS，
@@ -1337,6 +1362,7 @@ class MeetingHost:
                     if self.floor_v2 and self.floor:
                         self._floor_owner = (generation, kind, sid)
                         self._floor_cue_dispatch = cue_dispatch
+                        self._floor_voice = line_voice or TTS_VOICE
                         self.floor.begin_speech(text, priority=floor_priority(kind))
                 logger.info("[HOST] say(%s): %s", kind, display)
                 self.snapshot_state_soon()
@@ -1355,6 +1381,7 @@ class MeetingHost:
                 with self._lock:
                     self._floor_owner = None
                     self._floor_cue_dispatch = None
+                    self._floor_voice = ""
                     self._speaking = False
                     self._speaking_until = 0.0
                 self._say_queue.task_done()
@@ -1421,6 +1448,7 @@ class MeetingHost:
         with self._lock:
             generation, kind, sid = self._floor_owner or (self._speech_generation, "host", self.sessionid)
             cue_dispatch = self._floor_cue_dispatch
+            resume_voice = self._floor_voice or TTS_VOICE
             if not self._permits_generation(generation, kind):
                 return False
         if not self.floor.tick():
@@ -1434,8 +1462,8 @@ class MeetingHost:
             "type": "echo",
             "interrupt": False,
         }
-        if TTS_VOICE:
-            payload["tts"] = {"ref_file": TTS_VOICE}
+        if resume_voice:
+            payload["tts"] = {"ref_file": resume_voice}
         try:
             if not self._post_speech(payload, generation, kind, cue_dispatch):
                 return False
@@ -1655,7 +1683,8 @@ class MeetingHost:
         return state
 
     @_speech_producer
-    def advance(self, reason="host", *, cue_guard=None, cue_script=None, cue_dispatch=None):
+    def advance(self, reason="host", *, cue_guard=None, cue_script=None, cue_dispatch=None,
+                cue_voice=None):
         # #243：收尾/已结束时的“推进”不是“下一项”，先拦。旧代码在这里无条件
         # interrupt()，把正在播的送别词掐成 interrupt，_finalize_close 随即关会。
         if self.state != "discussing":
@@ -1687,6 +1716,9 @@ class MeetingHost:
                 self.agenda[self.current]["status"] = "active"
                 self.item_started_at = time.time()
                 self.prompt_count = 0
+                line_voice = str(cue_voice or self.agenda[self.current].get("voice") or "").strip()
+                if line_voice:
+                    self.agenda[self.current]["voice"] = line_voice
                 item = self.agenda[self.current].copy()
                 position = self.current
                 turn = (self._turn_id, position) if cue_guard is not None else None
@@ -1707,9 +1739,15 @@ class MeetingHost:
                 line = (f"{previous}先到这里。接下来进入第{position + 1}项："
                         f"{item['title']}，预计{item['minutes']}分钟。")
         if cue_guard is None:
-            self.speak(line, kind="advance")
+            if line_voice:
+                self.speak(line, kind="advance", voice=line_voice)
+            else:
+                self.speak(line, kind="advance")
         else:
-            self.speak(line, kind="advance", turn=turn, cue_dispatch=cue_dispatch)
+            if line_voice:
+                self.speak(line, kind="advance", turn=turn, cue_dispatch=cue_dispatch, voice=line_voice)
+            else:
+                self.speak(line, kind="advance", turn=turn, cue_dispatch=cue_dispatch)
         # 后台预取下一项常见问法，命中 answer_with_kb 的 TTL 缓存；失败只 log。
         self._kb_prefetch_async()
         self.snapshot_state_soon()
@@ -1780,7 +1818,7 @@ class MeetingHost:
                 # Keep fields the editor didn't send (goal/done_when/owner/timebox).
                 for key in ("goal", "done_when", "owner", "timebox_min",
                             "id", "speaker", "speaker_title", "script", "cue",
-                            "notes", "type", "start_at"):
+                            "notes", "type", "start_at", "voice"):
                     if key not in item and key in prev:
                         item[key] = prev[key]
                 if prev["status"] in ("done", "skipped"):
@@ -2265,6 +2303,7 @@ class MeetingHost:
                 "host_log": self.host_log[-60:],
                 "partial": self.partial,
                 "speaking": self._speaking,
+                "voice": (str(item.get("voice") or "").strip() if item else "") or TTS_VOICE,
                 "started_at": self.started_at,
                 "last_voice_at": self.last_voice_at,
                 "minutes_path": self.minutes_path,

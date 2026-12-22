@@ -2,6 +2,7 @@
 The stage receipt is injected; this suite does not claim a physical display or speakers.
 """
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -210,3 +211,51 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((view["deck_id"], view["page"], view["cue_id"]), (deck, 2, "b"))
         self.assertEqual(len(self.stage.received), 1)
         self.assertEqual(self.brain.current, 1)
+
+    async def test_normal_cue_keeps_programme_voice_for_speech_and_stage(self):
+        self.brain.base_voice = "zh_xt_f_doubao"
+        self.save(1)
+        await self.go(plan_version=2)
+        snap = self.stage.received[-1]
+        self.assertEqual(snap["voice"], "zh_xt_f_doubao")
+        self.assertEqual(snap["voice_theme"], "female")
+        self.assertEqual(snap["display"]["voice"], "zh_xt_f_doubao")
+        entry = self.brain._say_queue.get_nowait()
+        self.assertEqual(entry.voice, "zh_xt_f_doubao")
+        self.assertEqual(self.brain.current_voice(), "zh_xt_f_doubao")
+
+    async def test_award_cue_resolves_male_voice_and_switches_stage_theme(self):
+        self.brain.base_voice = "zh_xt_f_doubao"
+        self.cues[2]["title"] = "年度颁奖环节"
+        self.cues[2]["kind"] = "fixed"
+        self.save(1)
+        catalogue = {"voices": ["zh_xt_f_doubao", "zh_xt_m_yunyang"], "uploaded_voices": []}
+        async def catalogue_for(_base):
+            return catalogue
+        with patch("server.programme_routes._voice_catalogue", catalogue_for), \
+                patch.dict(os.environ, TTS_SERVER="http://tts.invalid"):
+            await self.go(plan_version=2)
+        snap = self.stage.received[-1]
+        self.assertEqual(snap["voice"], "zh_xt_m_yunyang")
+        self.assertEqual(snap["voice_theme"], "male")
+        self.assertEqual(snap["display"]["voice"], "zh_xt_m_yunyang")
+        self.assertEqual(snap["display"]["voice_theme"], "male")
+        entry = self.brain._say_queue.get_nowait()
+        self.assertEqual(entry.voice, "zh_xt_m_yunyang")
+        self.assertEqual(self.brain.current_voice(), "zh_xt_m_yunyang")
+
+    async def test_explicit_unknown_voice_is_refused_without_stage_or_speech(self):
+        self.brain.base_voice = "zh_xt_f_doubao"
+        self.cues[2]["voice"] = "evil_voice"
+        self.save(1)
+        catalogue = {"voices": ["zh_xt_f_doubao"], "uploaded_voices": []}
+        async def catalogue_for(_base):
+            return catalogue
+        with patch("server.programme_routes._voice_catalogue", catalogue_for), \
+                patch.dict(os.environ, TTS_SERVER="http://tts.invalid"):
+            with self.assertRaises(ShowCommandError) as error:
+                await self.go(plan_version=2)
+        self.assertEqual(error.exception.code, "voice_unverified")
+        self.assertFalse(self.stage.received)
+        self.assertEqual(self.brain.current, 0)
+        self.assertTrue(self.brain._say_queue.empty())

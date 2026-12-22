@@ -48,7 +48,7 @@
   function titleStyleLabel(style) {
     return typeof style === 'string' && own(titleStyles,style) ? titleStyles[style] : titleStyles[''];
   }
-  const fields = new Set(['kind', 'minutes', 'deck', 'titleStyle', ...Object.keys(limits)]);
+  const fields = new Set(['kind', 'minutes', 'deck', 'titleStyle', 'voice', ...Object.keys(limits)]);
   const schema = 'kunyu-kickoff-plan/1', maxBytes = 64 * 1024, maxCues = 64;
   const emptyAnswers = Object.freeze({stagedAnswer: '', approvedAnswer: '', releasedAnswer: ''});
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
@@ -89,6 +89,14 @@
       if (typeof cue.titleStyle !== 'string' || !own(titleStyles,cue.titleStyle))
         throw new TypeError('未知的标题卡模板，请重新选择。');
       clean.titleStyle = cue.titleStyle;
+    }
+    // Optional per-cue host voice (e.g. an award cue using the male voice).
+    // Empty/absent stays omitted so existing plans export byte-for-byte unchanged.
+    if (own(cue,'voice') && cue.voice !== '' && cue.voice != null) {
+      if (typeof cue.voice !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$/.test(cue.voice) ||
+          /^(default|none|null|vivian|auto)$/i.test(cue.voice))
+        throw new TypeError('环节音色不合要求，请重新选择。');
+      clean.voice = cue.voice;
     }
     return clean;
   }

@@ -9,7 +9,13 @@
   const stillURL=new URL('../a924-stage-poster.webp?v=20261216-tai-silver',src);
   let ctx,canvas,video,art,poster,lastState=null,spoken=null,frame=0,last=0,preparing=false;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
-  let step=geometry.motion(),paintLevel=-1;
+  let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
+  const voiceOf=state=>String(state?.voice||state?.display?.voice||'').trim();
+  const themeOf=state=>{
+    const given=String(state?.voice_theme||state?.display?.voice_theme||'').toLowerCase();
+    if(given==='male'||given==='female')return given;
+    return geometry.themeFor?geometry.themeFor({voice:voiceOf(state)}):'female';
+  };
   // Load only when this composition is visible, never while the home page is idle.
   function prepareArt(){
     if(art)return;
@@ -187,15 +193,19 @@
     const rms=phase==='reply'?readLevel(now):0;
     const shot=step(phase,geometry.normalize(rms),dt);
     const level=Math.round(shot.level*256)/256;
-    if(force||paintLevel!==level){
-      force=false;paintLevel=level;
+    const theme=previewTheme||themeOf(lastState),voice=previewVoice||voiceOf(lastState);
+    if(force||paintLevel!==level||paintTheme!==theme||paintVoice!==voice){
+      force=false;paintLevel=level;paintTheme=theme;paintVoice=voice;
       const width=canvas.width,height=canvas.height;
-      const ready=geometry.draw(ctx,art,{width,height,rms:level,reducedMotion:reduce.matches});
-      const fallback=!ready&&geometry.poster(ctx,poster,width,height);
+      const opts={width,height,rms:level,reducedMotion:reduce.matches,voice,theme,time:now/1000};
+      const ready=geometry.draw(ctx,art,opts);
+      const fallback=!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
       painted=ready||fallback;
       canvas.style.visibility=painted?'visible':'hidden';
       canvas.toggleAttribute('data-tai',painted);
       canvas.toggleAttribute('data-still-fallback',fallback);
+      if(canvas.dataset.theme!==theme)canvas.dataset.theme=theme;
+      if((canvas.dataset.voice||'')!==voice)canvas.dataset.voice=voice;
     }
     if(canvas.dataset.motion!==shot.kind)canvas.dataset.motion=shot.kind;
     // Keep sampling only for actual programme speech. No permanent redraw while
@@ -237,6 +247,14 @@
     }
     else window.KunyuRehearsalWings=Object.freeze({
       show,
+      theme(info){
+        const given=String(info?.theme||'').toLowerCase();
+        const voice=String(info?.voice||'').trim();
+        const theme=given==='male'||given==='female'?given:
+          (geometry.themeFor?geometry.themeFor({voice}):'female');
+        if(previewTheme===theme&&previewVoice===voice)return;
+        previewTheme=theme;previewVoice=voice;force=true;request();
+      },
       phase(state,element=null,clip=null){
         if(!canvas)return;
         if(element!==rehearsalAudio||clip!==rehearsalClip)releaseMeter();
@@ -328,6 +346,7 @@
   const api={
     standalone,
     apply(state){const prev=selected()&&hostScene();lastState=state;
+      if(themeOf(state)!==paintTheme||voiceOf(state)!==paintVoice)force=true;
       if(!selected()||!hostScene()){watchSource(null);clearSpeech();detach();return}
       bind();if(!prev)step=geometry.motion();align();},
     ready(want){

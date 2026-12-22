@@ -20,7 +20,7 @@ from urllib.parse import unquote
 
 from host.minutes import director as db
 from host.minutes.store import close_meeting, meeting_now_iso
-from server import meeting_routes as meetings, meeting_session, programme_routes
+from server import cue_voice, meeting_routes as meetings, meeting_session, programme_routes
 from server.rehearsal_plan import REHEARSAL_READER, PlanCorrupt, valid_actor
 from server.session_manager import session_manager
 from tts.voice_guard import clean_voice
@@ -77,7 +77,8 @@ def read_plan(record, expected, *, fixed_opening=True):
     if fixed_opening and not approved:
         raise Refused("first_cue")
     agenda = [dict(id=c["id"], title=c["title"], minutes=c["minutes"], type=c["kind"],
-                   owner=c["owner"], speaker=c["owner"], script=c["content"]) for c in active]
+                   owner=c["owner"], speaker=c["owner"], script=c["content"],
+                   voice=c.get("voice", "")) for c in active]
     return plan, agenda, serialized, approved
 
 
@@ -209,10 +210,39 @@ def voice_source(catalogue, voice):
     return consent
 
 
-async def check_voice(proof):
+def resolve_plan_voices(catalogue, agenda, base_voice):
+    """Validate each cue's explicit voice and resolve award/effective voices."""
+    cache = {}
+
+    def check(voice):
+        key = voice.casefold()
+        if key not in cache:
+            try:
+                cache[key] = (True, voice_source(catalogue, voice))
+            except Refused as exc:
+                cache[key] = (False, str(exc))
+        ok, value = cache[key]
+        if ok:
+            return value
+        raise cue_voice.CueVoiceError(value)
+
+    available = cue_voice.catalogue_names(catalogue)
+    for item in agenda:
+        item["voice"] = cue_voice.resolve_cue_voice(
+            item, base_voice, available=available, check=check)
+    return agenda
+
+
+async def check_voice(proof, agenda=None):
     base, voice = proof[-2:]
     catalogue = await programme_routes._voice_catalogue(base)
-    return await asyncio.to_thread(voice_source, catalogue, voice)
+    source = await asyncio.to_thread(voice_source, catalogue, voice)
+    if agenda is not None:
+        try:
+            await asyncio.to_thread(resolve_plan_voices, catalogue, agenda, voice)
+        except cue_voice.CueVoiceError as exc:
+            raise Refused(exc.reason) from exc
+    return source
 
 
 def _webrtc_base(app, state, bridge, snap, receiver=None):
@@ -484,7 +514,7 @@ def setup(app):
         if proof[-3] == "webrtc" and not approved:
             raise Refused("first_cue")
         prior = state._host_meeting_stamp()
-        source = await check_voice(proof)
+        source = await check_voice(proof, agenda)
         if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver) != proof:
             raise Refused("stage_unready")
         if len(tickets) >= 128:
@@ -532,8 +562,17 @@ def setup(app):
                     raise Refused("stage_unready") from exc
                 try:
                     verify()
-                    if await check_voice(proof) != source:
+                    if await check_voice(proof, agenda) != source:
                         raise Refused("voice_unverified")
+                    by_id = {str(item.get("id")): item for item in brain.agenda if item.get("id")}
+                    for resolved in agenda:
+                        target = by_id.get(str(resolved.get("id")))
+                        if target is not None:
+                            target["voice"] = str(resolved.get("voice") or "")
+                    brain.base_voice = str(proof[-1] or "")
+                    first_voice = str(agenda[0].get("voice") or proof[-1] or "").strip()
+                    if first_voice:
+                        state.set_host_voice(first_voice, cue_voice.voice_theme(first_voice))
                     if await asyncio.to_thread(registry.active) is not None:
                         raise Refused("meeting_changed")
                     # Also catch a previously cancelled save's worker completing

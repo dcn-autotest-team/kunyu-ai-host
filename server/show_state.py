@@ -38,6 +38,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 
 from utils.logger import logger
 from utils.presenter_identity import caption_speaker
+from server import cue_voice
 
 # ─── 常量 ────────────────────────────────────────────────────────────────
 STAGE_STALE_SEC = 12.0
@@ -60,6 +61,7 @@ GRAPHIC_LAYOUTS = frozenset({"side", "over_shoulder", "full"})
 GRAPHIC_KINDS = frozenset({"table", "diagram", "code", "material", "deck"})
 
 DEFAULT_STATE_PATH = "meeting_host/show/state.json"
+HOST_VOICE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{1,63}")
 DEFAULT_AUDIT_PATH = "meeting_host/show/audit.jsonl"
 
 SCENES = (
@@ -507,6 +509,12 @@ class ShowState:
                 bigscreen = _as_bool(display.get("bigscreen"))
                 if bigscreen is not None:
                     self._display["bigscreen"] = bigscreen
+                voice = display.get("voice")
+                if isinstance(voice, str) and HOST_VOICE_RE.fullmatch(voice.strip()):
+                    self._display["voice"] = voice.strip()
+                    theme = display.get("voice_theme")
+                    self._display["voice_theme"] = (
+                        theme if theme in ("male", "female") else cue_voice.voice_theme(voice))
             graphic = raw.get("graphic")
             if isinstance(graphic, dict):
                 self._graphic = {
@@ -537,12 +545,30 @@ class ShowState:
                 "recent": copy.deepcopy(self._recent_captions[-MAX_CAPTIONS:]),
             },
             "audio": {"muted": bool(self._audio["muted"])},
-            "display": {"bigscreen": bool(self._display["bigscreen"])},
+            "display": {
+                "bigscreen": bool(self._display["bigscreen"]),
+                **{k: self._display[k] for k in ("voice", "voice_theme") if k in self._display},
+            },
             "graphic": copy.deepcopy(self._graphic),
             # 租约刻意不持久化：重启后必须重新 lease_acquire。
             # avatar.desired 也不持久化：重启后必须回到 disconnected，
             # 避免舞台页重连时自动拉起新的 WebRTC 会话。
         }
+
+    def set_host_voice(self, voice, theme=None, *, bump=False):
+        """Record the current cue's host voice/theme for snapshots and the stage."""
+        voice = str(voice or "").strip()
+        with self._lock:
+            if voice and HOST_VOICE_RE.fullmatch(voice):
+                self._display["voice"] = voice
+                self._display["voice_theme"] = (
+                    theme if theme in ("male", "female") else cue_voice.voice_theme(voice))
+            else:
+                self._display.pop("voice", None)
+                self._display.pop("voice_theme", None)
+            if bump:
+                self._bump(self._now())
+        self.save_state()
 
     def save_state(self) -> bool:
         """原子写 state.json；失败只记日志，不影响控制面继续工作。"""
@@ -941,6 +967,8 @@ class ShowState:
             self._control_run = uuid.uuid4().hex
             self._control_boundary_seen = True
             if self._display.pop("presenter", None) is not None:
+                self._display.pop("voice", None)
+                self._display.pop("voice_theme", None)
                 self._presenter_boundary_dirty = True  # official meeting watcher must also fan out this revision
                 self._presenter_owner = None
                 self._bump(int(self._clock()))
@@ -967,6 +995,8 @@ class ShowState:
             run_stamp = self._control_run_stamp()
             if lease_view is not None:
                 lease_view["control_run"] = run_stamp
+            voice = str(self._display.get("voice") or "")
+            theme = self._display.get("voice_theme") or cue_voice.voice_theme(voice)
             snapshot = {
                 "revision": self._revision,
                 "updated_at": self._updated_at,
@@ -980,6 +1010,8 @@ class ShowState:
                     "recent": copy.deepcopy(self._recent_captions[-MAX_RECENT_CAPTIONS:]),
                 },
                 "audio": copy.deepcopy(self._audio),
+                "voice": voice,
+                "voice_theme": theme,
                 "display": {"presenter": "a924-glide-b", **copy.deepcopy(self._display)},
                 "graphic": copy.deepcopy(self._graphic),
                 "avatar": copy.deepcopy(self._avatar),
@@ -1712,6 +1744,12 @@ class ShowState:
                 graphic["taken_at"] = now
             self._push_prev()
             self._set_program(scene, data, now)
+            host_voice = _text(args.get("voice"), 64)
+            if host_voice and HOST_VOICE_RE.fullmatch(host_voice):
+                self._display["voice"] = host_voice
+                theme = _text(args.get("voice_theme"), 12)
+                self._display["voice_theme"] = (
+                    theme if theme in ("male", "female") else cue_voice.voice_theme(host_voice))
             old = self._graphic.get("program")
             if graphic and old and old.get("kind") == "deck" and old["id"] != graphic["id"]:
                 self._graphic["previous_deck"] = copy.deepcopy(old)
