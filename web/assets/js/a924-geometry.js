@@ -308,33 +308,33 @@ function accessoryLayout(theme,img){
  return {cx:960,cy:top+h/2,w,h,top};
 }
 function spectrumY(theme,img){
- return 540+22;
+ return 540+40;
 }
-const SPECTRUM={n:48,span:1920*.20,bw:2.8};
+const SPECTRUM={n:41,span:(41-1)*6.4*(1920/1080)*.92/2,bw:4};
 function spectrumBars(time,energy,still){
- const lvl=still?.06:max(.08,min(1.1,energy)), out=[];
+ const lvl=still?.18:max(.18,min(1.0,energy)), out=[];
  for(let k=0;k<SPECTRUM.n;k++){
-   const t=k/(SPECTRUM.n-1), edge=pow(sin(PI*t),.7);
-   const wv=.55+.45*sin(time*4.6+k*.42)+.22*sin(time*7.9+k*.77);
+   const t=k/(SPECTRUM.n-1), edge=pow(sin(PI*t),.9);
+   const wv=.55+.45*sin(time*5.2+k*.38)+.25*sin(time*8.8+k*.38*1.7);
    out.push({
      x:960-SPECTRUM.span+2*SPECTRUM.span*t,
-     h:1.8+max(0,wv)*(.35+2.6*lvl)*edge,
-     edge,opacity:.28+.34*edge
+     h:2+max(0,wv)*lvl*edge*(12.5*(1920/1080)*.74),
+     edge,opacity:.30+.65*edge
    });
  }
  return out;
 }
-// Ultra-thin dotted spectrum row right under the wordmark: 48 tiny round ticks,
-// 4-6px max height, low opacity; rms only nudges their height.
+// Reference spectrum row: 41 rounded bars cycling cyan/violet/pink/pearl
+// (male: ivory/gold), clearly taller near centre and breathing with rms.
 function drawSpectrum(c,theme,time,still,energy,y0){
- y0=y0||562;
+ y0=y0||580;
  const bw=SPECTRUM.bw, bars=spectrumBars(time,energy,still);
+ const palette=theme==='male'
+   ?[[255,246,224],[248,214,140],[255,252,240],[232,196,106]]
+   :[[125,240,255],[201,162,255],[255,150,216],[255,242,251]];
  c.save();c.globalCompositeOperation='lighter';c.lineCap='round';c.lineWidth=bw;
  for(let k=0;k<bars.length;k++){
-   const bar=bars[k];
-   const col=theme==='male'
-     ?(k%6?[255,246,224]:[242,208,140])
-     :(k%6?[255,255,255]:[255,190,232]);
+   const bar=bars[k], col=palette[Math.floor(k/3)%palette.length];
    c.strokeStyle=rgba(col,bar.opacity);
    if(bar.h<=bw){
      c.fillStyle=rgba(col,bar.opacity);

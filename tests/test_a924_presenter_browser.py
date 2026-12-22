@@ -404,16 +404,18 @@ class LiveSurface(unittest.TestCase):
         self.assertLess(result['sy'], 600)
         self.assertTrue(result['animDiff'])
         self.assertTrue(result['stillSame'])
-        # Spectrum row: 48 tiny ticks, <=6px tall, low opacity; rms nudges height.
+        # Spectrum row: 41 colorful rounded bars, dynamic heights up to ~30px;
+        # rms drives the loud/quiet spread.
         bars = result['bars']
-        self.assertEqual(bars['n'], 48)
+        self.assertEqual(bars['n'], 41)
         self.assertGreaterEqual(bars['minH'], 1.5)
-        self.assertGreaterEqual(bars['maxH'], 4)
-        self.assertLessEqual(bars['maxH'], 6.2)
+        self.assertGreaterEqual(bars['maxH'], 18)
+        self.assertLessEqual(bars['maxH'], 34)
         self.assertGreaterEqual(bars['minOp'], .27)
-        self.assertLessEqual(bars['maxOp'], .63)
+        self.assertGreaterEqual(bars['maxOp'], .85)
+        self.assertLessEqual(bars['maxOp'], .97)
         self.assertGreater(bars['sumLoud'], bars['sumQuiet'] * 1.3)
-        self.assertAlmostEqual(bars['span'], 1920 * .40, delta=1)
+        self.assertAlmostEqual(bars['span'], (41-1)*6.4*(1920/1080)*.92, delta=1)
         self.assertGreater(result['spectrumLoud'], result['spectrumQuiet'] + 1)
         self.assertLess(result['spectrumLoud'] - result['spectrumQuiet'], 25)
         # Rings are drawn but capped to a faint additive lift.
