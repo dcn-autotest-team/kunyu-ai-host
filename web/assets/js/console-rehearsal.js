@@ -38,9 +38,13 @@
         catch { /* usual same-tab behavior remains */ }
     }
     const ACTOR_KEY = 'kunyu_show_actor_v1';
-    // 与 console.js 一致：租约要覆盖浏览器对后台页定时器的节流。
+    // 与 console.js 一致：会议中租约要覆盖浏览器对后台页定时器的节流。
+    // 会议开始前用短租约，遗留标签页最多 30s 就释放播控。
     const LEASE_TTL_SEC = 300;
+    const PRE_MEETING_LEASE_TTL_SEC = 30;
     const RENEW_MS = 60000;
+    const PRE_MEETING_RENEW_MS = 10000;
+    const RENEW_TICK_MS = 10000;
     const POLL_MS = 3000;
 
     const listeners = {state: null, status: null};
@@ -54,6 +58,7 @@
     let pollTimer = null;
     let renewTimer = null;
     let departed = false;
+    let lastRenewAt = 0;
     let stateRequest = null;
 
     // 编导令牌未配置时，服务端对 /api/show/meeting-session 回 403 director_auth_required。
@@ -462,11 +467,13 @@
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
                 if (payload.directorReturnEnabled && data.state?.lease) rememberHint(data.state.lease);
                 else if (bind) dropLock();
+                if (leaseId) lastRenewAt = Date.now();
             } else if (action === 'lease_renew') {
                 // An older poll must not replace an acknowledged extension. A late
                 // renewal response cannot resurrect a lease after local handback.
                 if (expected !== controlVersion) return data;
                 controlVersion++;
+                lastRenewAt = Date.now();
             } else if (action === 'lease_release') {
                 forgetHint(readHint()); forgetControl(false);
             }
@@ -486,8 +493,16 @@
         }
     }
 
+    function meetingRunning() {
+        return state?.meeting?.running === true;
+    }
+
+    function leaseTtlSec() {
+        return meetingRunning() ? LEASE_TTL_SEC : PRE_MEETING_LEASE_TTL_SEC;
+    }
+
     function acquire() {
-        return command('lease_acquire', {ttl_sec: LEASE_TTL_SEC});
+        return command('lease_acquire', {ttl_sec: leaseTtlSec()});
     }
 
     function release() {
@@ -498,7 +513,7 @@
     function takeover() {
         const current = state?.lease?.id;
         if (!current) return acquire();
-        return command('lease_takeover', {expected_lease_id: current, ttl_sec: LEASE_TTL_SEC});
+        return command('lease_takeover', {expected_lease_id: current, ttl_sec: leaseTtlSec()});
     }
 
     // 节目级设置（形象/音色）不是 ShowState 命令，走各自接口；错误信息原样带回页面。
@@ -661,12 +676,27 @@
         pollTimer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL_MS);
         clearInterval(renewTimer);
         renewTimer = setInterval(() => {
-            // A background director still owns the room. Never acquire or resume
-            // here. The server rejects expired leases and any intervening handoff.
+            // A background director still owns the room while a meeting is
+            // running. Never acquire or resume here. Before a meeting starts
+            // a hidden/forgotten tab must let its short lease expire instead
+            // of blocking a new console forever. The server rejects expired
+            // leases and any intervening handoff.
             if (departed || !status().writable || pending) return;
-            command('lease_renew', {ttl_sec: LEASE_TTL_SEC}).catch(() => {});
-        }, RENEW_MS);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
+            if (document.hidden && !meetingRunning()) return;
+            const interval = meetingRunning() ? RENEW_MS : PRE_MEETING_RENEW_MS;
+            if (Date.now() - lastRenewAt < interval) return;
+            lastRenewAt = Date.now();
+            command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
+        }, RENEW_TICK_MS);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) return;
+            // 回到前台后先取权威状态；仍持有可写租约就立即续约，不等下一个 tick。
+            refresh().then(() => {
+                if (document.hidden || !status().writable || pending) return;
+                lastRenewAt = Date.now();
+                command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
+            }).catch(() => {});
+        });
         window.addEventListener('pagehide', () => { departed = true; dropLock(); });
         window.addEventListener('pageshow', () => { departed = false; refresh().catch(() => {}); });
         window.addEventListener('online', () => refresh().catch(() => {}));

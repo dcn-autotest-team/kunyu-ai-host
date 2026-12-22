@@ -36,10 +36,16 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         _p.start()
         self.addCleanup(_p.stop)
         self.events=[]
+        self.command_bodies=[]
         @web.middleware
         async def capture(req,handler):
             if req.path.startswith('/api/show/') and req.method=='POST':
-                self.events.append((req.path, (await req.json()).get('action') if req.path.endswith('/command') else None))
+                if req.path.endswith('/command'):
+                    body=await req.json()
+                    self.events.append((req.path, body.get('action')))
+                    self.command_bodies.append(body)
+                else:
+                    self.events.append((req.path, None))
             response=await handler(req)
             flag=getattr(self,'commit_then_disconnect',None)
             if flag and not getattr(self,'allow_reply',False) and req.path.endswith('/director-return') and response.status==200:
@@ -98,13 +104,46 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         again=await self.open();await expect(again.locator("#directorConsentAllow")).to_be_visible()
         self.assertIsNone(self.state.active_lease())
 
-    async def test_hidden_director_renews_only_its_own_lease(self):
+    async def test_hidden_pre_meeting_director_stops_renewing_until_visible_again(self):
         page=await self.ctx.new_page()
         await page.clock.install()
         await page.goto(self.url)
         await page.locator('#directorConsentAllow').click()
         await expect(page.locator('#rbLease')).to_have_text('已接管')
         original=self.state.active_lease()
+        self.assertEqual(self.command_bodies[-1]['args'].get('ttl_sec'),30)
+        await page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        await page.clock.fast_forward(60000)
+        await page.wait_for_timeout(100)
+        # 会议开始前的隐藏标签页不再续约：短租约不被延长，遗留页会自然释放播控。
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire'])
+        self.assertEqual(self.state.active_lease()['expires_at'],original['expires_at'])
+        async with page.expect_response("**/api/show/command") as renewed:
+            await page.evaluate("""() => {
+                delete document.hidden;
+                document.dispatchEvent(new Event('visibilitychange'));
+            }""")
+        await renewed.value
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew'])
+        self.assertEqual(self.command_bodies[-1]['args'].get('ttl_sec'),30)
+        await page.locator('#rbRelease').click()
+        await expect(page.locator('#rbLease')).not_to_have_text('已接管')
+        await page.clock.fast_forward(60000)
+        self.assertIsNone(self.state.active_lease())
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew','lease_release'])
+
+    async def test_hidden_director_renews_only_its_own_lease_during_meeting(self):
+        self.state._meeting['running']=True
+        page=await self.ctx.new_page()
+        await page.clock.install()
+        await page.goto(self.url)
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        original=self.state.active_lease()
+        self.assertEqual(self.command_bodies[-1]['args'].get('ttl_sec'),300)
         await page.evaluate("""() => {
             Object.defineProperty(document, 'hidden', {configurable:true, value:true});
             document.dispatchEvent(new Event('visibilitychange'));
@@ -115,15 +154,18 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.active_lease()['id'],original['id'])
         self.assertGreater(self.state.active_lease()['expires_at'],original['expires_at'])
         self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew'])
-        await page.evaluate("""() => {
-            delete document.hidden;
-            document.dispatchEvent(new Event('visibilitychange'));
-        }""")
+        self.assertEqual(self.command_bodies[-1]['args'].get('ttl_sec'),300)
+        async with page.expect_response("**/api/show/command") as renewed:
+            await page.evaluate("""() => {
+                delete document.hidden;
+                document.dispatchEvent(new Event('visibilitychange'));
+            }""")
+        await renewed.value
         await page.locator('#rbRelease').click()
         await expect(page.locator('#rbLease')).not_to_have_text('已接管')
         await page.clock.fast_forward(60000)
         self.assertIsNone(self.state.active_lease())
-        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew','lease_release'])
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew','lease_renew','lease_release'])
 
     async def test_older_state_poll_does_not_undo_acknowledged_renewal(self):
         import asyncio
