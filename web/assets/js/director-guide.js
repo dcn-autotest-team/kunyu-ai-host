@@ -328,14 +328,15 @@
   }
   function previewSurface(mode,cue,s,picture){
     const image=$('guideArt'),card=$('guideCard');
-    const visible=!!cue&&!full&&(mode==='local'||mode==='ready'||picture===true);
+    const visible=!!cue&&!full&&(mode==='local'||mode==='ready'||mode==='live'||picture===true);
     show('guideSurfaceTag',visible&&mode!=='local');
     const pair=mode==='live'?null:preparedHost();
     const presenter=(mode!=='live'&&presenterDraft())||s.display?.presenter;
     const face=pair?.avatar_id||(presenter==='native'?activeAvatar?.id:'a924-glide-b');
     const deck=cue?.deck||null;
     const page=deck?deckPageOf(cue):0;
-    const avatar=visible&&!deck&&cue.kind==='fixed';
+    /* 会议进行中默认展示小泰画面；大屏若仍是旧标题卡，编导台也先显示小泰预览。 */
+    const avatar=visible&&!deck&&(cue.kind==='fixed'||mode==='live');
     const silver=avatar&&face==='a924-glide-b';
     const src=!visible?'':deck?'./api/show/decks/'+encodeURIComponent(deck.id)+'/'+page+'.jpg':
       !avatar?'':silver?'./assets/a924-stage-poster.webp?v=20261216-tai-silver':
@@ -1569,7 +1570,7 @@
     show('guideDetailScript',!!detailScript);
     text('guideDetailScript',detailScript);
     text('guideMaterial',cue?.deck?'PPT：'+cue.deck.title+' · 第 '+deckPageOf(cue)+' 页':
-      cue?.kind==='fixed'?'数字人主持画面':cue?'标题卡':'');
+      (mode==='live'||cue?.kind==='fixed')?'数字人主持画面':cue?'标题卡':'');
     const chosen=preparedHost()?.voice||'zh_meet_f01';
     if(voice!==chosen){if(!sampleScreen)stopSample();voice=chosen;}
     const sampleAllowed=mode==='local'&&!s.meeting?.running&&!listening()&&audition?.state!=='blocked'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
