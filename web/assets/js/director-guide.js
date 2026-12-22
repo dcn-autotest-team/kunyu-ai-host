@@ -295,7 +295,7 @@
   let artFailed=false,artTimer=0,artGap='',skippedArt=null;
   function previewSurface(mode,cue,s,picture){
     const image=$('guideArt'),card=$('guideCard');
-    const visible=!!cue&&!full&&(mode==='local'||picture===true);
+    const visible=!!cue&&!full&&(mode==='local'||mode==='ready'||picture===true);
     show('guideSurfaceTag',visible&&mode!=='local');
     const pair=mode==='live'?null:preparedHost();
     const presenter=(mode!=='live'&&presenterDraft())||s.display?.presenter;

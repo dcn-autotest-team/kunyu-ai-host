@@ -579,6 +579,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             self.assertEqual(show.writes,[])
             await expect(page.locator('#guideSurface')).to_be_hidden()
+            await expect(page.locator('#guideScript')).to_be_visible()
             for missing in ('viewport','sound'):
                 def incomplete():
                     s=original()
@@ -1296,7 +1297,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('a[href*="host.html"]:visible')).to_have_count(0)
             await expect(page.locator('#guideAudio')).to_be_hidden()
             await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
-            await expect(page.locator('#guideSurfaceTag')).to_be_hidden()
+            await expect(page.locator('#guideSurfaceTag')).to_be_visible()
+            await expect(page.locator('#guideSurface')).to_be_visible()
+            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
+            await expect(page.locator('#guideScript')).to_be_visible()
             self.assertTrue(await page.locator('#guideNext').evaluate('''e=>{
                 const r=e.getBoundingClientRect(), gap=r.top-document.querySelector('.dg-card').getBoundingClientRect().bottom;
                 return r.bottom<=innerHeight+1 && (innerWidth>=900 ? gap>=0&&gap<=28 : r.bottom>=innerHeight-28);
@@ -1306,6 +1310,46 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideNext')).to_have_text('刷新大屏声音状态')
             self.assertEqual(show.writes, [])
         await self.matrix(output, owner='me', saved=True, fault='healthy')
+
+    async def test_ready_desk_shows_planned_picture_and_script_at_desktop_and_mobile(self):
+        async def check(show, page):
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
+            await expect(page.locator('#guideScript')).to_be_visible()
+            await expect(page.locator('#guideSurface')).to_be_visible()
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
+            await expect(page.locator('#guideSurfaceTag')).to_be_visible()
+            width = page.viewport_size['width']
+            await expect(page.locator('#guideArt')).to_be_visible()
+            layout = await page.evaluate("""() => {
+              const main = document.querySelector('#directorGuide .dg-main');
+              const stage = document.querySelector('#directorGuide .dg-stage').getBoundingClientRect();
+              const copy = document.querySelector('#directorGuide .dg-copy').getBoundingClientRect();
+              const primary = document.querySelector('#guideNext').getBoundingClientRect();
+              return {
+                display: getComputedStyle(main).display,
+                stageLeft: stage.left, stageTop: stage.top, stageWidth: stage.width,
+                copyLeft: copy.left, copyTop: copy.top,
+                primaryBottom: primary.bottom, primaryTop: primary.top,
+                overflow: document.documentElement.scrollWidth - innerWidth,
+                height: innerHeight
+              };
+            }""")
+            if width >= 900:
+                self.assertEqual(layout['display'], 'grid')
+                self.assertLess(layout['stageLeft'], layout['copyLeft'])
+                self.assertAlmostEqual(layout['stageTop'], layout['copyTop'], delta=2)
+            else:
+                self.assertEqual(layout['display'], 'block')
+                self.assertLessEqual(layout['stageWidth'], width)
+            self.assertLessEqual(layout['overflow'], 1, layout)
+            self.assertGreaterEqual(layout['primaryTop'], 0, layout)
+            self.assertLessEqual(layout['primaryBottom'], layout['height'] + 1, layout)
+            self.assertEqual(show.writes, [])
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          sizes=[(390, 844), (1440, 900)])
 
     async def test_last_preview_requires_a_separate_click_to_finish_rehearsal(self):
         async def double_activate(show, page):
