@@ -559,7 +559,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222">
+<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222">
 <style id="kt-rail-labels">
 /* #691：三个主干入口保留图标，补可见文字；竖栏图标在上，手机横条三等分铺满。 */
 .rail button{flex-direction:column;gap:4px;width:62px!important;height:auto!important;min-height:52px;padding:5px 0;justify-content:center}
@@ -2765,6 +2765,46 @@ function cacheDesk(){
  try{localStorage.setItem('kunyu.demo.workspace.v1',JSON.stringify(snapshot));cached=true}catch{}
  return {...snapshot,cached};
 }
+/* 简单编导台直接改当前环节台词：与节目单编辑器共用 KunyuKickoffCore 校验与
+   彩排节目单持久化；开会态不改节目单，临时改稿仍走「修改本环节」。 */
+function saveGuideCueScript(cueId,content){
+ if(typeof cueId!=='string'||!cueId||typeof content!=='string')
+   return {ok:false,message:'台词内容无效。'};
+ if(document.body.dataset.guide==='live'||window.KunyuRehearsal?.state?.meeting?.running)
+   return {ok:false,message:'开会中不改节目单；要临时改稿请用「修改本环节」。'};
+ const index=cues.findIndex(c=>c.id===cueId);
+ if(index<0)return {ok:false,message:'当前环节已变化，请重新选择后再保存。'};
+ let nextCue;
+ try{
+   nextCue=core.updateCue(cues[index],{content});
+   core.exportPlan(cues.map((c,i)=>i===index?nextCue:c));
+ }catch(err){
+   return {ok:false,message:String(err?.message||'台词未能保存，请检查内容。')};
+ }
+ // 原地替换数组元素，保留 cues/plan 身份，简单台不会把预览光标重置到第一项。
+ cues[index]=nextCue;
+ compactCachedCues=null;
+ const draftKey='cue:'+cueId;
+ if(drafts.has(draftKey)){
+   const draft={...drafts.get(draftKey)};
+   if(draft.speech!==undefined||'speech' in draft)draft.speech=content;
+   drafts.set(draftKey,draft);
+ }
+ if(taskKey===draftKey&&side==='edit'&&$('edit').dataset.cueMode!=='locked')$('speech').value=content;
+ if(!rundownId){
+   rundownId=newRundownId();
+   acceptedCues=cues;rundownProblem='';
+   window.KunyuRehearsalPlan?.seedPresenter?.(rundownId);
+ }
+ try{
+   syncAcceptedPlan();
+   paintRundown();
+   persist();
+ }catch(err){
+   return {ok:false,message:String(err?.message||'台词未能保存到节目单。')};
+ }
+ return {ok:true,content:nextCue.content};
+}
 function persistEditor(){
  try{
    // 临时修改只记本机，不能触发权威节目单 PUT 或跨窗口广播。
@@ -4813,5 +4853,5 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222"></script>
 </body></html>
