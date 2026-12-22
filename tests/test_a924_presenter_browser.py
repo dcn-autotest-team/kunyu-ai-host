@@ -362,6 +362,15 @@ class LiveSurface(unittest.TestCase):
           const [r1, rx1] = frame({time: 1.8, rms: .2});
           const [r0, rx0] = frame({time: 1.8, rms: .2, reducedMotion: true});
           const barsQ = G.spectrumBars(2.0, 0, false), barsL = G.spectrumBars(2.0, 1, false);
+          const bandsInput = [.95, .85, .65, .45, .30, .18, .08];
+          const barsB = G.spectrumBars(2.0, .8, false, bandsInput);
+          const barsB2 = G.spectrumBars(2.0, .8, false, [.15, .12, .10, .08, .06, .05, .04]);
+          const liveFrame = frame({time: 2.0, rms: .8, bands: bandsInput});
+          const bandsTest = {
+            center: barsB[20].h, lowCenter: barsB2[20].h,
+            first: barsB[0].h, last: barsB[barsB.length - 1].h,
+            liveOk: !!liveFrame[2]
+          };
           const bars = {
             n: barsL.length,
             minH: Math.min(...barsL.map(b => b.h)), maxH: Math.max(...barsL.map(b => b.h)),
@@ -377,7 +386,7 @@ class LiveSurface(unittest.TestCase):
             firstLast: [geoF.L.centerline[0], geoF.L.centerline[63]],
             layoutF: G.accessoryLayout('female', fb), layoutM: G.accessoryLayout('male', mt), sy,
             animDiff: fa.toDataURL() !== fbt.toDataURL(), stillSame: s1.toDataURL() === s2.toDataURL(),
-            spectrumQuiet: specBand(qx), spectrumLoud: specBand(lx), bars,
+            spectrumQuiet: specBand(qx), spectrumLoud: specBand(lx), bars, bandsTest,
             ringBand: mean(rx1, .45, .67, .55, .70), ringStillBand: mean(rx0, .45, .67, .55, .70),
             ok: [xa, sx1]
           };
@@ -400,22 +409,30 @@ class LiveSurface(unittest.TestCase):
         # Spectrum sits below the accessory, clear of wordmark/wings/bow/tie.
         self.assertTrue(result['animDiff'])
         self.assertTrue(result['stillSame'])
-        # Spectrum row: 41 colorful rounded bars, dynamic heights up to ~30px;
-        # rms drives the loud/quiet spread.
+        # Spectrum row: 41 rounded bars, 5px wide, ~29px max; fallback sine
+        # spread keeps rms visible when no real band data is available.
         bars = result['bars']
         self.assertEqual(bars['n'], 41)
         self.assertGreaterEqual(bars['minH'], 1.5)
-        self.assertGreaterEqual(bars['maxH'], 18)
-        self.assertLessEqual(bars['maxH'], 34)
+        self.assertGreaterEqual(bars['maxH'], 26)
+        self.assertLessEqual(bars['maxH'], 32)
         self.assertGreaterEqual(bars['minOp'], .27)
         self.assertGreaterEqual(bars['maxOp'], .85)
         self.assertLessEqual(bars['maxOp'], .97)
         self.assertGreater(bars['sumLoud'], bars['sumQuiet'] * 1.3)
-        self.assertAlmostEqual(bars['span'], (41-1)*6.4*(1920/1080)*.92, delta=1)
+        self.assertAlmostEqual(bars['span'], (41-1)*12, delta=1)
         self.assertGreater(result['sy'] - bars['maxH'] / 2, lf['top'] + lf['h'] + 8)
         self.assertLess(result['sy'] + bars['maxH'] / 2, 830)
         self.assertGreater(result['spectrumLoud'], result['spectrumQuiet'] + 1)
-        self.assertLess(result['spectrumLoud'] - result['spectrumQuiet'], 25)
+        self.assertLess(result['spectrumLoud'] - result['spectrumQuiet'], 40)
+        # Real 7-band input: centre tall, ends collapse to dots, quiet bands
+        # visibly shrink the centre; the draw path accepts the bands option.
+        bt = result['bandsTest']
+        self.assertTrue(bt['liveOk'])
+        self.assertGreater(bt['center'], 22)
+        self.assertLessEqual(bt['first'], 5)
+        self.assertLessEqual(bt['last'], 5)
+        self.assertLess(bt['lowCenter'], bt['center'] - 4)
         # Rings are drawn but capped to a faint additive lift.
         ring = result['ringBand'] - result['ringStillBand']
         self.assertGreater(ring, 0.2)
