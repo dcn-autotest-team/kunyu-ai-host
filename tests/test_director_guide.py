@@ -63,6 +63,9 @@ class Show:
         self.warm_count=0
         self.voice_reason=''
         self.custom=custom
+        self.plan_version=2
+        self.plan_saves=[]
+        self.plan_saved=asyncio.Event()
 
     def state(self):
         active = self.live and not self.done
@@ -107,6 +110,14 @@ class Show:
         if key == 'api/show/prewarm-agenda' and request.method == 'POST':
             self.warm_count += 1
             return await reply(dict(state='ready'))
+        if key == 'api/show/rehearsal-plan' and request.method == 'PUT':
+            body = request.post_data_json or {}
+            self.writes.append(('PUT', key, ''))
+            self.plan_saves.append(body)
+            self.plan_version += 1
+            if isinstance(body.get('plan'), dict): self.custom = body['plan']
+            self.plan_saved.set()
+            return await route.fulfill(json=dict(version=self.plan_version, updated_at='2026-12-22T00:00:00Z'))
         if request.method != 'GET':
             body = request.post_data_json or {}
             action = body.get('action', '')
@@ -174,7 +185,13 @@ class Show:
         if key == 'api/show/frame':
             return await route.fulfill(status=204)
         if key == 'api/show/rehearsal-plan' and self.saved:
-            return await route.fulfill(json=dict(plan=dict(version=2, rundown_id=RUN, meeting_key='', plan=self.custom or PLAN)))
+            return await route.fulfill(json=dict(plan=dict(version=self.plan_version, rundown_id=RUN, meeting_key='', plan=self.custom or PLAN)))
+        if key.startswith('api/show/decks/') and key.endswith('.jpg'):
+            page = key.rsplit('/', 1)[-1].split('.')[0]
+            color = {'1':'red','2':'blue','3':'green','4':'orange'}.get(page, 'gray')
+            svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90">'
+                   '<rect width="160" height="90" fill="%s"/></svg>' % color)
+            return await route.fulfill(status=200, content_type='image/svg+xml', body=svg)
         if key == START:
             headers=await request.all_headers()
             if headers.get('x-show-attempt')=='test-review':
@@ -2303,3 +2320,238 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         finally:
             show.release.set(); show.allow_opening.set()
             if hasattr(show, 'context'): await show.context.close()
+
+    async def test_deck_preview_pager_is_private_and_accessible_at_desktop_and_mobile(self):
+        deck = dict(id='b' * 32, title='年度工作简报', startPage=2, pages=4)
+        plan = {**PLAN, 'cues': [{**PLAN['cues'][0], 'deck': deck}, *PLAN['cues'][1:]]}
+
+        async def check(show, page):
+            width = page.viewport_size['width']
+            pager = page.locator('#guideDeckPager')
+            await expect(page.locator('#guideSurface')).to_be_visible()
+            await expect(pager).to_be_visible()
+            await expect(page.locator('#guideArt')).to_be_visible()
+            await expect(page.locator('#guideArt')).to_have_attribute(
+                'src', re.compile(r'/api/show/decks/b{32}/2\.jpg$'))
+            await expect(page.locator('#guideDeckPage')).to_have_text('2 / 4')
+            await expect(page.locator('#guideDeckPrev')).to_be_enabled()
+            await expect(page.locator('#guideDeckNext')).to_be_enabled()
+            await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
+            self.assertEqual(await page.locator('#directorGuide [role="tab"]:visible').count(), 0)
+
+            await show.click('#guideDeckNext')
+            await expect(page.locator('#guideDeckPage')).to_have_text('3 / 4')
+            await expect(page.locator('#guideArt')).to_have_attribute(
+                'src', re.compile(r'/api/show/decks/b{32}/3\.jpg$'))
+            await expect(page.locator('#guideArt')).to_be_visible()
+            await show.click('#guideDeckNext')
+            await expect(page.locator('#guideDeckPage')).to_have_text('4 / 4')
+            await expect(page.locator('#guideDeckNext')).to_be_disabled()
+            await show.click('#guideDeckPrev')
+            await expect(page.locator('#guideDeckPage')).to_have_text('3 / 4')
+            await expect(page.locator('#guideDeckNext')).to_be_enabled()
+            await show.click('#guideDeckPrev')
+            await expect(page.locator('#guideDeckPage')).to_have_text('2 / 4')
+            await show.click('#guideDeckPrev')
+            await expect(page.locator('#guideDeckPage')).to_have_text('1 / 4')
+            await expect(page.locator('#guideDeckPrev')).to_be_disabled()
+            await show.click('#guideDeckNext')
+            await show.click('#guideDeckNext')
+            await expect(page.locator('#guideDeckPage')).to_have_text('3 / 4')
+
+            layout = await page.evaluate("""() => {
+              const surface = document.querySelector('#guideSurface').getBoundingClientRect();
+              const pager = document.querySelector('#guideDeckPager').getBoundingClientRect();
+              const prev = document.querySelector('#guideDeckPrev').getBoundingClientRect();
+              const next = document.querySelector('#guideDeckNext').getBoundingClientRect();
+              const primary = document.querySelector('#guideNext').getBoundingClientRect();
+              return {
+                surface: [surface.left, surface.top, surface.right, surface.bottom],
+                pager: [pager.left, pager.top, pager.right, pager.bottom],
+                prev: [prev.width, prev.height], next: [next.width, next.height],
+                primaryTop: primary.top, primaryBottom: primary.bottom,
+                height: innerHeight, overflow: document.documentElement.scrollWidth - innerWidth
+              };
+            }""")
+            self.assertGreaterEqual(layout['prev'][0], 44, layout)
+            self.assertGreaterEqual(layout['prev'][1], 44, layout)
+            self.assertGreaterEqual(layout['next'][0], 44, layout)
+            self.assertGreaterEqual(layout['next'][1], 44, layout)
+            self.assertGreaterEqual(layout['pager'][0], layout['surface'][0] - 1, layout)
+            self.assertLessEqual(layout['pager'][2], layout['surface'][2] + 1, layout)
+            self.assertGreaterEqual(layout['pager'][1], layout['surface'][1] - 1, layout)
+            self.assertLessEqual(layout['pager'][3], layout['surface'][3] + 1, layout)
+            self.assertLessEqual(layout['overflow'], 1, layout)
+            self.assertGreaterEqual(layout['primaryTop'], 0, layout)
+            self.assertLessEqual(layout['primaryBottom'], layout['height'] + 1, layout)
+
+            # Light and dark themes both keep the pager inside the 16:9 preview.
+            for theme in ('dark', 'light'):
+                await page.evaluate("t => { document.documentElement.dataset.theme = t; }", theme)
+                await expect(pager).to_be_visible()
+                self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
+
+            # Ready mode keeps the same per-cue page and still never writes to the stage.
+            await show.click('#guideDetails summary')
+            await show.click('#guideFinish', '结束彩排')
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
+            await expect(page.locator('#guideDeckPage')).to_have_text('3 / 4')
+            await show.click('#guideDeckNext')
+            await expect(page.locator('#guideDeckPage')).to_have_text('4 / 4')
+            await expect(page.locator('#guideDeckNext')).to_be_disabled()
+            await show.click('#guideDeckPrev')
+            await expect(page.locator('#guideDeckPage')).to_have_text('3 / 4')
+            self.assertEqual(show.writes, [])
+            self.assertGreaterEqual(width, 320)
+
+        await self.matrix(check, owner='me', saved=True, fault='healthy', custom=plan,
+                          sizes=[(390, 844), (1440, 900)])
+
+    async def test_inline_script_edit_saves_rundown_plan_without_resetting_cue(self):
+        async def check(show, page):
+            await show.click('#guideSkip', '跳过试听')
+            await show.click('#guideNext', '预览：季度回顾')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
+
+            await show.click('#guideScriptEdit', '修改台词')
+            await expect(page.locator('#guideScriptEditor')).to_be_visible()
+            await expect(page.locator('#guideScript')).to_be_hidden()
+            await expect(page.locator('#guideScriptInput')).to_have_value('季度回顾串词')
+            await expect(page.locator('#guideScriptEdit')).to_be_hidden()
+            await page.locator('#guideScriptInput').fill('新的季度回顾台词。')
+            await show.click('#guideScriptSave', '保存')
+
+            await expect(page.locator('#guideScriptEditor')).to_be_hidden()
+            await expect(page.locator('#guideScript')).to_be_visible()
+            await expect(page.locator('#guideScript')).to_have_text('新的季度回顾台词。')
+            await expect(page.locator('#guideScriptNotice')).to_contain_text('台词已保存')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await asyncio.wait_for(show.plan_saved.wait(), 6)
+            show.plan_saved.clear()
+            self.assertEqual(len(show.plan_saves), 1)
+            saved = show.plan_saves[0]
+            self.assertEqual(saved['rundown_id'], RUN)
+            self.assertEqual(saved['meeting_key'], '')
+            self.assertEqual(saved['plan']['schema'], 'kunyu-kickoff-plan/1')
+            cues = {c['id']: c for c in saved['plan']['cues']}
+            self.assertEqual(cues['opening']['content'], '开场致辞串词')
+            self.assertEqual(cues['review']['content'], '新的季度回顾台词。')
+            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
+            for _ in range(80):
+                if await page.evaluate('window.KunyuRehearsalPlan.versionOf("qa-program")') == 3:
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                self.fail('rundown plan save did not confirm version 3')
+            cached = await page.evaluate("JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || '{}')")
+            cached_plan = json.loads(cached['plan'])
+            self.assertEqual(next(c['content'] for c in cached_plan['cues'] if c['id'] == 'review'),
+                             '新的季度回顾台词。')
+            self.assertEqual(await page.locator('#directorGuide .primary:visible').count(), 1)
+            self.assertEqual(await page.locator('#directorGuide [role="tab"]:visible').count(), 0)
+            self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
+
+            # Cancel discards the edit and does not touch the plan again.
+            await show.click('#guideScriptEdit', '修改台词')
+            await page.locator('#guideScriptInput').fill('这次不保存。')
+            await show.click('#guideScriptCancel', '取消')
+            await expect(page.locator('#guideScriptEditor')).to_be_hidden()
+            await expect(page.locator('#guideScript')).to_have_text('新的季度回顾台词。')
+            await page.wait_for_timeout(500)
+            self.assertEqual(len(show.plan_saves), 1)
+            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
+
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          sizes=[(390, 844), (1440, 900)])
+
+    async def test_inline_ai_rewrite_previews_adopts_and_cancels_without_side_effects(self):
+        async def check(show, page):
+            requests = []
+            mode = {'status': 200, 'text': '改写后的口语台词。'}
+
+            async def assist(route):
+                requests.append(route.request.post_data_json)
+                if mode['status'] != 200:
+                    return await route.fulfill(status=mode['status'],
+                                               headers={'Content-Type': 'application/json'}, body='{}')
+                return await route.fulfill(
+                    status=200, headers={'Content-Type': 'application/json'},
+                    body=json.dumps({'text': mode['text']}, ensure_ascii=False))
+
+            await page.route('**/kunyu/api/programme/copy-assist', assist)
+            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
+            await show.click('#guideScriptAi', 'AI 改写')
+            await expect(page.locator('#guideScriptAiPanel')).to_be_visible()
+            await expect(page.locator('#guideScriptAiStyles')).to_be_visible()
+            await show.click('[data-guide-ai="talk"]', '更口语')
+            await expect(page.locator('#guideScriptAiSuggestion')).to_be_visible()
+            await expect(page.locator('#guideScriptAiSuggestion')).to_have_value('改写后的口语台词。')
+            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
+            self.assertEqual(len(requests), 1)
+            body = requests[0]
+            self.assertEqual(body['field'], 'speech')
+            self.assertEqual(body['mode'], 'polish')
+            self.assertEqual(body['cue'], '开场致辞')
+            self.assertEqual(body['text'], '开场致辞串词')
+            self.assertIn('口语', body['brief'])
+            self.assertEqual(show.plan_saves, [])
+            self.assertEqual(show.writes, [])
+
+            await show.click('#guideScriptAiAdopt', '采用')
+            await expect(page.locator('#guideScriptAiPanel')).to_be_hidden()
+            await expect(page.locator('#guideScript')).to_have_text('改写后的口语台词。')
+            await asyncio.wait_for(show.plan_saved.wait(), 6)
+            show.plan_saved.clear()
+            self.assertEqual(len(show.plan_saves), 1)
+            saved = show.plan_saves[0]
+            self.assertEqual(saved['plan']['cues'][0]['content'], '改写后的口语台词。')
+            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
+
+            # Cancel after a suggestion leaves the script and plan untouched.
+            mode['text'] = '不应采用的草稿。'
+            await show.click('#guideScriptAi', 'AI 改写')
+            await show.click('[data-guide-ai="brief"]', '更简洁')
+            await expect(page.locator('#guideScriptAiSuggestion')).to_have_value('不应采用的草稿。')
+            self.assertEqual(len(requests), 2)
+            self.assertIn('简洁', requests[1]['brief'])
+            await show.click('#guideScriptAiCancel', '放弃')
+            await expect(page.locator('#guideScriptAiPanel')).to_be_hidden()
+            await expect(page.locator('#guideScript')).to_have_text('改写后的口语台词。')
+            await page.wait_for_timeout(500)
+            self.assertEqual(len(show.plan_saves), 1)
+
+            # A plain error keeps the original and offers the same choices again.
+            mode['status'] = 503
+            await show.click('#guideScriptAi', 'AI 改写')
+            await show.click('[data-guide-ai="short"]', '缩短 20%')
+            await expect(page.locator('#guideScriptAiStatus')).to_contain_text('AI 暂不可用，原稿未变。')
+            await expect(page.locator('#guideScriptAiStyles')).to_be_visible()
+            await expect(page.locator('#guideScriptAiSuggestion')).to_be_hidden()
+            await expect(page.locator('#guideScript')).to_have_text('改写后的口语台词。')
+            self.assertIn('缩短', requests[2]['brief'])
+            await show.click('#guideScriptAiCancel', '放弃')
+            await expect(page.locator('#guideScriptAiPanel')).to_be_hidden()
+            await page.wait_for_timeout(400)
+            self.assertEqual(len(show.plan_saves), 1)
+            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
+            self.assertEqual(await page.locator('#directorGuide .primary:visible').count(), 1)
+            self.assertEqual(await page.locator('#directorGuide [role="tab"]:visible').count(), 0)
+            self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
+
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          sizes=[(390, 844), (1440, 900)])
+
+    async def test_live_desk_script_controls_explain_restriction_without_writes(self):
+        async def check(show, page):
+            show.release.set()
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guideScriptEdit')).to_be_disabled()
+            await expect(page.locator('#guideScriptAi')).to_be_disabled()
+            self.assertIn('开会中不改节目单', await page.locator('#guideScriptEdit').get_attribute('title') or '')
+            self.assertIn('修改本环节', await page.locator('#guideScriptAi').get_attribute('title') or '')
+            self.assertEqual(show.writes, [])
+
+        await self.matrix(check, owner='me', saved=True, live=True,
+                          sizes=[(390, 844), (1366, 768)])
