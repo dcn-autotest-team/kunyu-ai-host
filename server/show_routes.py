@@ -547,14 +547,21 @@ class StageBridge:
             return
         self.opening_ack = None
         self.background_opening_ack = None
-        if not (isinstance(data, dict) and data.get("program_scene") == "avatar_live"
+        if not (isinstance(data, dict)
                 and data.get("muted") is False and data.get("output_local_muted") is False
                 and type(data.get("applied_revision")) is int and data.get("sessionid")
                 and isinstance(data.get("viewport"), dict)):
             return
+        snap = self.state.snapshot()
+        scene = data.get("program_scene")
+        pre_meeting_leftover = (snap["meeting"].get("running") is not True
+                                and scene == "lower_third"
+                                and snap["program"].get("scene") == "lower_third")
+        if scene != "avatar_live" and not pre_meeting_leftover:
+            return
         key = (self.media_key, data["sessionid"], data["applied_revision"])
         vp, video = data["viewport"], data.get("video")
-        if (vp.get("visible") is True and isinstance(video, dict) and video.get("presented") is True
+        if (scene == "avatar_live" and vp.get("visible") is True and isinstance(video, dict) and video.get("presented") is True
                 and all(type(video.get(name)) is int for name in ("width", "height", "frames", "last_frame_age_ms"))):
             self.opening_ack = key
         b = data.get("opening_background")

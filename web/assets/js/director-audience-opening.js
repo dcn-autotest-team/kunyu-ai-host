@@ -142,7 +142,34 @@
         return reject('大屏声音尚未播放。若浏览器拦截，请在大屏点「开启声音」。');
       if(!background)target.waitingBackgroundAt=null;
       const then=performance.now();
+      // Pre-meeting only: a leftover non-live overlay (e.g. title card) may
+      // cover the stage while the receiver still decodes fresh frames and the
+      // audio clock advances. Prove both before opening; never accept a paused
+      // audio element, a stalled counter, or a disconnected/mismatched session.
+      let backgroundProgress=false;
       if(background&&!backgroundOK){
+        const frames=Number.isFinite(v?.frames)?v.frames:null;
+        const dimsOk=Number(v?.width)>2&&Number(v?.height)>2;
+        const frameAgeOk=!Number.isFinite(v?.last_frame_age_ms)||fresh(v.last_frame_age_ms,2500);
+        const eligible=s.meeting?.running!==true&&r.conn==='connected'&&
+          avatar.conn==='connected'&&!!r.sessionid&&r.sessionid===avatar.sessionid&&
+          frames!==null&&frames>0&&dimsOk&&v?.stalled!==true&&frameAgeOk;
+        const key=(r.sessionid||'')+'|'+(s.meeting?.instance_id||'');
+        if(!eligible){
+          target.preMeeting=null;
+        }else{
+          let mark=target.preMeeting;
+          if(!mark||mark.key!==key||frames<mark.frames0||frames<mark.last){
+            mark=target.preMeeting={key,frames0:frames,at:then,last:frames,verified:false,verifiedAt:0};
+          }
+          mark.last=frames;
+          if(!mark.verified&&frames>mark.frames0&&then-mark.at>=1200){
+            mark.verified=true;mark.verifiedAt=then;
+          }
+          if(mark.verified&&then-mark.verifiedAt<=5000&&frames>mark.frames0)backgroundProgress=true;
+        }
+      }else target.preMeeting=null;
+      if(background&&!backgroundOK&&!backgroundProgress){
         const key=(r.sessionid||'')+'|'+(b?.receiver||'');
         if(target.waitingBackgroundKey!==key){
           target.waitingBackgroundKey=key;target.waitingBackgroundAt=then;
@@ -153,6 +180,7 @@
       }
       if(!background&&!foregroundOK)return reject('尚未收到大屏的新画面，请检查播放。');
       target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
+      if(!background)target.preMeeting=null;
       const now=then,time=a.currentTime;
       let c=target.clock;
       if(!c||c.stream!==stream||c.track!==track||c.audio!==a||c.sid!==r.sessionid||time<c.time){

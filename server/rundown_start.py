@@ -239,6 +239,8 @@ def _webrtc_base(app, state, bridge, snap, receiver=None):
                  and getattr(bridge, "opening_ack", None) == (bridge.media_key, sid, snap["revision"])
                  and video["presented"] and video["width"] > 2 and video["height"] > 2
                  and video["frames"] > 0 and db.integer(video.get("last_frame_age_ms"), 0, 2500))
+    pre_meeting_leftover = (snap["meeting"].get("running") is not True
+                            and view.get("scene") == "lower_third")
     ready = bool(
         state.stage_heartbeat()[0] and bridge.online() and bridge.media_key
         and bridge.stage_owner and sid and current is not None
@@ -250,7 +252,8 @@ def _webrtc_base(app, state, bridge, snap, receiver=None):
         and avatar["desired"] == "connected" and avatar["conn"] == "connected"
         and not avatar["stalled"] and media
         and db.integer(vp.get("width"), 1, MAX_SAFE) and db.integer(vp.get("height"), 1, MAX_SAFE)
-        and view["scene"] == "avatar_live" and not snap["graphic"].get("program")
+        and ((view["scene"] == "avatar_live" and not snap["graphic"].get("program"))
+             or pre_meeting_leftover)
         and not state._pending_host_cut and snap["mode"] == "live")
     return ready, sid, current
 
@@ -372,7 +375,9 @@ def observe(app, owner, expected, plan, first, *, dispatch=False, receiver=None)
         if not (sid and current is not None):
             raise Refused("stage_unready")
         mode = "lowband"
-    if (binding.get("rundown_id", expected["rundown_id"]) != expected["rundown_id"]
+    leftover = (snap["meeting"].get("running") is not True
+                and view.get("scene") == "lower_third")
+    if not leftover and (binding.get("rundown_id", expected["rundown_id"]) != expected["rundown_id"]
             or binding.get("cue_id", first) != first):
         raise Refused("first_cue")
     presenter = snap["display"]["presenter"]
