@@ -614,6 +614,16 @@
 
   const separateOutput=new URLSearchParams(location.search).get('output')!=='local';
   let audienceIntent=null,heldAudience=null,audienceRetry=null;
+  function focusAudience(t){
+    if(!t||t.focusAttempted)return false;
+    const win=t.target?.win;
+    if(!win||win.closed)return false;
+    t.focusAttempted=true;
+    let focused=false;
+    try{if(typeof win.focus==='function'){win.focus();focused=true;}}catch(_){}
+    if(!focused)try{window.open('','kunyu-flow-stage')?.focus?.();}catch(_){}
+    return true;
+  }
   function audienceScope(t){
     const st=authority(),s=KunyuRehearsal.state||{};
     const link=document.querySelector('#list [data-v=hostlink]');
@@ -645,6 +655,11 @@
     const timeout=()=>releaseAudience(t,(t.last||'未收到大屏回执。请确认大屏标签已打开、播放没有暂停。')+
       ' 本次未开会。处理好后点「开始会议」重试。');
     t.timer=setTimeout(timeout,duration);
+    // Bring an already-open background stage tab to front inside this click's
+    // user gesture before the first await; the foreground proof then applies.
+    let earlyHidden=false;
+    try{earlyHidden=target.win.document?.hidden===true;}catch(_){}
+    if(earlyHidden||window.KunyuAudienceOpening.read(target,KunyuRehearsal.state||{}).background)focusAudience(t);
     busy=true;recovery='';pending='正在打开观众大屏…';sync();
     try{
       let lastRead=-Infinity;
@@ -655,12 +670,19 @@
         }
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
         if(r.fatal)throw Error(r.reason);
-        const surface=directorSurfaceHint(s,!!(r.receiver||r.background));
+        if(r.background&&focusAudience(t)){
+          // A hidden/throttled tab may never produce a fresh background
+          // receipt. Focus it once, then re-read with the foreground proof.
+          await window.KunyuAudienceOpening.wait(60);
+          if(!audienceScope(t))break;
+          continue;
+        }
+        const surface=directorSurfaceHint(s,!!(r.receiver||r.background),!r.background);
         if(r.ok&&!surface&&validScreen(s)&&(r.receiver||r.webrtc||r.lowband||directorFrameFresh(s))){
           if(!t.receipt)t.receipt=r.clock;
           if(t.receipt!==r.clock)throw Error('大屏播放源已更换，未开会。');
           t.webrtc=r.webrtc;t.lowband=r.lowband;
-          t.receiver=r.receiver;
+          t.receiver=r.receiver;t.foreground=!r.background;
           if(r.receiver)target.win.ShowAgent?.reportOpening?.();
           await capability();
           if(!audienceScope(t))break;
@@ -696,10 +718,10 @@
           // One media-only action per opening gesture, never after its deadline.
           // Recheck this exact, visible target at command dispatch.
           const valid=now=>{
-            if(window.KunyuDirectorMediaBusy?.()!==false||!audienceScope(t)||directorSurfaceHint(now,!!r.background)||
+            if(window.KunyuDirectorMediaBusy?.()!==false||!audienceScope(t)||directorSurfaceHint(now,!!r.background,!r.background)||
                now.stage?.output_local_muted===true)return false;
             const targetReport=window.KunyuAudienceOpening.read(target,now);
-            const entry=directorStageEntry(authority(),now,!!targetReport.background);
+            const entry=directorStageEntry(authority(),now,!!targetReport.background,!targetReport.background);
             return mediaAction==='avatar_start'?targetReport.prepare===true&&entry.prepare:
               targetReport.reconnect===true&&entry.reconnect;
           };
@@ -726,7 +748,7 @@
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
       (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||
-      directorSurfaceHint(s,!!(audienceIntent?.receiver||audienceIntent?.lowband))||!validScreen(s)||!soundKnown(s)||
+      directorSurfaceHint(s,!!(audienceIntent?.receiver||audienceIntent?.lowband),audienceIntent?.foreground===true)||!validScreen(s)||!soundKnown(s)||
       (!audienceIntent?.receiver&&!audienceIntent?.webrtc&&!audienceIntent?.lowband&&!directorFrameFresh(s))||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;

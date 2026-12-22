@@ -182,8 +182,10 @@ class Show:
                 return await reply(dict(state='changed' if self.changed else 'pending'))
             ready=(self.owner=='me' and not self.disconnected and self.fault in ('healthy','start','start-timeout')
                    and headers.get('x-show-lease')==LEASE and headers.get('x-show-actor')==self.actor)
+            receiver=headers.get('x-show-opening-receiver')
             return await reply(dict(supported=True, ready=ready and not self.voice_reason,reason=self.voice_reason,expected_revision=self.rev,capture=['none'],
-                start_token='test-closed-path',attempt_id='test-review'))
+                start_token='test-closed-path',attempt_id='test-review',
+                **({'opening_receiver':receiver} if receiver else {})))
         if key.startswith('api/'):
             state = self.state()
             meeting = state['meeting']
