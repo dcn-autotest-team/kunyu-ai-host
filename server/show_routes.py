@@ -1685,6 +1685,10 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     if state is None:
         state = ShowState(state_path=state_path, audit_path=audit_path)
     app[SHOW_STATE] = state
+    # 进程启动恢复的上一场标题卡/问答卡/资料不跨场（例如强更重启残留 lower_third），
+    # 回到默认小泰主持画面；运行中会议收尾仍走 _meeting_watch_loop。
+    if state.snapshot()["meeting"].get("running") is not True:
+        state.reset_after_meeting()
     app[SHOW_STAGE] = bridge = StageBridge(state)
     # stage.mode 与开场判定共用同一传输判据（show_routes 注入，rundown_start 实现）。
     from server.rundown_start import stage_mode
