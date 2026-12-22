@@ -399,8 +399,8 @@ class LiveSurface(unittest.TestCase):
             self.assertAlmostEqual(result['sampleEnds'][i][0], result['firstLast'][i][0], places=6)
             self.assertAlmostEqual(result['sampleEnds'][i][1], result['firstLast'][i][1], places=6)
         lf, lm = result['layoutF'], result['layoutM']
-        # Centred below the mark: bow ~92px high, tie ~150px high at 1080p.
-        for box, lo, hi, max_w in ((lf, 85, 100, 1920 * .15), (lm, 140, 160, 1920 * .04)):
+        # Centred below the mark: bow ~92px high, tie ~186px high (thicker) at 1080p.
+        for box, lo, hi, max_w in ((lf, 85, 100, 1920 * .15), (lm, 175, 195, 1920 * .04)):
             self.assertEqual(box['cx'], 960)
             self.assertGreaterEqual(box['h'], lo)
             self.assertLessEqual(box['h'], hi)
