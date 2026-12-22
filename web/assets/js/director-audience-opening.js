@@ -47,7 +47,8 @@
   }
   function read(target,s){
     const {win}=target;
-    const reject=(reason,fatal=false)=>{target.clock=null;return {reason,fatal};};
+    let background=false;
+    const reject=(reason,fatal=false,extra=null)=>{target.clock=null;return {reason,fatal,background,...(extra||{})};};
     try{
       if(win.closed)return reject('大屏已关闭，未开会。',true);
       if(win.location.href==='about:blank'&&!target.document)return reject('观众标签还没打开，请检查浏览器弹窗或页面加载。');
@@ -86,7 +87,10 @@
         return reject('服务器还没收到观众大屏确认。请检查大屏连接或网络。');
       if(!Number.isSafeInteger(s.revision)||r.applied_revision!==s.revision||s.stage.applied_revision!==s.revision)
         return reject('观众大屏还没同步本场节目。请保持大屏打开，等画面更新。');
-      const background=doc.hidden===true||r.viewport?.visible===false||s.stage.viewport?.visible===false;
+      // Live page truth decides background/foreground. A stale server
+      // viewport.visible=false must never force the impossible background
+      // proof (doc.hidden===true) on a visible page and dead-end the desk.
+      background=doc.hidden===true||r.viewport?.visible===false;
       const avatar=s.avatar||{};
       if(r.conn==='idle'&&!r.sessionid&&avatar.desired==='disconnected'&&avatar.conn==='idle'&&!avatar.sessionid){
         target.clock=null;return {prepare:true,doc,background,reason:'大屏的主持人画面还未连接。'};
@@ -115,7 +119,8 @@
         if(!low.audio_connected||!low.audio_running||r.server_muted!==false||r.output_local_muted!==false)
           return reject('低带宽大屏声音尚未播放，请在大屏检查声音。');
         target.lowbandClock??={};
-        return {ok:true,clock:target.lowbandClock,doc,receiver:'',background,lowband:true};
+        target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
+        return {ok:true,clock:target.lowbandClock,doc,receiver:'',background,foreground:!background,lowband:true};
       }
       const v=r.video,a=doc.getElementById('audio');
       const picture=doc.getElementById(r.bigscreen?'bigscreenVideo':'video');
@@ -135,22 +140,28 @@
       if(!a||a.paused||a.ended||a.muted||a.volume<=0||a.readyState<2||!Number.isFinite(a.currentTime)||
           r.muted!==false||r.server_muted!==false||r.output_local_muted!==false||who?.avatarOwnerMuted||who?.localMuted||who?.owner===false&&!who.override)
         return reject('大屏声音尚未播放。若浏览器拦截，请在大屏点「开启声音」。');
+      if(!background)target.waitingBackgroundAt=null;
       const then=performance.now();
       if(background&&!backgroundOK){
+        const key=(r.sessionid||'')+'|'+(b?.receiver||'');
+        if(target.waitingBackgroundKey!==key){
+          target.waitingBackgroundKey=key;target.waitingBackgroundAt=then;
+        }
         target.waitingBackgroundAt??=then;
         return reject(then-target.waitingBackgroundAt<1900?'正在核对观众大屏的实际播放…':
-          '浏览器未确认大屏继续出画或发声。请切到大屏检查播放，再重试。');
+          '浏览器未确认大屏继续出画或发声。请切到大屏检查播放，再重试。',false,{background_stalled:true});
       }
       if(!background&&!foregroundOK)return reject('尚未收到大屏的新画面，请检查播放。');
-      target.waitingBackgroundAt=null;
+      target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
       const now=then,time=a.currentTime;
       let c=target.clock;
       if(!c||c.stream!==stream||c.track!==track||c.audio!==a||c.sid!==r.sessionid||time<c.time){
         c=target.clock={stream,track,audio:a,sid:r.sessionid,time,at:now,start:now,progress:0};
       }
       if(time>c.time){c.progress+=time-c.time;c.time=time;c.at=now;}
-      if(now-c.at>1600){target.clock=null;return {reason:'正在等待大屏声音恢复…'};}
-      return c.progress>=.12&&now-c.start>=160?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:'',webrtc:true}:{reason:'正在等待大屏播放…'};
+      if(now-c.at>1600){target.clock=null;return {reason:'正在等待大屏声音恢复…',background,foreground:!background};}
+      return c.progress>=.12&&now-c.start>=160?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:'',background,foreground:!background,webrtc:true}:
+        {reason:'正在等待大屏播放…',background,foreground:!background};
     }catch(_){return reject('无法确认这个大屏窗口，未开会。',true);}
   }
   window.KunyuAudienceOpening={take,read,wait};

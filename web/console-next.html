@@ -3082,12 +3082,14 @@ function directorReportAge(s){
  const seen=s.stage?.last_seen_age_sec;
  return Number.isFinite(seen)&&seen>=0?seen*1000+performance.now()-directorReportAt:Infinity;
 }
-function directorSurfaceHint(s, openingBackground=false){
+function directorSurfaceHint(s, openingBackground=false, liveVisible=false){
  const stage=s?.stage;
  if(!s||KunyuRehearsal.status().lastError)return '大屏待确认';
  if(!stage?.online)return '大屏未连接';
  if(stage.stale)return '大屏暂未响应';
- if(!['index','index.html'].includes(stage.page)||(!openingBackground&&stage.viewport?.visible!==true)||
+ // liveVisible: the same-origin stage page itself reports a visible
+ // viewport; do not let a lagging server snapshot hide that proof.
+ if(!['index','index.html'].includes(stage.page)||(!openingBackground&&!liveVisible&&stage.viewport?.visible!==true)||
     stage.viewport.width<=0||stage.viewport.height<=0||directorReportAge(s)>=6000||
     !Number.isSafeInteger(s.revision)||stage.applied_revision!==s.revision)return '大屏待确认';
  return '';
@@ -3103,12 +3105,13 @@ function directorFrameFresh(s){
  return conn==='connected'&&s.avatar?.video?.presented===true&&!s.avatar.stalled&&v.width>2&&v.height>2&&
    Number.isFinite(v.last_frame_age_ms)&&v.last_frame_age_ms>=0&&v.last_frame_age_ms+directorReportAge(s)<6000;
 }
-function directorStageEntry(st,s, openingBackground=false){
+function directorStageEntry(st,s, openingBackground=false, liveVisible=false){
    const stage=s.stage||{},avatar=s.avatar||{};
    const vp=stage.viewport;
    // 舞台窗口尺寸为 0 不再是连接/重连的否决条件：虚拟屏、最小化后刚恢复的
    // 投屏窗口都可能报 0×0，但媒体仍能连上；只有“明确在后台”才算上不了屏。
-   const visible=vp?.visible!==false;
+   // liveVisible：同源大屏页自己报了可见，服务器快照滞后不算后台。
+   const visible=liveVisible||vp?.visible!==false;
    // 几何不否决“显式 prepare”（PR#63），但不可呈现时要能“打开/聚焦舞台页”（PR#67）：
    // 因此 primary 不看 visible，open 条件里单独加 !visible。
    const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page);
@@ -4809,6 +4812,6 @@ async function entryTakeover(){
 })();
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
-<script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222"></script>
+<script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222"></script>
 </body></html>

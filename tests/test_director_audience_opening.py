@@ -23,6 +23,38 @@ window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accep
  server_muted:false,output_local_muted:false,muted:a.muted})};
 </script>"""
 
+BACKGROUND = """<script>
+window.name='kunyu-flow-stage';
+const mode=localStorage.getItem('qa-background')||'fresh';
+let hidden=true;
+Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
+Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>hidden?'hidden':'visible'});
+const a=document.querySelector('#audio'),v=document.querySelector('#video');
+const sheet=document.createElement('canvas');sheet.width=48;sheet.height=32;
+const g=sheet.getContext('2d');let frame=0;setInterval(()=>{g.fillStyle='rgb('+((frame++*7)%255)+',0,0)';g.fillRect(0,0,48,32)},50);
+v.muted=true;v.srcObject=sheet.captureStream(20);v.play().catch(()=>{});
+const ctx=new AudioContext(),osc=ctx.createOscillator(),volume=ctx.createGain(),out=ctx.createMediaStreamDestination();
+volume.gain.value=.025;osc.connect(volume).connect(out);osc.start();a.srcObject=out.stream;
+const block=localStorage.getItem('qa-pause')==='1';
+if(!block){ctx.resume();a.play().catch(()=>{});}
+if(localStorage.getItem('qa-freeze')==='1')
+  Object.defineProperty(a,'currentTime',{configurable:true,get:()=>0});
+window.__focusCalls=0;
+window.focus=()=>{
+  window.__focusCalls++;
+  if(mode==='focus'){hidden=false;document.dispatchEvent(new Event('visibilitychange'));}
+};
+window.ShowAgent={status:()=>({
+ page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
+ viewport:{visible:!hidden,width:innerWidth,height:innerHeight},
+ applied_revision:17,conn:'connected',sessionid:'qa-stage',
+ video:{presented:!hidden&&!v.paused&&v.videoWidth>2,width:v.videoWidth,height:v.videoHeight,
+        frames:hidden?0:12,last_frame_age_ms:100},
+ opening_background:hidden&&mode==='fresh'?{receiver:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        width:v.videoWidth,height:v.videoHeight,frames:10,frame_age_ms:50,audio_age_ms:50}:null,
+ server_muted:false,output_local_muted:false,muted:a.muted})};
+</script>"""
+
 LOWBAND = """<script>
 window.name='kunyu-flow-stage';
 const test=JSON.parse(localStorage.getItem('qa-lowband'));
@@ -136,7 +168,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
             await expect(self.page.locator('#guideStatus')).to_contain_text(reason)
             await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=19000)
             await expect(self.page.locator('#guideNext')).to_be_enabled()
-            self.assertEqual(self.show.writes,[])
+            self.assertEqual([w for w in self.show.writes if w[1]==START],[])
         else:
             await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
             self.assertEqual(self.show.writes,[('POST',START,'')])
@@ -155,6 +187,94 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
 
     async def test_lowband_suspended_audio(self):
         await self.lowband(paused=True)
+
+    async def test_foreground_stage_survives_stale_server_viewport(self):
+        # The audience page is visible and proves live frames+audio, but the
+        # server snapshot still says viewport.visible=false from an earlier
+        # hidden beat. Live page truth must win; background proof is impossible
+        # for a visible document and used to dead-end the ready desk forever.
+        original=self.show.state
+        def state():
+            s=original()
+            s['stage']['viewport']['visible']=False
+            return s
+        self.show.state=state
+        p=await self.open()
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+
+    def track_start_headers(self):
+        seen=[]
+        self.show.context.on('request', lambda req: seen.append(
+            req.headers.get('x-show-opening-receiver'))
+            if req.method=='GET' and '/api/show/rundown/start?' in req.url else None)
+        return seen
+
+    async def test_background_fresh_receipt_starts_with_receiver(self):
+        self.stage_script=BACKGROUND
+        await self.page.evaluate("localStorage.setItem('qa-background','fresh')")
+        original=self.show.state
+        def state():
+            s=original();s['stage']['viewport']['visible']=False;return s
+        self.show.state=state
+        seen=self.track_start_headers()
+        p=await self.open()
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertIn('a'*32,seen)
+        self.assertEqual(await p.evaluate('window.__focusCalls'),1)
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+
+    async def test_background_proof_stall_focuses_stage_once_and_starts_foreground(self):
+        self.stage_script=BACKGROUND
+        await self.page.evaluate("localStorage.setItem('qa-background','focus')")
+        original=self.show.state
+        def state():
+            s=original();s['stage']['viewport']['visible']=False;return s
+        self.show.state=state
+        seen=self.track_start_headers()
+        p=await self.open()
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertEqual(await p.evaluate('window.__focusCalls'),1)
+        self.assertFalse(await p.evaluate('document.hidden'))
+        self.assertTrue(seen)
+        self.assertTrue(all(header is None for header in seen))
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+
+    async def test_background_fresh_rejects_paused_audio(self):
+        self.stage_script=BACKGROUND
+        await self.page.evaluate("""() => {
+            localStorage.setItem('qa-background','fresh');
+            localStorage.setItem('qa-pause','1');
+        }""")
+        original=self.show.state
+        def state():
+            s=original();s['stage']['viewport']['visible']=False;return s
+        self.show.state=state
+        await self.open()
+        await expect(self.page.locator('#guideStatus')).to_contain_text('大屏声音尚未播放',timeout=6000)
+        await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=19000)
+        self.assertEqual([w for w in self.show.writes if w[1]==START],[])
+
+    async def test_background_fresh_rejects_stalled_audio_clock(self):
+        self.stage_script=BACKGROUND
+        await self.page.evaluate("""() => {
+            localStorage.setItem('qa-background','fresh');
+            localStorage.setItem('qa-freeze','1');
+        }""")
+        original=self.show.state
+        def state():
+            s=original();s['stage']['viewport']['visible']=False;return s
+        self.show.state=state
+        await self.open()
+        await expect(self.page.locator('#guideStatus')).to_contain_text('正在等待大屏声音恢复',timeout=8000)
+        await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=17000)
+        self.assertEqual([w for w in self.show.writes if w[1]==START],[])
 
     async def test_webrtc_waits_for_first_frame_without_reposting(self):
         reads=[]
@@ -193,7 +313,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=19000)
         await p.locator('#btnAudio').evaluate("e=>{e.style.cssText='position:fixed!important;display:block!important;left:0;top:0;z-index:2147483647';document.body.append(e)}")
         await p.locator('#btnAudio').click()
-        await asyncio.sleep(.8);self.assertEqual(self.show.writes,[])
+        await asyncio.sleep(.8);self.assertEqual([w for w in self.show.writes if w[1]==START],[])
     async def test_reuse_open_audience(self):
         await self.page.evaluate("""()=>{
             const b=document.createElement('button');b.textContent='专用测试：提前打开';b.id='qaOpen';
