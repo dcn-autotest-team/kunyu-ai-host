@@ -30,8 +30,13 @@ from avatars.base_avatar import BaseAvatar
 REMOTE_TIMEOUT_CONNECT = float(os.getenv("REMOTE_RENDER_CONNECT_TIMEOUT", "5"))
 REMOTE_TIMEOUT_READ = float(os.getenv("REMOTE_RENDER_READ_TIMEOUT", "60"))
 # 首片屏障会等 /render；渲染服务卡死时不能把整句音频一起等 60s。
-# 超时按 audio-only 放行，下一片继续正常渲染。
-REMOTE_TIMEOUT_READ_FIRST = float(os.getenv("REMOTE_RENDER_READ_TIMEOUT_FIRST", "4"))
+# 超时按 audio-only 放行，下一片继续正常渲染。瞬时失败会重试一次，
+# 重试上限单独封顶，避免服务端冷启动/串行时首片一直卡到 60s。
+REMOTE_TIMEOUT_READ_FIRST = float(os.getenv("REMOTE_RENDER_READ_TIMEOUT_FIRST", "8"))
+REMOTE_TIMEOUT_READ_RETRY = min(
+    REMOTE_TIMEOUT_READ,
+    max(REMOTE_TIMEOUT_READ_FIRST,
+        float(os.getenv("REMOTE_RENDER_READ_TIMEOUT_RETRY", "20"))))
 SENTENCE_MAX_SEC = float(os.getenv("REMOTE_RENDER_SENTENCE_MAX_SEC", "12"))
 # 首片短、后续片较长，优先选择静音处。设为 0 可退回按句/上限送渲。
 # 实测 TTS 供给比 p50 1.14x（最慢句 1.05x）：首片 2.1s 给下一片留出
@@ -1484,6 +1489,7 @@ class RemoteMuseAvatar(BaseAvatar):
         result = self._render_http(
             render_samples, headers,
             timeout_read=REMOTE_TIMEOUT_READ_FIRST if is_start else None,
+            retry=is_start, generation=generation,
         )
         with self._prefetch_lock:
             # 请求期间可能已 flush；过期结果丢掉，避免下一句误用。
@@ -1496,30 +1502,55 @@ class RemoteMuseAvatar(BaseAvatar):
                     samples.size / self.sample_rate, time.perf_counter() - started,
                     is_start, is_end, start_frame)
 
-    def _render_http(self, render_samples, headers, timeout_read=None):
-        """POST 一片 WAV；调用方先 acquire _request_slots，这里负责 release。"""
+    def _render_http(self, render_samples, headers, timeout_read=None, *,
+                     retry=False, generation=None):
+        """POST 一片 WAV；调用方先 acquire _request_slots，这里负责 release。
+
+        retry=True 时对首片的瞬时失败（超时/连接错误/HTTP 5xx/429）重试一次，
+        重试仍受 generation 取消约束；4xx 和其他异常不重试。
+        """
         result = {}
         started = time.perf_counter()
+        body = _wav_bytes(render_samples, self.sample_rate)
+        first_timeout = (timeout_read if timeout_read is not None
+                         else REMOTE_TIMEOUT_READ)
+        attempts = 2 if retry else 1
         try:
-            res = requests.post(
-                f"{self.render_url}/render", data=_wav_bytes(render_samples, self.sample_rate),
-                headers=headers,
-                timeout=(REMOTE_TIMEOUT_CONNECT,
-                         timeout_read if timeout_read is not None else REMOTE_TIMEOUT_READ),
-            )
-            if res.status_code == 200 and res.content:
-                result["mp4"] = res.content
-                if CONTINUITY and not (getattr(res, "headers", None) or {}).get("X-Start-Frame"):
-                    if not self._continuity_warned:
-                        self._continuity_warned = True
-                        logger.warning("[RemoteM150] render server lacks start_frame "
-                                       "support; material restarts each chunk")
-            else:
-                logger.warning("[RemoteM150] render HTTP %s", res.status_code)
-                result["err"] = f"render HTTP {res.status_code}"
-        except Exception as exc:
-            logger.warning("[RemoteM150] render failed: %s", exc)
-            result["err"] = f"render failed: {exc}"
+            for attempt in range(attempts):
+                if attempt and generation is not None and not self._current(generation):
+                    break
+                attempt_timeout = first_timeout if attempt == 0 else REMOTE_TIMEOUT_READ_RETRY
+                transient = False
+                result = {}
+                try:
+                    res = requests.post(
+                        f"{self.render_url}/render", data=body,
+                        headers=headers,
+                        timeout=(REMOTE_TIMEOUT_CONNECT, attempt_timeout),
+                    )
+                    if res.status_code == 200 and res.content:
+                        result["mp4"] = res.content
+                        if CONTINUITY and not (getattr(res, "headers", None) or {}).get("X-Start-Frame"):
+                            if not self._continuity_warned:
+                                self._continuity_warned = True
+                                logger.warning("[RemoteM150] render server lacks start_frame "
+                                               "support; material restarts each chunk")
+                    else:
+                        logger.warning("[RemoteM150] render HTTP %s", res.status_code)
+                        result["err"] = f"render HTTP {res.status_code}"
+                        transient = res.status_code == 429 or res.status_code >= 500
+                except Exception as exc:
+                    logger.warning("[RemoteM150] render failed: %s", exc)
+                    result["err"] = f"render failed: {exc}"
+                    transient = isinstance(
+                        exc, (requests.exceptions.Timeout,
+                              requests.exceptions.ConnectionError, ConnectionError))
+                if not transient or attempt + 1 >= attempts:
+                    break
+                if generation is not None and not self._current(generation):
+                    break
+                logger.warning("[RemoteM150] render transient failure (%s); retrying once",
+                               result.get("err"))
         finally:
             self._request_slots.release()
         result["_elapsed"] = time.perf_counter() - started
@@ -1640,6 +1671,7 @@ class RemoteMuseAvatar(BaseAvatar):
                         result.update(self._render_http(
                             render_samples, headers,
                             timeout_read=REMOTE_TIMEOUT_READ_FIRST if is_start else None,
+                            retry=is_start, generation=generation,
                         ))
                     finally:
                         done.set()

@@ -476,6 +476,97 @@ class AudioOnlyFallbackTest(unittest.TestCase):
         self.assertGreater(kinds.count("audio"), 0)
 
 
+class FirstChunkRetryTest(unittest.TestCase):
+    def _drain(self, av):
+        items = []
+        while True:
+            try:
+                items.append(av._frame_queue.get_nowait())
+            except queue.Empty:
+                break
+        return items
+
+    def test_first_chunk_timeout_retries_once_then_decodes(self):
+        av = _make()
+        samples = _ramp(320 * 25) / 32768.0
+        mp4 = _make_mp4(_ramp(320 * 25))
+        calls = []
+
+        def post(*args, **kwargs):
+            calls.append(kwargs.get("timeout"))
+            if len(calls) == 1:
+                raise rmod.requests.exceptions.ReadTimeout("read timed out")
+            return types.SimpleNamespace(status_code=200, content=mp4)
+
+        with patch.object(rmod.requests, "post", side_effect=post):
+            av._fetch_one((samples, {"text": "重试"}, 0, True))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][1], rmod.REMOTE_TIMEOUT_READ_FIRST)
+        self.assertLessEqual(calls[1][1], rmod.REMOTE_TIMEOUT_READ)
+        self.assertFalse(av._audio_only)
+        self.assertIsNone(av._render_error)
+        items = self._drain(av)
+        audio = [i for i in items if i[0] == "audio"]
+        self.assertEqual(len(audio), 25)  # 重试不额外排队音频
+        self.assertEqual([i[2].get("status") for i in audio if i[2].get("status")],
+                         ["start", "end"])
+        self.assertTrue(any(i[0] == "video" for i in items))
+
+    def test_first_chunk_retry_both_fail_preserves_audio_only_fallback(self):
+        av = _make()
+        samples = _ramp(320 * 25) / 32768.0
+        calls = []
+
+        def post(*args, **kwargs):
+            calls.append(kwargs.get("timeout"))
+            raise rmod.requests.exceptions.ReadTimeout("still timed out")
+
+        with patch.object(rmod.requests, "post", side_effect=post):
+            av._fetch_one((samples, {"text": "保底"}, 0, True))
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(av._audio_only)
+        self.assertIn("render failed:", av._render_error)
+        items = self._drain(av)
+        audio = [i for i in items if i[0] == "audio"]
+        self.assertEqual(len(audio), 25)
+        self.assertEqual([i[2].get("status") for i in audio if i[2].get("status")],
+                         ["start", "end"])
+        self.assertFalse(any(i[0] == "video" for i in items))
+
+    def test_first_chunk_4xx_is_not_retried(self):
+        av = _make()
+        samples = _ramp(320 * 25) / 32768.0
+        resp = types.SimpleNamespace(status_code=400, content=b"")
+        with patch.object(rmod.requests, "post", return_value=resp) as post:
+            av._fetch_one((samples, {"text": "坏请求"}, 0, True))
+        self.assertEqual(post.call_count, 1)
+        self.assertTrue(av._audio_only)
+        self.assertEqual(av._render_error, "render HTTP 400")
+        audio = [i for i in self._drain(av) if i[0] == "audio"]
+        self.assertEqual([i[2].get("status") for i in audio if i[2].get("status")],
+                         ["start", "end"])
+
+    def test_first_chunk_flush_cancels_retry(self):
+        av = _make()
+        samples = _ramp(320 * 25) / 32768.0
+        calls = []
+
+        def post(*args, **kwargs):
+            calls.append(kwargs.get("timeout"))
+            av.flush_talk()
+            raise rmod.requests.exceptions.ReadTimeout("cancelled")
+
+        with patch.object(rmod.requests, "post", side_effect=post):
+            av._fetch_one((samples, {"text": "打断"}, 0, True))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(av._frame_queue.qsize(), 0)
+        self.assertTrue(av._request_slots.acquire(blocking=False))
+        self.assertTrue(av._request_slots.acquire(blocking=False))
+        self.assertFalse(av._request_slots.acquire(blocking=False))
+        av._request_slots.release()
+        av._request_slots.release()
+
+
 class FetchLoopTest(unittest.TestCase):
     def test_fetch_ok_pushes_frames(self):
         av = _make()
