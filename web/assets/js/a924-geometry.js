@@ -669,7 +669,7 @@ function draw(c,art,o={}){
     const accImg=o.assets[theme==='male'?'male-tie':'female-bow'];
     drawRings(c,theme,time,still,energy);
     drawSpectrum(c,theme,time,still,energy,spectrumY(theme,accImg));
-    drawWave(c,theme,a,warm,still,time);
+    // Asset themes use only the restrained dotted spectrum row (no bottom waveform).
   }else{
     drawHalo(c,theme,r,.15+.85*max(a,warm*.82),a,warm,still,time);
     drawWings(c,theme,a,warm,still,time);
