@@ -78,6 +78,7 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
     async def test_accepted_only_once_and_replay_after_phase_checkpoint(self):
         result = await self.go()
         self.assertTrue(result["advanced"] and result["stage_confirmed"])
+        self.assertEqual(self.stage.received[-1]["program"]["scene"], "avatar_live")
         self.assertEqual(self.brain.current, 1)
         self.assertEqual(self.brain._say_queue.get_nowait()[0], "串词b")
         self.assertEqual(self.stage.received[-1]["program"]["data"]["cue_id"], "b")
@@ -92,6 +93,8 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.brain._say_queue.empty())
 
     async def test_template_reaches_stage_with_cue_binding_through_sqlite(self):
+        # 有台词的环节现在直接上小泰；标题卡模板只用于无台词的空白过渡环节。
+        self.cues[2]["content"] = ""
         self.cues[2]["titleStyle"] = "summit"
         self.save(1)
         await self.go(plan_version=2)
@@ -99,7 +102,6 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(program["scene"], "lower_third")
         self.assertEqual(program["data"], dict(name="同名环节", title="", note="kunyu:title-card",
                                               cue_id="b", rundown_id="plan1", titleStyle="summit"))
-        self.assertEqual(self.brain._say_queue.get_nowait()[0], "串词b")
 
     async def test_no_custom_css_or_guest_title_leaks_and_presenter_stays_live(self):
         for style in ("classic", "", "constructor", "url(x)", {}, ["summit"], None):

@@ -50,7 +50,8 @@ def prepare(path, key, p):
         args["graphic"] = {**binding, "id": deck["id"], "title": deck["title"],
                            "text": deck["title"], "kind": "deck", "layout": "full",
                            "source": "console", "pages": entry["pages"], "page": page}
-    elif cue["kind"] != "fixed":
+    # 有主持台词的环节必须上小泰（avatar_live）；只有无台词的过渡环节才用标题卡。裁决（2026-12-22）：大屏默认主持人始终是小泰。
+    elif cue["kind"] != "fixed" and not str(cue.get("content") or "").strip():
         args = {"scene": "lower_third", "data": {**binding, "name": cue["title"],
                                                     "title": "", "note": "kunyu:title-card"}}
         if cue.get("titleStyle"):
