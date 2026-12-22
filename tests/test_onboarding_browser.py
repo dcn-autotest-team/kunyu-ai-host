@@ -129,7 +129,7 @@ class OnboardingNotion(unittest.TestCase):
         self.documents, self.writes, self.assets, self.errors = [], [], [], []
         ctx = self.browser.new_context(
             has_touch=self.touch, is_mobile=self.touch,
-            viewport={"width": width, "height": {320: 680, 390: 844, 1366: 768}[width]})
+            viewport={"width": width, "height": {320: 680, 390: 844, 1366: 768, 1440: 900}[width]})
         self.addCleanup(ctx.close)
         ctx.route("**/*", self.route)
         ctx.route_web_socket("**/*", lambda ws: None)
@@ -153,7 +153,7 @@ class OnboardingNotion(unittest.TestCase):
         return p
 
     def assertQuiet(self):
-        self.assertEqual(self.page.locator(LAYER + ", .kon-prompt, .kon-launcher").count(), 0)
+        self.assertEqual(self.page.locator(LAYER + ", .kon-prompt").count(), 0)
         self.assertFalse(self.errors)
 
     def assert_step(self, n, anchor, title, anchored=True):
@@ -306,7 +306,8 @@ class OnboardingNotion(unittest.TestCase):
         p = self.start(width=1366)
         p.goto(self.entry + "index.html")
         p.locator(".kon-prompt").wait_for()
-        self.assertEqual(p.locator(LAUNCHER).count(), 0)
+        self.assertEqual(p.locator(LAUNCHER).count(), 1)
+        self.assertTrue(p.locator(LAUNCHER).is_visible())
         self.assertIn("新手引导", p.locator(".kon-prompt").inner_text())
         self.click(".kon-prompt .kon-ack")
         p.locator(".kon-prompt").wait_for(state="detached")
@@ -344,21 +345,61 @@ class OnboardingNotion(unittest.TestCase):
         self.show["stage"]["viewport"]["visible"] = True
         p.goto(self.entry + "index.html")
         p.locator(".kon-prompt").wait_for()
-        self.assertEqual(p.locator(LAUNCHER).count(), 0)
+        self.assertEqual(p.locator(LAUNCHER).count(), 1)
         p.context.close()
 
-    def test_launcher_only_on_console_and_fail_safe_assets(self):
+    def test_home_launcher_hands_off_to_console_tour_once(self):
+        for width in (1440, 390):
+            for prefix in ("", "/kunyu"):
+                with self.subTest(width=width, prefix=prefix):
+                    p = self.start(prefix, width)
+                    p.goto(self.entry + "index.html")
+                    p.locator(LAUNCHER).wait_for()
+                    self.assertEqual(p.locator(LAUNCHER).inner_text(), "新手引导")
+                    box = p.locator(LAUNCHER).evaluate("""el => {
+                        const r = el.getBoundingClientRect();
+                        const inner = document.querySelector('.header-inner');
+                        return {left: r.left, right: r.right, width: r.width, height: r.height,
+                            vw: innerWidth, overflow: inner.scrollWidth - inner.clientWidth};
+                    }""")
+                    self.assertGreater(box["width"], 2)
+                    self.assertGreaterEqual(box["height"], 44)
+                    self.assertGreaterEqual(box["left"], 0)
+                    self.assertLessEqual(box["right"], box["vw"] + 1)
+                    self.assertLessEqual(box["overflow"], 1, box)
+                    # 已完成的老用户也照常从首页进入编导台重看，不被状态拦截。
+                    p.evaluate("localStorage.setItem('kunyu_onboarding_v2', JSON.stringify({done: true, prompted: true}))")
+                    self.click(LAUNCHER)
+                    p.wait_for_url(self.entry + CONSOLE)
+                    p.locator("#directorGuide #guideNext").wait_for()
+                    self.assert_step(1, *STEPS[0])
+                    self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_start')"))
+                    self.assertNotIn("会议未确认空闲", p.locator(LAYER).inner_text())
+                    # 刷新不再自动重开；手动入口仍可用。
+                    p.reload()
+                    p.locator("#directorGuide #guideNext").wait_for()
+                    p.locator(LAUNCHER).wait_for()
+                    p.wait_for_timeout(350)
+                    self.assertEqual(p.locator(LAYER).count(), 0)
+                    self.assertFalse(self.errors)
+                    p.context.close()
+
+    def test_launcher_only_on_index_and_console_and_fail_safe_assets(self):
         p = self.start(width=1366)
-        for page in ("kickoff.html", "meeting-agenda.html", "host.html", "minutes.html", "index.html"):
+        for page in ("kickoff.html", "meeting-agenda.html", "host.html", "minutes.html"):
             with self.subTest(page=page):
                 self.assets.clear()
                 p.goto(self.entry + page)
                 p.wait_for_timeout(350)
                 self.assertEqual(p.locator(LAUNCHER).count(), 0)
                 self.assertEqual(p.locator(".kon-layer").count(), 0)
-                if page != "index.html":
-                    self.assertFalse(any("onboarding" in a for a in self.assets), page)
+                self.assertFalse(any("onboarding" in a for a in self.assets), page)
                 self.assertFalse(self.errors)
+        p.goto(self.entry + "index.html")
+        p.locator(LAUNCHER).wait_for()
+        self.assertTrue(p.locator(LAUNCHER).is_visible())
+        self.assertEqual(p.locator(".kon-layer").count(), 0)
+        self.assertFalse(self.errors)
         for blocked in ("assets/js/onboarding.js", "assets/onboarding.css"):
             with self.subTest(blocked=blocked):
                 p.context.close()

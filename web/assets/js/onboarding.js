@@ -1,12 +1,13 @@
 /* 新手引导：编导台（console-next）简洁编导台内的 3 步就地提示（#235）。
- * 入口由 theme.js 在 onboarding.js 成功加载后挂到编导台；本文件失败时页面无入口。
- * 只在 console-next 提供手动入口；首页首访保留一条受安全门禁约束的轻提示。
- * 引导只在当前页内高亮真实控件，不跳页、不写业务状态、不阻塞播控。
+ * 入口由 theme.js 在 onboarding.js 成功加载后挂到首页与编导台；本文件失败时页面无入口。
+ * 首页点击入口只做一次性跳转：记录 sessionStorage 标记后进入 console-next 并自动开始 3 步引导；
+ * 首页首访轻提示保留原有安全门禁。引导只在 console-next 页内高亮真实控件，不写业务状态、不阻塞播控。
  */
 (function () {
     'use strict';
     var KEY = 'kunyu_onboarding_v2';
     var LEGACY_KEY = 'kunyu_onboarding_v1';
+    var HANDOFF_KEY = 'kunyu_onboarding_start';
     var STEPS = [
         {sel: '#guideNext', title: '只需要按这个按钮',
          body: '开始会议和「下一步」都在这里，按它的提示点就行。'},
@@ -27,6 +28,26 @@
     }
     function isConsole() {
         return pageName() === 'console-next.html';
+    }
+    function isHome() {
+        return pageName() === 'index.html';
+    }
+    function openFromHome() {
+        // 首页入口不查会议/大屏状态：只带一次性标记进入默认简洁编导台，由编导台消费后开始引导。
+        try { sessionStorage.setItem(HANDOFF_KEY, '1'); } catch (e) {}
+        try {
+            var url = new URL('console-next.html', location.href);
+            url.search = '?rehearsal=1&remote=1';
+            url.hash = '';
+            location.assign(url.href);
+        } catch (e) {}
+    }
+    function takeStartRequest() {
+        try {
+            if (sessionStorage.getItem(HANDOFF_KEY) !== '1') return false;
+            sessionStorage.removeItem(HANDOFF_KEY);
+            return true;
+        } catch (e) { return false; }
     }
     function stored(key) {
         try {
@@ -197,12 +218,15 @@
     function mountLauncher() {
         try {
             if (launcher) return;
-            if (!isConsole() || window.self !== window.top) return;
+            if (!(isConsole() || isHome()) || window.self !== window.top) return;
             if (document.querySelector('meta[http-equiv="refresh"]')) return;
             launcher = node('button', 'kon-launcher', '新手引导');
             launcher.type = 'button';
             launcher.setAttribute('aria-label', '新手引导');
-            launcher.addEventListener('click', function () { start(); });
+            launcher.addEventListener('click', function () {
+                if (isConsole()) start();
+                else openFromHome();
+            });
             placeLauncher();
             showEntry();
         } catch (e) {}
@@ -344,7 +368,7 @@
     window.KunyuOnboarding = {
         mountLauncher: mountLauncher,
         open: function () { start(); },
-        version: '20261222-notion'
+        version: '20261222-home-entry'
     };
 
     function boot() {
@@ -357,7 +381,8 @@
                 if (desk && window.MutationObserver) {
                     new MutationObserver(placeLauncher).observe(desk, {attributes: true, attributeFilter: ['class']});
                 }
-                return; // 编导台只提供手动入口；不自动弹、不拒开、不跳页。
+                if (takeStartRequest()) start();
+                return; // 编导台只提供手动入口与首页一次性跳转后的自动开始；不自动弹、不拒开、不跳页。
             }
             if (pageName() !== 'index.html') return;
             // 黑场、应急台词、现场问答等只切 hidden；不能让提示等到下次轮询才让位。

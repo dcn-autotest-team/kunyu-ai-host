@@ -1,4 +1,4 @@
-"""#235 回归：失败安全入口、首页自动门禁、编导台 3 步就地引导与无跨页跳转。"""
+"""#235 回归：失败安全入口、首页自动门禁、首页一次性跳转与编导台 3 步就地引导。"""
 import unittest
 from pathlib import Path
 
@@ -14,8 +14,8 @@ class OnboardingStaticTest(unittest.TestCase):
         for page in ("kickoff.html", "meeting-agenda.html", "host.html", "minutes.html"):
             self.assertNotIn("'%s'" % page, js.split("var KON_PAGES", 1)[1].split("]", 1)[0])
         self.assertIn("loadOnboarding", js)
-        self.assertIn("/assets/js/onboarding.js?v=20261222-notion", js)
-        self.assertIn("/assets/onboarding.css?v=20261222-notion", js)
+        self.assertIn("/assets/js/onboarding.js?v=20261222-home-entry", js)
+        self.assertIn("/assets/onboarding.css?v=20261222-home-entry", js)
         self.assertIn("script.onerror = function () {", js)
         self.assertIn("script.onload = function ()", js)
 
@@ -26,18 +26,23 @@ class OnboardingStaticTest(unittest.TestCase):
                 self.assertNotIn("onboarding.js", html)
                 self.assertNotIn("onboarding.css", html)
 
-    def test_three_in_context_steps_and_no_cross_page_handoff(self):
+    def test_three_in_context_steps_and_one_shot_home_handoff(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
         for selector in ("#guideNext", "#guideDetails > summary", "#panic"):
             self.assertIn(selector, js)
         for title in ("只需要按这个按钮", "更多操作", "安全静音"):
             self.assertIn(title, js)
-        for token in ("kunyu_onboarding_v2", "kunyu_onboarding_v1", "'下一步'", "'完成'", "'跳过'", "Escape"):
+        for token in ("kunyu_onboarding_v2", "kunyu_onboarding_v1", "'下一步'", "'完成'", "'跳过'", "Escape",
+                      "kunyu_onboarding_start", "sessionStorage", "console-next.html",
+                      "new URL('console-next.html', location.href)", "?rehearsal=1&remote=1"):
             self.assertIn(token, js)
-        for forbidden in ("kunyu_onboarding_active", "sessionStorage", "takeHandoff", "leaveFor",
-                          "location.assign", "location.href", "sessionStorage",
+        for forbidden in ("kunyu_onboarding_active", "takeHandoff", "leaveFor", "fromHome",
                           "会议未确认空闲", "当前页不适用", "播出状态未确认", "大屏未确认", "正在播出"):
             self.assertNotIn(forbidden, js)
+        console_branch = js.split("if (isConsole()) {", 1)[1].split("return;", 1)[0]
+        self.assertIn("if (takeStartRequest()) start();", console_branch)
+        index_branch = js.split("if (pageName() !== 'index.html') return;", 1)[1]
+        self.assertNotIn("takeStartRequest", index_branch)
 
     def test_auto_prompt_guard_remains_fail_closed(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
@@ -59,14 +64,22 @@ class OnboardingStaticTest(unittest.TestCase):
         self.assertNotIn("canAutoStart", start)
         self.assertNotIn("localSafe", start)
 
-    def test_launcher_only_console_and_mobile_hit_area(self):
+    def test_launcher_on_index_and_console_with_mobile_hit_area(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
-        self.assertIn("if (!isConsole() || window.self !== window.top) return;", js)
+        self.assertIn("if (!(isConsole() || isHome()) || window.self !== window.top) return;", js)
         self.assertIn("placeLauncher", js)
+        self.assertIn("function openFromHome()", js)
+        start = js.split("function openFromHome() {", 1)[1].split("function takeStartRequest", 1)[0]
+        for token in ("sessionStorage.setItem(HANDOFF_KEY, '1')", "new URL('console-next.html', location.href)",
+                      "url.search = '?rehearsal=1&remote=1'", "location.assign(url.href)"):
+            self.assertIn(token, start)
+        self.assertNotIn("canAutoStart", start)
+        self.assertNotIn("autoSafe", start)
         css = (ROOT / "web/assets/onboarding.css").read_text(encoding="utf-8")
         self.assertIn("vertical-align: middle;", css)
         self.assertIn(".kon-prompt", css)
         self.assertIn("#directorGuide .kon-launcher", css)
+        self.assertIn(".site-header .kon-launcher", css)
         self.assertIn("@media (max-width: 560px)", css)
         guide_css = (ROOT / "web/assets/director-guide.css").read_text(encoding="utf-8")
         self.assertNotIn(".kon-launcher", guide_css)
