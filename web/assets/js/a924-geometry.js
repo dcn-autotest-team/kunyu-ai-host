@@ -212,20 +212,20 @@ function drawCoreGlow(c,theme,time,still,energy){
 }
 function drawRings(c,theme,time,still,energy){
  if(still)return;
- const pal=FX_PAL[theme], period=6.4;
+ const pal=FX_PAL[theme], period=6.8;
  const resp=.55+.65*min(1.2,max(0,energy));
  c.save();c.globalCompositeOperation='lighter';
  for(let k=0;k<3;k++){
    const p=((time/period)+k/3)%1;
-   const r=118+(.43*1920-118)*p;
-   const op=min(.12,.14*min(1,p*4)*pow(1-p,.5))*resp;
+   const r=140+(500-140)*p;
+   const op=min(.20,.22*min(1,p*4)*pow(1-p,.55))*resp;
    const col=palCol(pal,(.55+.25*p)%.999);
+   c.strokeStyle=rgba(col,op*.36);
+   c.lineWidth=6;
+   c.beginPath();c.arc(960,540,r,0,PI*2);c.stroke();
    c.strokeStyle=rgba(col,op);
    c.lineWidth=2;
-   c.beginPath();
-   if(c.ellipse)c.ellipse(960,540,r,r*.62,0,0,PI*2);
-   else c.arc(960,540,r,0,PI*2);
-   c.stroke();
+   c.beginPath();c.arc(960,540,r,0,PI*2);c.stroke();
  }
  c.restore();
 }
@@ -302,16 +302,15 @@ function drawWingFx(c,theme,assets,time,still,energy,warm){
 }
 function accessoryLayout(theme,img){
  if(theme==='male'){
-   const h=150, top=540+76, w=h*(img?img.naturalWidth/img.naturalHeight:244/1457);
+  const h=186, top=540+78, w=h*(img?img.naturalWidth/img.naturalHeight:244/1457)*1.38;
    return {cx:960,cy:top+h/2,w,h,top};
  }
  const h=92, top=540+82, w=h*(img?img.naturalWidth/img.naturalHeight:1335/506);
  return {cx:960,cy:top+h/2,w,h,top};
 }
 function spectrumY(theme,img){
- // Sit clear below the accessory (bow bottom ~714 / tie bottom ~766) so bars
- // never cover the wordmark, wings or accessory.
- return theme==='male'?540+260:540+206;
+ // Sit clear below the accessory (bow bottom ~714 / tie bottom ~804).
+ return theme==='male'?540+296:540+206;
 }
 const SPECTRUM={n:41,span:(41-1)*12/2,bw:5};
 const BAND_GRID=7;
@@ -416,25 +415,53 @@ function drawAssetBackground(c,theme,time,still,warm){
  c.fillStyle=g;c.fillRect(-720,-720,1440,1440);
  c.restore();
 }
+const flowCache=new WeakMap();
+function drawAssetFlow(c,theme,img,time,still,energy,warm){
+ if(still||!hasCanvas()||!readyImage(img))return;
+ try{
+   const bx=300,by=465,bw=1320,bh=145;
+   let cv=flowCache.get(img);
+   if(!cv){cv=document.createElement('canvas');cv.width=bw;cv.height=bh;flowCache.set(img,cv);}
+   const x=cv.getContext('2d');if(!x)return;
+   x.globalCompositeOperation='source-over';x.clearRect(0,0,bw,bh);
+   const lx=960-bx,cy=538-by,gain=.78+.26*min(1.2,max(0,energy));
+   const stream=(dir,phase,amp,spread)=>{
+     const prog=(time/4.4+phase)%1, envp=pow(sin(PI*min(1,prog)),.5);
+     if(envp<.02)return;
+     const cx2=lx+dir*(60+prog*590);
+     const g=x.createRadialGradient(cx2,cy,0,cx2,cy,spread);
+     const a=min(.95,amp*envp*gain);
+     g.addColorStop(0,rgba([255,255,255],a));
+     g.addColorStop(.42,rgba(theme==='male'?[255,242,214]:[235,242,255],a*.55));
+     g.addColorStop(1,rgba([255,255,255],0));
+     x.save();x.translate(cx2,cy);x.scale(1,.42);x.translate(-cx2,-cy);
+     x.fillStyle=g;x.fillRect(cx2-spread,cy-spread*2.6,spread*2,spread*5.2);
+     x.restore();
+   };
+   stream(-1,0,.50,150);stream(1,.06,.50,150);
+   stream(-1,.52,.26,190);stream(1,.58,.26,190);
+   x.globalCompositeOperation='destination-in';
+   const sx=(img.naturalWidth||img.width)/1920, sy=(img.naturalHeight||img.height)/1080;
+   x.drawImage(img,bx*sx,by*sy,bw*sx,bh*sy,0,0,bw,bh);
+   x.globalCompositeOperation='source-over';
+   const bob=sin((time||0)*1.15)*2*(.35+warm);
+   c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.9;
+   c.drawImage(cv,bx,by+bob,bw,bh);
+   c.restore();
+ }catch(_){}
+}
 function drawAssetWings(c,theme,assets,a,warm,still,time){
  const img=assets[theme+'-wings'];
- const w=WING_WIDTH,h=w*img.naturalHeight/img.naturalWidth;
  const bob=still?0:sin((time||0)*1.15)*2*(.35+warm);
  c.save();
- c.globalAlpha=.94+.06*max(a,warm*.8);
- c.shadowColor=theme==='male'?'rgba(235,205,150,.30)':'rgba(185,180,235,.28)';
- c.shadowBlur=still?10:12+8*warm;
- c.drawImage(img,960-w/2,540-h/2+bob,w,h);
+ c.globalAlpha=.96+.04*max(a,warm*.8);
+ c.drawImage(img,0,bob,1920,1080);
  c.restore();
+ drawAssetFlow(c,theme,img,time,still,a,warm);
 }
 function drawAssetWordmark(c,assets,theme,still,warm){
  const img=assets.wordmark;
- const w=WORDMARK_W,h=w*img.naturalHeight/img.naturalWidth;
- c.save();
- c.shadowColor=theme==='male'?'rgba(255,214,120,.22)':'rgba(180,170,235,.22)';
- c.shadowBlur=still?6:6+3*warm;
- c.drawImage(img,960-w/2,WORDMARK_Y-h/2,w,h);
- c.restore();
+ c.save();c.globalAlpha=1;c.drawImage(img,0,0,1920,1080);c.restore();
 }
 function drawAssetBow(c,assets,time,still,rms){
  const img=assets['female-bow'],box=accessoryLayout('female',img),w=box.w,h=box.h;
@@ -681,14 +708,13 @@ function draw(c,art,o={}){
   }
   if(assets){
     drawCoreGlow(c,theme,time,still,energy);
+    drawRings(c,theme,time,still,energy);
     drawAssetWings(c,theme,o.assets,a,warm,still,time);
-    drawWingFx(c,theme,o.assets,time,still,energy,warm);
     drawAssetWordmark(c,o.assets,theme,still,warm);
     if(theme==='male') drawAssetTie(c,o.assets,time,still,a); else drawAssetBow(c,o.assets,time,still,a);
     const accImg=o.assets[theme==='male'?'male-tie':'female-bow'];
-    drawRings(c,theme,time,still,energy);
     drawSpectrum(c,theme,time,still,energy,spectrumY(theme,accImg),o.bands);
-    // Asset themes use only the restrained dotted spectrum row (no bottom waveform).
+    // Asset themes use only the restrained spectrum row (no bottom waveform).
   }else{
     drawHalo(c,theme,r,.15+.85*max(a,warm*.82),a,warm,still,time);
     drawWings(c,theme,a,warm,still,time);

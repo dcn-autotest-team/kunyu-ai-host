@@ -28,7 +28,7 @@
         const img=new Image();
         img.onload=()=>{force=true;request()};
         img.onerror=()=>{force=true;request()};
-        img.src=new URL('../a924-theme/'+assetFiles[key]+'?asset_theme=20261222&motion_fx=20261222',src).href;
+        img.src=new URL('../a924-theme/'+assetFiles[key]+'?asset_theme=20261222&motion_fx=20261222&theme_v10=20261222',src).href;
         assets[key]=img;
       }
     }
