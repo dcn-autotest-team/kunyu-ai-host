@@ -339,6 +339,30 @@
     return unpack(data.plan || null, String(rundownId));
   }
 
+  /* 取服务端最近保存的一份节目单（默认入口没有本地 rundown 时用）。 */
+  async function latest(maxWait=0) {
+    const data = await call('GET', undefined, '?latest=1', false, maxWait);
+    if (!data || typeof data !== 'object' || (!('plan' in data) && !('version' in data))) {
+      const error = new Error('节目单接口不可用');
+      error.status = 404;
+      throw error;
+    }
+    const raw = data.plan || null;
+    if (!raw || typeof raw !== 'object' || !validId(raw.rundown_id)) return null;
+    const id = String(raw.rundown_id);
+    const record = unpack(raw, id);
+    if (record && typeof record === 'object') {
+      setMirror(id, {
+        version: Number.isSafeInteger(record.version) ? record.version : 0,
+        meeting_key: String(record.meeting_key || ''),
+        updated_at: String(record.updated_at || ''),
+        presenter: asPresenter(record.presenter), host: record.host || null,
+      });
+      remember(id);
+    }
+    return record;
+  }
+
   function stateFor(id) {
     let state = queues.get(id);
     if (!state) { state = { timer: 0, pending: null, running: null, blocked: false }; queues.set(id, state); }
@@ -744,7 +768,7 @@
   }
 
   window.KunyuRehearsalPlan = {
-    load, save, saveChecked, peek, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
+    load, latest, save, saveChecked, peek, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
     seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost, restorePresenter,
     titleFor, setTitle,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,

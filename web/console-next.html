@@ -753,7 +753,7 @@ compactView.addEventListener('change',foldDesktop);
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong id="planDeskName">编辑与彩排</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -2992,19 +2992,21 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
  paintRundown();
  // 本地来源（交接 incoming/handed、workspace、旧键）都为空时，才向服务端取回
  // 当前一份彩排节目单；live 会议仍由 director-meeting-return 负责，不要双写。
- if(!handoffRequest&&!rundownId&&!meetingWorkspaceKey&&rehearsalOn()){
-   try{
-     const param=params.get('rundown')||'';
-     const boot=validRundownId(param)?param:(window.KunyuRehearsalPlan?.lastRundown?.()||'');
-     if(validRundownId(boot))window.KunyuRehearsalPlan.load(boot,'').then(record=>{
-       if(rundownId)return;
-       if(!record||!record.plan){rundownId=boot;paintRundown();return}
-       receivePlan(JSON.stringify(record.plan),{identity:validRundownId(record.rundown_id)?record.rundown_id:boot,serverRestore:true});
-       paintRundown();
-       if(!guidedEntry)note('已恢复服务端彩排节目单（v'+(record.version||'?')+'），播出未变','stage');
-     }).catch(err=>{try{console.warn('[rehearsal-plan] restore failed',err.status||'',err.message)}catch(_){}});
-   }catch(_){}
- }
+if(!handoffRequest&&!rundownId&&!meetingWorkspaceKey&&rehearsalOn()){
+  try{
+    const param=params.get('rundown')||params.get('rundown_id')||'';
+    const boot=validRundownId(param)?param:(window.KunyuRehearsalPlan?.lastRundown?.()||'');
+    const applyRecord=(record,fallbackId)=>{
+      if(rundownId)return;
+      if(!record||!record.plan){if(fallbackId){rundownId=fallbackId;paintRundown()}return}
+      receivePlan(JSON.stringify(record.plan),{identity:validRundownId(record.rundown_id)?record.rundown_id:fallbackId,serverRestore:true});
+      paintRundown();
+      if(!guidedEntry)note('已恢复服务端彩排节目单（v'+(record.version||'?')+'），播出未变','stage');
+    };
+    if(validRundownId(boot))window.KunyuRehearsalPlan.load(boot,'').then(record=>applyRecord(record,boot)).catch(err=>{try{console.warn('[rehearsal-plan] restore failed',err.status||'',err.message)}catch(_){}});
+    else if(window.KunyuRehearsalPlan?.latest)window.KunyuRehearsalPlan.latest().then(record=>applyRecord(record,'')).catch(err=>{try{console.warn('[rehearsal-plan] latest restore failed',err.status||'',err.message)}catch(_){}});
+  }catch(_){}
+}
 }
 window.addEventListener('kunyu:rehearsal-plan-conflict',event=>{
  const detail=event.detail||{};
