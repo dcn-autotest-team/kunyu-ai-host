@@ -351,11 +351,8 @@
   function align(){
     const v=currentVideo();
     if(!selected()||!hostScene()){watchSource(null);detach();return}
-    // 视频已经有真实节目帧时，直接让 video 显示；不透明的黑底台标平面
-    // 不能盖在已连接的小泰画面上（#571/#572/#574）。
-    if(v && liveProgramme(v)){
-      watchSource(v);detach();return
-    }
+    // 默认主持人 T・AI · 小泰（a924-glide-b）始终以主题画面覆盖直播视频；
+    // 仅当切到 native 形象或安全场景时才露出原始视频（2026-12-22 老板裁决）。
     watchSource(v);
     if(!measured(v)){detach();return}
     const b=v.getBoundingClientRect(),parent=v.parentElement.getBoundingClientRect();

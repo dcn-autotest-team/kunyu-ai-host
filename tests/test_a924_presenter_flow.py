@@ -131,7 +131,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await stage.wait_for_timeout(2100)
         self.assertEqual(self.state.snapshot()['avatar']['conn'],'connected')
         return original
-    async def test_fixed_cue_ack_uses_current_programme_video_without_logo_overlay(self):
+    async def test_fixed_cue_ack_uses_current_programme_video_with_theme_plane(self):
         self.state._display['presenter']='a924-glide-b'
         track=await self.boot_stage()
         lease=await self.fixture_lease()
@@ -146,7 +146,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         result=await take('progress')
         self.assertTrue(result['ack']['acked'],result['ack'])
         self.assertFalse(result['degraded'])
-        self.assertEqual(await self.stage.locator('.a924-programme-plane').count(),0)
+        self.assertEqual(await self.stage.locator('.a924-programme-plane').count(),1)
         self.assertEqual(await self.stage.evaluate("fixtureFeed.getVideoTracks()[0].id"),track)
         await self.stage.locator('#video').evaluate('v=>v.pause()')
         blocked=await take('summary')
