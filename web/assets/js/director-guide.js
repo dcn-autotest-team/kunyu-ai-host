@@ -9,7 +9,7 @@
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
-      '<div class="dg-head-tools"><span id="guideSafety"></span></div></div>'+
+      '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><span id="guideSafety"></span></div></div>'+
     '<div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
@@ -398,6 +398,18 @@
     $('guideArt').removeAttribute('src');sync();
   }
   $('guideImageRetry').onclick=retryImage;
+  $('guideCaptions').onclick=async()=>{
+    const st=authority(),s=KunyuRehearsal.state||{};
+    if(!st.writable||rehearsalSafe())return;
+    const on=!!s.captions?.visible&&s.captions.mode!=='off';
+    const btn=$('guideCaptions');if(btn)btn.disabled=true;
+    try{
+      const reply=await KunyuRehearsal.command('captions_set',{visible:!on,mode:s.captions?.mode==='host_only'?'host_only':'all'});
+      if(reply?.degraded||!reply?.ack?.acked)throw Error(reply?.ack?.error||'未收到舞台确认');
+      note(!on?'字幕已开':'字幕已关','stage');
+    }catch(err){note('字幕未生效：'+(err?.message||err),'error')}
+    finally{sync()}
+  };
   $('guideAudioOnly').onclick=()=>{
     const cue=currentCue();
     if(busy||full||onAir()||openGuard||document.hidden||KunyuRehearsal.state?.meeting?.running||
@@ -1474,6 +1486,14 @@
       plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||(separateOutput||window.kunyuIncomingRun===true)&&selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
     }
     const st=authority(),s=KunyuRehearsal.state||{};
+    const capBtn=$('guideCaptions');
+    if(capBtn){
+      const on=!!s.captions?.visible&&s.captions.mode!=='off';
+      capBtn.disabled=!st.writable||rehearsalSafe();
+      capBtn.setAttribute('aria-pressed',String(on));
+      capBtn.textContent=on?'字幕 开':'字幕 关';
+      capBtn.title=capBtn.disabled?'接管播控后可切换字幕':(on?'点击关闭字幕':'点击开启字幕');
+    }
     const mode=phase==='ended'?'ended':onAir()?'live':step==='ready'?'ready':'local';
     if(audition&&(full||mode!=='local'||audition.key!==rehearsalKey()||s.meeting?.running))resetAudition();
     const old=document.body.dataset.guide;

@@ -664,9 +664,9 @@
             opacity: 0; transition: opacity .18s ease;
         }
         .video-caption.show { opacity: 1; }
-        .video-caption { --vc-font: clamp(15px, 1.3vw, 19px); }
-        .video-caption.caption-size-small { --vc-font: clamp(13px, 1.1vw, 16px); }
-        .video-caption.caption-size-large { --vc-font: clamp(18px, 1.6vw, 23px); }
+        .video-caption { --vc-font: clamp(13px, 1.05vw, 16px); }
+        .video-caption.caption-size-small { --vc-font: clamp(11px, .9vw, 14px); }
+        .video-caption.caption-size-large { --vc-font: clamp(15px, 1.25vw, 19px); }
         .vc-line {
             max-width: min(88%, 30em); padding: 7px 16px 8px; border-radius: 6px;
             background: rgba(8, 9, 12, .72); color: #F5F6F7;
@@ -1444,21 +1444,21 @@
             position: absolute; left: 50%; bottom: clamp(8px, 1.5vw, 20px);
             transform: translateX(-50%); max-width: min(34em, 82%);
             background: rgba(0, 0, 0, .72); border-left: 3px solid #D7001B; border-radius: 4px;
-            padding: 10px 16px; font-size: clamp(15px, 1.4vw, 22px); line-height: 1.5;
+            padding: 10px 16px; font-size: clamp(13px, 1.1vw, 18px); line-height: 1.5;
             color: #FFFFFF; display: none; white-space: pre-line; z-index: 2;
         }
         .bigscreen-caption {
             width: max-content; box-sizing: border-box;
             max-width: min(32em, 90%); bottom: clamp(12px, 7%, 80px);
             border-left-color: var(--kt-red, #D7001B); color: var(--kt-on-red, #fff);
-            font-size: clamp(17px, 2.55vw, 54px);
+            font-size: clamp(14px, 1.9vw, 40px);
             line-height: 1.38; align-items: baseline; gap: .55em;
         }
         .bigscreen-caption.show { display: grid; grid-template-columns: auto minmax(0, 1fr); }
         .bc-speaker { max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
             font-weight: 500; color: inherit; opacity: .82; font-size: .75em; }
-        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(15px, 2vw, 42px); }
-        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(20px, 3vw, 64px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(12px, 1.5vw, 30px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(16px, 2.25vw, 48px); }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #ffe27a; }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-light { background: #f8f9fb; color: #101114; }
         body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit),
