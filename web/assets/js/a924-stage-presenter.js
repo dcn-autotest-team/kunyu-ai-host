@@ -91,7 +91,7 @@
   // Read existing programme audio only. No microphone, AudioContext, media rerouting,
   // or extra playback. Missing/suspended sources leave the halo at its neutral height.
   let meter=null, rehearsalAudio=null, rehearsalClip=null;
-  const BAND_FREQS=[120,250,450,800,1400,2400,3800];
+  const BAND_FREQS=[450,250,800,120,1400,2400,3800];
   function bandsFromWindow(data,offset,count,rate){
     const n=Math.min(count,512);
     if(!data||n<128||!rate)return null;
@@ -111,7 +111,7 @@
       }
       const power=Math.max(0,s1*s1+s2*s2-s1*s2*coeff);
       const amp=2*Math.sqrt(power)/sumW;
-      out.push(Math.min(1,Math.pow(amp*6,.5)));
+      out.push(Math.min(1,Math.pow(amp*40,.5)));
     }
     return out;
   }

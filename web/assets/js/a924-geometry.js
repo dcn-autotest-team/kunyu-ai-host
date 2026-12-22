@@ -329,7 +329,7 @@ function spectrumBars(time,energy,still,bands){
      const p=Math.abs(t*2-1);
      const bv=bandAt(bands,p);
      const shimmer=.92+.08*sin(time*9.5+k*.9);
-     h=2+edge*(2+26*min(1,bv)*shimmer)*max(.35,min(1,lvl*2.2));
+     h=2+edge*(2+24*min(1,bv)*shimmer)*max(.45,min(1,lvl*2.4));
    }else{
      const wv=.55+.45*sin(time*5.2+k*.38)+.25*sin(time*8.8+k*.38*1.7);
      h=2+max(0,wv)*lvl*edge*(18*(1920/1080)*.74);
