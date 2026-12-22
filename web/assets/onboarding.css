@@ -13,6 +13,7 @@
     transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease;
     pointer-events: none;
 }
+.kon-hole[hidden] { display: none !important; }
 .kon-card {
     position: fixed;
     z-index: 2147000001;
@@ -77,7 +78,6 @@
     white-space: nowrap;
 }
 .kon-launcher:hover { border-color: #D7001B; color: var(--kt-text-1, #E8E9EC); }
-.kon-card .kon-rehearse { width: 100%; margin-top: 14px; min-height: 44px; font-size: 15px; }
 .kon-layer[hidden], .kon-launcher[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .kon-hole { transition: none; } }
 .kon-prompt {
@@ -106,9 +106,22 @@
 .kon-prompt-copy span { color: #A1A1AA; }
 .kon-prompt .kon-btn { min-height: 44px; padding: 0 10px; }
 .kon-prompt .kon-prompt-copy { flex-basis: 100%; }
-.kon-prompt .kon-rehearse { flex: 1 0 auto; }
+/* 简洁编导台把入口放在右上安全区；覆盖 #directorGuide button 的默认描边样式。 */
+#directorGuide .kon-launcher {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .2));
+    background: var(--kt-surface-2, rgba(255, 255, 255, .06));
+    color: var(--kt-text-2, #A1A1AA);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+#directorGuide .kon-launcher:hover { border-color: #D7001B; color: var(--kt-text-1, #E8E9EC); }
 @media (max-width: 560px) {
-    .kon-card {
+    .kon-card:not(.kon-anchored) {
         left: 12px !important; right: 12px; width: auto; padding: 16px;
         top: auto !important; bottom: max(12px, env(safe-area-inset-bottom)); transform: none !important;
         max-height: calc(100% - 24px); overflow-y: auto;

@@ -183,7 +183,7 @@
         if (document.body) injectButton();
         else document.addEventListener('DOMContentLoaded', injectButton);
 
-        /* #235 新手引导：纯增量、失败安全。仅步骤页加载；脚本成功后才挂入口。 */
+        /* #235 新手引导：纯增量、失败安全。仅首页（首访轻提示）与编导台（手动入口）加载；脚本成功后才挂入口。 */
         loadOnboarding();
         loadCommandPalette();
 
@@ -206,8 +206,7 @@
         }, 0);
     }
 
-    var KON_PAGES = ['index.html', 'kickoff.html', 'meeting-agenda.html',
-        'console-next.html', 'host.html', 'minutes.html'];
+    var KON_PAGES = ['index.html', 'console-next.html'];
 
     function loadOnboarding() {
         try {
@@ -219,7 +218,7 @@
             if (!document.querySelector('link[data-kon-css]')) {
                 var css = document.createElement('link');
                 css.rel = 'stylesheet';
-                css.href = '/assets/onboarding.css?v=20261217-guide-trial';
+                css.href = '/assets/onboarding.css?v=20261222-notion';
                 css.setAttribute('data-kon-css', '1');
                 css.onload = loadOnboarding;
                 (document.head || document.documentElement).appendChild(css);
@@ -227,7 +226,7 @@
             }
             if (document.querySelector('script[data-kon-js]')) return;
             var script = document.createElement('script');
-            script.src = '/assets/js/onboarding.js?v=20261217-guide-trial';
+            script.src = '/assets/js/onboarding.js?v=20261222-notion';
             script.defer = true;
             script.setAttribute('data-kon-js', '1');
             script.onload = function () {
