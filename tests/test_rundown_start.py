@@ -260,6 +260,33 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.check(h))["state"], "declined")
             self.assert_idle()
 
+    async def test_pre_meeting_leftover_title_card_background_opening(self):
+        snap = self.state.snapshot()
+        result = await self.state.execute({
+            "action": "program_set", "actor": self.actor, "lease_id": self.owner,
+            "expected_revision": snap["revision"], "command_id": "leftover-title-card",
+            "args": {"scene": "lower_third", "confirm": True,
+                     "data": {"name": "领导致辞", "note": "kunyu:title-card",
+                              "rundown_id": "old-run", "cue_id": "02"}}})
+        rev = result["revision"]
+        receiver = "c" * 32
+        self.status.update(applied_revision=rev, program_scene="lower_third",
+            viewport=dict(visible=False, width=1280, height=720),
+            video={**self.status["video"], "presented": False},
+            opening_background=dict(receiver=receiver, width=640, height=360,
+                                    frames=10, frame_age_ms=50, audio_age_ms=50))
+        self.update()
+        headers = {**self.headers, "X-Show-Opening-Receiver": receiver}
+        data = await self.check(headers)
+        self.assertTrue(data["ready"], data)
+        self.assertEqual(data.get("opening_receiver"), receiver)
+        post = dict(self.params, plan_version=int(self.params["plan_version"]),
+                    expected_revision=data["expected_revision"], lease_id=self.owner,
+                    actor=self.actor, capture="none", start_token=data["start_token"])
+        status, body = await self.submit(post)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["data"]["mode"], "webrtc")
+
     async def test_changed_attachment_never_inherits_ack(self):
         post, _ = await self.ticket()
         self.bridge.stage_ws = SimpleNamespace(closed=False)

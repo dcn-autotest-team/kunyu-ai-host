@@ -55,6 +55,36 @@ window.ShowAgent={status:()=>({
  server_muted:false,output_local_muted:false,muted:a.muted})};
 </script>"""
 
+STALE_OVERLAY = """<script>
+window.name='kunyu-flow-stage';
+let hidden=true;
+Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
+Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>hidden?'hidden':'visible'});
+const a=document.querySelector('#audio'),v=document.querySelector('#video');
+const sheet=document.createElement('canvas');sheet.width=48;sheet.height=32;
+const g=sheet.getContext('2d');let frame=0;setInterval(()=>{g.fillStyle='rgb('+((frame++*7)%255)+',0,0)';g.fillRect(0,0,48,32)},50);
+v.muted=true;v.srcObject=sheet.captureStream(20);v.play().catch(()=>{});
+const ctx=new AudioContext(),osc=ctx.createOscillator(),volume=ctx.createGain(),out=ctx.createMediaStreamDestination();
+volume.gain.value=.025;osc.connect(volume).connect(out);osc.start();a.srcObject=out.stream;
+const block=localStorage.getItem('qa-pause')==='1';
+if(!block){ctx.resume();a.play().catch(()=>{});}
+if(localStorage.getItem('qa-freeze')==='1')
+  Object.defineProperty(a,'currentTime',{configurable:true,get:()=>0});
+const card=document.getElementById('showLowerThird');
+if(card){card.hidden=false;card.classList.add('is-title-card');}
+const stalled=localStorage.getItem('qa-frames')==='stalled';
+let liveFrames=0;setInterval(()=>{liveFrames+=3;},50);
+window.__focusCalls=0;window.focus=()=>{window.__focusCalls++;};
+window.ShowAgent={status:()=>({
+ page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
+ viewport:{visible:!hidden,width:innerWidth,height:innerHeight},
+ applied_revision:17,conn:'connected',sessionid:'qa-stage',
+ video:{presented:false,width:v.videoWidth,height:v.videoHeight,
+        frames:stalled?10:10+liveFrames,last_frame_age_ms:50},
+ opening_background:null,program_scene:'lower_third',
+ server_muted:false,output_local_muted:false,muted:a.muted})};
+</script>"""
+
 LOWBAND = """<script>
 window.name='kunyu-flow-stage';
 const test=JSON.parse(localStorage.getItem('qa-lowband'));
@@ -276,6 +306,52 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=17000)
         self.assertEqual([w for w in self.show.writes if w[1]==START],[])
 
+
+    def stale_background_state(self):
+        original=self.show.state
+        def state():
+            s=original()
+            s['stage']['viewport']['visible']=False
+            s['program']={'scene':'lower_third','data':{
+                'name':'领导致辞','note':'kunyu:title-card','cue_id':'02'}}
+            s['graphic']={'program':{
+                'id':'b'*32,'kind':'material','layout':'side','text':'正式开场'},
+                'preview':None}
+            return s
+        self.show.state=state
+
+    async def test_stale_title_card_background_starts_by_media_progress(self):
+        # A hidden stage left on a title-card scene from an earlier run still
+        # decodes fresh frames and advances its audio clock. Opening must use
+        # that real media progress instead of demanding a visible stage.
+        self.stage_script=STALE_OVERLAY
+        self.stale_background_state()
+        await self.open()
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        status=await self.page.locator('#guideStatus').inner_text()
+        self.assertNotIn('请切到大屏',status)
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+
+    async def test_stale_title_card_background_rejects_paused_audio(self):
+        self.stage_script=STALE_OVERLAY
+        self.stale_background_state()
+        await self.page.evaluate("localStorage.setItem('qa-pause','1')")
+        await self.open()
+        await expect(self.page.locator('#guideStatus')).to_contain_text('大屏声音尚未播放',timeout=8000)
+        await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=19000)
+        self.assertEqual([w for w in self.show.writes if w[1]==START],[])
+
+    async def test_stale_title_card_background_rejects_stalled_frames(self):
+        self.stage_script=STALE_OVERLAY
+        self.stale_background_state()
+        await self.page.evaluate("localStorage.setItem('qa-frames','stalled')")
+        await self.open()
+        await expect(self.page.locator('#guideStatus')).to_contain_text(
+            '浏览器未确认大屏继续出画或发声',timeout=8000)
+        await expect(self.page.locator('#guideStatus')).to_contain_text('本次未开会',timeout=19000)
+        self.assertEqual([w for w in self.show.writes if w[1]==START],[])
     async def test_webrtc_waits_for_first_frame_without_reposting(self):
         reads=[]
         async def late_frame(route):

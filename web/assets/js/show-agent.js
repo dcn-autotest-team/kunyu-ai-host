@@ -390,10 +390,16 @@
     }
     function backgroundOpening(output, revision) {
         const age=backgroundAudioAge(output, revision);
-        if(!document.hidden||st.programScene!=='avatar_live')return null;
+        if(!document.hidden)return null;
+        // Pre-meeting only: a leftover lower-third/title-card from an earlier
+        // run may still cover the stage while the hidden receiver decodes and
+        // plays normally. Match the upcoming first cue after start, without
+        // accepting paused audio or a stalled/covered-out picture.
+        const leftover=st.state?.meeting?.running!==true&&st.programScene==='lower_third';
+        if(st.programScene!=='avatar_live'&&!leftover)return null;
         // Start measuring video alongside the audio clock. A throttled tab
         // may get only one timer tick before the receipt deadline.
-        const video=window.stageOpeningBackgroundVideo?.();
+        const video=window.stageOpeningBackgroundVideo?.(leftover);
         if(!video||age===null)return null;
         if(!openingReceiverId)openingReceiverId=Array.from(crypto.getRandomValues(new Uint8Array(16)),
             x=>x.toString(16).padStart(2,'0')).join('');

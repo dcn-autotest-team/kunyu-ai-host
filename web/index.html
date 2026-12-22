@@ -3399,10 +3399,10 @@ window.__kunyuFrameFallback = {start: startFrameFallback, stop: stopFrameFallbac
     }};
 // An off-air or collapsed surface cannot prove playback has frozen. Layout is
 // not transport state: do not cancel the receiver or reset the programme here.
-function stageSurfaceCanPresent(video, allowHidden = false) {
+function stageSurfaceCanPresent(video, allowHidden = false, allowCovered = false) {
     if (!video || (!allowHidden && document.hidden) || !(window.innerWidth > 0 && window.innerHeight > 0)) return false;
     const deck = document.getElementById('stageDeckPage'), title = document.getElementById('showLowerThird');
-    if ((deck && !deck.hidden) || (title && !title.hidden && title.classList.contains('is-title-card'))) return false;
+    if (!allowCovered && ((deck && !deck.hidden) || (title && !title.hidden && title.classList.contains('is-title-card')))) return false;
     // These on-air scenes deliberately cover the avatar without ending its media.
     // A lower third is not opaque full screen; keep watching that case.
     if (document.querySelector('#guestStandby:not([hidden]), #showBlackout:not([hidden]), #showQaCard:not([hidden])')) return false;
@@ -3422,11 +3422,11 @@ function retireStageOpeningDecode() {
     stageOpeningDecode=null;
     if(mark?.callback!=null)mark.video.cancelVideoFrameCallback?.(mark.callback);
 }
-function stageOpeningBackgroundVideo() {
+function stageOpeningBackgroundVideo(allowCovered = false) {
     const video=activeStageVideo();
     if(!document.hidden||connState!=='connected'||drivingState!=='live'||
        !sessionid||video?.srcObject!==_remoteVideoStream||
-       !stageSurfaceCanPresent(video,true)||!stageHasProgrammePixels(video)){
+       !stageSurfaceCanPresent(video,true,allowCovered)||!stageHasProgrammePixels(video)){
         retireStageOpeningDecode();return null;
     }
     const stream=video.srcObject;
@@ -3435,10 +3435,11 @@ function stageOpeningBackgroundVideo() {
     const now=performance.now(),width=video.videoWidth,height=video.videoHeight;
     let mark=stageOpeningDecode;
     if(!mark||mark.video!==video||mark.stream!==stream||mark.track!==track||mark.sid!==sessionid||
-       mark.link!==pc||mark.generation!==connectSeq||mark.width!==width||mark.height!==height){
+       mark.link!==pc||mark.generation!==connectSeq||mark.width!==width||mark.height!==height||
+       mark.covered!==allowCovered){
         retireStageOpeningDecode();
         mark=stageOpeningDecode={video,stream,track,sid:sessionid,link:pc,generation:connectSeq,width,height,
-            counters:{},frames:0,at:null,callback:null,statsAt:-Infinity,checking:false};
+            covered:allowCovered,counters:{},frames:0,at:null,callback:null,statsAt:-Infinity,checking:false};
     }
     const current=()=>stageOpeningDecode===mark&&document.hidden&&activeStageVideo()===video&&
         video.srcObject===stream&&track.readyState==='live'&&track.enabled&&!track.muted&&
@@ -3456,7 +3457,7 @@ function stageOpeningBackgroundVideo() {
         const next=(at,meta)=>{
             mark.callback=null;
             if(!current()){if(stageOpeningDecode===mark)retireStageOpeningDecode();return;}
-            if(stageSurfaceCanPresent(video,true)&&stageHasProgrammePixels(video)&&meta?.width>2&&meta?.height>2)
+            if(stageSurfaceCanPresent(video,true,allowCovered)&&stageHasProgrammePixels(video)&&meta?.width>2&&meta?.height>2)
                 count('compositor',meta.presentedFrames,Number.isFinite(meta.presentationTime)?Math.min(at,meta.presentationTime):at);
             mark.callback=video.requestVideoFrameCallback(next);
         };
@@ -6844,7 +6845,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1';
+    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222';
     if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
     if (forced === '1') {
         load(show);
