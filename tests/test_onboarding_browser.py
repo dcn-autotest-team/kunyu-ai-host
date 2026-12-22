@@ -414,6 +414,94 @@ class OnboardingNotion(unittest.TestCase):
                 self.assertFalse(self.errors)
         p.context.close()
 
+    def test_light_theme_computed_colors_and_contrast(self):
+        read_js = """(selectors) => {
+            const parse = (s) => {
+                const m = s.match(/rgba?\\(([^)]+)\\)/);
+                if (!m) return null;
+                const p = m[1].split(',').map(v => parseFloat(v));
+                return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1};
+            };
+            const over = (c, bg) => ({
+                r: c.r * c.a + bg.r * (1 - c.a),
+                g: c.g * c.a + bg.g * (1 - c.a),
+                b: c.b * c.a + bg.b * (1 - c.a), a: 1});
+            const lum = (c) => {
+                const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+                return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+            };
+            const contrast = (fg, bg) => {
+                const a = lum(fg), b = lum(bg);
+                return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            };
+            const out = {};
+            for (const sel of selectors) {
+                const el = document.querySelector(sel);
+                if (!el) continue;
+                const cs = getComputedStyle(el);
+                let bg = parse(cs.backgroundColor), node = el;
+                while ((!bg || bg.a === 0) && node.parentElement) {
+                    node = node.parentElement;
+                    bg = parse(getComputedStyle(node).backgroundColor);
+                }
+                out[sel] = {color: cs.color, backgroundColor: cs.backgroundColor,
+                    outlineColor: cs.outlineColor, boxShadow: cs.boxShadow};
+                if (bg && bg.a > 0) {
+                    const eff = over(bg, {r: 255, g: 255, b: 255, a: 1});
+                    out[sel].contrast = contrast(parse(cs.color), eff);
+                }
+            }
+            return out;
+        }"""
+        selectors = [LAYER + " .kon-card", LAYER + " .kon-body", LAYER + " .kon-progress",
+                     LAYER + " .kon-skip", LAYER + " .kon-hole"]
+        p = self.start(width=1366)
+        self.open_simple_desk()
+        self.click(LAUNCHER)
+        self.assert_step(1, *STEPS[0])
+        dark = p.evaluate(read_js, selectors)
+        p.evaluate("window.KunyuTheme.set('light')")
+        p.wait_for_timeout(100)
+        light = p.evaluate(read_js, selectors)
+        card, body = LAYER + " .kon-card", LAYER + " .kon-body"
+        self.assertEqual(dark[card]["backgroundColor"], "rgba(18, 20, 24, 0.82)")
+        self.assertEqual(dark[card]["color"], "rgb(245, 247, 250)")
+        self.assertEqual(dark[body]["color"], "rgb(198, 203, 212)")
+        self.assertEqual(dark[LAYER + " .kon-hole"]["outlineColor"], "rgba(255, 255, 255, 0.28)")
+        self.assertEqual(light[card]["backgroundColor"], "rgba(255, 255, 255, 0.94)")
+        self.assertEqual(light[card]["color"], "rgb(24, 24, 27)")
+        self.assertEqual(light[body]["color"], "rgb(63, 63, 70)")
+        self.assertEqual(light[LAYER + " .kon-progress"]["color"], "rgb(82, 82, 91)")
+        self.assertEqual(light[LAYER + " .kon-skip"]["color"], "rgb(82, 82, 91)")
+        self.assertEqual(light[LAYER + " .kon-hole"]["outlineColor"], "rgba(24, 24, 27, 0.6)")
+        self.assertIn("rgba(24, 24, 27, 0.38)", light[LAYER + " .kon-hole"]["boxShadow"])
+        for sel in (card, body, LAYER + " .kon-progress", LAYER + " .kon-skip"):
+            with self.subTest(sel=sel):
+                self.assertNotEqual(light[sel]["color"], dark[sel]["color"])
+                self.assertGreaterEqual(light[sel]["contrast"], 4.5)
+        self.assertFalse(self.errors)
+        p.context.close()
+
+        # 首页底部自动提示卡同样有浅色变体。
+        p = self.start(width=1366)
+        p.goto(self.entry + "index.html")
+        p.locator(".kon-prompt").wait_for()
+        prompt = p.locator(".kon-prompt")
+        dark_bg = prompt.evaluate("el => getComputedStyle(el).backgroundColor")
+        p.evaluate("window.KunyuTheme.set('light')")
+        p.wait_for_timeout(100)
+        prompt_dark = p.evaluate(read_js, [".kon-prompt", ".kon-prompt-copy span", ".kon-prompt .kon-ack"])
+        light_prompt = p.evaluate(read_js, [".kon-prompt", ".kon-prompt-copy span", ".kon-prompt .kon-ack"])
+        self.assertEqual(dark_bg, "rgba(18, 20, 24, 0.9)")
+        self.assertEqual(light_prompt[".kon-prompt"]["backgroundColor"], "rgba(255, 255, 255, 0.96)")
+        self.assertEqual(light_prompt[".kon-prompt"]["color"], "rgb(24, 24, 27)")
+        self.assertEqual(light_prompt[".kon-prompt-copy span"]["color"], "rgb(82, 82, 91)")
+        self.assertGreaterEqual(light_prompt[".kon-prompt-copy span"]["contrast"], 4.5)
+        self.assertEqual(prompt_dark[".kon-prompt .kon-ack"]["backgroundColor"], "rgb(215, 0, 27)")
+        self.assertEqual(light_prompt[".kon-prompt .kon-ack"]["backgroundColor"], "rgb(215, 0, 27)")
+        self.assertFalse(self.errors)
+        p.context.close()
+
     def test_auto_prompt_closes_when_live_state_starts(self):
         p = self.start(width=1366)
         p.goto(self.entry + "index.html")

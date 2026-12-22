@@ -141,3 +141,31 @@
     .kon-btn, .kon-skip { min-height: 44px; }
     .kon-prompt .kon-btn { min-height: 44px; }
 }
+
+/* 浅色主题：跟随 html[data-theme="light"]（theme.js），暗色规则保持不动。 */
+html[data-theme="light"] .kon-hole {
+    box-shadow: 0 0 0 9999px rgba(24, 24, 27, .38);
+    outline-color: rgba(24, 24, 27, .6);
+}
+html[data-theme="light"] .kon-card {
+    border-color: rgba(24, 24, 27, .14);
+    background: rgba(255, 255, 255, .94);
+    color: #18181B;
+    box-shadow: 0 24px 60px -28px rgba(24, 24, 27, .35), inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+html[data-theme="light"] .kon-body { color: #3F3F46; }
+html[data-theme="light"] .kon-progress { color: #52525B; }
+html[data-theme="light"] .kon-btn:not(.kon-btn-primary) {
+    border-color: rgba(24, 24, 27, .16);
+    color: #27272A;
+}
+html[data-theme="light"] .kon-btn:not(.kon-btn-primary):hover { background: rgba(24, 24, 27, .05); }
+html[data-theme="light"] .kon-btn:focus-visible { outline-color: #D7001B; }
+html[data-theme="light"] .kon-btn.kon-skip { color: #52525B; }
+html[data-theme="light"] .kon-prompt {
+    border-color: #E4E4E7;
+    background: rgba(255, 255, 255, .96);
+    color: #18181B;
+    box-shadow: 0 18px 48px -24px rgba(24, 24, 27, .32);
+}
+html[data-theme="light"] .kon-prompt-copy span { color: #52525B; }

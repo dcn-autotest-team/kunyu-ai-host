@@ -7,6 +7,17 @@ PAGES = ("index.html", "kickoff.html", "meeting-agenda.html",
          "console-next.html", "host.html", "minutes.html")
 
 
+def _luminance(hex_color):
+    values = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(fg, bg):
+    a, b = sorted((_luminance(fg), _luminance(bg)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
 class OnboardingStaticTest(unittest.TestCase):
     def test_theme_loads_onboarding_only_on_index_and_console(self):
         js = (ROOT / "web/assets/theme.js").read_text(encoding="utf-8")
@@ -15,7 +26,7 @@ class OnboardingStaticTest(unittest.TestCase):
             self.assertNotIn("'%s'" % page, js.split("var KON_PAGES", 1)[1].split("]", 1)[0])
         self.assertIn("loadOnboarding", js)
         self.assertIn("/assets/js/onboarding.js?v=20261222-home-entry", js)
-        self.assertIn("/assets/onboarding.css?v=20261222-home-entry", js)
+        self.assertIn("/assets/onboarding.css?v=20261222-light-theme", js)
         self.assertIn("script.onerror = function () {", js)
         self.assertIn("script.onload = function ()", js)
 
@@ -83,6 +94,27 @@ class OnboardingStaticTest(unittest.TestCase):
         self.assertIn("@media (max-width: 560px)", css)
         guide_css = (ROOT / "web/assets/director-guide.css").read_text(encoding="utf-8")
         self.assertNotIn(".kon-launcher", guide_css)
+
+    def test_light_theme_surfaces_and_contrast(self):
+        css = (ROOT / "web/assets/onboarding.css").read_text(encoding="utf-8")
+        # 暗色主题保持不变
+        self.assertIn("background: rgba(18, 20, 24, .82);", css)
+        self.assertIn("color: #F5F7FA;", css)
+        light = css.split('html[data-theme="light"] .kon-hole', 1)[1]
+        for selector in ('.kon-card', '.kon-body', '.kon-progress', '.kon-btn.kon-skip', '.kon-prompt',
+                         '.kon-prompt-copy span', '.kon-btn:not(.kon-btn-primary)'):
+            self.assertIn('html[data-theme="light"] ' + selector, css)
+        self.assertIn("outline-color: rgba(24, 24, 27, .6);", light.split("}", 1)[0])
+        self.assertIn("background: rgba(255, 255, 255, .94);", light.split(".kon-card", 1)[1].split("}", 1)[0])
+        self.assertIn("background: rgba(255, 255, 255, .96);", light.split(".kon-prompt ", 1)[1].split("}", 1)[0])
+        # 红主按钮保持不变
+        self.assertIn(".kon-btn-primary { border-color: transparent; background: #D7001B; color: #fff;", css)
+        self.assertNotIn('html[data-theme="light"] .kon-btn-primary', css)
+        # 浅色卡片（白底）上的文字对比度：正文 >=4.5，次要文字 >=3
+        self.assertGreaterEqual(_contrast("#18181B", "#FFFFFF"), 4.5)
+        self.assertGreaterEqual(_contrast("#3F3F46", "#FFFFFF"), 4.5)
+        self.assertGreaterEqual(_contrast("#52525B", "#FFFFFF"), 4.5)
+        self.assertGreaterEqual(_contrast("#27272A", "#FFFFFF"), 4.5)
 
 
 if __name__ == "__main__":
