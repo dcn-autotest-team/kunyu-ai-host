@@ -10,7 +10,8 @@
   let ctx,canvas,video,art,poster,lastState=null,spoken=null,frame=0,last=0,preparing=false;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
   let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
-  let assets=null;
+  let assets=null,animatable=null;
+  const FRAME_MS=33;
   const voiceOf=state=>String(state?.voice||state?.display?.voice||'').trim();
   const themeOf=state=>{
     const given=String(state?.voice_theme||state?.display?.voice_theme||'').toLowerCase();
@@ -27,7 +28,7 @@
         const img=new Image();
         img.onload=()=>{force=true;request()};
         img.onerror=()=>{force=true;request()};
-        img.src=new URL('../a924-theme/'+assetFiles[key]+'?asset_theme=20261222',src).href;
+        img.src=new URL('../a924-theme/'+assetFiles[key]+'?asset_theme=20261222&motion_fx=20261222',src).href;
         assets[key]=img;
       }
     }
@@ -201,18 +202,23 @@
     if(!activeSurface||!ctx||document.hidden)return;
     if(video&&(sourceTrack?.readyState!=='live'||video.srcObject!==sourceStream)){align();return}
     const phase=reduce.matches?'still':spoken!==null?'reply':preparing?'think':'listen';
-    if(!force&&last&&now-last<15){request();return}
+    const ambient=!reduce.matches;
+    if(!force&&last&&now-last<(ambient?FRAME_MS:15)){request();return}
     const dt=last?(now-last)/1000:0;last=now;
     const rms=phase==='reply'?readLevel(now):0;
     const shot=step(phase,geometry.normalize(rms),dt);
     const level=Math.round(shot.level*256)/256;
     const theme=previewTheme||themeOf(lastState),voice=previewVoice||voiceOf(lastState);
-    if(force||paintLevel!==level||paintTheme!==theme||paintVoice!==voice){
+    // Live canvas scenes animate their light effects at ~30fps while visible;
+    // reduced motion holds a single static frame. Poster fallbacks stay static.
+    const liveFx=ambient&&animatable!==false;
+    if(force||liveFx||paintLevel!==level||paintTheme!==theme||paintVoice!==voice){
       force=false;paintLevel=level;paintTheme=theme;paintVoice=voice;
       const width=canvas.width,height=canvas.height;
       const opts={width,height,rms:level,reducedMotion:reduce.matches,voice,theme,time:now/1000,assets};
       const ready=geometry.draw(ctx,art,opts);
       const fallback=!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
+      animatable=ready;
       painted=ready||fallback;
       canvas.style.visibility=painted?'visible':'hidden';
       canvas.toggleAttribute('data-tai',painted);
@@ -223,9 +229,9 @@
       if(canvas.dataset.layer!==layer)canvas.dataset.layer=layer;
     }
     if(canvas.dataset.motion!==shot.kind)canvas.dataset.motion=shot.kind;
-    // Keep sampling only for actual programme speech. No permanent redraw while
-    // waiting, silent at rest, on the background tab or on reduced motion.
-    if(shot.moving||phase==='reply')request();else last=0;
+    // Keep sampling for actual programme speech and ambient effects. Pause on
+    // the background tab, on reduced motion and when a static poster is shown.
+    if(shot.moving||phase==='reply'||(ambient&&animatable!==false))request();else last=0;
   }
   // Preview-only surfaces have no stage API, no ACK path and never read stage audio.
   const director=document.currentScript.hasAttribute('data-director-preview');
@@ -310,7 +316,7 @@
     const ratio=Math.min(devicePixelRatio||1,1.5,1920/b.width,1080/b.height);
     const w=Math.max(1,Math.round(b.width*ratio)),h=Math.max(1,Math.round(b.height*ratio));
     if(w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h;force=true;painted=false;}
-    if(force||!painted)request();
+    if(force||!painted||!reduce.matches)request();
   }
   function bind(){
     if(watch)return;
@@ -321,7 +327,11 @@
     if(big&&big.id!=='bigscreen')watch.observe(big,{attributes:true,attributeFilter:['class']});
     ['video','bigscreenVideo'].forEach(key=>{const v=document.getElementById(key);
       ['playing','loadeddata','resize','emptied','ended','transitionend'].forEach(type=>v?.addEventListener(type,align));});
-    addEventListener('resize',align);document.addEventListener('visibilitychange',align);
+    addEventListener('resize',align);
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){align()}
+      else{force=true;align();request()}
+    });
     reduce.addEventListener?.('change',()=>{releaseMeter();force=true;request()});
   }
   function clearSpeech(){clearTimeout(expiry);releaseMeter();spoken=null;preparing=false;force=true;request()}
