@@ -241,3 +241,39 @@ class LiveSurface(unittest.TestCase):
         p.evaluate("s.graphic.program={kind:'deck',layout:'side'};apply()");self.assertIsNone(p.query_selector('.a924-programme-plane'))
         p.evaluate("s.graphic.program=null;s.program={scene:'lower_third',data:{note:'kunyu:title-card'}};apply()");self.assertIsNone(p.query_selector('.a924-programme-plane'))
         self.assertEqual(self.events,[])
+    def test_voice_theme_preview_switches_between_female_bow_and_male_gold_tie(self):
+        p = self.pg
+        html = '''<!DOCTYPE html><meta charset="utf-8"><style>
+          body{margin:0}#agendaProgrammeStage{position:relative;width:960px;height:540px}
+        </style><div id="agendaProgrammeStage"></div>
+        <script src="assets/js/a924-geometry.js"></script>
+        <script data-rehearsal-preview src="assets/js/a924-stage-presenter.js"></script>'''
+        p.route(URL + 'theme', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
+        p.goto(URL + 'theme')
+        p.emulate_media(reduced_motion='reduce')
+        p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_f_doubao',theme:'female'});"
+                   "KunyuRehearsalWings.show(true)")
+        p.wait_for_selector('#agendaProgrammeStage canvas[data-tai]', timeout=4000)
+        p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='female'")
+        canvas = p.locator('#agendaProgrammeStage canvas')
+        self.assertEqual(canvas.get_attribute('data-voice'), 'zh_xt_f_doubao')
+        female = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+
+        def wing_mean():
+            return p.evaluate("""() => {
+              const c=document.querySelector('#agendaProgrammeStage canvas'),x=c.getContext('2d');
+              const d=x.getImageData(Math.floor(c.width*.18),Math.floor(c.height*.39),
+                                     Math.floor(c.width*.16),Math.floor(c.height*.11)).data;
+              let r=0,g=0,b=0,n=0; for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}
+              return [r/n,g/n,b/n];
+            }""")
+        female_wing = wing_mean()
+        p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_m_yunyang',theme:'male'})")
+        p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='male'")
+        self.assertEqual(canvas.get_attribute('data-voice'), 'zh_xt_m_yunyang')
+        male = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
+        male_wing = wing_mean()
+        self.assertNotEqual(female, male)
+        self.assertGreater(female_wing[2], female_wing[0])
+        self.assertGreater(male_wing[0], male_wing[2])
+        self.assertFalse(self.events)

@@ -112,6 +112,12 @@ body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidd
 #guideSurface #guideImageRetry{position:absolute;z-index:1}
 #guideSurface:has(canvas[data-tai]) #guideImageRetry{display:none}
 #guideSurface #guideFallback{font-size:var(--kt-fs-ui);text-align:center;color:#B4B9C2}
+#guideSurface[data-theme="male"] #guideArt{filter:sepia(.55) saturate(1.35) brightness(.92)}
+#guideSurface[data-theme="female"] #guideArt{filter:saturate(1.2)}
+#guideSurface[data-theme]::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:radial-gradient(circle at 50% 54%,rgba(53,224,208,.18),rgba(128,100,255,.10) 32%,transparent 64%)}
+#guideSurface[data-theme="male"]::after{background:radial-gradient(circle at 50% 54%,rgba(255,208,110,.18),rgba(212,160,23,.10) 34%,transparent 66%)}
+#guideSurface:has(canvas[data-tai])::after{display:none}
 #guideSurface #guideDeckPager{position:absolute;z-index:2;right:8px;bottom:8px;display:flex;align-items:center;gap:4px;
   padding:4px;border-radius:999px;background:rgba(10,11,14,.72);color:#F2F3F5}
 #guideSurface #guideDeckPager button{width:44px;min-width:44px;min-height:44px;padding:0;border:0;border-radius:50%;

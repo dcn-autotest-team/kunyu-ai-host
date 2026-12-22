@@ -6,6 +6,20 @@
       "at": "2026-12-18T00:28:55Z",
       "reason": "owner decision 2026-12-18",
       "scope": "formal_host"
+    },
+    {
+      "voice": "zh_xt_f_doubao",
+      "authorized_by": "owner(严文会)",
+      "at": "2026-12-22T00:00:00Z",
+      "reason": "owner uploaded custom female host voice 2026-12-22",
+      "scope": "formal_host"
+    },
+    {
+      "voice": "zh_xt_m_yunyang",
+      "authorized_by": "owner(严文会)",
+      "at": "2026-12-22T00:00:00Z",
+      "reason": "owner uploaded custom male award voice 2026-12-22",
+      "scope": "formal_host"
     }
   ]
 }

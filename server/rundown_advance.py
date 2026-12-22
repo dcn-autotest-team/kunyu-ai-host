@@ -1,13 +1,13 @@
 """One explicit, meeting-scoped transition; never start, retry or replay on page load."""
 import asyncio
 import json
+import os
 import sqlite3
 import uuid
 
 from host.minutes import director as db
-from server import meeting_session
+from server import cue_voice, meeting_session, programme_routes
 from server.show_state import ShowCommandError
-
 
 def conflict(message="节目单、环节或播控状态已变化，请刷新核对。", *, confirmed=False):
     raise ShowCommandError(message, 409, "rundown_changed",
@@ -81,6 +81,46 @@ def request_shape(p):
             and db.integer(p.get("expected_revision"), 0, 2**53 - 1))
 
 
+async def resolve_advance_voice(brain, cue):
+    """Resolve the effective voice for the cue being taken, server-side."""
+    base = str(getattr(brain, "base_voice", "") or "").strip()
+    if not base:
+        try:
+            from server.session_manager import session_manager
+            session = session_manager.get_session(brain.sessionid)
+            base = str(getattr(getattr(session, "opt", None), "REF_FILE", "") or "").strip()
+        except Exception:
+            pass
+    if not base:
+        from host import brain as brain_module
+        base = str(getattr(brain_module, "TTS_VOICE", "") or "").strip()
+    raw_voice = cue.get("voice") if isinstance(cue, dict) else None
+    if raw_voice in (None, "") and not cue_voice.cue_is_award(cue):
+        return base
+    tts_base = ""
+    try:
+        from server.session_manager import session_manager
+        session = session_manager.get_session(brain.sessionid)
+        tts_base = str(getattr(getattr(session, "opt", None), "TTS_SERVER", "") or "")
+    except Exception:
+        pass
+    tts_base = (tts_base or os.getenv("TTS_SERVER", "")).rstrip("/")
+    catalogue = await programme_routes._voice_catalogue(tts_base) if tts_base else None
+
+    def check(voice):
+        try:
+            from server import rundown_start
+            rundown_start.voice_source(catalogue, voice)
+        except Exception as exc:
+            raise cue_voice.CueVoiceError(str(exc) or "voice_unverified")
+
+    try:
+        return cue_voice.resolve_cue_voice(
+            cue, base, available=cue_voice.catalogue_names(catalogue), check=check) or base
+    except cue_voice.CueVoiceError as exc:
+        raise ShowCommandError("环节音色未通过核验，未切换。", 409, exc.reason,
+                               data={"stage_confirmed": False, "advanced": False}) from exc
+
 async def transition(ctx, state, stage, p):
     brain, path, key = ctx
     def lease():
@@ -145,6 +185,10 @@ async def transition(ctx, state, stage, p):
     with brain._lock:
         if not host_at(index) or not available():
             conflict("主持正在播报、待命或议程未对齐，未切换。")
+    line_voice = await resolve_advance_voice(brain, cue)
+    if line_voice:
+        args["voice"] = line_voice
+        args["voice_theme"] = cue_voice.voice_theme(line_voice)
     # The command ID is generated internally; a cached client command must never substitute a receipt.
     primary_socket, primary_key = stage.stage_ws, stage.media_key
     result = await state.execute({"action": "rundown_take", "actor": current_lease["actor"],
@@ -197,7 +241,7 @@ async def transition(ctx, state, stage, p):
                 advanced = False  # no host call
             else:
                 advanced = brain.advance("operator", cue_guard=can_advance, cue_dispatch=can_dispatch,
-                                         cue_script=cue.get("content") or "")
+                                         cue_script=cue.get("content") or "", cue_voice=line_voice)
             if advanced is False:
                 # The guarded host declined before mutating. Commit the restoration BEFORE
                 # reporting the conflict. Exceptions and ambiguous outcomes keep the fence.

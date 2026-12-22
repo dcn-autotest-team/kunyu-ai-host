@@ -77,3 +77,17 @@ test('title templates accept only enumerated keys, never markup, CSS or prototyp
     assert.equal(core.titleStyleLabel(titleStyle), '经典白');
   }
 });
+
+test('per-cue voice is optional, validated, preserved, and absent from old plans', () => {
+  const old = cue();
+  assert.equal(core.exportPlan([old]), JSON.stringify({schema:'kunyu-kickoff-plan/1',cues:[old]}));
+  const male = core.updateCue(old, {voice:'zh_xt_m_yunyang'});
+  const exported = JSON.parse(core.exportPlan([male]));
+  assert.equal(exported.cues[0].voice, 'zh_xt_m_yunyang');
+  assert.equal(core.importPlan(core.exportPlan([male]))[0].voice, 'zh_xt_m_yunyang');
+  const cleared = core.updateCue(male, {voice:''});
+  assert.equal('voice' in cleared, false);
+  assert.equal(core.exportPlan([cleared]), core.exportPlan([old]));
+  for (const voice of ['bad voice','a'.repeat(65),'../x','default',{},3,['zh_xt_m_yunyang']])
+    assert.throws(() => core.updateCue(old, {voice}), /环节音色/);
+});
