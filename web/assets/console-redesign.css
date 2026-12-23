@@ -1,0 +1,2182 @@
+/* ============================================================
+ * 完整编导台 · 视觉层级重构（2026-12-23）
+ * 只作用于完整编导台（body:not([data-guide])）；简洁编导台完全不受影响。
+ * 原则：统一 6 档字号 token、克制留白与对齐、弱化嵌套卡片与边框、
+ * 低频操作折叠、主导出动作唯一且明确、深浅主题同一套层级。
+ * ============================================================ */
+
+/* ---------- 1. 画布与排版基线 ---------- */
+html[data-theme] body:not([data-guide]) {
+    --fc-card: var(--kt-surface-solid);
+    --fc-hairline: var(--kt-border-2);
+    --fc-edge: var(--kt-border);
+    --fc-radius: 14px;
+    --fc-radius-sm: 8px;
+    --fc-gap: 16px;
+    background-image: none !important;
+    background-color: var(--kt-page-bg) !important;
+    color: var(--kt-text-1);
+    font: 400 var(--kt-fs-body)/1.55 system-ui, "Microsoft YaHei", sans-serif;
+}
+
+html[data-theme="dark"] body:not([data-guide])::before,
+html[data-theme="dark"] body:not([data-guide])::after {
+    display: none !important;
+}
+
+body:not([data-guide]) ::selection {
+    background: var(--kt-red-soft);
+}
+
+body:not([data-guide]) :is(button, a, summary, input, select, textarea):focus-visible {
+    outline: 2px solid var(--kt-red-ink);
+    outline-offset: 2px;
+}
+
+/* 基础控件：统一为 13px 控件字、8px 圆角、克制的发丝边框，不再满屏描边按钮。 */
+body:not([data-guide]) button,
+body:not([data-guide]) select,
+body:not([data-guide]) textarea,
+body:not([data-guide]) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    font-size: var(--kt-fs-ui);
+    border-radius: var(--fc-radius-sm);
+}
+
+body:not([data-guide]) button {
+    border: 1px solid var(--fc-edge);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-weight: 550;
+    line-height: 1.3;
+    transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+
+body:not([data-guide]) button:hover:not(:disabled) {
+    border-color: var(--kt-text-3);
+    color: var(--kt-text-1);
+    background: var(--kt-hover-bg);
+}
+
+body:not([data-guide]) button:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+body:not([data-guide]) select,
+body:not([data-guide]) textarea,
+body:not([data-guide]) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    border: 1px solid var(--fc-edge);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+    padding: 8px 10px;
+}
+
+body:not([data-guide]) textarea {
+    line-height: 1.7;
+}
+
+body:not([data-guide]) a {
+    color: var(--kt-text-2);
+}
+
+/* ---------- 2. 顶栏与左侧工具条 ---------- */
+body:not([data-guide]) header {
+    max-width: none;
+    min-height: 56px;
+    padding: 0 24px;
+    flex-wrap: nowrap;
+    gap: 12px;
+    border-bottom: 1px solid var(--fc-hairline);
+    background: var(--kt-page-bg);
+}
+
+body:not([data-guide]) header .flex {
+    gap: 12px;
+    flex-wrap: nowrap;
+}
+
+body:not([data-guide]) .logo img {
+    width: 128px;
+    height: 30px;
+}
+
+body:not([data-guide]) header .word {
+    margin: 0;
+    padding-left: 12px;
+    border-left: 1px solid var(--fc-edge);
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+    letter-spacing: .08em;
+    color: var(--kt-text-3);
+    line-height: 1.2;
+}
+
+body:not([data-guide]) .kt-header-actions {
+    margin-left: auto;
+    gap: 2px;
+    flex-wrap: nowrap;
+}
+
+body:not([data-guide]) .kt-header-actions > :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    margin: 0;
+    border: 0 !important;
+    border-radius: var(--fc-radius-sm);
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    color: var(--kt-text-3) !important;
+    font-size: var(--kt-fs-ui) !important;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+body:not([data-guide]) .kt-header-actions > :is(a, button):hover {
+    background: var(--kt-hover-bg) !important;
+    color: var(--kt-text-1) !important;
+}
+
+body:not([data-guide]) .kunyu-cmd-trigger__kbd {
+    display: none;
+}
+
+body:not([data-guide]) .rail {
+    width: 66px;
+    padding: 68px 0 14px;
+    gap: 4px;
+    background: var(--kt-page-bg);
+    border-right: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .rail button {
+    width: 62px !important;
+    min-height: 56px !important;
+    padding: 6px 0 !important;
+    gap: 4px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .rail button:hover:not([aria-pressed="true"]) {
+    background: var(--kt-hover-bg);
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .rail button[aria-pressed="true"] {
+    background: var(--kt-red-soft);
+    color: var(--kt-red-ink);
+}
+
+body:not([data-guide]) .rail svg {
+    width: 20px;
+    height: 20px;
+}
+
+body:not([data-guide]) .rail-label {
+    font-size: var(--kt-fs-meta);
+    font-weight: 550;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+body:not([data-guide]) .rail #guideAdvanced {
+    margin-top: auto;
+    color: var(--kt-text-3);
+}
+
+/* ---------- 3. 主区域与页头 ---------- */
+body:not([data-guide]) main {
+    max-width: 1640px;
+    padding: 0 28px 56px;
+}
+
+body:not([data-guide]) #studioHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin: 18px 0 4px;
+    padding: 0;
+    min-height: 44px;
+}
+
+body:not([data-guide]) #studioHead > h1 {
+    flex: 0 1 auto;
+    margin: 0;
+    font-size: var(--kt-fs-title);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -.02em;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) #studioHead > #rundownSummary {
+    margin: 0;
+    font-size: var(--kt-fs-ui);
+    line-height: 1.4;
+    color: var(--kt-text-3);
+    white-space: nowrap;
+}
+
+body:not([data-guide]) #studioHead > #meetingPlanStatus {
+    margin: 0;
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #studioHead > #saveMeetingPlan {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: var(--kt-fs-ui);
+}
+
+body:not([data-guide]) #directorPhaseClock {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    order: 0;
+    width: auto;
+    margin: 0;
+    padding-left: 14px;
+    border-left: 1px solid var(--fc-edge);
+    font-size: var(--kt-fs-meta);
+    line-height: 1.4;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #directorPhaseClock strong {
+    font-weight: 600;
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) #directorPhaseClock [data-phase-time] {
+    color: var(--kt-text-2);
+    font-variant-numeric: tabular-nums;
+}
+
+body:not([data-guide]) #studioHead > #reuseMore {
+    flex: 0 0 auto;
+}
+
+/* 播控状态条：从头部的独立卡片收敛成一行安静的控件组。 */
+body:not([data-guide]) #studioHead > .rehearsal-bar {
+    order: 3;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: var(--kt-fs-meta);
+    line-height: 1.4;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .rehearsal-bar .rb-dot {
+    width: 7px;
+    height: 7px;
+}
+
+body:not([data-guide]) .rehearsal-bar #rbLease {
+    margin-right: 2px;
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) .rehearsal-bar #rbReadonly {
+    font-size: var(--kt-fs-meta);
+    font-weight: 500;
+    color: var(--kt-warning);
+}
+
+body:not([data-guide]) .rehearsal-bar :is(button, a) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+body:not([data-guide]) .rehearsal-bar :is(button, a)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(44px, 100%);
+    height: max(44px, 100%);
+    transform: translate(-50%, -50%);
+}
+
+body:not([data-guide]) .rehearsal-bar :is(button, a):hover:not(:disabled) {
+    background: var(--kt-hover-bg);
+    border-color: var(--kt-text-3);
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .rehearsal-bar #rbAcquire {
+    background: var(--kt-red) !important;
+    border-color: transparent !important;
+    color: var(--kt-on-red) !important;
+    font-weight: 650;
+}
+
+body:not([data-guide]) .rehearsal-bar #rbAcquire:hover:not(:disabled) {
+    background: var(--kt-red-bright) !important;
+}
+
+body:not([data-guide]) .rehearsal-bar #rbEnd {
+    color: var(--kt-red-ink);
+    border-color: var(--kt-red-line);
+}
+
+body:not([data-guide]) .rehearsal-bar .is-holding,
+body:not([data-guide]) .rehearsal-bar button.is-holding {
+    background: var(--kt-red) !important;
+    border-color: transparent !important;
+    color: var(--kt-on-red) !important;
+}
+
+/* 模板与沿用：桌面为页头右侧的轻量入口，展开为浮层，不再常驻一行。 */
+body:not([data-guide]) #reuseMore {
+    order: 4;
+    position: relative;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+body:not([data-guide]) #reuseMore > summary {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: var(--fc-radius-sm);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+    color: var(--kt-text-3);
+    list-style: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+body:not([data-guide]) #reuseMore > summary::-webkit-details-marker {
+    display: none;
+}
+
+body:not([data-guide]) #reuseMore > summary::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(44px, 100%);
+    height: max(44px, 100%);
+    transform: translate(-50%, -50%);
+}
+
+body:not([data-guide]) #reuseMore > summary::after {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin: -2px 1px 0 1px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    opacity: .7;
+    transition: transform .15s ease;
+}
+
+body:not([data-guide]) #reuseMore[open] > summary::after {
+    transform: rotate(-135deg);
+    margin-top: 2px;
+}
+
+body:not([data-guide]) #reuseMore > summary:hover {
+    background: var(--kt-hover-bg);
+    color: var(--kt-text-1);
+}
+
+@media (min-width: 761px) {
+    body:not([data-guide]) #reuseMore[open] .template-bar {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        z-index: 50;
+        display: grid;
+        grid-template-columns: auto minmax(110px, 1fr) auto auto;
+        grid-template-areas:
+            "l1 pick load del"
+            "l2 name save more"
+            "status status status status";
+        align-items: center;
+        gap: 8px;
+        width: min(720px, calc(100vw - 132px));
+        margin: 0;
+        padding: 14px;
+        border: 1px solid var(--fc-edge);
+        border-radius: 12px;
+        background: var(--fc-card);
+        box-shadow: var(--kt-shadow-pop);
+        font-size: var(--kt-fs-ui);
+        color: var(--kt-text-2);
+    }
+
+    body:not([data-guide]) #reuseMore .template-bar > label[for="templatePick"] { grid-area: l1; }
+    body:not([data-guide]) #reuseMore .template-bar > label[for="templateName"] { grid-area: l2; }
+    body:not([data-guide]) #reuseMore #templatePick { grid-area: pick; }
+    body:not([data-guide]) #reuseMore #applyTemplate { grid-area: load; }
+    body:not([data-guide]) #reuseMore #deleteTemplate { grid-area: del; }
+    body:not([data-guide]) #reuseMore #templateName { grid-area: name; }
+    body:not([data-guide]) #reuseMore #saveTemplate { grid-area: save; }
+    body:not([data-guide]) #reuseMore #copyLastMeeting { grid-area: more; }
+    body:not([data-guide]) #reuseMore #templateStatus {
+        grid-area: status;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 20px;
+        margin: 0;
+        color: var(--kt-text-3);
+        font-size: var(--kt-fs-meta);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+    }
+
+    body:not([data-guide]) #reuseMore .template-bar > label {
+        margin: 0;
+        color: var(--kt-text-3);
+        font-size: var(--kt-fs-meta);
+        line-height: 1.4;
+        white-space: nowrap;
+    }
+
+    body:not([data-guide]) #reuseMore .template-bar :is(select, input) {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 44px;
+        padding: 0 10px;
+        border: 1px solid var(--fc-edge);
+        border-radius: var(--fc-radius-sm);
+        background: var(--kt-surface-2);
+        color: var(--kt-text-1);
+        font-size: var(--kt-fs-ui);
+    }
+
+    body:not([data-guide]) #reuseMore .template-bar :is(button) {
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--fc-edge);
+        border-radius: var(--fc-radius-sm);
+        background: transparent;
+        color: var(--kt-text-2);
+        font-size: var(--kt-fs-ui);
+        font-weight: 550;
+        white-space: nowrap;
+    }
+
+    body:not([data-guide]) #reuseMore .template-bar :is(button):hover:not(:disabled) {
+        background: var(--kt-hover-bg);
+        color: var(--kt-text-1);
+    }
+}
+
+/* 会议议程与串讲：低频入口收成标题下方的一行文字链，不再占一张卡。 */
+body:not([data-guide]) #meetingAgenda {
+    margin: 0 0 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+}
+
+body:not([data-guide]) #meetingAgenda > summary {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 2px;
+    font-size: var(--kt-fs-ui);
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--kt-text-3);
+    list-style: none;
+    cursor: pointer;
+}
+
+body:not([data-guide]) #meetingAgenda > summary::-webkit-details-marker {
+    display: none;
+}
+
+body:not([data-guide]) #meetingAgenda > summary::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(44px, 100%);
+    height: max(44px, 100%);
+    transform: translate(-50%, -50%);
+}
+
+body:not([data-guide]) #meetingAgenda > summary::after {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-top: -2px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    opacity: .7;
+}
+
+body:not([data-guide]) #meetingAgenda[open] > summary::after {
+    margin-top: 2px;
+    transform: rotate(45deg);
+}
+
+body:not([data-guide]) #meetingAgenda > summary:hover {
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) #meetingAgenda > summary > span {
+    margin-left: 2px;
+    font-size: var(--kt-fs-meta);
+    font-weight: 400;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #meetingAgenda .agenda-entry-body {
+    display: grid;
+    gap: 10px;
+    padding: 8px 0 14px;
+}
+
+body:not([data-guide]) #meetingAgenda .agenda-entry-body > p:first-child {
+    display: none;
+}
+
+body:not([data-guide]) #meetingAgenda .agenda-entry-body > p {
+    margin: 0;
+}
+
+body:not([data-guide]) #meetingAgenda .agenda-entry-body a.btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+    text-decoration: none;
+}
+
+body:not([data-guide]) #meetingAgenda .agenda-entry-body a.btn:hover {
+    background: var(--kt-hover-bg);
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) #meetingAgenda iframe {
+    width: 100%;
+    height: clamp(420px, 60vh, 620px);
+    border: 1px solid var(--fc-hairline);
+    border-radius: 12px;
+    background: var(--kt-page-bg);
+}
+
+/* ---------- 4. 工作区网格 ---------- */
+body:not([data-guide]) #studioLayout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fc-gap);
+    align-items: start;
+}
+
+body:not([data-guide]) #studioLayout > div:first-child {
+    display: contents;
+}
+
+body:not([data-guide]) #studioLayout .screens,
+body:not([data-guide]) #studioLayout .rundown-fold {
+    grid-column: 1 / -1;
+}
+
+/* 桌面材料页：资料列表在左，文稿预览在右，两栏同时可见。 */
+@media (min-width: 1001px) {
+    body:not([data-guide]):has(.rail [data-tab="materials"][aria-pressed="true"]) #studioLayout:not(.agenda-wide) {
+        grid-template-columns: minmax(0, 1.7fr) minmax(300px, .8fr);
+    }
+
+    body:not([data-guide]):has(.rail [data-tab="materials"][aria-pressed="true"]) #studioLayout:not(.agenda-wide) #rundownFold {
+        grid-column: 1;
+    }
+
+    body:not([data-guide]):has(.rail [data-tab="materials"][aria-pressed="true"]) #studioLayout:not(.agenda-wide) > aside#editorHome {
+        display: block;
+        grid-column: 2;
+        position: sticky;
+        top: 16px;
+        padding: 18px 20px;
+        border: 1px solid var(--fc-hairline);
+        border-radius: var(--fc-radius);
+        background: var(--fc-card);
+        box-shadow: none;
+    }
+}
+
+/* ---------- 5. 双监视器 ---------- */
+body:not([data-guide]) .screens {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--fc-gap);
+    margin: 0;
+}
+
+body:not([data-guide]) .screens > section {
+    min-width: 0;
+    border: 1px solid var(--fc-hairline);
+    border-radius: var(--fc-radius);
+    background: var(--fc-card);
+    box-shadow: none;
+    overflow: hidden;
+}
+
+body:not([data-guide]) .screens .bar {
+    min-height: 44px;
+    padding: 0 14px;
+    gap: 8px;
+    border-bottom: 1px solid var(--fc-hairline);
+    background: transparent;
+    font-size: var(--kt-fs-ui);
+}
+
+body:not([data-guide]) .screens .monitor-name {
+    font-size: var(--kt-fs-ui);
+    font-weight: 650;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .screens .monitor-source,
+body:not([data-guide]) .screens .bar .monitor-hint {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .screens .pic {
+    height: clamp(140px, 15vw, 205px);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+body:not([data-guide]) .screens .output-strip {
+    gap: 2px;
+    margin-inline-start: auto;
+}
+
+body:not([data-guide]) .screens .output-strip button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-meta);
+}
+
+body:not([data-guide]) .screens .output-strip button[aria-pressed="true"] {
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+    border-color: transparent;
+}
+
+body:not([data-guide]) .screens .output-strip button[data-output="录制"][aria-pressed="true"] {
+    color: var(--kt-live);
+}
+
+body:not([data-guide]) .monitor-actions {
+    min-height: 52px;
+    padding: 8px 14px;
+    gap: 8px;
+    border-top: 1px solid var(--fc-hairline);
+    background: transparent;
+}
+
+body:not([data-guide]) .monitor-actions small {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .safety-actions {
+    gap: 6px;
+}
+
+body:not([data-guide]) .safety-actions button {
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+body:not([data-guide]) .safety-actions .danger {
+    color: var(--kt-red-ink);
+    border-color: var(--kt-red-line);
+}
+
+body:not([data-guide]) .cut-actions {
+    gap: 8px;
+}
+
+body:not([data-guide]) .cut-actions > button {
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: var(--fc-radius-sm);
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+}
+
+body:not([data-guide]) .cut-actions #back {
+    border: 1px solid var(--fc-edge);
+    background: transparent;
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) .cut-actions #back:disabled {
+    border-color: var(--fc-hairline);
+    color: var(--kt-text-3);
+    opacity: .6;
+}
+
+body:not([data-guide]) .cut-actions #take:not(:disabled) {
+    background: var(--kt-red);
+    border: 1px solid transparent;
+    color: var(--kt-on-red);
+    font-weight: 650;
+}
+
+body:not([data-guide]) .cut-actions #take:not(:disabled):hover {
+    background: var(--kt-red-bright);
+}
+
+body:not([data-guide]) .cut-actions #take:disabled {
+    background: var(--kt-surface-2);
+    border: 1px solid var(--fc-hairline);
+    color: var(--kt-text-3);
+    font-weight: 550;
+    opacity: 1;
+}
+
+body:not([data-guide]) .cut-actions .take-reason {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .monitor-actions #takeOutcome {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-red-ink);
+}
+
+body:not([data-guide]) #stageAudioNotice {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+/* ---------- 6. 议程 / 资料工作区卡片 ---------- */
+body:not([data-guide]) #rundownFold {
+    margin: 0;
+    border: 1px solid var(--fc-hairline);
+    border-radius: var(--fc-radius);
+    background: var(--fc-card);
+    box-shadow: none;
+    overflow: hidden;
+}
+
+body:not([data-guide]) #rundownFold > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+    color: var(--kt-text-2);
+    list-style: none;
+    cursor: pointer;
+}
+
+body:not([data-guide]) #rundownFold > summary::-webkit-details-marker {
+    display: none;
+}
+
+body:not([data-guide]) #rundownFold > summary::after {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-left: auto;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    opacity: .65;
+}
+
+body:not([data-guide]) #rundownFold[open] > summary {
+    border-bottom: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) #rundownFold[open] > summary::after {
+    transform: rotate(-135deg);
+}
+
+@media (min-width: 761px) {
+    body:not([data-guide]) #rundownFold > summary {
+        display: none;
+    }
+}
+
+body:not([data-guide]) #rundownFold > section.panel {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+}
+
+body:not([data-guide]) #rundownFold[open] .pane,
+body:not([data-guide]) #list.pane {
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 18px 22px 20px;
+}
+
+body:not([data-guide]) #list {
+    overflow-wrap: anywhere;
+}
+
+body:not([data-guide]) #list > h2,
+body:not([data-guide]) #list > h2.pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 14px;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--fc-hairline);
+    font-size: var(--kt-fs-subhead);
+    font-weight: 650;
+    line-height: 1.35;
+    letter-spacing: 0;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) #list > h2.pane-head .desk-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+body:not([data-guide]) #list > h2.pane-head .desk-open svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* ---------- 7. 会议议程运行单 ---------- */
+body:not([data-guide]) .director-agenda {
+    min-width: 0;
+}
+
+body:not([data-guide]) .director-agenda .ma-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin: 0 0 12px;
+    padding: 0;
+}
+
+body:not([data-guide]) .director-agenda .da-summary {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .director-agenda .ma-badge {
+    padding: 2px 10px;
+    border: 1px solid var(--fc-edge);
+    border-radius: 999px;
+    background: transparent;
+    font-size: var(--kt-fs-meta);
+    line-height: 1.5;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .director-agenda .ma-actions {
+    gap: 6px;
+}
+
+body:not([data-guide]) .director-agenda .ma-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px;
+    border-radius: var(--fc-radius-sm);
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    text-decoration: none;
+}
+
+body:not([data-guide]) .director-agenda .ma-link:hover {
+    background: var(--kt-hover-bg);
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .director-agenda .ma-grid,
+body:not([data-guide]) .director-agenda.da-editing .ma-grid {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 0;
+    align-items: start;
+}
+
+body:not([data-guide]) .director-agenda .ma-listbox {
+    min-width: 0;
+    padding: 0 18px 0 0;
+    border: 0;
+    border-right: 1px solid var(--fc-hairline);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none !important;
+}
+
+body:not([data-guide]) .director-agenda .ma-main {
+    min-width: 0;
+    padding: 0 0 0 22px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none !important;
+}
+
+body:not([data-guide]) .director-agenda .ma-listbox h3 {
+    margin: 0 0 6px;
+    padding: 0 0 8px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-meta);
+    font-weight: 650;
+    letter-spacing: .06em;
+}
+
+body:not([data-guide]) .director-agenda [data-v="list"] {
+    display: grid;
+    gap: 2px;
+    max-height: min(46vh, 430px);
+    margin: 0;
+    padding: 2px 4px 2px 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+body:not([data-guide]) .director-agenda [data-v="list"] li {
+    min-height: 44px;
+}
+
+body:not([data-guide]) .director-agenda [data-v="list"] button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    text-align: left;
+}
+
+body:not([data-guide]) .director-agenda [data-v="list"] button:hover:not([aria-pressed="true"]) {
+    background: var(--kt-hover-bg);
+}
+
+body:not([data-guide]) .director-agenda [data-v="list"] button[aria-pressed="true"] {
+    background: var(--kt-red-soft);
+    border: 0;
+    box-shadow: inset 2px 0 var(--kt-red);
+}
+
+body:not([data-guide]) .director-agenda .da-idx {
+    flex: none;
+    font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--kt-text-3);
+    font-variant-numeric: tabular-nums;
+}
+
+body:not([data-guide]) .director-agenda .da-name {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--kt-fs-body);
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--kt-text-2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+body:not([data-guide]) .director-agenda [data-v="list"] button[aria-pressed="true"] .da-name {
+    color: var(--kt-text-1);
+    font-weight: 600;
+}
+
+body:not([data-guide]) .director-agenda .da-meta {
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+body:not([data-guide]) .director-agenda :is(.da-state, .da-duration) {
+    font-size: var(--kt-fs-meta);
+    font-style: normal;
+    line-height: 1.4;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .director-agenda .da-duration {
+    min-width: 3.2em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+body:not([data-guide]) .director-agenda .da-state[data-tone="current"],
+body:not([data-guide]) .director-agenda .da-state[data-tone="next"],
+body:not([data-guide]) .director-agenda [data-v="list"] button[aria-pressed="true"] .da-state {
+    color: var(--kt-red-ink);
+    font-weight: 600;
+}
+
+body:not([data-guide]) .director-agenda .ma-kicker {
+    margin: 0 0 4px;
+    font-size: var(--kt-fs-meta);
+    line-height: 1.4;
+    letter-spacing: 0;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .director-agenda .ma-title {
+    margin: 0 0 10px;
+    font-size: var(--kt-fs-title);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -.02em;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .director-agenda .ma-line {
+    margin: 0 0 12px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: var(--kt-fs-body);
+    line-height: 1.75;
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) .director-agenda .ma-next {
+    display: grid;
+    gap: 2px;
+    margin: 14px 0 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .director-agenda .ma-next strong {
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) .director-agenda :is([data-v="nextDeck"], [data-v="nextScript"]) {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .director-agenda .da-run {
+    gap: 8px;
+    margin-top: 4px;
+}
+
+body:not([data-guide]) .director-agenda button.ma-primary {
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--kt-red-line);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-red-ink);
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+}
+
+body:not([data-guide]) .director-agenda button.ma-primary:hover:not(:disabled) {
+    background: var(--kt-red-soft);
+    border-color: var(--kt-red-line);
+}
+
+body:not([data-guide]) .director-agenda .ma-note {
+    min-height: 18px;
+    margin: 8px 0 0;
+    font-size: var(--kt-fs-meta);
+    line-height: 1.5;
+    color: var(--kt-text-3);
+}
+
+/* 运行单里的文案编辑器 */
+body:not([data-guide]) .director-agenda .da-editor {
+    min-width: 0;
+}
+
+body:not([data-guide]) .director-agenda .da-editor #edit:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+body:not([data-guide]) .director-agenda .copy-field {
+    margin: 0 0 10px;
+}
+
+body:not([data-guide]) .director-agenda .copy-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+body:not([data-guide]) .director-agenda .copy-head label,
+body:not([data-guide]) #edit .copy-head label {
+    font-size: var(--kt-fs-meta);
+    font-weight: 600;
+    color: var(--kt-text-3);
+    letter-spacing: .02em;
+}
+
+body:not([data-guide]) .director-agenda #speech {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-height: 7em;
+    padding: 12px 14px;
+    border: 1px solid var(--fc-edge);
+    border-radius: 10px;
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+    font-size: var(--kt-fs-subhead);
+    line-height: 1.7;
+    resize: vertical;
+}
+
+body:not([data-guide]) .director-agenda #edit[data-cue-mode="locked"] #speech {
+    display: block;
+    min-height: 2em;
+    max-height: 12em;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: var(--kt-fs-subhead);
+    line-height: 1.75;
+    color: var(--kt-text-1);
+    resize: none;
+}
+
+body:not([data-guide]) .director-agenda #cueMaterials:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--fc-hairline);
+    border-radius: 10px;
+    background: var(--kt-surface-2);
+}
+
+body:not([data-guide]) #cueMaterialType {
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) #cueMaterialDetail:not(:empty) {
+    margin-top: 2px;
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #cueModify {
+    flex: none;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--kt-red-line);
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-red-soft);
+    color: var(--kt-red-ink);
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+}
+
+body:not([data-guide]) .director-agenda #voice > .actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+body:not([data-guide]) .director-agenda #voice > .actions button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+body:not([data-guide]) .director-agenda .cue-audio-more {
+    margin-inline-start: 2px;
+    vertical-align: middle;
+}
+
+body:not([data-guide]) .director-agenda .cue-audio-more > summary,
+body:not([data-guide]) .director-agenda #cuePictureSettings > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 44px;
+    padding: 0 8px;
+    border-radius: var(--fc-radius-sm);
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-ui);
+    cursor: pointer;
+    list-style: none;
+}
+
+body:not([data-guide]) .director-agenda .cue-audio-more > summary::-webkit-details-marker,
+body:not([data-guide]) .director-agenda #cuePictureSettings > summary::-webkit-details-marker {
+    display: none;
+}
+
+body:not([data-guide]) .director-agenda .cue-audio-more > summary::before,
+body:not([data-guide]) .director-agenda #cuePictureSettings > summary::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    opacity: .7;
+}
+
+body:not([data-guide]) .director-agenda .cue-audio-more[open] > summary::before,
+body:not([data-guide]) .director-agenda #cuePictureSettings[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+body:not([data-guide]) .director-agenda .cue-audio-more > summary:hover,
+body:not([data-guide]) .director-agenda #cuePictureSettings > summary:hover {
+    background: var(--kt-hover-bg);
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) #cueKindLabel {
+    margin-inline-start: 4px;
+    color: var(--kt-text-3);
+    font-weight: 400;
+}
+
+body:not([data-guide]) .da-editor #visual {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+body:not([data-guide]) .da-editor #visual label {
+    margin: 6px 0;
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-meta);
+}
+
+body:not([data-guide]) .da-editor #visual :is(select, textarea) {
+    min-height: 40px;
+    margin-top: 4px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+    font-size: var(--kt-fs-body);
+}
+
+body:not([data-guide]) .da-editor #visual #copy {
+    min-height: 4.5em;
+    font-size: var(--kt-fs-body);
+    line-height: 1.6;
+}
+
+body:not([data-guide]) .da-editor #visual .draft-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--fc-hairline);
+    position: static;
+    background: transparent;
+}
+
+body:not([data-guide]) .da-editor #visual .draft-actions small {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #edit .draft-actions #apply {
+    flex: none;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-text-1);
+    color: var(--kt-page-bg);
+    font-size: var(--kt-fs-ui);
+    font-weight: 650;
+}
+
+body:not([data-guide]) #edit .draft-actions #apply:hover:not(:disabled) {
+    opacity: .88;
+    border-color: transparent;
+    background: var(--kt-text-1);
+    color: var(--kt-page-bg);
+}
+
+body:not([data-guide]) #edit .draft-actions #apply:disabled,
+body:not([data-guide]) .da-editor #visual .draft-actions #apply:enabled {
+    background: transparent;
+    border: 1px solid var(--fc-edge);
+    color: var(--kt-text-3);
+    font-weight: 500;
+}
+
+body:not([data-guide]) #previewAi button {
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+body:not([data-guide]) #previewAi button:hover:not(:disabled) {
+    background: var(--kt-hover-bg);
+    border-color: transparent;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) #previewAi :is([data-ai-action="polish"], [data-ai-action="undo"]) {
+    color: var(--kt-red-ink);
+    background: var(--kt-red-soft);
+}
+
+body:not([data-guide]) #previewAi :is([data-ai-action="generate"], [data-ai-action="adopt"]) {
+    color: var(--kt-on-red);
+    background: var(--kt-red);
+    padding-inline: 14px;
+}
+
+body:not([data-guide]) #previewAi [data-ai-panel] {
+    padding: 12px;
+    border: 1px solid var(--fc-hairline);
+    border-radius: 10px;
+    background: var(--kt-surface-2);
+}
+
+body:not([data-guide]) .director-agenda .ma-note:empty,
+body:not([data-guide]) .director-agenda .ma-next span:empty {
+    display: none;
+}
+
+/* 画面来源：工作区底部三段式选择，边界收成一条发丝线。 */
+body:not([data-guide]) .source-strip {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .source-strip-head {
+    margin-bottom: 8px;
+}
+
+body:not([data-guide]) .source-strip-head strong {
+    font-size: var(--kt-fs-meta);
+    font-weight: 650;
+    letter-spacing: .06em;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .source-strip-head small {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .source-chips {
+    gap: 8px;
+}
+
+body:not([data-guide]) .source-chip {
+    min-width: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--fc-hairline);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    line-height: 1.35;
+}
+
+body:not([data-guide]) .source-chip:hover {
+    background: var(--kt-hover-bg);
+}
+
+body:not([data-guide]) .source-chip strong {
+    font-size: var(--kt-fs-ui);
+    font-weight: 600;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .source-chip small {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .source-chip[aria-pressed="true"] {
+    border-color: var(--kt-red-line);
+    background: var(--kt-red-soft);
+}
+
+/* ---------- 8. 资料和文档 ---------- */
+body:not([data-guide]) .material-text {
+    display: grid;
+    gap: 8px;
+    margin: 0 0 14px;
+    padding: 0 0 14px;
+    border: 0;
+    border-bottom: 1px solid var(--fc-hairline);
+    border-radius: 0;
+    background: transparent;
+}
+
+body:not([data-guide]) .material-text strong {
+    font-size: var(--kt-fs-body);
+    font-weight: 650;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .material-text small,
+body:not([data-guide]) .kb-notice small {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .kb-search :is(input, select) {
+    min-height: 44px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .kb-search .actions button,
+body:not([data-guide]) .kb-notice button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+body:not([data-guide]) .material-text textarea {
+    min-height: 92px;
+    padding: 10px 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+    font-size: var(--kt-fs-body);
+    line-height: 1.65;
+}
+
+body:not([data-guide]) .doc-optional-hint {
+    margin: -4px 0 12px;
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .doc-hub {
+    gap: 10px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .doc-summary {
+    color: var(--kt-text-3);
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+body:not([data-guide]) .doc-hub .doc-filter {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+    font-size: var(--kt-fs-body);
+}
+
+body:not([data-guide]) .doc-hub .deck-add :is(select, input[type="text"], input:not([type])) {
+    min-height: 44px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .doc-group {
+    gap: 4px;
+}
+
+body:not([data-guide]) .doc-group + .doc-group {
+    padding-top: 10px;
+    border-top: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .doc-index {
+    color: var(--kt-text-3);
+    font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+body:not([data-guide]) .doc-group-head h3 {
+    font-size: var(--kt-fs-body);
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .doc-count {
+    padding: 1px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--kt-surface-2);
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-meta);
+}
+
+body:not([data-guide]) .doc-hub .deck-file {
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--fc-radius-sm);
+}
+
+body:not([data-guide]) .doc-hub .deck-file:hover {
+    background: var(--kt-hover-bg);
+}
+
+body:not([data-guide]) .doc-hub .deck-file[aria-pressed="true"] {
+    background: var(--kt-red-soft);
+    border-color: var(--kt-red-line);
+    box-shadow: inset 2px 0 var(--kt-red);
+}
+
+body:not([data-guide]) .doc-main strong {
+    font-size: var(--kt-fs-body);
+    font-weight: 550;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .doc-thumb,
+body:not([data-guide]) .doc-thumb-fallback {
+    border: 1px solid var(--fc-hairline);
+    border-radius: 4px;
+}
+
+body:not([data-guide]) .deck-relink {
+    min-height: 32px;
+    border: 1px solid var(--fc-edge);
+    border-radius: 6px;
+    background: var(--kt-surface-2);
+    color: var(--kt-text-2);
+}
+
+body:not([data-guide]) .doc-delete {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--kt-text-3);
+    font-size: var(--kt-fs-meta);
+}
+
+body:not([data-guide]) .doc-delete:hover {
+    border-color: var(--kt-red-line);
+    color: var(--kt-red-ink);
+}
+
+body:not([data-guide]) .doc-hub > small[role="status"] {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #list > button:not([class]) {
+    min-height: 40px;
+    padding: 0 14px;
+    margin-top: 12px;
+}
+
+/* 右侧文稿预览 / 画面来源编辑面板 */
+body:not([data-guide]) #editorHome {
+    min-width: 0;
+    padding: 18px 20px;
+    border: 1px solid var(--fc-hairline);
+    border-radius: var(--fc-radius);
+    background: var(--fc-card);
+    box-shadow: none;
+}
+
+body:not([data-guide]) #editorHome > .draft-heading {
+    margin: 0 0 12px;
+    padding: 0 0 10px;
+    border-bottom: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) #editorHome > .draft-heading h3 {
+    font-size: var(--kt-fs-subhead);
+    font-weight: 650;
+    line-height: 1.35;
+}
+
+body:not([data-guide]) #editorHome #ops {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
+body:not([data-guide]) #editorHome #ops > small {
+    font-size: var(--kt-fs-body);
+    line-height: 1.6;
+    color: var(--kt-text-3);
+}
+
+/* ---------- 9. 工具与诊断 ---------- */
+body:not([data-guide]) .diag-view {
+    gap: var(--fc-gap);
+    padding: 18px 0 40px;
+}
+
+body:not([data-guide]) .diag-view .diag-top {
+    align-items: center;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .diag-view .diag-title {
+    font-size: var(--kt-fs-title);
+    font-weight: 700;
+    letter-spacing: -.02em;
+}
+
+body:not([data-guide]) .diag-view .diag-title::before {
+    display: none;
+}
+
+body:not([data-guide]) .diag-view .diag-meta {
+    margin: 4px 0 0;
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .diag-view .diag-back {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--fc-edge);
+    border-radius: var(--fc-radius-sm);
+    background: transparent;
+    color: var(--kt-text-2);
+    font-size: var(--kt-fs-ui);
+    font-weight: 550;
+}
+
+body:not([data-guide]) .diag-view :is(.diag-card, .metric-cell, .kpi, .telemetry > .panel) {
+    border: 1px solid var(--fc-hairline);
+    border-radius: 12px;
+    background: var(--fc-card);
+    box-shadow: none;
+}
+
+body:not([data-guide]) .diag-view .metric-cell {
+    background: var(--fc-card);
+}
+
+body:not([data-guide]) .diag-view .metric-cell small {
+    font-size: var(--kt-fs-meta);
+    font-weight: 550;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .diag-view .metric-cell strong {
+    font-size: var(--kt-fs-title);
+    font-weight: 700;
+    letter-spacing: -.02em;
+}
+
+body:not([data-guide]) .diag-view .metric-cell small svg,
+body:not([data-guide]) .diag-view .telemetry h2 svg {
+    padding: 0;
+    background: transparent;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .diag-view .diag-head,
+body:not([data-guide]) .diag-view .telemetry h2 {
+    min-height: 44px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--fc-hairline);
+    background: transparent;
+    font-size: var(--kt-fs-body);
+    font-weight: 600;
+    color: var(--kt-text-1);
+}
+
+body:not([data-guide]) .diag-view .diag-body {
+    padding: 10px 16px 14px;
+}
+
+body:not([data-guide]) .diag-view .telemetry th {
+    background: transparent;
+    font-size: var(--kt-fs-meta);
+    font-weight: 600;
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .diag-view .telemetry tbody tr:nth-child(even) {
+    background: transparent;
+}
+
+body:not([data-guide]) .diag-view .telemetry tbody tr + tr {
+    border-top: 1px solid var(--fc-hairline);
+}
+
+body:not([data-guide]) .diag-view .kpi {
+    background: var(--fc-card);
+}
+
+body:not([data-guide]) .diag-view .kpi-label {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .diag-view .kpi-value {
+    font-size: var(--kt-fs-subhead);
+    font-weight: 650;
+}
+
+body:not([data-guide]) .diag-view .kpi-sub {
+    font-size: var(--kt-fs-meta);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) .diag-view .diag-agenda li {
+    font-size: var(--kt-fs-ui);
+}
+
+body:not([data-guide]) .diag-view .diag-agenda li.is-current {
+    background: var(--kt-red-soft);
+    box-shadow: inset 2px 0 var(--kt-red);
+}
+
+/* ---------- 10. 弹窗 ---------- */
+body:not([data-guide]) :is(#directorConsent, #planDesk, .stage-audio-dialog) {
+    border: 1px solid var(--fc-edge);
+    border-radius: 14px;
+    background: var(--fc-card);
+    color: var(--kt-text-1);
+    box-shadow: var(--kt-shadow-pop);
+}
+
+body:not([data-guide]) #directorConsent h2 {
+    font-size: var(--kt-fs-subhead);
+    font-weight: 650;
+}
+
+body:not([data-guide]) #directorConsent p {
+    font-size: var(--kt-fs-body);
+    color: var(--kt-text-3);
+}
+
+body:not([data-guide]) #directorConsentAllow {
+    background: var(--kt-red) !important;
+    border-color: transparent !important;
+    color: var(--kt-on-red) !important;
+    font-weight: 650;
+}
+
+body:not([data-guide]) #directorConsentSkip {
+    border-color: var(--fc-edge);
+    background: transparent;
+}
+
+/* ---------- 11. 窄屏：保留手机切播条与折叠规则，只收敛视觉 ---------- */
+@media (max-width: 880px) {
+    body:not([data-guide]) .director-agenda .ma-grid,
+    body:not([data-guide]) .director-agenda.da-editing .ma-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    body:not([data-guide]) .director-agenda .ma-main {
+        grid-row: 1;
+        padding: 0 0 12px;
+        border-bottom: 1px solid var(--fc-hairline);
+    }
+
+    body:not([data-guide]) .director-agenda .ma-listbox {
+        padding: 0;
+        border-right: 0;
+        border-bottom: 0;
+    }
+
+    body:not([data-guide]) .director-agenda [data-v="list"] {
+        max-height: none;
+        overflow: visible;
+        padding: 0;
+    }
+}
+
+@media (max-width: 760px) {
+    body:not([data-guide]) header {
+        min-height: 52px;
+        padding: 0 10px;
+        gap: 8px;
+    }
+
+    body:not([data-guide]) header .flex {
+        gap: 8px;
+    }
+
+    body:not([data-guide]) .logo img {
+        width: 88px;
+        height: 22px;
+    }
+
+    body:not([data-guide]) header .word {
+        display: none;
+    }
+
+    body:not([data-guide]) .kt-header-actions {
+        gap: 0;
+    }
+
+    body:not([data-guide]) .kt-header-actions > :is(a, button) {
+        padding: 0 6px;
+    }
+
+    body:not([data-guide]) .kon-launcher {
+        margin-left: 0;
+        padding: 0 6px;
+        font-size: var(--kt-fs-meta) !important;
+    }
+
+    body:not([data-guide]) .rail {
+        position: static;
+        width: auto;
+        flex-direction: row;
+        justify-content: space-between;
+        gap: 0;
+        padding: 4px 8px;
+        border-right: 0;
+        border-bottom: 1px solid var(--fc-hairline);
+        background: var(--kt-page-bg);
+    }
+
+    body:not([data-guide]) .rail button {
+        flex: 1 1 0;
+        width: auto !important;
+        min-height: 44px !important;
+        height: 44px;
+        flex-direction: row;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 4px !important;
+        border-radius: var(--fc-radius-sm);
+    }
+
+    body:not([data-guide]) .rail #guideAdvanced {
+        margin-top: 0;
+    }
+
+    body:not([data-guide]) .rail svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    body:not([data-guide]) main {
+        padding: 0 14px 28px;
+    }
+
+    body:not([data-guide]) #studioHead {
+        gap: 6px 10px;
+        margin: 12px 0 4px;
+        min-height: 0;
+    }
+
+    body:not([data-guide]) #studioHead > h1 {
+        font-size: var(--kt-fs-title);
+    }
+
+    body:not([data-guide]) #studioHead > #rundownSummary {
+        font-size: var(--kt-fs-meta);
+    }
+
+    body:not([data-guide]) #directorPhaseClock {
+        flex: 1 1 100%;
+        padding-left: 0;
+        border-left: 0;
+        order: 4;
+    }
+
+    body:not([data-guide]) #studioHead > .rehearsal-bar {
+        order: 5;
+        width: 100%;
+        margin-left: 0;
+        gap: 4px 6px;
+    }
+
+    body:not([data-guide]) #reuseMore {
+        margin: 0 0 12px;
+        border: 1px solid var(--fc-hairline);
+        border-radius: 12px;
+        background: var(--fc-card);
+        overflow: hidden;
+    }
+
+    body:not([data-guide]) #reuseMore > summary {
+        display: flex;
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 0;
+        color: var(--kt-text-2);
+    }
+
+    body:not([data-guide]) #reuseMore > summary::before {
+        display: none;
+    }
+
+    body:not([data-guide]) #reuseMore > summary::after {
+        margin-left: auto;
+        margin-right: 2px;
+    }
+
+    body:not([data-guide]) #reuseMore[open] > summary {
+        border-bottom: 1px solid var(--fc-hairline);
+    }
+
+    body:not([data-guide]) #reuseMore .template-bar {
+        margin: 0;
+        padding: 12px 16px 14px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    body:not([data-guide]) #meetingAgenda {
+        margin-bottom: 8px;
+    }
+
+    body:not([data-guide]) #meetingAgenda > summary {
+        min-height: 44px;
+    }
+
+    body:not([data-guide]) #meetingAgenda iframe {
+        height: 520px;
+    }
+
+    body:not([data-guide]) #studioLayout {
+        gap: 12px;
+    }
+
+    body:not([data-guide]) .screens {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+
+    body:not([data-guide]) .screens > section {
+        border-radius: 12px;
+    }
+
+    body:not([data-guide]) .screens .bar {
+        padding: 0 10px;
+    }
+
+    body:not([data-guide]) .screens .pic {
+        height: clamp(128px, 36vw, 200px);
+    }
+
+    body:not([data-guide]) #rundownFold {
+        border-radius: 12px;
+    }
+
+    body:not([data-guide]) #rundownFold[open] .pane,
+    body:not([data-guide]) #list.pane {
+        padding: 14px 14px 16px;
+    }
+
+    body:not([data-guide]) #list > h2,
+    body:not([data-guide]) #list > h2.pane-head {
+        margin: 0 0 10px;
+        padding: 0 0 10px;
+        font-size: var(--kt-fs-body);
+    }
+
+    body:not([data-guide]) .source-chips {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    body:not([data-guide]) #editorHome {
+        padding: 14px;
+        border-radius: 12px;
+    }
+
+    body:not([data-guide]) .diag-view {
+        padding-top: 12px;
+    }
+}
+
+@media (max-width: 380px) {
+    body:not([data-guide]) header {
+        padding: 0 8px;
+        gap: 4px;
+    }
+
+    body:not([data-guide]) .logo img {
+        width: 74px;
+        height: 19px;
+    }
+
+    body:not([data-guide]) .kt-header-actions > :is(a, button) {
+        padding: 0 4px !important;
+        font-size: var(--kt-fs-meta) !important;
+    }
+
+    body:not([data-guide]) .kon-launcher {
+        padding: 0 4px !important;
+    }
+}
+
+@media (max-width: 600px) {
+    body:not([data-guide]) #rundownFold .director-agenda .ma-main {
+        padding: 12px 0 0;
+        border-bottom: 0;
+        border-top: 1px solid var(--fc-hairline);
+    }
+
+    body:not([data-guide]) #rundownFold .director-agenda .ma-listbox {
+        padding: 0;
+        border: 0;
+    }
+
+    body:not([data-guide]) .phone-cue-bar {
+        background: var(--fc-card);
+        border-top: 1px solid var(--fc-edge);
+    }
+
+    body:not([data-guide]) .phone-cue-bar .cut-actions > button,
+    body:not([data-guide]) .phone-cue-bar .safety-actions > button {
+        border-radius: var(--fc-radius-sm);
+    }
+
+    body:not([data-guide]) .phone-cue-bar #take:not(:disabled) {
+        background: var(--kt-red);
+        border-color: transparent;
+        color: var(--kt-on-red);
+        font-weight: 650;
+    }
+
+    body:not([data-guide]) .phone-cue-bar #take:disabled {
+        background: var(--kt-surface-2);
+        border-color: var(--fc-hairline);
+        color: var(--kt-text-3);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body:not([data-guide]) * {
+        transition: none !important;
+        animation: none !important;
+    }
+}
