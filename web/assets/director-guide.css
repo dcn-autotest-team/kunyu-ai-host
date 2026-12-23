@@ -2,7 +2,8 @@
    page's 1180px column and shared surface / border / type tokens. All expert
    controls stay mounted; none are extra choices on the simple path. */
 html[data-theme] body[data-guide]{background-image:none!important}
-body[data-guide]{padding-left:0;--dg-max:1180px;--dg-pad:18px;--dg-radius:10px}
+body[data-guide]{padding-left:0;--dg-max:1600px;--dg-pad:18px;--dg-radius:10px}
+@media(min-width:1800px){body[data-guide]{--dg-max:1760px}}
 body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding:0 var(--dg-pad) 150px}
 body[data-guide] header,body[data-guide] .rail,
 body[data-guide] :is(.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
@@ -276,7 +277,7 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 }
 
 /* In-page local screen replaces the planned preview in the cue column. */
-#guideDevice{margin:0;width:100%}
+#guideDevice{display:block;margin:0 auto;width:100%;max-width:min(100%,700px)}
 #directorGuide .dg-stage:has(#guideDevice:not([hidden])) #guideSurface{display:none}
 #guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;margin:0 0 6px;color:var(--kt-text-3);font-size:var(--kt-fs-ui)}
 #guideDeviceTools #localStageButton{margin:0;flex:none}
@@ -284,9 +285,13 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 @media(min-width:900px){
   body[data-guide="local"] #directorGuide .dg-main:has(#guideDevice:not([hidden])),
   body[data-guide="ready"] #directorGuide .dg-main:has(#guideDevice:not([hidden])),
-  body[data-guide="live"] #directorGuide .dg-main:has(#guideDevice:not([hidden])){
-    display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.45fr);gap:22px;align-items:stretch
+  body[data-guide="live"] #directorGuide .dg-main:has(#guideDevice:not([hidden])){display:block}
+  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) .dg-stage{display:flex;justify-content:center;width:100%}
+  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) #guideDevice{
+    max-width:min(100%,700px,calc((100vh - 300px) * 1.7778))
   }
+  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) .dg-copy{margin-top:18px}
+  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) #guideScript{max-height:12em}
 }
 
 /* Full desk rail entry (#742): icon above a 4-character label, same as the other items. */
@@ -312,10 +317,7 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
   color:var(--kt-text-2);font-size:var(--kt-fs-meta);line-height:1.4;white-space:nowrap;
   box-shadow:0 4px 14px rgba(0,0,0,.18)
 }
-#directorGuide #guideSafety #panic{position:relative;overflow:hidden}
-#directorGuide #guideSafety #panic:not(.is-safe):not(.is-holding)::after{
-  content:"长按";margin-left:5px;font-size:var(--kt-fs-meta);font-weight:500;color:var(--kt-text-3)
-}
+#directorGuide #guideSafety #panic{position:relative;overflow:hidden;flex:0 0 auto;white-space:nowrap;flex-wrap:nowrap}
 #directorGuide #guideSafety #panic.is-safe,
 #directorGuide #guideSafety #panic.is-holding{
   background:var(--kt-red);color:var(--kt-on-red);border-color:transparent
