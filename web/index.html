@@ -605,6 +605,8 @@
         #startMeetingDialog .start-dialog-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 20px; }
         .start-new-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--kt-red); color: var(--kt-on-red); text-align: left; font: 700 15px/1.35 var(--stage-font, system-ui); cursor: pointer; }
         .start-new-btn small { font-size: 12px; font-weight: 500; opacity: .85; }
+        .start-new-btn.secondary { background: transparent; color: var(--kt-text-1); border: 1px solid var(--kt-border); }
+        .start-new-btn.secondary small { color: var(--kt-text-3); opacity: 1; }
         .start-prepared h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--kt-text-3); }
         .start-plan-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
         .start-plan-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--kt-border); border-radius: 8px; background: var(--kt-surface-2); color: var(--kt-text-1); text-align: left; cursor: pointer; }
@@ -6820,6 +6822,8 @@ async function loadResumeMeeting() {
     if (!box || !title || !btn || !hint) return;
     box.hidden = true;
     btn.onclick = null;
+    const newBtn = document.getElementById('startChoiceNew');
+    if (newBtn) newBtn.classList.remove('secondary');
     const open = (url, heading, label, note) => {
         title.textContent = heading;
         btn.childNodes[0].textContent = label;
@@ -6829,6 +6833,7 @@ async function loadResumeMeeting() {
             if (dialog?.open) dialog.close();
             location.assign(url);
         };
+        if (newBtn) newBtn.classList.add('secondary');
         box.hidden = false;
     };
     try {
@@ -6837,13 +6842,31 @@ async function loadResumeMeeting() {
         const data = (await res.json())?.data || {};
         const meeting = data.meeting || {};
         if (meeting.running) {
-            let rid = '';
+            let rid = '', progress = '';
             try {
                 const ms = await fetch('/api/show/meeting-session', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
-                if (ms.ok) rid = String(((await ms.json())?.data || {}).rundown_id || '');
+                if (ms.ok) {
+                    const rec = (await ms.json())?.data || {};
+                    rid = String(rec.rundown_id || '');
+                    let plan = rec.plan;
+                    try { if (typeof plan === 'string') plan = JSON.parse(plan); } catch (_) { plan = null; }
+                    const list = Array.isArray(plan?.cues) ? plan.cues : [];
+                    let idx = Number.isInteger(rec.phase?.current) ? rec.phase.current : -1;
+                    if ((idx < 0 || idx >= list.length) && rec.program?.cue_id) {
+                        idx = list.findIndex(c => String(c?.id) === String(rec.program.cue_id));
+                    }
+                    if (list.length && idx >= 0 && idx < list.length) {
+                        progress = '第 ' + (idx + 1) + '/' + list.length + ' 项「' + String(list[idx]?.title || '未命名') + '」';
+                    }
+                }
             } catch (_) { /* 可由无 session 的编导台兜底恢复 */ }
-            open('./console.html?' + (rid ? 'session=' + encodeURIComponent(rid) + '&rehearsal=1&remote=1' : 'rehearsal=1&remote=1') + consoleOutputSuffix(),
-                '当前会议进行中', '继续当前会议', '恢复当前进度' + (meeting.title ? ' · ' + meeting.title : ''));
+            const bits = [];
+            if (meeting.title) bits.push(String(meeting.title));
+            const started = shortPlanTime(meeting.started_at);
+            if (started) bits.push(started + ' 开始');
+            if (progress) bits.push(progress);
+            open('./console-next.html?' + (rid ? 'session=' + encodeURIComponent(rid) + '&rehearsal=1&remote=1' : 'rehearsal=1&remote=1') + consoleOutputSuffix(),
+                '当前会议进行中', '继续当前会议', bits.join(' · ') || '恢复当前进度');
             return;
         }
         // 未开局但会前草稿还在：只认最近一次新建的 session，且服务端没有已开/已结束归档。
@@ -6855,8 +6878,16 @@ async function loadResumeMeeting() {
         if (!raw || raw.rundownId !== last || typeof raw.plan !== 'string' || !Array.isArray(raw.drafts)) return;
         const archived = await fetch('/api/show/meeting-session/' + encodeURIComponent(last), {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
         if (archived.ok) return;
-        open('./console.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
-            '上次编导台未完成', '继续上次编导台', '恢复会前草稿');
+        let draftNote = '恢复会前草稿';
+        try {
+            const plan = JSON.parse(raw.plan);
+            if (Array.isArray(plan?.cues) && plan.cues.length) {
+                draftNote += ' · ' + plan.cues.length + ' 个环节';
+                if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
+            }
+        } catch (_) { /* ignore */ }
+        open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
+            '上次编导台未完成', '继续上次编导台', draftNote);
     } catch (_) { /* 无网络时保留新建入口 */ }
 }
 function shortPlanTime(value) {
@@ -6941,8 +6972,8 @@ async function beginNewMeeting(seedPlan) {
         });
         const dialog = document.getElementById('startMeetingDialog');
         if (dialog?.open) dialog.close();
-        if (started?.url) { location.assign(started.url); return; }
-        location.assign('./console.html');
+        if (started?.url) { location.assign(started.url.replace('./console.html', './console-next.html')); return; }
+        location.assign('./console-next.html');
     } catch (error) {
         console.warn('[meeting-session] start failed', error);
         alert('开始会议失败：' + (error?.message || error));
