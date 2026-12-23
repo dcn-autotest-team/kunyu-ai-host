@@ -15,7 +15,7 @@
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div></div>'+
       '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
-        '<span class="dg-script-tools" id="guideScriptTools" hidden><button type="button" id="guideScriptEdit">修改台词</button><button type="button" id="guideScriptAi" aria-expanded="false">AI 改写</button></span>'+
+        '<span class="dg-script-tools" id="guideScriptTools" hidden><button type="button" id="guideScriptEdit">修改台词</button><button type="button" id="guideScriptAi" aria-expanded="false">AI 改写</button><button type="button" id="guideScriptReplay" hidden>用新台词播报</button></span>'+
         '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
       '<p id="guideScript" tabindex="0"></p><p id="guideCaption" hidden></p>'+
       '<div id="guideScriptEditor" hidden><textarea id="guideScriptInput" rows="6" maxlength="4000" aria-label="本环节台词"></textarea>'+
@@ -1262,7 +1262,7 @@
     bridge:{label:'加过渡句',brief:'保留原句作为主体，在开头补一句自然的承上启下过渡，适合现场主持；不虚构事实、姓名、数字。不加说明。'}
   };
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
-  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null;
+  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null;
   function scriptNotice(message){
     clearTimeout(scriptNoticeTimer);scriptNoticeTimer=0;
     text('guideScriptNotice',message||'');
@@ -1317,12 +1317,14 @@
       scriptContext=key;
     }
     const live=mode==='live',liveReadOnly=live&&!authority().writable;
+    if(liveReplay&&(!live||liveReplay.cueId!==cue?.id||liveReplay.text!==String(cue?.content||'').trim()))liveReplay=null;
     if(full||mode==='ended'||liveReadOnly){
       if(scriptAi)cancelScriptAi(false);
       if(scriptEditing)scriptEditing=false;
     }
     const toolsVisible=!!cue&&!full&&mode!=='ended'&&!scriptEditing;
     show('guideScriptTools',toolsVisible);
+    show('guideScriptReplay',!!liveReplay&&live&&!full&&!scriptEditing&&!liveReadOnly);
     show('guideScriptEditor',scriptEditing&&!full&&mode!=='ended');
     show('guideScript',mode!=='ended'&&!scriptEditing);
     const edit=$('guideScriptEdit'),aiBtn=$('guideScriptAi');
@@ -1371,7 +1373,21 @@
       try{result=await saveGuideCueScriptLive(cue.id,value);}
       finally{if(save)save.disabled=false;}
       if(!result?.ok){scriptNotice(result?.message||'台词未能保存，请检查内容。');return false;}
-      scriptEditing=false;cancelScriptAi(false);scriptNotice(fromAi?'已采用改写并保存。':'台词已保存。');sync();return true;
+      const nextText=String(value||'').trim();
+      liveReplay=nextText?{cueId:cue.id,text:nextText}:null;
+      scriptEditing=false;cancelScriptAi(false);
+      if(fromAi&&nextText){
+        try{
+          await KunyuRehearsal.post('/api/host/speak',{text:nextText,kind:'manual',interrupt:true});
+          liveReplay=null;
+          scriptNotice('已采用改写并重新播报。');
+        }catch(err){
+          scriptNotice('已采用改写并保存，但没能重新播报：'+(err?.message||'可点「用新台词播报」重试。'));
+        }
+      }else{
+        scriptNotice('台词已保存。需要主持人改说新稿时点「用新台词播报」。');
+      }
+      sync();return true;
     }
     if(typeof saveGuideCueScript!=='function'){scriptNotice('台词未能保存，请重试。');return false;}
     const result=saveGuideCueScript(cue.id,value);
@@ -1473,6 +1489,23 @@
     if(event.isComposing||event.keyCode===229)return;
     if(event.key==='Escape'){event.preventDefault();cancelScriptEditor();}
   });
+  async function replayLiveScript(){
+    if(busy||full)return;
+    const mode=scriptMode(),cue=guideCue(mode);
+    if(mode!=='live'||!cue||!liveReplay||cue.id!==liveReplay.cueId)return;
+    if(!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
+    const text=String(cue.content||'').trim();
+    if(!text){scriptNotice('当前环节没有可播报的台词。');return;}
+    try{
+      await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
+      liveReplay=null;
+      scriptNotice('已让主持人重新播报新台词。');
+      sync();
+    }catch(err){
+      scriptNotice('重新播报失败：'+(err?.message||'请稍后重试。'));
+    }
+  }
+  $('guideScriptReplay').onclick=()=>void replayLiveScript();
   $('guideScriptAi').onclick=toggleAiPanel;
   $('guideScriptAiCancel').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
   $('guideScriptAiStop').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
@@ -1693,7 +1726,7 @@
     // a different next action. This is not a receipt for the original audio.
     const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
     const checkedTitle=reviewedLive?Array.from(title(cue)):[];
-    const screenHint=reviewedLive?'已核对：'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'，未重播。'+hint:hint;
+    const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步，未重播。'+(active==='board'&&next?'可继续下一步。':hint):hint;
     const editingScript=scriptEditing&&!full&&mode!=='ended';
     text('guideStatus',displayCopy(editingScript?(mode==='live'?'先保存或取消台词，再切到下一项。':'先保存或取消台词，再继续。'):busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');

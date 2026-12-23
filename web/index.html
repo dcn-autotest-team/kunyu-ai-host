@@ -250,6 +250,9 @@
         body.stage-page .topline, body.stage-page .home-steps,
         body.stage-page #homeStartMeeting, body.stage-page #homeStartMeetingTop { display: none !important; }
         body.stage-page .page { max-width: none; padding: 0; min-height: 100svh; justify-content: center; }
+        /* 观众页进页时不闪待机封面/人物图，等真实舞台状态接管画面。 */
+        body.stage-page #videoEmpty { display: none !important; }
+        body.stage-page #videoFrame { background: #050506; }
         /* 显式观众页（带 rundown_id/session/viewer/role/director_screen）：待机封面铺满，不留首页控件条。 */
         body.audience-page .stage-card,
         body.audience-page .stage-card[data-connection="idle"] { --cover-controls-h: 0px; }
