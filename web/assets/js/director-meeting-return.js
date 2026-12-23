@@ -101,7 +101,7 @@
    }
  }
  async function commit() {
-   if(!dirty||saving||blocked||conflict||!same(dirty.target,current)||!client.status().writable)return;
+   if(!dirty||saving||blocked||conflict||!same(dirty.target,current)||!client.status().writable)return false;
    const item=dirty;generation++;saving=true;update();
    try{
      const saved=await client.saveMeetingPlan(item.target.key,item.target.version,item.id,item.plan);
@@ -110,22 +110,24 @@
      if(dirty===item){dirty=null;conflict=false;}
      message('');
      note('本场节目单已保存，未切播','stage');
+     return true;
    }catch(error){
      if(!error.status || error.status===408 || error.status<300 || error.status>=500)item.unconfirmed=true;
      if(error.status===409)conflict=true;
      note(conflict?'节目单或会议已变化，本地修改未覆盖服务器。请先导出草稿。':
        item.unconfirmed?'未收到保存确认，正在核对本场节目单':'仅本页保留：'+error.message,'error');
+     return false;
    }finally{saving=false;update();}
  }
  window.KunyuDirectorMeetingReturn={
    edit(){editTarget=snapshot();},
    accepted(){
      const target=editTarget;editTarget=null;
-     if(!target||!rundownId){message('节目单仅保存在此标签页，尚未关联活动会议');return;}
+     if(!target||!rundownId){message('节目单仅保存在此标签页，尚未关联活动会议');return Promise.resolve(false);}
      dirty={target,id:rundownId,plan:JSON.parse(core.exportPlan(cues))};
      if(!same(target,current))conflict=true;update();
-     if(conflict)message('节目单或会议已变化，本地修改未覆盖服务器');
-     else void commit();
+     if(conflict){message('节目单或会议已变化，本地修改未覆盖服务器');return Promise.resolve(false);}
+     return commit();
    },
    // Expose only a verified, saved target to the explicit live advance action.
    runBinding(){

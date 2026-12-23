@@ -380,8 +380,7 @@
     const avatar=visible&&!deck&&(cue.kind==='fixed'||mode==='live');
     const silver=avatar&&face==='a924-glide-b';
     const src=!visible?'':deck?'./api/show/decks/'+encodeURIComponent(deck.id)+'/'+page+'.jpg':
-      !avatar?'':silver?'./assets/a924-stage-poster.webp?v=20261216-tai-silver':
-      face?'./api/avatar/'+encodeURIComponent(face)+'/thumbnail':'';
+      !avatar?'':silver?'':face?'./api/avatar/'+encodeURIComponent(face)+'/thumbnail':'';
     // Preview follows the same effective-voice theme as the stage canvas.
     const baseVoice=String(pair?.voice||s?.voice||s?.display?.voice||'').trim();
     const cueVoice=String(cue?.voice||'').trim();
@@ -425,11 +424,11 @@
     window.KunyuRehearsalWings?.show(!!silver);
     const painted=silver&&$('agendaProgrammeStage').querySelector('canvas[data-tai]');
     const missing=visible&&!showCard&&image.hidden&&!painted;
-    const failed=missing&&(!src||artFailed);
+    const failed=missing&&!silver&&(!src||artFailed);
     if(mode!=='local'||!missing||skippedArt!==cue)skippedArt=null;
-    artGap=mode==='local'&&missing&&!skippedArt?(failed?'retry':'wait'):'';
+    artGap=mode==='local'&&missing&&!silver&&!skippedArt?(failed?'retry':'wait'):'';
     show('guideImageRetry',failed&&!artGap);
-    text('guideFallback',!missing?'':!failed?'正在载入画面…':artGap?'画面未加载':'');
+    text('guideFallback',!missing?'':silver||!failed?'正在载入画面…':artGap?'画面未加载':'');
   }
   $('guideDeckPrev').onclick=()=>turnDeckPage(-1);
   $('guideDeckNext').onclick=()=>turnDeckPage(1);
@@ -1246,7 +1245,7 @@
     brief:{label:'更简洁',brief:'改写得更简洁、句子更短、适合现场朗读；保留原意、姓名、数字。不加说明。'},
     short:{label:'缩短 20%',brief:'在保留原意、姓名、数字的前提下缩短约 20%，适合现场朗读；不加说明。'}
   };
-  const SCRIPT_LIVE_REASON='开会中不改节目单；要临时改稿请用「修改本环节」。';
+  const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
   let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null;
   function scriptNotice(message){
     clearTimeout(scriptNoticeTimer);scriptNoticeTimer=0;
@@ -1301,7 +1300,8 @@
       scriptEditing=false;
       scriptContext=key;
     }
-    if(full||mode==='ended'||mode==='live'){
+    const live=mode==='live',liveReadOnly=live&&!authority().writable;
+    if(full||mode==='ended'||liveReadOnly){
       if(scriptAi)cancelScriptAi(false);
       if(scriptEditing)scriptEditing=false;
     }
@@ -1309,21 +1309,21 @@
     show('guideScriptTools',toolsVisible);
     show('guideScriptEditor',scriptEditing&&!full&&mode!=='ended');
     show('guideScript',mode!=='ended'&&!scriptEditing);
-    const live=mode==='live';
     const edit=$('guideScriptEdit'),aiBtn=$('guideScriptAi');
-    edit.disabled=busy||live;
-    aiBtn.disabled=busy||live||!cue?.content?.trim();
-    edit.title=live?SCRIPT_LIVE_REASON:'';
-    aiBtn.title=live?SCRIPT_LIVE_REASON:!cue?.content?.trim()?'先填写台词再改写':'';
-    edit.setAttribute('aria-label',live?'修改台词（开会中不改节目单）':'修改台词');
-    aiBtn.setAttribute('aria-label',live?'AI 改写（开会中不改节目单）':'AI 改写');
+    edit.disabled=busy||liveReadOnly;
+    aiBtn.disabled=busy||liveReadOnly||!cue?.content?.trim();
+    edit.title=liveReadOnly?SCRIPT_LIVE_REASON:'';
+    aiBtn.title=liveReadOnly?SCRIPT_LIVE_REASON:!cue?.content?.trim()?'先填写台词再改写':'';
+    edit.setAttribute('aria-label',live?'修改当前环节台词':'修改台词');
+    aiBtn.setAttribute('aria-label',live?'AI 改写当前环节台词':'AI 改写');
     $('guideScriptSave').disabled=busy;
     $('guideScriptCancel').disabled=false;
     renderAiPanel();
   }
   function openScriptEditor(){
     const mode=scriptMode(),cue=guideCue(mode);
-    if(full||busy||!cue||mode==='live'||mode==='ended')return;
+    if(full||busy||!cue||mode==='ended')return;
+    if(mode==='live'&&!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
     cancelScriptAi(false);
     scriptEditing=true;
     $('guideScriptInput').value=cue.content||'';
@@ -1339,12 +1339,23 @@
     sync();
     if(!$('guideScriptEdit').disabled)$('guideScriptEdit').focus({preventScroll:true});
   }
-  function applyScriptValue(cue,value,fromAi){
+  async function applyScriptValue(cue,value,fromAi){
     const mode=scriptMode();
-    if(full||busy||!cue||mode==='live'||mode==='ended'||typeof saveGuideCueScript!=='function'){
-      scriptNotice(mode==='live'?SCRIPT_LIVE_REASON:'台词未能保存，请重试。');
+    if(full||busy||!cue||mode==='ended'){
+      scriptNotice('台词未能保存，请重试。');
       return false;
     }
+    if(mode==='live'){
+      if(!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return false;}
+      if(typeof saveGuideCueScriptLive!=='function'){scriptNotice('台词未能保存，请重试。');return false;}
+      const save=$('guideScriptSave');if(save)save.disabled=true;
+      let result;
+      try{result=await saveGuideCueScriptLive(cue.id,value);}
+      finally{if(save)save.disabled=false;}
+      if(!result?.ok){scriptNotice(result?.message||'台词未能保存，请检查内容。');return false;}
+      scriptEditing=false;cancelScriptAi(false);scriptNotice(fromAi?'已采用改写并保存。':'台词已保存。');sync();return true;
+    }
+    if(typeof saveGuideCueScript!=='function'){scriptNotice('台词未能保存，请重试。');return false;}
     const result=saveGuideCueScript(cue.id,value);
     if(!result?.ok){
       scriptNotice(result?.message||'台词未能保存，请检查内容。');
@@ -1356,15 +1367,16 @@
     sync();
     return true;
   }
-  function saveScriptEditor(){
+  async function saveScriptEditor(){
     if(!scriptEditing||busy)return;
     const mode=scriptMode(),cue=guideCue(mode);
-    if(!cue||mode==='live'||mode==='ended')return;
-    applyScriptValue(cue,$('guideScriptInput').value,false);
+    if(!cue||mode==='ended')return;
+    await applyScriptValue(cue,$('guideScriptInput').value,false);
   }
   function toggleAiPanel(){
     const mode=scriptMode(),cue=guideCue(mode);
-    if(full||busy||scriptEditing||mode==='live'||mode==='ended'||!cue?.content?.trim())return;
+    if(full||busy||scriptEditing||mode==='ended'||!cue?.content?.trim())return;
+    if(mode==='live'&&!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
     if(scriptAi){cancelScriptAi();return;}
     scriptAi={cueId:cue.id,style:'',styleLabel:'',controller:null,suggestion:null,status:''};
     sync();
@@ -1375,9 +1387,10 @@
     const spec=AI_STYLES[style];
     if(!spec||!scriptAi||scriptAi.controller)return;
     const mode=scriptMode(),cue=guideCue(mode);
-    if(full||mode==='live'||mode==='ended'||!cue||cue.id!==scriptAi.cueId||!(cue.content||'').trim()){
+    if(full||mode==='ended'||!cue||cue.id!==scriptAi.cueId||!(cue.content||'').trim()){
       cancelScriptAi();return;
     }
+    if(mode==='live'&&!authority().writable){cancelScriptAi();scriptNotice(SCRIPT_LIVE_REASON);return;}
     const source={id:cue.id,title:String(cue.title||''),text:cue.content};
     const req=new AbortController();
     scriptAi={...scriptAi,style,styleLabel:spec.label,controller:req,suggestion:null,status:''};
@@ -1428,9 +1441,10 @@
     if(!scriptAi||scriptAi.controller||!validateAiSuggestion())return;
     const mode=scriptMode(),cue=guideCue(mode);
     const value=$('guideScriptAiSuggestion').value.trim();
-    if(!cue||mode==='live'||mode==='ended'||cue.id!==scriptAi.cueId){cancelScriptAi();return;}
+    if(!cue||mode==='ended'||cue.id!==scriptAi.cueId){cancelScriptAi();return;}
+    if(mode==='live'&&!authority().writable){cancelScriptAi();scriptNotice(SCRIPT_LIVE_REASON);return;}
     if(value===(cue.content||'').trim()){cancelScriptAi();return;}
-    applyScriptValue(cue,value,true);
+    void applyScriptValue(cue,value,true);
   }
   $('guideScriptEdit').onclick=openScriptEditor;
   $('guideScriptCancel').onclick=cancelScriptEditor;
