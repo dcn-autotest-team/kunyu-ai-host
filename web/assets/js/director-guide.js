@@ -744,7 +744,7 @@
   }
 
   const separateOutput=new URLSearchParams(location.search).get('output')!=='local';
-  let audienceIntent=null,heldAudience=null,audienceRetry=null;
+  let audienceIntent=null,heldAudience=null,audienceRetry=null,stageWindow=null;
   function focusAudience(t){
     if(!t||t.focusAttempted)return false;
     const win=t.target?.win;
@@ -793,6 +793,7 @@
       win=window.open(href,'kunyu-flow-stage','popup=yes,width='+w+',height='+h+',left=0,top=0');
     }catch(_){}
     if(!win){scriptNotice('浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
+    stageWindow=win;
     try{win.focus?.();}catch(_){}
     let tries=0;
     const timer=setInterval(()=>{
@@ -813,8 +814,12 @@
   }
   async function beginAudience(event){
     if(busy||!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||active!=='audienceStart'||openGuard)return;
+    if(!stageWindow||stageWindow.closed){
+      recovery='请先点「全屏打开观众大屏」，大屏就绪后再点「开始会议」。';
+      sync();return;
+    }
     let target;
-    try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId);}
+    try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,stageWindow);}
     catch(e){audienceRetry=cues;recovery=e.message;sync();return;}
     // The user's click authorizes just this rundown, lease, window and short deadline.
     const st=authority(),duration=14000,t=audienceIntent={target,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
@@ -1934,17 +1939,8 @@
     busy=true;pending=intent?'大屏已准备好，请确认开始。':'请确认开场方式。';recovery='';sync();
     let sent=false,cancelled=false;
     try{
-      if(intent){
-        clearTimeout(intent.timer);
-        intent.until=performance.now()+60000;
-        intent.deadline=Date.now()+60000;
-      }
-      const confirmDetail=intent?confirm+' 确认后开始播报；要修改当前文字请点「暂不开会」。':confirm;
-      if(!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirmDetail,'确认开始',{cancelLabel:'暂不开会'})){
-        cancelled=true;
-        if(intent)releaseAudience(intent,'已取消开场，可先修改当前文字；改好后点「开始会议」。');
-        else pending='';
-        return;
+      if(!intent&&!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirm,'确认开始',{cancelLabel:'暂不开会'})){
+        cancelled=true;pending='';return;
       }
       pending='正在确认开场，勿重复点击。';sync();
       await readOnly();

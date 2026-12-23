@@ -3,10 +3,10 @@
   'use strict';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const validView=v=>Number.isFinite(v?.width)&&v.width>0&&Number.isFinite(v?.height)&&v.height>0;
-  function take(href,plan){
+  function take(href,plan,existing=null){
     const target=new URL(href,location.href);
     if(target.origin!==location.origin||!target.pathname.endsWith('/index.html'))throw Error('大屏入口不正确，未开会。');
-    const win=window.open('','kunyu-flow-stage');
+    const win=existing||window.open('','kunyu-flow-stage');
     if(!win||win.closed)throw Error('浏览器拦住了大屏。允许本站弹窗后再点开始。');
     try{
       if(win.location.href==='about:blank'&&win.opener===window&&!win.document.body?.childElementCount){
