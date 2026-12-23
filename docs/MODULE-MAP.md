@@ -145,6 +145,7 @@ history_routes.py            会议历史只读 API（/api/history/meetings、�
 minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
 archive_routes.py             会议归档包（#340）：GET /api/host/minutes/archive，zip 流式下载 + README 缺件说明
 archive_ids.py               归档 meeting_id 解析（#427，纯逻辑免 aiohttp）：语法净化 + 拒绝共享键 default（400 meeting_id_default）
+cue_voice.py                 环节音色选择、授权校验与主题匹配
 programme_routes.py          节目设置 API
 studio_routes.py             HTTPS 音色管理同源接口，固定连接本机 Base 服务
 voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库

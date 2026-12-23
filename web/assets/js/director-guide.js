@@ -805,6 +805,7 @@
     }catch(_){}
     if(!win){scriptNotice('浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
     stageWindow=win;
+    if(phase==='idle'&&authority().writable)void prewarmLine('opening',playable()[0]?.content);
     recovery='';pending='';resetOpeningProbe();sync();
     try{win.focus?.();}catch(_){}
     let tries=0;
@@ -839,6 +840,7 @@
     const timeout=()=>releaseAudience(t,(t.last||'未收到大屏回执。请确认大屏标签已打开、播放没有暂停。')+
       ' 本次未开会。处理好后点「开始会议」重试。');
     t.timer=setTimeout(timeout,duration);
+    void prewarmLine('opening',playable()[0]?.content);
     // Bring an already-open background stage tab to front inside this click's
     // user gesture before the first await; the foreground proof then applies.
     let earlyHidden=false;
@@ -1344,6 +1346,7 @@
       }catch(_){return false;}
     })();
     prewarmInFlight.set(key,job);
+    // Recheck the server cache after completion: voice and presenter can change.
     void job.then(()=>{prewarmInFlight.delete(key);},()=>{prewarmInFlight.delete(key);});
     return job;
   }
@@ -1460,6 +1463,8 @@
       if(!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return false;}
       if(typeof saveGuideCueScriptLive!=='function'){scriptNotice('台词未能保存，请重试。');return false;}
       const save=$('guideScriptSave');if(save)save.disabled=true;
+      clearTimeout(manualPrewarmTimer);
+      const ready=prewarmLine('manual',value);
       let result;
       try{result=await saveGuideCueScriptLive(cue.id,value);}
       finally{if(save)save.disabled=false;}
@@ -1473,7 +1478,7 @@
         sync();
         try{
           scriptNotice('正在准备新台词语音…');
-          await prewarmLine('manual',nextText);
+          await ready;
           if(!liveCueCurrent(cue.id,meetingKey)){
             liveReplay=null;
             scriptNotice('已保存改写；当前环节已变化，未重新播报。');
@@ -1562,6 +1567,7 @@
       }
       scriptAi.controller=null;scriptAi.timeout=0;scriptAi.suggestion=txt;scriptAi.status='';
       $('guideScriptAiSuggestion').value=txt;
+      if(mode==='live'&&authority().writable)void prewarmLine('manual',txt);
       validateAiSuggestion();
       renderAiPanel();
       if(document.activeElement===$('guideScriptAiStop'))$('guideScriptAiSuggestion').focus({preventScroll:true});
@@ -1585,6 +1591,19 @@
     if(value===(cue.content||'').trim()){cancelScriptAi();return;}
     void applyScriptValue(cue,value,true);
   }
+  let manualPrewarmTimer=0;
+  function scheduleManualPrewarm(event){
+    clearTimeout(manualPrewarmTimer);
+    if(scriptMode()!=='live'||event.isComposing)return;
+    const input=event.target,context=scriptContext;
+    manualPrewarmTimer=setTimeout(()=>{
+      if(context!==scriptContext||full||busy||scriptMode()!=='live'||!authority().writable)return;
+      if(input===$('guideScriptInput')?!scriptEditing:!scriptAi?.suggestion)return;
+      void prewarmLine('manual',input.value);
+    },500);
+  }
+  $('guideScriptInput').addEventListener('input',scheduleManualPrewarm);
+  $('guideScriptAiSuggestion').addEventListener('input',scheduleManualPrewarm);
   $('guideScriptEdit').onclick=openScriptEditor;
   $('guideScriptCancel').onclick=cancelScriptEditor;
   $('guideScriptSave').onclick=saveScriptEditor;
@@ -2014,12 +2033,13 @@
     busy=true;pending=intent?'大屏已准备好，请确认开始。':'请确认开场方式。';recovery='';sync();
     let sent=false,cancelled=false;
     try{
+      const openingReady=prewarmLine('opening',opening?.content);
       if(!intent&&!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirm,'确认开始',{cancelLabel:'暂不开会'})){
         cancelled=true;pending='';return;
       }
       if(opening?.content?.trim()){
         pending='正在准备开场语音…';sync();
-        await prewarmLine('opening',opening.content);
+        await openingReady;
       }
       pending='正在确认开场，勿重复点击。';sync();
       await readOnly();
@@ -2129,6 +2149,7 @@
         status.textContent='台词已修改，未覆盖你的输入；可再次点击改写。';
       }else{
         textarea.value=txt;
+        scheduleNextPrewarm(0);
         status.textContent='已生成改写（'+spec.label+'），可继续修改后点「确认并播报」。';
       }
     }catch(err){
@@ -2158,6 +2179,8 @@
     const stale=()=>token!==nextPrepToken||pendingNextEdit!==pending||!dialog?.open;
     try{
       const text=$('guideNextInput').value;
+      clearTimeout(nextPrewarmTimer);
+      const ready=prewarmLine('advance',text);
       if(text!==String(next.content||'')){
         if(typeof saveGuideCueScriptLive!=='function')throw Error('无法保存台词。');
         const result=await saveGuideCueScriptLive(next.id,text);
@@ -2166,7 +2189,7 @@
       }
       if(String(text||'').trim()){
         if(status)status.textContent='正在准备本环节语音…';
-        await prewarmLine('advance',text);
+        await ready;
         if(stale())return;
         if(status)status.textContent='';
       }
