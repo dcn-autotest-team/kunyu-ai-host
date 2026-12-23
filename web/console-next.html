@@ -2829,6 +2829,7 @@ function saveGuideCueScript(cueId,content){
  try{
    syncAcceptedPlan();
    paintRundown();
+   agendaBoard?.render();
    persist();
  }catch(err){
    return {ok:false,message:String(err?.message||'台词未能保存到节目单。')};

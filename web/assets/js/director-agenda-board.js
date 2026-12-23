@@ -497,7 +497,8 @@
         const minutes=el('minutes');
         const action=!advance.hidden&&advance.dataset.check==='1'?'verify':
           !advance.hidden&&!advance.disabled?'advance':!finish.hidden&&!finish.disabled?'finish':'';
-        const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':'';
+        const wait=advancing?'等待大屏确认…':pendingFollow?'核对当前环节…':finishing?'正在结束会议…':
+          performance.now()<unlockAt?'正在同步当前环节…':'';
         // The host's live cue and the professional editor's local selection
         // can diverge. Never follow on a poll or reuse a stage command to align.
         const ctx=opts.runContext?.();

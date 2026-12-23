@@ -805,6 +805,7 @@
     }catch(_){}
     if(!win){scriptNotice('浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
     stageWindow=win;
+    recovery='';pending='';resetOpeningProbe();sync();
     try{win.focus?.();}catch(_){}
     let tries=0;
     const timer=setInterval(()=>{
@@ -2086,7 +2087,8 @@
     buttons.forEach(b=>{b.disabled=true;b.setAttribute('aria-busy',String(b.dataset.nextAi===style));});
     if(confirm)confirm.disabled=true;
     status.textContent='正在'+(source?'改写':'生成')+'（'+spec.label+'）…';
-    const deadline=setTimeout(()=>ctrl.abort(),35000);
+    let timedOut=false;
+    const deadline=setTimeout(()=>{timedOut=true;ctrl.abort();},35000);
     try{
       const headers={'Content-Type':'application/json'};
       try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
@@ -2096,7 +2098,7 @@
       if(nextAiController!==ctrl)return;
       if(resp.status!==200){
         const plain={401:'请先在编导台授权。',403:'请从已授权的编导台入口重试。',429:'AI 正忙，请稍后重试。'}[resp.status];
-        throw Error(plain||'AI 暂不可用，请重试。');
+        throw Error(plain||'AI 暂不可用，请稍后重试。');
       }
       const data=await resp.json();
       const txt=typeof data?.text==='string'&&data.text.trim();
@@ -2105,7 +2107,12 @@
       status.textContent='已生成改写（'+spec.label+'），可继续修改后点「确认并播报」。';
     }catch(err){
       if(nextAiController!==ctrl)return;
-      status.textContent='改写失败：'+(err?.message||'请稍后重试。');
+      const raw=String(err?.message||'');
+      const msg=timedOut||err?.name==='AbortError'?'等待超时，请重试。':
+        err?.name==='SyntaxError'||err?.name==='TypeError'||/Failed to fetch|NetworkError|Load failed|network error/i.test(raw)?
+          '网络连接失败，请检查网络后重试。':
+        /[\u4e00-\u9fff]/.test(raw)?raw:'AI 暂不可用，请稍后重试。';
+      status.textContent='改写失败：'+msg;
     }finally{
       clearTimeout(deadline);
       if(nextAiController===ctrl)nextAiController=null;
