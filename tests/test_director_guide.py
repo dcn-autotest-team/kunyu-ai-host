@@ -61,6 +61,7 @@ class Show:
         self.attempt_reads, self.disconnected, self.changed = 0, False, False
         self.speaking=False
         self.warm_count=0
+        self.warmed_lines = []
         self.voice_reason=''
         self.custom=custom
         self.plan_version=2
@@ -104,7 +105,10 @@ class Show:
             await route.fulfill(status=status, json={'code': 0 if status == 200 else status, 'data': data},
                                 headers={'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
 
-        # The console warms the agenda on entry, independently of local playback.
+        # Track speculative cache requests separately from meeting commands.
+        if key == 'api/show/fixed-cache/line' and request.method == 'POST':
+            self.warmed_lines.append(request.post_data_json)
+            return await reply(dict(status='built'))
         if key == 'api/show/fixed-cache' and request.method == 'GET':
             return await reply(dict(state='ready'))
         if key == 'api/show/prewarm-agenda' and request.method == 'POST':
@@ -2092,6 +2096,42 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#message')).to_contain_text('未交接')
             self.assertEqual(show.writes, [])
         await self.matrix(cancel, full=True)
+
+    async def test_live_edit_prewarms_latest_line_without_saving(self):
+        async def check(show, page):
+            await show.click('#guideScriptEdit')
+            editor = page.locator('#guideScriptInput')
+            async with page.expect_request(
+                lambda req: req.url.endswith('/fixed-cache/line') and
+                req.post_data_json == {'kind': 'manual', 'text': '新的完整台词。'}, timeout=3000
+            ):
+                await editor.fill('新的')
+                await editor.fill('新的完整台词。')
+            await show.click('#guideScriptCancel')
+            self.assertEqual(show.warm_count, 0)
+            self.assertEqual(show.warmed_lines, [{'kind': 'manual', 'text': '新的完整台词。'}])
+            self.assertEqual(show.writes, [])
+
+        await self.matrix(check, owner='me', live=True, saved=True, sizes=[(1366, 768)])
+
+    async def test_live_next_ai_prewarms_rewrite_before_confirm(self):
+        async def check(show, page):
+            rewrite = '接下来请一起回顾本季度的工作。'
+            await page.route('**/kunyu/api/programme/copy-assist',
+                             lambda route: route.fulfill(json={'text': rewrite}))
+            await show.click('#guideNext')
+            await expect(page.locator('#guideNextInput')).to_have_value('季度回顾串词')
+            async with page.expect_request(
+                lambda req: req.url.endswith('/fixed-cache/line') and
+                req.post_data_json == {'kind': 'advance', 'text': rewrite}, timeout=3000
+            ):
+                await show.click('[data-next-ai="talk"]')
+                await expect(page.locator('#guideNextInput')).to_have_value(rewrite)
+            await expect(page.locator('#guideNextDialog')).to_be_visible()
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.warmed_lines[0], {'kind': 'advance', 'text': '季度回顾串词'})
+
+        await self.matrix(check, owner='me', live=True, saved=True, sizes=[(1366, 768)])
 
     async def test_live_ack_double_click_finish_and_minutes(self):
         async def live(show, page):
