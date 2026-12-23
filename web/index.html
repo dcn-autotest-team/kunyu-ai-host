@@ -250,9 +250,10 @@
         body.stage-page .topline, body.stage-page .home-steps,
         body.stage-page #homeStartMeeting, body.stage-page #homeStartMeetingTop { display: none !important; }
         body.stage-page .page { max-width: none; padding: 0; min-height: 100svh; justify-content: center; }
-        /* 观众页进页时不闪待机封面/人物图，等真实舞台状态接管画面。 */
-        body.stage-page #videoEmpty { display: none !important; }
-        body.stage-page #videoFrame { background: #050506; }
+        /* 观众页进页时不闪待机封面/人物图，等真实舞台状态接管画面；
+           show_control=0 的独立舞台页（standalone-stage）仍保留待机封面与「开始连接」。 */
+        body.stage-page:not(.standalone-stage) #videoEmpty { display: none !important; }
+        body.stage-page:not(.standalone-stage) #videoFrame { background: #050506; }
         /* 显式观众页（带 rundown_id/session/viewer/role/director_screen）：待机封面铺满，不留首页控件条。 */
         body.audience-page .stage-card,
         body.audience-page .stage-card[data-connection="idle"] { --cover-controls-h: 0px; }
@@ -545,6 +546,9 @@
         }
         #videoEmpty .cover-fallback { bottom: var(--cover-controls-h, 56px); }
         .cover-slide.is-active { opacity: 1; z-index: 1; transform: none; }
+        /* 封面配置未落定前先不露出内置图，避免自定义封面（150 已配置）被内置图闪一下。 */
+        .cover-pending .cover-slide, .cover-pending .bs-cover-slide { opacity: 0 !important; transition: none !important; }
+        .cover-pending .cover-printed, .cover-pending .cover-dots { display: none !important; }
         .cover-slide.is-leaving { opacity: 1; z-index: 0; }
         /* 观众屏只看已选待机图，不需要操作说明或翻图控件。 */
         body.audience-standby #videoEmpty .cover-controls,
@@ -804,7 +808,7 @@
             opacity: 0; transition: opacity .18s ease;
         }
         .video-caption.show { opacity: 1; }
-        .video-caption { --vc-font: clamp(11px, .82vw, 13px); }
+        .video-caption { --vc-font: clamp(12px, .97vw, 14px); }
         .video-caption.caption-size-small { --vc-font: clamp(10px, .72vw, 11px); }
         .video-caption.caption-size-large { --vc-font: clamp(12px, .95vw, 15px); }
         .vc-line {
@@ -1879,7 +1883,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
-<script>try{var sp=new URLSearchParams(location.search);var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud)document.body.classList.add('audience-page');}}catch(_){}</script>
+<script>try{var sp=new URLSearchParams(location.search);var standaloneStage=sp.get('show_control')==='0';if(standaloneStage)document.body.classList.add('standalone-stage');var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud&&!standaloneStage)document.body.classList.add('audience-page');}}catch(_){}</script>
 <div class="topline"></div>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1973,7 +1977,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
                         </button>
                     </div>
 
-                    <div class="video-empty" id="videoEmpty" data-cover-host>
+                    <div class="video-empty cover-pending" id="videoEmpty" data-cover-host>
                         <div class="cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                         <div class="cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                         <div class="cover-slide" data-printed-entry style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
@@ -2148,6 +2152,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
 <dialog id="startMeetingDialog" class="start-dialog" tabindex="-1" aria-labelledby="startMeetingDialogTitle">
   <div class="start-dialog-head"><h2 id="startMeetingDialogTitle">开始会议</h2><button type="button" aria-label="关闭" onclick="document.getElementById('startMeetingDialog').close()">×</button></div>
   <div class="start-dialog-body">
+    <p id="startLoadingNote" class="start-live-note" hidden>正在确认会议状态…</p>
     <section id="startResumeMeeting" class="start-prepared" aria-labelledby="startResumeTitle" hidden>
       <h3 id="startResumeTitle">当前会议进行中</h3>
       <button type="button" class="start-new-btn" id="startResumeBtn">进入编导台<small id="startResumeHint">恢复当前进度</small></button>
@@ -2220,7 +2225,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
     <div class="bigscreen-main">
         <div class="bigscreen-video-wrap">
             <video id="bigscreenVideo" autoplay playsinline muted></video>
-            <div id="bigscreenEmpty" class="bigscreen-empty" style="display: none;" data-cover-host>
+            <div id="bigscreenEmpty" class="bigscreen-empty cover-pending" style="display: none;" data-cover-host>
                 <div class="bs-cover-slide is-active" style="background-image:url('assets/templates/stage-covers/cover-1.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-2.webp')"></div>
                 <div class="bs-cover-slide" style="background-image:url('assets/templates/stage-covers/cover-3.webp')"></div>
@@ -2936,21 +2941,28 @@ function linkPrintedEntry(slide) {
 
 // CSS 背景即便 404 或尚未解码也会淡入，导致原来的封面被空底色替掉。
 // 两个画面共用一份就绪状态。自定义首张可用之前保留内置轮播，不让坏图抢占画面。
-function prepareStageCovers(list, custom = false) {
+function prepareStageCovers(list, custom = false, onSettled) {
     if (!custom) stageCover.items = list;
     function refresh() {
         if (stageCover.items !== list) {
             if (!custom) return;  // 内置图迟到，不覆盖已启用的自定义列表。
             const first = list.findIndex(item => item.ready !== false);
-            if (!list[first]?.ready) return;
+            if (!list[first]?.ready) {
+                // 自定义图全部加载失败时保留已加载的内置轮播，只结束「配置加载中」遮蔽。
+                if (list.every(item => item.ready === false)) onSettled?.();
+                return;
+            }
             stageCover.items = list;
             stageCoverRender(list);
             stageCoverShow(first);
+            onSettled?.();
         }
         const available = list.some(item => item.ready);
+        const settled = list.every(item => item.ready !== undefined);
         const single = list.filter(item => item.ready !== false).length < 2;
         for (const surface of stageCover.surfaces) {
-            surface.host.querySelector('.cover-fallback').hidden = available;
+            // 还有图在解码时不闪品牌字占位；全部失败才兜底。
+            surface.host.querySelector('.cover-fallback').hidden = available || !settled;
             surface.host.querySelector('.cover-dots').hidden = single;
             surface.dots.forEach((dot, i) => {
                 dot.disabled = !list[i]?.ready;
@@ -3032,15 +3044,29 @@ function stageCoverSetPaused(paused) {
 }
 
 // 服务端保存过自定义轮播图时替换内置封面；接口不可用就保持内置三张。
+// 配置返回前用 .cover-pending 遮住内置图，避免有自定义封面的站点先闪一张内置图。
 function loadStageCoverConfig() {
-    fetch('/api/stage/covers', { cache: 'no-store' })
+    let done = false;
+    const settle = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        stageCover.surfaces.forEach((surface) => surface.host.classList.remove('cover-pending'));
+    };
+    const timer = setTimeout(settle, 1200);
+    const options = { cache: 'no-store' };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        options.signal = AbortSignal.timeout(1200);
+    }
+    fetch('/api/stage/covers', options)
         .then((res) => (res.ok ? res.json() : null))
         .then((payload) => {
+            if (done) return;
             const slides = (payload && payload.data && payload.data.slides) || [];
-            if (!slides.length) return;
-            prepareStageCovers(slides.map((slide) => ({ url: stageCoverUrl(slide.url) })), true);
+            if (!slides.length) { settle(); return; }
+            prepareStageCovers(slides.map((slide) => ({ url: stageCoverUrl(slide.url) })), true, settle);
         })
-        .catch(() => { /* 保留内置封面 */ });
+        .catch(settle);
 }
 
 // node 夹具会抽取本段脚本在最小 document 桩里执行，这里先做能力检测。
@@ -3061,6 +3087,7 @@ function initStageCovers() {
     if (!surfaces.length) return;
     stageCover.surfaces = surfaces;
     stageCover.ready = true;
+    surfaces.forEach((surface) => surface.host.classList.add('cover-pending'));
     prepareStageCovers(surfaces[0].slides.map((_, i) => ({ url: stageCoverAsset('builtin-' + (i + 1)) })));
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
     if (reduce && reduce.matches) stageCover.paused = true;
@@ -6943,6 +6970,23 @@ function consoleOutputSuffix() {
 }
 let startDialogLive = false;
 let startDialogResumePromise = null;
+let startDialogLoading = false;
+let startDialogLoadingTimer = 0;
+function showStartDialogLoading() {
+    clearTimeout(startDialogLoadingTimer);
+    startDialogLoading = true;
+    startDialogLoadingTimer = setTimeout(() => {
+        const note = document.getElementById('startLoadingNote');
+        if (startDialogLoading && note) note.hidden = false;
+    }, 150);
+}
+function hideStartDialogLoading() {
+    startDialogLoading = false;
+    clearTimeout(startDialogLoadingTimer);
+    startDialogLoadingTimer = 0;
+    const note = document.getElementById('startLoadingNote');
+    if (note) note.hidden = true;
+}
 function openStartDialog() {
     const dialog = document.getElementById('startMeetingDialog');
     if (!dialog) { void startNewMeeting(); return; }
@@ -6956,6 +7000,7 @@ function openStartDialog() {
     if (prepared) prepared.hidden = true;
     if (liveNote) liveNote.hidden = true;
     if (screenBtn) { screenBtn.hidden = true; screenBtn.onclick = null; }
+    hideStartDialogLoading();
     startDialogResumePromise = loadResumeMeeting();
     void loadStartPlans();
 }
@@ -6967,6 +7012,7 @@ async function loadResumeMeeting() {
     if (!box || !title || !btn || !hint) return;
     box.hidden = true;
     btn.onclick = null;
+    showStartDialogLoading();
     const newBtn = document.getElementById('startChoiceNew');
     const liveNote = document.getElementById('startLiveNote');
     const screenBtn = document.getElementById('startScreenBtn');
@@ -7053,6 +7099,7 @@ async function loadResumeMeeting() {
         open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
             '继续上次的准备', '继续上次编导台', draftNote);
     } catch (_) { if (newBtn) newBtn.hidden = false; /* 无网络时保留新建入口 */ }
+    finally { hideStartDialogLoading(); }
 }
 function shortPlanTime(value) {
     const d = new Date(value || '');
@@ -7130,7 +7177,13 @@ async function beginNewMeeting(seedPlan) {
         const ready = await closeActiveMeetingForNew();
         if (!ready) {
             const liveNote = document.getElementById('startLiveNote');
+            const newBtn = document.getElementById('startChoiceNew');
+            const prepared = document.getElementById('startPreparedSection');
             if (liveNote) liveNote.hidden = false;
+            if (newBtn) newBtn.hidden = true;
+            if (prepared) prepared.hidden = true;
+            startDialogLive = true;
+            await loadResumeMeeting();
             return;
         }
         let stores = {};
