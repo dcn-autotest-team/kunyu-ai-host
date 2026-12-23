@@ -179,5 +179,35 @@ class LiveActivityTest(unittest.TestCase):
             self.assertLess(time.perf_counter() - t0, 0.5)
 
 
+class SlowSupplyFallbackTest(unittest.TestCase):
+    def test_projected_underrun_uses_remaining_deficit(self):
+        from tts import omnitts
+        self.assertTrue(omnitts.projected_underrun(
+            0.53, produced_sec=3.0, expected_sec=63.0, buffer_sec=3.52))
+        self.assertFalse(omnitts.projected_underrun(
+            1.35, produced_sec=3.0, expected_sec=63.0, buffer_sec=3.52))
+        self.assertFalse(omnitts.projected_underrun(
+            0.53, produced_sec=4.0, expected_sec=6.2, buffer_sec=3.52))
+
+    def test_slow_stream_degrades_before_first_sound(self):
+        from unittest import mock
+        from tts import omnitts
+        from tests.test_omnitts_buffer import TimedResponse, _make, _pcm, _ramp
+
+        tts, parent, calls = _make(prebuffer_sec=1.5)
+        samples = _ramp(16000)  # 1.0 s @16k per chunk, 1.5 s apart => ~0.67x
+        res = TimedResponse([_pcm(samples), _pcm(samples)], delay=1.5)
+        with mock.patch("tts.omnitts.requests.post", return_value=res), \
+                mock.patch.object(omnitts, "RENDER_LEAD_SEC", 0.0), \
+                mock.patch.object(omnitts.voice_switch, "get_gate") as get_gate:
+            get_gate.return_value.allow.return_value = True
+            tts.txt_to_audio(("长" * 310, {}))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "长" * 310)
+        # 首声前降级：主链不能留下孤立 start/end 或已送帧。
+        self.assertEqual(parent.frames, [])
+        self.assertTrue(res.closed)
+
+
 if __name__ == "__main__":
     unittest.main()

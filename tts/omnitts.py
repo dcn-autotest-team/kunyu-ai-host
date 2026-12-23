@@ -118,6 +118,32 @@ ADAPTIVE_SLOW_RATE = max(0.0, float(
 # 在基础预缓冲之上再加这段 lead；0 = 关（旧行为）。
 RENDER_LEAD_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_RENDER_LEAD_SEC", "0") or 0))
+# 慢供给降级：首声前实测供给低于实时且预计会欠载时，不继续硬播，转既有
+# 兜底链（Kuntai/SenseTime/Edge，换音色仍受 voice_switch gate 约束）。
+SLOW_FALLBACK_ENABLED = os.getenv(
+    "OMNI_TTS_SLOW_FALLBACK", "1").strip().lower() not in ("", "0", "false", "off", "no")
+SLOW_FALLBACK_RATE = max(0.0, float(
+    os.getenv("OMNI_TTS_SLOW_FALLBACK_RATE", "1.0") or 1.0))
+SLOW_FALLBACK_MARGIN = max(0.0, float(
+    os.getenv("OMNI_TTS_SLOW_FALLBACK_MARGIN", "1.0") or 1.0))
+
+
+class SlowSupplyFallback(RuntimeError):
+    """8002 首声前供给低于实时且预计欠载，交由外层降级。"""
+
+
+def projected_underrun(rate, produced_sec: float, expected_sec: float,
+                       buffer_sec: float, margin: float = 1.0) -> bool:
+    """供给侧预测：慢于实时且剩余音频缺口超过当前预缓冲。"""
+    try:
+        rate = float(rate) if rate is not None else None
+    except (TypeError, ValueError):
+        return False
+    if rate is None or rate >= SLOW_FALLBACK_RATE:
+        return False
+    remaining = max(0.0, float(expected_sec or 0.0) - float(produced_sec or 0.0))
+    need = remaining * max(0.0, 1.0 - rate) / max(rate, 1e-6)
+    return need > max(0.0, float(buffer_sec or 0.0)) * max(0.0, float(margin))
 
 
 def long_stream_prebuffer_extra(text: str) -> float:
@@ -415,6 +441,7 @@ class OmniTTS(BaseTTS):
         self._omni_spoke = False
         self._omni_peak = 0.0
         self._omni_zero_blocks = 0
+        slow_fallback = None
         try:
             self.stream_tts(
                 self._synthesize(
@@ -427,6 +454,11 @@ class OmniTTS(BaseTTS):
                 ),
                 msg,
             )
+        except SlowSupplyFallback as exc:
+            slow_fallback = str(exc)
+            self._omni_failed = True
+            logger.warning("OmniTTS slow supply (%s); degrading before first sound",
+                           slow_fallback)
         except Exception:
             # 解码/下游异常也要进兜底判定，不能把整句静音吞掉。
             # 但网络层异常已经在 _synthesize 里被捕获置 _omni_failed，
@@ -461,6 +493,14 @@ class OmniTTS(BaseTTS):
                 # 一帧未送且没失败：首声前被插话/换会话打断。不是静音故障，
                 # 不报错、不冷却兜底（否则后续句会被错误降级）。
                 logger.info("OmniTTS interrupted before first sound; nothing played")
+            return
+        if slow_fallback is not None:
+            if self.state != State.RUNNING:
+                return
+            if self._omni_spoke:
+                return
+            tts_status.mark_error("8002 供给低于实时（%s），已触发降级" % slow_fallback)
+            self._use_fallback(msg)
             return
         # 服务失败后冷却 60s，期间不再让每句都付一次超时。
         self._omni_down_until = time.time() + FAILOVER_COOLDOWN
@@ -934,6 +974,18 @@ class OmniTTS(BaseTTS):
                         target_sec = adaptive_prebuffer_target(
                             base_prebuffer, rate_est, produced_sec, expected_sec)
                         target_samples = int(target_sec * 16000)
+                        if (SLOW_FALLBACK_ENABLED and buf is not None
+                                and writer.first_at is None
+                                and projected_underrun(
+                                    rate_est, produced_sec,
+                                    min(expected_sec,
+                                        0.22 * max(1, len(text)) + 1.0),
+                                    base_prebuffer, SLOW_FALLBACK_MARGIN)):
+                            logger.warning(
+                                "OmniTTS slow supply %.2fx before first sound "
+                                "(produced=%.2fs, buffer=%.2fs); fallback",
+                                rate_est, produced_sec, base_prebuffer)
+                            raise SlowSupplyFallback("%.2fx" % rate_est)
                     # Start the first picture as soon as the first cut is available,
                     # before the prebuffer flush.  The flush can otherwise win the
                     # race and the preview is never called.
@@ -967,6 +1019,17 @@ class OmniTTS(BaseTTS):
                         flush_buffer("wait")
                     continue
                 writer.write(block)
+        except SlowSupplyFallback:
+            buf = None
+            if writer.started:
+                writer.finish()
+                log_done(" (slow supply)")
+                return
+            try:
+                audio_stream.close()
+            except Exception:
+                pass
+            raise
         except Exception:
             # 解码/生成器异常：已出声就不整句重播，剩下的缓冲先补出去再结束；
             # 首声前失败则丢弃缓冲，交给上层既有兜底（此时没有已说过的音频）。
