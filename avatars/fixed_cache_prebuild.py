@@ -57,11 +57,14 @@ try:  # imported as ``avatars.fixed_cache_prebuild`` in the app
         _env_max_clips,
         load_env,
         _audio_from_tts,
+        build_segment_clips,
         clip_build_lock,
         idle_guard,
         render_mp4,
     )
-    from avatars.fixed_cache_store import ClipStore, normalize_text
+    from avatars.fixed_cache_store import (
+        ClipStore, normalize_text, segment_texts,
+    )
 except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_build import (  # type: ignore[no-redef]
         DEFAULT_MAX_BYTES,
@@ -70,11 +73,14 @@ except ImportError:  # direct script/test import from the avatars directory
         _env_max_clips,
         load_env,
         _audio_from_tts,
+        build_segment_clips,
         clip_build_lock,
         idle_guard,
         render_mp4,
     )
-    from fixed_cache_store import ClipStore, normalize_text  # type: ignore[no-redef]
+    from fixed_cache_store import (  # type: ignore[no-redef]
+        ClipStore, normalize_text, segment_texts,
+    )
 
 DEFAULT_BASELINE = "tests/baseline/20261205_qwen4_f03/e2e.json"
 # host_actions kinds that are real spoken lines; yield/interrupt are bookkeeping.
@@ -111,6 +117,8 @@ def load_sources(*, source: str = "cache", avatar_id: str | None = None,
             try:
                 meta = json.loads((d / "meta.json").read_text("utf-8"))
             except Exception:
+                continue
+            if meta.get("segment"):
                 continue
             if avatar_id and str(meta.get("avatar_id") or "") != avatar_id:
                 continue
@@ -206,25 +214,32 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
                 guard_fn(app_url, allow_unknown)
             t0 = time.perf_counter()
             try:
-                audio = synth_fn(text)
-                if audio_only:
-                    clip = store.write(
-                        kind=kind, text=text, avatar_id=avatar_id,
-                        voice=voice, tts_engine=tts_engine, audio16k=audio,
-                        mp4_bytes=None, audio_only=True,
-                        build_ms={"total_ms": round(
-                            (time.perf_counter() - t0) * 1000, 1)},
-                        force=force)
+                segments = segment_texts(text) if audio_only else []
+                if audio_only and segments:
+                    clip, _, _, _ = build_segment_clips(
+                        store, text, kind=kind, avatar_id=avatar_id,
+                        voice=voice, tts_engine=tts_engine, audio_only=True,
+                        synth_fn=synth_fn, replace=force)
                 else:
-                    mp4, render_s = render_fn(audio)
-                    clip = store.write(
-                        kind=kind, text=text, avatar_id=avatar_id,
-                        voice=voice, tts_engine=tts_engine, audio16k=audio,
-                        mp4_bytes=mp4,
-                        build_ms={"total_ms": round(
-                            (time.perf_counter() - t0) * 1000, 1),
-                            "render_ms": round(render_s * 1000, 1)},
-                        force=force)
+                    audio = synth_fn(text)
+                    if audio_only:
+                        clip = store.write(
+                            kind=kind, text=text, avatar_id=avatar_id,
+                            voice=voice, tts_engine=tts_engine, audio16k=audio,
+                            mp4_bytes=None, audio_only=True,
+                            build_ms={"total_ms": round(
+                                (time.perf_counter() - t0) * 1000, 1)},
+                            force=force)
+                    else:
+                        mp4, render_s = render_fn(audio)
+                        clip = store.write(
+                            kind=kind, text=text, avatar_id=avatar_id,
+                            voice=voice, tts_engine=tts_engine, audio16k=audio,
+                            mp4_bytes=mp4,
+                            build_ms={"total_ms": round(
+                                (time.perf_counter() - t0) * 1000, 1),
+                                "render_ms": round(render_s * 1000, 1)},
+                            force=force)
             except Exception as exc:  # noqa: BLE001 - report and continue
                 result["failed"].append({"kind": kind, "text": text,
                                          "error": f"{type(exc).__name__}: {exc}"[:300]})

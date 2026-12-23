@@ -22,6 +22,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -44,6 +45,40 @@ except (TypeError, ValueError):
 if FPS not in (25, 30):
     FPS = 25
 CHUNK = 320  # 20 ms @16k, same as BaseAvatar/opt.fps=50
+_SENTENCE_RE = re.compile(r"[^。！？!?；;\n]+(?:[。！？!?；;]+[\"'”’」』）)\]]*)?")
+
+
+def segment_min_chars() -> int:
+    """Minimum normalized characters before a line is split into sentence clips."""
+    try:
+        return max(1, int(os.getenv("HOST_FIXED_CACHE_SEGMENT_MIN_CHARS", "60")))
+    except (TypeError, ValueError):
+        return 60
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split scripted text at sentence punctuation without dropping words.
+
+    The original full text remains the parent cache key; each returned sentence
+    is only a child cache key, synthesized with the same voice and joined back
+    into one playback sequence.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    parts = [m.group(0).strip() for m in _SENTENCE_RE.finditer(raw)]
+    parts = [part for part in parts if part]
+    return parts or [raw]
+
+
+def segment_texts(text: str, *, min_chars: int | None = None) -> list[str]:
+    """Return sentence children for a long line, or [] for short/unsplit text."""
+    raw = str(text or "").strip()
+    threshold = segment_min_chars() if min_chars is None else max(1, int(min_chars))
+    if len(raw) < threshold:
+        return []
+    parts = split_sentences(raw)
+    return parts if len(parts) >= 2 else []
 
 
 def normalize_text(text: str) -> str:
@@ -57,7 +92,7 @@ def text_sha256(text: str) -> str:
 
 def clip_key(*, kind: str, text: str, avatar_id: str, voice: str,
              tts_engine: str = "omnitts", pipeline: str = PIPELINE_VERSION,
-             audio_only: bool = False) -> str:
+             audio_only: bool = False, segment: bool = False) -> str:
     payload = {
         "schema": SCHEMA,
         "pipeline": pipeline,
@@ -69,11 +104,12 @@ def clip_key(*, kind: str, text: str, avatar_id: str, voice: str,
         "sample_rate": SAMPLE_RATE,
         "fps": FPS,
     }
-    # A/V keys stay byte-identical to existing clips; audio-only clips live
-    # beside them under their own key so switching presenters never reuses a
-    # frozen picture for native lip-sync playback.
+    # A/V keys stay byte-identical to existing clips; audio-only clips and
+    # sentence children live beside them under their own keys.
     if audio_only:
         payload["audio_only"] = True
+    if segment:
+        payload["segment"] = True
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(blob).hexdigest()[:20]
 
@@ -110,6 +146,7 @@ class ClipMeta:
     build_ms: dict
     source_wav: Optional[str] = None
     audio_only: bool = False
+    segment: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -190,6 +227,8 @@ class ClipStore:
                     or meta.avatar_id != avatar_id or meta.sample_rate != SAMPLE_RATE
                     or meta.fps != FPS):
                 continue
+            if meta.segment:
+                continue
             if not (meta_path.parent / "audio16k.wav").is_file():
                 continue
             if not meta.audio_only and not (meta_path.parent / "video.mp4").is_file():
@@ -200,10 +239,11 @@ class ClipStore:
     def lookup(self, *, kind: str, text: str, avatar_id: str, voice: str,
                tts_engine: str = "omnitts",
                check_video: bool = False,
-               audio_only: bool = False) -> Optional[CachedClip]:
+               audio_only: bool = False,
+               segment: bool = False) -> Optional[CachedClip]:
         key = clip_key(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
                        tts_engine=tts_engine, pipeline=self.pipeline,
-                       audio_only=audio_only)
+                       audio_only=audio_only, segment=segment)
         d = self.path_for(avatar_id, key)
         meta_path = d / "meta.json"
         if not meta_path.is_file():
@@ -217,6 +257,7 @@ class ClipStore:
                     or meta.tts_engine != tts_engine
                     or meta.sample_rate != SAMPLE_RATE or meta.fps != FPS
                     or bool(meta.audio_only) != bool(audio_only)
+                    or bool(meta.segment) != bool(segment)
                     or meta.text_sha256 != text_sha256(text)):
                 return None
             if not clip.audio_path.is_file():
@@ -260,15 +301,16 @@ class ClipStore:
               tts_engine: str = "omnitts",
               build_ms: Optional[dict] = None, source_wav: Optional[str] = None,
               force: bool = False, verify_video: bool = True,
-              audio_only: bool = False) -> CachedClip:
+              audio_only: bool = False, segment: bool = False) -> CachedClip:
         key = clip_key(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
                        tts_engine=tts_engine, pipeline=self.pipeline,
-                       audio_only=audio_only)
+                       audio_only=audio_only, segment=segment)
         final_dir = self.path_for(avatar_id, key)
         if final_dir.exists() and not force:
             existing = self.lookup(kind=kind, text=text, avatar_id=avatar_id,
                                    voice=voice, tts_engine=tts_engine,
-                                   check_video=verify_video, audio_only=audio_only)
+                                   check_video=verify_video, audio_only=audio_only,
+                                   segment=segment)
             if existing is not None:
                 return existing
         audio16k = np.asarray(audio16k, dtype=np.float32).reshape(-1)
@@ -303,7 +345,7 @@ class ClipStore:
                 audio_sha256=_sha256_file(audio_path),
                 video_sha256=video_sha,
                 built_at=time.time(), build_ms=dict(build_ms or {}),
-                source_wav=source_wav, audio_only=audio_only,
+                source_wav=source_wav, audio_only=audio_only, segment=segment,
             )
             (tmp_dir / "meta.json").write_text(
                 json.dumps(meta.to_dict(), ensure_ascii=False, indent=2), "utf-8")
@@ -315,7 +357,8 @@ class ClipStore:
                         existing = self.lookup(kind=kind, text=text,
                                                avatar_id=avatar_id, voice=voice,
                                                tts_engine=tts_engine,
-                                               audio_only=audio_only)
+                                               audio_only=audio_only,
+                                               segment=segment)
                         if existing is None:
                             raise RuntimeError("cache dir appeared concurrently but is invalid")
                         return existing

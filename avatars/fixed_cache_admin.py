@@ -75,7 +75,7 @@ class _Job:
     """One prewarm batch. Fields survive until a newer job replaces the key."""
 
     def __init__(self, *, avatar_id: str, voice: str, kinds: tuple, cache_dir: str,
-                 total: int, force: bool):
+                 total: int, force: bool, audio_only: bool = False):
         self.task_id = uuid.uuid4().hex[:12]
         self.avatar_id = avatar_id
         self.voice = voice
@@ -83,6 +83,7 @@ class _Job:
         self.cache_dir = cache_dir
         self.total = total
         self.force = bool(force)
+        self.audio_only = bool(audio_only)
         self.state = "running"
         self.phase = "synthesizing"
         self.built = 0
@@ -158,6 +159,7 @@ class _Job:
                 "started_at": self.started_at,
                 "finished_at": self.finished_at,
                 "already_running": bool(already_running),
+                "audio_only": self.audio_only,
             }
 
 
@@ -168,9 +170,10 @@ class PrewarmService:
         self._lock = threading.Lock()
         self._jobs: Dict[tuple, _Job] = {}
 
-    def _job_for(self, avatar_id: str, voice: str) -> Optional[_Job]:
+    def _job_for(self, avatar_id: str, voice: str,
+                 audio_only: bool = False) -> Optional[_Job]:
         with self._lock:
-            return self._jobs.get((avatar_id, voice))
+            return self._jobs.get((avatar_id, voice, bool(audio_only)))
 
     def status(self, *, avatar_id: str, voice: str, kinds: tuple,
                cache_dir: Optional[str] = None,
@@ -203,7 +206,7 @@ class PrewarmService:
             state = "empty"
         else:
             state = "partial"
-        job = self._job_for(avatar_id, voice)
+        job = self._job_for(avatar_id, voice, bool(prefer_audio_only))
         job_info = job.snapshot() if job is not None else None
         running = bool(job is not None and job.state == "running")
         result = {
@@ -255,7 +258,7 @@ class PrewarmService:
         snapshot immediately; ``already_running`` is True for a second trigger.
         """
         cache_dir = cache_dir or _default_cache_dir()
-        key = (avatar_id, voice)
+        key = (avatar_id, voice, bool(audio_only))
         with self._lock:
             job = self._jobs.get(key)
             if job is not None and job.state == "running":
@@ -267,7 +270,8 @@ class PrewarmService:
                     oldest = min(finished, key=lambda kv: kv[1].started_at)[0]
                     self._jobs.pop(oldest, None)
             job = _Job(avatar_id=avatar_id, voice=voice, kinds=kinds,
-                       cache_dir=cache_dir, total=len(items), force=force)
+                       cache_dir=cache_dir, total=len(items), force=force,
+                       audio_only=audio_only)
             self._jobs[key] = job
         thread = threading.Thread(
             target=self._run, name="fixed-cache-prewarm-%s" % job.task_id,

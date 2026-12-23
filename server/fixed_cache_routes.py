@@ -117,9 +117,20 @@ def _fixed_cache_presenter(request: web.Request) -> str:
         return ""
 
 
-def _fixed_cache_audio_only(request: web.Request) -> bool:
+def _fixed_cache_audio_only(request: web.Request, avatar_id=None) -> bool:
     from avatars.fixed_cache_player import AUDIO_ONLY_PRESENTERS
-    return _fixed_cache_presenter(request) in AUDIO_ONLY_PRESENTERS
+    if _fixed_cache_presenter(request) not in AUDIO_ONLY_PRESENTERS:
+        return False
+    if avatar_id is None:
+        return True
+    live_opt = _live_session_opt(request)
+    if live_opt is not None:
+        stage_avatar = str(getattr(live_opt, "avatar_id", "") or "").strip()
+    else:
+        stage_avatar = str(_fixed_cache_opt(request, "avatar_id", "") or "").strip()
+    if not stage_avatar:
+        return False
+    return str(avatar_id).strip() == stage_avatar
 
 
 def _fixed_cache_kinds() -> tuple:
@@ -211,7 +222,7 @@ async def show_fixed_cache_get(request: web.Request) -> web.Response:
             service.status, avatar_id=avatar_id, voice=voice,
             kinds=_fixed_cache_kinds(), cache_dir=_fixed_cache_dir(),
             tts_engine=_fixed_cache_engine(request),
-            prefer_audio_only=_fixed_cache_audio_only(request))
+            prefer_audio_only=_fixed_cache_audio_only(request, avatar_id))
     except Exception:  # noqa: BLE001 - 只读扫描失败也要给可见错误
         logger.exception("[FixedCache] status failed avatar=%s voice=%s",
                          avatar_id, voice)
@@ -248,25 +259,33 @@ async def show_fixed_cache_line_post(request: web.Request) -> web.Response:
     from avatars import fixed_cache_build as build
     from avatars.fixed_cache_store import ClipStore
     store = ClipStore(runtime.get("cache_dir") or _fixed_cache_dir())
-    audio_only = _fixed_cache_audio_only(request)
+    audio_only = _fixed_cache_audio_only(request, avatar_id)
     cancel_event = threading.Event()
+    task = asyncio.create_task(asyncio.to_thread(
+        build.build_async, store, text.strip(), kind, avatar_id, voice,
+        _fixed_cache_engine(request),
+        tts_server=runtime.get("tts_server") or str(
+            _fixed_cache_opt(request, "TTS_SERVER", "")
+            or os.getenv("TTS_SERVER", "http://127.0.0.1:8002")),
+        render_url=runtime.get("render_url") or str(
+            _fixed_cache_opt(request, "render_url", "")
+            or os.getenv("RENDER_URL", "http://127.0.0.1:18830")),
+        language=runtime.get("language") or "Auto",
+        task_type=runtime.get("task_type") or "Base",
+        initial_frames=int(runtime.get("initial_frames") or 8),
+        allow_live=True, audio_only=audio_only, interactive=True,
+        cancel_event=cancel_event))
     try:
-        result = await asyncio.to_thread(
-            build.build_async, store, text.strip(), kind, avatar_id, voice,
-            _fixed_cache_engine(request),
-            tts_server=runtime.get("tts_server") or str(
-                _fixed_cache_opt(request, "TTS_SERVER", "")
-                or os.getenv("TTS_SERVER", "http://127.0.0.1:8002")),
-            render_url=runtime.get("render_url") or str(
-                _fixed_cache_opt(request, "render_url", "")
-                or os.getenv("RENDER_URL", "http://127.0.0.1:18830")),
-            language=runtime.get("language") or "Auto",
-            task_type=runtime.get("task_type") or "Base",
-            initial_frames=int(runtime.get("initial_frames") or 8),
-            allow_live=True, audio_only=audio_only, interactive=True,
-            cancel_event=cancel_event)
+        while not task.done():
+            transport = request.transport
+            if transport is not None and transport.is_closing():
+                cancel_event.set()
+                break
+            await asyncio.wait({task}, timeout=0.25)
+        result = await task
     except asyncio.CancelledError:
         cancel_event.set()
+        task.cancel()
         raise
     return _no_store({"code": 0, "data": result})
 
@@ -310,7 +329,7 @@ async def show_fixed_cache_prewarm_post(request: web.Request) -> web.Response:
         cache_dir=runtime["cache_dir"], tts_engine=_fixed_cache_engine(request),
         synth_fn=runtime["synth_fn"], render_fn=runtime["render_fn"],
         guard_fn=_fixed_cache_guard, force=force,
-        audio_only=_fixed_cache_audio_only(request),
+        audio_only=_fixed_cache_audio_only(request, avatar_id),
         app_url=os.getenv("HOST_SERVER_URL", "https://127.0.0.1:8010"))
     return _no_store({"code": 0, "data": started}, 202)
 

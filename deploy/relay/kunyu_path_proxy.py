@@ -315,9 +315,9 @@ def text_cache_control(content_type, query, status=200):
 
 def stream_cache_control(resp_headers, is_tts, upstream_path, status=200):
     """Pass-through cache policy: the app's own, or a short static one."""
-    value = _header_lookup(resp_headers, "cache-control")
     if int(status or 0) >= 400:
-        return value or "no-store"
+        return "no-store"
+    value = _header_lookup(resp_headers, "cache-control")
     if not value and not is_tts and upstream_path.startswith(STATIC_CACHE_PREFIXES):
         return "public, max-age=%d" % STATIC_CACHE_MAX_AGE
     return value
@@ -694,12 +694,16 @@ class Handler(BaseHTTPRequestHandler):
     def _send_stream(self, resp, resp_headers, is_tts, upstream_path):
         cfg = self.config
         status, reason = resp.status, resp.reason
+        error = int(status or 0) >= 400
         length = _header_lookup(resp_headers, "content-length")
-        has_cache_control = bool(_header_lookup(resp_headers, "cache-control"))
+        has_cache_control = (not error
+                             and bool(_header_lookup(resp_headers, "cache-control")))
         self.send_response(status, reason)
         for key, value in resp_headers:
             lower = key.lower()
             if lower in ("content-length", "connection", "transfer-encoding", "content-encoding"):
+                continue
+            if error and lower in ("cache-control", "expires", "etag", "last-modified"):
                 continue
             if lower == "location":
                 prefix = cfg.tts_prefix if is_tts else cfg.prefix
@@ -709,7 +713,9 @@ class Handler(BaseHTTPRequestHandler):
                     "Path=/,", "Path=" + cfg.prefix + "/,"
                 )
             self.send_header(key, value)
-        if not has_cache_control:
+        if error:
+            self.send_header("Cache-Control", "no-store")
+        elif not has_cache_control:
             value = stream_cache_control(resp_headers, is_tts, upstream_path, status)
             if value:
                 self.send_header("Cache-Control", value)

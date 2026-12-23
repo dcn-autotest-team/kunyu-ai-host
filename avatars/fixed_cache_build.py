@@ -32,11 +32,11 @@ from pathlib import Path
 
 try:  # imported as ``avatars.fixed_cache_build`` in the app
     from avatars.fixed_cache_store import (
-        ClipStore, SAMPLE_RATE, clip_key, normalize_text,
+        ClipStore, SAMPLE_RATE, clip_key, normalize_text, segment_texts,
     )
 except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_store import (  # type: ignore[no-redef]
-        ClipStore, SAMPLE_RATE, clip_key, normalize_text,
+        ClipStore, SAMPLE_RATE, clip_key, normalize_text, segment_texts,
     )
 
 
@@ -52,15 +52,17 @@ _BUILD_SCOPES: dict = {}
 
 @contextlib.contextmanager
 def clip_build_lock(store, *, kind: str, text: str, avatar_id: str, voice: str,
-                    tts_engine: str = "omnitts", audio_only: bool = False):
+                    tts_engine: str = "omnitts", audio_only: bool = False,
+                    segment: bool = False):
     """Serialize one cache key across interactive and batch builders."""
     key = (str(store.root), clip_key(
         kind=kind, text=text, avatar_id=avatar_id, voice=voice,
-        tts_engine=tts_engine, pipeline=store.pipeline, audio_only=audio_only))
+        tts_engine=tts_engine, pipeline=store.pipeline, audio_only=audio_only,
+        segment=segment))
     with _BUILD_LOCKS_GUARD:
         lock = _BUILD_LOCKS.get(key)
         if lock is None:
-            lock = threading.Lock()
+            lock = threading.RLock()
             _BUILD_LOCKS[key] = lock
     lock.acquire()
     try:
@@ -318,6 +320,333 @@ def main(argv=None) -> int:
     return 0
 
 
+# ── sentence-level sub-cache for long scripted lines ─────────────────────────
+_SEGMENT_JOBS_GUARD = threading.Lock()
+_SEGMENT_JOBS: dict = {}
+
+
+class _CancelLink:
+    """Treat several cancellation events as one for synth_tts checks."""
+
+    def __init__(self, *events):
+        self.events = [event for event in events if event is not None]
+
+    def is_set(self) -> bool:
+        return any(event.is_set() for event in self.events)
+
+
+def _segment_job_key(store, text: str, kind: str, avatar_id: str, voice: str,
+                     tts_engine: str, audio_only: bool) -> tuple:
+    return (str(store.root), kind, normalize_text(text), avatar_id, voice,
+            tts_engine, bool(audio_only))
+
+
+def _segment_scope(store, kind: str, avatar_id: str, voice: str,
+                   tts_engine: str, audio_only: bool) -> tuple:
+    return (str(store.root), kind, avatar_id, voice, tts_engine, bool(audio_only))
+
+
+def _segment_lookup(store, seg_text: str, *, kind: str, avatar_id: str,
+                    voice: str, tts_engine: str, audio_only: bool):
+    return store.lookup(kind=kind, text=seg_text, avatar_id=avatar_id,
+                        voice=voice, tts_engine=tts_engine,
+                        check_video=False, audio_only=audio_only,
+                        segment=True)
+
+
+def _ensure_segment_clip(store, seg_text: str, *, kind: str, avatar_id: str,
+                         voice: str, tts_engine: str, audio_only: bool,
+                         synth_fn, replace: bool = False):
+    """Return (clip, built, build_ms) for one sentence child."""
+    with clip_build_lock(store, kind=kind, text=seg_text,
+                         avatar_id=avatar_id, voice=voice,
+                         tts_engine=tts_engine, audio_only=audio_only,
+                         segment=True):
+        existing = _segment_lookup(
+            store, seg_text, kind=kind, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio_only=audio_only)
+        if existing is not None and not replace:
+            return existing, False, {}
+        t0 = time.perf_counter()
+        audio = synth_fn(seg_text)
+        ms = {"tts_ms": round((time.perf_counter() - t0) * 1000, 1)}
+        clip = store.write(
+            kind=kind, text=seg_text, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio16k=audio, mp4_bytes=None,
+            audio_only=audio_only, build_ms=ms, force=replace, segment=True)
+        return clip, True, ms
+
+
+def _assemble_full_clip(store, segments: list[str], *, text: str, kind: str,
+                        avatar_id: str, voice: str, tts_engine: str,
+                        audio_only: bool, replace: bool = False,
+                        build_ms: dict | None = None):
+    """Concatenate sentence children into the normal parent clip."""
+    with clip_build_lock(store, kind=kind, text=text, avatar_id=avatar_id,
+                         voice=voice, tts_engine=tts_engine,
+                         audio_only=audio_only):
+        existing = store.lookup(
+            kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, check_video=False, audio_only=audio_only)
+        if existing is not None and not replace:
+            return existing, False
+        clips = []
+        for seg_text in segments:
+            clip = _segment_lookup(
+                store, seg_text, kind=kind, avatar_id=avatar_id, voice=voice,
+                tts_engine=tts_engine, audio_only=audio_only)
+            if clip is None:
+                raise RuntimeError("sentence cache incomplete")
+            clips.append(clip)
+        import numpy as np
+        audio = np.concatenate([clip.read_audio() for clip in clips]).astype(
+            np.float32)
+        clip = store.write(
+            kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio16k=audio, mp4_bytes=None,
+            audio_only=audio_only, build_ms=dict(build_ms or {}),
+            force=replace)
+        return clip, True
+
+
+def build_segment_clips(store, text: str, *, kind: str, avatar_id: str,
+                        voice: str, tts_engine: str = "omnitts",
+                        audio_only: bool = True, synth_fn, replace: bool = False):
+    """Build any missing sentence children, then concatenate the parent clip.
+
+    Each child is written as soon as its TTS finishes, so a player can start
+    the first sentence while later sentences are still being synthesized.
+    """
+    segments = segment_texts(text)
+    if not segments:
+        raise ValueError("text is too short or has no sentence boundary")
+    t0 = time.perf_counter()
+    built_count = 0
+    tts_ms = 0.0
+    for seg_text in segments:
+        _, built, ms = _ensure_segment_clip(
+            store, seg_text, kind=kind, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio_only=audio_only,
+            synth_fn=synth_fn, replace=replace)
+        if built:
+            built_count += 1
+            tts_ms += float(ms.get("tts_ms") or 0.0)
+    build_ms = {"total_ms": round((time.perf_counter() - t0) * 1000, 1),
+                "tts_ms": round(tts_ms, 1),
+                "segments": len(segments), "segments_built": built_count}
+    clip, assembled = _assemble_full_clip(
+        store, segments, text=text, kind=kind, avatar_id=avatar_id,
+        voice=voice, tts_engine=tts_engine, audio_only=audio_only,
+        replace=replace, build_ms=build_ms)
+    return clip, segments, built_count, assembled
+
+
+def _cleanup_segment_job(job: dict) -> None:
+    job["first_event"].set()
+    with _SEGMENT_JOBS_GUARD:
+        if _SEGMENT_JOBS.get(job["key"]) is job:
+            _SEGMENT_JOBS.pop(job["key"], None)
+        current = _BUILD_SCOPES.get(job["scope"])
+        if current is not None and current[0] == job["key"] and current[1] is job["cancel"]:
+            _BUILD_SCOPES.pop(job["scope"], None)
+
+
+def _segment_background(job: dict, store, text: str, kind: str,
+                        avatar_id: str, voice: str, tts_engine: str, *,
+                        tts_server: str, language: str, task_type: str,
+                        initial_frames: int, allow_live: bool, app_url: str,
+                        max_bytes: int, max_clips: int) -> None:
+    import logging
+    log = logging.getLogger("fixed-cache")
+    cancel = job["cancel"]
+    segments = job["segments"]
+    try:
+        def synth(seg_text: str):
+            return _audio_from_tts(
+                seg_text, tts_server, voice, language, task_type,
+                initial_frames, str(store.root), cancel_event=cancel)
+
+        for seg_text in segments:
+            if cancel.is_set():
+                raise BuildCancelled("superseded")
+            if not allow_live:
+                idle_guard(app_url, allow_unknown=False)
+            _ensure_segment_clip(
+                store, seg_text, kind=kind, avatar_id=avatar_id, voice=voice,
+                tts_engine=tts_engine, audio_only=True,
+                synth_fn=synth, replace=False)
+            ready = sum(1 for seg in segments if _segment_lookup(
+                store, seg, kind=kind, avatar_id=avatar_id, voice=voice,
+                tts_engine=tts_engine, audio_only=True) is not None)
+            job["ready"] = ready
+        if cancel.is_set():
+            raise BuildCancelled("superseded")
+        full, _ = _assemble_full_clip(
+            store, segments, text=text, kind=kind, avatar_id=avatar_id,
+            voice=voice, tts_engine=tts_engine, audio_only=True,
+            build_ms={"total_ms": round(
+                (time.perf_counter() - job["started"]) * 1000, 1),
+                "segments": len(segments)})
+        pruned = store.prune(max_bytes=max_bytes, max_clips=max_clips)
+        job["full"] = str(full.dir)
+        job["prune"] = pruned
+        job["state"] = "done"
+        log.info("fixed cache segmented kind=%s key=%s segments=%d dir=%s",
+                 kind, full.meta.key, len(segments), full.dir)
+    except BuildCancelled:
+        job["state"] = "cancelled"
+    except SystemExit as exc:
+        job["state"] = "failed"
+        job["error"] = str(exc)[:300]
+    except Exception as exc:
+        job["state"] = "failed"
+        job["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        log.warning("fixed cache segmented warm skipped (%s): %s", kind, exc)
+    finally:
+        _cleanup_segment_job(job)
+
+
+def _segment_snapshot(job: dict) -> dict:
+    return {
+        "status": "partial" if job["state"] == "building" else job["state"],
+        "audio_only": True,
+        "first_ready": bool(job["first_ready"]),
+        "segments_total": len(job["segments"]),
+        "segments_ready": int(job["ready"]),
+        "dir": job.get("first_dir"),
+        "full_dir": job.get("full"),
+    }
+
+
+def _build_segmented_async(store, text: str, kind: str, avatar_id: str,
+                           voice: str, tts_engine: str, *, segments: list[str],
+                           tts_server: str, render_url: str, app_url: str,
+                           language: str, task_type: str,
+                           initial_frames: int, replace: bool,
+                           max_bytes: int, max_clips: int, allow_live: bool,
+                           interactive: bool,
+                           cancel_event: "threading.Event | None") -> dict:
+    """First sentence first, remaining sentences in a background thread."""
+    import logging
+    log = logging.getLogger("fixed-cache")
+    # Full parent hit (including an existing A/V clip playable behind Xiaotai).
+    existing = store.lookup(
+        kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+        tts_engine=tts_engine, check_video=False, audio_only=True)
+    if existing is None and not replace:
+        existing = store.lookup(
+            kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, check_video=False, audio_only=False)
+    if existing is not None and not replace:
+        return {"status": "hit", "dir": str(existing.dir),
+                "key": existing.meta.key,
+                "audio_only": bool(existing.meta.audio_only)}
+    if cancel_event is not None and cancel_event.is_set():
+        return {"status": "skipped", "reason": "superseded"}
+    if interactive and cancel_event is None:
+        cancel_event = threading.Event()
+    key = _segment_job_key(store, text, kind, avatar_id, voice, tts_engine, True)
+    scope = _segment_scope(store, kind, avatar_id, voice, tts_engine, True)
+    with _SEGMENT_JOBS_GUARD:
+        if interactive:
+            previous = _BUILD_SCOPES.get(scope)
+            if previous is not None and previous[0] != key:
+                previous[1].set()
+        job = _SEGMENT_JOBS.get(key)
+        owner = False
+        if job is None:
+            job = {
+                "key": key, "scope": scope, "segments": list(segments),
+                "cancel": threading.Event(), "first_event": threading.Event(),
+                "state": "building", "ready": 0, "first_ready": False,
+                "first_dir": None, "full": None, "error": None,
+                "started": time.perf_counter(),
+            }
+            _SEGMENT_JOBS[key] = job
+            _BUILD_SCOPES[scope] = (key, job["cancel"])
+            owner = True
+    if not owner:
+        if not job["first_event"].is_set():
+            job["first_event"].wait()
+        if job["state"] == "done":
+            full = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
+                                voice=voice, tts_engine=tts_engine,
+                                check_video=False, audio_only=True)
+            if full is not None:
+                return {"status": "hit", "dir": str(full.dir),
+                        "key": full.meta.key, "audio_only": True}
+        return _segment_snapshot(job)
+    try:
+        # First sentence is built before returning so the player can start now.
+        first = _segment_lookup(
+            store, segments[0], kind=kind, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio_only=True)
+        first_ms = {}
+        if first is None or replace:
+            if cancel_event is not None and cancel_event.is_set():
+                raise BuildCancelled("superseded")
+            if not allow_live:
+                idle_guard(app_url, allow_unknown=False)
+
+            def first_synth(seg_text: str):
+                return _audio_from_tts(
+                    seg_text, tts_server, voice, language, task_type,
+                    initial_frames, str(store.root),
+                    cancel_event=_CancelLink(job["cancel"], cancel_event))
+
+            first, built, first_ms = _ensure_segment_clip(
+                store, segments[0], kind=kind, avatar_id=avatar_id,
+                voice=voice, tts_engine=tts_engine, audio_only=True,
+                synth_fn=first_synth, replace=replace)
+            log.info("fixed cache segment first kind=%s key=%s dir=%s built=%s",
+                     kind, first.meta.key, first.dir, built)
+        job["first_ready"] = True
+        job["first_dir"] = str(first.dir)
+        job["ready"] = sum(1 for seg in segments if _segment_lookup(
+            store, seg, kind=kind, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio_only=True) is not None)
+        job["first_event"].set()
+        if job["ready"] >= len(segments):
+            full, assembled = _assemble_full_clip(
+                store, segments, text=text, kind=kind, avatar_id=avatar_id,
+                voice=voice, tts_engine=tts_engine, audio_only=True,
+                replace=replace,
+                build_ms={"total_ms": round(
+                    (time.perf_counter() - job["started"]) * 1000, 1),
+                    "segments": len(segments)})
+            pruned = store.prune(max_bytes=max_bytes, max_clips=max_clips)
+            job["full"] = str(full.dir)
+            job["state"] = "done"
+            _cleanup_segment_job(job)
+            return {"status": "built" if assembled else "hit",
+                    "dir": str(full.dir), "key": full.meta.key,
+                    "audio_only": True, "segments_total": len(segments),
+                    "segments_ready": len(segments),
+                    "first_ready": True, "build_ms": first_ms,
+                    "prune": pruned}
+        threading.Thread(
+            target=_segment_background, name="fixed-cache-segments", daemon=True,
+            args=(job, store, text, kind, avatar_id, voice, tts_engine),
+            kwargs={"tts_server": tts_server, "language": language,
+                    "task_type": task_type, "initial_frames": initial_frames,
+                    "allow_live": allow_live, "app_url": app_url,
+                    "max_bytes": max_bytes, "max_clips": max_clips},
+        ).start()
+        snap = _segment_snapshot(job)
+        snap["build_ms"] = first_ms
+        return snap
+    except BuildCancelled:
+        job["state"] = "cancelled"
+        _cleanup_segment_job(job)
+        return {"status": "skipped", "reason": "superseded"}
+    except Exception as exc:
+        job["state"] = "failed"
+        job["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        _cleanup_segment_job(job)
+        log.warning("fixed cache segmented first segment skipped: %s", exc)
+        return {"status": "skipped", "reason": job["error"]}
+
+
 # ── library entry used by the optional prewarm hook ─────────────────────────
 def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 tts_engine: str = "omnitts", *,
@@ -347,6 +676,15 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
         max_bytes = _env_max_bytes()
     if max_clips is None:
         max_clips = _env_max_clips()
+    segments = segment_texts(text) if (audio_only and not wav_path) else []
+    if segments:
+        return _build_segmented_async(
+            store, text, kind, avatar_id, voice, tts_engine,
+            segments=segments, tts_server=tts_server, render_url=render_url,
+            app_url=app_url, language=language, task_type=task_type,
+            initial_frames=initial_frames, replace=replace,
+            max_bytes=max_bytes, max_clips=max_clips, allow_live=allow_live,
+            interactive=interactive, cancel_event=cancel_event)
     key_scope = (
         str(store.root), kind, normalize_text(text), avatar_id, voice,
         tts_engine, bool(audio_only),
@@ -354,21 +692,34 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
     scope = (str(store.root), kind, avatar_id, voice, tts_engine, bool(audio_only))
     if interactive and cancel_event is None:
         cancel_event = threading.Event()
-    with _BUILD_LOCKS_GUARD:
-        existing_job = _BUILD_INFLIGHT.get(key_scope)
-        slot = None
-        if existing_job is None:
-            if interactive:
-                previous = _BUILD_SCOPES.get(scope)
-                if previous is not None and previous[0] != key_scope:
-                    previous[1].set()
-                _BUILD_SCOPES[scope] = (key_scope, cancel_event)
-            slot = {"event": threading.Event(), "result": None}
-            _BUILD_INFLIGHT[key_scope] = slot
-    if slot is None:
+    attempts = 0
+    while True:
+        with _BUILD_LOCKS_GUARD:
+            existing_job = _BUILD_INFLIGHT.get(key_scope)
+            slot = None
+            if existing_job is None:
+                if interactive:
+                    previous = _BUILD_SCOPES.get(scope)
+                    if previous is not None and previous[0] != key_scope:
+                        previous[1].set()
+                    _BUILD_SCOPES[scope] = (key_scope, cancel_event)
+                slot = {"event": threading.Event(), "result": None}
+                _BUILD_INFLIGHT[key_scope] = slot
+        if slot is not None:
+            break
         existing_job["event"].wait()
-        return dict(existing_job["result"] or {
+        joined = dict(existing_job["result"] or {
             "status": "skipped", "reason": "build failed"})
+        if (joined.get("status") == "skipped"
+                and joined.get("reason") == "superseded"
+                and (cancel_event is None or not cancel_event.is_set())):
+            with _BUILD_LOCKS_GUARD:
+                current = _BUILD_SCOPES.get(scope)
+                newer_active = current is not None and current[0] != key_scope
+            if not newer_active and attempts < 5:
+                attempts += 1
+                continue
+        return joined
     result = {"status": "skipped", "reason": "build failed"}
     try:
         with clip_build_lock(store, kind=kind, text=text, avatar_id=avatar_id,
@@ -449,8 +800,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 current = _BUILD_SCOPES.get(scope)
                 if current is not None and current[1] is cancel_event:
                     _BUILD_SCOPES.pop(scope, None)
-        slot["result"] = result
-        slot["event"].set()
+            slot["result"] = result
+            slot["event"].set()
 
 
 if __name__ == "__main__":

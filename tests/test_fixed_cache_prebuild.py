@@ -205,5 +205,25 @@ class PrebuildTest(unittest.TestCase):
         self.assertTrue(clip.meta.audio_only)
         self.assertFalse(clip.video_path.exists())
 
+    def test_audio_only_long_line_builds_segments_and_parent(self):
+        text = ("第一句测试内容需要足够长才能触发句子级缓存拆分以免整句等待。"
+                "第二句测试内容也需要足够长才能触发句子级缓存拆分并后台补齐。")
+        result = self._run(items=_seed([("opening", text)]),
+                           audio_only=True,
+                           render_fn=lambda _: (_ for _ in ()).throw(
+                               AssertionError("render called")))
+        self.assertEqual(len(result["built"]), 1, result)
+        self.assertEqual(result["built"][0]["audio_only"], True)
+        store = ClipStore(self.cache)
+        full = store.lookup(kind="opening", text=text,
+                            avatar_id="wave_stage_man", voice="yanwh",
+                            audio_only=True)
+        self.assertIsNotNone(full)
+        self.assertAlmostEqual(full.meta.audio_sec, 2.0, places=2)
+        self.assertIsNotNone(store.lookup(
+            kind="opening", text="第一句测试内容需要足够长才能触发句子级缓存拆分以免整句等待。",
+            avatar_id="wave_stage_man", voice="yanwh",
+            audio_only=True, segment=True))
+
 if __name__ == "__main__":
     unittest.main()

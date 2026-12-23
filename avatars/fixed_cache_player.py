@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from typing import Optional
 
 import numpy as np
@@ -35,9 +36,13 @@ except Exception:  # 直接脚本导入时允许缺少包
     trace = None
 
 try:  # imported as ``avatars.fixed_cache_player`` in the app
-    from avatars.fixed_cache_store import CachedClip, ClipStore, CHUNK
+    from avatars.fixed_cache_store import (
+        CachedClip, ClipStore, CHUNK, segment_texts,
+    )
 except ImportError:  # direct script/test import from the avatars directory
-    from fixed_cache_store import CachedClip, ClipStore, CHUNK  # type: ignore[no-redef]
+    from fixed_cache_store import (  # type: ignore[no-redef]
+        CachedClip, ClipStore, CHUNK, segment_texts,
+    )
 
 
 # The procedural Xiaotai stage paints its own canvas over the WebRTC video;
@@ -45,6 +50,11 @@ except ImportError:  # direct script/test import from the avatars directory
 # therefore safe (and 10-20s faster to build) for this presenter only.
 AUDIO_ONLY_PRESENTERS = frozenset({"a924-glide-b"})
 CACHE_KINDS_DEFAULT = "opening,closing"
+try:
+    SEGMENT_WAIT_SEC = max(0.0, float(os.getenv(
+        "HOST_FIXED_CACHE_SEGMENT_WAIT_SEC", "90")))
+except (TypeError, ValueError):
+    SEGMENT_WAIT_SEC = 90.0
 # 缓存视频仍是 25 fps；播放时钟可到 30 fps，用重复帧保持时长和音画同步。
 _OUTPUT_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
                             os.getenv("REMOTE_RENDER_FPS", "25"))
@@ -105,6 +115,7 @@ class CachedClipPlayer:
         self.tts_engine = tts_engine
         self.kinds = kinds or cache_kinds()
         self.require_kind = require_kind
+        self.SEGMENT_WAIT_SEC = SEGMENT_WAIT_SEC
 
     # ── lookup ───────────────────────────────────────────────
     def _warn_missing_voice(self, voice: str) -> None:
@@ -163,11 +174,152 @@ class CachedClipPlayer:
             clip = self.store.lookup(
                 kind=kind, text=text, avatar_id=self.avatar_id, voice=voice,
                 tts_engine=self.tts_engine, check_video=False)
+        if clip is None and prefer_audio_only:
+            segments = segment_texts(text)
+            if segments:
+                first = self._segment_clip(kind, segments[0], voice)
+                if first is not None:
+                    return self.play_segments(
+                        avatar, text, kind, datainfo, segments, voice, first)
         if clip is None:
             self._warn_missing_voice(voice)
             return False
         return self.play(avatar, clip, text, kind, datainfo,
                          audio_only_play=prefer_audio_only)
+
+    def _segment_clip(self, kind: str, seg_text: str, voice: str):
+        try:
+            return self.store.lookup(
+                kind=kind, text=seg_text, avatar_id=self.avatar_id,
+                voice=voice, tts_engine=self.tts_engine, check_video=False,
+                audio_only=True, segment=True)
+        except Exception:
+            return None
+
+    def play_segments(self, avatar, text: str, kind: str, datainfo: dict,
+                      segments: list[str], voice: str, first_clip) -> bool:
+        """Play sentence children as one speech id, waiting for late children."""
+        generation = avatar._active_generation
+        try:
+            first_audio = first_clip.read_audio()
+        except Exception:
+            return False
+        if first_audio.size < CHUNK:
+            return False
+        meta = {"text": text, "_display_text": text, "kind": kind}
+        for key in ("_trace_id", "_turn_id"):
+            value = (datainfo or {}).get(key)
+            if value is not None:
+                meta[key] = value
+        admit = getattr(avatar, "_admit_cached_clip", None)
+        close = lambda: None  # noqa: E731
+        if admit is not None:
+            def enqueue(seq):
+                meta["_remote_speech_id"] = seq
+                self._run_segments_audio_only(
+                    avatar, segments, first_audio, meta, generation, seq,
+                    kind=kind, voice=voice, fifo=True)
+
+            return admit(generation, (datainfo or {}).get("_remote_fifo_ticket"),
+                         enqueue, close)
+        with avatar._buf_lock:
+            if not avatar._current(generation):
+                return False
+            avatar._speech_seq += 1
+            seq = avatar._speech_seq
+            meta["_remote_speech_id"] = seq
+            avatar._sent_generation = generation
+            avatar._sent_buf = []
+            avatar._sent_samples = 0
+            avatar._sent_meta = dict(meta)
+            avatar._sent_open = True
+            avatar._sent_first = False
+            avatar._sent_owner = None
+            avatar._sent_from_tts = False
+            avatar._pending_ids.add(seq)
+            avatar._pending_sentences = len(avatar._pending_ids)
+            avatar.speaking = True
+        t = threading.Thread(
+            target=self._run_segments_audio_only, name="cache-clip-segments",
+            daemon=True,
+            args=(avatar, segments, first_audio, meta, generation, seq),
+            kwargs={"kind": kind, "voice": voice, "fifo": False})
+        t.start()
+        return True
+
+    def _wait_segment_audio(self, avatar, generation, seq, seg_text: str, *,
+                            kind: str, voice: str, fifo: bool = False):
+        deadline = time.monotonic() + max(0.0, float(self.SEGMENT_WAIT_SEC))
+        while True:
+            if not avatar._current(generation) or (
+                    not fifo and not self._still_current(avatar, generation, seq)):
+                return None
+            clip = self._segment_clip(kind, seg_text, voice)
+            if clip is not None:
+                try:
+                    audio = clip.read_audio()
+                    if audio.size >= CHUNK:
+                        return audio
+                except Exception:
+                    pass
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.05)
+
+    def _run_segments_audio_only(self, avatar, segments, first_audio, meta,
+                                 generation, seq, *, kind: str = "",
+                                 voice: str = "", fifo: bool = False):
+        """Feed sentence clips as one continuous line; wait briefly for fill-in."""
+        started = False
+        ended = False
+        last_idx = len(segments) - 1
+        for idx, seg_text in enumerate(segments):
+            if not avatar._current(generation) or (
+                    not fifo and not self._still_current(avatar, generation, seq)):
+                return
+            audio = first_audio if idx == 0 else self._wait_segment_audio(
+                avatar, generation, seq, seg_text, kind=kind, voice=voice,
+                fifo=fifo)
+            if audio is None:
+                break
+            steps = clip_steps(audio)
+            padded = np.zeros(steps * CHUNK, dtype=np.float32)
+            padded[:audio.size] = audio
+            for step in range(steps):
+                if not avatar._current(generation) or (
+                        not fifo and not self._still_current(avatar, generation, seq)):
+                    return
+                seg = padded[step * CHUNK:(step + 1) * CHUNK]
+                ep = dict(meta)
+                is_first = not started
+                is_final = idx == last_idx and step == steps - 1
+                if is_first:
+                    ep["status"] = "start"
+                    started = True
+                elif is_final:
+                    ep["status"] = "end"
+                    ended = True
+                pcm = (np.clip(seg, -1.0, 1.0) * 32767.0).astype(np.int16)
+                if not avatar._queue_put(
+                        avatar._frame_queue, ("audio", pcm, ep, generation),
+                        generation):
+                    return
+        if started and not ended and avatar._current(generation):
+            if not avatar._queue_put(
+                    avatar._frame_queue,
+                    ("audio", np.zeros(CHUNK, dtype=np.int16),
+                     dict(meta, status="end"), generation), generation):
+                return
+            ended = True
+        if started:
+            avatar._queue_put(avatar._frame_queue,
+                              ("sentence_end", None, None, generation),
+                              generation)
+        with avatar._buf_lock:
+            if not fifo and generation == avatar._active_generation:
+                avatar._sent_open = False
+                avatar._sent_owner = None
+                avatar._sent_meta = {}
 
     # ── playback ─────────────────────────────────────────────
     def play(self, avatar, clip: CachedClip, text: str, kind: str,
