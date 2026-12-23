@@ -1617,7 +1617,7 @@
     text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
     show('guideStage',picture!==null);
-    text('guideStage',picture===null?'':!mounted&&directorBackgroundStage(s)?'大屏在后台 · 已连接':
+    text('guideStage',picture===null?'':!mounted&&directorBackgroundStage(s)?'大屏已连接':
       (mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认'));
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
@@ -1812,7 +1812,7 @@
     const data=(await result.json())?.data;
     if(data?.state==='declined'){
       protect(null);attemptToken='';resetOpeningProbe();
-      recovery=data.reason==='plan_changed'?'节目单已变化，请重新核对。':'确认未开会，可以重新检查。';
+      recovery=data.reason==='plan_changed'?'节目单已变化，请重新核对。':'还没开始，可以放心修改。';
     }else if(data?.state==='changed'){replacement=true;recovery='原开场回执已不属于当前场次。';}
     else if(data?.state==='started'&&matchesOpening(data,openGuard)){opened=data;await readOnly();}
   }
