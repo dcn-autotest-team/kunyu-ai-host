@@ -10,7 +10,7 @@
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>启动会彩排台 · 鲲语</title>
+  <title>启动会节目编排 · 鲲语</title>
   <script src="assets/theme.js?v=20261222-home-entry"></script>
   <script src="assets/js/control-token.js?v=20261211-tokenpersist"></script>
   <link rel="stylesheet" href="./assets/theme.css">
@@ -33,11 +33,11 @@
   <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
   <script defer src="assets/js/rehearsal-host.js?v=20261216-tai-silver"></script>
-  <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
+  <script defer src="assets/js/meeting-flow.js?v=20261211-progress&amp;merge=20261223"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
   <script defer src="assets/js/rehearsal-plan-client.js?v=20261218-title-write-fallback&amp;pair=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261218-title-fallback&amp;title-write=1&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261218-title-fallback&amp;title-write=1&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1&amp;merge=20261223"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -58,19 +58,19 @@
 <body>
 <a class="skip" href="#desk">跳到导播台</a>
 <header class="mast"><div class="mast-in">
-  <div class="brand"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"><b>鲲语编导台</b><span class="mast-divider"></span><span id="mastMeetingTitle">年度启动会彩排</span></div>
+  <div class="brand"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"><b>鲲语编导台</b><span class="mast-divider"></span><span id="mastMeetingTitle">年度启动会</span></div>
   <div class="mast-side kt-header-actions"></div>
 </div></header>
 <main class="wrap" id="desk" tabindex="-1">
-  <nav class="kt-flow" data-meeting-flow="kickoff" data-note="核对节目单后，带去彩排。接管控制不会自动开播。" aria-label="会议主线" hidden></nav>
+  <nav class="kt-flow" data-meeting-flow="kickoff" data-note="核对节目单后，带去会议议程。接管控制不会自动开播。" aria-label="会议主线" hidden></nav>
   <header class="hero">
     <div class="hero-intro">
-      <h1><span id="meetingTitleLabel">年度启动会</span><span>彩排台</span></h1>
+      <h1><span id="meetingTitleLabel">年度启动会</span><span>节目编排</span></h1>
       <p class="subtitle">神州数码 · 正式主持 / 单次受控问答</p>
-      <div class="safety-note"><span class="safety-title">隔离彩排</span><p>不会控制正式会场，也不会外发声音。</p></div>
+      <div class="safety-note"><span class="safety-title">节目编排</span><p>修改节目单不会控制正式会场，也不会外发声音。</p></div>
     </div>
   </header>
-  <noscript><p class="noscript">当前浏览器未启用 JavaScript，无法操作彩排台。</p></noscript>
+  <noscript><p class="noscript">当前浏览器未启用 JavaScript，无法操作节目编排。</p></noscript>
   <div class="plan-bar card" aria-label="节目单模式">
     <label class="plan-title" for="plan-title"><span>本场会议名称</span><input id="plan-title" name="planTitle" type="text" maxlength="48" autocomplete="off" placeholder="例如：年度启动会" value="年度启动会"></label>
     <div class="mode-actions" role="group" aria-label="选择操作模式">
@@ -80,7 +80,7 @@
     <strong id="desk-plan-identity" hidden></strong>
     <button id="planHostEdit" class="plain" type="button" hidden>选本场主持人</button>
     <div class="plan-actions">
-      <button id="plan-to-agenda" class="take" type="button">带去议程彩排 →</button>
+      <button id="plan-to-agenda" class="take" type="button">带去会议议程 →</button>
       <button id="plan-handoff" class="plain" type="button">仅载入编导台</button>
     </div>
 
@@ -248,8 +248,8 @@
         <label for="qa-answer">回答草稿<textarea id="qa-answer" disabled rows="3" placeholder="写下准备审核的回答"></textarea></label>
         <div class="qa-buttons"><button id="qa-draft" disabled class="plain" type="button">保存草稿</button><button id="qa-approve" disabled class="plain" type="button">审核通过</button><button id="qa-release" disabled class="take" type="button">发布已审核回答（模拟）</button></div>
       </section>
-      <section class="log card" aria-labelledby="log-title"><div class="section-head"><div><h2 id="log-title">彩排记录</h2></div><button class="quiet" id="reset-button" type="button">重置彩排</button></div>
-        <ol id="event-log" aria-label="本场彩排操作记录"></ol>
+      <section class="log card" aria-labelledby="log-title"><div class="section-head"><div><h2 id="log-title">操作记录</h2></div><button class="quiet" id="reset-button" type="button">重置记录</button></div>
+        <ol id="event-log" aria-label="本场操作记录"></ol>
       </section>
     </div>
   </div>

@@ -33,7 +33,7 @@
     var PAGES = [
         { id: 'page:index', title: '首页 · 大屏', url: '/index.html', subtitle: '数字人舞台与观众画面',
           keywords: ['首页', '大屏', '舞台', '观众', '画面', '数字人', 'screen', 'stage', 'index'] },
-        { id: 'page:agenda', title: '会议议程', url: '/meeting-agenda.html', subtitle: '议程串讲与彩排',
+        { id: 'page:agenda', title: '会议议程', url: '/meeting-agenda.html', subtitle: '会议议程与串词',
           keywords: ['议程', '流程', '串讲', '彩排', 'agenda'] },
         { id: 'page:kickoff', title: '编排节目单', url: '/kickoff.html?edit=1', subtitle: '准备文稿、台词与节目',
           keywords: ['节目单', '编排', '文稿', '台词', '新建会议', 'kickoff'] },

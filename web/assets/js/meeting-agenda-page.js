@@ -109,7 +109,7 @@
         banner.className = 'ma-note';
         banner.dataset.rehearsalRestore = 'server';
         banner.setAttribute('role', 'status');
-        banner.textContent = '已恢复服务端彩排节目单（v' + (Number(version) || '?') + '）';
+        banner.textContent = '已恢复服务端节目单（v' + (Number(version) || '?') + '）';
         ui.prepend(banner);
     };
     /* 独立页用 18830 渲出的 MP4 演数字人；内嵌编导台里主舞台已有一路
@@ -159,7 +159,7 @@
         const st = enabled ? live.status() : null;
         let text, tone = 'idle';
         if (!enabled) {
-            text = requested ? '本机未开放播控' : '隔离彩排 · 未接播控';
+            text = requested ? '本机未开放播控' : '未接播控';
             tone = requested ? 'blocked' : 'idle';
         } else if (st && st.writable) {
             text = st.stageOnline ? '已接管 · 大屏在线' : '已接管 · 大屏离线';
@@ -185,7 +185,7 @@
         if (!live.enabled) {
             const phase = desk?.getState?.().phase;
             if (['running', 'waiting', 'taken-over'].includes(phase)) {
-                status.textContent = '先结束当前彩排，再接管播控。';
+                status.textContent = '先结束当前预览，再接管播控。';
                 return;
             }
             if (desk?.hasUnsaved?.() && !await ask('接管播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续接管')) return;
@@ -325,7 +325,7 @@
     const readyToChoose = () => mayChoose() && !desk.hasUnsaved?.() && !auditionCtl &&
         ['idle','complete'].includes(desk.getState().phase);
     function hostContext() {
-        if (!readyToChoose()) throw Error('请先保存修改并结束本机彩排或试听。');
+        if (!readyToChoose()) throw Error('请先保存修改。');
         return {id:pageRundown, plan:JSON.parse(KunyuKickoffCore.exportPlan(desk.getCues()))};
     }
     function syncPresenter() {
@@ -346,8 +346,8 @@
         programme.wings = !!wings;
         window.KunyuRehearsalWings?.show(programme.wings);
         if (source) source.textContent = pair && !(wings || chosen) ? '本场形象已不可用，请重新选择' :
-            programme.still ? '彩排使用预览图和本场音色，正式上屏需确认' :
-            pair || wings ? '本场彩排预览 · 正式上屏需编导确认' : originalSource;
+            programme.still ? '预览使用预览图和本场音色，正式上屏需确认' :
+            pair || wings ? '本场预览 · 正式上屏需编导确认' : originalSource;
         renderProgramme();
     }
 
@@ -412,7 +412,7 @@
         programme.loaded = true;
         programme.avatar = null;
         avatarName.textContent = '节目形象未同步';
-        voiceName.textContent = '音色：未同步（仍可静音彩排）';
+        voiceName.textContent = '音色：未同步';
         avatarEmpty.hidden = false;
         avatarEmpty.textContent = message;
     }
@@ -445,7 +445,7 @@
                 avatar
             });
         } catch (_) {
-            programmeFailed('读取节目设置失败（仍可静音彩排）');
+            programmeFailed('读取节目设置失败');
             return;
         }
         /* 音色中文名（用户克隆才有描述）单独补一次，不阻塞形象显示。 */
@@ -1321,7 +1321,7 @@
             return;
         }
         if (desk.hasUnsaved?.()) { status.textContent = '请先在「编排议程」里保存当前环节，再交接。'; return; }
-        if (!['idle', 'complete'].includes(desk.getState().phase)) { status.textContent = '先结束本轮彩排，再交接。'; return; }
+        if (!['idle', 'complete'].includes(desk.getState().phase)) { status.textContent = '先结束当前预览，再交接。'; return; }
         try {
             const cues = desk.getCues();
             if (!cues.length) { status.textContent = '议程为空，无法交接。'; return; }
@@ -1329,7 +1329,7 @@
             if (!await ask('交给正式编导台？', '将载入当前 ' + cues.length + ' 个环节，不会开始播报。', '载入节目单')) return;
             if (!desk || desk.hasUnsaved?.() || !['idle', 'complete'].includes(desk.getState().phase) ||
                 KunyuKickoffCore.exportPlan(desk.getCues()) !== plan) {
-                status.textContent = '节目单或彩排状态已变化，请重新确认。';
+                status.textContent = '节目单或当前状态已变化，请重新确认。';
                 return;
             }
             saveAgendaPlan(cues);
