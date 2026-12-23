@@ -551,3 +551,96 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         p=await self.open();await p.close()
         await expect(self.page.locator('#guideStatus')).to_contain_text('已关闭',timeout=5000)
         self.assertEqual(self.show.writes,[])
+
+
+class StageWindowTestBase(unittest.IsolatedAsyncioTestCase):
+    """Opening the stage link again must focus an already-playing stage, not reload it."""
+
+    STAGE_ROUTE = '**/kunyu/index.html*'
+
+    async def asyncSetUp(self):
+        p = await async_playwright().start()
+        self.addAsyncCleanup(p.stop)
+        self.browser = await p.chromium.launch(
+            executable_path=os.getenv('KUNYU_TEST_CHROMIUM') or None,
+            args=['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'])
+        self.addAsyncCleanup(self.browser.close)
+        self.show = Show(owner='me', saved=True, fault='start')
+        self.addAsyncCleanup(self.cleanup)
+        self.hits = []
+
+    async def cleanup(self):
+        self.show.release.set()
+        self.show.allow_opening.set()
+        if hasattr(self.show, 'context'):
+            await self.show.context.close()
+
+    async def serve_stage(self, route):
+        self.hits.append(route.request.url)
+        source = (WEB / 'index.html').read_text()
+        source = re.sub(r'<script\b[^>]*>[\s\S]*?</script>', '', source, flags=re.I)
+        source = re.sub(r'<link\b[^>]*>', '', source, flags=re.I)
+        source = source.rsplit('</body>', 1)[0] + STAGE + '</body></html>'
+        await route.fulfill(content_type='text/html', body=source)
+
+    async def open_stage_link(self):
+        async with self.show.context.expect_page() as found:
+            await self.show.page.locator('#guideStageLink').click()
+        page = await found.value
+        await page.wait_for_url('**/kunyu/index.html*')
+        await page.wait_for_load_state()
+        return page
+
+class StageWindowLinkReuse(StageWindowTestBase):
+    async def test_fullscreen_link_reuses_playing_stage_without_reload(self):
+        self.page = await self.show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+        await self.show.context.route(self.STAGE_ROUTE, self.serve_stage)
+        stage = await self.open_stage_link()
+        await stage.evaluate("window.__stageDoc='still-playing'")
+        self.assertEqual(len(self.hits), 1)
+        await self.show.page.bring_to_front()
+        await self.show.page.locator('#guideStageLink').click()
+        await asyncio.sleep(.5)
+        self.assertEqual(len(self.show.context.pages), 2)
+        self.assertEqual(len(self.hits), 1, 're-clicking 全屏打开观众大屏 reloaded the stage')
+        self.assertEqual(await stage.evaluate("window.__stageDoc||''"), 'still-playing')
+        self.assertIn('show_control=1', stage.url)
+
+        self.show.allow_opening.set()
+        await self.show.click('#guideNext', '开始会议')
+        await asyncio.wait_for(self.show.opening.wait(), 12)
+        self.assertEqual(self.show.writes, [('POST', START, '')])
+        self.assertEqual(len(self.hits), 1, 'starting the meeting reloaded the stage')
+        self.assertEqual(await stage.evaluate("window.__stageDoc||''"), 'still-playing')
+
+
+class FullConsoleStageReuse(StageWindowTestBase):
+    """The full console's 打开大屏 anchor must reuse the playing stage too."""
+
+    async def test_stage_open_link_reuses_playing_stage(self):
+        self.page = await self.show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY, full=True)
+        await self.show.context.route(self.STAGE_ROUTE, self.serve_stage)
+        async with self.show.context.expect_page() as found:
+            await self.page.evaluate("""window.open('./index.html?show_control=1&rundown_id=qa-program',
+                'kunyu-flow-stage','popup=yes,width=1200,height=800')""")
+        stage = await found.value
+        await stage.wait_for_url('**/kunyu/index.html*')
+        await stage.wait_for_load_state()
+        await stage.evaluate("window.__stageDoc='still-playing'")
+        self.assertEqual(len(self.hits), 1)
+
+        self.show.fault = None
+        self.show.disconnected = True
+        await self.page.bring_to_front()
+        for _ in range(20):
+            await self.page.evaluate('KunyuRehearsal.freshState()')
+            await asyncio.sleep(.25)
+            if await self.page.locator('#rbStageOpen').is_visible():
+                break
+        self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())
+        await self.page.locator('#rbStageOpen').click()
+        await asyncio.sleep(.6)
+        self.assertEqual(len(self.show.context.pages), 2)
+        self.assertEqual(len(self.hits), 1, '打开大屏 reloaded the playing stage')
+        self.assertEqual(await stage.evaluate("window.__stageDoc||''"), 'still-playing')
+        self.assertIn('rundown_id=qa-program', stage.url)

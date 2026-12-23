@@ -492,9 +492,27 @@
     }
 
     function openBigScreen() {
+        // An index page already occupies kunyu-flow-stage; window.open(url, name)
+        // reloaded it (dropping show_control/rundown_id) and flashed the standby
+        // cover. Focus it in place; only a brand-new window may be navigated.
+        try {
+            if (location.pathname.split('/').pop() === 'index.html') {
+                try { window.focus(); } catch (e) { /* ignore */ }
+                return;
+            }
+        } catch (e) { /* fall through */ }
         var win = null;
-        try { win = window.open('/index.html', 'kunyu-flow-stage'); } catch (e) { win = null; }
-        if (!win) window.location.assign('/index.html');
+        try { win = window.open('', 'kunyu-flow-stage'); } catch (e) { win = null; }
+        if (!win || win.closed) { window.location.assign('/index.html'); return; }
+        try {
+            if (String(win.location.href || '') !== 'about:blank') {
+                try { win.focus(); } catch (e) { /* ignore */ }
+                return;
+            }
+            win.location.replace('/index.html');
+        } catch (e) {
+            window.location.assign('/index.html');
+        }
     }
 
     function latestMinutesMeeting() {

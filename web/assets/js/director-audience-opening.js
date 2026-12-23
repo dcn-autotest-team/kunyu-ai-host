@@ -3,14 +3,14 @@
   'use strict';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const validView=v=>Number.isFinite(v?.width)&&v.width>0&&Number.isFinite(v?.height)&&v.height>0;
-  function take(href,plan,existing=null){
+  function take(href,plan,existing=null,features=''){
     const target=new URL(href,location.href);
     if(target.origin!==location.origin||!target.pathname.endsWith('/index.html'))throw Error('大屏入口不正确，未开会。');
-    const win=existing||window.open('','kunyu-flow-stage');
+    const win=existing||(features?window.open('','kunyu-flow-stage',features):window.open('','kunyu-flow-stage'));
     if(!win||win.closed)throw Error('浏览器拦住了大屏。允许本站弹窗后再点开始。');
     try{
       if(win.location.href==='about:blank'&&win.opener===window&&!win.document.body?.childElementCount){
-        target.searchParams.set('show_control','1');target.searchParams.set('rundown_id',plan);
+        target.searchParams.set('show_control','1');if(plan)target.searchParams.set('rundown_id',plan);
         win.location.replace(target.href);
       }else if(!matches(win,target,plan)){
         throw Error('已有其他窗口使用大屏位置。请先确认该窗口；未覆盖、未开会。');
@@ -21,7 +21,7 @@
         // authorizes one reload into the current control plane; an explicit
         // legacy (show_control=0) tab is still never overwritten.
         if(!url.searchParams.has('show_control')){
-          url.searchParams.set('show_control','1');url.searchParams.set('rundown_id',plan);url.searchParams.delete('rundown');
+          url.searchParams.set('show_control','1');if(plan)url.searchParams.set('rundown_id',plan);url.searchParams.delete('rundown');
           const from=win.document;
           win.location.replace(url.href);
           return {win,target,plan,clock:null,document:null,reloading:from};
@@ -192,5 +192,37 @@
         {reason:'正在等待大屏播放…',background,foreground:!background};
     }catch(_){return reject('无法确认这个大屏窗口，未开会。',true);}
   }
+  // The full console's #rbStageOpen anchor (target=kunyu-flow-stage rel=noopener)
+  // used to navigate/reload a playing stage or spawn a second one. Reuse it only
+  // when it already matches, focus it, and never navigate it again.
+  function openStageLink(event){
+    const link=document.getElementById('rbStageOpen');
+    if(!link)return;
+    if(event&&(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey))return;
+    if(typeof window.directorStageEntry==='function'&&
+       !window.directorStageEntry(window.KunyuRehearsal?.status?.()||{},window.KunyuRehearsal?.state||{}).open){
+      if(event)event.preventDefault();
+      return;
+    }
+    try{
+      const url=new URL(link.href,location.href);
+      url.searchParams.set('show_control','1');
+      const plan=window.KunyuRehearsalPlan?.lastRundown?.();
+      if(plan)url.searchParams.set('rundown_id',plan);
+      link.href=url.href;
+      if(event)event.preventDefault();
+      const target=take(url.href,plan||'');
+      try{target.win.focus?.();}catch(_){}
+    }catch(err){
+      if(event)event.preventDefault();
+      try{window.note?.(err?.message||'大屏窗口未打开。请允许弹窗后再试。','error');}catch(_){}
+    }
+  }
+  function wireStageLink(){
+    const link=document.getElementById('rbStageOpen');
+    if(link&&link.onclick!==openStageLink)link.onclick=openStageLink;
+  }
+  wireStageLink();
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wireStageLink,{once:true});
   window.KunyuAudienceOpening={take,read,wait};
 })();
