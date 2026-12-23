@@ -6805,7 +6805,8 @@ function localConsoleOutput() {
     return ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
 }
 function consoleOutputSuffix() {
-    return localConsoleOutput() ? '&output=local' : '';
+    // 编导台与观众页分离：编导台不再用本页嵌入观众画面，也不带 output=local。
+    return '';
 }
 function openStartDialog() {
     const dialog = document.getElementById('startMeetingDialog');
@@ -6968,7 +6969,7 @@ async function beginNewMeeting(seedPlan) {
         let stores = {};
         try { stores = {sessionStorage, localStorage}; } catch (_) { /* storage blocked */ }
         const started = window.KunyuMeetingSession?.startNew(stores, {
-            core: window.KunyuKickoffCore, localOutput: localConsoleOutput(), plan: seedPlan || undefined,
+            core: window.KunyuKickoffCore, localOutput: false, plan: seedPlan || undefined,
         });
         const dialog = document.getElementById('startMeetingDialog');
         if (dialog?.open) dialog.close();

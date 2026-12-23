@@ -815,7 +815,7 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
         await self.wait_console(page)
         session_b = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
-        self.assertIn('output=local', page.url)
+        self.assertNotIn('output=local', page.url)
         await page.close()
         home = await self.open_home(ctx, 1440)
         await home.locator('#homeStartMeetingTop').click()
@@ -825,7 +825,7 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         await home.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
         await self.wait_console(home)
         self.assertIn('session=' + session_b, home.url)
-        self.assertIn('output=local', home.url)
+        self.assertNotIn('output=local', home.url)
         self.assertEqual(self.errors, [])
 
     async def test_live_script_edit_blocks_next_until_saved_or_cancelled(self):

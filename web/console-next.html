@@ -3326,8 +3326,10 @@ function mountRehearsal(){
  localButton.hidden=true;
  $('program').after(localButton);
  let localScreen=null;
+ const explicitLocalOutput=new URLSearchParams(location.search).get('output')==='local';
  function canMount(st,s){
-   return formalEntry&&st.writable&&st.connected&&!st.lastError&&!endingMeeting&&!rehearsalSafe()
+   // 只有显式 output=local 的本机联调页才允许内嵌观众画面；普通编导台与观众页必须分开。
+   return explicitLocalOutput&&formalEntry&&st.writable&&st.connected&&!st.lastError&&!endingMeeting&&!rehearsalSafe()
      &&(!s.stage?.online||s.stage.stale||s.stage.viewport?.visible===false);
  }
  localButton.onclick=async()=>{
