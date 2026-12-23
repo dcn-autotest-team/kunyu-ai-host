@@ -567,7 +567,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;caption_toggle=20261222&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223">
+<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;caption_toggle=20261222&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223">
 <style id="kt-rail-labels">
 /* #691：三个主干入口保留图标，补可见文字；竖栏图标在上，手机横条三等分铺满。 */
 .rail button{flex-direction:column;gap:4px;width:62px!important;height:auto!important;min-height:52px;padding:5px 0;justify-content:center}
@@ -3102,6 +3102,11 @@ function rehearsalSafe(){
  const s=KunyuRehearsal.state;
  return !!s&&s.program?.scene==='holding'&&!s.program?.data?.cover_id&&!!s.audio?.muted&&!s.captions?.visible;
 }
+function paintPanicLabel(safe=rehearsalSafe()){
+ const b=$('panic');if(!b)return;
+ b.classList.toggle('is-safe',!!safe);
+ if(!b.classList.contains('is-holding'))b.textContent=safe?'恢复直播':'安全静音';
+}
 function rehearsalWrite(action,args,label){
  return KunyuRehearsal.command(action,args||{})
    .then(result=>note(result.degraded?'未收到舞台确认':label,result.degraded?'error':'stage'))
@@ -3998,7 +4003,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    $('back').disabled=!st.writable||!back;
    $('back').textContent=back==='deck_back'?'上份文稿':back==='rollback'?'回切画面':'回切';
    $('panic').disabled=!st.writable;
-   $('panic').textContent=safe?'恢复直播':'安全静音';
+   paintPanicLabel(safe);
    $('black').disabled=!st.writable||safe||safetyBusy||(restoreBusy&&state.program?.scene==='blackout');
    $('black').textContent=state.program?.scene==='blackout'?'恢复画面':'只关画面';
    // #728：四个切播/安全按钮的灰态都要写原因，不能只有「确认上屏」解释。
@@ -4049,7 +4054,7 @@ function liveTakeReason(hiddenMaterial){
    pv=remoteMonitorPicture(state,'preview');
    override='';frameAt=Number(state.updated_at)||Date.now();
    directorReportAt=performance.now();paintStageOutputHint(state);
-   $('panic').textContent=rehearsalSafe()?'恢复直播':'安全静音';
+   paintPanicLabel(rehearsalSafe());
    if(typeof syncOutputState==='function')syncOutputState();
    paint();paintRundown(state);gate();refreshDiag();
  }
@@ -4282,7 +4287,7 @@ async function entryTakeover(){
    try{window.__kunyuNoticeSync&&window.__kunyuNoticeSync()}catch(_){}
    $('rbLease').textContent=!st.connected?(st.lastError?'播控连接失败':'连接中…'):st.writable?'已接管':other?'别人在控制':'未接管';
    $('rbAcquire').textContent=other?'交接控制':'接管播控';
-   $('panic').textContent=rehearsalSafe()?'恢复直播':'安全静音';
+   paintPanicLabel(rehearsalSafe());
    $('rbAcquire').hidden=st.writable;$('rbRelease').hidden=!st.writable;
    const live=KunyuRehearsal.state||{};
    $('rbEnd').hidden=!st.writable||(live.avatar?.desired!=='connected'&&!['discussing','closing'].includes(live.meeting?.state));
@@ -4456,12 +4461,13 @@ async function entryTakeover(){
  function panicStart(){
    if(panicBtn.disabled||panicTimer)return;
    panicBtn.classList.add('is-holding');
+   panicBtn.textContent='按住以安全静音…';
    panicTimer=setTimeout(()=>{
      panicTimer=null;panicFired=true;panicBtn.classList.remove('is-holding');
      write('panic',{},'已切安全画面并静音');
    },900);
- }
- function panicCancel(){if(!panicTimer)return;clearTimeout(panicTimer);panicTimer=null;panicBtn.classList.remove('is-holding')}
+}
+function panicCancel(){if(!panicTimer)return;clearTimeout(panicTimer);panicTimer=null;panicBtn.classList.remove('is-holding');paintPanicLabel();}
  // 长按结束时浏览器还会补一个 click，先消费掉，避免立刻又恢复。
  panicBtn.onclick=()=>{
    if(panicFired){panicFired=false;return}
@@ -4864,5 +4870,5 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;merge=20261223"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;merge=20261223"></script>
 </body></html>

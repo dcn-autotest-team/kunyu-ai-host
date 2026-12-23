@@ -9,7 +9,7 @@
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
-      '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><span id="guideSafety"></span></div></div>'+
+      '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><span id="guideSafety"></span><span id="panicHint" role="status" hidden></span></div></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
@@ -38,6 +38,26 @@
       '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
   $('studioHead').before(desk);
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
+  const panicHint=$('panicHint');let panicHintTimer=0,panicPressAt=0;
+  const hintPanic=text=>{
+    if(!panicHint)return;
+    panicHint.textContent=text;panicHint.hidden=false;
+    clearTimeout(panicHintTimer);
+    panicHintTimer=setTimeout(()=>{panicHint.hidden=true;},1800);
+  };
+  const resetPanicLabel=()=>{if(panic&&typeof paintPanicLabel==='function')paintPanicLabel();};
+  if(panic){
+    $('guideSafety')?.addEventListener('pointerdown',()=>{if(panic.disabled)hintPanic(panic.title||'接管播控后才能使用安全静音');},true);
+    panic.addEventListener('pointerdown',()=>{if(panic.disabled)return;panicPressAt=Date.now();if(!rehearsalSafe())panic.textContent='按住以安全静音…';},true);
+    for(const type of ['pointerup','pointerleave','pointercancel'])panic.addEventListener(type,()=>{if(!panic.classList.contains('is-holding'))resetPanicLabel();});
+    panic.addEventListener('keydown',event=>{if((event.key===' '||event.key==='Enter')&&!panic.disabled){panicPressAt=Date.now();if(!rehearsalSafe())panic.textContent='按住以安全静音…';}});
+    panic.addEventListener('keyup',()=>{resetPanicLabel();});
+    panic.addEventListener('click',()=>{
+      if(panic.disabled||rehearsalSafe())return;
+      if(panicPressAt&&Date.now()-panicPressAt>=800)return;
+      hintPanic('长按 1 秒才会安全静音');
+    });
+  }
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
