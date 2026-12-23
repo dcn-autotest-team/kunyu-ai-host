@@ -288,3 +288,20 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 @media(max-width:420px){
  .rail:has(#guideAdvanced) button svg{display:none}
 }
+
+/* Safety mute: make the long-press affordance and active state visible. */
+#directorGuide .dg-head-tools{position:relative}
+#directorGuide #panicHint{
+  position:absolute;right:0;top:calc(100% + 8px);z-index:3;padding:6px 10px;
+  border:1px solid var(--kt-border);border-radius:8px;background:var(--kt-surface-solid);
+  color:var(--kt-text-2);font-size:var(--kt-fs-meta);line-height:1.4;white-space:nowrap;
+  box-shadow:0 4px 14px rgba(0,0,0,.18)
+}
+#directorGuide #guideSafety #panic{position:relative;overflow:hidden}
+#directorGuide #guideSafety #panic:not(.is-safe):not(.is-holding)::after{
+  content:"长按";margin-left:5px;font-size:var(--kt-fs-meta);font-weight:500;color:var(--kt-text-3)
+}
+#directorGuide #guideSafety #panic.is-safe,
+#directorGuide #guideSafety #panic.is-holding{
+  background:var(--kt-red);color:var(--kt-on-red);border-color:transparent
+}
