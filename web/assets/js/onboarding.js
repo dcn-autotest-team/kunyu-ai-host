@@ -32,6 +32,14 @@
     function isHome() {
         return pageName() === 'index.html';
     }
+    function isStageView() {
+        try {
+            if (document.body && document.body.classList.contains('stage-page')) return true;
+            var params = new URLSearchParams(location.search);
+            return ['show_control', 'rundown_id', 'viewer', 'role', 'director_screen', 'session']
+                .some(function (key) { return params.has(key); });
+        } catch (e) { return true; }
+    }
     function openFromHome() {
         // 首页入口不查会议/大屏状态：只带一次性标记进入默认简洁编导台，由编导台消费后开始引导。
         try { sessionStorage.setItem(HANDOFF_KEY, '1'); } catch (e) {}
@@ -218,6 +226,7 @@
     function mountLauncher() {
         try {
             if (launcher) return;
+            if (isHome() && isStageView()) return;
             if (!(isConsole() || isHome()) || window.self !== window.top) return;
             if (document.querySelector('meta[http-equiv="refresh"]')) return;
             launcher = node('button', 'kon-launcher', '新手引导');
@@ -385,6 +394,7 @@
                 return; // 编导台只提供手动入口与首页一次性跳转后的自动开始；不自动弹、不拒开、不跳页。
             }
             if (pageName() !== 'index.html') return;
+            if (isStageView()) return;
             // 黑场、应急台词、现场问答等只切 hidden；不能让提示等到下次轮询才让位。
             var observer = new MutationObserver(function () {
                 if ((checking || promptTimer || prompt) && !autoSafe()) close();

@@ -348,6 +348,20 @@ class OnboardingNotion(unittest.TestCase):
         self.assertEqual(p.locator(LAUNCHER).count(), 1)
         p.context.close()
 
+    def test_stage_page_never_shows_prompt_or_launcher(self):
+        for query in ("index.html?show_control=1", "index.html?show_control=1&rundown_id=demo",
+                      "index.html?rundown_id=demo", "index.html?viewer=1",
+                      "index.html?role=viewer", "index.html?session=demo"):
+            with self.subTest(query=query):
+                p = self.start(width=1366)
+                p.goto(self.entry + query)
+                p.wait_for_timeout(1100)
+                self.assertEqual(p.locator(".kon-prompt").count(), 0)
+                self.assertEqual(p.locator(".kon-launcher").count(), 0)
+                self.assertEqual(p.locator(".kon-layer").count(), 0)
+                self.assertFalse(self.errors)
+                p.context.close()
+
     def test_home_launcher_hands_off_to_console_tour_once(self):
         for width in (1440, 390):
             for prefix in ("", "/kunyu"):
