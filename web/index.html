@@ -2147,7 +2147,8 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
   <div class="start-dialog-body">
     <section id="startResumeMeeting" class="start-prepared" aria-labelledby="startResumeTitle" hidden>
       <h3 id="startResumeTitle">当前会议进行中</h3>
-      <button type="button" class="start-new-btn" id="startResumeBtn">继续当前会议<small id="startResumeHint">恢复当前进度</small></button>
+      <button type="button" class="start-new-btn" id="startResumeBtn">进入编导台<small id="startResumeHint">恢复当前进度</small></button>
+      <button type="button" class="start-new-btn secondary" id="startScreenBtn" hidden>进入观众大屏<small id="startScreenHint">只显示画面与字幕</small></button>
     </section>
     <p id="startLiveNote" class="start-live-note" hidden>当前会议进行中，结束后才能新建会议。</p>
     <button type="button" class="start-new-btn" id="startChoiceNew" onclick="startNewMeeting()">新建会议<small>使用默认模板</small></button>
@@ -6947,9 +6948,11 @@ function openStartDialog() {
     const newBtn = document.getElementById('startChoiceNew');
     const prepared = document.getElementById('startPreparedSection');
     const liveNote = document.getElementById('startLiveNote');
+    const screenBtn = document.getElementById('startScreenBtn');
     if (newBtn) newBtn.hidden = true;
     if (prepared) prepared.hidden = true;
     if (liveNote) liveNote.hidden = true;
+    if (screenBtn) { screenBtn.hidden = true; screenBtn.onclick = null; }
     startDialogResumePromise = loadResumeMeeting();
     void loadStartPlans();
 }
@@ -6963,7 +6966,10 @@ async function loadResumeMeeting() {
     btn.onclick = null;
     const newBtn = document.getElementById('startChoiceNew');
     const liveNote = document.getElementById('startLiveNote');
+    const screenBtn = document.getElementById('startScreenBtn');
+    const screenHint = document.getElementById('startScreenHint');
     if (newBtn) newBtn.classList.remove('secondary');
+    if (screenBtn) { screenBtn.hidden = true; screenBtn.onclick = null; }
     const open = (url, heading, label, note) => {
         title.textContent = heading;
         btn.childNodes[0].textContent = label;
@@ -7008,8 +7014,18 @@ async function loadResumeMeeting() {
             const started = shortPlanTime(meeting.started_at);
             if (started) bits.push(started + ' 开始');
             if (progress) bits.push(progress);
+            if (screenBtn) {
+                const screenUrl = './index.html?show_control=1' + (rid ? '&rundown_id=' + encodeURIComponent(rid) : '');
+                screenBtn.onclick = () => {
+                    const dialog = document.getElementById('startMeetingDialog');
+                    if (dialog?.open) dialog.close();
+                    location.assign(screenUrl);
+                };
+                if (screenHint) screenHint.textContent = '只显示画面与字幕';
+                screenBtn.hidden = false;
+            }
             open('./console-next.html?' + (rid ? 'session=' + encodeURIComponent(rid) + '&rehearsal=1&remote=1' : 'rehearsal=1&remote=1') + consoleOutputSuffix(),
-                '当前会议进行中', '继续当前会议', bits.join(' · ') || '恢复当前进度');
+                '当前会议进行中', '进入编导台', bits.join(' · ') || '恢复当前进度');
             return;
         }
         if (newBtn) newBtn.hidden = false;
