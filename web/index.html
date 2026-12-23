@@ -2489,6 +2489,8 @@ function restoreAudienceStandby() {
         const el = document.getElementById(id);
         if (el?.srcObject) el.srcObject = null;
     }
+    // 待机画面不留上一场的字幕与发言人。
+    if (typeof clearSubtitles === 'function') clearSubtitles();
     document.body.classList.add('audience-standby');
     showStageStandby();
     syncBigscreenVideo();
@@ -7642,7 +7644,9 @@ window.addEventListener('pageshow', function (event) {
         return 'connecting';
     }
     function badgeFor(state, meeting, frozenClosed) {
-        if (!meeting) return 'standby';
+        const avatar = state && state.avatar && typeof state.avatar === 'object' ? state.avatar : null;
+        const speaking = !!(avatar && avatar.speaking === true);
+        if (!meeting) return speaking ? stageLinkState(state) : 'standby';
         const phase = String(meeting.phase || '').toLowerCase();
         const name = String(meeting.state || '').toLowerCase();
         const running = meeting.running === true;
@@ -7652,7 +7656,8 @@ window.addEventListener('pageshow', function (event) {
             // 取消 prepare 也落成 closed，但没有 started_at：是待机不是散场。
             return startedAt > 0 ? 'closed' : 'standby';
         }
-        if (running || name === 'discussing' || name === 'closing') return stageLinkState(state);
+        // speaking 也是本场正在播报的事实：不能因为 meeting 字段短暂回落显示待机。
+        if (running || name === 'discussing' || name === 'closing' || speaking) return stageLinkState(state);
         // idle：结束卡冻结时沿用「会议已结束」，否则回「待机」，不闪回旧静态文案。
         if (frozenClosed) return 'closed';
         return 'standby';
@@ -7859,14 +7864,20 @@ window.addEventListener('pageshow', function (event) {
         }
         if (!state || typeof state !== 'object') return;
         const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        const avatar = state.avatar && typeof state.avatar === 'object' ? state.avatar : null;
+        const speaking = !!(avatar && avatar.speaking === true);
         window.__kunyuHomeMeetingRunning = !!(meeting && meeting.running === true);
         if (typeof syncHomeStartEntry === 'function') syncHomeStartEntry();
         // 徽标每轮都按事实态刷新，overlay 开关与 safeScene 都不改写它。
+        setBadge(badgeFor(state, meeting, closedInfo));
+        const phase = String((meeting && meeting.phase) || '').toLowerCase();
+        const name = String((meeting && meeting.state) || '').toLowerCase();
+        const running = !!(meeting && meeting.running === true);
+        const live = running || name === 'discussing' || name === 'closing' || speaking;
+        // idle / 会议结束 / 待机：旧字幕与旧发言人不得留在待机画面上。
+        if (meeting && !live && typeof clearSubtitles === 'function') clearSubtitles();
         if (!meeting) { hide(); return; }
         if (safeScene(state)) { hide(); return; }
-        const phase = String(meeting.phase || '').toLowerCase();
-        const name = String(meeting.state || '').toLowerCase();
-        const running = meeting.running === true;
         if (!running && (phase === 'starting' || name === 'starting')) {
             showStarting(meeting);
             return;
@@ -7890,7 +7901,7 @@ window.addEventListener('pageshow', function (event) {
             }
             return;
         }
-        if (running || name === 'discussing' || name === 'closing') {
+        if (live) {
             closedInfo = null;
             hide();
             return;
