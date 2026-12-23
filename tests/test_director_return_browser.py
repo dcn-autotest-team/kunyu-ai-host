@@ -167,6 +167,33 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.state.active_lease())
         self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew','lease_renew','lease_release'])
 
+    async def test_meeting_start_upgrades_short_lease_before_it_can_lapse(self):
+        page=await self.ctx.new_page()
+        await page.clock.install()
+        await page.goto(self.url)
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        original=self.state.active_lease()
+        self.assertEqual(self.command_bodies[-1]['args'].get('ttl_sec'),30)
+        # 会议在会前 30s 短租约仍有效时开始：必须立刻升级为 300s，不能等 60s 续约间隔。
+        self.state._meeting['running']=True
+        await page.clock.fast_forward(3000)
+        await page.wait_for_function("until => (KunyuRehearsal.state?.lease?.expires_at || 0) > until + 120000",
+                                     arg=original['expires_at'], timeout=4000)
+        self.assertEqual(self.state.active_lease()['id'],original['id'])
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],['lease_acquire','lease_renew'])
+        self.assertEqual(self.command_bodies[-1]['args'].get('ttl_sec'),300)
+        # 会议持续超过 70s：原短租约的 30s 窗口早已过去，期间不得丢租约或被动重拿。
+        for _ in range(7):
+            await page.clock.fast_forward(10000)
+            await page.wait_for_timeout(80)
+        self.assertTrue(await page.evaluate("KunyuRehearsal.status().writable"))
+        self.assertEqual(self.state.active_lease()['id'],original['id'])
+        actions=[a for p,a in self.events if p.endswith('/command')]
+        self.assertNotIn('lease_acquire',actions[1:])
+        self.assertNotIn('lease_release',actions)
+        self.assertTrue(all(b['args'].get('ttl_sec')==300 for b in self.command_bodies if b['action']=='lease_renew'))
+
     async def test_older_state_poll_does_not_undo_acknowledged_renewal(self):
         import asyncio
         page=await self.open()

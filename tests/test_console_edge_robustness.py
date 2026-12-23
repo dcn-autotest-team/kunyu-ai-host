@@ -339,6 +339,36 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
           startDialogLive})"""), {'newHidden': False, 'liveNoteHidden': True, 'startDialogLive': False})
         self.assertEqual(errors, [])
 
+    async def test_meeting_start_upgrades_short_lease_and_live_replay_has_no_false_change(self):
+        self.backend.honor_ttl = True
+        ctx, page, errors = await self.open_live()
+        acquires = [c for c in self.backend.commands if c.get('action') == 'lease_acquire']
+        self.assertEqual(acquires[-1]['args'].get('ttl_sec'), 30)
+        # 会前 30s 短租约在会议开始后必须立即升级为 300s，而不是等 60s 才续约。
+        await self.wait_until(lambda: any(
+            c.get('action') == 'lease_renew' and (c.get('args') or {}).get('ttl_sec') == 300
+            for c in self.backend.commands), timeout=4)
+        self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
+        await page.locator('#guideScriptEdit').click()
+        await page.locator('#guideScriptInput').fill('直播改写的开场白。')
+        await page.locator('#guideScriptSave').click()
+        await expect(page.locator('#guideScriptNotice')).to_contain_text('台词已保存')
+        await expect(page.locator('#guideScriptReplay')).to_be_visible()
+        # 慢 TTS 期间租约必须仍然可写；旧缺陷会在 30s 租约过期后误报“当前环节已变化”。
+        self.faults.prewarm_gate = '直播改写的开场白'
+        started, release = self.faults.gate('prewarm')
+        await page.locator('#guideScriptReplay').click()
+        await expect(page.locator('#guideScriptNotice')).to_contain_text('正在准备新台词语音')
+        await asyncio.wait_for(started.wait(), 8)
+        await asyncio.sleep(0.5)
+        self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
+        release.set()
+        await expect(page.locator('#guideScriptNotice')).to_contain_text('已让主持人重新播报新台词')
+        self.assertEqual(self.faults.speaks[-1]['text'], '直播改写的开场白。')
+        self.assertNotIn('当前环节已变化', await page.locator('#guideScriptNotice').inner_text())
+        self.assertEqual(errors, [])
+        await ctx.close()
+
     async def test_caption_large_is_larger_and_inside_frame(self):
         self.backend.live = True
         self.backend.rundown_id = 'demo-session'
