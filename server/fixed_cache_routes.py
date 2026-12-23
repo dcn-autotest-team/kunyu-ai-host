@@ -15,6 +15,7 @@ import asyncio
 import hmac
 import os
 import threading
+import time
 
 from aiohttp import web
 
@@ -197,6 +198,105 @@ def _fixed_cache_runtime(request: web.Request, voice: str) -> dict:
             "task_type": task_type, "initial_frames": initial_frames}
 
 
+def _fixed_cache_estimate_payload(*, kind: str, text: str, avatar_id: str,
+                                  voice: str, audio_only: bool, cache_dir: str,
+                                  tts_engine: str) -> dict:
+    """Synchronous estimate for one line (no TTS/render requests)."""
+    from avatars import fixed_cache_build as build
+    from avatars.fixed_cache_store import ClipStore
+    from tts import line_policy
+
+    store = ClipStore(cache_dir)
+    clip = store.lookup_preferred(
+        prefer_audio_only=audio_only, kind=kind, text=text,
+        avatar_id=avatar_id, voice=voice, tts_engine=tts_engine,
+        check_video=False)
+    stream_render = build._stream_render_enabled()
+    split_workers = build._split_workers()
+    endpoints = build._render_endpoint_count()
+    total_est = line_policy.estimate_generation_seconds(
+        text, audio_only=audio_only, stream_render=stream_render,
+        split_workers=split_workers, render_endpoints=endpoints)
+    started = None
+    if clip is None:
+        started = build.inflight_build_started(
+            store, kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, audio_only=audio_only)
+    remaining = None
+    if started is not None:
+        remaining = max(0.5, total_est - max(0.0, time.time() - started))
+    ready_s = 0.0 if clip is not None else round(
+        remaining if remaining is not None else total_est, 1)
+    first_s = line_policy.estimate_first_sound_seconds(
+        cached=clip is not None, remaining_s=remaining, play_latency_s=0.25,
+        audio_only=audio_only, text=text, stream_render=stream_render,
+        split_workers=split_workers, render_endpoints=endpoints)
+    if clip is not None:
+        message = "已就绪，点击即可播报"
+    elif remaining is not None:
+        message = "正在后台生成，预计还需约 %d 秒" % max(1, round(remaining))
+    else:
+        message = "预计生成约 %d 秒" % max(1, round(total_est))
+    return {
+        "kind": kind, "chars": line_policy.text_chars(text),
+        "tier": line_policy.text_tier(text),
+        "strategy": line_policy.select_build_strategy(
+            text, audio_only=audio_only, stream_render=stream_render,
+            split_workers=split_workers),
+        "audio_only": bool(audio_only),
+        "cached": clip is not None,
+        "building": started is not None,
+        "estimated_ready_s": ready_s,
+        "estimated_first_sound_s": first_s,
+        "streaming_playback": False,
+        "playback": "whole_clip",
+        "message": message,
+    }
+
+
+async def _fixed_cache_estimate(request: web.Request, body: dict) -> web.Response:
+    if not _authorized(request):
+        return _unauthorized()
+    if not isinstance(body, dict):
+        return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
+    text = body.get("text")
+    kind = str(body.get("kind") or "advance").strip()
+    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+        return _no_store({"code": "invalid", "message": "text 必填且不超过 4000 字"}, 400)
+    if kind not in _fixed_cache_kinds():
+        return _no_store({"code": "invalid", "message": "kind 不支持"}, 400)
+    try:
+        avatar_id, voice = _fixed_cache_target(
+            request, avatar=body.get("avatar"), voice=body.get("voice"))
+    except _FixedCacheBadRequest as exc:
+        return exc.response()
+    audio_only = _fixed_cache_audio_only(request, avatar_id)
+    runtime = _fixed_cache_runtime(request, voice)
+    try:
+        data = await asyncio.to_thread(
+            _fixed_cache_estimate_payload, kind=kind, text=text.strip(),
+            avatar_id=avatar_id, voice=voice, audio_only=audio_only,
+            cache_dir=runtime.get("cache_dir") or _fixed_cache_dir(),
+            tts_engine=_fixed_cache_engine(request))
+    except Exception:  # noqa: BLE001
+        logger.exception("[FixedCache] estimate failed kind=%s avatar=%s", kind, avatar_id)
+        return _no_store({"code": "unavailable", "message": "生成时长估算失败"}, 503)
+    return _no_store({"code": 0, "data": data})
+
+
+async def show_fixed_cache_estimate_post(request: web.Request) -> web.Response:
+    """POST /api/show/fixed-cache/estimate — 预计生成秒数/是否已就绪（不合成）。"""
+    if not _authorized(request):
+        return _unauthorized()
+    try:
+        body = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except ValueError:
+        return _no_store({"code": "invalid", "message": "invalid JSON"}, 400)
+    return await _fixed_cache_estimate(request, body)
+
+
 def _fixed_cache_service(request: web.Request):
     from avatars import fixed_cache_admin
     service = request.app.get(FIXED_CACHE_SERVICE)
@@ -287,6 +387,15 @@ async def show_fixed_cache_line_post(request: web.Request) -> web.Response:
         cancel_event.set()
         task.cancel()
         raise
+    if isinstance(result, dict):
+        result.setdefault("streaming_playback", False)
+        result.setdefault("playback", "whole_clip")
+        if "tier" not in result:
+            from tts import line_policy
+            result["tier"] = line_policy.text_tier(text)
+            result["chars"] = line_policy.text_chars(text)
+        if "estimated_ready_s" not in result:
+            result["estimated_ready_s"] = 0.0 if result.get("status") == "hit" else None
     return _no_store({"code": 0, "data": result})
 
 
@@ -341,3 +450,5 @@ def setup_fixed_cache_routes(app: web.Application) -> None:
     app.router.add_get("/api/show/fixed-cache", show_fixed_cache_get)
     app.router.add_post("/api/show/fixed-cache/prewarm", show_fixed_cache_prewarm_post)
     app.router.add_post("/api/show/fixed-cache/line", show_fixed_cache_line_post)
+    app.router.add_post("/api/show/fixed-cache/estimate",
+                        show_fixed_cache_estimate_post)

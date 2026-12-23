@@ -206,6 +206,8 @@ edge.py                      EdgeTTS 末级兜底
 azure.py / doubao.py / tencent.py / qwentts.py / sovits.py / xtts.py   其他后端插件
 speech_text.py               富文本回答的语音化与字幕规范化
 status.py                    播报结果共享状态（错误/静音判定）
+activity.py                  实时 TTS 活动闸（后台固定台词预生成等实时播报结束再合成）
+line_policy.py               TTS 台词分级（短句直出/长句后台预生成）、首声 ETA 与边播安全门槛
 base_tts.py                  TTS 基类、State、字幕与可念性判定
 voice_guard.py               音色守卫：拒绝空 voice/服务端默认占位音色（2026-12-13 草稿，尚未接入 omnitts）
 ```

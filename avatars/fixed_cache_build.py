@@ -226,25 +226,95 @@ def _stream_render_enabled() -> bool:
     return bool(shutil.which("ffmpeg"))
 
 
-def _tts_and_render_pipelined(text, *, tts_server, voice, language, task_type,
-                              initial_frames, render_url):
-    """一次流式 TTS + 边生成边分片渲染；返回 (audio16k, mp4, stats)。"""
+def _split_workers() -> int:
     try:
-        from avatars.fixed_cache_pipeline import synth_and_render, synth_and_render_split
+        return max(0, int(os.getenv("KUNYU_FIXED_CACHE_SPLIT_WORKERS", "0") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _strategy_for(text: str, *, audio_only: bool = False,
+                  no_pipeline: bool = False) -> str:
+    from tts import line_policy
+    stream_render = (not no_pipeline) and _stream_render_enabled()
+    return line_policy.select_build_strategy(
+        text, audio_only=audio_only, stream_render=stream_render,
+        split_workers=_split_workers())
+
+
+def _wait_live_tts(cancel_event=None) -> None:
+    """Background pre-generation yields to the live TTS utterance."""
+    from tts import activity
+    if not activity.wait_for_live_idle(cancel_event=cancel_event):
+        raise BuildCancelled("superseded")
+
+
+def _split_audio(text, *, tts_server, voice, language, task_type,
+                 initial_frames, cancel_event=None):
+    try:
+        from avatars.fixed_cache_pipeline import (
+            PipelineCancelled, synthesize_audio_split)
     except ImportError:  # 直接脚本方式导入
         from fixed_cache_pipeline import (  # type: ignore[no-redef]
-            synth_and_render, synth_and_render_split)
-    split_workers = int(os.getenv("KUNYU_FIXED_CACHE_SPLIT_WORKERS", "0") or 0)
-    if split_workers > 1:                # 分句并行（方案 C/D），默认关：需先做接缝试听
-        res = synth_and_render_split(text, tts_server=tts_server, voice=voice,
-                                     language=language, task_type=task_type,
-                                     initial_frames=initial_frames, render_url=render_url,
-                                     workers=split_workers)
-    else:
-        res = synth_and_render(text, tts_server=tts_server, voice=voice,
-                               language=language, task_type=task_type,
-                               initial_frames=initial_frames, render_url=render_url)
+            PipelineCancelled, synthesize_audio_split)
+    try:
+        res = synthesize_audio_split(
+            text, tts_server=tts_server, voice=voice, language=language,
+            task_type=task_type, initial_frames=initial_frames,
+            workers=_split_workers(), cancel_event=cancel_event)
+    except PipelineCancelled as exc:
+        raise BuildCancelled("superseded") from exc
+    return res["audio16k"], res["stats"]
+
+
+def _tts_and_render_pipelined(text, *, tts_server, voice, language, task_type,
+                              initial_frames, render_url, cancel_event=None):
+    """预生成流水线（整段成片后才返回，不边播边生成）；返回 (audio16k, mp4, stats)。"""
+    try:
+        from avatars.fixed_cache_pipeline import (
+            PipelineCancelled, synth_and_render, synth_and_render_split)
+    except ImportError:  # 直接脚本方式导入
+        from fixed_cache_pipeline import (  # type: ignore[no-redef]
+            PipelineCancelled, synth_and_render, synth_and_render_split)
+    split_workers = _split_workers()
+    try:
+        if split_workers > 1:            # 分句并行（方案 C/D），默认关：需先做接缝试听
+            res = synth_and_render_split(
+                text, tts_server=tts_server, voice=voice, language=language,
+                task_type=task_type, initial_frames=initial_frames,
+                render_url=render_url, workers=split_workers,
+                cancel_event=cancel_event)
+        else:
+            res = synth_and_render(
+                text, tts_server=tts_server, voice=voice, language=language,
+                task_type=task_type, initial_frames=initial_frames,
+                render_url=render_url, cancel_event=cancel_event)
+    except PipelineCancelled as exc:
+        raise BuildCancelled("superseded") from exc
     return res["audio16k"], res["mp4"], res["stats"]
+
+
+def _render_endpoint_count() -> int:
+    raw = os.getenv("KUNYU_FIXED_CACHE_RENDER_URLS", "")
+    urls = [u.strip() for u in raw.split(",") if u.strip()]
+    return max(1, len(urls))
+
+
+def inflight_build_started(store, *, kind: str, text: str, avatar_id: str,
+                           voice: str, tts_engine: str = "omnitts",
+                           audio_only: bool = False):
+    """Epoch seconds when an identical build is running, else None."""
+    key_scope = (str(store.root), kind, normalize_text(text), avatar_id, voice,
+                 tts_engine, bool(audio_only))
+    with _BUILD_LOCKS_GUARD:
+        slot = _BUILD_INFLIGHT.get(key_scope)
+    if not slot:
+        return None
+    started = slot.get("started_at")
+    try:
+        return float(started) if started else None
+    except (TypeError, ValueError):
+        return None
 
 
 def main(argv=None) -> int:
@@ -308,7 +378,18 @@ def main(argv=None) -> int:
         build_ms["audio_load_ms"] = round((time.perf_counter() - t) * 1000, 1)
     elif args.tts:
         t = time.perf_counter()
-        if not args.audio_only and not args.no_pipeline and _stream_render_enabled():
+        strategy = _strategy_for(text, audio_only=args.audio_only,
+                                 no_pipeline=args.no_pipeline)
+        build_ms["strategy"] = strategy
+        _wait_live_tts()
+        if args.audio_only and strategy == "split_audio":
+            audio, pstats = _split_audio(
+                text, tts_server=args.tts_server, voice=args.voice,
+                language=args.language, task_type=args.task_type,
+                initial_frames=args.initial_frames)
+            build_ms["tts_split_ms"] = round((time.perf_counter() - t) * 1000, 1)
+            build_ms["pipeline"] = pstats
+        elif not args.audio_only and strategy in ("split_parallel", "pipeline"):
             audio, prebuilt_mp4, pstats = _tts_and_render_pipelined(
                 text, tts_server=args.tts_server, voice=args.voice,
                 language=args.language, task_type=args.task_type,
@@ -412,7 +493,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                     if previous is not None and previous[0] != key_scope:
                         previous[1].set()
                     _BUILD_SCOPES[scope] = (key_scope, cancel_event)
-                slot = {"event": threading.Event(), "result": None}
+                slot = {"event": threading.Event(), "result": None,
+                        "started_at": time.time()}
                 _BUILD_INFLIGHT[key_scope] = slot
         if slot is not None:
             break
@@ -447,9 +529,13 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                                         tts_engine=tts_engine,
                                         check_video=False, audio_only=False)
             if existing is not None and not replace:
+                strategy = _strategy_for(text, audio_only=audio_only)
                 result = {"status": "hit", "dir": str(existing.dir),
                           "key": existing.meta.key,
-                          "audio_only": bool(existing.meta.audio_only)}
+                          "audio_only": bool(existing.meta.audio_only),
+                          "strategy": strategy,
+                          "streaming_playback": False,
+                          "playback": "whole_clip"}
                 return result
             if cancel_event is not None and cancel_event.is_set():
                 raise BuildCancelled("superseded")
@@ -458,21 +544,39 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
             t0 = time.perf_counter()
             build_ms = {}
             prebuilt_mp4 = None
+            stream_render = _stream_render_enabled()
+            from tts import line_policy
+            strategy = line_policy.select_build_strategy(
+                text, audio_only=audio_only, stream_render=stream_render,
+                split_workers=_split_workers())
+            build_ms["strategy"] = strategy
             if wav_path:
                 t_audio = time.perf_counter()
                 audio = load_audio_16k(wav_path)
                 build_ms["audio_load_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
-            elif not audio_only and _stream_render_enabled():
+            elif audio_only and strategy == "split_audio":
+                _wait_live_tts(cancel_event)
+                t_audio = time.perf_counter()
+                audio, pstats = _split_audio(
+                    text, tts_server=tts_server, voice=voice, language=language,
+                    task_type=task_type, initial_frames=initial_frames,
+                    cancel_event=cancel_event)
+                build_ms["tts_split_ms"] = round(
+                    (time.perf_counter() - t_audio) * 1000, 1)
+                build_ms["pipeline"] = pstats
+            elif not audio_only and strategy in ("split_parallel", "pipeline"):
+                _wait_live_tts(cancel_event)
                 t_audio = time.perf_counter()
                 audio, prebuilt_mp4, pstats = _tts_and_render_pipelined(
                     text, tts_server=tts_server, voice=voice, language=language,
                     task_type=task_type, initial_frames=initial_frames,
-                    render_url=render_url)
+                    render_url=render_url, cancel_event=cancel_event)
                 build_ms["tts_render_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
                 build_ms["pipeline"] = pstats
             else:
+                _wait_live_tts(cancel_event)
                 t_audio = time.perf_counter()
                 audio = _audio_from_tts(
                     text, tts_server, voice, language, task_type,
@@ -505,6 +609,13 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                       "key": clip.meta.key, "audio_sec": clip.meta.audio_sec,
                       "frames": clip.meta.frames,
                       "audio_only": bool(clip.meta.audio_only),
+                      "strategy": strategy,
+                      "tier": line_policy.text_tier(text),
+                      "chars": line_policy.text_chars(text),
+                      "estimated_ready_s": line_policy.estimate_generation_seconds(
+                          text, audio_only=audio_only, stream_render=stream_render,
+                          split_workers=_split_workers(),
+                          render_endpoints=_render_endpoint_count()),
                       "build_ms": dict(clip.meta.build_ms), "prune": pruned}
             return result
     except BuildCancelled:
