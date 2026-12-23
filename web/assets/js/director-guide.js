@@ -92,6 +92,23 @@
     .replace(/「重试大屏开场」/g,'「开始会议」').replace(/「在大屏开始会议」/g,'「开始会议」');
   const authority=()=>window.KunyuRehearsal?.status()||{};
   const onAir=()=>['discussing','closing','uncertain'].includes(phase);
+  let liveSessionRundown='',liveSessionCheckAt=-1e9;
+  function refreshLiveSession(){
+    if(!sessionScoped||!onAir()||performance.now()-liveSessionCheckAt<3000)return;
+    liveSessionCheckAt=performance.now();
+    try{
+      Promise.resolve(KunyuRehearsal.getMeetingSession?.()).then(rec=>{
+        liveSessionRundown=String(rec?.rundown_id||'');
+        if(sessionScoped&&onAir()&&liveSessionRundown&&liveSessionRundown!==rundownId)sync();
+      }).catch(()=>{});
+    }catch(_){}
+  }
+  const foreignLiveMeeting=()=>{
+    if(!sessionScoped)return false;
+    const v=agendaBoard?.guideView?.();
+    const run=v?.rundown||liveSessionRundown||'';
+    return onAir()&&!!run&&run!==rundownId;
+  };
   const selected=()=>!!rundownId&&acceptedCues===cues&&!rundownProblem;
   const playable=()=>cues.filter(c=>Number(c.minutes)>0);
   const title=cue=>cue?.title||'未命名环节';
@@ -1116,6 +1133,7 @@
   function action(s,st,board,cue,next,mode,voice){
     if(mode==='ended')return board?.minutes?['minutes','查看本场纪要','']:
       ['check','刷新本场纪要','正在等待纪要生成。'];
+    if(foreignLiveMeeting())return ['blocked','已有会议进行中','另一场会议正在进行，请先结束它再开始本场。'];
     if(openGuard&&opened)return ['wait','正在同步本场会议…','已确认开场，正在载入本场环节。'];
     if(openGuard)return replacement?['switch','确认当前会议','场次已切换。先确认当前会议，不会自动开场。']:
       ['review','核对开会结果','上次开会请求未核实。只查询，不重复开始。'];
@@ -1524,7 +1542,9 @@
       capBtn.textContent=on?'字幕 开':'字幕 关';
       capBtn.title=capBtn.disabled?'接管播控后可切换字幕':(on?'点击关闭字幕':'点击开启字幕');
     }
-    const mode=phase==='ended'?'ended':onAir()?'live':step==='ready'?'ready':'local';
+    refreshLiveSession();
+    const foreign=foreignLiveMeeting();
+    const mode=phase==='ended'?'ended':foreign?'ready':onAir()?'live':step==='ready'?'ready':'local';
     if(audition&&(full||mode!=='local'||audition.key!==rehearsalKey()||s.meeting?.running))resetAudition();
     const old=document.body.dataset.guide;
     if(full)delete document.body.dataset.guide;
@@ -1641,7 +1661,7 @@
     text('guideStatus',displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');
     show('guideOpeningSkip',active==='openingSample'&&!busy);
-    show('guideHome',mode==='ended');
+    show('guideHome',mode==='ended'||foreign);
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
