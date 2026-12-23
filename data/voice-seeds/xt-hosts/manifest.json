@@ -1,0 +1,20 @@
+{
+  "batch": "xt-hosts-20261222",
+  "note": "启动会主持「小泰」两把声音。注册为 x-vector（故意不带 ref_text）：带 ref_text 会走 in-context 克隆，参考音频的 codec 帧（28.6s≈357 帧）会被拼进 prompt，实测整段 RTF 2.54（首包 4.9s）；不带 ref_text 走 x-vector 后 RTF 0.63（首包 0.74s），CER 0.000、说话人余弦 0.884（原 ICL 0.897）、时长 +4.6%。详见 deploy/docs/TTS-PERF-20261223.md。参考音频取自 8002 speaker 存储里的原始波形（safetensors audio 张量，24k 单声道 16bit）。",
+  "voices": [
+    {
+      "name": "zh_xt_f_doubao",
+      "ref": "refs/zh_xt_f_doubao.wav",
+      "consent": "consent_v1_20261222_xt_f",
+      "description": "小泰 · 女声 · 豆包感自然（全场串联）",
+      "clone_mode": "xvector"
+    },
+    {
+      "name": "zh_xt_m_yunyang",
+      "ref": "refs/zh_xt_m_yunyang.wav",
+      "consent": "consent_v1_20261222_xt_m",
+      "description": "小泰 · 男声 · 云扬 专业稳重（颁奖环节）",
+      "clone_mode": "xvector"
+    }
+  ]
+}

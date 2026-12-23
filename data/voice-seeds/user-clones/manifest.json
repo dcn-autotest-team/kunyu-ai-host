@@ -1,0 +1,13 @@
+{
+  "batch": "user-clones-20261209",
+  "note": "Operator-owned voice clones. Restored by scripts/seed_voices_8002.py after a container rebuild; reference WAV recovered from the 8002 speaker embedding (byte-size identical to the original upload). 2026-12-23：yanwh 改 x-vector（去掉 ref_text）——9.72s 参考的 ICL 让 RTF 升到 ~1.05；x-vector 后与其它音色同档。",
+  "voices": [
+    {
+      "name": "yanwh",
+      "ref": "refs/yanwh.wav",
+      "consent": "consent_v1_20261206090954_45wpftz2",
+      "description": "男声 · 活力",
+      "clone_mode": "xvector"
+    }
+  ]
+}

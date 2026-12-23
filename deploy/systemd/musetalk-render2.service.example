@@ -1,0 +1,19 @@
+[Unit]
+Description=Kunyu MuseTalk render service #2 on NPU5 (port 18831)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/musetalk-poc
+Environment=MUSETALK_HOST=0.0.0.0
+Environment=MUSETALK_PORT=18831
+Environment=ASCEND_RT_VISIBLE_DEVICES=5
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash -c "source /usr/local/Ascend/ascend-toolkit/set_env.sh && exec /root/musetalk-poc/venv/bin/python /root/musetalk-poc/musetalk_server.py"
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
