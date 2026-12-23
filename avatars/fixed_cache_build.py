@@ -230,12 +230,20 @@ def _tts_and_render_pipelined(text, *, tts_server, voice, language, task_type,
                               initial_frames, render_url):
     """一次流式 TTS + 边生成边分片渲染；返回 (audio16k, mp4, stats)。"""
     try:
-        from avatars.fixed_cache_pipeline import synth_and_render
+        from avatars.fixed_cache_pipeline import synth_and_render, synth_and_render_split
     except ImportError:  # 直接脚本方式导入
-        from fixed_cache_pipeline import synth_and_render  # type: ignore[no-redef]
-    res = synth_and_render(text, tts_server=tts_server, voice=voice,
-                           language=language, task_type=task_type,
-                           initial_frames=initial_frames, render_url=render_url)
+        from fixed_cache_pipeline import (  # type: ignore[no-redef]
+            synth_and_render, synth_and_render_split)
+    split_workers = int(os.getenv("KUNYU_FIXED_CACHE_SPLIT_WORKERS", "0") or 0)
+    if split_workers > 1:                # 分句并行（方案 C/D），默认关：需先做接缝试听
+        res = synth_and_render_split(text, tts_server=tts_server, voice=voice,
+                                     language=language, task_type=task_type,
+                                     initial_frames=initial_frames, render_url=render_url,
+                                     workers=split_workers)
+    else:
+        res = synth_and_render(text, tts_server=tts_server, voice=voice,
+                               language=language, task_type=task_type,
+                               initial_frames=initial_frames, render_url=render_url)
     return res["audio16k"], res["mp4"], res["stats"]
 
 

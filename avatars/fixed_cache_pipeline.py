@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
@@ -138,6 +141,18 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
     return resample(full24, SRC_SR)
 
 
+def split_sentences(text: str) -> list:
+    """按自然停顿（。！？；）切句并保留标点；<8 字的碎片并入下一句。"""
+    parts = [p.strip() for p in re.findall(r"[^。！？；!?;]+[。！？；!?;]?", text) if p.strip()]
+    merged = []
+    for p in parts:
+        if merged and len(merged[-1]) < 8:
+            merged[-1] += p
+        else:
+            merged.append(p)
+    return merged or [text]
+
+
 def concat_chunks(chunk_paths: list, audio16k, out_path: str) -> int:
     """视频流拷贝拼接（不二次编码）+ 混入整段音频；返回 mp4 字节数。"""
     if not chunk_paths or not shutil.which("ffmpeg"):
@@ -208,6 +223,131 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
         stats["concat_s"] = round(time.perf_counter() - t0 - t_tts, 2)
         stats["total_s"] = round(time.perf_counter() - t0, 2)
     except Exception as exc:                       # 任何分片问题 → 整段兜底（不重跑 TTS）
+        stats["pipelined"] = False
+        stats["fallback"] = str(exc)[:200]
+        r = requests.post(f"{render_url.rstrip('/')}/render", data=pcm16_wav(audio16k),
+                          headers={"Content-Type": "application/octet-stream"},
+                          timeout=(5, 120))
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError(f"render fallback HTTP {r.status_code}: {r.text[:160]}")
+        with open(mp4_path, "wb") as fh:
+            fh.write(r.content)
+        stats["total_s"] = round(time.perf_counter() - t0, 2)
+    pool.shutdown(wait=True)
+    with open(mp4_path, "rb") as fh:
+        mp4 = fh.read()
+    shutil.rmtree(workdir, ignore_errors=True)
+    return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
+
+
+def _sentence_audio(part, tts_server, voice, language, task_type, initial_frames,
+                    timeout, chunk_sec):
+    """单句一次流式请求 → 整段 16k 音频（句子内部不再分片下发）。"""
+    return stream_tts_16k(part, tts_server, voice, language, task_type, initial_frames,
+                          timeout, on_chunk=None, chunk_sec=chunk_sec)
+
+
+def synth_and_render_split(text: str, *, tts_server: str, voice: str,
+                           language: str = "Chinese", task_type: str = "Base",
+                           initial_frames: int = 12, render_url: str = "http://127.0.0.1:18830",
+                           timeout: float = 180.0, chunk_sec: float = CHUNK_SEC,
+                           workers: int = 4) -> dict:
+    """分句并行 TTS + 顺序分片渲染（方案 C/D + 流水线）。
+
+    各句并发合成；主线程按原句序号收齐（保证顺序），把连续音频切成 4s 片交渲染
+    （第 1 句一完成就开始渲染，不等长句），最后直拼视频并混入整段音频。
+    """
+    import numpy as np
+    import requests
+
+    parts = split_sentences(text)
+    if len(parts) <= 1 or workers <= 1:
+        return synth_and_render(text, tts_server=tts_server, voice=voice, language=language,
+                                task_type=task_type, initial_frames=initial_frames,
+                                render_url=render_url, timeout=timeout, chunk_sec=chunk_sec)
+
+    t0 = time.perf_counter()
+    workdir = tempfile.mkdtemp(prefix="fixed-cache-split-")
+    step = max(1, int(chunk_sec * SAMPLE_RATE))
+    ctxn = max(0, int(CONTEXT_SEC * SAMPLE_RATE))
+    pool = ThreadPoolExecutor(max_workers=max(1, RENDER_WORKERS))
+    lock = threading.Condition()
+    results = {}
+    chunk_times = []
+    counter = {"n": 0}
+    rendered = []
+
+    def _render(start16, seg, ctx):
+        body = pcm16_wav(np.concatenate([ctx, seg]) if ctx.size else seg)
+        t1 = time.perf_counter()
+        r = requests.post(f"{render_url.rstrip('/')}/render", data=body,
+                          headers=chunk_headers(start16, ctx.size), timeout=(5, 120))
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError(f"render HTTP {r.status_code}: {r.text[:160]}")
+        with lock:
+            idx = counter["n"]
+            counter["n"] += 1
+        path = os.path.join(workdir, f"chunk{idx:03d}.mp4")
+        with open(path, "wb") as fh:
+            fh.write(r.content)
+        with lock:
+            chunk_times.append(round(time.perf_counter() - t1, 2))
+        return path
+
+    def _synth(i, part):
+        try:
+            audio = _sentence_audio(part, tts_server, voice, language, task_type,
+                                    initial_frames, timeout, chunk_sec)
+        except Exception as exc:  # noqa: BLE001
+            audio = exc
+        with lock:
+            results[i] = audio
+            lock.notify_all()
+
+    audio_parts = []
+
+    def _dispatcher():
+        buffered = np.zeros(0, dtype=np.float32)
+        tail = np.zeros(0, dtype=np.float32)
+        start16 = 0
+        for next_i in range(len(parts)):
+            with lock:
+                while next_i not in results:
+                    lock.wait(0.5)
+                got = results.pop(next_i)
+            if isinstance(got, Exception):
+                raise got
+            audio_parts.append(got)
+            buffered = np.concatenate([buffered, got]) if buffered.size else got
+            while buffered.size >= step:
+                seg = buffered[:step]
+                buffered = buffered[step:]
+                rendered.append(pool.submit(_render, start16, seg, tail))
+                tail = seg[-ctxn:] if ctxn else np.zeros(0, dtype=np.float32)
+                start16 += step
+        if buffered.size:
+            rendered.append(pool.submit(_render, start16, buffered, tail))
+        return start16
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as tts_pool:
+        futs = [tts_pool.submit(_synth, i, p) for i, p in enumerate(parts)]
+        _dispatcher()
+        for f in futs:
+            f.result()
+
+    audio16k = np.concatenate(audio_parts) if audio_parts else np.zeros(0, dtype=np.float32)
+    t_tts = time.perf_counter() - t0
+    mp4_path = os.path.join(workdir, "final.mp4")
+    stats = {"split_workers": workers, "parts": [len(p) for p in parts],
+             "tts_and_dispatch_s": round(t_tts, 2), "chunks": len(rendered),
+             "chunk_render_s": chunk_times,
+             "audio_sec": round(audio16k.size / SAMPLE_RATE, 2)}
+    try:
+        paths = [f.result() for f in rendered]
+        concat_chunks(paths, audio16k, mp4_path)
+        stats["pipelined"] = True
+        stats["total_s"] = round(time.perf_counter() - t0, 2)
+    except Exception as exc:  # noqa: BLE001
         stats["pipelined"] = False
         stats["fallback"] = str(exc)[:200]
         r = requests.post(f"{render_url.rstrip('/')}/render", data=pcm16_wav(audio16k),

@@ -47,6 +47,20 @@ class PlanChunksTest(unittest.TestCase):
         self.assertNotIn("X-Render-Audio-Offset-Ms", first)
 
 
+class SplitSentencesTest(unittest.TestCase):
+    def test_splits_on_chinese_punctuation(self):
+        parts = fp.split_sentences("各位好。今天开会！请发言？")
+        # <8 字的碎片并进**前**一句，避免 3-4 字的碎请求
+        self.assertEqual(parts, ["各位好。今天开会！", "请发言？"])
+
+    def test_short_fragment_merges(self):
+        parts = fp.split_sentences("好的。接下来进入第一项议程，请各位准备发言。")
+        self.assertEqual(len(parts), 1)
+
+    def test_empty_text_returns_self(self):
+        self.assertEqual(fp.split_sentences("没有标点的一句"), ["没有标点的一句"])
+
+
 @unittest.skipUnless(HAVE_NUMPY, "numpy missing")
 class WavTest(unittest.TestCase):
     def test_pcm16_wav_header_and_length(self):
