@@ -10,13 +10,13 @@
 
     const STEPS = [
         {key: 'kickoff', n: 1, label: '编排节目单', short: '编排', href: './kickoff.html'},
-        {key: 'agenda', n: 2, label: '议程彩排', short: '彩排', href: './meeting-agenda.html'},
+        {key: 'agenda', n: 2, label: '会议议程', short: '议程', href: './meeting-agenda.html'},
         {key: 'console', n: 3, label: '接管播控', short: '播控', href: './console.html', newTab: true},
         {key: 'stage', n: 4, label: '开会 · 大屏', short: '开会', href: './index.html', newTab: true},
         {key: 'minutes', n: 5, label: '纪要', short: '纪要', href: './minutes.html', newTab: true}
     ];
     const NEXT_LABEL = {
-        kickoff: '带去议程彩排 →',
+        kickoff: '带去会议议程 →',
         agenda: '交给正式编导台 →',
         console: '去大屏开会 →',
         stage: '查看纪要 →'
@@ -285,8 +285,8 @@
         function paintPlanChips() {
             const plan = readPlan();
             setChip('kickoff', plan ? '已编排' : '', 'ok', plan && plan.at ? ('记录于 ' + timeText(plan.at)) : '');
-            if (readRehearsed()) setChip('agenda', '已彩排', 'ok');
-            else setChip('agenda', plan ? '待彩排' : '', 'wait');
+            if (plan) setChip('agenda', '已编排', 'ok');
+            else setChip('agenda', '', '');
         }
 
         function setNow(text) {

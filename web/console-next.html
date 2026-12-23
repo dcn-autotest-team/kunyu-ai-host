@@ -14,7 +14,7 @@
     location.replace(target);
     return;
   }
-  /* 默认进入新版简洁编导台（只读彩排）；显式 rehearsal/remote/panel/workspace=full 保持原样。 */
+  /* 默认进入新版简洁编导台；显式 rehearsal/remote/panel/workspace=full 保持原样。 */
   if(!p.has('rehearsal')&&!p.has('remote')&&!p.has('panel')&&p.get('workspace')!=='full'){
     p.set('rehearsal','1');p.set('remote','1');
     location.replace('console-next.html?'+p.toString()+location.hash);
@@ -619,7 +619,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
  <small id="templateStatus" role="status"><span id="templateStatusText"></span><button id="templateRetry" type="button" hidden>重试</button></small>
 </div></details>
 </div><details class="agenda-entry" id="meetingAgenda">
- <summary>会议议程与串讲 <span>在本机彩排</span></summary>
+ <summary>会议议程与串讲 <span>编辑</span></summary>
  <div class="agenda-entry-body">
   <p>编排议程和串词，再从开场试听。这里不会控制正式舞台。</p>
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
@@ -750,7 +750,7 @@ compactView.addEventListener('change',foldDesktop);
 <p id="stageAudioStatus" role="status" aria-live="polite"></p>
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
-<dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong id="planDeskName">编辑与彩排</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
+<dialog id="planDesk" aria-label="编辑节目单"><div class="line"><strong id="planDeskName">编辑节目单</strong><span id="planDeskHint" role="status"></span><button id="leaveDesk">取消返回</button></div><iframe title="节目单编辑器" id="deskFrame"></iframe><div id="compactDeskFooter" hidden><small id="compactDeskStatus" role="status"></small><button id="saveCompactDesk" type="button" disabled>保存并返回</button></div></dialog>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
 <script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
@@ -1190,7 +1190,7 @@ function paintTakeReason(text, title){
   if(text)b.setAttribute('aria-describedby','takeReason');else b.removeAttribute('aria-describedby');
   b.title=title||text||TAKE_TITLE;
 }
-/* #728：只读彩排里回切/只关画面/安全静音和「确认上屏」一起变灰，四个按钮都要能读到
+/* #728：只读状态下回切/只关画面/安全静音和「确认上屏」一起变灰，四个按钮都要能读到
    同一句原因；title 再按各自的动作补一句，触屏（读不到 title）仍有下面那条可见说明。 */
 function readOnlyAll(st){
   if(st.writable)return '';
@@ -1989,7 +1989,7 @@ function selectSource(kind){
      const preset=wings?(procedural&&current):choices.find(a=>a.id===saved?.avatar_id&&a.ready);
      if(expected&&(!saved||!preset)){
        title.textContent='请重新核对本场主持人';
-       profileHint.textContent='彩排版本或形象音色未核实，未切换。';
+       profileHint.textContent='版本或形象音色未核实，未切换。';
        return;
      }
      if(saved){
@@ -2001,14 +2001,14 @@ function selectSource(kind){
          JSON.stringify(preparedHost())===JSON.stringify(saved)?saved:null;
        voice.select.dispatchEvent(new Event('change'));
        choose(preset,false);
-       const summary=el('strong','已沿用彩排：'+(wings?'T・AI · 小泰':preset.name)+' · '+voiceLabel);
+       const summary=el('strong','已沿用：'+(wings?'T・AI · 小泰':preset.name)+' · '+voiceLabel);
        summary.id='rehearsalHostSummary';tools.prepend(summary);
        const more=el('details',''),caption=el('summary','更多 · 临时更换');
        more.append(caption,face,voice.group,library);tools.append(more);
        const forget=()=>rememberHostPreview('');
        rememberHostPreview(hostPreviewKey());
        document.addEventListener('draft-context-change',forget,{once:true});
-       const changed=()=>{forget();localHost=null;summary.textContent='临时修改 · 彩排定稿未变'};
+       const changed=()=>{forget();localHost=null;summary.textContent='临时修改 · 定稿未变'};
        // Native or assisted selection sends input. TAKE merely clears the control with change.
        voice.select.addEventListener('input',changed);
        tools.addEventListener('change',e=>{if(e.isTrusted)changed()});
@@ -2694,7 +2694,7 @@ function reviewCompact(){
    }
  });
 }
-function compactEditorFeedback(text='修改只在彩排，保存不会上屏。',busy=false){
+function compactEditorFeedback(text='修改尚未保存。',busy=false){
  $('compactDeskStatus').textContent=text;
  $('saveCompactDesk').disabled=busy||!deskReady;
  $('leaveDesk').disabled=!!compactBaseline&&busy;
@@ -2715,7 +2715,7 @@ function openDesk(){
  compactBaseline=compact?{id:rundownId,base:last&&last.status!=='synced'?last.base:core.exportPlan(cues),
    version:last&&last.status!=='synced'?last.version:window.KunyuRehearsalPlan?.versionOf?.(rundownId)||0}:null;
  dialog.toggleAttribute('data-compact',compact);$('compactDeskFooter').hidden=!compact;
- $('planDeskName').textContent=starterDraft?'准备本场节目单':'编辑与彩排';
+ $('planDeskName').textContent=starterDraft?'准备本场节目单':'编辑节目单';
  $('planDeskHint').textContent=starterDraft?'这是示例模板，请修改为本场内容后再保存。':'';
  compactEditorFeedback(starterDraft?'先把示例改成本场内容，再保存。':undefined);
  dialog.showModal();frame.src='./kickoff.html?desk=1&theme='+document.documentElement.dataset.theme+(compact?'&compact=1':'');
@@ -2750,7 +2750,7 @@ async function handoffOnce(){
  try{
    if(cues!==original||rundownId!==id)throw Error('节目单已更新，请核对后再操作');
    persist();
-   // 交接跳转前把挂起的彩排节目单送出去；失败不阻塞交接。
+   // 交接跳转前把挂起的节目单送出去；失败不阻塞交接。
    try{await window.KunyuRehearsalPlan?.flush?.()}catch(_){}
    if(cues!==original||rundownId!==id)throw Error('节目单已更新，请核对后再操作');
    sessionStorage.setItem('kunyu.console.agenda',core.exportPlan(cues));
@@ -2760,7 +2760,7 @@ async function handoffOnce(){
 }
 function persist(){
  const snapshot=cacheDesk();
- // 彩排草稿在会议 live 前归 rehearsal-plan；live 期间由 director-meeting-return 的
+ // 节目单草稿在会议 live 前归 rehearsal-plan；live 期间由 director-meeting-return 的
  // /api/show/meeting-session（租约+CAS）唯一权威，避免同一保存事件双写。
  try{if(rundownId&&!meetingWorkspaceKey&&window.KunyuRehearsalPlan)KunyuRehearsalPlan.save(rundownId,meetingWorkspaceKey||'',JSON.parse(snapshot.plan))}catch(_){}
 }
@@ -2774,7 +2774,7 @@ function cacheDesk(){
  return {...snapshot,cached};
 }
 /* 简单编导台直接改当前环节台词：与节目单编辑器共用 KunyuKickoffCore 校验与
-   彩排节目单持久化；开会态不改节目单，临时改稿仍走「修改本环节」。 */
+   节目单持久化；开会态不改节目单，临时改稿仍走「修改本环节」。 */
 function saveGuideCueScript(cueId,content){
  if(typeof cueId!=='string'||!cueId||typeof content!=='string')
    return {ok:false,message:'台词内容无效。'};
@@ -2836,7 +2836,7 @@ async function reviewDeskEdits(text){
      if(previous===incoming)continue;
      if(current===previous||current===incoming||
        await KunyuDialog.ask(updated.title+' · '+label+' 两边都已修改',
-          '彩排版：'+show(incoming)+'\n编导稿：'+show(current),'使用彩排版',{cancelLabel:'保留编导稿'}))draft[field]=incoming;
+          '服务端版：'+show(incoming)+'\n当前稿：'+show(current),'使用服务端版',{cancelLabel:'保留当前稿'}))draft[field]=incoming;
      if(!dialog.open||version!==deskVersion||cues!==original||id!==rundownId||meeting!==meetingWorkspaceKey||
         before!==JSON.stringify([...drafts]))throw Error('草稿或会议已更新，请重新核对。');
    }
@@ -2862,7 +2862,7 @@ function receivePlan(text,{merged,selected,restore=false,accepted=true,identity=
  const first=cues.find(c=>c.id===selected)||cues.find(c=>c.minutes>0)||cues[0];edit(first.title,cueKind(first),'cue:'+first.id,first.content);
  list();syncAcceptedPlan(serverRestore);
  if(!guidedEntry||!serverRestore)note(document.body.dataset.guide==='local'?
-   '已载入本机彩排，开会前会核对同步。':'已载入 '+cues.length+' 个环节 · 未切播');
+   '已载入节目单，开会前会核对同步。':'已载入 '+cues.length+' 个环节 · 未切播');
  if(localOnly)return cacheDesk();
  try{if(!serverRestore)persist()}catch{note('议程已载入，但刷新后可能无法恢复。','error')}
 }
@@ -2976,7 +2976,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
      const matchesLegacy=(!incoming&&!handed&&plan===legacyPlan)||(identical&&!workspace.rundownId);
      if(matchesLegacy)KunyuDecks.adoptLegacy(cues,rundownId);
    };
-   if(handoffRequest&&!handed)throw Error('没有收到节目单。请从议程彩排页点「交给正式编导台」');
+   if(handoffRequest&&!handed)throw Error('没有收到节目单。请从会议议程页点「交给正式编导台」');
    if(incoming||handed){const carried=params.get('rundown')||sessionStorage.getItem('kunyu.meeting-agenda.rundown')||'';setPlan(handed||incoming,true,carried);window.kunyuIncomingRun=true;}
   else if(validWorkspace && !skipWorkspace)setPlan(workspace.plan,!!workspace.rundownId||core.importPlan(workspace.plan).some(c=>!c.id.startsWith('demo-')));
   else{
@@ -2992,7 +2992,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
  }
  paintRundown();
  // 本地来源（交接 incoming/handed、workspace、旧键）都为空时，才向服务端取回
- // 当前一份彩排节目单；live 会议仍由 director-meeting-return 负责，不要双写。
+ // 当前一份节目单；live 会议仍由 director-meeting-return 负责，不要双写。
 if(!handoffRequest&&!rundownId&&!meetingWorkspaceKey&&rehearsalOn()){
   try{
     const param=params.get('rundown')||params.get('rundown_id')||'';
@@ -3002,7 +3002,7 @@ if(!handoffRequest&&!rundownId&&!meetingWorkspaceKey&&rehearsalOn()){
       if(!record||!record.plan){if(fallbackId){rundownId=fallbackId;paintRundown()}return}
       receivePlan(JSON.stringify(record.plan),{identity:validRundownId(record.rundown_id)?record.rundown_id:fallbackId,serverRestore:true});
       paintRundown();
-      if(!guidedEntry)note('已恢复服务端彩排节目单（v'+(record.version||'?')+'），播出未变','stage');
+      if(!guidedEntry)note('已恢复服务端节目单（v'+(record.version||'?')+'），播出未变','stage');
     };
     if(validRundownId(boot))window.KunyuRehearsalPlan.load(boot,'').then(record=>applyRecord(record,boot)).catch(err=>{try{console.warn('[rehearsal-plan] restore failed',err.status||'',err.message)}catch(_){}});
     else if(window.KunyuRehearsalPlan?.latest)window.KunyuRehearsalPlan.latest().then(record=>applyRecord(record,'')).catch(err=>{try{console.warn('[rehearsal-plan] latest restore failed',err.status||'',err.message)}catch(_){}});
@@ -3054,7 +3054,7 @@ else if(panelParam==='avatar'&&new URLSearchParams(location.search).get('host_li
 </script>
 <script src="assets/js/director-meeting-return.js?v=20261212-runshow"></script>
 <script src="assets/js/copy-assist.js?v=20261213-ai-draft"></script><script>
-/* 彩排模式：?rehearsal=1 时把上屏/回切/安全动作接到真实 Show Control，
+/* 编导台：?rehearsal=1 时把上屏/回切/安全动作接到真实 Show Control，
  * 其余界面与默认演示一致；未带参数时保持纯本地演示，不写真实节目。 */
 const REHEARSAL=!!(window.KunyuRehearsal&&KunyuRehearsal.enabled);
 // 沿用流程条时代的窗口名：大屏页「上一步：接管播控」按这个名字找回已开的编导台标签页。
@@ -3067,7 +3067,7 @@ function showModeBadge(){
  bar.className='rehearsal-bar mode-badge';
  if(client.blocked){
    bar.dataset.tone='readonly';
-   bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span>彩排参数被忽略：本机只允许只读演示</span>'+
+   bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span>当前页面只允许只读查看</span>'+
      '<a href="?rehearsal=1&amp;remote=1">用真实播控打开</a>';
  }else{
    bar.dataset.tone='down';
@@ -3194,7 +3194,7 @@ function mountRehearsal(){
  const bar=document.createElement('div');
  bar.className='rehearsal-bar';bar.setAttribute('role','status');
  bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span id="rbLease">连接中…</span>'+
-   '<span id="rbReadonly" hidden>只读彩排 · 不会上屏</span>'+
+   '<span id="rbReadonly" hidden>只读 · 不会上屏</span>'+
    '<button type="button" id="rbAcquire">接管播控</button>'+
    '<button type="button" id="rbRelease" hidden>交还控制</button>'+
    '<a id="rbStageOpen" href="./index.html?show_control=1" target="kunyu-flow-stage" rel="noopener" title="在本机打开大屏，已打开时切回该窗口" hidden>打开大屏</a>'+
@@ -3731,7 +3731,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    const covered=!voiceOnly&&before.program?.scene==='holding'&&before.display?.presenter!==presenter;
    const coverReady=s=>s.program?.scene==='holding'&&s.program.data?.cover_id&&!s.audio?.muted&&!s.meeting?.running&&
      !s.graphic?.program&&!s.graphic?.preview&&presenterDraft()&&$('stagePresenterChoice')?.value===presenter;
-   if(covered&&!coverReady(before))return note('请核对彩排主持人和待机画面，未切换','error');
+   if(covered&&!coverReady(before))return note('请核对主持人和待机画面，未切换','error');
    let snapshot=before;
    const valid=s=>a.safetyTurn===safetyTurn&&a.context===avatarContext(s)&&!avatarBlocked(s)&&s.stage?.online&&!s.stage.stale&&
      s.stage.viewport?.visible!==false&&avatarDraft?.avatar===target&&!hiddenProfileWouldApply()&&
@@ -3757,7 +3757,7 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      if(plan){
        const checked=await client.verifyHost(rundownId,JSON.parse(core.exportPlan(cues)));
        if(!checked||checked.avatar_id!==plan.avatar_id||checked.voice!==plan.voice||
-          (presenter==='native'?target.id:presenter)!==plan.avatar_id)throw Error('彩排定稿已变化，请重新核对');
+          (presenter==='native'?target.id:presenter)!==plan.avatar_id)throw Error('定稿已变化，请重新核对');
      }
      if(!valid(KunyuRehearsal.state)||!KunyuRehearsal.status().writable||KunyuRehearsal.state.revision!==before.revision)
        throw Error('待播或播控已变化，请核对后重试');
@@ -4168,7 +4168,7 @@ function liveTakeReason(hiddenMaterial){
    }finally{autoConnectingAvatar=false;paintStatus()}
  }
 
-// #682：横幅「接管真实播控」一次点击就接管空闲租约，不再落在只读彩排。
+// #682：横幅「接管真实播控」一次点击就接管空闲租约，不再落在只读状态。
 // 别人正持有租约时不抢，只说清原因并保留「交接控制」。
 const takeoverEntry=REHEARSAL&&new URLSearchParams(location.search).get('takeover')==='1';
 let takeoverTried=false;
@@ -4252,7 +4252,7 @@ async function entryTakeover(){
    const needsResume=entry.reconnect&&live.avatar?.conn==='idle';
    offeredConnect=!needsPreparedFace()&&!entry.open&&(entry.prepare||needsResume);
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
-   $('directorConsentHint').textContent=needsPreparedFace()?'已沿用彩排选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管播控并连接数字人，不切换大屏画面。':
+   $('directorConsentHint').textContent=needsPreparedFace()?'已沿用之前的选择，接管后确认上屏，不会提前切换。':needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管播控并连接数字人，不切换大屏画面。':
      entry.open&&document.body.dataset.guide?'接管后可在本页打开画面，不会开始会议。':
      entry.open&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
        ?'接管后点「打开大屏」，或在投屏设备打开首页，数字人将自动连接。':
@@ -4864,5 +4864,5 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;merge=20261223"></script>
 </body></html>

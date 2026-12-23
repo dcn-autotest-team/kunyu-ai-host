@@ -6,7 +6,7 @@
     const core = globalThis.KunyuKickoffCore;
     const notice = el('notice'), saveFeedback = el('save-feedback');
     const say = text => { notice.textContent = text; if (saveFeedback) saveFeedback.textContent = ''; };
-    if (!core?.templates) { say('彩排台未加载成功，不能上屏。请重新打开本页。'); return; }
+    if (!core?.templates) { say('节目编排未加载成功，不能上屏。请重新打开本页。'); return; }
     /* 服务端彩排节目单客户端：本页不在白名单里改 HTML，按需加载同一网络层；
        加载失败/服务端不可达时完全退回本地 sessionStorage 行为。 */
     const planClientReady = (() => {
@@ -57,8 +57,8 @@
     const shownMeetingTitle = () => meetingTitle || DEFAULT_MEETING_TITLE;
     function paintMeetingTitle(syncInput = true) {
       text(el('meetingTitleLabel'), shownMeetingTitle());
-      text(el('mastMeetingTitle'), shownMeetingTitle() + '彩排');
-      document.title = shownMeetingTitle() + '彩排台 · 鲲语';
+      text(el('mastMeetingTitle'), shownMeetingTitle() + '节目编排');
+      document.title = shownMeetingTitle() + '节目编排 · 鲲语';
       if (syncInput && titleInput && titleInput.value !== meetingTitle) titleInput.value = meetingTitle;
     }
     function setMeetingTitle(value) {
@@ -408,7 +408,7 @@
         for(const [id,row] of restored)edits.set(id,row);
         for(const id of cached.unresolved)deckNotes.set(id,'文稿未确认，请重新选择文件。');
         text(draftBadge,'本机草稿 · 刷新可恢复');
-        say(stageRestored(runtime)?'已恢复本场彩排状态。'+(cached.unresolved.length?'请重新核对未完成的文稿。':'仅保留在当前标签页。')
+        say(stageRestored(runtime)?'已恢复本场预览状态。'+(cached.unresolved.length?'请重新核对未完成的文稿。':'仅保留在当前标签页。')
           :'已恢复本机草稿。'+(cached.unresolved.length?'请重新核对未完成的文稿。':'仅保留在当前标签页。'));
       } catch (_) {
         say('本机草稿无法读取，请核对节目单或恢复备份。');
@@ -573,7 +573,7 @@
       else previewScreen('待播预览','尚未选定环节','在节目单中点选环节，核对台本后再确认上屏。');
       el('program-panel').dataset.mode = state.mode;
       el('preview-panel').dataset.mode = state.mode;
-      if (state.mode === 'takeover') programScreen('模拟已停止','真人接管','要恢复彩排，请重新选择一个环节预览，再确认上屏。');
+      if (state.mode === 'takeover') programScreen('模拟已停止','真人接管','要恢复预览，请重新选择一个环节预览，再确认上屏。');
       else if (state.mode !== 'program' || !on) programScreen('尚未上屏','等待开场','预览和编辑台本都不会影响这里。');
       else if (on.kind === 'qa') programScreen('模拟上屏 · 受控问答',on.title,state.releasedAnswer || (state.qaUsed ? '本场问答已结束。':'等待导演放行回答。'),on);
       else programScreen('模拟上屏 · '+kinds[on.kind],on.title,on.content || '此环节无主持词。',on);
@@ -595,7 +595,7 @@
       state = next; bumpRevision();
       if (after) after();
       const failed=standalone && !storeDraft();
-      render(); say(failed?'修改仅在当前页面生效，刷新前请导出备份。':message || state.eventLog.at(-1)?.message || '已重置彩排。');
+      render(); say(failed?'修改仅在当前页面生效，刷新前请导出备份。':message || state.eventLog.at(-1)?.message || '已重置预览。');
       return true;
     }
     async function askForPlan(title, detail, action) {
@@ -675,7 +675,7 @@
       if (candidate.problem) throw Error(candidate.problem);
       return candidate;
     }
-    const confirmReplace = (source, uploads=0) => askForPlan('使用'+source+'开始新彩排？',
+    const confirmReplace = (source, uploads=0) => askForPlan('使用'+source+'开始新的编排？',
       (uploads?'将上传 '+uploads+' 份文稿。':'')+'将替换当前节目单，并清空未保存修改、问答和操作记录。','替换节目单');
     function installPlan(candidate, source, imported=false) {
       filePlan = imported;
@@ -738,7 +738,7 @@
       const names=files.map(f=>normalizedTitle(f.name.replace(/\.(pptx?|pdf)$/i,''))),
         titles=cues.map(c=>normalizedTitle(c.title));
       review.replaceChildren(...cues.map(c=>{
-        const row=make('li','',c.title+' · '+(c.minutes?c.minutes+' 分钟':'0 分钟，彩排跳过')+(c.owner?' · '+c.owner:''));
+        const row=make('li','',c.title+' · '+(c.minutes?c.minutes+' 分钟':'0 分钟，不上屏')+(c.owner?' · '+c.owner:''));
         if(c.content) row.append(make('p','',c.content)); return row;
       }));
       files.forEach((file,i)=>{
@@ -944,7 +944,7 @@
       try {
         const plan = outgoingPlan(true);
         const risk = titleHandoffRisk();
-        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去彩排？不会上屏或开播。'
+        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去会议议程？不会上屏或开播。'
             + (risk ? '\n' + risk : ''))) return false;
         const id = saveRehearsalPlan(plan);
         try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
@@ -956,7 +956,7 @@
         flushThen(() => location.assign('./meeting-agenda.html#handoff'));
         return true;
       } catch (error) {
-        say('未进入彩排：' + error.message);
+        say('未进入会议议程：' + error.message);
         return false;
       }
     }
@@ -1081,13 +1081,13 @@
     approve.addEventListener('click',()=>{if (!approve.disabled) act({type:'approve'});});
     release.addEventListener('click',()=>{if (!release.disabled) act({type:'release'},clearAnswer);});
     reset.addEventListener('click',async()=>{
-      if ((state.eventLog.length || edits.size) && !await askForPlan('重新开始这场彩排？','保留已保存的节目单，清空本场记录、问答和未保存的修改。','重新开始')) return;
-      act({type:'reset'},()=>{editorId=null;edits.clear();armed=false;clearAnswer();},'已重新开始彩排，已保存的节目单仍然保留。');
+      if ((state.eventLog.length || edits.size) && !await askForPlan('重新开始这场编排？','保留已保存的节目单，清空本场记录、问答和未保存的修改。','重新开始')) return;
+      act({type:'reset'},()=>{editorId=null;edits.clear();armed=false;clearAnswer();},'已重新开始编排，已保存的节目单仍然保留。');
     });
     if(!embeddedDesk && (params.get('edit')==='1' || params.has('from'))){
       editing=true;editorId=state.cues[0].id;say('点选环节，准备文稿和台词。编辑不会上屏。');
     }
-    if (resumedFromBack) say('已从议程彩排返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
+    if (resumedFromBack) say('已从会议议程返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
     restoreDraft();
     // 会话草稿里的标题可能比本机会名旧：恢复后以本机存储为准（rundown 键 > 标题草稿）。
     if (!titleTouched) {
@@ -1117,7 +1117,7 @@
             storeDraft();
             return {id, plan};
           },
-          saved(name, voice) { hostButton.textContent = name+' · '+voice; say('本场主持人已保存，可带去彩排。'); }
+          saved(name, voice) { hostButton.textContent = name+' · '+voice; say('本场主持人已保存，可带去会议议程。'); }
         });
       } catch { /* Limited storage: keep the original local-only editor. */ }
     }

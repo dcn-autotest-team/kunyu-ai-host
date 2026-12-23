@@ -30,8 +30,8 @@
       '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideDetailScript" hidden></p><p id="guideFullTitle" hidden></p><p id="guideMaterial"></p>'+
         '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
         '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
-        '<button type="button" id="guideRehearse">先在本机彩排</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
-        '<button type="button" id="guideFinish">结束彩排，准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
+        '<button type="button" id="guideRehearse">返回编辑</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
+        '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
      '</details></div></div></div>'+
     '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideStatus" role="status"></p>'+
       '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
@@ -1123,20 +1123,10 @@
       return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
     }
     if(mode==='local'){
-      if(s.meeting?.running)return ['check','核对当前会议','会议状态已变化，已暂停彩排。'];
-      if(!listening()&&artGap==='retry')return ['retryImage','重试加载画面','本项画面未加载，请检查网络后重试。'];
-      if(!listening()&&artGap==='wait')return ['wait','正在载入画面…','仅本机预览，不影响大屏。'];
-      if(!selected()&&!samplePlan)return cue?.content?.trim()?
-        ['example','试听示例台词','仅本机试听，不会影响大屏。']:['edit','准备本场节目单','这是示例，不会影响大屏。'];
+      if(s.meeting?.running)return ['check','核对当前会议','会议状态已变化，请刷新。'];
+      if(!selected())return ['edit','准备本场节目单','先修改并保存本场节目单，再开始会议。'];
       if(!cue)return ['edit','添加会议环节','还没有可用环节。'];
-      if(cue.content?.trim()){
-        if(listening())return ['stopClip','停止试听','仅在本机播放，不影响大屏。'];
-        if(audition?.state==='blocked')return ['listen','播放本段台词','请允许本网站播放声音。'];
-        if(audition?.state==='failed')return ['listen','重试试听','本段还没有播完。'];
-        if(!audition)return ['listen','试听本段台词','仅在本机播放，不影响大屏。'];
-      }
-      if(next)return ['preview','预览：'+title(next),selected()?'仅本机彩排。开会前会核对节目单是否同步。':'示例只在本机练习，不影响大屏。'];
-      return ['ready',selected()?'结束彩排，准备开会':'保存本场节目单',selected()?'先核对节目单和播出画面，不会直接开会。':'示例只能预览，不能直接开会。'];
+      return ['edit','编辑节目单',''];
     }
     const localSync=compactPlanFor()?.status;
     if(localSync==='pending')return ['wait','正在同步节目单…','已保存到本机，正在确认同步。'];
@@ -1166,7 +1156,7 @@
     if(!same(expected,availability)){
       if(openingProbe(expected))return ['wait','正在核对开场…','只核对节目单、画面和开会服务，不会开会。'];
       if(availabilityReason==='first_cue')return ['edit','编辑第一项','第一项需要是固定开场并填写台词。'];
-      if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色。可先本机彩排。'];
+      if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色，请稍后重试。'];
       if(availabilityReason==='voice_restricted')return ['blocked','开始会议','当前音色不能用于正式会议，请在「更多操作」打开完整编导台更换。'];
       if(availabilityReason==='host_changed')return ['blocked','开始会议','播出的主持人形象或音色与本场设置不一致，请在「更多操作」打开完整编导台核对。'];
       if(availabilityReason==='plan_changed')return ['edit','核对本场节目单','未确认本机稿已同步，暂不能开会。'];
@@ -1493,7 +1483,7 @@
     if(heldAudience&&(heldAudience.plan!==rundownId||phase==='ended'||full))heldAudience=null;
     if(!heldAudience||full||phase==='ended'){clearTimeout(proofTimer);proofTimer=0;}
     if(cues!==plan){
-      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||(separateOutput||window.kunyuIncomingRun===true)&&selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
+      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
     }
     const st=authority(),s=KunyuRehearsal.state||{};
     const capBtn=$('guideCaptions');
@@ -1519,13 +1509,13 @@
       }
       else if(panic.parentNode!==panicParent)panicParent.insertBefore(panic,panicNext?.parentNode===panicParent?panicNext:null);
     }
-    const modeLabel=mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'本机彩排';
+    const modeLabel=mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'编导台';
     const tools=full?fullNav:$('guideModeTools');
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
     // 返回按钮写的是它真正回到的那张卡的标题，不再新造页面名。
     // #742：竖栏只有 62px，标签压到 4 个字，单行；完整说法留给 aria-label 和鼠标提示。
-    const railLabel=mode==='ended'?'返回会后':mode==='live'?'返回会议':mode==='ready'?'返回开会':'返回彩排';
+    const railLabel=mode==='ended'?'返回会后':mode==='live'?'返回会议':mode==='ready'?'返回开会':'返回编导台';
     text('guideAdvancedText',full?railLabel:'打开完整编导台');
     const advanced=$('guideAdvanced');
     advanced.title=full?'回到「'+modeLabel+'」，这里不操作播控':'打开完整编导台';
@@ -1566,16 +1556,16 @@
     text('guideFullTitle',fullTitles.join('\n'));
     show('guideDetails',true);
     previewSurface(mode,cue,s,!mounted&&picture);
-    const canPreview=mode==='local'&&(selected()||samplePlan)&&!!cue?.content?.trim()&&!s.meeting?.running&&!openGuard;
+    const canPreview=false;
     const reviewed=['done','skipped'].includes(audition?.state);
     show('guideAudioOnly',artGap==='retry'&&!listening()&&!s.meeting?.running&&!openGuard);
     text('guideAudioOnly',cue?.content?.trim()&&!reviewed?'仅听台词':'跳过画面');
     show('guideSkip',!artGap&&canPreview&&!reviewed&&!listening());
     show('guideReplay',!artGap&&canPreview&&reviewed);
     text('guideReplay',audition?.state==='skipped'?'试听':'重听');
-    text('guideScriptTitle',!cue||mode==='ended'?'':mode==='local'?'本机彩排台词':'计划台词');
+    text('guideScriptTitle',!cue||mode==='ended'?'':'计划台词');
     const liveSpeech=mode==='live'?liveVoice(s,st,board):null;
-    text('guideVoiceState',mode==='local'?[skippedArt?'已跳过画面':'',localVoice()].filter(Boolean).join(' · '):liveSpeech?.label||'');
+    text('guideVoiceState',liveSpeech?.label||'');
     syncCaption(s,liveSpeech,mode==='live'?captionIdentity(s,st,board):null);
     text('guideDetailTitle','更多操作');
     syncScriptControls(mode,cue);
@@ -1585,14 +1575,14 @@
     text('guideCueEdit',$('edit').dataset.cueMode==='draft'?'继续修改本环节':'修改本环节');
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
-    show('guideBack',mode==='local'&&cursor>0);
-    const offerExample=!artGap&&mode==='local'&&!selected()&&!samplePlan&&!s.meeting?.running&&!openGuard&&!!cue?.content?.trim();
-    const edit=$('guideEdit'),parent=desk.querySelector(offerExample?'.dg-script-header':'.dg-detail-actions');
+    show('guideBack',false);
+    const offerExample=false;
+    const edit=$('guideEdit'),parent=desk.querySelector('.dg-detail-actions');
     if(edit.parentNode!==parent)parent.append(edit);
-    text('guideEdit',offerExample?'准备本场节目单':'编辑节目单');
-    show('guideRehearse',mode==='ready');
-    text('guideRehearse',mounted?'关闭本机屏，返回彩排':'返回本机彩排');
-    show('guideFinish',mode==='local'&&selected()&&!!next);
+    text('guideEdit','编辑节目单');
+    show('guideRehearse',false);
+    text('guideRehearse','返回编辑');
+    show('guideFinish',false);
     const script=cue?.content?.trim()||(cue?(mode==='ready'?'本项不播主持台词；开场前仍需确认观众大屏。':'本项没有主持台词。'):'');
     if($('guideScript').textContent!==script)$('guideScript').scrollTop=0;
     text('guideScript',script);
@@ -1603,7 +1593,7 @@
       (mode==='live'||cue?.kind==='fixed')?'数字人主持画面':cue?'标题卡':'');
     const chosen=preparedHost()?.voice||'zh_meet_f01';
     if(voice!==chosen){if(!sampleScreen)stopSample();voice=chosen;}
-    const sampleAllowed=mode==='local'&&!s.meeting?.running&&!listening()&&audition?.state!=='blocked'&&(selected()||samplePlan)&&Object.hasOwn(voiceSamples,voice);
+    const sampleAllowed=false;
     show('guideAudio',sampleAllowed);show('guideAudioState',sampleAllowed);
     const [nextAction,label,hint]=action(s,st,board,cue,next,mode,liveSpeech);
     if(sampleScreen&&nextAction!=='stopOpeningSample')stopSample();
@@ -1611,7 +1601,7 @@
     active=nextAction;
     show('guideRemote',active==='device'&&!busy&&!$('rbStageOpen')?.hidden);
     const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
-      conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步。彩排不影响大屏。'}[localStatus];
+      conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步，不会影响大屏。'}[localStatus];
     const checking=openingCheck?openingCheckCopy(openingCheck):null;
     // Keep the read-only result visible even when the missing screen dictates
     // a different next action. This is not a receipt for the original audio.

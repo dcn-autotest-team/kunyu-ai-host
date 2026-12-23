@@ -28,13 +28,12 @@
 </head>
 <body>
 <main class="entry">
-  <h1>正在打开新版编导台…</h1>
-  <p>入口跳转：默认进入只读彩排；带 <code>?rehearsal=0</code> 则进入本机演示模式，带 <code>?rehearsal=1&amp;remote=1</code> 可接管真实播控。</p>
+  <h1>正在打开编导台…</h1>
+  <p>正在进入编导台。默认可直接接管真实播控；无需再打开单独页面。</p>
   <div class="fallback-note" role="status">
     <p>如果页面没有自动跳转（浏览器禁用或未加载 JavaScript），请直接选择：</p>
     <ul>
-      <li><a href="/console-next.html?rehearsal=1&amp;remote=1">新版编导台 · 只读彩排（不接管、不会上屏）</a></li>
-      <li><a href="/console-next.html">新版编导台 · 本机演示（只改本机画面）</a></li>
+      <li><a href="/console-next.html?rehearsal=1&amp;remote=1">打开编导台</a></li>
       <li><a href="/console-legacy.html">旧版编导台（回滚入口）</a></li>
       <li><a href="/index.html">返回首页</a></li>
       <li><a href="index-en.html">English home (this console is Chinese-only)</a></li>
@@ -59,8 +58,7 @@
    location.replace(target+(rest?'?'+rest:'')+fragment);
    return;
  }
- /* 只补默认值，不覆盖调用方显式传入的 rehearsal / remote：
-    两者都没给时仍是安全的只读彩排；显式 rehearsal=0 得到本机演示。 */
+ /* 只补默认值，不覆盖调用方显式传入的 rehearsal / remote。 */
  if(!params.has('rehearsal')&&!params.has('remote')){
    params.set('rehearsal','1');params.set('remote','1');
  }

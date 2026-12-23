@@ -29,7 +29,7 @@
         <button type="button" data-a="backToCues" hidden>环节列表</button></div>
       <p class="ma-line" data-v="script"></p>
       <div class="kt-title-card" data-v="titleCard" hidden><b></b></div>
-      <section class="ma-deck" data-v="deck" aria-label="彩排文稿" hidden>
+      <section class="ma-deck" data-v="deck" aria-label="当前环节文稿" hidden>
         <div class="ma-deck-head"><strong data-v="deckTitle"></strong><small>本机预览</small></div>
         <div class="ma-deck-page" data-v="deckPage"></div>
         <div class="ma-deck-nav"><small aria-live="polite" data-v="deckStatus"></small>
@@ -37,14 +37,14 @@
           <button type="button" data-a="deckPrev" aria-label="文稿上一页">上一页</button>
           <button type="button" data-a="deckNext" aria-label="文稿下一页">下一页</button></div>
       </section><div class="ma-next" data-v="next"></div>
-      <div class="ma-actions"><button type="button" class="ma-primary" data-a="start">开始本机彩排</button>
+      <div class="ma-actions"><button type="button" class="ma-primary" data-a="editor">编辑节目单</button>
+      <button type="button" data-a="start" hidden>开始预览</button>
       <button type="button" data-a="auto" hidden>一次播完（不逐项确认）</button>
       <button type="button" data-a="live" hidden>开始正式主持</button>
       <button type="button" class="ma-primary" data-a="continue" hidden>本环节结束，继续</button>
       <button type="button" data-a="stopped" hidden>已核实声音停止</button>
       <button type="button" class="ma-primary" data-a="resume" hidden>交回主持，从下一项继续</button>
-      <button type="button" data-a="finish" hidden>结束本轮</button>
-      <button type="button" data-a="editor">编排议程</button></div></div></div>
+      <button type="button" data-a="finish" hidden>结束本轮</button></div></div></div>
       <p class="ma-note" role="status" aria-live="polite" data-v="notice"></p>
       <dialog class="ma-editor" aria-label="编排会议议程"><form data-v="form">
       <div class="ma-top"><h3>编排议程</h3><button type="button" data-a="close">关闭</button></div>
@@ -180,7 +180,7 @@
       const idx = plan.cues.findIndex(c=>c.id===current?.id);
       const next = plan.cues.slice(Math.max(idx+1,0)).find(c=>c.minutes>0);
       text('summary',plan.cues.length+' 个环节 · '+core.layout(plan.cues).total+' 分钟');
-      text('mode',(runMode==='live'&&controller?'正式主持':runMode==='auto'?'一次播完':'本机彩排')+' · '+(phaseText[phase]||'状态未知'));
+      text('mode',(runMode==='live'&&controller?'正式主持':runMode==='auto'?'自动推进':'议程编辑')+' · '+(phase==='idle'?'就绪':phaseText[phase]||'状态未知'));
       text('position',current?(locked?'当前':'预览')+' '+String(idx+1).padStart(2,'0')+' / '+String(plan.cues.length).padStart(2,'0')+' · '+kinds[current.kind]:'无可执行环节');
       text('title',current?.title||'尚无环节');showDeck(current);cards?.cue(el('titleCard'),current);
       text('script',current?.content||'未填写串词，等待人工推进。');
@@ -200,9 +200,9 @@
       const browsing=!locked && host.id==='meetingAgendaDesk' && !document.body.classList.contains('agenda-embedded');
       el('preview').classList.toggle('ma-browsing',browsing);
       display('backToCues',browsing);
-      display('start',!locked,!options.createController);display('editor',!locked);
-      display('auto',!locked||phase==='waiting',phase!=='waiting'&&!options.createController);
-      display('live',!locked && available()); display('takeover',!!controller && ['armed','running','waiting'].includes(phase));
+      display('start',false);display('editor',!locked);
+      display('auto',false);display('live',false);display('takeover',!!controller && ['armed','running','waiting'].includes(phase));
+      display('live',false);
       display('continue',phase==='waiting'); display('stopped',phase==='taken-over'&&['pending','unconfirmed'].includes(snap.stopState));
       display('resume',phase==='taken-over'&&!!snap.canResume); display('finish',phase==='taken-over',snap.stopState==='pending'||snap.stopState==='unconfirmed');
     }
