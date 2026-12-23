@@ -1323,6 +1323,21 @@
     b.onclick=()=>void aiRewriteNextPrep(key);
     $('guideNextAiStyles').append(b);
   }
+  async function prewarmLine(kind,text){
+    const value=String(text||'').trim();
+    if(!value)return false;
+    try{
+      const headers={'Content-Type':'application/json'};
+      try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
+      const resp=await fetch(new URL('api/show/fixed-cache/line',location.href),{method:'POST',
+        credentials:'same-origin',mode:'same-origin',redirect:'error',headers,
+        signal:AbortSignal.timeout(45000),body:JSON.stringify({kind,text:value})});
+      if(!resp.ok)return false;
+      const data=await resp.json();
+      const status=data?.data?.status;
+      return status==='hit'||status==='built';
+    }catch(_){return false;}
+  }
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
   let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null,nextAiController=null;
   function scriptNotice(message){
@@ -1440,6 +1455,8 @@
       scriptEditing=false;cancelScriptAi(false);
       if(fromAi&&nextText){
         try{
+          scriptNotice('正在准备新台词语音…');
+          await prewarmLine('manual',nextText);
           await KunyuRehearsal.post('/api/host/speak',{text:nextText,kind:'manual',interrupt:true});
           liveReplay=null;
           scriptNotice('已采用改写并重新播报。');
@@ -1559,6 +1576,8 @@
     const text=String(cue.content||'').trim();
     if(!text){scriptNotice('当前环节没有可播报的台词。');return;}
     try{
+      scriptNotice('正在准备新台词语音…');
+      await prewarmLine('manual',text);
       await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
       liveReplay=null;
       scriptNotice('已让主持人重新播报新台词。');
@@ -1970,6 +1989,10 @@
       if(!intent&&!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirm,'确认开始',{cancelLabel:'暂不开会'})){
         cancelled=true;pending='';return;
       }
+      if(opening?.content?.trim()){
+        pending='正在准备开场语音…';sync();
+        await prewarmLine('opening',opening.content);
+      }
       pending='正在确认开场，勿重复点击。';sync();
       await readOnly();
       if(full||screen!==mounted||step!=='ready'||phase!=='idle'||needsOpeningSample()||(intent&&!audienceReceipt(intent,KunyuRehearsal.state||{}))||!same(before,proof(authority(),KunyuRehearsal.state||{})))
@@ -2082,6 +2105,11 @@
         if(typeof saveGuideCueScriptLive!=='function')throw Error('无法保存台词。');
         const result=await saveGuideCueScriptLive(next.id,text);
         if(!result?.ok){if(status)status.textContent=result?.message||'台词未能保存，请重试。';return;}
+      }
+      if(String(text||'').trim()){
+        if(status)status.textContent='正在准备本环节语音…';
+        await prewarmLine('advance',text);
+        if(status)status.textContent='';
       }
       try{await agendaBoard?.refresh?.();}catch(_){/* view below still rechecks */}
       const view=agendaBoard?.guideView?.();

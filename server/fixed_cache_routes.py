@@ -142,7 +142,9 @@ def _fixed_cache_runtime(request: web.Request, voice: str) -> dict:
     def render(audio):
         return build.render_mp4(audio, render_url)
 
-    return {"synth_fn": synth, "render_fn": render, "cache_dir": cache_dir}
+    return {"synth_fn": synth, "render_fn": render, "cache_dir": cache_dir,
+            "tts_server": tts_server, "render_url": render_url, "language": language,
+            "task_type": task_type, "initial_frames": initial_frames}
 
 
 def _fixed_cache_service(request: web.Request):
@@ -176,6 +178,43 @@ async def show_fixed_cache_get(request: web.Request) -> web.Response:
         return _no_store({"code": "unavailable",
                           "message": "固定台词缓存状态读取失败"}, 503)
     return _no_store({"code": 0, "data": data})
+
+
+async def show_fixed_cache_line_post(request: web.Request) -> web.Response:
+    """POST /api/show/fixed-cache/line — 为自定义台词生成固定缓存片段（会中也可用，供播前准备）。"""
+    if not _authorized(request):
+        return _unauthorized()
+    try:
+        body = await request.json()
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except ValueError:
+        return _no_store({"code": "invalid", "message": "invalid JSON"}, 400)
+    if not isinstance(body, dict):
+        return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
+    text = body.get("text")
+    kind = str(body.get("kind") or "advance").strip()
+    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+        return _no_store({"code": "invalid", "message": "text 必填且不超过 4000 字"}, 400)
+    kinds = _fixed_cache_kinds()
+    if kind not in kinds:
+        return _no_store({"code": "invalid", "message": "kind 不支持"}, 400)
+    try:
+        avatar_id, voice = _fixed_cache_target(
+            request, avatar=body.get("avatar"), voice=body.get("voice"))
+    except _FixedCacheBadRequest as exc:
+        return exc.response()
+    runtime = _fixed_cache_runtime(request, voice)
+    from avatars import fixed_cache_build as build
+    from avatars.fixed_cache_store import ClipStore
+    store = ClipStore(runtime["cache_dir"])
+    result = await asyncio.to_thread(
+        build.build_async, store, text.strip(), kind, avatar_id, voice,
+        _fixed_cache_engine(request),
+        tts_server=runtime["tts_server"], render_url=runtime["render_url"],
+        language=runtime["language"], task_type=runtime["task_type"],
+        initial_frames=runtime["initial_frames"], allow_live=True)
+    return _no_store({"code": 0, "data": result})
 
 
 async def show_fixed_cache_prewarm_post(request: web.Request) -> web.Response:
@@ -227,3 +266,4 @@ def setup_fixed_cache_routes(app: web.Application) -> None:
     app[FIXED_CACHE_SERVICE] = fixed_cache_admin.PrewarmService()
     app.router.add_get("/api/show/fixed-cache", show_fixed_cache_get)
     app.router.add_post("/api/show/fixed-cache/prewarm", show_fixed_cache_prewarm_post)
+    app.router.add_post("/api/show/fixed-cache/line", show_fixed_cache_line_post)

@@ -269,7 +269,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 language: str = "Chinese", task_type: str = "Base",
                 initial_frames: int = 8, replace: bool = False,
                 max_bytes: int = DEFAULT_MAX_BYTES,
-                max_clips: int = DEFAULT_MAX_CLIPS) -> dict:
+                max_clips: int = DEFAULT_MAX_CLIPS,
+                allow_live: bool = False) -> dict:
     """Best-effort warm: never raises, never blocks the live line.
 
     Called in a daemon thread by the production hook; the idle guard is
@@ -282,7 +283,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                                 voice=voice, tts_engine=tts_engine, check_video=True)
         if existing is not None and not replace:
             return {"status": "hit", "dir": str(existing.dir)}
-        idle_guard(app_url, allow_unknown=False)
+        if not allow_live:
+            idle_guard(app_url, allow_unknown=False)
         t0 = time.perf_counter()
         if wav_path:
             audio = load_audio_16k(wav_path)
