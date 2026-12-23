@@ -17,7 +17,7 @@ from utils.llm_compat import thinking_off_extra_body
 from host.minutes import prompts, schema
 
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
-LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
+LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1214-w4a8")
 
 
 def _default_llm(messages, max_tokens, timeout):

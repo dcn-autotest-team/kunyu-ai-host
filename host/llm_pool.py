@@ -34,7 +34,7 @@ Configuration (all optional, defaults match the 150 deployment)
     ``qwen4-35b``.
 ``HOST_LLM_SECONDARY_BASE`` / ``HOST_LLM_SECONDARY_MODEL``
     Fallback endpoint. Defaults to the local magpie gateway
-    ``http://127.0.0.1:3425/v1`` and ``npu/deepseek-v41-flash-1017-w4a8``.
+    ``http://127.0.0.1:3425/v1`` and ``npu/deepseek-v41-flash-1214-w4a8``.
 ``HOST_LLM_FAILOVER_FAILURES`` (default 2)
     Consecutive retryable failures that open a breaker.
 ``HOST_LLM_FAILOVER_COOLDOWN`` (default 30 s)
@@ -57,7 +57,7 @@ from utils.logger import logger
 DEFAULT_PRIMARY_BASE = "http://127.0.0.1:18010/v1"
 DEFAULT_PRIMARY_MODEL = "qwen4-35b"
 DEFAULT_SECONDARY_BASE = "http://127.0.0.1:3425/v1"
-DEFAULT_SECONDARY_MODEL = "npu/deepseek-v41-flash-1017-w4a8"
+DEFAULT_SECONDARY_MODEL = "npu/deepseek-v41-flash-1214-w4a8"
 
 
 def _env_str(name: str, default: str) -> str:

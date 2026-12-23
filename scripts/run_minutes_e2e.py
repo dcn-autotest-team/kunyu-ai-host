@@ -38,7 +38,7 @@ from host.minutes import schema
 from host.minutes.engine import MinutesEngine
 
 DEFAULT_BASE_URL = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
-DEFAULT_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
+DEFAULT_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1214-w4a8")
 MEETING_T0 = 1796000000  # fixed synthetic wall clock base; due dates use real now
 
 AGENDA = [

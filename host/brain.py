@@ -70,7 +70,7 @@ def local_post(path, payload, timeout=10):
 _ENV_AT_IMPORT = dict(os.environ)
 
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
-LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
+LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1214-w4a8")
 # 主持音色：默认交给 TTS 插件自己的 REF_FILE（config.yaml），只有显式设
 # HOST_TTS_VOICE 时才逐句覆盖。这样换克隆音色只改 config.yaml，不会被旧默认覆盖。
 TTS_VOICE = os.getenv("HOST_TTS_VOICE", "").strip()

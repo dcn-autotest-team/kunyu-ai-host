@@ -23,7 +23,7 @@ LLM_PROVIDERS = {
     "magpie": {
         "api_key_env": "MAGPIE_API_KEY",
         "base_url": os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1"),
-        "default_model": "npu/deepseek-v41-flash-1017-w4a8",
+        "default_model": "npu/deepseek-v41-flash-1214-w4a8",
     },
 }
 

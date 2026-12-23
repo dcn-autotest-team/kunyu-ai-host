@@ -26,7 +26,7 @@ from host.kb.base import (
 from host.kb.relevance import EvidenceQuery, retrieve_evidence, split_sentences
 
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
-LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
+LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1214-w4a8")
 
 CITE_RE = re.compile(r"\[资料\s*([0-9]+)\]")
 _UNIT = r"万元|亿元|元|分钟|小时|天|页|个月|个|项|人|月|日|号|年|周|%|台|次|场|条|名|位|楼|万|亿"

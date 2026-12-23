@@ -49,7 +49,7 @@ from utils.llm_compat import thinking_off_extra_body
 from utils.logger import logger
 
 DEFAULT_BASE = "http://127.0.0.1:3425/v1"
-DEFAULT_MODEL = "npu/deepseek-v41-flash-1017-w4a8"
+DEFAULT_MODEL = "npu/deepseek-v41-flash-1214-w4a8"
 
 # The canonical tags are the API contract; aliases only smooth page input.
 LANGUAGES = {

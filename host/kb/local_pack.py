@@ -52,7 +52,7 @@ from host.minutes.store import meeting_db_path
 
 KB_DIR = Path(os.getenv("KB_DIR", "meeting_host/kb"))
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
-LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
+LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1214-w4a8")
 
 SUPPORTED_EXT = {".md", ".markdown", ".txt", ".pdf", ".docx", ".pptx"}
 MAX_FILE_BYTES = int(os.getenv("KB_MAX_FILE_BYTES", str(50 * 1024 * 1024)))
