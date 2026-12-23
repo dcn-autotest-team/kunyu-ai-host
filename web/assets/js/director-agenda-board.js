@@ -25,6 +25,7 @@
 
     let snap = {ok: false, live: false, state: '', from: '', to: '', key: '', standby:false};
     let timer = 0, destroyed = false, problem = '', readId = 0, unlockTimer = 0;
+    let autoChecked = null;
     const nodes = new Map();
     // A reload may cancel the response after the server has already spoken.
     // Save only a prompt for a read-only check, never a lease or a replayable POST.
@@ -244,7 +245,19 @@
       advance.textContent = advancing ? '等待大屏确认…' : pendingFollow ? '核对当前环节…' : next ? '进入：'+next.title : '下一环节';
       const check=!advancing && needsCheck();
       advance.dataset.check=check?'1':'0';
-      if(check){advance.textContent=checking?'核对中…':'核对状态';advance.disabled=checking||!write;}
+      if(check){
+        advance.textContent=checking?'核对中…':'核对当前环节';
+        advance.disabled=checking||!write;
+        // 上次推进请求结果未确认（如刷新/关页）时自动做一次只读核对，
+        // 用户不必手动再点「核对当前环节」；只读、不重播、不写播控。
+        if(write && review && autoChecked!==review){
+          const item=review;
+          autoChecked=item;
+          setTimeout(()=>{
+            if(!destroyed && !checking && needsCheck() && review===item && canWrite()) void checkResult();
+          },120);
+        }
+      }
       // 不给无法执行的「下一环节」主按钮；已提交、待核对的操作必须留在原处。
       advance.hidden = !!opts.inlineEditor && advance.disabled && !advancing && !pendingFollow && !check;
       const preview=bt('preview'), asideBtn=bt('aside'), locate=bt('locate'), finish=bt('finish');
@@ -266,8 +279,9 @@
         locate.textContent=label;
       }
       let notice = '';
-      if(check) notice = (snap.ok && list[current] ? '主持当前在「'+list[current].title+'」。' : '主持进度未知。')+
-        '串场未确认。请核对大屏画面和口播，不要重播。';
+      if(check) notice = checking ? '正在核对当前环节，只核对不重播。' :
+        (snap.ok && list[current] ? '主持当前在「'+list[current].title+'」。' : '主持进度未知。')+
+        '正在核对当前环节，只核对不重播。';
       else if(finishing){finish.hidden=false;finish.disabled=true;notice='正在确认结束会议…';}
       else if (!snap.ok) notice = '会议状态读取失败，稍后自动重试。';
       else if (ended) notice = file ? '' : '本场纪要暂未生成，稍后自动更新。';

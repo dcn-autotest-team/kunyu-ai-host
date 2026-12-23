@@ -1151,7 +1151,7 @@
     if(openGuard)return replacement?['switch','确认当前会议','场次已切换。先确认当前会议，不会自动开场。']:
       ['review','核对开会结果','上次开会请求未核实。只查询，不重复开始。'];
     if(mode==='live'){
-      if(board?.action==='verify')return ['board','核对当前环节','尚未确认上屏。只核对，不重复播报。'];
+      if(board?.action==='verify')return ['board','核对当前环节','正在核对当前环节，只核对不重播。'];
       if(board?.wait)return ['wait',mounted&&board.wait==='等待大屏确认…'?'等待本机画面确认…':board.wait,''];
       if(phase!=='discussing'){scheduleAutoVerify();return ['syncing','继续','正在确认会议状态…'];}
       if(board?.align)return ['align','回到当前：'+title(cue),mounted?'只回到当前环节，不播报、不切画面。':'只切回当前环节，不播报、不切大屏。'];
