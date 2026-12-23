@@ -1323,20 +1323,28 @@
     b.onclick=()=>void aiRewriteNextPrep(key);
     $('guideNextAiStyles').append(b);
   }
-  async function prewarmLine(kind,text){
+  const prewarmInFlight=new Map();
+  function prewarmLine(kind,text){
     const value=String(text||'').trim();
-    if(!value)return false;
-    try{
-      const headers={'Content-Type':'application/json'};
-      try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
-      const resp=await fetch(new URL('api/show/fixed-cache/line',location.href),{method:'POST',
-        credentials:'same-origin',mode:'same-origin',redirect:'error',headers,
-        signal:AbortSignal.timeout(45000),body:JSON.stringify({kind,text:value})});
-      if(!resp.ok)return false;
-      const data=await resp.json();
-      const status=data?.data?.status;
-      return status==='hit'||status==='built';
-    }catch(_){return false;}
+    if(!value)return Promise.resolve(false);
+    const key=kind+'\n'+value;
+    if(prewarmInFlight.has(key))return prewarmInFlight.get(key);
+    const job=(async()=>{
+      try{
+        const headers={'Content-Type':'application/json'};
+        try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
+        const resp=await fetch(new URL('api/show/fixed-cache/line',location.href),{method:'POST',
+          credentials:'same-origin',mode:'same-origin',redirect:'error',headers,
+          signal:AbortSignal.timeout(120000),body:JSON.stringify({kind,text:value})});
+        if(!resp.ok)return false;
+        const data=await resp.json();
+        const status=data?.data?.status;
+        return status==='hit'||status==='built';
+      }catch(_){return false;}
+    })();
+    prewarmInFlight.set(key,job);
+    void job.then(ok=>{if(!ok)prewarmInFlight.delete(key);});
+    return job;
   }
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
   let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null,nextAiController=null;
@@ -2028,7 +2036,17 @@
   }
   // A read-only refresh may turn into a stage write while the button is
   // held. Bind a pointer/keyboard gesture to the action and its actual cue.
-  let pointerPress=null,keyPress=null;
+  let pointerPress=null,keyPress=null,nextPrewarmTimer=0;
+  function scheduleNextPrewarm(delay){
+    clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
+    const text=String($('guideNextInput')?.value||'').trim();
+    if(!text)return;
+    nextPrewarmTimer=setTimeout(()=>{
+      nextPrewarmTimer=0;
+      const liveText=String($('guideNextInput')?.value||'').trim();
+      if(liveText)void prewarmLine('advance',liveText);
+    },delay);
+  }
   function openNextPrep(view){
     const next=view?.next;
     const dialog=$('guideNextDialog');
@@ -2038,15 +2056,18 @@
     if(nextAiController)nextAiController.abort();
     nextAiController=null;
     $('guideNextInput').value=String(next.content||'');
+    $('guideNextInput').oninput=()=>scheduleNextPrewarm(500);
     $('guideNextStatus').textContent='';
     if($('guideNextAiStatus'))$('guideNextAiStatus').textContent='';
     for(const b of $('guideNextAiStyles').querySelectorAll('button'))b.disabled=false;
     $('guideNextConfirm').disabled=false;
     if(!dialog.open)dialog.showModal();
+    scheduleNextPrewarm(0);
     try{$('guideNextInput').focus({preventScroll:true});}catch(_){}
     return true;
   }
   function closeNextPrep(){
+    clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
     if(nextAiController)nextAiController.abort();
     nextAiController=null;
     pendingNextEdit=null;
