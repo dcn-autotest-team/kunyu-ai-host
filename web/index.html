@@ -595,8 +595,8 @@
         .home-start-top:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; }
         .home-start-top[hidden] { display: none !important; }
         @media (max-width: 640px) { .home-start-top { display: none !important; } }
-        .home-console-top { background: transparent; color: var(--kt-red-ink); border: 1px solid var(--kt-red-line); text-decoration: none; }
-        .home-console-top:hover { background: var(--kt-red-soft); }
+        body.home-neutral .bigscreen-live { display: none !important; }
+        body.home-neutral #meetingPhaseOverlay { display: none !important; }
         @media (max-width: 370px) {
             .cover-controls:has(#coverExperience:not([hidden])) { padding-inline: 8px; gap: 4px; }
             #coverExperience { padding-inline: 8px; }
@@ -1767,7 +1767,6 @@
             <button id="btnStageSidebar" class="nav-trigger" type="button" aria-controls="stageSidebar"
                     aria-expanded="false" aria-label="会议资料（大屏展示）" onclick="toggleStageSidebar()" hidden>会议资料</button>
             <button type="button" id="homeStartMeetingTop" class="home-start-top" onclick="startNewMeeting()" hidden>开始会议</button>
-            <a id="homeConsoleTop" class="home-start-top home-console-top" href="./console.html" hidden>返回编导台</a>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -6784,13 +6783,9 @@ function startNewMeeting() {
 }
 function syncHomeStartEntry() {
     const btn = document.getElementById('homeStartMeetingTop');
-    const consoleBtn = document.getElementById('homeConsoleTop');
-    // 顶栏可见就给出唯一入口：空闲是「开始会议」，进行中是「返回编导台」。
-    // 不再依赖待机画面/连接状态/是否个人舞台页；投屏与只读页由页面自身隐藏 header。
-    const running = window.__kunyuHomeMeetingRunning === true
-        || document.body.classList.contains('meeting-phase-starting');
-    if (btn) btn.hidden = running;
-    if (consoleBtn) consoleBtn.hidden = !running;
+    // 首页只负责发起新会议；每场会议有自己的 session，不能用全局 meeting 状态
+    // 把首页按钮换成「返回编导台」。舞台/观众页由各自 URL 显式绑定。
+    if (btn) btn.hidden = false;
 }
 function syncCoverExperience() {
     const button = document.getElementById('coverExperience');
@@ -6894,8 +6889,24 @@ initCaptionUi();
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
+    var explicitStage = forced !== null || q.has('rundown_id') || q.has('session') || q.has('viewer') || q.has('director_screen') || q.get('role');
     var legacySrc = '/assets/js/stage-control.js?v=20261209-listen-1&xiaotai=1';
     var standalone = forced === '0';
+    if (!explicitStage) {
+        // 普通首页不绑定任何全局会议/舞台：不加载 show-agent、不抢舞台、不进观众待机。
+        // 它只是发起新会议的入口；舞台页必须带 show_control/rundown_id/viewer 等显式参数。
+        window.__kunyuHomeNeutral = true;
+        window.__kunyuShowControl = false;
+        window.__kunyuStandalone = true;
+        document.body.classList.add('home-neutral');
+        document.body.classList.remove('audience-standby', 'bigscreen-on');
+        document.getElementById('btnStart').hidden = true;
+        window.KunyuStagePresenter?.standalone?.();
+        renderStageMediaState();
+        applyStageCaptionPolicy('local');
+        syncDirectedProjection();
+        return;
+    }
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
         // 回滚/旧服务器（legacy）才退回 host_log + DataChannel 自动上屏。
@@ -7343,6 +7354,13 @@ window.addEventListener('pageshow', function (event) {
         openOverlay();
     }
     function apply(state) {
+        if (window.__kunyuHomeNeutral) {
+            overlay.hidden = true;
+            document.body.classList.remove('meeting-phase-open', 'meeting-phase-starting', 'meeting-phase-closed');
+            window.__kunyuHomeMeetingRunning = false;
+            if (typeof syncHomeStartEntry === 'function') syncHomeStartEntry();
+            return;
+        }
         if (!state || typeof state !== 'object') return;
         const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
         window.__kunyuHomeMeetingRunning = !!(meeting && meeting.running === true);

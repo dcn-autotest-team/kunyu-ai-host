@@ -4,6 +4,7 @@
  'use strict';
  const client=window.KunyuRehearsal, params=new URLSearchParams(location.search);
  if(!client?.enabled || params.get('remote')!=='1') return;
+ const sessionId=(()=>{const v=params.get('session')||'';return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v)?v:'';})();
  const saveButton=document.getElementById('saveMeetingPlan');
  let current=null, dirty=null, reading=false, saving=false, generation=0, editTarget=null, conflict=false;
  let blocked=false, lastRead=0, handoff=null, initialSettled=false;
@@ -49,6 +50,12 @@
      if(own!==generation||saving)return;
      blocked=false;message('');
      if(next!==null && !keyOk(next))throw Error('会议记录不完整');
+     if(next && sessionId && next.rundown_id!==sessionId){
+       // 显式 session 会话只认自己的 rundown；别的会议正在跑时不接管、不覆盖本场草稿。
+       blocked=true;message('当前有另一场会议在进行，请先结束它再开始本场。');
+       if(current&&current.meeting_key!==next.meeting_key){current=null;meetingWorkspaceKey='';}
+       return;
+     }
      if(!next) {
        if(!current && meetingWorkspaceKey)message('原会议已结束或未开始');
        // An old write target must never attach itself to the next meeting.
