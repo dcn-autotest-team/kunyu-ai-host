@@ -2796,8 +2796,8 @@ function cacheDesk(){
 function saveGuideCueScript(cueId,content){
  if(typeof cueId!=='string'||!cueId||typeof content!=='string')
    return {ok:false,message:'台词内容无效。'};
- if(document.body.dataset.guide==='live'||window.KunyuRehearsal?.state?.meeting?.running)
-   return {ok:false,message:'开会中不改节目单；要临时改稿请用「修改本环节」。'};
+ if(document.body.dataset.guide==='live')
+   return {ok:false,message:'会议进行中修改台词请用当前环节编辑。'};
  const index=cues.findIndex(c=>c.id===cueId);
  if(index<0)return {ok:false,message:'当前环节已变化，请重新选择后再保存。'};
  let nextCue;
