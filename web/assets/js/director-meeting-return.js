@@ -5,6 +5,13 @@
  const client=window.KunyuRehearsal, params=new URLSearchParams(location.search);
  if(!client?.enabled || params.get('remote')!=='1') return;
  const sessionId=(()=>{const v=params.get('session')||'';return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v)?v:'';})();
+ // Explicit deep links may also carry rundown/rundown_id; while a foreign live
+ // meeting wins, console-next exposes the effective target dynamically.
+ const targetId=()=>{
+   let v='';
+   try{v=window.__kunyuEffectiveTarget?.()||''}catch(_){}
+   return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v)?v:sessionId;
+ };
  const saveButton=document.getElementById('saveMeetingPlan');
  let current=null, dirty=null, reading=false, saving=false, generation=0, editTarget=null, conflict=false;
  let blocked=false, lastRead=0, handoff=null, initialSettled=false, readPromise=null;
@@ -41,6 +48,7 @@
     paintRundown(state);note('已恢复本场节目单，播出未变');
  }
  async function read(force=false) {
+   if(window.__kunyuExplicitBlocked?.())return false;
    if(saving||document.hidden||!client.state)return false;
    if(reading){
      if(readPromise){try{await readPromise;}catch(_){}}
@@ -57,9 +65,11 @@
        if(own!==generation||saving){stale=true;return;}
        blocked=false;message('');
        if(next!==null && !keyOk(next))throw Error('会议记录不完整');
-       if(next && sessionId && next.rundown_id!==sessionId){
-         // 显式 session 会话只认自己的 rundown；别的会议正在跑时不接管、不覆盖本场草稿。
+       const explicitTarget=targetId();
+       if(next && explicitTarget && next.rundown_id!==explicitTarget){
+         // 显式 session/节目单只认自己的 rundown；别的会议正在跑时不接管、不覆盖本场草稿。
          blocked=true;message('当前有另一场会议在进行，请先结束它再开始本场。');
+         if(window.__kunyuExplicitLiveConflict?.(next)){current=null;return;}
          if(current&&current.meeting_key!==next.meeting_key){current=null;meetingWorkspaceKey='';}
          return;
        }

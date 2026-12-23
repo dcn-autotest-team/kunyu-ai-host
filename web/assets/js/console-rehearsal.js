@@ -9,8 +9,8 @@
     const LEASE_KEY = 'kunyu_console_tab_control_v2';
     // Non-secret local hint. Authority comes from an HttpOnly proof plus server validation.
     const RETURN_KEY = 'kunyu_director_return_hint_v1:' + location.pathname;
-    // Explicit homepage sessions keep their own lease restoration scope.
-    const SESSION = (() => { try { return new URLSearchParams(location.search).get('session') || ''; } catch { return ''; } })();
+    // Explicit homepage sessions and explicit programme links keep their own lease scope.
+    const SESSION = (() => { try { return new URLSearchParams(location.search).get('session') || new URLSearchParams(location.search).get('rundown') || new URLSearchParams(location.search).get('rundown_id') || ''; } catch { return ''; } })();
     let lockOwner = '', unlock = null, nextReturnAt = 0, triedLease = '', returnPending = false;
     function readHint() {
         try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
