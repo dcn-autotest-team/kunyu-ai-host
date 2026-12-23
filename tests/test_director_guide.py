@@ -1452,7 +1452,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
             self.assertEqual(show.writes, [])
             self.assertEqual(show.plan_saves, [])
-            for sel in ('#directorGuide #guideNext', '#guideDetails > summary', '#panic'):
+            for sel in ('#directorGuide #guideNext', '#guideDetails > summary', '#guideInterrupt'):
                 await expect(page.locator(sel)).to_be_visible()
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(390, 844), (1440, 900)])
@@ -1903,7 +1903,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             show.allow_opening.set()
             await expect(primary).to_have_text('下一步：季度回顾', timeout=10000)
             await expect(page.locator('#guideTitle')).to_be_focused()
-            await expect(page.locator('#guideSafety #panic')).to_be_in_viewport()
+            await expect(page.locator('#guideInterrupt')).to_be_in_viewport()
             self.assertEqual(show.writes, [('POST', START, '')])
         await self.matrix(keyboard, owner='me', saved=True, fault='start')
 
@@ -2297,8 +2297,9 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 page = await show.open(self.browser, size, entry=DEFAULT_ENTRY)
                 await expect(page.locator('#guideNext')).to_have_text('开始会议')
                 await expect(page.locator('#guideNext')).to_be_enabled()
-                await expect(page.locator('#guideSafety #panic')).to_be_visible()
-                await expect(page.locator('#guideSafety #panic')).to_have_text('安全静音')
+                await expect(page.locator('#guideInterrupt')).to_be_visible()
+                await expect(page.locator('#guideInterrupt')).to_have_text('打断输入')
+                await expect(page.locator('#guideInterrupt')).to_be_enabled()
                 await expect(page.locator('#guideDetails')).to_have_js_property('open', False)
                 self.assertTrue(await page.locator('#guideAdvanced').evaluate('b=>!!b.closest("details")'))
                 await expect(page.locator('#guideAdvanced')).to_be_hidden()

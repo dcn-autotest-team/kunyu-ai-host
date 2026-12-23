@@ -37,7 +37,7 @@ PLAN = {"schema": "kunyu-kickoff-plan/1", "cues": [
 STEPS = [
     ("#guideNext", "只需要按这个按钮"),
     ("#guideDetails > summary", "更多操作"),
-    ("#panic", "安全静音"),
+    ("#guideInterrupt", "打断输入"),
 ]
 
 
@@ -291,11 +291,11 @@ class OnboardingNotion(unittest.TestCase):
         self.click(NEXT)
         self.assert_step(2, *STEPS[1], anchored=False)
         self.click(NEXT)
-        panic_visible = p.locator("#panic").evaluate("""el => {
+        target_visible = p.locator(STEPS[2][0]).evaluate("""el => {
             const r = el.getBoundingClientRect();
             return r.width > 2 && r.height > 2;
         }""")
-        self.assert_step(3, *STEPS[2], anchored=panic_visible)
+        self.assert_step(3, *STEPS[2], anchored=target_visible)
         self.click(NEXT)
         p.locator(LAYER).wait_for(state="hidden")
         self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).done"))

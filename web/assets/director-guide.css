@@ -8,8 +8,8 @@ body[data-guide] header,body[data-guide] .rail,
 body[data-guide] :is(.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
 #directorGuide [hidden],#directorGuide.dg-full > :not(#guideDevice){display:none!important}
 #directorGuide{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
-#directorGuide :is(.dg-head,.dg-head-tools,.dg-status,.dg-hero,.dg-copy,#guideSafety,.dg-footer-caption){min-width:0}
-#directorGuide :is(.dg-head,.dg-head-tools,.dg-status,#guideSafety){display:flex;align-items:center}
+#directorGuide :is(.dg-head,.dg-head-tools,.dg-status,.dg-hero,.dg-copy,.dg-footer-caption){min-width:0}
+#directorGuide :is(.dg-head,.dg-head-tools,.dg-status){display:flex;align-items:center}
 
 /* Top row: live state on the left, the two always-available actions on the right. */
 #directorGuide .dg-head{
@@ -28,8 +28,6 @@ body[data-guide="ready"] #guideMode::before{background:var(--kt-success)}
 #directorGuide .dg-head-tools{flex:none;gap:4px}
 #directorGuide #guideCaptions{padding:0 10px;border-radius:999px;border-color:transparent;background:transparent;color:var(--kt-text-3);font-size:var(--kt-fs-body);font-weight:500;white-space:nowrap}
 #directorGuide #guideCaptions:hover{color:var(--kt-text-1)}
-#guideSafety{flex:none;gap:8px;min-width:0}
-#guideSafety:empty{display:none}
 
 /* One calm text-control scale for every simple-desk button. */
 #directorGuide button,#directorGuide .primary,#guideDetails summary{min-width:44px;min-height:44px}
@@ -41,8 +39,7 @@ body[data-guide="ready"] #guideMode::before{background:var(--kt-success)}
 #directorGuide button:hover:not(:disabled){border-color:var(--kt-border);background:var(--kt-surface-3);color:var(--kt-text-1)}
 #directorGuide button:disabled{opacity:.5;cursor:default}
 #directorGuide :is(a,button,summary):focus-visible{outline:2px solid var(--kt-red-ink);outline-offset:2px}
-#directorGuide #panic{padding:0 14px;border-radius:999px;border-color:var(--kt-red-line);background:transparent;color:var(--kt-red-ink);font-weight:550}
-#directorGuide #panic.is-holding{background:var(--kt-red);border-color:transparent;color:var(--kt-on-red)}
+#directorGuide #guideInterrupt{padding:0 14px;border-radius:999px;border-color:var(--kt-red-line);background:transparent;color:var(--kt-red-ink);font-weight:550;white-space:nowrap}
 
 /* Document card: the meeting cue reads from top to bottom like a page. */
 #directorGuide .dg-card{
@@ -286,28 +283,15 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
  .rail:has(#guideAdvanced) button svg{display:none}
 }
 
-/* Safety mute: make the long-press affordance and active state visible. */
-#directorGuide .dg-head-tools{position:relative}
-#directorGuide #panicHint{
-  position:absolute;right:0;top:calc(100% + 8px);z-index:3;padding:6px 10px;
-  border:1px solid var(--kt-border);border-radius:8px;background:var(--kt-surface-solid);
-  color:var(--kt-text-2);font-size:var(--kt-fs-meta);line-height:1.4;white-space:nowrap;
-  box-shadow:0 4px 14px rgba(0,0,0,.18)
-}
-#directorGuide #guideSafety #panic{position:relative;overflow:hidden;flex:0 0 auto;white-space:nowrap;flex-wrap:nowrap}
-#directorGuide #guideSafety #panic.is-safe,
-#directorGuide #guideSafety #panic.is-holding{
-  background:var(--kt-red);color:var(--kt-on-red);border-color:transparent
-}
 
 
 /* 点击「下一步」先预览/修改下一环节台词，再确认播报。 */
-#guideNextDialog.guide-next-dialog{width:min(92vw,560px);padding:20px;border:1px solid var(--kt-border);border-radius:12px;
+:is(#guideNextDialog,#guideInterruptDialog).guide-next-dialog{width:min(92vw,560px);padding:20px;border:1px solid var(--kt-border);border-radius:12px;
   background:var(--kt-surface-solid);color:var(--kt-text-1);box-shadow:0 18px 48px rgba(0,0,0,.35)}
-#guideNextDialog::backdrop{background:rgba(0,0,0,.5)}
-#guideNextDialog h2{margin:0 0 4px;font-size:17px;font-weight:650;line-height:1.35}
-#guideNextDialog .guide-next-hint{margin:0 0 12px;font-size:12px;line-height:1.5;color:var(--kt-text-3)}
-#guideNextDialog textarea{box-sizing:border-box;width:100%;min-height:120px;resize:vertical;padding:10px 12px;
+:is(#guideNextDialog,#guideInterruptDialog)::backdrop{background:rgba(0,0,0,.5)}
+:is(#guideNextDialog,#guideInterruptDialog) h2{margin:0 0 4px;font-size:17px;font-weight:650;line-height:1.35}
+:is(#guideNextDialog,#guideInterruptDialog) .guide-next-hint{margin:0 0 12px;font-size:12px;line-height:1.5;color:var(--kt-text-3)}
+:is(#guideNextDialog,#guideInterruptDialog) textarea{box-sizing:border-box;width:100%;min-height:120px;resize:vertical;padding:10px 12px;
   border:1px solid var(--kt-border);border-radius:9px;background:var(--kt-surface-2);color:var(--kt-text-1);
   font:inherit;font-size:14px;line-height:1.6}
 #guideNextDialog .guide-next-ai{display:flex;flex-direction:column;gap:6px;margin-top:10px}
@@ -319,9 +303,9 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 #guideNextAiStyles button:disabled{opacity:.5;cursor:default}
 #guideNextAiStyles button[aria-busy="true"]{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
 #guideNextDialog .guide-next-ai-status{min-height:18px;margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--kt-text-3)}
-#guideNextDialog .guide-next-status{min-height:18px;margin:4px 0 0;font-size:12px;line-height:1.5;color:var(--kt-red-ink)}
-#guideNextDialog .guide-next-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px}
-#guideNextDialog .guide-next-actions button{flex:0 0 auto;min-height:44px;padding:0 18px;border:1px solid var(--kt-border);border-radius:9px;
+:is(#guideNextDialog,#guideInterruptDialog) .guide-next-status{min-height:18px;margin:4px 0 0;font-size:12px;line-height:1.5;color:var(--kt-red-ink)}
+:is(#guideNextDialog,#guideInterruptDialog) .guide-next-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px}
+:is(#guideNextDialog,#guideInterruptDialog) .guide-next-actions button{flex:0 0 auto;min-height:44px;padding:0 18px;border:1px solid var(--kt-border);border-radius:9px;
   background:transparent;color:var(--kt-text-1);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
-#guideNextDialog .guide-next-actions button.primary{flex:1 1 auto;border-color:transparent;background:var(--kt-red);color:var(--kt-on-red)}
-#guideNextDialog .guide-next-actions button.primary:disabled{opacity:.5;cursor:default}
+:is(#guideNextDialog,#guideInterruptDialog) .guide-next-actions button.primary{flex:1 1 auto;border-color:transparent;background:var(--kt-red);color:var(--kt-on-red)}
+:is(#guideNextDialog,#guideInterruptDialog) .guide-next-actions button.primary:disabled{opacity:.5;cursor:default}

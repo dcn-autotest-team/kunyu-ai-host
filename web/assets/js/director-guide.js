@@ -9,7 +9,7 @@
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
-      '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><span id="guideSafety"></span><span id="panicHint" role="status" hidden></span></div></div>'+
+      '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled>打断输入</button></div></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
@@ -38,29 +38,20 @@
       '<p id="guideNextStatus" class="guide-next-status" role="status"></p>'+
       '<div class="guide-next-actions"><button type="button" id="guideNextCancel">取消</button>'+
       '<button type="button" id="guideNextConfirm" class="primary">确认并播报</button></div>'+
+    '</dialog>'+
+    '<dialog id="guideInterruptDialog" class="guide-next-dialog" aria-labelledby="guideInterruptTitle">'+
+      '<h2 id="guideInterruptTitle">打断输入</h2>'+
+      '<p class="guide-next-hint">发送后立即打断当前播报，并播报这段台词。</p>'+
+      '<textarea id="guideInterruptInput" rows="4" maxlength="400" aria-label="要播报的台词" placeholder="输入要立即播报的台词"></textarea>'+
+      '<p id="guideInterruptStatus" class="guide-next-status" role="status"></p>'+
+      '<div class="guide-next-actions"><button type="button" id="guideInterruptCancel">取消</button>'+
+      '<button type="button" id="guideInterruptConfirm" class="primary">打断并播报</button></div>'+
     '</dialog>';
   $('studioHead').before(desk);
-  const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
-  const panicHint=$('panicHint');let panicHintTimer=0,panicPressAt=0;
-  const hintPanic=text=>{
-    if(!panicHint)return;
-    panicHint.textContent=text;panicHint.hidden=false;
-    clearTimeout(panicHintTimer);
-    panicHintTimer=setTimeout(()=>{panicHint.hidden=true;},1800);
-  };
-  const resetPanicLabel=()=>{if(panic&&typeof paintPanicLabel==='function')paintPanicLabel();};
-  if(panic){
-    $('guideSafety')?.addEventListener('pointerdown',()=>{if(panic.disabled)hintPanic(panic.title||'接管播控后才能使用安全静音');},true);
-    panic.addEventListener('pointerdown',()=>{if(panic.disabled)return;panicPressAt=Date.now();if(!rehearsalSafe())panic.textContent='按住以安全静音…';},true);
-    for(const type of ['pointerup','pointerleave','pointercancel'])panic.addEventListener(type,()=>{if(!panic.classList.contains('is-holding'))resetPanicLabel();});
-    panic.addEventListener('keydown',event=>{if((event.key===' '||event.key==='Enter')&&!panic.disabled){panicPressAt=Date.now();if(!rehearsalSafe())panic.textContent='按住以安全静音…';}});
-    panic.addEventListener('keyup',()=>{resetPanicLabel();});
-    panic.addEventListener('click',()=>{
-      if(panic.disabled||rehearsalSafe())return;
-      if(panicPressAt&&Date.now()-panicPressAt>=800)return;
-      hintPanic('长按 1 秒才会安全静音');
-    });
-  }
+  const interruptDialog=$('guideInterruptDialog'),interruptInput=$('guideInterruptInput'),
+    interruptStatus=$('guideInterruptStatus');
+  let interruptBusy=false;
+  function closeInterrupt(){if(interruptDialog?.open)interruptDialog.close();}
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
@@ -452,6 +443,40 @@
     }catch(err){note('字幕未生效：'+(err?.message||err),'error')}
     finally{sync()}
   };
+  $('guideInterrupt').onclick=()=>{
+    const st=authority();
+    if(!st.writable||!interruptDialog)return;
+    interruptInput.value='';interruptStatus.textContent='';
+    $('guideInterruptConfirm').disabled=false;
+    if(!interruptDialog.open)interruptDialog.showModal();
+    try{interruptInput.focus({preventScroll:true});}catch(_){}
+  };
+  $('guideInterruptCancel').onclick=()=>{if(!interruptBusy)closeInterrupt();};
+  interruptDialog?.addEventListener('close',()=>{interruptInput.value='';interruptStatus.textContent='';});
+  interruptInput?.addEventListener('keydown',event=>{
+    if(event.isComposing||event.keyCode===229)return;
+    if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();void submitInterrupt();}
+  });
+  async function submitInterrupt(){
+    if(interruptBusy)return;
+    const st=authority();
+    if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
+    const text=String(interruptInput.value||'').trim();
+    if(!text){interruptStatus.textContent='请先输入要播报的台词';interruptInput.focus({preventScroll:true});return;}
+    interruptBusy=true;
+    const btn=$('guideInterruptConfirm');if(btn)btn.disabled=true;
+    interruptStatus.textContent='正在打断并播报…';
+    try{
+      try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below is the authoritative stop */} 
+      await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
+      closeInterrupt();
+      note('已打断当前播报并发送新台词','stage');
+    }catch(err){
+      const raw=String(err?.message||err||'');
+      interruptStatus.textContent='打断输入未生效：'+(/host is not running|会议未运行/i.test(raw)?'会议未开始或已结束':raw);
+    }finally{interruptBusy=false;if(btn)btn.disabled=false;}
+  }
+  $('guideInterruptConfirm').onclick=()=>void submitInterrupt();
   $('guideAudioOnly').onclick=()=>{
     const cue=currentCue();
     if(busy||full||onAir()||openGuard||document.hidden||KunyuRehearsal.state?.meeting?.running||
@@ -1439,6 +1464,12 @@
       capBtn.textContent=on?'字幕 开':'字幕 关';
       capBtn.title=capBtn.disabled?'接管播控后可切换字幕':(on?'点击关闭字幕':'点击开启字幕');
     }
+    const interruptBtn=$('guideInterrupt');
+    if(interruptBtn){
+      interruptBtn.disabled=!st.writable;
+      interruptBtn.title=!st.writable?'接管播控后才能打断输入':'打断当前播报并改说新台词';
+    }
+    if(interruptDialog?.open&&(!st.writable||full))closeInterrupt();
     refreshLiveSession();
     const foreign=foreignLiveMeeting();
     const mode=phase==='ended'?'ended':foreign?'ready':onAir()?'live':step==='ready'?'ready':'local';
@@ -1450,12 +1481,6 @@
       if(mode==='local')document.dispatchEvent(new Event('kunyu:director-local-preview'));
     }
     if(sample&&(full||s.meeting?.running||(sampleScreen?mode!=='ready'||$('localStage')!==sampleScreen:mode!=='local')))stopSample();
-    if(panic&&panicParent){
-      if(!full){
-        if(panic.parentNode!==$('guideSafety'))$('guideSafety').append(panic);
-      }
-      else if(panic.parentNode!==panicParent)panicParent.insertBefore(panic,panicNext?.parentNode===panicParent?panicNext:null);
-    }
     const modeLabel=mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'编导台';
     const tools=full?fullNav:$('guideModeTools');
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
@@ -2000,7 +2025,7 @@
     if(active==='retry')return syncCompact();
     if(active==='compare')return reviewCompact();
     if(active==='blocked')return;
-    if(active==='panic'){if(rehearsalSafe())panic?.click();return;}
+    if(active==='panic'){if(rehearsalSafe())$('panic')?.click();return;}
     if(active==='sound'){if(KunyuRehearsal.state?.audio?.muted)document.querySelector('[data-output="舞台声音"]')?.click();return;}
     if(active==='black'){if(KunyuRehearsal.state?.program?.scene==='blackout')$('black')?.click();return;}
     if(active==='align'){
