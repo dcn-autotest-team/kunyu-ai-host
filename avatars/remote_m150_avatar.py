@@ -453,6 +453,41 @@ class RemoteMuseAvatar(BaseAvatar):
                 return frame
         return self._idle_frame
 
+    def _push_stall_video_frame(self, now=None, min_gap=None):
+        """Keep the WebRTC video track alive when audio plays without new pictures.
+
+        Cached audio-only clips (procedural presenter) and audio-only render
+        fallback put PCM into ``_frame_queue`` continuously.  The loop then
+        never hits its empty-queue branch, so without this the video track
+        stops for the whole line and the stage watchdog sees a 10 s video
+        stall, rebuilds the receiver and flashes the standby cover.
+        """
+        now = time.perf_counter() if now is None else now
+        gap = AF_STALL_AFTER if min_gap is None else min_gap
+        if (now - self._af_last_video_at <= gap
+                or now - self._af_last_idle_at < AF_IDLE_MIN_STEP
+                or not self._video_queue.empty()
+                or self._af_pending_video is not None
+                or self._af_track_video_depth() >= AF_QUEUE_TARGET):
+            return False
+        frame = self._stall_frame(advance=True)
+        if frame is None or self._af_track_video_depth() > AF_QUEUE_CAP:
+            return False
+        generation = self._active_generation
+        if not self._current(generation):
+            return False
+        with self._playback_lock:
+            if not self._current(generation):
+                return False
+            if self.output.push_video_frame(frame) is False:
+                return False
+            # An idle/held image is not the first speech frame.
+            self._last_video_frame = frame
+            self._af_last_idle_at = now
+            self._af_next_push_at = max(now + AF_SLICE_WAIT,
+                                        self._af_next_push_at + VIDEO_STEP_SEC)
+        return True
+
     def _cut_position(self, samples, first, available=False, allow_short=False):
         """40ms 对齐，优先在 80ms 静音后切；长时间无静音则选最近低能量处。"""
         limit = (FIRST_CHUNK_SEC if first else CHUNK_SEC) if self._chunking_enabled else 0
@@ -940,14 +975,15 @@ class RemoteMuseAvatar(BaseAvatar):
     def _render_legacy_loop(self, quit_event):
         """Send paired audio and video on a continuous 20 ms audio clock."""
         deadline = None
+        # Real legacy video frames live in _frame_queue (not _video_queue), so
+        # only treat a >=0.5s gap as a missing-picture payload, never as jitter
+        # between adjacent real frames.
+        legacy_gap = 0.5
         while not quit_event.is_set():
             try:
                 item = self._frame_queue.get(timeout=0.04)
             except queue.Empty:
-                frame = self._stall_frame(advance=True)
-                if frame is not None:
-                    self.output.push_video_frame(frame)
-                    self._last_video_frame = frame
+                self._push_stall_video_frame(min_gap=legacy_gap)
                 continue
             kind, payload, eventpoint, generation = item
             if kind == "audio":
@@ -969,11 +1005,15 @@ class RemoteMuseAvatar(BaseAvatar):
                     deadline = now
                 deadline += frame_sec
                 quit_event.wait(max(0.0, deadline - now))
+                # Audio-only cache/fallback keeps this queue busy; keep a hold
+                # picture on the wire so the stage's 10s stall watchdog stays quiet.
+                self._push_stall_video_frame(min_gap=legacy_gap)
             elif kind == "video":
                 with self._playback_lock:
                     if self._current(generation):
                         self.output.push_video_frame(payload)
                         self._last_video_frame = payload
+                        self._af_last_video_at = time.perf_counter()
                         self.record_video_data(payload)
             # sentence_end 只是队列标记；真正结束由音轨消费 end 后 notify。
 
@@ -999,24 +1039,10 @@ class RemoteMuseAvatar(BaseAvatar):
             # At most one due video frame per iteration keeps 25 fps pacing.
             if self._af_push_due_video(quit_event):
                 continue
+            self._push_stall_video_frame()
             try:
                 item = self._frame_queue.get(timeout=AF_SLICE_WAIT)
             except queue.Empty:
-                now = time.perf_counter()
-                if (now - self._af_last_video_at > AF_STALL_AFTER
-                        and now - self._af_last_idle_at >= AF_IDLE_MIN_STEP
-                        and self._video_queue.empty()
-                        and self._af_pending_video is None
-                        and self._af_track_video_depth() < AF_QUEUE_TARGET):
-                    frame = self._stall_frame(advance=True)
-                    if frame is not None and self._af_track_video_depth() <= AF_QUEUE_CAP:
-                        with self._playback_lock:
-                            self.output.push_video_frame(frame)
-                            # An idle/held image is not the first speech frame.
-                            self._last_video_frame = frame
-                        self._af_last_idle_at = now
-                        self._af_next_push_at = max(now + AF_SLICE_WAIT,
-                                                    self._af_next_push_at + VIDEO_STEP_SEC)
                 continue
             kind, payload, eventpoint, generation = item
             if kind == "audio":

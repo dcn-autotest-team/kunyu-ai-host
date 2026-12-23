@@ -476,6 +476,66 @@ class AudioOnlyFallbackTest(unittest.TestCase):
         self.assertGreater(kinds.count("audio"), 0)
 
 
+class AudioOnlyVideoContinuityTest(unittest.TestCase):
+    """Audio-only cache/fallback keeps feeding PCM; the video track must not starve.
+
+    A 10s silent video track trips the stage watchdog into rebuilding the
+    receiver (standby cover -> raw avatar -> Xiaotai canvas). Keep hold/idle
+    frames flowing on the same cadence while audio items fill _frame_queue.
+    """
+
+    def _run_loop(self, loop_name):
+        av = _make()
+        av._idle_frame = np.full((4, 4, 3), 7, dtype=np.uint8)
+        stop = threading.Event()
+        av._render_quit = stop
+        chunks = 50  # 1.0s of 20ms PCM
+        with av._buf_lock:
+            seq = av._reserve_turn_locked()
+            av._turns[seq].has_pcm = True
+        meta = {"text": "长台词", "_display_text": "长台词", "kind": "advance",
+                "_remote_speech_id": seq}
+        pcm = np.full(320, 8000, dtype=np.int16)
+        start = time.perf_counter()
+
+        def feed():
+            for i in range(chunks):
+                ep = dict(meta)
+                if i == 0:
+                    ep["status"] = "start"
+                elif i == chunks - 1:
+                    ep["status"] = "end"
+                av._queue_put(av._frame_queue, ("audio", pcm, ep, 0), 0)
+            av._queue_put(av._frame_queue, ("sentence_end", None, None, 0), 0)
+
+        feeder = threading.Thread(target=feed, daemon=True)
+        loop = threading.Thread(target=getattr(av, loop_name), args=(stop,), daemon=True)
+        feeder.start()
+        loop.start()
+        deadline = time.perf_counter() + 4.0
+        while time.perf_counter() < deadline:
+            if any(ep.get("status") == "end" for _, ep, _ in av.output.audio):
+                break
+            time.sleep(0.02)
+        stop.set()
+        loop.join(2)
+        feeder.join(1)
+        self.assertFalse(loop.is_alive(), f"{loop_name} did not stop")
+        frames = [at for _, at in av.output.video]
+        self.assertGreaterEqual(len(frames), 15, f"{loop_name}: video starved")
+        gaps = [b - a for a, b in zip([start] + frames, frames)]
+        self.assertLess(max(gaps), 0.35, f"{loop_name}: long picture gap {max(gaps):.3f}s")
+        statuses = [ep.get("status") for _, ep, _ in av.output.audio if ep.get("status")]
+        self.assertEqual(statuses, ["start", "end"])
+        self.assertGreaterEqual(len(av.output.audio), 45)
+
+    def test_audio_first_loop_keeps_video_alive_during_audio_only_line(self):
+        self._run_loop("_render_audio_first_loop")
+
+    def test_legacy_loop_keeps_video_alive_during_audio_only_line(self):
+        self._run_loop("_render_legacy_loop")
+
+
 class FirstChunkRetryTest(unittest.TestCase):
     def _drain(self, av):
         items = []
