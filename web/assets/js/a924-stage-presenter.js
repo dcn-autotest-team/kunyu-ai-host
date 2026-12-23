@@ -8,6 +8,7 @@
   const artURL=new URL('../a924-kuntai.jpg?v=20261216-tai-silver',src);
   const stillURL=new URL('../a924-stage-poster.webp?v=20261216-tai-silver',src);
   let ctx,canvas,video,art,poster,lastState=null,spoken=null,frame=0,last=0,preparing=false;
+  let assetsSettled=0,assetsExpected=0;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
   let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
   let assets=null,animatable=null;
@@ -24,18 +25,22 @@
   function prepareArt(){
     if(!assets){
       assets={};
+      assetsExpected=Object.keys(assetFiles).length+1;
+      assetsSettled=0;
       for(const key of Object.keys(assetFiles)){
         const img=new Image();
-        img.onload=()=>{force=true;request()};
-        img.onerror=()=>{force=true;request()};
+        const done=()=>{assetsSettled++;force=true;request()};
+        img.onload=done;
+        img.onerror=done;
         img.src=new URL('../a924-theme/'+assetFiles[key]+'?asset_theme=20261222&motion_fx=20261222&theme_v10=20261222',src).href;
         assets[key]=img;
       }
     }
     if(art)return;
     art=new Image();
-    art.onload=()=>{force=true;request()};
+    art.onload=()=>{assetsSettled++;force=true;request()};
     art.onerror=()=>{
+      assetsSettled++;
       poster=new Image();
       poster.onload=()=>{force=true;request()};
       poster.src=stillURL.href;
@@ -273,8 +278,10 @@
       force=false;paintLevel=level;paintTheme=theme;paintVoice=voice;
       const width=canvas.width,height=canvas.height;
       const opts={width,height,rms:level,bands,reducedMotion:reduce.matches,voice,theme,time:now/1000,assets};
-      const ready=geometry.draw(ctx,art,opts);
-      const fallback=!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
+      // 等背景图与主题配件全部解码后再首绘，避免先显示半成品再换最终小泰。
+      const waiting=assetsExpected>0&&assetsSettled<assetsExpected;
+      const ready=!waiting&&geometry.draw(ctx,art,opts);
+      const fallback=!waiting&&!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
       animatable=ready;
       painted=ready||fallback;
       canvas.style.visibility=painted?'visible':'hidden';
