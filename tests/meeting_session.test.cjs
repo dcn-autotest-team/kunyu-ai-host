@@ -80,3 +80,24 @@ test('workspaces and mirrors are isolated per rundown id', () => {
   assert.equal(session.readWorkspace(s.sessionStorage, b.id), null);
   assert.equal(session.readWorkspace(s.sessionStorage, 'missing'), null);
 });
+
+test('new session ids carry creation time for stale ended-card isolation', () => {
+  const id = session.newId(1700000000000, Math.random);
+  assert.equal(session.sessionCreatedAt(id), 1700000000000);
+  assert.equal(session.sessionCreatedAt('old-a'), 0);
+  assert.equal(session.sessionCreatedAt(''), 0);
+});
+
+test('retiring a closed phase only records ended meetings with a real start', () => {
+  const s = stores();
+  const closed = {running: false, state: 'closed', phase: null, started_at: 1010,
+                  ended_at: 2020, instance_id: 'inst-old', title: '上一场'};
+  assert.equal(session.retireClosedPhase(closed, s.localStorage), 'closed:inst-old');
+  assert.equal(s.localStorage.getItem(session.PHASE_RETIRED_KEY), 'closed:inst-old');
+  assert.equal(session.phaseKey(closed, 'closed'), 'closed:inst-old');
+  // running / idle / cancelled-without-start never retire the ended card.
+  assert.equal(session.retireClosedPhase({...closed, running: true}, s.localStorage), '');
+  assert.equal(session.retireClosedPhase({...closed, state: 'idle'}, s.localStorage), '');
+  assert.equal(session.retireClosedPhase({...closed, started_at: null}, s.localStorage), '');
+  assert.equal(s.localStorage.getItem(session.PHASE_RETIRED_KEY), 'closed:inst-old');
+});

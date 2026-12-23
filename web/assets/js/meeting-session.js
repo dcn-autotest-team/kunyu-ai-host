@@ -22,6 +22,8 @@
   const LEGACY_LOCAL_KEYS = Object.freeze(['kunyu.demo.workspace.v1']);
   const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const validId = value => typeof value === 'string' && ID_RE.test(value);
+  const PHASE_RETIRED_KEY = 'kunyu.session.phase-retired.v1';
+  const SESSION_TIME_RE = /^mtg-([0-9a-z]+)-[0-9a-z]+$/;
 
   function newId(now, random) {
     const clock = Number.isFinite(now) ? now : Date.now();
@@ -63,6 +65,35 @@
 
   const workspaceKey = id => validId(id) ? WORKSPACE_PREFIX + id : '';
   const mirrorKey = id => validId(id) ? MIRROR_PREFIX + id : '';
+
+  // 新会话 id 里带创建时刻（ms, base36）：观众屏可据此区分「上一场的结束卡」
+  // 和「本场新建会议后的新大屏」，不依赖服务器时钟或内存里有没有跑过旧会议。
+  function sessionCreatedAt(id) {
+    const match = SESSION_TIME_RE.exec(String(id || ''));
+    if (!match) return 0;
+    const ms = parseInt(match[1], 36);
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+
+  function phaseKey(meeting, mode) {
+    if (!meeting || typeof meeting !== 'object') return '';
+    const id = String(meeting.instance_id || meeting.event_id || '').trim();
+    const rest = [String(meeting.started_at || meeting.starts_at || ''), String(meeting.title || '')].join('|');
+    return String(mode || '') + ':' + (id || rest);
+  }
+
+  // 新建下一场会议时把上一场「会议已结束」的结束卡记为本机已退休：
+  // 已打开的旧观众屏会收起旧卡，新打开的大屏也不再重放它。只记 key，不改 ShowState。
+  function retireClosedPhase(meeting, store) {
+    if (!meeting || typeof meeting !== 'object' || meeting.running === true) return '';
+    const name = String(meeting.state || '').toLowerCase();
+    const phase = String(meeting.phase || '').toLowerCase();
+    if (!['closed', 'ended', 'failed'].includes(name) && phase !== 'closed') return '';
+    if (!(Number(meeting.started_at || 0) > 0)) return '';
+    const key = phaseKey(meeting, 'closed');
+    try { if (store) store.setItem(PHASE_RETIRED_KEY, key); } catch (_) { /* 隐私模式 */ }
+    return key;
+  }
   const blankSnapshot = (id, plan) => ({
     plan, drafts: [], selected: '', rundownId: id, meetingWorkspaceKey: '',
   });
@@ -121,7 +152,9 @@
 
   return Object.freeze({
     WORKSPACE_PREFIX, MIRROR_PREFIX, LAST_KEY, LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS,
+    PHASE_RETIRED_KEY,
     validId, newId, freshPlan, adoptPlan, workspaceKey, mirrorKey, blankSnapshot,
     readWorkspace, writeWorkspace, clearLegacySession, startNew,
+    sessionCreatedAt, phaseKey, retireClosedPhase,
   });
 }));

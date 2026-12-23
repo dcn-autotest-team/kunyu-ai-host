@@ -218,6 +218,77 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
 
+    async def test_new_session_big_screen_ignores_previous_closed_card(self):
+        import time
+        now = int(time.time() * 1000)
+        def b36(value):
+            digits = '0123456789abcdefghijklmnopqrstuvwxyz'
+            out = ''
+            while value:
+                value, rem = divmod(value, 36)
+                out = digits[rem] + out
+            return out or '0'
+        new_session = 'mtg-' + b36(now) + '-new1'
+        old_session = 'mtg-' + b36(now - 120_000) + '-old1'
+        self.state = _state(state="closed", running=False, title="上一场会议",
+                            instance_id="meet_prev_0001",
+                            started_at=now - 60_000, ended_at=now - 5_000)
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                ctx = await self.browser.new_context(viewport={"width": width, "height": height})
+                try:
+                    page = await ctx.new_page()
+                    errors = []
+                    page.on("pageerror", lambda err: errors.append(str(err)))
+                    # 新会议的大屏带自己的 rundown/session；上一场的结束卡不属于本场。
+                    await page.goto(self.base + "/index.html?show_control=0&rundown_id=" + new_session,
+                                    wait_until="domcontentloaded")
+                    await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()
+                    await page.wait_for_timeout(1700)
+                    await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()
+                    self.assertEqual(await page.evaluate("""() => ({
+                        hidden: document.getElementById('meetingPhaseOverlay').hidden,
+                        open: document.body.classList.contains('meeting-phase-open'),
+                        closed: document.body.classList.contains('meeting-phase-closed'),
+                    })"""), {"hidden": True, "open": False, "closed": False})
+                    # 同一场会议自己的大屏仍显示结束卡（不是一刀切隐藏散场层）。
+                    await page.goto(self.base + "/index.html?show_control=0&rundown_id=" + old_session,
+                                    wait_until="domcontentloaded")
+                    await expect(page.locator("#meetingPhaseOverlay")).to_be_visible()
+                    await expect(page.locator("#meetingPhaseTitle")).to_have_text("上一场会议")
+                    self.assertEqual(errors, [])
+                finally:
+                    await ctx.close()
+
+    async def test_home_new_meeting_retires_previous_closed_card(self):
+        import time
+        now = int(time.time() * 1000)
+        self.state = _state(state="closed", running=False, title="上一场会议",
+                            instance_id="meet_prev_retire", started_at=now - 60_000,
+                            ended_at=None)
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                ctx = await self.browser.new_context(viewport={"width": width, "height": height})
+                try:
+                    page = await ctx.new_page()
+                    errors = []
+                    page.on("pageerror", lambda err: errors.append(str(err)))
+                    await page.goto(self.base + "/index.html", wait_until="domcontentloaded")
+                    await page.wait_for_function("() => typeof window.closeActiveMeetingForNew === 'function'")
+                    self.assertTrue(await page.evaluate("() => closeActiveMeetingForNew()"))
+                    self.assertEqual(await page.evaluate(
+                        "() => localStorage.getItem('kunyu.session.phase-retired.v1')"),
+                        "closed:meet_prev_retire")
+                    # 新打开的大屏（无 rundown 参数）也不再重放上一场结束卡。
+                    await page.goto(self.base + "/index.html?show_control=0", wait_until="domcontentloaded")
+                    await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()
+                    await page.wait_for_timeout(1700)
+                    await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()
+                    self.assertEqual(errors, [])
+                finally:
+                    await ctx.close()
+
+
 class IndexMeetingPhaseStaticTest(unittest.TestCase):
     def test_overlay_markup_and_safety_guard_exist(self):
         text = (WEB / "index.html").read_text(encoding="utf-8")

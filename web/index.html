@@ -2166,7 +2166,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
     </section>
   </div>
 </dialog>
-<script src="assets/js/meeting-session.js?v=20261223-home-resume-1"></script>
+<script src="assets/js/meeting-session.js?v=20261223-phase-retire-1"></script>
 <script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1&amp;reply-eof=1&amp;tts-tail=1&amp;voice-diag=1&amp;reply-resume-wire=1&amp;tts-retry-once=1&amp;tts-clip-terminal=1&amp;preview-prefetch=v3" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
@@ -7202,6 +7202,8 @@ async function closeActiveMeetingForNew() {
         const data = (await res.json())?.data || {};
         const meeting = data.meeting || {};
         if (meeting.running) return false;
+        // 新建下一场前把上一场结束卡记为本机已退休：新大屏/旧观众屏都不再重放旧 resume 卡。
+        window.KunyuMeetingSession?.retireClosedPhase?.(meeting, localStorage);
         return true;
     } catch (_) {
         return true;
@@ -7522,9 +7524,45 @@ window.addEventListener('pageshow', function (event) {
         return !title || UUID_PREFIX.test(title) ? fallback : title;
     }
     function phaseKeyOf(meeting, mode) {
+        const api = window.KunyuMeetingSession;
+        if (api && typeof api.phaseKey === 'function') return api.phaseKey(meeting, mode);
         const id = String(meeting.instance_id || meeting.event_id || '').trim();
         const rest = [String(meeting.started_at || meeting.starts_at || ''), String(meeting.title || '')].join('|');
         return mode + ':' + (id || rest);
+    }
+    function sessionCreatedAt(id) {
+        const api = window.KunyuMeetingSession;
+        if (api && typeof api.sessionCreatedAt === 'function') return api.sessionCreatedAt(id);
+        const match = /^mtg-([0-9a-z]+)-[0-9a-z]+$/.exec(String(id || ''));
+        const ms = match ? parseInt(match[1], 36) : 0;
+        return Number.isFinite(ms) && ms > 0 ? ms : 0;
+    }
+    function phaseRetired(key) {
+        if (!key) return false;
+        try { return (localStorage.getItem('kunyu.session.phase-retired.v1') || '') === key; } catch (e) { return false; }
+    }
+    function belongsToNewerSession(meeting, key) {
+        if (phaseRetired(key)) return true;
+        const ended = Number(meeting && (meeting.ended_at || meeting.started_at) || 0);
+        if (!(ended > 0)) return false;
+        const ids = [];
+        try {
+            const q = new URLSearchParams(location.search);
+            ['rundown_id', 'session'].forEach(function (name) {
+                const value = String(q.get(name) || '').trim();
+                if (value) ids.push(value);
+            });
+        } catch (e) { /* ignore */ }
+        try {
+            ['kunyu.session.last.v1', 'kunyu.last-rundown.v1'].forEach(function (name) {
+                const value = String(localStorage.getItem(name) || '').trim();
+                if (value) ids.push(value);
+            });
+        } catch (e) { /* 隐私模式 */ }
+        return ids.some(function (id) {
+            const at = sessionCreatedAt(id);
+            return at > 0 && at > ended;
+        });
     }
     function phaseFocusables() {
         return Array.from(overlay.querySelectorAll('a[href], button')).filter(function (el) {
@@ -7778,7 +7816,11 @@ window.addEventListener('pageshow', function (event) {
     }
     function showClosed(info) {
         const key = String(info.key || '');
-        if (key && key === dismissedKey) { hide(); return; }
+        if (key && (key === dismissedKey || belongsToNewerSession(info, key))) {
+            closedInfo = null;
+            hide();
+            return;
+        }
         clearTimer();
         bgmStop(false);
         document.body.classList.add('meeting-phase-closed');
@@ -7833,11 +7875,14 @@ window.addEventListener('pageshow', function (event) {
             // 取消 prepare 也会落成 closed，但没有 started_at：不应把“取消”显示成散场。
             if (Number(meeting.started_at || 0) > 0) {
                 const key = phaseKeyOf(meeting, 'closed');
-                if (!closedInfo) closedInfo = {key: key, title: meeting.title, share_url: meeting.share_url};
+                if (!closedInfo) closedInfo = {key: key, title: meeting.title, share_url: meeting.share_url,
+                    started_at: meeting.started_at, ended_at: meeting.ended_at};
                 else {
                     if (meeting.title) closedInfo.title = meeting.title;
                     if (meeting.share_url) closedInfo.share_url = meeting.share_url;
                     if (key) closedInfo.key = key;
+                    if (meeting.started_at) closedInfo.started_at = meeting.started_at;
+                    if (meeting.ended_at) closedInfo.ended_at = meeting.ended_at;
                 }
                 showClosed(closedInfo);
             } else {
