@@ -707,7 +707,25 @@
                 command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
             }).catch(() => {});
         });
-        window.addEventListener('pagehide', () => { departed = true; dropLock(); });
+        window.addEventListener('pagehide', () => {
+            departed = true;
+            // 误关编导台标签页时交还播控，避免新开标签页只能只读等 5 分钟租约过期。
+            // keepalive 让请求在页面销毁后仍能发出；失败无副作用，仍由服务端 TTL 兜底。
+            try {
+                const st = status(), live = state;
+                if (st.writable && leaseId && live && Number.isSafeInteger(live.revision) && typeof fetch === 'function') {
+                    fetch('/api/show/command', {
+                        method: 'POST', keepalive: true, cache: 'no-store',
+                        headers: {'Content-Type': 'application/json', ...(token ? {'X-Control-Token': token} : {})},
+                        body: JSON.stringify({
+                            command_id: newCommandId(), actor, action: 'lease_release', args: {},
+                            lease_id: leaseId, expected_revision: live.revision,
+                        }),
+                    }).catch(() => {});
+                }
+            } catch (_) { /* pagehide must never throw */ }
+            dropLock();
+        });
         window.addEventListener('pageshow', () => { departed = false; refresh().catch(() => {}); });
         window.addEventListener('online', () => refresh().catch(() => {}));
         // Navigation sends no release, acquisition or media command. A closed

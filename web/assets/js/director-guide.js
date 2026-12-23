@@ -1261,6 +1261,10 @@
     expand:{label:'扩写 20%',brief:'在保留原意、姓名、数字、不虚构事实的前提下扩写约 20%，补充自然过渡，适合现场朗读；不加说明。'},
     bridge:{label:'加过渡句',brief:'保留原句作为主体，在开头补一句自然的承上启下过渡，适合现场主持；不虚构事实、姓名、数字。不加说明。'}
   };
+  for(const b of $('guideScriptAiStyles').querySelectorAll('[data-guide-ai]')){
+    const spec=AI_STYLES[b.dataset.guideAi];
+    if(spec){b.title=spec.brief;b.setAttribute('aria-label',spec.label+'：'+spec.brief);}
+  }
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
   let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null;
   function scriptNotice(message){
@@ -1305,7 +1309,7 @@
     show('guideScriptAiResult',scriptAi.suggestion!==null);
     show('guideScriptAiFooter',!busyAi);
     $('guideScriptAiAdopt').hidden=scriptAi.suggestion===null;
-    text('guideScriptAiLoading',busyAi?'正在改写'+(scriptAi.styleLabel?'（'+scriptAi.styleLabel+'）':'')+'…':'');
+    text('guideScriptAiLoading',busyAi?(scriptAi.generating?'正在生成':'正在改写')+(scriptAi.styleLabel?'（'+scriptAi.styleLabel+'）':'')+'…':'');
     text('guideScriptAiStatus',scriptAi.status||'');
     $('guideScriptAiPanel').setAttribute('aria-busy',String(busyAi));
   }
@@ -1428,7 +1432,7 @@
     if(mode==='live'&&!authority().writable){cancelScriptAi();scriptNotice(SCRIPT_LIVE_REASON);return;}
     const source={id:cue.id,title:titleText,text:sourceText};
     const req=new AbortController();
-    scriptAi={...scriptAi,style,styleLabel:spec.label,controller:req,suggestion:null,status:''};
+    scriptAi={...scriptAi,style,styleLabel:spec.label,generating:!sourceText,controller:req,suggestion:null,status:''};
     $('guideScriptAiSuggestion').value='';
     renderAiPanel();
     let timedOut=false;
