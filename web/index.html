@@ -585,6 +585,18 @@
         @media (max-width: 640px) {
             #homeStartMeeting { display: none !important; }
         }
+        .home-start-top {
+            display: inline-flex; align-items: center; justify-content: center; flex: none;
+            min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px;
+            background: var(--kt-red); color: var(--kt-on-red);
+            font: 700 14px/1 var(--stage-font, system-ui); white-space: nowrap; cursor: pointer;
+        }
+        .home-start-top:hover { background: var(--primary-dark); }
+        .home-start-top:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; }
+        .home-start-top[hidden] { display: none !important; }
+        @media (max-width: 640px) { .home-start-top { display: none !important; } }
+        .home-console-top { background: transparent; color: var(--kt-red-ink); border: 1px solid var(--kt-red-line); text-decoration: none; }
+        .home-console-top:hover { background: var(--kt-red-soft); }
         @media (max-width: 370px) {
             .cover-controls:has(#coverExperience:not([hidden])) { padding-inline: 8px; gap: 4px; }
             #coverExperience { padding-inline: 8px; }
@@ -1754,6 +1766,8 @@
             <button id="homeVoiceStart" type="button" aria-haspopup="dialog" hidden>和 AI 对话</button>
             <button id="btnStageSidebar" class="nav-trigger" type="button" aria-controls="stageSidebar"
                     aria-expanded="false" aria-label="会议资料（大屏展示）" onclick="toggleStageSidebar()" hidden>会议资料</button>
+            <button type="button" id="homeStartMeetingTop" class="home-start-top" onclick="startNewMeeting()" hidden>开始会议</button>
+            <a id="homeConsoleTop" class="home-start-top home-console-top" href="./console.html" hidden>返回编导台</a>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -6768,6 +6782,17 @@ function startNewMeeting() {
     }
     location.assign('./console.html');
 }
+function syncHomeStartEntry() {
+    const btn = document.getElementById('homeStartMeetingTop');
+    const consoleBtn = document.getElementById('homeConsoleTop');
+    const personal = isPersonalStagePage() && !window.__kunyuStandalone
+        && !document.body.classList.contains('audience-standby')
+        && !document.body.classList.contains('bigscreen-on');
+    const running = window.__kunyuHomeMeetingRunning === true
+        || document.body.classList.contains('meeting-phase-starting');
+    if (btn) btn.hidden = !personal || running;
+    if (consoleBtn) consoleBtn.hidden = !personal || !running;
+}
 function syncCoverExperience() {
     const button = document.getElementById('coverExperience');
     const start = document.getElementById('homeStartMeeting');
@@ -6775,7 +6800,8 @@ function syncCoverExperience() {
     const hidden = !isPersonalStagePage() || window.__kunyuStandalone || connState !== 'idle'
         || document.body.classList.contains('audience-standby');
     button.hidden = hidden;
-    if (start) start.hidden = hidden;
+    if (start) start.hidden = true;
+    syncHomeStartEntry();
     if (button.hidden && manageOpener === button) setManageMenu(null);
 }
 window.addEventListener('kunyu-stage-media-standby', () => queueMicrotask(syncCoverExperience));
@@ -7320,8 +7346,9 @@ window.addEventListener('pageshow', function (event) {
     function apply(state) {
         if (!state || typeof state !== 'object') return;
         const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        window.__kunyuHomeMeetingRunning = !!(meeting && meeting.running === true);
+        if (typeof syncHomeStartEntry === 'function') syncHomeStartEntry();
         // 徽标每轮都按事实态刷新，overlay 开关与 safeScene 都不改写它。
-        setBadge(badgeFor(state, meeting, closedInfo));
         if (!meeting) { hide(); return; }
         if (safeScene(state)) { hide(); return; }
         const phase = String(meeting.phase || '').toLowerCase();
