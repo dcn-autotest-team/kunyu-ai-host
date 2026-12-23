@@ -147,6 +147,12 @@ html[data-theme] body {
     background-attachment: fixed !important;
     color: var(--kt-text-1) !important;
 }
+
+/* 观众/舞台页固定近黑底：浅色主题下画面上下也不能露出页面浅底白边。 */
+html[data-theme] body.stage-page,
+html[data-theme]:has(body.stage-page) {
+    background: #050506 !important;
+}
 html[data-theme] .topline { background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210) !important; }
 
 /* ---------- 顶栏 / 导航 ---------- */

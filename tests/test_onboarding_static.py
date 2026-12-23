@@ -55,6 +55,15 @@ class OnboardingStaticTest(unittest.TestCase):
         index_branch = js.split("if (pageName() !== 'index.html') return;", 1)[1]
         self.assertNotIn("takeStartRequest", index_branch)
 
+    def test_stage_page_exits_before_launcher_and_prompt(self):
+        js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
+        self.assertIn("function isStageView()", js)
+        self.assertIn("document.body.classList.contains('stage-page')", js)
+        for key in ("show_control", "rundown_id", "viewer", "role", "director_screen", "session"):
+            self.assertIn("'%s'" % key, js.split("function isStageView()", 1)[1].split("}", 1)[0])
+        self.assertIn("if (isHome() && isStageView()) return;", js)
+        self.assertGreaterEqual(js.count("isStageView()"), 3)
+
     def test_auto_prompt_guard_remains_fail_closed(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
         for token in ("function canAutoStart", "/api/host/status", "/api/show/state",
@@ -116,6 +125,15 @@ class OnboardingStaticTest(unittest.TestCase):
         self.assertGreaterEqual(_contrast("#52525B", "#FFFFFF"), 4.5)
         self.assertGreaterEqual(_contrast("#27272A", "#FFFFFF"), 4.5)
 
+
+    def test_stage_page_background_and_home_min_height(self):
+        css = (ROOT / "web/assets/theme.css").read_text(encoding="utf-8")
+        self.assertIn("html[data-theme] body.stage-page,", css)
+        self.assertIn("html[data-theme]:has(body.stage-page)", css)
+        self.assertIn("background: #050506 !important;", css.split("body.stage-page", 1)[1].split("}", 1)[0])
+        html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        self.assertIn("min-height: calc(100svh - 67px);", html)
+        self.assertNotIn("min-height: calc(100svh - 61px);", html)
 
 if __name__ == "__main__":
     unittest.main()
