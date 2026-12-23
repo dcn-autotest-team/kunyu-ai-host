@@ -11,6 +11,7 @@
   'use strict';
   const WORKSPACE_PREFIX = 'kunyu.session.workspace.v1.';
   const MIRROR_PREFIX = 'kunyu.session.mirror.v1.';
+  const LAST_KEY = 'kunyu.session.last.v1';
   const LEGACY_SESSION_KEYS = Object.freeze([
     'kunyu.console.agenda', 'kunyu.demo.plan', 'kunyu.demo.incoming',
     'kunyu.demo.workspace', 'kunyu.simple-opening.v1', 'kunyu.rundown.check',
@@ -109,6 +110,7 @@
     // session itself is written only under its own scoped workspace key.
     clearLegacySession(safe.sessionStorage, safe.localStorage);
     writeWorkspace(safe.sessionStorage, safe.localStorage, id, value);
+    try { if (safe.localStorage) safe.localStorage.setItem(LAST_KEY, id); } catch (_) { /* quota/private mode */ }
     const params = {session: id, new: '1'};
     // Loopback hosts run the console and its screen in one browser; remote
     // consoles still use a separate audience/stage window.
@@ -118,7 +120,7 @@
   }
 
   return Object.freeze({
-    WORKSPACE_PREFIX, MIRROR_PREFIX, LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS,
+    WORKSPACE_PREFIX, MIRROR_PREFIX, LAST_KEY, LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS,
     validId, newId, freshPlan, adoptPlan, workspaceKey, mirrorKey, blankSnapshot,
     readWorkspace, writeWorkspace, clearLegacySession, startNew,
   });

@@ -2016,6 +2016,10 @@
 <dialog id="startMeetingDialog" class="start-dialog" aria-labelledby="startMeetingDialogTitle">
   <div class="start-dialog-head"><h2 id="startMeetingDialogTitle">开始会议</h2><button type="button" aria-label="关闭" onclick="document.getElementById('startMeetingDialog').close()">×</button></div>
   <div class="start-dialog-body">
+    <section id="startResumeMeeting" class="start-prepared" aria-labelledby="startResumeTitle" hidden>
+      <h3 id="startResumeTitle">当前会议进行中</h3>
+      <button type="button" class="start-new-btn" id="startResumeBtn">继续当前会议<small id="startResumeHint">恢复当前进度</small></button>
+    </section>
     <button type="button" class="start-new-btn" id="startChoiceNew" onclick="startNewMeeting()">新建会议<small>使用默认议程</small></button>
     <section class="start-prepared" aria-labelledby="startPreparedTitle">
       <h3 id="startPreparedTitle">使用已准备好的节目单</h3>
@@ -2024,7 +2028,7 @@
     </section>
   </div>
 </dialog>
-<script src="assets/js/meeting-session.js?v=20261223-home-start-2"></script>
+<script src="assets/js/meeting-session.js?v=20261223-home-resume-1"></script>
 <script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1&amp;reply-eof=1&amp;tts-tail=1&amp;voice-diag=1&amp;reply-resume-wire=1&amp;tts-retry-once=1&amp;tts-clip-terminal=1&amp;preview-prefetch=v3" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
@@ -6801,7 +6805,55 @@ function openStartDialog() {
     const dialog = document.getElementById('startMeetingDialog');
     if (!dialog) { void startNewMeeting(); return; }
     if (!dialog.open) dialog.showModal();
+    void loadResumeMeeting();
     void loadStartPlans();
+}
+async function loadResumeMeeting() {
+    const box = document.getElementById('startResumeMeeting');
+    const title = document.getElementById('startResumeTitle');
+    const btn = document.getElementById('startResumeBtn');
+    const hint = document.getElementById('startResumeHint');
+    if (!box || !title || !btn || !hint) return;
+    box.hidden = true;
+    btn.onclick = null;
+    const open = (url, heading, label, note) => {
+        title.textContent = heading;
+        btn.childNodes[0].textContent = label;
+        hint.textContent = note;
+        btn.onclick = () => {
+            const dialog = document.getElementById('startMeetingDialog');
+            if (dialog?.open) dialog.close();
+            location.assign(url);
+        };
+        box.hidden = false;
+    };
+    try {
+        const res = await fetch('/api/show/state', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+        if (!res.ok) return;
+        const data = (await res.json())?.data || {};
+        const meeting = data.meeting || {};
+        if (meeting.running) {
+            let rid = '';
+            try {
+                const ms = await fetch('/api/show/meeting-session', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+                if (ms.ok) rid = String(((await ms.json())?.data || {}).rundown_id || '');
+            } catch (_) { /* 可由无 session 的编导台兜底恢复 */ }
+            open('./console.html?' + (rid ? 'session=' + encodeURIComponent(rid) + '&rehearsal=1&remote=1' : 'rehearsal=1&remote=1'),
+                '当前会议进行中', '继续当前会议', '恢复当前进度' + (meeting.title ? ' · ' + meeting.title : ''));
+            return;
+        }
+        // 未开局但会前草稿还在：只认最近一次新建的 session，且服务端没有已开/已结束归档。
+        let last = '';
+        try { last = localStorage.getItem('kunyu.session.last.v1') || ''; } catch (_) { /* ignore */ }
+        if (!last || !window.KunyuMeetingSession?.validId?.(last)) return;
+        let raw = null;
+        try { raw = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + last) || 'null'); } catch (_) { /* ignore */ }
+        if (!raw || raw.rundownId !== last || typeof raw.plan !== 'string' || !Array.isArray(raw.drafts)) return;
+        const archived = await fetch('/api/show/meeting-session/' + encodeURIComponent(last), {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+        if (archived.ok) return;
+        open('./console.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1',
+            '上次编导台未完成', '继续上次编导台', '恢复会前草稿');
+    } catch (_) { /* 无网络时保留新建入口 */ }
 }
 function shortPlanTime(value) {
     const d = new Date(value || '');
