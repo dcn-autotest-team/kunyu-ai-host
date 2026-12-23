@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import tempfile
 import threading
@@ -148,16 +149,39 @@ class EstimatePayloadTest(unittest.TestCase):
                 kind="advance", text=text, avatar_id="a36", voice="v1",
                 audio_only=audio_only, cache_dir=self.cache, tts_engine="omnitts")
 
-    def test_uncached_long_line_reports_expected_seconds(self):
+    def test_uncached_long_line_streams_live(self):
         data = self._payload("长" * 310)
+        self.assertFalse(data["cached"])
+        self.assertTrue(data["streaming_playback"])
+        self.assertEqual(data["playback"], "live_stream")
+        self.assertEqual(data["tier"], "long")
+        self.assertEqual(data["strategy"], "live_stream")
+        self.assertEqual(data["estimated_ready_s"], 0.0)
+        self.assertGreaterEqual(data["estimated_first_sound_s"], 2.5)
+        self.assertIn("边生成边播", data["message"])
+
+    def test_uncached_short_line_keeps_whole_clip_estimate(self):
+        data = self._payload("短句")
         self.assertFalse(data["cached"])
         self.assertFalse(data["streaming_playback"])
         self.assertEqual(data["playback"], "whole_clip")
-        self.assertEqual(data["tier"], "long")
-        self.assertEqual(data["strategy"], "split_parallel")
-        self.assertGreaterEqual(data["estimated_ready_s"], 10.0)
-        self.assertGreater(data["estimated_first_sound_s"], data["estimated_ready_s"])
-        self.assertIn("预计", data["message"])
+        self.assertEqual(data["tier"], "short")
+        self.assertGreater(data["estimated_ready_s"], 1.0)
+        self.assertIn("预计生成", data["message"])
+
+    def test_cached_long_line_reports_ready_without_streaming(self):
+        text = "长" * 310
+        store = ClipStore(self.cache)
+        store.write(kind="advance", text=text, avatar_id="a36", voice="v1",
+                    audio16k=np.zeros(SAMPLE_RATE, dtype=np.float32),
+                    mp4_bytes=None, tts_engine="omnitts", audio_only=True,
+                    verify_video=False)
+        data = self._payload(text, audio_only=True)
+        self.assertTrue(data["cached"])
+        self.assertFalse(data["streaming_playback"])
+        self.assertEqual(data["playback"], "whole_clip")
+        self.assertEqual(data["estimated_ready_s"], 0.0)
+        self.assertIn("已就绪", data["message"])
 
     def test_cached_line_reports_ready(self):
         text = "短句"
@@ -171,6 +195,56 @@ class EstimatePayloadTest(unittest.TestCase):
         self.assertEqual(data["estimated_ready_s"], 0.0)
         self.assertEqual(data["estimated_first_sound_s"], 0.3)
         self.assertIn("已就绪", data["message"])
+
+
+class LineRouteLiveStreamTest(unittest.IsolatedAsyncioTestCase):
+    class _Request:
+        headers = {}
+        transport = None
+
+        def __init__(self, body):
+            self._body = body
+            self.app = mock.MagicMock()
+
+        async def json(self):
+            return self._body
+
+    async def test_long_line_returns_stream_live_without_building(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(routes, "_authorized", return_value=True), \
+                mock.patch.object(routes, "_fixed_cache_kinds", return_value=("advance",)), \
+                mock.patch.object(routes, "_fixed_cache_target", return_value=("a36", "v1")), \
+                mock.patch.object(routes, "_fixed_cache_audio_only", return_value=False), \
+                mock.patch.object(routes, "_fixed_cache_runtime", return_value={"cache_dir": tmp}), \
+                mock.patch.object(routes, "_fixed_cache_engine", return_value="omnitts"), \
+                mock.patch.object(build, "build_async", side_effect=AssertionError("build called")):
+            resp = await routes.show_fixed_cache_line_post(
+                self._Request({"kind": "advance", "text": "长" * 310}))
+        data = json.loads(resp.body)["data"]
+        self.assertEqual(data["status"], "stream_live")
+        self.assertEqual(data["strategy"], "live_stream")
+        self.assertTrue(data["streaming_playback"])
+        self.assertFalse(data["cached"])
+
+    async def test_short_line_still_builds_cache(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(routes, "_authorized", return_value=True), \
+                mock.patch.object(routes, "_fixed_cache_kinds", return_value=("advance",)), \
+                mock.patch.object(routes, "_fixed_cache_target", return_value=("a36", "v1")), \
+                mock.patch.object(routes, "_fixed_cache_audio_only", return_value=True), \
+                mock.patch.object(routes, "_fixed_cache_engine", return_value="omnitts"), \
+                mock.patch.object(routes, "_fixed_cache_runtime", return_value={
+                    "cache_dir": tmp, "tts_server": "http://tts", "render_url": "http://r",
+                    "language": "Chinese", "task_type": "Base", "initial_frames": 8}), \
+                mock.patch.object(build, "build_async", return_value={
+                    "status": "built", "strategy": "direct"}) as built:
+            resp = await routes.show_fixed_cache_line_post(
+                self._Request({"kind": "advance", "text": "短句"}))
+        data = json.loads(resp.body)["data"]
+        self.assertEqual(data["status"], "built")
+        self.assertFalse(data["streaming_playback"])
+        built.assert_called_once()
+
 
 
 class PipelineGateTest(unittest.TestCase):

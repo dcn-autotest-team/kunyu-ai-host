@@ -85,7 +85,14 @@ try:
 except (TypeError, ValueError):
     SLOW_VOICE_PREBUFFER_SEC = 2.5
 # 文本上限（字符）：超过则不做整句缓冲（内存/首声等待都不可控），退回流式。
-MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
+# 300-500 字固定台词也要走缓冲+自适应供给保护（2026-12-23，长句边播边生成）。
+MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "800") or 800))
+# 长句基础预缓冲额外余量：留出 1.5-3.3s 的块间抖动（实测长句最大 1.5s，
+# 并发负载下 3.3s），首声只多等约 0.5s，换取整段 0 空档。
+LONG_STREAM_MIN_CHARS = max(1, int(os.getenv("OMNI_TTS_LONG_MIN_CHARS", "150") or 150))
+LONG_STREAM_PREBUFFER_EXTRA_SEC = max(0.0, float(
+    os.getenv("OMNI_TTS_LONG_PREBUFFER_EXTRA_SEC", "0.8") or 0.8))
+LONG_STREAM_KINDS = ("opening", "closing", "advance", "time_check", "prompt")
 
 # ── 自适应预缓冲（负载/TTS 变慢时不欠载）────────────────────────
 # 固定预缓冲只能覆盖固定长度的空档：线上实测供给率会掉到 0.55–0.98x
@@ -111,6 +118,12 @@ ADAPTIVE_SLOW_RATE = max(0.0, float(
 # 在基础预缓冲之上再加这段 lead；0 = 关（旧行为）。
 RENDER_LEAD_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_RENDER_LEAD_SEC", "0") or 0))
+
+
+def long_stream_prebuffer_extra(text: str) -> float:
+    """Extra base pre-buffer (seconds) for long fixed lines."""
+    return (LONG_STREAM_PREBUFFER_EXTRA_SEC
+            if len(text or "") >= LONG_STREAM_MIN_CHARS else 0.0)
 
 # ── 单句失控生成保护 ─────────────────────────────────────────────
 # Qwen3-TTS 偶发退化：一句十几字的文本会连续生成数分钟音频。2026-12-08 现场
@@ -825,7 +838,8 @@ class OmniTTS(BaseTTS):
         # 长自定义句（尤其自定义开场）必须等首块后的真实供给率样本再决定
         # 预缓冲大小；否则首包突发会让基础阈值先触发，随后慢供给导致句内卡顿。
         line_kind = str((textevent or {}).get("kind") or "")
-        long_line = mode == "buffered" and (len(text) >= 60 or line_kind in ("opening", "closing"))
+        long_line = mode == "buffered" and (
+            len(text) >= 60 or line_kind in LONG_STREAM_KINDS)
         writer = _FrameWriter(self, caption_text(text, textevent), textevent, t0, mode)
         buf: list[np.ndarray] | None = [] if mode == "buffered" else None
         buffered_samples = 0
@@ -840,6 +854,8 @@ class OmniTTS(BaseTTS):
         base_prebuffer = effective_prebuffer
         if prebuffer_samples and RENDER_LEAD_SEC > 0:
             base_prebuffer = effective_prebuffer + RENDER_LEAD_SEC
+        if prebuffer_samples:
+            base_prebuffer += long_stream_prebuffer_extra(text)
         target_samples = (int(base_prebuffer * 16000)
                           if prebuffer_samples else 0)
         expected_sec = min(120.0, ADAPTIVE_EXPECT_SEC_PER_CHAR * max(1, len(text)) + 0.6)

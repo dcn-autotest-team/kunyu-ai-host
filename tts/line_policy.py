@@ -11,12 +11,15 @@ stream=true, initial_codec_chunk_frames=12, render 18830/18831):
   tail-chunk fix (old serial build 72.5 s; owner baseline 68.9 s); streaming
   supply 1.575x idle, 1.35x with concurrent load (397-char run, 3.3 s gap).
 
-Streaming-playback decision: the rule is supply strictly > 1.5x realtime AND a
-pre-buffer that covers the largest chunk gap with zero underruns.  The long
-line only passes in an idle spot check (1.575x, 5% margin) and fails under
-concurrent load (1.35x); short lines fail outright (1.33x).  Production keeps
-"whole clip ready before playback" for every tier and hides latency with
-earlier background pre-generation instead (no play-while-generating).
+Streaming-playback decision (revised 2026-12-23): the live OmniTTS path
+already streams long lines with adaptive pre-buffering + audio-first render.
+On 150, 310 chars over the real live path measured first frame 2.74 s and
+0 underrun across 3,248 frames (64.96 s audio); with the +0.8 s long-line
+pre-buffer margin it stays safe under the measured 3.3 s chunk gap.  Short
+lines (<=40 chars, supply 1.33x) still synthesize the whole clip before
+playback; lines >40 chars stream live on a cache miss instead of blocking on
+a 10-20 s fixed-cache build.  Fixed-cache pre-generation remains available
+for agenda/batch warming and is played instantly when already cached.
 """
 from __future__ import annotations
 
@@ -27,12 +30,17 @@ import os
 SHORT_LINE_MAX_CHARS = int(os.getenv("KUNYU_TTS_SHORT_LINE_CHARS", "40") or 40)
 #: <= this many chars: medium tier; above: extra-long.
 MEDIUM_LINE_MAX_CHARS = int(os.getenv("KUNYU_TTS_MEDIUM_LINE_CHARS", "150") or 150)
-#: Sustained TTS supply must be strictly faster than this multiple of realtime
-#: before streaming playback could even be considered.
 MIN_STREAM_SUPPLY_RATIO = 1.5
+#: Lines longer than this stream live (OmniTTS + audio-first render) on a cache
+#: miss; short lines keep whole-clip synthesis.  Default 40 = short tier boundary.
+LIVE_STREAM_MIN_CHARS = int(
+    os.getenv("KUNYU_TTS_LIVE_STREAM_MIN_CHARS", "40") or 40)
+#: Conservative click-to-first-sound estimate for the live streaming path
+#: (measured 2.74 s first frame + audio-first render lead).
+LIVE_STREAM_FIRST_SOUND_SEC = max(0.0, float(
+    os.getenv("KUNYU_TTS_LIVE_FIRST_SOUND_SEC", "4.0") or 4.0))
 #: Empirical audio duration per Chinese char (x-vector voice, speed 1.0).
 AUDIO_SEC_PER_CHAR = 0.205
-
 
 def text_chars(text: str) -> int:
     return len((text or "").strip())
@@ -45,6 +53,15 @@ def text_tier(text: str) -> str:
     if chars <= MEDIUM_LINE_MAX_CHARS:
         return "medium"
     return "long"
+
+
+def use_live_stream(text: str) -> bool:
+    """True when an uncached line should stream live instead of waiting for a build."""
+    return text_chars(text) > LIVE_STREAM_MIN_CHARS
+
+
+def live_stream_first_sound_seconds() -> float:
+    return _ceil_tenth(LIVE_STREAM_FIRST_SOUND_SEC)
 
 
 def select_build_strategy(text: str, *, audio_only: bool = False,

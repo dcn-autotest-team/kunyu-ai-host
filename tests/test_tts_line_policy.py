@@ -51,6 +51,25 @@ class TierAndStrategyTest(unittest.TestCase):
                 text, audio_only=True, stream_render=True, split_workers=0),
             "direct")
 
+    def test_use_live_stream_boundary(self):
+        self.assertFalse(line_policy.use_live_stream("短" * 40))
+        self.assertTrue(line_policy.use_live_stream("长" * 41))
+        self.assertTrue(line_policy.use_live_stream("长" * 310))
+        self.assertFalse(line_policy.use_live_stream(""))
+
+    def test_live_stream_first_sound_estimate(self):
+        self.assertGreaterEqual(
+            line_policy.live_stream_first_sound_seconds(), 2.5)
+
+    def test_long_line_prebuffer_extra_and_max_chars(self):
+        from tts import omnitts
+        self.assertEqual(omnitts.long_stream_prebuffer_extra("短" * 149), 0.0)
+        self.assertAlmostEqual(
+            omnitts.long_stream_prebuffer_extra("长" * 150),
+            omnitts.LONG_STREAM_PREBUFFER_EXTRA_SEC)
+        self.assertGreaterEqual(omnitts.MAX_INPUT_CHARS, 800)
+        self.assertIn("advance", omnitts.LONG_STREAM_KINDS)
+
 
 class EstimateTest(unittest.TestCase):
     def test_estimates_match_measured_scale(self):
