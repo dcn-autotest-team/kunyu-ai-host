@@ -499,6 +499,29 @@ class OmniTTS(BaseTTS):
                 return
             if self._omni_spoke:
                 return
+            # 先试本地 ZipVoice sidecar：同声线克隆、不触发换音色闸门；
+            # 只有它首帧前不可用才继续走云端兜底（换音色需门禁）。
+            from tts import zipvoice
+            if zipvoice.sidecar_url():
+                outcome = zipvoice.speak(
+                    self.parent, msg,
+                    state_ok=lambda: self.state == State.RUNNING,
+                    chunk=self.chunk, sample_rate=16000,
+                )
+                if outcome in ("done", "partial"):
+                    self._omni_spoke = True
+                    if outcome == "done":
+                        tts_status.mark_ok()
+                    else:
+                        tts_status.mark_error(
+                            "8002 供给低于实时（%s），ZipVoice 兜底中途失败"
+                            % slow_fallback)
+                    logger.warning(
+                        "OmniTTS slow supply (%s); served by ZipVoice (%s)",
+                        slow_fallback, outcome)
+                    return
+                if outcome == "interrupted" or self.state != State.RUNNING:
+                    return
             tts_status.mark_error("8002 供给低于实时（%s），已触发降级" % slow_fallback)
             self._use_fallback(msg)
             return

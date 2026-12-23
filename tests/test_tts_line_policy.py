@@ -1,6 +1,8 @@
 """TTS line tiers, streaming-playback gate and live-activity tests (2026-12-23)."""
 from __future__ import annotations
 
+import os
+
 import threading
 import time
 import unittest
@@ -207,6 +209,45 @@ class SlowSupplyFallbackTest(unittest.TestCase):
         # 首声前降级：主链不能留下孤立 start/end 或已送帧。
         self.assertEqual(parent.frames, [])
         self.assertTrue(res.closed)
+
+    def test_slow_stream_prefers_zipvoice_before_cloud_gate(self):
+        from unittest import mock
+        from tts import omnitts, zipvoice
+        from tests.test_omnitts_buffer import TimedResponse, _make, _pcm, _ramp
+
+        tts, parent, calls = _make(prebuffer_sec=1.5)
+        samples = _ramp(16000)
+        res = TimedResponse([_pcm(samples), _pcm(samples)], delay=1.5)
+        with mock.patch("tts.omnitts.requests.post", return_value=res), \
+                mock.patch.object(omnitts, "RENDER_LEAD_SEC", 0.0), \
+                mock.patch.dict(os.environ, {"KUNYU_TTS_ZIPVOICE_URL": "http://zv.invalid"}), \
+                mock.patch.object(zipvoice, "speak", return_value="done") as speak, \
+                mock.patch.object(omnitts.voice_switch, "get_gate") as get_gate:
+            tts.txt_to_audio(("长" * 310, {}))
+        speak.assert_called_once()
+        self.assertEqual(speak.call_args.args[1][0], "长" * 310)
+        # 同声线 ZipVoice 成功后不再走改音色的云端兜底。
+        self.assertEqual(calls, [])
+        get_gate.assert_not_called()
+
+    def test_zipvoice_unavailable_still_falls_back_to_cloud(self):
+        from unittest import mock
+        from tts import omnitts, zipvoice
+        from tests.test_omnitts_buffer import TimedResponse, _make, _pcm, _ramp
+
+        tts, parent, calls = _make(prebuffer_sec=1.5)
+        samples = _ramp(16000)
+        res = TimedResponse([_pcm(samples), _pcm(samples)], delay=1.5)
+        with mock.patch("tts.omnitts.requests.post", return_value=res), \
+                mock.patch.object(omnitts, "RENDER_LEAD_SEC", 0.0), \
+                mock.patch.dict(os.environ, {"KUNYU_TTS_ZIPVOICE_URL": "http://zv.invalid"}), \
+                mock.patch.object(zipvoice, "speak", return_value="unavailable"), \
+                mock.patch.object(omnitts.voice_switch, "get_gate") as get_gate:
+            get_gate.return_value.allow.return_value = True
+            tts.txt_to_audio(("长" * 310, {}))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "长" * 310)
+        self.assertEqual(parent.frames, [])
 
 
 if __name__ == "__main__":

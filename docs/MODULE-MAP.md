@@ -208,6 +208,7 @@ speech_text.py               富文本回答的语音化与字幕规范化
 status.py                    播报结果共享状态（错误/静音判定）
 activity.py                  实时 TTS 活动闸（后台固定台词预生成等实时播报结束再合成）
 line_policy.py               TTS 台词分级（短句直出/长句后台预生成）、首声 ETA 与边播安全门槛
+zipvoice.py                  ZipVoice CPU sidecar 客户端：慢供给时同声线按句回退（16k）
 base_tts.py                  TTS 基类、State、字幕与可念性判定
 voice_guard.py               音色守卫：拒绝空 voice/服务端默认占位音色（2026-12-13 草稿，尚未接入 omnitts）
 ```
@@ -260,6 +261,7 @@ utils/trace.py               会议级轻量追踪
 utils/audio.py / device.py / image.py   音频、设备、图像小工具
 deploy/tts/voice_proxy.py    8002 前的音色闸代理（草稿，未装 unit）
 deploy/tts/tts_supervisor.py 8002 守护：探 /health + 容器内 vllm 进程（草稿，未装 unit）
+deploy/tts/zipvoice_sidecar.py  ZipVoice CPU sidecar（/health + /synthesize；慢供给兜底）
 ```
 
 ### web/ · 页面
