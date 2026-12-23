@@ -207,7 +207,7 @@ class RehearsalPlanStore:
         items: List[tuple] = []
         for path in paths:
             rid = path.stem
-            if not valid_rundown_id(rid):
+            if not valid_rundown_id(rid) or rid.startswith("mtg-"):
                 continue
             try:
                 record = self._load_sync(rid)
