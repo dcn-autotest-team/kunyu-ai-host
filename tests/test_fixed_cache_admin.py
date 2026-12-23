@@ -410,3 +410,28 @@ class FixedCacheRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(fake.warning.call_args_list), 1)
             await self._status("zh_spark_other")
             self.assertEqual(len(fake.warning.call_args_list), 2)
+
+    async def test_procedural_presenter_uses_audio_only_clips_and_line_api(self):
+        from server.show_routes import SHOW_STATE
+        self.app[SHOW_STATE] = SimpleNamespace(
+            snapshot=lambda: {"display": {"presenter": "a924-glide-b"}})
+        for line in LINES:
+            self.store.write(kind=line["kind"], text=line["text"],
+                             avatar_id=AVATAR, voice=NEW_VOICE,
+                             audio16k=_audio(), audio_only=True, force=True)
+        data = await self._status(NEW_VOICE)
+        self.assertEqual((data["state"], data["prepared"]), ("ready", 13))
+
+        from avatars import fixed_cache_build as build
+        with mock.patch.object(build, "build_async",
+                               return_value={"status": "built"}) as fake:
+            resp = await self.client.post("/api/show/fixed-cache/line",
+                                          json={"kind": "opening",
+                                                "text": "自定义台词"})
+        self.assertEqual(resp.status, 200)
+        self.assertEqual((await resp.json())["data"]["status"], "built")
+        kwargs = fake.call_args.kwargs
+        self.assertTrue(kwargs["audio_only"])
+        self.assertTrue(kwargs["interactive"])
+        self.assertTrue(kwargs["allow_live"])
+        self.assertIsInstance(kwargs["cancel_event"], threading.Event)

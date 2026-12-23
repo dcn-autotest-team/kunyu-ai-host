@@ -612,6 +612,14 @@ async def control_send(request: web.Request) -> web.Response:
         if interrupt:
             avatar.flush_talk()
         datainfo = {"kind": "manual"}
+        if hasattr(avatar, "_fixed_cache"):
+            try:
+                from server.fixed_cache_routes import _fixed_cache_presenter
+                presenter = _fixed_cache_presenter(request)
+                if presenter:
+                    datainfo["_stage_presenter"] = presenter
+            except Exception:
+                pass
         if kind == "echo":
             # 与 show v1 的 say_text 保持一致：整段 echo 才允许上舞台资料层。
             datainfo["_display_full"] = True

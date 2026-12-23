@@ -278,8 +278,8 @@ def _preview_cache_lookup(request: web.Request, *, text: str, avatar_id: str,
     from avatars.fixed_cache_player import cache_kinds  # noqa: PLC0415
     from avatars.fixed_cache_store import ClipStore  # noqa: PLC0415
     from server.fixed_cache_routes import (  # noqa: PLC0415
-        _FixedCacheBadRequest, _fixed_cache_dir, _fixed_cache_engine,
-        _fixed_cache_target,
+        _FixedCacheBadRequest, _fixed_cache_audio_only, _fixed_cache_dir,
+        _fixed_cache_engine, _fixed_cache_target,
     )
     try:
         avatar_id, voice = _fixed_cache_target(request, avatar=avatar_id, voice=voice)
@@ -287,9 +287,12 @@ def _preview_cache_lookup(request: web.Request, *, text: str, avatar_id: str,
         return None
     store = ClipStore(_fixed_cache_dir())
     engine = _fixed_cache_engine(request)
+    prefer_audio_only = _fixed_cache_audio_only(request)
     for kind in cache_kinds():
-        clip = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
-                            voice=voice, tts_engine=engine)
+        clip = store.lookup_preferred(
+            prefer_audio_only=prefer_audio_only,
+            kind=kind, text=text, avatar_id=avatar_id,
+            voice=voice, tts_engine=engine)
         if clip is None:
             continue
         try:

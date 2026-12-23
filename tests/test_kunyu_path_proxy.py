@@ -400,6 +400,14 @@ class KunyuPathProxyConditionalTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(body), os.path.getsize(self.JS))
 
+    def test_error_responses_are_not_cached(self):
+        status, headers, _ = self.get("/assets/js/missing.js?v=1")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        status, headers, _ = self.get("/assets/js/missing.js")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+
 
 class KunyuPathProxyConditionalHelperTests(unittest.TestCase):
     @classmethod
@@ -434,6 +442,15 @@ class KunyuPathProxyConditionalHelperTests(unittest.TestCase):
                          proxy.CACHE_REVALIDATE)
         self.assertEqual(proxy.text_cache_control("text/css", "x=1"), proxy.CACHE_REVALIDATE)
         self.assertEqual(proxy.text_cache_control("text/html", "v=1"), proxy.CACHE_REVALIDATE)
+        self.assertEqual(proxy.text_cache_control(
+            "application/javascript", "v=1", 404), "no-store")
+        self.assertEqual(proxy.text_cache_control(
+            "text/html", "", 500), "no-store")
+        self.assertEqual(proxy.stream_cache_control(
+            [], False, "/assets/js/missing.js?v=1", 404), "no-store")
+        self.assertEqual(proxy.stream_cache_control(
+            [], False, "/assets/js/app.js", 200),
+            "public, max-age=%d" % proxy.STATIC_CACHE_MAX_AGE)
 
 if __name__ == "__main__":
     unittest.main()

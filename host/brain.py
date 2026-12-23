@@ -1105,7 +1105,20 @@ class MeetingHost:
         elif request and (text.endswith(("?", "？")) or any(
             word in request for word in ("吗", "怎么", "为什么", "多少", "是不是", "能不能", "请", "介绍", "建议", "总结")
         )):
-            ANSWER_WORKER.submit(self.answer_question, text, turn)
+            # ThreadPoolExecutor does not carry ContextVars. Capture this line's
+            # generation at submit time so a queued job can never execute as a
+            # new command after standby/handback or a meeting replacement.
+            generation = _origin_generation(self)
+
+            def run_answer():
+                token = _SPEECH_ORIGIN.set((self, generation))
+                try:
+                    if self._permits_generation(generation, "host"):
+                        self.answer_question(text, turn)
+                finally:
+                    _SPEECH_ORIGIN.reset(token)
+
+            ANSWER_WORKER.submit(run_answer)
 
     def _minutes_ingest(self, turn_id, text, t, agenda_index, agenda_item):
         engine = getattr(self, "minutes_engine", None)
@@ -1583,6 +1596,7 @@ class MeetingHost:
                     # Invalidate answers handed to the executor before the handoff,
                     # including work that will only start after the operator resumes.
                     self._turn_id += 1
+                    self._last_final_turn = None
                 self._standby = on
             if on:
                 self._silence("standby")

@@ -186,6 +186,24 @@ class PrebuildTest(unittest.TestCase):
         self.assertEqual(payload["source_lines"], 1)
         self.assertFalse(Path(self.cache).exists())
 
+    def test_audio_only_skips_render_and_writes_audio_clip(self):
+        called = []
+
+        def render(audio):
+            called.append(True)
+            raise AssertionError("audio-only build must not call render")
+
+        result = self._run(audio_only=True, render_fn=render)
+        self.assertEqual(called, [])
+        self.assertEqual(len(result["built"]), 2, result)
+        self.assertTrue(result["audio_only"])
+        store = ClipStore(self.cache)
+        clip = store.lookup(kind="opening", text="各位好",
+                            avatar_id="wave_stage_man", voice="yanwh",
+                            audio_only=True)
+        self.assertIsNotNone(clip)
+        self.assertTrue(clip.meta.audio_only)
+        self.assertFalse(clip.video_path.exists())
 
 if __name__ == "__main__":
     unittest.main()

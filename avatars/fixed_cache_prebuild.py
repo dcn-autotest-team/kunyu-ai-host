@@ -57,6 +57,7 @@ try:  # imported as ``avatars.fixed_cache_prebuild`` in the app
         _env_max_clips,
         load_env,
         _audio_from_tts,
+        clip_build_lock,
         idle_guard,
         render_mp4,
     )
@@ -69,6 +70,7 @@ except ImportError:  # direct script/test import from the avatars directory
         _env_max_clips,
         load_env,
         _audio_from_tts,
+        clip_build_lock,
         idle_guard,
         render_mp4,
     )
@@ -150,13 +152,15 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
              max_bytes: int | None = None,
              max_clips: int | None = None,
              max_failures: int = DEFAULT_MAX_FAILURES,
-             prune: bool = True, progress_fn=None) -> dict:
+             prune: bool = True, progress_fn=None,
+             audio_only: bool = False) -> dict:
     """Build/skip each item. ``synth_fn(text)->float32 16k``; ``render_fn(audio)->(mp4, sec)``.
 
     上限默认在**调用时**读环境（`HOST_FIXED_CACHE_MAX_*`，CLI 会先 load_env()），
     不再从 import 期常量继承——否则直接跑 CLI 时 `.env` 的 128 条上限读不到，
     prune 会把共享缓存砍到 32 条。``progress_fn``（可选）每条处理完调用一次，
     调用方异常不影响批处理（服务端用它显示「合成中 3/13」）。
+    ``audio_only=True`` skips render_fn entirely for the procedural presenter.
     """
     if max_bytes is None:
         max_bytes = _env_max_bytes()
@@ -165,6 +169,7 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
     store = ClipStore(cache_dir)
     result = {"avatar": avatar_id, "voice": voice, "cache_dir": str(store.root),
               "dry_run": bool(dry_run), "force": bool(force),
+              "audio_only": bool(audio_only),
               "planned": [], "skipped": [], "built": [], "failed": [],
               "guard": {"skipped": True}}
     if not no_idle_guard:
@@ -173,50 +178,70 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
     consecutive_failures = 0
     for index, item in enumerate(items, 1):
         kind, text = item["kind"], item["text"]
-        existing = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
-                                voice=voice, tts_engine=tts_engine,
-                                check_video=True)
-        if existing is not None and not force:
-            result["skipped"].append({"kind": kind, "text": text,
-                                      "dir": str(existing.dir)})
-            _progress(progress_fn, index, len(items), kind, "skipped")
-            continue
-        if dry_run:
-            result["planned"].append({"kind": kind, "text": text,
-                                      "reason": "exists (would rebuild)" if existing else "missing"})
-            _progress(progress_fn, index, len(items), kind, "planned")
-            continue
-        # A meeting may start while the batch is running: re-check right before
-        # spending one TTS + one render request.
-        if not no_idle_guard:
-            guard_fn(app_url, allow_unknown)
-        t0 = time.perf_counter()
-        try:
-            audio = synth_fn(text)
-            mp4, render_s = render_fn(audio)
-            clip = store.write(kind=kind, text=text, avatar_id=avatar_id,
-                               voice=voice, tts_engine=tts_engine,
-                               audio16k=audio, mp4_bytes=mp4,
-                               build_ms={"total_ms": round(
-                                   (time.perf_counter() - t0) * 1000, 1),
-                                   "render_ms": round(render_s * 1000, 1)},
-                               force=force)
-        except Exception as exc:  # noqa: BLE001 - report and continue
-            result["failed"].append({"kind": kind, "text": text,
-                                     "error": f"{type(exc).__name__}: {exc}"[:300]})
-            _progress(progress_fn, index, len(items), kind, "failed")
-            consecutive_failures += 1
-            if max_failures > 0 and consecutive_failures >= max_failures:
-                result["aborted"] = (f"{consecutive_failures} consecutive failures; "
-                                     "services likely unhealthy")
-                break
-            continue
-        consecutive_failures = 0
-        result["built"].append({"kind": kind, "text": text,
-                                "dir": str(clip.dir),
-                                "audio_sec": clip.meta.audio_sec,
-                                "frames": clip.meta.frames})
-        _progress(progress_fn, index, len(items), kind, "built")
+        with clip_build_lock(store, kind=kind, text=text, avatar_id=avatar_id,
+                             voice=voice, tts_engine=tts_engine,
+                             audio_only=audio_only):
+            existing = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
+                                    voice=voice, tts_engine=tts_engine,
+                                    check_video=not audio_only,
+                                    audio_only=audio_only)
+            if existing is None and audio_only and not force:
+                existing = store.lookup(kind=kind, text=text,
+                                        avatar_id=avatar_id, voice=voice,
+                                        tts_engine=tts_engine,
+                                        check_video=False, audio_only=False)
+            if existing is not None and not force:
+                result["skipped"].append({"kind": kind, "text": text,
+                                          "dir": str(existing.dir)})
+                _progress(progress_fn, index, len(items), kind, "skipped")
+                continue
+            if dry_run:
+                result["planned"].append({"kind": kind, "text": text,
+                                          "reason": "exists (would rebuild)" if existing else "missing"})
+                _progress(progress_fn, index, len(items), kind, "planned")
+                continue
+            # A meeting may start while the batch is running: re-check right before
+            # spending one TTS + one render request.
+            if not no_idle_guard:
+                guard_fn(app_url, allow_unknown)
+            t0 = time.perf_counter()
+            try:
+                audio = synth_fn(text)
+                if audio_only:
+                    clip = store.write(
+                        kind=kind, text=text, avatar_id=avatar_id,
+                        voice=voice, tts_engine=tts_engine, audio16k=audio,
+                        mp4_bytes=None, audio_only=True,
+                        build_ms={"total_ms": round(
+                            (time.perf_counter() - t0) * 1000, 1)},
+                        force=force)
+                else:
+                    mp4, render_s = render_fn(audio)
+                    clip = store.write(
+                        kind=kind, text=text, avatar_id=avatar_id,
+                        voice=voice, tts_engine=tts_engine, audio16k=audio,
+                        mp4_bytes=mp4,
+                        build_ms={"total_ms": round(
+                            (time.perf_counter() - t0) * 1000, 1),
+                            "render_ms": round(render_s * 1000, 1)},
+                        force=force)
+            except Exception as exc:  # noqa: BLE001 - report and continue
+                result["failed"].append({"kind": kind, "text": text,
+                                         "error": f"{type(exc).__name__}: {exc}"[:300]})
+                _progress(progress_fn, index, len(items), kind, "failed")
+                consecutive_failures += 1
+                if max_failures > 0 and consecutive_failures >= max_failures:
+                    result["aborted"] = (f"{consecutive_failures} consecutive failures; "
+                                         "services likely unhealthy")
+                    break
+                continue
+            consecutive_failures = 0
+            result["built"].append({"kind": kind, "text": text,
+                                    "dir": str(clip.dir),
+                                    "audio_sec": clip.meta.audio_sec,
+                                    "frames": clip.meta.frames,
+                                    "audio_only": bool(clip.meta.audio_only)})
+            _progress(progress_fn, index, len(items), kind, "built")
     if prune and not dry_run and result["built"]:
         result["prune"] = store.prune(max_bytes=max_bytes, max_clips=max_clips)
     return result
@@ -262,6 +287,8 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="build at most N lines")
     ap.add_argument("--dry-run", action="store_true", help="plan; no TTS/render/write")
     ap.add_argument("--force", action="store_true", help="rebuild clips that already exist")
+    ap.add_argument("--audio-only", action="store_true",
+                    help="procedural presenter: store audio only, skip /render")
     ap.add_argument("--no-prune", action="store_true")
     ap.add_argument("--allow-unknown", action="store_true",
                     help="allow when /api/host/status cannot be reached")
@@ -292,7 +319,7 @@ def main(argv=None) -> int:
         allow_unknown=args.allow_unknown, no_idle_guard=args.no_idle_guard,
         dry_run=args.dry_run, force=args.force, max_bytes=args.max_bytes,
         max_clips=args.max_clips, max_failures=args.max_failures,
-        prune=not args.no_prune)
+        prune=not args.no_prune, audio_only=args.audio_only)
     result["source"] = args.source
     result["source_lines"] = len(items)
     print(json.dumps(result, ensure_ascii=False, indent=2))

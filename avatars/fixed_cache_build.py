@@ -22,17 +22,51 @@ venv/bin/python -m avatars.fixed_cache_build ... --dry-run
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 try:  # imported as ``avatars.fixed_cache_build`` in the app
-    from avatars.fixed_cache_store import ClipStore, SAMPLE_RATE
+    from avatars.fixed_cache_store import (
+        ClipStore, SAMPLE_RATE, clip_key, normalize_text,
+    )
 except ImportError:  # direct script/test import from the avatars directory
-    from fixed_cache_store import ClipStore, SAMPLE_RATE  # type: ignore[no-redef]
+    from fixed_cache_store import (  # type: ignore[no-redef]
+        ClipStore, SAMPLE_RATE, clip_key, normalize_text,
+    )
 
+
+class BuildCancelled(RuntimeError):
+    """A newer interactive request (or client abort) superseded this build."""
+
+
+_BUILD_LOCKS_GUARD = threading.Lock()
+_BUILD_LOCKS: dict = {}
+_BUILD_INFLIGHT: dict = {}
+_BUILD_SCOPES: dict = {}
+
+
+@contextlib.contextmanager
+def clip_build_lock(store, *, kind: str, text: str, avatar_id: str, voice: str,
+                    tts_engine: str = "omnitts", audio_only: bool = False):
+    """Serialize one cache key across interactive and batch builders."""
+    key = (str(store.root), clip_key(
+        kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+        tts_engine=tts_engine, pipeline=store.pipeline, audio_only=audio_only))
+    with _BUILD_LOCKS_GUARD:
+        lock = _BUILD_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _BUILD_LOCKS[key] = lock
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
 _ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
@@ -119,9 +153,12 @@ def pcm16_wav_bytes(audio: "object") -> bytes:
 
 
 def synth_tts(text: str, server: str, voice: str, language: str, task_type: str,
-              initial_frames: int, timeout: float = 180.0) -> bytes:
-    """One non-streamed collection of the production TTS stream (WAV bytes)."""
+              initial_frames: int, timeout: float = 180.0,
+              cancel_event: "threading.Event | None" = None) -> bytes:
+    """Collect one production TTS stream (WAV bytes) with the live safety cap."""
     import requests
+    from tts.voice_guard import require_voice
+    voice = require_voice(voice, source="fixed_cache")
     body = {
         "input": text, "voice": voice, "response_format": "wav", "speed": 1.0,
         "language": language, "task_type": task_type, "stream": True,
@@ -129,11 +166,22 @@ def synth_tts(text: str, server: str, voice: str, language: str, task_type: str,
     }
     if initial_frames > 0:
         body["initial_codec_chunk_frames"] = initial_frames
+    try:
+        from tts.omnitts import server_token_cap
+        cap = server_token_cap(text)
+    except Exception:
+        cap = 0
+    if cap > 0:
+        body["max_new_tokens"] = cap
+    if cancel_event is not None and cancel_event.is_set():
+        raise BuildCancelled("superseded")
     chunks = []
     with requests.post(f"{server.rstrip('/')}/v1/audio/speech", json=body,
                        stream=True, timeout=(5, timeout)) as r:
         r.raise_for_status()
         for chunk in r.iter_content(chunk_size=None):
+            if cancel_event is not None and cancel_event.is_set():
+                raise BuildCancelled("superseded")
             if chunk:
                 chunks.append(chunk)
     return b"".join(chunks)
@@ -154,8 +202,10 @@ def render_mp4(audio16k, render_url: str, connect_timeout: float = 5.0,
 
 
 def _audio_from_tts(text: str, tts_server: str, voice: str, language: str,
-                    task_type: str, initial_frames: int, cache_dir: str | None):
-    wav = synth_tts(text, tts_server, voice, language, task_type, initial_frames)
+                    task_type: str, initial_frames: int, cache_dir: str | None,
+                    cancel_event: "threading.Event | None" = None):
+    wav = synth_tts(text, tts_server, voice, language, task_type,
+                    initial_frames, cancel_event=cancel_event)
     if cache_dir:
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=True, dir=cache_dir or None) as f:
@@ -172,6 +222,8 @@ def main(argv=None) -> int:
     ap.add_argument("--text-file")
     ap.add_argument("--wav", help="existing TTS wav (24k/16k); skips TTS call")
     ap.add_argument("--tts", action="store_true", help="synthesize via production TTS")
+    ap.add_argument("--audio-only", action="store_true",
+                    help="procedural presenter: store audio only, skip /render")
     ap.add_argument("--avatar", default=os.getenv("HOST_FIXED_CACHE_AVATAR", "a36"))
     ap.add_argument("--voice", default=os.getenv("REF_FILE", "zh_female_ref1"))
     ap.add_argument("--tts-engine", default=os.getenv("TTS_ENGINE", "omnitts"))
@@ -204,7 +256,8 @@ def main(argv=None) -> int:
     store = ClipStore(args.cache_dir)
     existing = store.lookup(kind=args.kind, text=text, avatar_id=args.avatar,
                             voice=args.voice, tts_engine=args.tts_engine,
-                            check_video=True)
+                            check_video=not args.audio_only,
+                            audio_only=args.audio_only)
     if existing is not None and not args.force:
         print(json.dumps({"hit": True, "dir": str(existing.dir),
                           "meta": existing.meta.to_dict()},
@@ -228,25 +281,31 @@ def main(argv=None) -> int:
     audio_sec = len(audio) / SAMPLE_RATE
     if audio_sec < 0.2:
         raise SystemExit(f"audio too short: {audio_sec:.2f}s")
-    mp4, render_s = render_mp4(audio, args.render_url)
-    build_ms["render_ms"] = round(render_s * 1000, 1)
+    mp4 = None
+    render_s = 0.0
+    if not args.audio_only:
+        mp4, render_s = render_mp4(audio, args.render_url)
+        build_ms["render_ms"] = round(render_s * 1000, 1)
 
     if args.dry_run:
-        import av
-        import io
         frames = 0
-        with av.open(io.BytesIO(mp4)) as c:
-            for _ in c.decode(c.streams.video[0]):
-                frames += 1
+        if mp4 is not None:
+            import av
+            import io
+            with av.open(io.BytesIO(mp4)) as c:
+                for _ in c.decode(c.streams.video[0]):
+                    frames += 1
         print(json.dumps({"dry_run": True, "audio_sec": round(audio_sec, 3),
-                          "mp4_bytes": len(mp4), "video_frames": frames,
+                          "audio_only": bool(args.audio_only),
+                          "mp4_bytes": len(mp4) if mp4 is not None else 0,
+                          "video_frames": frames,
                           "render_s": round(render_s, 3), "build_ms": build_ms,
                           "guard": guard}, ensure_ascii=False, indent=2))
         return 0
 
     clip = store.write(kind=args.kind, text=text, avatar_id=args.avatar,
                        voice=args.voice, tts_engine=args.tts_engine,
-                       audio16k=audio, mp4_bytes=mp4,
+                       audio16k=audio, mp4_bytes=mp4, audio_only=args.audio_only,
                        build_ms={**build_ms,
                                  "total_ms": round((time.perf_counter() - t0) * 1000, 1)},
                        source_wav=args.wav, force=args.force)
@@ -268,42 +327,130 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 wav_path: str | None = None,
                 language: str = "Chinese", task_type: str = "Base",
                 initial_frames: int = 8, replace: bool = False,
-                max_bytes: int = DEFAULT_MAX_BYTES,
-                max_clips: int = DEFAULT_MAX_CLIPS,
-                allow_live: bool = False) -> dict:
+                max_bytes: int | None = None,
+                max_clips: int | None = None,
+                allow_live: bool = False,
+                audio_only: bool = False,
+                interactive: bool = False,
+                cancel_event: "threading.Event | None" = None) -> dict:
     """Best-effort warm: never raises, never blocks the live line.
 
     Called in a daemon thread by the production hook; the idle guard is
     re-checked here, right before the one TTS and one /render request.
+    ``audio_only`` skips /render for the procedural presenter. Interactive
+    requests join an identical in-flight build and supersede an older text for
+    the same kind/avatar/voice so rapid edits do not queue competing TTS calls.
     """
     import logging
     log = logging.getLogger("fixed-cache")
+    if max_bytes is None:
+        max_bytes = _env_max_bytes()
+    if max_clips is None:
+        max_clips = _env_max_clips()
+    key_scope = (
+        str(store.root), kind, normalize_text(text), avatar_id, voice,
+        tts_engine, bool(audio_only),
+    )
+    scope = (str(store.root), kind, avatar_id, voice, tts_engine, bool(audio_only))
+    if interactive and cancel_event is None:
+        cancel_event = threading.Event()
+    with _BUILD_LOCKS_GUARD:
+        existing_job = _BUILD_INFLIGHT.get(key_scope)
+        slot = None
+        if existing_job is None:
+            if interactive:
+                previous = _BUILD_SCOPES.get(scope)
+                if previous is not None and previous[0] != key_scope:
+                    previous[1].set()
+                _BUILD_SCOPES[scope] = (key_scope, cancel_event)
+            slot = {"event": threading.Event(), "result": None}
+            _BUILD_INFLIGHT[key_scope] = slot
+    if slot is None:
+        existing_job["event"].wait()
+        return dict(existing_job["result"] or {
+            "status": "skipped", "reason": "build failed"})
+    result = {"status": "skipped", "reason": "build failed"}
     try:
-        existing = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
-                                voice=voice, tts_engine=tts_engine, check_video=True)
-        if existing is not None and not replace:
-            return {"status": "hit", "dir": str(existing.dir)}
-        if not allow_live:
-            idle_guard(app_url, allow_unknown=False)
-        t0 = time.perf_counter()
-        if wav_path:
-            audio = load_audio_16k(wav_path)
-        else:
-            audio = _audio_from_tts(text, tts_server, voice, language,
-                                    task_type, initial_frames, str(store.root))
-        mp4, render_s = render_mp4(audio, render_url)
-        clip = store.write(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
-                           tts_engine=tts_engine, audio16k=audio, mp4_bytes=mp4,
-                           build_ms={"render_ms": round(render_s * 1000, 1),
-                                     "total_ms": round((time.perf_counter() - t0) * 1000, 1)},
-                           source_wav=wav_path, force=replace)
-        store.prune(max_bytes=max_bytes, max_clips=max_clips)
-        log.info("fixed cache built kind=%s key=%s dir=%s", kind, clip.meta.key, clip.dir)
-        return {"status": "built", "dir": str(clip.dir), "key": clip.meta.key,
-                "audio_sec": clip.meta.audio_sec, "frames": clip.meta.frames}
+        with clip_build_lock(store, kind=kind, text=text, avatar_id=avatar_id,
+                             voice=voice, tts_engine=tts_engine,
+                             audio_only=audio_only):
+            existing = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
+                                    voice=voice, tts_engine=tts_engine,
+                                    check_video=not audio_only,
+                                    audio_only=audio_only)
+            if existing is None and audio_only and not replace:
+                # Existing A/V clips are already playable behind the
+                # procedural stage; never spend another TTS pass just to
+                # drop a video track the audience never sees.
+                existing = store.lookup(kind=kind, text=text,
+                                        avatar_id=avatar_id, voice=voice,
+                                        tts_engine=tts_engine,
+                                        check_video=False, audio_only=False)
+            if existing is not None and not replace:
+                result = {"status": "hit", "dir": str(existing.dir),
+                          "key": existing.meta.key,
+                          "audio_only": bool(existing.meta.audio_only)}
+                return result
+            if cancel_event is not None and cancel_event.is_set():
+                raise BuildCancelled("superseded")
+            if not allow_live:
+                idle_guard(app_url, allow_unknown=False)
+            t0 = time.perf_counter()
+            build_ms = {}
+            if wav_path:
+                t_audio = time.perf_counter()
+                audio = load_audio_16k(wav_path)
+                build_ms["audio_load_ms"] = round(
+                    (time.perf_counter() - t_audio) * 1000, 1)
+            else:
+                t_audio = time.perf_counter()
+                audio = _audio_from_tts(
+                    text, tts_server, voice, language, task_type,
+                    initial_frames, str(store.root), cancel_event=cancel_event)
+                build_ms["tts_ms"] = round(
+                    (time.perf_counter() - t_audio) * 1000, 1)
+            if cancel_event is not None and cancel_event.is_set():
+                raise BuildCancelled("superseded")
+            mp4 = None
+            render_s = 0.0
+            if not audio_only:
+                mp4, render_s = render_mp4(audio, render_url)
+                build_ms["render_ms"] = round(render_s * 1000, 1)
+            if cancel_event is not None and cancel_event.is_set():
+                raise BuildCancelled("superseded")
+            clip = store.write(
+                kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+                tts_engine=tts_engine, audio16k=audio, mp4_bytes=mp4,
+                audio_only=audio_only,
+                build_ms={**build_ms, "total_ms": round(
+                    (time.perf_counter() - t0) * 1000, 1)},
+                source_wav=wav_path, force=replace)
+            pruned = store.prune(max_bytes=max_bytes, max_clips=max_clips)
+            log.info("fixed cache built kind=%s key=%s dir=%s audio_only=%s",
+                     kind, clip.meta.key, clip.dir, audio_only)
+            result = {"status": "built", "dir": str(clip.dir),
+                      "key": clip.meta.key, "audio_sec": clip.meta.audio_sec,
+                      "frames": clip.meta.frames,
+                      "audio_only": bool(clip.meta.audio_only),
+                      "build_ms": dict(clip.meta.build_ms), "prune": pruned}
+            return result
+    except BuildCancelled:
+        result = {"status": "skipped", "reason": "superseded"}
+        return result
     except Exception as exc:
         log.warning("fixed cache warm skipped (%s): %s", kind, exc)
-        return {"status": "skipped", "reason": str(exc)[:200]}
+        result = {"status": "skipped", "reason": str(exc)[:200]}
+        return result
+    finally:
+        with _BUILD_LOCKS_GUARD:
+            if _BUILD_INFLIGHT.get(key_scope) is slot:
+                _BUILD_INFLIGHT.pop(key_scope, None)
+            if interactive:
+                current = _BUILD_SCOPES.get(scope)
+                if current is not None and current[1] is cancel_event:
+                    _BUILD_SCOPES.pop(scope, None)
+        slot["result"] = result
+        slot["event"].set()
 
 
 if __name__ == "__main__":

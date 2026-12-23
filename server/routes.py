@@ -322,6 +322,16 @@ async def human(request):
     except (TypeError, ValueError):
         pass
 
+    if hasattr(avatar_session, '_fixed_cache'):
+        try:
+            from server.show_routes import SHOW_STATE
+            state = request.app.get(SHOW_STATE)
+            snap = state.snapshot() if state is not None else {}
+            presenter = str(((snap.get("display") or {}).get("presenter") or "")).strip()
+            if presenter:
+                datainfo['_stage_presenter'] = presenter
+        except Exception:
+            pass
     try:
         if kind == 'echo':
             avatar_session.put_msg_txt(text, datainfo)

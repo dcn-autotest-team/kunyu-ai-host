@@ -174,7 +174,8 @@ class PrewarmService:
 
     def status(self, *, avatar_id: str, voice: str, kinds: tuple,
                cache_dir: Optional[str] = None,
-               tts_engine: str = "omnitts") -> Dict[str, Any]:
+               tts_engine: str = "omnitts",
+               prefer_audio_only: bool = False) -> Dict[str, Any]:
         """Read-only summary for the current avatar+voice combination."""
         cache_dir = cache_dir or _default_cache_dir()
         kinds = tuple(kinds)
@@ -184,9 +185,11 @@ class PrewarmService:
         prepared = 0
         missing = []
         for item in sources:
-            clip = store.lookup(kind=item["kind"], text=item["text"],
-                                avatar_id=avatar_id, voice=voice,
-                                tts_engine=tts_engine, check_video=False)
+            clip = store.lookup_preferred(
+                prefer_audio_only=prefer_audio_only,
+                kind=item["kind"], text=item["text"],
+                avatar_id=avatar_id, voice=voice,
+                tts_engine=tts_engine, check_video=False)
             if clip is None:
                 missing.append({"kind": item["kind"], "text": item["text"]})
             else:
@@ -243,7 +246,8 @@ class PrewarmService:
               app_url: str = "https://127.0.0.1:8010",
               allow_unknown: bool = False, force: bool = False,
               max_bytes: Optional[int] = None, max_clips: Optional[int] = None,
-              max_failures: int = 3) -> Dict[str, Any]:
+              max_failures: int = 3,
+              audio_only: bool = False) -> Dict[str, Any]:
         """Start (or reuse) one asynchronous prewarm batch.
 
         ``items`` are the source lines resolved by the caller from the existing
@@ -269,7 +273,8 @@ class PrewarmService:
             target=self._run, name="fixed-cache-prewarm-%s" % job.task_id,
             daemon=True,
             args=(job, items, tts_engine, synth_fn, render_fn, guard_fn,
-                  app_url, allow_unknown, max_bytes, max_clips, max_failures, force))
+                  app_url, allow_unknown, max_bytes, max_clips, max_failures,
+                  force, audio_only))
         thread.start()
         return job.snapshot()
 
@@ -277,7 +282,7 @@ class PrewarmService:
     def _run(job: _Job, items: list, tts_engine: str, synth_fn, render_fn,
              guard_fn, app_url: str, allow_unknown: bool,
              max_bytes: Optional[int], max_clips: Optional[int],
-             max_failures: int, force: bool) -> None:
+             max_failures: int, force: bool, audio_only: bool = False) -> None:
         try:
             result = prebuild(
                 avatar_id=job.avatar_id, voice=job.voice, items=items,
@@ -287,7 +292,7 @@ class PrewarmService:
                 allow_unknown=allow_unknown, force=force,
                 max_bytes=max_bytes, max_clips=max_clips,
                 max_failures=max_failures, prune=True,
-                progress_fn=job.progress)
+                progress_fn=job.progress, audio_only=audio_only)
         except SystemExit as exc:  # idle guard refuses while a meeting is live
             job.fail("refused: %s" % exc)
             return

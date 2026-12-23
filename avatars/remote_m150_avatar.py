@@ -671,6 +671,7 @@ class RemoteMuseAvatar(BaseAvatar):
             return
         datainfo = dict(datainfo or {})
         kind = datainfo.get("kind")
+        presenter = datainfo.pop("_stage_presenter", None)
         player = self._fixed_cache
         with self._buf_lock:
             generation = self._active_generation
@@ -681,7 +682,7 @@ class RemoteMuseAvatar(BaseAvatar):
         try:
             if player is not None and kind in player.kinds:
                 try:
-                    if player.maybe_play(self, msg, datainfo):
+                    if player.maybe_play(self, msg, datainfo, presenter=presenter):
                         logger.info("[RemoteM150] cache hit kind=%s chars=%d",
                                     kind, len(msg or ""))
                         return

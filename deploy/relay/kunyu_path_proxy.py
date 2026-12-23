@@ -300,16 +300,24 @@ def is_versioned_query(query):
     return False
 
 
-def text_cache_control(content_type, query):
-    """Versioned JS/CSS may stay in the browser cache; the rest revalidates."""
+def text_cache_control(content_type, query, status=200):
+    """Versioned JS/CSS may stay in the browser cache; the rest revalidates.
+
+    Only successful representations are cacheable. A transient 404/500 for a
+    versioned asset must never become an immutable response held for a year.
+    """
+    if int(status or 0) >= 400:
+        return "no-store"
     if "javascript" in content_type or "text/css" in content_type:
         return CACHE_IMMUTABLE if is_versioned_query(query) else CACHE_REVALIDATE
     return CACHE_REVALIDATE
 
 
-def stream_cache_control(resp_headers, is_tts, upstream_path):
+def stream_cache_control(resp_headers, is_tts, upstream_path, status=200):
     """Pass-through cache policy: the app's own, or a short static one."""
     value = _header_lookup(resp_headers, "cache-control")
+    if int(status or 0) >= 400:
+        return value or "no-store"
     if not value and not is_tts and upstream_path.startswith(STATIC_CACHE_PREFIXES):
         return "public, max-age=%d" % STATIC_CACHE_MAX_AGE
     return value
@@ -702,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             self.send_header(key, value)
         if not has_cache_control:
-            value = stream_cache_control(resp_headers, is_tts, upstream_path)
+            value = stream_cache_control(resp_headers, is_tts, upstream_path, status)
             if value:
                 self.send_header("Cache-Control", value)
         if length:
@@ -913,7 +921,7 @@ class Handler(BaseHTTPRequestHandler):
                     # The body is unread, so the pooled socket cannot be reused.
                     _drop_upstream_connection(scheme, host, port)
                 self._send_304(_header_lookup(resp_headers, "etag"),
-                               stream_cache_control(resp_headers, is_tts, upstream_path),
+                               stream_cache_control(resp_headers, is_tts, upstream_path, status),
                                _header_lookup(resp_headers, "vary"))
                 return
             self._send_stream(resp, resp_headers, is_tts, upstream_path)
@@ -935,9 +943,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         gzip_ok = "gzip" in (self.headers.get("Accept-Encoding", "") or "").lower()
-        cache_key = (upstream_path, public_base, gzip_ok)
+        cacheable = status == 200
+        cache_key = (upstream_path, public_base, gzip_ok, ctype)
         validator = hashlib.sha1(upstream_body).hexdigest()
-        entry = _cache_get(cache_key)
+        entry = _cache_get(cache_key) if cacheable else None
         if entry is not None and entry["body"] and entry["validator"] == validator:
             body_out = entry["body"]
             etag = entry["etag"]
@@ -959,7 +968,7 @@ class Handler(BaseHTTPRequestHandler):
                 ).hexdigest()[:16],
                 encoded or "id",
             )
-            if body_out:
+            if cacheable and body_out:
                 # An empty body is never a cacheable representation.
                 _cache_put(cache_key, {
                     "validator": validator,
@@ -968,10 +977,10 @@ class Handler(BaseHTTPRequestHandler):
                     "encoded": encoded,
                 })
 
-        cache_control = text_cache_control(ctype, split.query)
-        if is_not_modified(self.headers.get("If-None-Match", ""),
-                           self.headers.get("If-Modified-Since", ""),
-                           etag, _header_lookup(resp_headers, "last-modified")):
+        cache_control = text_cache_control(ctype, split.query, status)
+        if cacheable and is_not_modified(self.headers.get("If-None-Match", ""),
+                                         self.headers.get("If-Modified-Since", ""),
+                                         etag, _header_lookup(resp_headers, "last-modified")):
             self._send_304(etag, cache_control, "Accept-Encoding", encoded)
             return
 
