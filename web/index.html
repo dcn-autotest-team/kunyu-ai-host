@@ -810,7 +810,7 @@
         .video-caption.show { opacity: 1; }
         .video-caption { --vc-font: clamp(12px, .97vw, 14px); }
         .video-caption.caption-size-small { --vc-font: clamp(10px, .72vw, 11px); }
-        .video-caption.caption-size-large { --vc-font: clamp(12px, .95vw, 15px); }
+        .video-caption.caption-size-large { --vc-font: clamp(12.5px, 1.08vw, 15.5px); }
         .vc-line {
             max-width: min(88%, 30em); padding: 7px 16px 8px; border-radius: 6px;
             background: rgba(8, 9, 12, .72); color: #F5F6F7;
@@ -6972,9 +6972,12 @@ let startDialogLive = false;
 let startDialogResumePromise = null;
 let startDialogLoading = false;
 let startDialogLoadingTimer = 0;
+let startDialogResumeSeq = 0;
 function showStartDialogLoading() {
     clearTimeout(startDialogLoadingTimer);
     startDialogLoading = true;
+    const note = document.getElementById('startLoadingNote');
+    if (note) note.textContent = '正在确认会议状态…';
     startDialogLoadingTimer = setTimeout(() => {
         const note = document.getElementById('startLoadingNote');
         if (startDialogLoading && note) note.hidden = false;
@@ -7010,15 +7013,22 @@ async function loadResumeMeeting() {
     const btn = document.getElementById('startResumeBtn');
     const hint = document.getElementById('startResumeHint');
     if (!box || !title || !btn || !hint) return;
-    box.hidden = true;
-    btn.onclick = null;
-    showStartDialogLoading();
+    const seq = ++startDialogResumeSeq;
+    const current = () => seq === startDialogResumeSeq;
     const newBtn = document.getElementById('startChoiceNew');
+    const prepared = document.getElementById('startPreparedSection');
     const liveNote = document.getElementById('startLiveNote');
     const screenBtn = document.getElementById('startScreenBtn');
     const screenHint = document.getElementById('startScreenHint');
-    if (newBtn) newBtn.classList.remove('secondary');
+    box.hidden = true;
+    btn.onclick = null;
+    startDialogLive = false;
+    if (liveNote) liveNote.hidden = true;
+    if (newBtn) { newBtn.hidden = true; newBtn.classList.remove('secondary'); }
+    if (prepared) prepared.hidden = true;
     if (screenBtn) { screenBtn.hidden = true; screenBtn.onclick = null; }
+    showStartDialogLoading();
+    let failed = false;
     const open = (url, heading, label, note) => {
         title.textContent = heading;
         btn.childNodes[0].textContent = label;
@@ -7033,8 +7043,10 @@ async function loadResumeMeeting() {
     };
     try {
         const res = await fetch('/api/show/state', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
-        if (!res.ok) { if (newBtn) newBtn.hidden = false; return; }
+        if (!current()) return;
+        if (!res.ok) { failed = true; return; }
         const data = (await res.json())?.data || {};
+        if (!current()) return;
         const meeting = data.meeting || {};
         if (meeting.running) {
             startDialogLive = true;
@@ -7043,8 +7055,10 @@ async function loadResumeMeeting() {
             let rid = '', progress = '';
             try {
                 const ms = await fetch('/api/show/meeting-session', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+                if (!current()) return;
                 if (ms.ok) {
                     const rec = (await ms.json())?.data || {};
+                    if (!current()) return;
                     rid = String(rec.rundown_id || '');
                     let plan = rec.plan;
                     try { if (typeof plan === 'string') plan = JSON.parse(plan); } catch (_) { plan = null; }
@@ -7057,7 +7071,8 @@ async function loadResumeMeeting() {
                         progress = '第 ' + (idx + 1) + '/' + list.length + ' 项「' + String(list[idx]?.title || '未命名') + '」';
                     }
                 }
-            } catch (_) { /* 可由无 session 的编导台兜底恢复 */ }
+            } catch (_) { if (!current()) return; /* 可由无 session 的编导台兜底恢复 */ }
+            if (!current()) return;
             const bits = [];
             if (meeting.title) bits.push(String(meeting.title));
             const started = shortPlanTime(meeting.started_at);
@@ -7077,6 +7092,8 @@ async function loadResumeMeeting() {
                 '当前会议进行中', '进入编导台', bits.join(' · ') || '恢复当前进度');
             return;
         }
+        startDialogLive = false;
+        if (liveNote) liveNote.hidden = true;
         if (newBtn) newBtn.hidden = false;
         // 未开局但会前草稿还在：只认最近一次新建的 session，且服务端没有已开/已结束归档。
         let last = '';
@@ -7085,7 +7102,11 @@ async function loadResumeMeeting() {
         let raw = null;
         try { raw = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + last) || 'null'); } catch (_) { /* ignore */ }
         if (!raw || raw.rundownId !== last || typeof raw.plan !== 'string' || !Array.isArray(raw.drafts)) return;
-        const archived = await fetch('/api/show/meeting-session/' + encodeURIComponent(last), {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+        let archived;
+        try {
+            archived = await fetch('/api/show/meeting-session/' + encodeURIComponent(last), {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+        } catch (_) { if (current()) failed = false; return; }
+        if (!current()) return;
         if (archived.ok) return;
         let draftNote = '恢复会前草稿';
         try {
@@ -7098,8 +7119,21 @@ async function loadResumeMeeting() {
         draftNote = draftNote.replace('恢复会前草稿', '未开始的草稿');
         open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
             '继续上次的准备', '继续上次编导台', draftNote);
-    } catch (_) { if (newBtn) newBtn.hidden = false; /* 无网络时保留新建入口 */ }
-    finally { hideStartDialogLoading(); }
+    } catch (_) {
+        if (!current()) return;
+        failed = true;
+    } finally {
+        if (!current()) return;
+        if (failed) {
+            startDialogLoading = false;
+            clearTimeout(startDialogLoadingTimer);
+            startDialogLoadingTimer = 0;
+            const note = document.getElementById('startLoadingNote');
+            if (note) { note.textContent = '暂时无法确认会议状态，请稍后重试。'; note.hidden = false; }
+        } else {
+            hideStartDialogLoading();
+        }
+    }
 }
 function shortPlanTime(value) {
     const d = new Date(value || '');
@@ -7116,13 +7150,16 @@ async function loadStartPlans() {
     const list = document.getElementById('startPlanList');
     const section = document.getElementById('startPreparedSection');
     if (!list || !section) return;
+    const seq = startDialogResumeSeq;
     section.hidden = true;
     list.replaceChildren();
     try { await startDialogResumePromise; } catch (_) { /* ignore */ }
-    if (startDialogLive) return;
+    if (seq !== startDialogResumeSeq || startDialogLive) return;
     try {
         const res = await fetch('/api/show/rehearsal-plan?list=1', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
+        if (seq !== startDialogResumeSeq || startDialogLive) return;
         const payload = await res.json();
+        if (seq !== startDialogResumeSeq || startDialogLive) return;
         const plans = (Array.isArray(payload?.plans) ? payload.plans : [])
             .filter(p => p && Number(p.cue_count) > 0 && !String(p.rundown_id || '').startsWith('mtg-'))
             .slice(0, 8);
@@ -7143,7 +7180,7 @@ async function loadStartPlans() {
         }
         section.hidden = plans.length === 0;
     } catch (_) {
-        list.replaceChildren();
+        if (seq === startDialogResumeSeq) list.replaceChildren();
     }
 }
 async function choosePreparedPlan(rundownId) {
@@ -7176,13 +7213,8 @@ async function beginNewMeeting(seedPlan) {
     try {
         const ready = await closeActiveMeetingForNew();
         if (!ready) {
-            const liveNote = document.getElementById('startLiveNote');
-            const newBtn = document.getElementById('startChoiceNew');
             const prepared = document.getElementById('startPreparedSection');
-            if (liveNote) liveNote.hidden = false;
-            if (newBtn) newBtn.hidden = true;
             if (prepared) prepared.hidden = true;
-            startDialogLive = true;
             await loadResumeMeeting();
             return;
         }

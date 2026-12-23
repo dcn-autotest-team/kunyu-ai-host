@@ -1336,7 +1336,7 @@
         try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
         const resp=await fetch(new URL('api/show/fixed-cache/line',location.href),{method:'POST',
           credentials:'same-origin',mode:'same-origin',redirect:'error',headers,
-          signal:AbortSignal.timeout(120000),body:JSON.stringify({kind,text:value})});
+          signal:AbortSignal.timeout(200000),body:JSON.stringify({kind,text:value})});
         if(!resp.ok)return false;
         const data=await resp.json();
         const status=data?.data?.status;
@@ -1344,11 +1344,16 @@
       }catch(_){return false;}
     })();
     prewarmInFlight.set(key,job);
-    void job.then(ok=>{if(!ok)prewarmInFlight.delete(key);});
+    void job.then(()=>{prewarmInFlight.delete(key);},()=>{prewarmInFlight.delete(key);});
     return job;
   }
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
-  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null,nextAiController=null;
+  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null,nextAiController=null,liveSpeakInFlight=false;
+  function liveCueCurrent(cueId,meetingKey){
+    if(scriptMode()!=='live'||!authority().writable)return false;
+    if(String(KunyuRehearsal.state?.meeting?.meeting_key||'')!==String(meetingKey||''))return false;
+    return guideCue('live')?.id===cueId;
+  }
   function scriptNotice(message){
     clearTimeout(scriptNoticeTimer);scriptNoticeTimer=0;
     text('guideScriptNotice',message||'');
@@ -1410,7 +1415,7 @@
     }
     const toolsVisible=!!cue&&!full&&mode!=='ended'&&!scriptEditing;
     show('guideScriptTools',toolsVisible);
-    show('guideScriptReplay',!!liveReplay&&live&&!full&&!scriptEditing&&!liveReadOnly);
+    show('guideScriptReplay',!!liveReplay&&live&&!full&&!scriptEditing&&!liveReadOnly&&!liveSpeakInFlight);
     show('guideScriptEditor',scriptEditing&&!full&&mode!=='ended');
     show('guideScript',mode!=='ended'&&!scriptEditing);
     const edit=$('guideScriptEdit'),aiBtn=$('guideScriptAi');
@@ -1463,15 +1468,25 @@
       liveReplay=nextText?{cueId:cue.id,text:nextText}:null;
       scriptEditing=false;cancelScriptAi(false);
       if(fromAi&&nextText){
+        const meetingKey=String(KunyuRehearsal.state?.meeting?.meeting_key||'');
+        liveSpeakInFlight=true;
+        sync();
         try{
           scriptNotice('正在准备新台词语音…');
           await prewarmLine('manual',nextText);
-          await KunyuRehearsal.post('/api/host/speak',{text:nextText,kind:'manual',interrupt:true});
-          liveReplay=null;
-          scriptNotice('已采用改写并重新播报。');
+          if(!liveCueCurrent(cue.id,meetingKey)){
+            liveReplay=null;
+            scriptNotice('已保存改写；当前环节已变化，未重新播报。');
+          }else{
+            await KunyuRehearsal.post('/api/host/speak',{text:nextText,kind:'manual',interrupt:true});
+            liveReplay=null;
+            scriptNotice('已采用改写并重新播报。');
+          }
         }catch(err){
-          scriptNotice('已采用改写并保存，但没能重新播报：'+(err?.message||'可点「用新台词播报」重试。'));
-        }
+          scriptNotice(liveCueCurrent(cue.id,meetingKey)?
+            '已采用改写并保存，但没能重新播报：'+(err?.message||'可点「用新台词播报」重试。') :
+            '已保存改写；当前环节已变化，未重新播报。');
+        }finally{liveSpeakInFlight=false;}
       }else{
         scriptNotice('台词已保存。需要主持人改说新稿时点「用新台词播报」。');
       }
@@ -1578,22 +1593,29 @@
     if(event.key==='Escape'){event.preventDefault();cancelScriptEditor();}
   });
   async function replayLiveScript(){
-    if(busy||full)return;
+    if(busy||full||liveSpeakInFlight)return;
     const mode=scriptMode(),cue=guideCue(mode);
     if(mode!=='live'||!cue||!liveReplay||cue.id!==liveReplay.cueId)return;
     if(!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
     const text=String(cue.content||'').trim();
     if(!text){scriptNotice('当前环节没有可播报的台词。');return;}
+    const meetingKey=String(KunyuRehearsal.state?.meeting?.meeting_key||'');
+    liveSpeakInFlight=true;
+    sync();
     try{
       scriptNotice('正在准备新台词语音…');
       await prewarmLine('manual',text);
-      await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
-      liveReplay=null;
-      scriptNotice('已让主持人重新播报新台词。');
-      sync();
+      if(!liveCueCurrent(cue.id,meetingKey)){
+        scriptNotice('当前环节已变化，未重新播报。');
+      }else{
+        await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
+        liveReplay=null;
+        scriptNotice('已让主持人重新播报新台词。');
+      }
     }catch(err){
       scriptNotice('重新播报失败：'+(err?.message||'请稍后重试。'));
-    }
+    }finally{liveSpeakInFlight=false;}
+    sync();
   }
   $('guideScriptReplay').onclick=()=>void replayLiveScript();
   $('guideStageLink').onclick=openAudienceFullscreen;
@@ -2037,7 +2059,7 @@
   }
   // A read-only refresh may turn into a stage write while the button is
   // held. Bind a pointer/keyboard gesture to the action and its actual cue.
-  let pointerPress=null,keyPress=null,nextPrewarmTimer=0;
+  let pointerPress=null,keyPress=null,nextPrewarmTimer=0,nextPrepToken=0;
   function scheduleNextPrewarm(delay){
     clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
     const text=String($('guideNextInput')?.value||'').trim();
@@ -2052,6 +2074,7 @@
     const next=view?.next;
     const dialog=$('guideNextDialog');
     if(!next||!dialog)return false;
+    nextPrepToken++;
     pendingNextEdit={cue:next};
     $('guideNextTitle').textContent='下一步：'+(next.title||'未命名环节');
     if(nextAiController)nextAiController.abort();
@@ -2068,6 +2091,7 @@
     return true;
   }
   function closeNextPrep(){
+    nextPrepToken++;
     clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
     if(nextAiController)nextAiController.abort();
     nextAiController=null;
@@ -2081,7 +2105,8 @@
     const status=$('guideNextAiStatus'),confirm=$('guideNextConfirm');
     const buttons=[...$('guideNextAiStyles').querySelectorAll('button')];
     if(!spec||!textarea||!status)return;
-    const source=textarea.value.trim(),title=String(pendingNextEdit.cue?.title||'').trim();
+    const requestValue=textarea.value;
+    const source=requestValue.trim(),title=String(pendingNextEdit.cue?.title||'').trim();
     if(!source&&!title){status.textContent='请先填写台词。';return;}
     const ctrl=new AbortController();nextAiController=ctrl;
     buttons.forEach(b=>{b.disabled=true;b.setAttribute('aria-busy',String(b.dataset.nextAi===style));});
@@ -2103,8 +2128,12 @@
       const data=await resp.json();
       const txt=typeof data?.text==='string'&&data.text.trim();
       if(!txt||txt.length>400)throw Error('改写结果为空或过长，请重试。');
-      textarea.value=txt;
-      status.textContent='已生成改写（'+spec.label+'），可继续修改后点「确认并播报」。';
+      if(textarea.value!==requestValue){
+        status.textContent='台词已修改，未覆盖你的输入；可再次点击改写。';
+      }else{
+        textarea.value=txt;
+        status.textContent='已生成改写（'+spec.label+'），可继续修改后点「确认并播报」。';
+      }
     }catch(err){
       if(nextAiController!==ctrl)return;
       const raw=String(err?.message||'');
@@ -2115,7 +2144,8 @@
       status.textContent='改写失败：'+msg;
     }finally{
       clearTimeout(deadline);
-      if(nextAiController===ctrl)nextAiController=null;
+      if(nextAiController!==ctrl)return;
+      nextAiController=null;
       buttons.forEach(b=>{b.disabled=false;b.removeAttribute('aria-busy');});
       if(confirm&&pendingNextEdit)confirm.disabled=false;
     }
@@ -2123,32 +2153,43 @@
   async function confirmNextPrep(){
     const pending=pendingNextEdit;
     if(!pending)return;
-    const next=pending.cue, btn=$('guideNextConfirm'), status=$('guideNextStatus');
+    const next=pending.cue, btn=$('guideNextConfirm'), status=$('guideNextStatus'), dialog=$('guideNextDialog');
+    const token=nextPrepToken;
     if(btn?.disabled)return;
     if(btn)btn.disabled=true;
     if(status)status.textContent='';
+    const stale=()=>token!==nextPrepToken||pendingNextEdit!==pending||!dialog?.open;
     try{
       const text=$('guideNextInput').value;
       if(text!==String(next.content||'')){
         if(typeof saveGuideCueScriptLive!=='function')throw Error('无法保存台词。');
         const result=await saveGuideCueScriptLive(next.id,text);
+        if(stale())return;
         if(!result?.ok){if(status)status.textContent=result?.message||'台词未能保存，请重试。';return;}
       }
       if(String(text||'').trim()){
         if(status)status.textContent='正在准备本环节语音…';
         await prewarmLine('advance',text);
+        if(stale())return;
         if(status)status.textContent='';
       }
-      try{await agendaBoard?.refresh?.();}catch(_){/* view below still rechecks */}
+      let fresh;
+      try{fresh=await agendaBoard?.refresh?.();}catch(_){fresh=false;}
+      if(stale())return;
+      if(fresh===false){
+        if(status)status.textContent='网络中断，尚未播报；请恢复网络后重试。';
+        return;
+      }
       const view=agendaBoard?.guideView?.();
-      const dialog=$('guideNextDialog');if(dialog?.open)dialog.close();
-      pendingNextEdit=null;
+      closeNextPrep();
       if(view?.action==='advance'&&view.next?.id===next.id){view.run?.();}
       else if(view?.action==='finish'){view.run?.();}
       else{recovery='台词已保存，请再点一次下一步。';sync();}
     }catch(err){
-      if(status)status.textContent=err?.message||'未能播报，请重试。';
-    }finally{if(btn)btn.disabled=false;}
+      if(!stale()&&status)status.textContent=err?.message||'未能播报，请重试。';
+    }finally{
+      if(token===nextPrepToken&&btn)btn.disabled=false;
+    }
   }
   function pressTarget(){
     const mode=document.body.dataset.guide;

@@ -1,0 +1,386 @@
+"""演示前边角/鲁棒性回归：取消下一步不播报、AI 改写并发、离线误推进、晚到语音、入口竞态与字幕大档。"""
+import asyncio
+import json
+import os
+import itertools
+import unittest
+from pathlib import Path
+
+from aiohttp import web
+from tests.test_home_start_meeting import FakeBackend, build_app
+
+try:
+    from playwright.async_api import async_playwright, expect
+except ImportError:  # pragma: no cover
+    async_playwright = None
+    expect = None
+
+INIT = """(() => {
+  window.WebSocket = class extends EventTarget { constructor() { super(); } send() {} close() {} };
+  if (navigator.mediaDevices) for (const k of ['getUserMedia', 'getDisplayMedia'])
+    navigator.mediaDevices[k] = async () => { throw Error('no media'); };
+  window.RTCPeerConnection = class { constructor() {} };
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+})()"""
+
+
+def cue(i, title, kind='human', content=None, minutes=5):
+    return {'id': f'cue-{i}', 'title': title, 'kind': kind, 'minutes': minutes, 'owner': '',
+            'content': title + '串词' if content is None else content, 'backup': '',
+            'topic': '', 'question': '', 'backupQuestion': ''}
+
+
+PLAN = [cue(1, '开场致辞', 'fixed', '开场致辞串词'),
+        cue(2, '季度回顾'),
+        cue(3, '总结与闭幕', 'fixed', '总结与闭幕串词')]
+
+
+class Faults:
+    def __init__(self):
+        self.saves = []
+        self.speaks = []
+        self.prewarm_texts = []
+        self.ai_text = 'AI 改写后的台词。'
+        self.prewarm_gate = ''
+        self.ai_gate = False
+        self.save_gate = False
+        self._events = {}
+
+    def gate(self, name):
+        started, release = asyncio.Event(), asyncio.Event()
+        self._events[name] = (started, release)
+        return started, release
+
+
+def install_faults(app, backend, faults):
+    @web.middleware
+    async def middleware(request, handler):
+        path = request.path
+        if path == '/api/show/meeting-session' and request.method == 'PUT':
+            body = await request.json()
+            faults.saves.append(body)
+            if faults.save_gate:
+                started, release = faults._events['save']
+                started.set()
+                await asyncio.wait_for(release.wait(), 10)
+            lease = backend.lease_view()
+            if (not backend.live or backend.done or not lease
+                    or body.get('lease_id') != lease['id'] or body.get('actor') != lease.get('actor')):
+                return web.json_response({'code': 'lease_required', 'message': '请先接管编导。'}, status=403)
+            if (body.get('meeting_key') != backend.meeting_key
+                    or body.get('rundown_id') != backend.rundown_id
+                    or body.get('expected_version') != backend.plan_version):
+                return web.json_response({'code': 'meeting_changed', 'message': '版本已变更'}, status=409)
+            backend.plan_version += 1
+            backend.plans[backend.rundown_id]['plan'] = body['plan']
+            backend.plans[backend.rundown_id]['version'] = backend.plan_version
+            return web.json_response({'code': 0, 'data': {
+                'status': 'live', 'meeting_key': backend.meeting_key, 'version': backend.plan_version,
+                'rundown_id': backend.rundown_id, 'plan': body['plan'],
+                'program': backend.state()['program']['data']}}, headers={'Cache-Control': 'no-store'})
+        if path == '/api/show/fixed-cache/line' and request.method == 'POST':
+            body = await request.json()
+            text = body.get('text', '')
+            faults.prewarm_texts.append(text)
+            if faults.prewarm_gate and faults.prewarm_gate in text:
+                started, release = faults._events['prewarm']
+                started.set()
+                await asyncio.wait_for(release.wait(), 10)
+            return web.json_response({'code': 0, 'data': {'status': 'built'}}, headers={'Cache-Control': 'no-store'})
+        if path == '/api/programme/copy-assist' and request.method == 'POST':
+            if faults.ai_gate:
+                started, release = faults._events['ai']
+                started.set()
+                await asyncio.wait_for(release.wait(), 10)
+            return web.json_response({'text': faults.ai_text}, headers={'Cache-Control': 'no-store'})
+        if path == '/api/host/speak' and request.method == 'POST':
+            faults.speaks.append(await request.json())
+            return web.json_response({'code': 0, 'data': {}}, headers={'Cache-Control': 'no-store'})
+        return await handler(request)
+    app.middlewares.insert(0, middleware)
+
+
+@unittest.skipIf(async_playwright is None, 'Playwright is required')
+class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.backend = FakeBackend()
+        self.backend.seed_plan('demo-session', '旧会议环节')
+        self.backend.plans['demo-session'].update(
+            plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+        self.faults = Faults()
+        self.app = build_app(self.backend)
+        install_faults(self.app, self.backend, self.faults)
+        self.runner = web.AppRunner(self.app)
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, '127.0.0.1', 0)
+        await site.start()
+        self.addAsyncCleanup(self.runner.cleanup)
+        self.base = f'http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}'
+        self.pw = await async_playwright().start()
+        self.addAsyncCleanup(self.pw.stop)
+        self.browser = await self.pw.chromium.launch(
+            headless=True, executable_path=os.getenv('KUNYU_CHROMIUM') or None)
+        self.addAsyncCleanup(self.browser.close)
+
+    async def context(self, width=1440, height=900):
+        ctx = await self.browser.new_context(
+            viewport={'width': width, 'height': height}, has_touch=width < 660, locale='zh-CN')
+        self.addAsyncCleanup(ctx.close)
+        await ctx.add_init_script(INIT)
+        return ctx
+
+    async def open_live(self, width=1440, height=900):
+        ctx = await self.context(width, height)
+        page = await ctx.new_page()
+        page.set_default_timeout(12000)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        await page.goto(self.base + '/console-next.html?rehearsal=1&remote=1&output=local&session=demo-session',
+                        wait_until='domcontentloaded')
+        await expect(page.locator('#directorGuide')).to_be_visible()
+        primary = page.locator('#guideNext')
+        await expect(primary).to_have_text('在本页打开画面', timeout=12000)
+        await primary.click()
+        await expect(page.locator('#localStage')).to_be_visible()
+        await expect(primary).to_have_text('连接主持人画面', timeout=12000)
+        await primary.click()
+        await expect(primary).to_have_text('试听本机声音', timeout=12000)
+        skip = page.locator('#guideOpeningSkip')
+        await expect(skip).to_be_visible()
+        await skip.click()
+        await expect(primary).to_have_text('开始会议', timeout=12000)
+        await expect(primary).to_be_enabled()
+        await primary.click()
+        await expect(page.locator('dialog[open]')).to_contain_text('开始会议：', timeout=6000)
+        await page.locator('dialog[open] [data-a=yes]').click()
+        await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=15000)
+        await expect(primary).to_contain_text('下一步：季度回顾', timeout=12000)
+        return ctx, page, errors
+
+    async def wait_until(self, check, timeout=6):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not check():
+            if loop.time() > deadline:
+                self.fail('等待条件超时')
+            await asyncio.sleep(0.05)
+
+    async def open_next_dialog(self, page):
+        await page.locator('#guideNext').click()
+        await expect(page.locator('#guideNextDialog')).to_be_visible()
+
+    async def test_cancel_during_prewarm_and_save_never_advances(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.prewarm_gate = '季度回顾'
+        started, release = self.faults.gate('prewarm')
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextConfirm').click()
+        await asyncio.wait_for(started.wait(), 8)
+        self.assertEqual(await page.locator('#guideNextStatus').inner_text(), '正在准备本环节语音…')
+        await page.locator('#guideNextCancel').click()
+        release.set()
+        await page.wait_for_timeout(700)
+        self.assertEqual(self.backend.advance_posts, [])
+        self.assertEqual(self.backend.current, 0)
+        self.assertEqual(await page.locator('#guideTitle').inner_text(), '开场致辞')
+        # 保存请求在途中按 Esc：已保存文本但不播报。
+        self.faults.prewarm_gate = ''
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('保存中取消的台词')
+        self.faults.save_gate = True
+        started, release = self.faults.gate('save')
+        await page.locator('#guideNextConfirm').click()
+        await asyncio.wait_for(started.wait(), 8)
+        await page.keyboard.press('Escape')
+        release.set()
+        await page.wait_for_timeout(900)
+        self.assertEqual(self.backend.advance_posts, [])
+        self.assertEqual(self.backend.current, 0)
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '保存中取消的台词')
+        self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        self.assertEqual(errors, [])
+
+    async def test_ai_edit_offline_and_prewarm_cache_prune(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await self.wait_until(lambda: self.faults.prewarm_texts.count('季度回顾串词') > 0)
+        before = self.faults.prewarm_texts.count('季度回顾串词')
+        await page.locator('#guideNextCancel').click()
+        await self.open_next_dialog(page)
+        await self.wait_until(lambda: self.faults.prewarm_texts.count('季度回顾串词') > before)
+        # AI 在途时用户继续输入：结果不覆盖用户文本。
+        self.faults.ai_gate = True
+        started, release = self.faults.gate('ai')
+        await page.locator('#guideNextAiStyles button').first.click()
+        await asyncio.wait_for(started.wait(), 8)
+        await page.locator('#guideNextInput').fill('用户正在输入的新台词')
+        release.set()
+        await expect(page.locator('#guideNextAiStatus')).to_contain_text('未覆盖你的输入')
+        self.assertEqual(await page.locator('#guideNextInput').input_value(), '用户正在输入的新台词')
+        # 断网确认：弹窗保持并说明未播报，恢复后重试只推进一次。
+        self.faults.ai_gate = False
+        await ctx.set_offline(True)
+        await page.locator('#guideNextConfirm').click()
+        await expect(page.locator('#guideNextStatus')).to_contain_text('保存未确认')
+        self.assertTrue(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        self.assertEqual(self.backend.advance_posts, [])
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '季度回顾串词')
+        await ctx.set_offline(False)
+        await page.locator('#guideNextConfirm').click()
+        await expect(page.locator('#guideNext')).to_contain_text('下一步：总结与闭幕', timeout=12000)
+        self.assertEqual(len(self.backend.advance_posts), 1)
+        self.assertEqual(self.backend.current, 1)
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '用户正在输入的新台词')
+        self.assertEqual(errors, [])
+
+    async def test_late_ai_adopt_speak_does_not_interrupt_next_cue(self):
+        ctx, page, errors = await self.open_live()
+        await page.locator('#guideScriptAi').click()
+        await expect(page.locator('#guideScriptAiPanel')).to_be_visible()
+        self.faults.ai_text = 'AI 改写开场白。'
+        await page.locator('#guideScriptAiStyles button').first.click()
+        await expect(page.locator('#guideScriptAiAdopt')).to_be_visible(timeout=5000)
+        self.faults.prewarm_gate = '开场'
+        started, release = self.faults.gate('prewarm')
+        await page.locator('#guideScriptAiAdopt').click()
+        await asyncio.wait_for(started.wait(), 8)
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextConfirm').click()
+        await expect(page.locator('#guideTitle')).to_have_text('季度回顾', timeout=12000)
+        self.assertEqual(len(self.backend.advance_posts), 1)
+        release.set()
+        await page.wait_for_timeout(600)
+        self.assertEqual(self.faults.speaks, [])
+        await expect(page.locator('#guideScriptNotice')).to_contain_text('未重新播报')
+        self.assertEqual(errors, [])
+
+    async def test_home_start_dialog_races(self):
+        ctx = await self.context()
+        page = await ctx.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        await page.goto(self.base + '/index.html?theme=dark', wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.evaluate("""() => {
+          const orig = window.fetch.bind(window);
+          window.__edges = {resume: [], close: [], use: false};
+          window.fetch = (url, opts) => {
+            const u = String(url), stack = String(new Error().stack || '');
+            if (window.__edges.use && u.includes('/api/show/state')) {
+              const key = stack.includes('loadResumeMeeting') ? 'resume'
+                : stack.includes('closeActiveMeetingForNew') ? 'close' : '';
+              if (key) {
+                let resolve;
+                const promise = new Promise(r => { resolve = r; });
+                window.__edges[key].push({resolve});
+                return promise;
+              }
+            }
+            return orig(url, opts);
+          };
+          window.__answerState = (key, running) => {
+            const item = window.__edges[key].shift();
+            const payload = {code: 0, data: {meeting: {running, title: '测试会议', started_at: 1010,
+              state: running ? 'discussing' : 'idle', meeting_key: running ? 'mk' : '',
+              instance_id: running ? 'inst' : null}}};
+            item.resolve({ok: true, status: 200, json: async () => payload});
+          };
+        }""")
+        await page.evaluate('openStartDialog()')
+        await expect(page.locator('#startChoiceNew')).to_be_visible()
+        # A：快速关闭重开，第一次慢响应（running）不得覆盖第二次结果（not running）。
+        await page.evaluate('window.__edges.use = true; openStartDialog()')
+        await page.wait_for_function('window.__edges.resume.length === 1')
+        await page.evaluate("document.getElementById('startMeetingDialog').close(); openStartDialog()")
+        await page.wait_for_function('window.__edges.resume.length === 2')
+        await page.evaluate("window.__edges.resume.pop().resolve({ok: true, status: 200, json: async () => ({code: 0, data: {meeting: {running: false, title: '测试会议', started_at: 1010, state: 'idle', meeting_key: '', instance_id: null}}})})")
+        await page.wait_for_timeout(80)
+        await page.evaluate("window.__answerState('resume', true)")
+        await page.wait_for_timeout(120)
+        self.assertEqual(await page.evaluate("""() => ({
+          newHidden: document.getElementById('startChoiceNew').hidden,
+          resumeHidden: document.getElementById('startResumeMeeting').hidden,
+          liveNoteHidden: document.getElementById('startLiveNote').hidden,
+          startDialogLive})"""), {'newHidden': False, 'resumeHidden': True,
+                                  'liveNoteHidden': True, 'startDialogLive': False})
+        # B：新建时发现 running，随后 /api/show/state 非 ok：不得放开新建。
+        await page.evaluate("document.getElementById('startMeetingDialog').close(); window.__edges.use = false")
+        await page.evaluate('openStartDialog()')
+        await expect(page.locator('#startChoiceNew')).to_be_visible()
+        await page.evaluate('window.__edges.use = true')
+        await page.locator('#startChoiceNew').click()
+        await page.wait_for_function('window.__edges.close.length === 1')
+        await page.evaluate("window.__answerState('close', true)")
+        await page.wait_for_function('window.__edges.resume.length >= 1')
+        await page.evaluate("window.__edges.resume.shift().resolve({ok: false, status: 503, json: async () => ({})})")
+        await page.wait_for_timeout(120)
+        self.assertEqual(await page.evaluate("""() => ({
+          newHidden: document.getElementById('startChoiceNew').hidden,
+          liveNoteHidden: document.getElementById('startLiveNote').hidden,
+          loadingHidden: document.getElementById('startLoadingNote').hidden,
+          loadingText: document.getElementById('startLoadingNote').textContent,
+          startDialogLive})"""), {'newHidden': True, 'liveNoteHidden': True,
+                                  'loadingHidden': False, 'loadingText': '暂时无法确认会议状态，请稍后重试。',
+                                  'startDialogLive': False})
+        # C：新建时发现 running，但后续读到会议已结束：旧 liveNote 必须隐藏并恢复新建。
+        await page.evaluate("document.getElementById('startMeetingDialog').close(); window.__edges.use = false")
+        await page.evaluate('openStartDialog()')
+        await expect(page.locator('#startChoiceNew')).to_be_visible()
+        await page.evaluate('window.__edges.use = true')
+        await page.locator('#startChoiceNew').click()
+        await page.wait_for_function('window.__edges.close.length === 1')
+        await page.evaluate("window.__answerState('close', true)")
+        await page.wait_for_function('window.__edges.resume.length >= 1')
+        await page.evaluate("window.__answerState('resume', false)")
+        await page.wait_for_timeout(150)
+        self.assertEqual(await page.evaluate("""() => ({
+          newHidden: document.getElementById('startChoiceNew').hidden,
+          liveNoteHidden: document.getElementById('startLiveNote').hidden,
+          startDialogLive})"""), {'newHidden': False, 'liveNoteHidden': True, 'startDialogLive': False})
+        self.assertEqual(errors, [])
+
+    async def test_caption_large_is_larger_and_inside_frame(self):
+        self.backend.live = True
+        self.backend.rundown_id = 'demo-session'
+        self.backend.meeting_key = 'm'
+        self.backend.instance_id = 'i'
+        self.backend.started_at = 1010
+        self.backend.agenda = self.backend.start_agenda(self.backend.plans['demo-session']['plan'])
+        for width, height in ((390, 844), (1440, 900)):
+            ctx = await self.context(width, height)
+            page = await ctx.new_page()
+            errors = []
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            await page.goto(self.base + '/index.html?show_control=1&rundown_id=demo-session',
+                            wait_until='domcontentloaded')
+            await page.wait_for_timeout(400)
+            measured = {}
+            for size in ('normal', 'large'):
+                await page.evaluate("""size => {
+                  const cap = document.getElementById('videoCaption');
+                  cap.classList.remove('caption-size-small', 'caption-size-normal', 'caption-size-large');
+                  cap.classList.add('caption-size-' + size);
+                  document.getElementById('vcLine').innerHTML =
+                    '<span class="vc-speaker">小泰</span><span class="vc-text">接下来，请主讲人为我们介绍年度战略，并说明各区域的执行计划。</span>';
+                  cap.classList.add('show');
+                  document.body.classList.remove('captions-off');
+                }""", size)
+                await page.wait_for_timeout(80)
+                measured[size] = await page.evaluate("""() => {
+                  const cap = document.getElementById('videoCaption'), line = document.getElementById('vcLine');
+                  const frame = document.getElementById('videoFrame').getBoundingClientRect();
+                  const box = line.getBoundingClientRect(), cr = cap.getBoundingClientRect();
+                  return {font: parseFloat(getComputedStyle(line).fontSize),
+                    inside: cr.bottom <= frame.bottom + 0.5 && cr.top >= frame.top - 0.5 &&
+                      cr.left >= frame.left - 0.5 && cr.right <= frame.right + 0.5,
+                    overflowX: document.documentElement.scrollWidth - innerWidth};
+                }""")
+            self.assertGreater(measured['large']['font'], measured['normal']['font'], width)
+            self.assertTrue(measured['large']['inside'], width)
+            self.assertLessEqual(measured['large']['overflowX'], 0, width)
+            self.assertEqual(errors, [])
+            await ctx.close()
+
+
+if __name__ == '__main__':
+    unittest.main()
