@@ -42,6 +42,8 @@ class Faults:
         self.interrupts = []
         self.prewarm_texts = []
         self.ai_text = 'AI 改写后的台词。'
+        self.ai_status = 200
+        self.copy_requests = []
         self.prewarm_gate = ''
         self.ai_gate = False
         self.save_gate = False
@@ -89,10 +91,13 @@ def install_faults(app, backend, faults):
                 await asyncio.wait_for(release.wait(), 10)
             return web.json_response({'code': 0, 'data': {'status': 'built'}}, headers={'Cache-Control': 'no-store'})
         if path == '/api/programme/copy-assist' and request.method == 'POST':
+            faults.copy_requests.append(await request.json())
             if faults.ai_gate:
                 started, release = faults._events['ai']
                 started.set()
                 await asyncio.wait_for(release.wait(), 10)
+            if faults.ai_status != 200:
+                return web.json_response({'message': '本机模型暂不可用'}, status=faults.ai_status)
             return web.json_response({'text': faults.ai_text}, headers={'Cache-Control': 'no-store'})
         if path == '/api/host/interrupt' and request.method == 'POST':
             faults.interrupts.append(await request.json())
@@ -168,6 +173,15 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             if loop.time() > deadline:
                 self.fail('等待条件超时')
             await asyncio.sleep(0.05)
+    async def set_stage_speaking(self, page, value):
+        ok = await page.evaluate("""value => {
+            const w = document.querySelector('#localStage')?.contentWindow;
+            if (!w?.ShowAgent) return false;
+            if (!w.__origShowStatus) w.__origShowStatus = w.ShowAgent.status;
+            w.ShowAgent.status = () => ({...w.__origShowStatus(), speaking: value});
+            return true;
+        }""", value)
+        self.assertTrue(ok, 'local stage iframe missing')
 
     async def open_next_dialog(self, page):
         await page.locator('#guideNext').click()
@@ -352,7 +366,8 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(errors, [])
         await ctx.close()
 
-    async def test_interrupt_input_direct_preset_and_empty_at_1440_and_390(self):
+    async def test_interrupt_idle_default_ai_and_no_direct_at_1440_and_390(self):
+        default_line = '打断一下，这里需要补充说明。'
         for width, height in ((1440, 900), (390, 844)):
             self.backend.reset()
             self.backend.seed_plan('demo-session', '旧会议环节')
@@ -360,6 +375,10 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
                 plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
             self.faults.speaks.clear()
             self.faults.interrupts.clear()
+            self.faults.copy_requests.clear()
+            self.faults.ai_status = 200
+            self.faults.ai_gate = False
+            self.faults.ai_text = '候选一\n2. 候选二\n3. 候选三\n4. 候选四'
             ctx, page, errors = await self.open_live(width, height)
             trigger = page.locator('#guideInterrupt')
             dialog = page.locator('#guideInterruptDialog')
@@ -368,6 +387,9 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             direct = page.locator('#guideInterruptDirect')
             confirm = page.locator('#guideInterruptConfirm')
             status = page.locator('#guideInterruptStatus')
+            ai = page.locator('#guideInterruptAi')
+            ai_status = page.locator('#guideInterruptAiStatus')
+            candidates = page.locator('#guideInterruptAiCandidates [data-interrupt-ai-candidate]')
             await expect(trigger).to_be_visible()
             await expect(trigger).to_have_text('打断输入')
             await expect(trigger).to_be_enabled()
@@ -375,29 +397,132 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await page.locator('#directorGuide #panic').count(), 0)
             self.assertEqual(await presets.count(), 4)
 
-            # 打开对话框后点取消：不发送任何请求。
+            # 未播报：默认台词可直接发送；不显示「直接打断」，按钮为「立即播报」。
             await trigger.click()
             await expect(dialog).to_be_visible()
             await expect(input_box).to_be_focused()
+            await expect(input_box).to_have_value(default_line)
+            await expect(direct).to_be_hidden()
+            await expect(confirm).to_have_text('立即播报')
+            await expect(page.locator('#guideInterruptHint')).to_contain_text('当前没有播报')
+            await page.locator('#guideInterruptCancel').click()
+            await expect(dialog).to_be_hidden()
+            self.assertEqual(self.faults.interrupts, [])
+            self.assertEqual(self.faults.speaks, [])
+            self.assertEqual(self.faults.copy_requests, [])
+
+            # 重新打开默认台词仍在；Esc 关闭且不发送。
+            await trigger.click()
+            await expect(input_box).to_have_value(default_line)
+            await page.keyboard.press('Escape')
+            await expect(dialog).to_be_hidden()
+            self.assertEqual(self.faults.interrupts, [])
+            self.assertEqual(self.faults.speaks, [])
+            self.assertEqual(self.faults.copy_requests, [])
+
+            # 空文本校验；AI 失败回退默认台词。
+            await trigger.click()
+            await input_box.fill('')
+            await confirm.click()
+            await expect(status).to_have_text('请先输入要播报的台词')
+            self.assertEqual(self.faults.interrupts, [])
+            self.assertEqual(self.faults.speaks, [])
+            self.faults.ai_status = 503
+            await ai.click()
+            await expect(ai_status).to_contain_text('AI 生成失败')
+            await expect(ai_status).to_contain_text('已保留默认打断台词')
+            await expect(input_box).to_have_value(default_line)
+            self.assertEqual(len(self.faults.copy_requests), 1)
+
+            # AI 结合当前环节/下一项生成候选（最多 3 条），点选填入、可改、不自动发送。
+            self.faults.ai_status = 200
+            await ai.click()
+            await expect(ai_status).to_contain_text('已生成 3 条候选')
+            await expect(candidates).to_have_count(3)
+            self.assertEqual(await candidates.all_inner_texts(), ['候选一', '候选二', '候选三'])
+            request = self.faults.copy_requests[-1]
+            self.assertEqual(request['field'], 'speech')
+            self.assertEqual(request['mode'], 'generate')
+            self.assertEqual(request['text'], '')
+            self.assertIn('开场致辞', request['cue'])
+            self.assertIn('当前会议主持人正在播报', request['brief'])
+            self.assertIn('不抢话', request['brief'])
+            self.assertIn('开场致辞', request['brief'])
+            self.assertIn('开场致辞串词', request['brief'])
+            self.assertIn('季度回顾', request['brief'])
+            self.assertEqual(self.faults.interrupts, [])
+            self.assertEqual(self.faults.speaks, [])
+            await candidates.nth(1).click()
+            await expect(input_box).to_have_value('候选二')
+            self.assertEqual(self.faults.speaks, [])
+            edited = '候选二（已改）'
+            await input_box.fill(edited)
+            await confirm.click()
+            await expect(dialog).to_be_hidden()
+            await self.wait_until(lambda: len(self.faults.speaks) == 1)
+            self.assertEqual(self.faults.speaks[0], {
+                'text': edited, 'kind': 'manual', 'interrupt': True})
+            self.assertEqual(self.faults.interrupts, [])
+            await expect(page.locator('#message')).to_contain_text('已发送新台词')
+
+            # 释放租约后只读：入口禁用，程序化点击也不能打开或发送。
+            await page.evaluate('KunyuRehearsal.release()')
+            await expect(trigger).to_be_disabled(timeout=5000)
+            await trigger.evaluate('b => b.click()')
+            await expect(dialog).to_be_hidden()
+            self.assertEqual(len(self.faults.speaks), 1)
+            self.assertEqual(self.faults.interrupts, [])
+            self.assertEqual(errors, [])
+            await ctx.close()
+
+    async def test_interrupt_speaking_direct_and_confirm_at_1440_and_390(self):
+        default_line = '打断一下，这里需要补充说明。'
+        for width, height in ((1440, 900), (390, 844)):
+            self.backend.reset()
+            self.backend.seed_plan('demo-session', '旧会议环节')
+            self.backend.plans['demo-session'].update(
+                plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+            self.faults.speaks.clear()
+            self.faults.interrupts.clear()
+            self.faults.copy_requests.clear()
+            self.faults.ai_status = 200
+            self.faults.ai_gate = False
+            ctx, page, errors = await self.open_live(width, height)
+            await self.set_stage_speaking(page, True)
+            trigger = page.locator('#guideInterrupt')
+            dialog = page.locator('#guideInterruptDialog')
+            input_box = page.locator('#guideInterruptInput')
+            presets = page.locator('#guideInterruptPresets [data-interrupt-preset]')
+            direct = page.locator('#guideInterruptDirect')
+            confirm = page.locator('#guideInterruptConfirm')
+            status = page.locator('#guideInterruptStatus')
+            await expect(trigger).to_be_visible()
+            await expect(trigger).to_be_enabled()
+
+            # 正在播报：同时显示直接打断与打断并播报。
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await expect(input_box).to_have_value(default_line)
+            await expect(direct).to_be_visible()
+            await expect(direct).to_have_text('直接打断')
+            await expect(confirm).to_have_text('打断并播报')
+            await expect(page.locator('#guideInterruptHint')).to_contain_text('当前正在播报')
             await page.locator('#guideInterruptCancel').click()
             await expect(dialog).to_be_hidden()
             self.assertEqual(self.faults.interrupts, [])
             self.assertEqual(self.faults.speaks, [])
 
-            # 填入文字后按 Esc：关闭且不发送。
+            # Esc 关闭且不发送。
             await trigger.click()
             await expect(dialog).to_be_visible()
-            await input_box.fill('不应发送的台词')
             await page.keyboard.press('Escape')
             await expect(dialog).to_be_hidden()
             self.assertEqual(self.faults.interrupts, [])
             self.assertEqual(self.faults.speaks, [])
 
-            # 空文本：打断并播报报错，直接打断仍可用且只发 interrupt。
+            # 空文本：仅播报按钮报错；直接打断仍可用且只发 interrupt。
             await trigger.click()
-            await expect(dialog).to_be_visible()
-            await expect(direct).to_have_text('直接打断')
-            await expect(confirm).to_have_text('打断并播报')
+            await input_box.fill('')
             await confirm.click()
             await expect(status).to_have_text('请先输入要播报的台词')
             self.assertEqual(self.faults.interrupts, [])
@@ -412,13 +537,12 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
 
             # 预设填入且可改，确认后才 interrupt + speak。
             await trigger.click()
-            await expect(dialog).to_be_visible()
-            await expect(presets.first).to_have_text('打断一下，这里需要补充说明。')
-            await presets.first.click()
-            await expect(input_box).to_have_value('打断一下，这里需要补充说明。')
-            self.assertEqual(self.faults.interrupts, [{}])
+            await expect(presets).to_have_count(4)
+            await presets.nth(1).click()
+            await expect(input_box).to_have_value('请稍等，我先确认一下。')
+            self.assertEqual(len(self.faults.interrupts), 1)
             self.assertEqual(self.faults.speaks, [])
-            edited = '打断一下，这里需要补充说明。补充内容。'
+            edited = '请稍等，我先确认一下。补充内容。'
             await input_box.fill(edited)
             await confirm.click()
             await expect(dialog).to_be_hidden()
