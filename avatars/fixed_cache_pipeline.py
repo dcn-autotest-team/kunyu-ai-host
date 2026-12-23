@@ -37,6 +37,19 @@ RENDER_WORKERS = int(os.getenv("KUNYU_FIXED_CACHE_RENDER_WORKERS", "2") or 2)
 FIRST_CHUNK_SEC = float(os.getenv("KUNYU_FIXED_CACHE_FIRST_CHUNK_SEC", "2.0") or 2.0)
 
 
+class PipelineCancelled(RuntimeError):
+    """The caller superseded/cancelled this build while it was waiting."""
+
+
+def _wait_for_live_idle(cancel_event=None) -> bool:
+    """Background pre-warm waits for live TTS to finish (never competes with it)."""
+    try:
+        from tts import activity
+    except Exception:  # noqa: BLE001 - pipeline remains usable standalone
+        return True
+    return activity.wait_for_live_idle(cancel_event=cancel_event)
+
+
 def render_urls(primary: str = "", probe: bool = True, timeout: float = 1.5) -> list:
     """可用渲染端点列表。
 
@@ -108,7 +121,7 @@ def resample(samples, sr_in: int, sr_out: int = SAMPLE_RATE):
 def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
                    task_type: str, initial_frames: int, timeout: float,
                    on_chunk=None, chunk_sec: float = CHUNK_SEC,
-                   context_sec: float = CONTEXT_SEC):
+                   context_sec: float = CONTEXT_SEC, cancel_event=None):
     """读一次流式 TTS；凑满 chunk_sec 就把 (start16, end16, 片段16k, 上下文16k) 回调出去。
 
     返回整段 16k float32 音频（只重采样一次，无接缝）。
@@ -128,6 +141,7 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
     # 分片边界放在 24k 采样域（96000 = 4.0s，能被 3 整除 → 16k 侧正好 64000）
     step24 = max(3, int(chunk_sec * SRC_SR) // 3 * 3)
     first_step24 = max(3, int(min(FIRST_CHUNK_SEC, chunk_sec) * SRC_SR) // 3 * 3)
+    min_tail24 = max(3, int(MIN_TAIL_SEC * SRC_SR) // 3 * 3)
     ctx24 = max(0, int(context_sec * SRC_SR) // 3 * 3)
     dispatched24 = 0
 
@@ -145,6 +159,8 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
             on_chunk(start24 * SAMPLE_RATE // SRC_SR, end24 * SAMPLE_RATE // SRC_SR, seg, ctx)
         dispatched24 = end24
 
+    if not _wait_for_live_idle(cancel_event):
+        raise PipelineCancelled("superseded")
     with requests.post(f"{tts_server.rstrip('/')}/v1/audio/speech", json=body,
                        stream=True, timeout=(5, timeout)) as resp:
         resp.raise_for_status()
@@ -160,7 +176,10 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
             del pending[:header_skip + usable]
             pcm24_parts.append(payload)
             total24 += payload.size
-            while total24 - dispatched24 >= (first_step24 if dispatched24 == 0 else step24):
+            if cancel_event is not None and cancel_event.is_set():
+                raise PipelineCancelled("superseded")
+            while total24 - dispatched24 >= (
+                    (first_step24 if dispatched24 == 0 else step24) + min_tail24):
                 _slice_and_emit(dispatched24 + (first_step24 if dispatched24 == 0 else step24))
     if total24 > dispatched24:
         _slice_and_emit(total24)
@@ -212,8 +231,8 @@ def concat_chunks(chunk_paths: list, audio16k, out_path: str) -> int:
 def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = "Chinese",
                      task_type: str = "Base", initial_frames: int = 12,
                      render_url: str = "http://127.0.0.1:18830", timeout: float = 180.0,
-                     chunk_sec: float = CHUNK_SEC, workers: int = RENDER_WORKERS) -> dict:
-    """一次流式 TTS + 边生成边分片渲染 → (audio16k, mp4_bytes, stats)。"""
+                     chunk_sec: float = CHUNK_SEC, workers: int = RENDER_WORKERS,
+                     cancel_event=None) -> dict:
     import numpy as np
     import requests
 
@@ -249,8 +268,14 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
     def on_chunk(start16, end16, seg, ctx):
         futures.append((start16, pool.submit(_render_chunk, start16, end16, seg, ctx)))
 
-    audio16k = stream_tts_16k(text, tts_server, voice, language, task_type,
-                              initial_frames, timeout, on_chunk=on_chunk, chunk_sec=chunk_sec)
+    try:
+        audio16k = stream_tts_16k(text, tts_server, voice, language, task_type,
+                                  initial_frames, timeout, on_chunk=on_chunk,
+                                  chunk_sec=chunk_sec, cancel_event=cancel_event)
+    except PipelineCancelled:
+        pool.shutdown(wait=False, cancel_futures=True)
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
     t_tts = time.perf_counter() - t0
     mp4_path = os.path.join(workdir, "final.mp4")
     stats = {"render_urls": len(urls), "tts_and_dispatch_s": round(t_tts, 2),
@@ -262,6 +287,10 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
         stats["pipelined"] = True
         stats["concat_s"] = round(time.perf_counter() - t0 - t_tts, 2)
         stats["total_s"] = round(time.perf_counter() - t0, 2)
+    except PipelineCancelled:
+        pool.shutdown(wait=False, cancel_futures=True)
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
     except Exception as exc:                       # 任何分片问题 → 整段兜底（不重跑 TTS）
         stats["pipelined"] = False
         stats["fallback"] = str(exc)[:200]
@@ -281,17 +310,18 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
 
 
 def _sentence_audio(part, tts_server, voice, language, task_type, initial_frames,
-                    timeout, chunk_sec):
+                    timeout, chunk_sec, cancel_event=None):
     """单句一次流式请求 → 整段 16k 音频（句子内部不再分片下发）。"""
     return stream_tts_16k(part, tts_server, voice, language, task_type, initial_frames,
-                          timeout, on_chunk=None, chunk_sec=chunk_sec)
+                          timeout, on_chunk=None, chunk_sec=chunk_sec,
+                          cancel_event=cancel_event)
 
 
 def synth_and_render_split(text: str, *, tts_server: str, voice: str,
                            language: str = "Chinese", task_type: str = "Base",
                            initial_frames: int = 12, render_url: str = "http://127.0.0.1:18830",
                            timeout: float = 180.0, chunk_sec: float = CHUNK_SEC,
-                           workers: int = 4) -> dict:
+                           workers: int = 4, cancel_event=None) -> dict:
     """分句并行 TTS + 顺序分片渲染（方案 C/D + 流水线）。
 
     各句并发合成；主线程按原句序号收齐（保证顺序），把连续音频切成 4s 片交渲染
@@ -305,12 +335,14 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
     if len(parts) <= 1 or workers <= 1:
         return synth_and_render(text, tts_server=tts_server, voice=voice, language=language,
                                 task_type=task_type, initial_frames=initial_frames,
-                                render_url=render_url, timeout=timeout, chunk_sec=chunk_sec)
+                                render_url=render_url, timeout=timeout, chunk_sec=chunk_sec,
+                                cancel_event=cancel_event)
 
     t0 = time.perf_counter()
     workdir = tempfile.mkdtemp(prefix="fixed-cache-split-")
     step = max(1, int(chunk_sec * SAMPLE_RATE))
     ctxn = max(0, int(CONTEXT_SEC * SAMPLE_RATE))
+    min_tail = max(1, int(MIN_TAIL_SEC * SAMPLE_RATE))
     pool = ThreadPoolExecutor(max_workers=max(1, RENDER_WORKERS))
     lock = threading.Condition()
     results = {}
@@ -342,7 +374,8 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
     def _synth(i, part):
         try:
             audio = _sentence_audio(part, tts_server, voice, language, task_type,
-                                    initial_frames, timeout, chunk_sec)
+                                    initial_frames, timeout, chunk_sec,
+                                    cancel_event=cancel_event)
         except Exception as exc:  # noqa: BLE001
             audio = exc
         with lock:
@@ -364,7 +397,9 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
                 raise got
             audio_parts.append(got)
             buffered = np.concatenate([buffered, got]) if buffered.size else got
-            while buffered.size >= step:
+            # Hold back MIN_TAIL_SEC so the final render request never gets a
+            # sub-0.2s tail (render service rejects it with HTTP 500).
+            while buffered.size >= step + min_tail:
                 seg = buffered[:step]
                 buffered = buffered[step:]
                 rendered.append(pool.submit(_render, start16, seg, tail))
@@ -374,11 +409,16 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
             rendered.append(pool.submit(_render, start16, buffered, tail))
         return start16
 
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as tts_pool:
-        futs = [tts_pool.submit(_synth, i, p) for i, p in enumerate(parts)]
-        _dispatcher()
-        for f in futs:
-            f.result()
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as tts_pool:
+            futs = [tts_pool.submit(_synth, i, p) for i, p in enumerate(parts)]
+            _dispatcher()
+            for f in futs:
+                f.result()
+    except PipelineCancelled:
+        pool.shutdown(wait=False, cancel_futures=True)
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
 
     audio16k = np.concatenate(audio_parts) if audio_parts else np.zeros(0, dtype=np.float32)
     t_tts = time.perf_counter() - t0
@@ -393,6 +433,8 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
         concat_chunks(paths, audio16k, mp4_path)
         stats["pipelined"] = True
         stats["total_s"] = round(time.perf_counter() - t0, 2)
+    except PipelineCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         stats["pipelined"] = False
         stats["fallback"] = str(exc)[:200]
@@ -409,3 +451,50 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
         mp4 = fh.read()
     shutil.rmtree(workdir, ignore_errors=True)
     return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
+
+
+def synthesize_audio_split(text: str, *, tts_server: str, voice: str,
+                           language: str = "Chinese", task_type: str = "Base",
+                           initial_frames: int = 12, timeout: float = 180.0,
+                           chunk_sec: float = CHUNK_SEC, workers: int = 4,
+                           cancel_event=None) -> dict:
+    """分句并行 TTS（audio-only presenter 用）：整段音频按原序拼好，不渲染。"""
+    import numpy as np
+
+    fine = os.getenv("KUNYU_FIXED_CACHE_SPLIT_FINE", "0").strip().lower() in (
+        "1", "true", "on", "yes")
+    parts = split_sentences(text, fine=fine)
+    t0 = time.perf_counter()
+    if len(parts) <= 1 or workers <= 1:
+        audio16k = stream_tts_16k(text, tts_server, voice, language, task_type,
+                                  initial_frames, timeout, on_chunk=None,
+                                  chunk_sec=chunk_sec, cancel_event=cancel_event)
+        return {"audio16k": audio16k, "stats": {
+            "split_workers": 1, "parts": [len(text)],
+            "tts_and_dispatch_s": round(time.perf_counter() - t0, 2),
+            "audio_sec": round(audio16k.size / SAMPLE_RATE, 2),
+            "pipelined": False}}
+    results = [None] * len(parts)
+
+    def _synth(i, part):
+        try:
+            results[i] = _sentence_audio(
+                part, tts_server, voice, language, task_type, initial_frames,
+                timeout, chunk_sec, cancel_event=cancel_event)
+        except Exception as exc:  # noqa: BLE001
+            results[i] = exc
+
+    with ThreadPoolExecutor(max_workers=min(max(1, workers), len(parts))) as pool:
+        futs = [pool.submit(_synth, i, p) for i, p in enumerate(parts)]
+        for f in futs:
+            f.result()
+    for item in results:
+        if isinstance(item, Exception):
+            raise item
+    audio16k = (np.concatenate(results) if results
+                else np.zeros(0, dtype=np.float32))
+    return {"audio16k": audio16k, "stats": {
+        "split_workers": workers, "parts": [len(p) for p in parts],
+        "tts_and_dispatch_s": round(time.perf_counter() - t0, 2),
+        "audio_sec": round(audio16k.size / SAMPLE_RATE, 2),
+        "pipelined": True}}

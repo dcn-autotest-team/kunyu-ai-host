@@ -370,6 +370,12 @@ class OmniTTS(BaseTTS):
             self.fallback.flush_talk()
 
     def txt_to_audio(self, msg: tuple[str, dict]):
+        """Live TTS entry: mark the GPU/stream window for background pre-warmers."""
+        from tts import activity
+        with activity.live_tts():
+            return self._txt_to_audio(msg)
+
+    def _txt_to_audio(self, msg: tuple[str, dict]):
         text, textevent = msg
         text = (text or "").strip()
         if not has_pronounceable_text(text):

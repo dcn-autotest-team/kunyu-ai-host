@@ -584,6 +584,12 @@ class KuntaiTTS(BaseTTS):
         return sent_any, ended, total_samples, src_sr
 
     def txt_to_audio(self, msg: tuple[str, dict]):
+        """Live TTS entry: mark the synthesis/feed window for background pre-warmers."""
+        from tts import activity
+        with activity.live_tts():
+            return self._txt_to_audio(msg)
+
+    def _txt_to_audio(self, msg: tuple[str, dict]):
         global BACKEND
         generation = self._generation
         if self.state != State.RUNNING:
