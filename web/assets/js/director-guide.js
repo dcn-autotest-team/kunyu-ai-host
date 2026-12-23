@@ -41,22 +41,26 @@
     '</dialog>'+
     '<dialog id="guideInterruptDialog" class="guide-next-dialog" aria-labelledby="guideInterruptTitle">'+
       '<h2 id="guideInterruptTitle">打断输入</h2>'+
-      '<p class="guide-next-hint">可以直接打断当前播报，或选择预设/输入台词后打断并播报。</p>'+
+      '<p id="guideInterruptHint" class="guide-next-hint">当前没有播报：可直接发送台词，或先用 AI 生成候选。</p>'+
       '<div class="guide-interrupt-presets" id="guideInterruptPresets" role="group" aria-label="预设打断台词">'+
         '<button type="button" data-interrupt-preset="打断一下，这里需要补充说明。">打断一下，这里需要补充说明。</button>'+
         '<button type="button" data-interrupt-preset="请稍等，我先确认一下。">请稍等，我先确认一下。</button>'+
         '<button type="button" data-interrupt-preset="先暂停一下，我们调整后继续。">先暂停一下，我们调整后继续。</button>'+
         '<button type="button" data-interrupt-preset="不好意思打断，接下来由我补充。">不好意思打断，接下来由我补充。</button></div>'+
+      '<div class="guide-interrupt-ai"><button type="button" id="guideInterruptAi">AI 生成打断台词</button></div>'+
+      '<div class="guide-interrupt-ai-candidates" id="guideInterruptAiCandidates" role="group" aria-label="AI 生成候选" hidden></div>'+
+      '<p id="guideInterruptAiStatus" class="guide-next-ai-status" role="status"></p>'+
       '<textarea id="guideInterruptInput" rows="4" maxlength="400" aria-label="要播报的台词" placeholder="输入或选择要立即播报的台词"></textarea>'+
       '<p id="guideInterruptStatus" class="guide-next-status" role="status"></p>'+
       '<div class="guide-next-actions"><button type="button" id="guideInterruptCancel">取消</button>'+
-      '<button type="button" id="guideInterruptDirect">直接打断</button>'+
-      '<button type="button" id="guideInterruptConfirm" class="primary">打断并播报</button></div>'+
+      '<button type="button" id="guideInterruptDirect" hidden>直接打断</button>'+
+      '<button type="button" id="guideInterruptConfirm" class="primary">立即播报</button></div>'+
     '</dialog>';
   $('studioHead').before(desk);
   const interruptDialog=$('guideInterruptDialog'),interruptInput=$('guideInterruptInput'),
     interruptStatus=$('guideInterruptStatus');
-  let interruptBusy=false;
+  const interruptDefaultLine='打断一下，这里需要补充说明。';
+  let interruptBusy=false,interruptAiController=null,interruptAiToken=0;
   function closeInterrupt(){if(interruptDialog?.open)interruptDialog.close();}
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
@@ -449,25 +453,122 @@
     }catch(err){note('字幕未生效：'+(err?.message||err),'error')}
     finally{sync()}
   };
-  $('guideInterrupt').onclick=()=>{
-    const st=authority();
-    if(!st.writable||!interruptDialog)return;
-    interruptInput.value='';interruptStatus.textContent='';
-    setInterruptBusy(false);
-    if(!interruptDialog.open)interruptDialog.showModal();
-    try{interruptInput.focus({preventScroll:true});}catch(_){}
-  };
+  function interruptPlaying(){
+    const s=KunyuRehearsal.state||{},st=authority(),board=agendaBoard?.guideView?.();
+    return liveVoice(s,st,board)?.playing===true;
+  }
+  function syncInterruptMode(){
+    if(!interruptDialog)return;
+    const playing=interruptPlaying();
+    const direct=$('guideInterruptDirect'),confirm=$('guideInterruptConfirm'),hint=$('guideInterruptHint');
+    interruptDialog.dataset.speaking=String(playing);
+    if(direct)direct.hidden=!playing;
+    if(confirm)confirm.textContent=playing?'打断并播报':'立即播报';
+    if(hint)hint.textContent=playing?
+      '当前正在播报：可直接打断，或发送台词打断并播报。':'当前没有播报：可直接发送台词，或先用 AI 生成候选。';
+  }
   function interruptButtons(){return [$('guideInterruptCancel'),$('guideInterruptDirect'),$('guideInterruptConfirm')].filter(Boolean);}
   function setInterruptBusy(value){
     interruptBusy=value;
     for(const btn of interruptButtons())btn.disabled=value;
+    for(const btn of $('guideInterruptPresets')?.querySelectorAll('button')||[])btn.disabled=value;
+    const ai=$('guideInterruptAi');if(ai)ai.disabled=value||!!interruptAiController;
+    for(const btn of $('guideInterruptAiCandidates')?.querySelectorAll('button')||[])btn.disabled=value;
+  }
+  function abortInterruptAi(){
+    if(interruptAiController){interruptAiController.abort();interruptAiController=null;}
+    interruptAiToken++;
+    const btn=$('guideInterruptAi');
+    if(btn){btn.disabled=interruptBusy;btn.removeAttribute('aria-busy');btn.textContent='AI 生成打断台词';}
+  }
+  function resetInterruptAi(){
+    abortInterruptAi();
+    const list=$('guideInterruptAiCandidates');if(list){list.replaceChildren();list.hidden=true;}
+    const status=$('guideInterruptAiStatus');if(status)status.textContent='';
   }
   function interruptError(err){
     const raw=String(err?.message||err||'');
     return /host is not running|会议未运行/i.test(raw)?'会议未开始或已结束':raw;
   }
+  async function generateInterruptLines(){
+    if(interruptAiController||interruptBusy)return;
+    const st=authority();
+    if(!st.writable){if($('guideInterruptAiStatus'))$('guideInterruptAiStatus').textContent='请先接管播控';return;}
+    const board=agendaBoard?.guideView?.(),cue=board?.cue,next=board?.next;
+    const cueTitle=String(cue?.title||'').trim()||'会议主持';
+    const script=String(cue?.content||'').replace(/\s+/g,' ').trim().slice(0,100);
+    const nextTitle=next?String(next.title||'').trim():'';
+    const instruction=interruptPlaying()?
+      '当前会议主持人正在播报，生成一句自然、简短、不抢话的打断串词。':
+      '当前会议没有正在播报，生成一句自然、简短的开场或补充播报台词。';
+    const brief=(instruction+'当前环节：'+cueTitle+
+      (script?'（'+script+'）':'')+(nextTitle?'；下一项：'+nextTitle:'')+'。只输出 1 句，不加说明或 Markdown。').slice(0,300);
+    const ctrl=new AbortController(),token=++interruptAiToken;
+    interruptAiController=ctrl;
+    const btn=$('guideInterruptAi'),list=$('guideInterruptAiCandidates'),status=$('guideInterruptAiStatus');
+    if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='AI 生成中…';}
+    if(list){list.replaceChildren();list.hidden=true;}
+    if(status)status.textContent='正在结合当前环节生成打断台词…';
+    let timedOut=false;
+    const deadline=setTimeout(()=>{timedOut=true;ctrl.abort();},35000);
+    try{
+      const headers={'Content-Type':'application/json'};
+      try{const tokenHint=localStorage.getItem('kunyu_control_token_v1');if(tokenHint)headers['X-Control-Token']=tokenHint;}catch(_){}
+      const resp=await fetch(new URL('api/programme/copy-assist',location.href),{method:'POST',
+        credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:ctrl.signal,
+        body:JSON.stringify({field:'speech',mode:'generate',cue:cueTitle.slice(0,160),text:'',brief})});
+      if(interruptAiController!==ctrl||token!==interruptAiToken||!interruptDialog?.open)return;
+      if(resp.status!==200){
+        const plain={401:'请先在编导台授权。',403:'请从已授权的编导台入口重试。',429:'AI 正忙，请稍后重试。'}[resp.status];
+        throw Error(plain||'AI 暂不可用，请稍后重试。');
+      }
+      const data=await resp.json();
+      const raw=typeof data?.text==='string'?data.text.trim():'';
+      if(!raw||raw.length>400)throw Error('生成结果为空或过长，请重试。');
+      const seen=new Set(),lines=[];
+      for(const part of raw.split(/\r?\n/)){
+        const line=part.replace(/^\s*(?:[-•*]|\d+[.、)])\s*/,'').replace(/^["“”'‘’]+|["“”'‘’]+$/g,'').trim();
+        if(line&&line.length<=400&&!seen.has(line)){seen.add(line);lines.push(line);}
+        if(lines.length>=3)break;
+      }
+      if(!lines.length)throw Error('生成结果为空或过长，请重试。');
+      if(list){
+        list.replaceChildren(...lines.map(line=>{
+          const b=document.createElement('button');b.type='button';b.dataset.interruptAiCandidate=line;b.textContent=line;return b;
+        }));
+        list.hidden=false;
+      }
+      if(status)status.textContent=lines.length>1?`已生成 ${lines.length} 条候选，点击填入后可修改。`:'已生成候选，点击填入后可修改。';
+    }catch(err){
+      if(interruptAiController!==ctrl||token!==interruptAiToken||!interruptDialog?.open)return;
+      const raw=String(err?.message||'');
+      const msg=timedOut||err?.name==='AbortError'?'等待超时，请重试。':
+        err?.name==='SyntaxError'||err?.name==='TypeError'||/Failed to fetch|NetworkError|Load failed|network error/i.test(raw)?
+          '网络连接失败，请检查网络后重试。':
+        /[\u4e00-\u9fff]/.test(raw)?raw:'AI 暂不可用，请稍后重试。';
+      if(status)status.textContent='AI 生成失败：'+msg+'已保留默认打断台词。';
+      if(!interruptInput.value.trim())interruptInput.value=interruptDefaultLine;
+    }finally{
+      clearTimeout(deadline);
+      if(interruptAiController!==ctrl)return;
+      interruptAiController=null;
+      if(btn){btn.disabled=interruptBusy;btn.removeAttribute('aria-busy');btn.textContent='AI 生成打断台词';}
+    }
+  }
+  $('guideInterrupt').onclick=()=>{
+    const st=authority();
+    if(!st.writable||!interruptDialog)return;
+    resetInterruptAi();
+    interruptInput.value=interruptDefaultLine;interruptStatus.textContent='';
+    setInterruptBusy(false);
+    syncInterruptMode();
+    if(!interruptDialog.open)interruptDialog.showModal();
+    try{interruptInput.focus({preventScroll:true});}catch(_){}
+  };
   $('guideInterruptCancel').onclick=()=>{if(!interruptBusy)closeInterrupt();};
-  interruptDialog?.addEventListener('close',()=>{interruptInput.value='';interruptStatus.textContent='';});
+  interruptDialog?.addEventListener('close',()=>{
+    interruptInput.value='';interruptStatus.textContent='';resetInterruptAi();
+  });
   $('guideInterruptPresets')?.addEventListener('click',event=>{
     const btn=event.target.closest?.('[data-interrupt-preset]');
     if(!btn||interruptBusy)return;
@@ -475,6 +576,14 @@
     interruptStatus.textContent='';
     interruptInput.focus({preventScroll:true});
   });
+  $('guideInterruptAiCandidates')?.addEventListener('click',event=>{
+    const btn=event.target.closest?.('[data-interrupt-ai-candidate]');
+    if(!btn||interruptBusy)return;
+    interruptInput.value=btn.getAttribute('data-interrupt-ai-candidate')||'';
+    interruptStatus.textContent='';
+    interruptInput.focus({preventScroll:true});
+  });
+  $('guideInterruptAi')?.addEventListener('click',()=>void generateInterruptLines());
   interruptInput?.addEventListener('keydown',event=>{
     if(event.isComposing||event.keyCode===229)return;
     if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();void submitInterrupt();}
@@ -483,6 +592,8 @@
     if(interruptBusy)return;
     const st=authority();
     if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
+    if(!interruptPlaying()){syncInterruptMode();return;}
+    abortInterruptAi();
     setInterruptBusy(true);
     interruptStatus.textContent='正在打断当前播报…';
     try{
@@ -499,15 +610,17 @@
     if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
     const text=String(interruptInput.value||'').trim();
     if(!text){interruptStatus.textContent='请先输入要播报的台词';interruptInput.focus({preventScroll:true});return;}
+    const playing=interruptPlaying();
+    abortInterruptAi();
     setInterruptBusy(true);
-    interruptStatus.textContent='正在打断并播报…';
+    interruptStatus.textContent=playing?'正在打断并播报…':'正在发送播报…';
     try{
-      try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below also stops */}
+      if(playing){try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below also stops */}}
       await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
       closeInterrupt();
-      note('已打断当前播报并发送新台词','stage');
+      note(playing?'已打断当前播报并发送新台词':'已发送新台词','stage');
     }catch(err){
-      interruptStatus.textContent='打断输入未生效：'+interruptError(err);
+      interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+interruptError(err);
     }finally{setInterruptBusy(false);}
   }
   $('guideInterruptDirect').onclick=()=>void interruptOnly();
@@ -1546,8 +1659,9 @@
     const interruptBtn=$('guideInterrupt');
     if(interruptBtn){
       interruptBtn.disabled=!st.writable;
-      interruptBtn.title=!st.writable?'接管播控后才能打断输入':'打断当前播报并改说新台词';
+      interruptBtn.title=!st.writable?'接管播控后才能打断输入':'打断当前播报或立即播报新台词';
     }
+    if(interruptDialog?.open&&st.writable&&!full)syncInterruptMode();
     if(interruptDialog?.open&&(!st.writable||full))closeInterrupt();
     refreshLiveSession();
     const foreign=foreignLiveMeeting();
