@@ -285,6 +285,15 @@ def build_app(backend):
     async def rehearsal_plan(request):
         if request.method == 'GET':
             q = request.query
+            if q.get('list') in ('1', 'true'):
+                plans = []
+                for rid, rec in backend.plans.items():
+                    cues = (rec.get('plan') or {}).get('cues') or []
+                    plans.append({'rundown_id': rid, 'title': rec.get('title') or (cues[0].get('title') if cues else ''),
+                                  'first_cue': cues[0].get('title') if cues else '', 'cue_count': len(cues),
+                                  'updated_at': rec.get('updated_at') or ''})
+                plans.sort(key=lambda x: x.get('updated_at') or '', reverse=True)
+                return web.json_response({'plans': plans}, headers={'Cache-Control': 'no-store'})
             if q.get('latest') in ('1', 'true'):
                 record = max(backend.plans.values(), key=lambda r: (r.get('updated_at') or '', r['version']), default=None)
                 return web.json_response({'plan': record, 'version': record['version'] if record else 0},
@@ -473,9 +482,10 @@ class StaticContract(unittest.TestCase):
         self.client = (WEB / 'assets/js/meeting-session.js').read_text(encoding='utf-8')
 
     def test_homepage_has_prominent_start_meeting_entry(self):
-        self.assertIn('id="homeStartMeeting"', self.index)
-        self.assertIn('onclick="startNewMeeting()"', self.index)
-        self.assertIn('class="home-start-btn" onclick="startNewMeeting()">开始会议', self.index)
+        self.assertIn('id="homeStartMeetingTop"', self.index)
+        self.assertIn('class="home-start-btn" onclick="openStartDialog()">开始会议', self.index)
+        self.assertIn('id="startMeetingDialog"', self.index)
+        self.assertIn('id="startChoiceNew" onclick="startNewMeeting()"', self.index)
         self.assertIn('assets/js/meeting-session.js', self.index)
         self.assertIn('assets/js/kickoff-core.js', self.index)
         self.assertIn('assets/js/meeting-session.js', self.console)
@@ -497,6 +507,13 @@ class StaticContract(unittest.TestCase):
         self.assertIn("new URLSearchParams(location.search).get('session')", lease)
         self.assertIn('hint.session !== SESSION', lease)
         self.assertIn('parsed?.session !== SESSION', lease)
+
+    def test_resume_keeps_local_output_and_script_edit_blocks_next(self):
+        self.assertEqual(self.index.count('+ consoleOutputSuffix()'), 2)
+        self.assertIn('id="startPreparedSection"', self.index)
+        self.assertIn('editingScript', self.guide)
+        self.assertIn('先保存或取消台词', self.guide)
+        self.assertIn('const workspace=readSessionWorkspace(explicitSessionId);', self.console)
 
 
 @unittest.skipIf(async_playwright is None, "Playwright is required")
@@ -544,14 +561,16 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         if width <= 640:
             await expect(page.locator('nav.home-steps .home-start-btn')).to_be_visible()
         else:
-            await expect(page.locator('#homeStartMeeting')).to_be_visible()
+            await expect(page.locator('#homeStartMeetingTop')).to_be_visible()
         return page
 
     async def click_start(self, page, width=1440):
         if width <= 640:
             await page.locator('nav.home-steps .home-start-btn').click()
         else:
-            await page.locator('#homeStartMeeting').click()
+            await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        await page.locator('#startChoiceNew').click()
         await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
 
     async def wait_console(self, page):
@@ -761,11 +780,10 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
                 # Return home and start a new meeting; C is a new session with fresh plan.
                 await page.locator('#guideHome').click()
                 await page.wait_for_url(lambda url: url.endswith('/index.html') or '/index.html?' in url)
-                await expect(page.locator('#meetingPhaseOverlay')).to_be_visible()
-                await expect(page.locator('#meetingPhaseNew')).to_be_visible()
+                home_start = page.locator('nav.home-steps .home-start-btn') if width <= 640 else page.locator('#homeStartMeetingTop')
+                await expect(home_start).to_be_visible()
                 await self.shot(page, f'05-home-ended-{width}.png')
-                await page.locator('#meetingPhaseNew').click()
-                await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+                await self.click_start(page, width)
                 await self.wait_console(page)
                 await self.shot(page, f'06-console-new-{width}.png')
                 session_c = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
@@ -784,6 +802,76 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
                 self.dump_exchanges(width)
                 self.assertEqual(self.errors, [])
                 await ctx.close()
+
+
+    async def test_start_dialog_hides_empty_prepared_section_and_resume_keeps_local_output(self):
+        ctx = await self.new_context(1440, 900)
+        page = await self.open_home(ctx, 1440)
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        await expect(page.locator('#startPreparedSection')).to_be_hidden()
+        self.assertNotIn('暂无已保存的节目单', await page.locator('#startMeetingDialog').inner_text())
+        await page.locator('#startChoiceNew').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(page)
+        session_b = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
+        self.assertIn('output=local', page.url)
+        await page.close()
+        home = await self.open_home(ctx, 1440)
+        await home.locator('#homeStartMeetingTop').click()
+        await expect(home.locator('#startResumeBtn')).to_be_visible()
+        await expect(home.locator('#startResumeBtn')).to_contain_text('继续上次编导台')
+        await home.locator('#startResumeBtn').click()
+        await home.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(home)
+        self.assertIn('session=' + session_b, home.url)
+        self.assertIn('output=local', home.url)
+        self.assertEqual(self.errors, [])
+
+    async def test_live_script_edit_blocks_next_until_saved_or_cancelled(self):
+        ctx = await self.new_context(1440, 900)
+        page = await self.open_home(ctx, 1440)
+        await self.click_start(page, 1440)
+        await self.wait_console(page)
+        await self.ready_local_stage(page)
+        primary = page.locator('#guideNext')
+        await primary.click()
+        await expect(page.locator('dialog[open]')).to_contain_text('开始会议：')
+        await page.locator('dialog[open] [data-a=yes]').click()
+        await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=15000)
+        await expect(primary).to_be_enabled(timeout=15000)
+        await expect(primary).to_have_text(re.compile(r'^下一步：'), timeout=15000)
+        title_before = await page.locator('#guideTitle').text_content()
+        await page.locator('#guideScriptEdit').click()
+        await expect(page.locator('#guideScriptEditor')).to_be_visible()
+        await page.locator('#guideScriptInput').fill('未保存的临时台词')
+        await expect(primary).to_be_disabled()
+        await expect(page.locator('#guideStatus')).to_have_text('先保存或取消台词，再切到下一项。')
+        self.assertEqual(await page.locator('#guideTitle').text_content(), title_before)
+        await page.locator('#guideScriptCancel').click()
+        await expect(primary).to_be_enabled()
+        await primary.click()
+        await expect(page.locator('#guideTitle')).not_to_have_text(title_before)
+        self.assertEqual(self.errors, [])
+
+
+    async def test_prepared_plan_selection_loads_selected_plan_not_default(self):
+        record = self.backend.seed_plan('prep-1', '季度经营会', version=3)
+        record['plan']['cues'].append({
+            'id': 'cue-2', 'title': '业务复盘', 'kind': 'human', 'minutes': 10, 'owner': '',
+            'content': '业务复盘串词', 'backup': '', 'topic': '', 'question': '', 'backupQuestion': ''})
+        record['updated_at'] = '2026-12-23T06:00:00Z'
+        ctx = await self.new_context(1440, 900)
+        page = await self.open_home(ctx, 1440)
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startPreparedSection')).to_be_visible()
+        await page.locator('#startPlanList .start-plan-row').filter(has_text='季度经营会').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(page)
+        await expect(page.locator('#guideTitle')).to_have_text('季度经营会')
+        await expect(page.locator('#guideRundown button')).to_have_count(2)
+        self.assertIn('旧会议串词', await page.locator('#guideScript').text_content())
+        self.assertEqual(self.errors, [])
 
 
 if __name__ == '__main__':

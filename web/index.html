@@ -601,7 +601,7 @@
         #startMeetingDialog::backdrop { background: rgba(0, 0, 0, .45); }
         #startMeetingDialog .start-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--kt-border); }
         #startMeetingDialog .start-dialog-head h2 { margin: 0; font-size: 17px; }
-        #startMeetingDialog .start-dialog-head button { width: 36px; height: 36px; border: 1px solid var(--kt-border); border-radius: 8px; background: transparent; color: var(--kt-text-2); font-size: 20px; line-height: 1; cursor: pointer; }
+        #startMeetingDialog .start-dialog-head button { width: 44px; height: 44px; border: 1px solid var(--kt-border); border-radius: 8px; background: transparent; color: var(--kt-text-2); font-size: 20px; line-height: 1; cursor: pointer; }
         #startMeetingDialog .start-dialog-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 20px; }
         .start-new-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--kt-red); color: var(--kt-on-red); text-align: left; font: 700 15px/1.35 var(--stage-font, system-ui); cursor: pointer; }
         .start-new-btn small { font-size: 12px; font-weight: 500; opacity: .85; }
@@ -611,7 +611,6 @@
         .start-plan-row:hover { border-color: var(--kt-red-line); }
         .start-plan-row strong { font-size: 14px; font-weight: 600; }
         .start-plan-row small { font-size: 12px; color: var(--kt-text-3); }
-        .start-plan-empty { margin: 0; font-size: 13px; color: var(--kt-text-3); }
         @media (max-width: 370px) {
             .cover-controls:has(#coverExperience:not([hidden])) { padding-inline: 8px; gap: 4px; }
             #coverExperience { padding-inline: 8px; }
@@ -2021,10 +2020,9 @@
       <button type="button" class="start-new-btn" id="startResumeBtn">继续当前会议<small id="startResumeHint">恢复当前进度</small></button>
     </section>
     <button type="button" class="start-new-btn" id="startChoiceNew" onclick="startNewMeeting()">新建会议<small>使用默认议程</small></button>
-    <section class="start-prepared" aria-labelledby="startPreparedTitle">
+    <section id="startPreparedSection" class="start-prepared" aria-labelledby="startPreparedTitle" hidden>
       <h3 id="startPreparedTitle">使用已准备好的节目单</h3>
       <div id="startPlanList" class="start-plan-list"></div>
-      <p id="startPlanEmpty" class="start-plan-empty" hidden>暂无已保存的节目单</p>
     </section>
   </div>
 </dialog>
@@ -6801,6 +6799,12 @@ function setManageMenu(opener) {
 }
 
 const startMeetingFlow = {busy: false};
+function localConsoleOutput() {
+    return ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
+}
+function consoleOutputSuffix() {
+    return localConsoleOutput() ? '&output=local' : '';
+}
 function openStartDialog() {
     const dialog = document.getElementById('startMeetingDialog');
     if (!dialog) { void startNewMeeting(); return; }
@@ -6838,7 +6842,7 @@ async function loadResumeMeeting() {
                 const ms = await fetch('/api/show/meeting-session', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
                 if (ms.ok) rid = String(((await ms.json())?.data || {}).rundown_id || '');
             } catch (_) { /* 可由无 session 的编导台兜底恢复 */ }
-            open('./console.html?' + (rid ? 'session=' + encodeURIComponent(rid) + '&rehearsal=1&remote=1' : 'rehearsal=1&remote=1'),
+            open('./console.html?' + (rid ? 'session=' + encodeURIComponent(rid) + '&rehearsal=1&remote=1' : 'rehearsal=1&remote=1') + consoleOutputSuffix(),
                 '当前会议进行中', '继续当前会议', '恢复当前进度' + (meeting.title ? ' · ' + meeting.title : ''));
             return;
         }
@@ -6851,7 +6855,7 @@ async function loadResumeMeeting() {
         if (!raw || raw.rundownId !== last || typeof raw.plan !== 'string' || !Array.isArray(raw.drafts)) return;
         const archived = await fetch('/api/show/meeting-session/' + encodeURIComponent(last), {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
         if (archived.ok) return;
-        open('./console.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1',
+        open('./console.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
             '上次编导台未完成', '继续上次编导台', '恢复会前草稿');
     } catch (_) { /* 无网络时保留新建入口 */ }
 }
@@ -6863,17 +6867,16 @@ function shortPlanTime(value) {
 }
 async function loadStartPlans() {
     const list = document.getElementById('startPlanList');
-    const empty = document.getElementById('startPlanEmpty');
-    if (!list || !empty) return;
-    list.textContent = '正在读取…';
-    empty.hidden = true;
+    const section = document.getElementById('startPreparedSection');
+    if (!list || !section) return;
+    section.hidden = true;
+    list.replaceChildren();
     try {
         const res = await fetch('/api/show/rehearsal-plan?list=1', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
         const payload = await res.json();
         const plans = (Array.isArray(payload?.plans) ? payload.plans : [])
             .filter(p => p && Number(p.cue_count) > 0 && !String(p.rundown_id || '').startsWith('mtg-'))
             .slice(0, 8);
-        list.replaceChildren();
         for (const plan of plans) {
             const row = document.createElement('button');
             row.type = 'button'; row.className = 'start-plan-row';
@@ -6886,10 +6889,9 @@ async function loadStartPlans() {
             row.onclick = () => void choosePreparedPlan(plan.rundown_id);
             list.append(row);
         }
-        empty.hidden = plans.length > 0;
+        section.hidden = plans.length === 0;
     } catch (_) {
         list.replaceChildren();
-        empty.hidden = false;
     }
 }
 async function choosePreparedPlan(rundownId) {
@@ -6934,9 +6936,8 @@ async function beginNewMeeting(seedPlan) {
         if (!ready) { alert('当前会议未能结束，请稍后再试。'); return; }
         let stores = {};
         try { stores = {sessionStorage, localStorage}; } catch (_) { /* storage blocked */ }
-        const localOutput = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
         const started = window.KunyuMeetingSession?.startNew(stores, {
-            core: window.KunyuKickoffCore, localOutput, plan: seedPlan || undefined,
+            core: window.KunyuKickoffCore, localOutput: localConsoleOutput(), plan: seedPlan || undefined,
         });
         const dialog = document.getElementById('startMeetingDialog');
         if (dialog?.open) dialog.close();

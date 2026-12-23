@@ -107,7 +107,18 @@
 .kon-prompt .kon-btn { min-height: 44px; padding: 0 10px; }
 .kon-prompt .kon-prompt-copy { flex-basis: 100%; }
 /* 简洁编导台与首页顶栏都用同一套胶囊入口；覆盖 #directorGuide button 的默认描边样式。 */
-#directorGuide .kon-launcher,
+#directorGuide .kon-launcher {
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--kt-text-2, #A1A1AA);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+}
 .site-header .kon-launcher {
     min-height: 44px;
     padding: 0 12px;
@@ -120,7 +131,7 @@
     line-height: 1.35;
     white-space: nowrap;
 }
-#directorGuide .kon-launcher:hover,
+#directorGuide .kon-launcher:hover { border-color: transparent; color: var(--kt-text-1, #E8E9EC); }
 .site-header .kon-launcher:hover { border-color: #D7001B; color: var(--kt-text-1, #E8E9EC); }
 @media (max-width: 560px) {
     .kon-card:not(.kon-anchored) {
