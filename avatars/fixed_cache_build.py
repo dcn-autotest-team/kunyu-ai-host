@@ -354,21 +354,34 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
     scope = (str(store.root), kind, avatar_id, voice, tts_engine, bool(audio_only))
     if interactive and cancel_event is None:
         cancel_event = threading.Event()
-    with _BUILD_LOCKS_GUARD:
-        existing_job = _BUILD_INFLIGHT.get(key_scope)
-        slot = None
-        if existing_job is None:
-            if interactive:
-                previous = _BUILD_SCOPES.get(scope)
-                if previous is not None and previous[0] != key_scope:
-                    previous[1].set()
-                _BUILD_SCOPES[scope] = (key_scope, cancel_event)
-            slot = {"event": threading.Event(), "result": None}
-            _BUILD_INFLIGHT[key_scope] = slot
-    if slot is None:
+    attempts = 0
+    while True:
+        with _BUILD_LOCKS_GUARD:
+            existing_job = _BUILD_INFLIGHT.get(key_scope)
+            slot = None
+            if existing_job is None:
+                if interactive:
+                    previous = _BUILD_SCOPES.get(scope)
+                    if previous is not None and previous[0] != key_scope:
+                        previous[1].set()
+                    _BUILD_SCOPES[scope] = (key_scope, cancel_event)
+                slot = {"event": threading.Event(), "result": None}
+                _BUILD_INFLIGHT[key_scope] = slot
+        if slot is not None:
+            break
         existing_job["event"].wait()
-        return dict(existing_job["result"] or {
+        joined = dict(existing_job["result"] or {
             "status": "skipped", "reason": "build failed"})
+        if (joined.get("status") == "skipped"
+                and joined.get("reason") == "superseded"
+                and (cancel_event is None or not cancel_event.is_set())):
+            with _BUILD_LOCKS_GUARD:
+                current = _BUILD_SCOPES.get(scope)
+                newer_active = current is not None and current[0] != key_scope
+            if not newer_active and attempts < 5:
+                attempts += 1
+                continue
+        return joined
     result = {"status": "skipped", "reason": "build failed"}
     try:
         with clip_build_lock(store, kind=kind, text=text, avatar_id=avatar_id,
@@ -449,8 +462,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 current = _BUILD_SCOPES.get(scope)
                 if current is not None and current[1] is cancel_event:
                     _BUILD_SCOPES.pop(scope, None)
-        slot["result"] = result
-        slot["event"].set()
+            slot["result"] = result
+            slot["event"].set()
 
 
 if __name__ == "__main__":
