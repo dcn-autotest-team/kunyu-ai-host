@@ -6,7 +6,7 @@
   const KINDS = {fixed: '数字人主持', human: '嘉宾发言', break: '茶歇', qa: '受控问答', buffer: '机动'};
   const POLL_MS = 4000;
   const LIVE = ['discussing', 'closing'];
-  const REVIEWED_NOTICE = '主持进度已同步，未重播。';
+  const REVIEWED_NOTICE = '主持进度已同步，可以继续下一步。';
 
   // Switching to Materials remounts the board, but must never free an in-flight take.
   // One director workspace owns the request, independently of the visible tab.

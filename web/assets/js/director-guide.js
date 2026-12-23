@@ -1732,7 +1732,7 @@
     // a different next action. This is not a receipt for the original audio.
     const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
     const checkedTitle=reviewedLive?Array.from(title(cue)):[];
-    const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步，未重播。'+(active==='board'&&next?'可继续下一步。':hint):hint;
+    const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步。'+(active==='board'&&next?'可以继续下一步。':hint):hint;
     const editingScript=scriptEditing&&!full&&mode!=='ended';
     text('guideStatus',displayCopy(editingScript?(mode==='live'?'先保存或取消台词，再切到下一项。':'先保存或取消台词，再继续。'):busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');
