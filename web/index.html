@@ -245,6 +245,9 @@
             display: grid; grid-template-columns: minmax(0, 1fr);
             align-items: start;
         }
+        /* 观众大屏页：只留画面与字幕，不显示首页顶栏/开始会议/页脚。 */
+        body.stage-page .site-header, body.stage-page .stage-foot { display: none !important; }
+        body.stage-page .page { max-width: none; padding: 0; min-height: 100svh; justify-content: center; }
         #btnStageSidebar { width: auto; min-width: 44px; padding-inline: 10px; white-space: nowrap; }
         #btnStageSidebar[hidden] { display: none; }
         /* 手机普通窗口把资料接在画面下方，宽表只在卡片内部滚动。
@@ -1749,6 +1752,7 @@
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
+<script>try{var sp=new URLSearchParams(location.search);if(sp.has('show_control')||sp.has('rundown_id')||sp.has('session')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||document.documentElement.classList.contains('director-screen'))document.body.classList.add('stage-page');}catch(_){}</script>
 <div class="topline"></div>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -2021,9 +2025,9 @@
       <h3 id="startResumeTitle">当前会议进行中</h3>
       <button type="button" class="start-new-btn" id="startResumeBtn">继续当前会议<small id="startResumeHint">恢复当前进度</small></button>
     </section>
-    <button type="button" class="start-new-btn" id="startChoiceNew" onclick="startNewMeeting()">新建会议<small>使用默认议程</small></button>
+    <button type="button" class="start-new-btn" id="startChoiceNew" onclick="startNewMeeting()">新建会议<small>使用默认模板</small></button>
     <section id="startPreparedSection" class="start-prepared" aria-labelledby="startPreparedTitle" hidden>
-      <h3 id="startPreparedTitle">使用已准备好的节目单</h3>
+      <h3 id="startPreparedTitle">使用已保存的节目单</h3>
       <div id="startPlanList" class="start-plan-list"></div>
     </section>
   </div>
@@ -6887,8 +6891,9 @@ async function loadResumeMeeting() {
                 if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
             }
         } catch (_) { /* ignore */ }
+        draftNote = draftNote.replace('恢复会前草稿', '未开始的草稿');
         open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
-            '上次编导台未完成', '继续上次编导台', draftNote);
+            '继续上次的准备', '继续上次编导台', draftNote);
     } catch (_) { /* 无网络时保留新建入口 */ }
 }
 function shortPlanTime(value) {
@@ -6913,10 +6918,13 @@ async function loadStartPlans() {
             const row = document.createElement('button');
             row.type = 'button'; row.className = 'start-plan-row';
             const name = document.createElement('strong');
-            name.textContent = String(plan.title || plan.first_cue || '未命名节目单');
             const meta = document.createElement('small');
             const when = shortPlanTime(plan.updated_at);
-            meta.textContent = String(plan.cue_count) + ' 个环节' + (when ? ' · ' + when : '');
+            const generic = !plan.title || plan.title === plan.first_cue;
+            name.textContent = generic ? (when || '未命名节目单') : String(plan.title);
+            meta.textContent = generic
+                ? String(plan.cue_count) + ' 个环节' + (plan.first_cue ? ' · 首项「' + String(plan.first_cue) + '」' : '')
+                : String(plan.cue_count) + ' 个环节' + (when ? ' · ' + when : '');
             row.append(name, meta);
             row.onclick = () => void choosePreparedPlan(plan.rundown_id);
             list.append(row);
