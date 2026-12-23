@@ -218,7 +218,7 @@
             if (!document.querySelector('link[data-kon-css]')) {
                 var css = document.createElement('link');
                 css.rel = 'stylesheet';
-                css.href = '/assets/onboarding.css?v=20261222-light-theme';
+                css.href = '/assets/onboarding.css?v=20261222-light-theme&notion=20261223';
                 css.setAttribute('data-kon-css', '1');
                 css.onload = loadOnboarding;
                 (document.head || document.documentElement).appendChild(css);

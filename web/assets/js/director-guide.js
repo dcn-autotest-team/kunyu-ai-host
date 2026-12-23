@@ -11,7 +11,7 @@
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><span id="guideSafety"></span><span id="panicHint" role="status" hidden></span></div></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
-    '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
+    '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div></div>'+
       '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
@@ -1107,7 +1107,7 @@
       if(performance.now()<stageOpenUntil)
         return ['check','核对大屏状态','大屏页已打开，正在等待连接和播放确认。'];
       if($('localStageButton')&&!$('localStageButton').hidden)
-        return ['device','在本页打开画面','不用切换页面。仅打开画面，不会开会。'];
+        return ['device','在本页打开画面','只打开画面，不会开会。'];
       return $('rbStageOpen')?.hidden?['check','刷新大屏状态','请检查投屏设备的连接。']:
         ['rbStageOpen','打开大屏','保持大屏窗口打开即可。'];
     }
@@ -1216,9 +1216,9 @@
       return ['availability','重新核对开场','开会服务没有确认就绪。可以重试，不会开会。'];
     }
     if(needsOpeningSample()){
-      if(sample&&sampleScreen===mounted)return ['stopOpeningSample','停止本机试听','样音只在本机播放，不影响会议。'];
+      if(sample&&sampleScreen===mounted)return ['stopOpeningSample','停止本机试听','样音只在本机播放。'];
       return ['openingSample',openingSampleFailed?'重试本机试听':'试听本机声音',openingSampleFailed?
-        '样音未成功播放。请检查本机声音，也可跳过。':'样音只在本机播放，不代表会场声音。'];
+        '样音未成功播放。请检查本机声音，也可跳过。':'样音只在本机播放。'];
     }
     return ['start','开始会议',''];
   }
@@ -1672,7 +1672,8 @@
     const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
     const checkedTitle=reviewedLive?Array.from(title(cue)):[];
     const screenHint=reviewedLive?'已核对：'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'，未重播。'+hint:hint;
-    text('guideStatus',displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
+    const editingScript=scriptEditing&&!full&&mode!=='ended';
+    text('guideStatus',displayCopy(editingScript?(mode==='live'?'先保存或取消台词，再切到下一项。':'先保存或取消台词，再继续。'):busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');
     show('guideOpeningSkip',active==='openingSample'&&!busy);
     show('guideHome',mode==='ended');
@@ -1685,7 +1686,7 @@
     $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
     const forwarded=active==='device'?$('localStageButton'):active.startsWith('rb')&&$(active);
     const settling=(active==='preview'||active==='ready'||active==='listen'||mode==='live'||mode==='ready')&&performance.now()<localUntil;
-    $('guideNext').disabled=busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
+    $('guideNext').disabled=editingScript||busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
       active==='syncing'&&(syncBusy||syncTimer!==0||performance.now()-syncingSince<2000)||
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
     for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])$(id).disabled=busy;
