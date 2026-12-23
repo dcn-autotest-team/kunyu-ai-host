@@ -498,7 +498,10 @@
     const cueTitle=String(cue?.title||'').trim()||'会议主持';
     const script=String(cue?.content||'').replace(/\s+/g,' ').trim().slice(0,100);
     const nextTitle=next?String(next.title||'').trim():'';
-    const brief=('当前会议主持人正在播报，生成一句自然、简短、不抢话的打断串词。当前环节：'+cueTitle+
+    const instruction=interruptPlaying()?
+      '当前会议主持人正在播报，生成一句自然、简短、不抢话的打断串词。':
+      '当前会议没有正在播报，生成一句自然、简短的开场或补充播报台词。';
+    const brief=(instruction+'当前环节：'+cueTitle+
       (script?'（'+script+'）':'')+(nextTitle?'；下一项：'+nextTitle:'')+'。只输出 1 句，不加说明或 Markdown。').slice(0,300);
     const ctrl=new AbortController(),token=++interruptAiToken;
     interruptAiController=ctrl;

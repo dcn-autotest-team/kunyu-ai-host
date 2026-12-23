@@ -445,8 +445,9 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request['mode'], 'generate')
             self.assertEqual(request['text'], '')
             self.assertIn('开场致辞', request['cue'])
-            self.assertIn('当前会议主持人正在播报', request['brief'])
-            self.assertIn('不抢话', request['brief'])
+            self.assertNotIn('打断', request['brief'])
+            self.assertIn('当前会议没有正在播报', request['brief'])
+            self.assertIn('开场或补充播报台词', request['brief'])
             self.assertIn('开场致辞', request['brief'])
             self.assertIn('开场致辞串词', request['brief'])
             self.assertIn('季度回顾', request['brief'])
@@ -487,6 +488,7 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             self.faults.copy_requests.clear()
             self.faults.ai_status = 200
             self.faults.ai_gate = False
+            self.faults.ai_text = '打断一下，我补充一点。'
             ctx, page, errors = await self.open_live(width, height)
             await self.set_stage_speaking(page, True)
             trigger = page.locator('#guideInterrupt')
@@ -507,6 +509,12 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             await expect(direct).to_have_text('直接打断')
             await expect(confirm).to_have_text('打断并播报')
             await expect(page.locator('#guideInterruptHint')).to_contain_text('当前正在播报')
+            await page.locator('#guideInterruptAi').click()
+            await expect(page.locator('#guideInterruptAiStatus')).to_contain_text('已生成候选')
+            request = self.faults.copy_requests[-1]
+            self.assertIn('当前会议主持人正在播报', request['brief'])
+            self.assertIn('打断串词', request['brief'])
+            self.assertNotIn('开场或补充播报台词', request['brief'])
             await page.locator('#guideInterruptCancel').click()
             await expect(dialog).to_be_hidden()
             self.assertEqual(self.faults.interrupts, [])
