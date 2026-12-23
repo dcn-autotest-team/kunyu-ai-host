@@ -705,12 +705,15 @@
           ready=report.output_local_muted===false&&deviceAudio(report)==='';
         }
       }else{
-        playing=avatar.conn==='connected'&&!!avatar.sessionid&&avatar.speaking===true;
+        // 会场播放：avatar.speaking 与主持端 brain.speaking 必须同时为真；
+        // 任一先变成 false 就立刻停止显示“正在播报”，避免没有声音仍挂着播报状态。
+        playing=avatar.conn==='connected'&&!!avatar.sessionid&&avatar.speaking===true&&
+          board?.speaking!==false;
         ready=true; // known mute settings, not a remote loudspeaker test
       }
     }
     const label=playing?(mounted?(ready?'小泰正在播报':'主持端正在播报'):'现场正在播报'):
-      board?.speaking?'主持端正在播报':ready?(mounted?'本机声音已就绪':'会场未静音'):unknown;
+      ready?(mounted?'本机声音已就绪':'会场未静音'):unknown;
     return {playing,label,captionReady:!!mounted&&playing&&ready};
   }
 
@@ -1172,7 +1175,6 @@
       if(board?.hostMuted)return ['check','刷新声音状态','主持已静音，请核对声音设置。'];
       if(voice.playing)return ['wait','正在播报…','正在播报，暂不切换环节。'];
       if(board?.action==='advance'&&next)return ['board','下一步：'+title(next),board.notice||''];
-      if(board?.speaking)return ['check','刷新当前环节','主持人正在播报。'];
       return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
     }
     if(mode==='local'){
