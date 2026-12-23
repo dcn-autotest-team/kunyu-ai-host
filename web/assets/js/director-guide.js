@@ -754,10 +754,13 @@
   }
   function audienceScope(t){
     const st=authority(),s=KunyuRehearsal.state||{};
-    const link=document.querySelector('#list [data-v=hostlink]');
+    // A just-finished plan sync may replace the cue array while this click is
+    // still proving the opening; the preflight below re-verifies the exact
+    // plan hash, version and lease against the server before any start post.
+    const samePlan=cues===t.plan||JSON.stringify(cues)===JSON.stringify(t.plan);
     return audienceIntent===t&&!full&&!mounted&&step==='ready'&&phase==='idle'&&
-      performance.now()<t.until&&Date.now()<t.deadline&&selected()&&cues===t.plan&&rundownId===t.id&&
-      link?.getAttribute('href')===t.link&&st.connected&&!st.lastError&&st.writable&&!st.continuityPending&&
+      performance.now()<t.until&&Date.now()<t.deadline&&selected()&&samePlan&&rundownId===t.id&&
+      st.connected&&!st.lastError&&st.writable&&!st.continuityPending&&
       st.leaseId===t.lease&&st.lease?.control_run===t.run&&!s.meeting?.running&&!endingMeeting&&!meetingWorkspaceKey&&
       !rehearsalSafe()&&s.audio?.muted===false&&s.program?.scene!=='blackout'&&!needsPreparedFace()&&!window.KunyuRehearsalPlan?.unsynced();
   }
@@ -779,7 +782,7 @@
     catch(e){audienceRetry=cues;recovery=e.message;sync();return;}
     // The user's click authorizes just this rundown, lease, window and short deadline.
     const st=authority(),duration=14000,t=audienceIntent={target,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
-      link:document.querySelector('#list [data-v=hostlink]')?.getAttribute('href'),until:performance.now()+duration,deadline:Date.now()+duration};
+      until:performance.now()+duration,deadline:Date.now()+duration};
     const timeout=()=>releaseAudience(t,(t.last||'未收到大屏回执。请确认大屏标签已打开、播放没有暂停。')+
       ' 本次未开会。处理好后点「开始会议」重试。');
     t.timer=setTimeout(timeout,duration);
@@ -1664,9 +1667,11 @@
     show('guideRehearse',false);
     text('guideRehearse','返回编辑');
     show('guideFinish',false);
-    const script=cue?.content?.trim()||(cue?(mode==='ready'?'本项不播主持台词；开场前仍需确认观众大屏。':'本项没有主持台词。'):'');
+    const hasScript=!!cue?.content?.trim();
+    const script=hasScript?cue.content.trim():(cue?'本项没有主持台词。':'');
     if($('guideScript').textContent!==script)$('guideScript').scrollTop=0;
     text('guideScript',script);
+    $('guideScript').classList.toggle('is-empty',!!cue&&!hasScript);
     const detailScript=(mode==='ready'||mode==='live')?cue?.content?.trim()||'':'';
     show('guideDetailScript',!!detailScript);
     text('guideDetailScript',detailScript);
