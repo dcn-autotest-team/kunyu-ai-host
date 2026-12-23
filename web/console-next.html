@@ -577,6 +577,10 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
  .rail button{flex:1 1 0;width:auto!important;height:44px!important;min-height:44px;flex-direction:row;gap:6px;padding:0 4px}
 }
 </style></head><body>
+<script>
+/* 简洁编导台：先隐藏完整台骨架，避免脚本到达前闪现旧界面。 */
+try{var bp=new URLSearchParams(location.search);if(bp.get('remote')==='1'&&!bp.has('panel')&&bp.get('workspace')!=='full'&&bp.get('rehearsal')!=='0')document.body.dataset.guide='boot';}catch(_){}
+</script>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
@@ -2965,6 +2969,7 @@ if(window.KunyuInlineAI){
 // Dedicated tools retain their own view. A rehearsal URL is not a request for control.
 const guideParams=new URLSearchParams(location.search);
 const guidedEntry=!!window.KunyuRehearsal?.enabled&&guideParams.get('remote')==='1'&&!guideParams.has('panel')&&guideParams.get('workspace')!=='full';
+if(!guidedEntry&&document.body.dataset.guide==='boot')delete document.body.dataset.guide;
 side='init';
 const initCue=(new URLSearchParams(location.search).get('remote')==='1'?cues.find(c=>c.minutes>0):cues[1])||cues[0];
 edit(initCue.title,cueKind(initCue),'cue:'+initCue.id,initCue.content);list();paint();loadActiveAvatar();
@@ -4979,5 +4984,5 @@ function panicCancel(){if(!panicTimer)return;clearTimeout(panicTimer);panicTimer
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;merge=20261223&amp;edit_guard=20261223&amp;live_audio_soft=20261223"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;merge=20261223&amp;edit_guard=20261223&amp;live_audio_soft=20261223&amp;ai_styles=20261223"></script>
 </body></html>
