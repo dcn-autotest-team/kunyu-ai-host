@@ -597,6 +597,21 @@
         @media (max-width: 640px) { .home-start-top { display: none !important; } }
         body.home-neutral .bigscreen-live { display: none !important; }
         body.home-neutral #meetingPhaseOverlay { display: none !important; }
+        #startMeetingDialog { width: min(92vw, 520px); padding: 0; border: 1px solid var(--kt-border); border-radius: 12px; background: var(--kt-surface-solid); color: var(--kt-text-1); }
+        #startMeetingDialog::backdrop { background: rgba(0, 0, 0, .45); }
+        #startMeetingDialog .start-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--kt-border); }
+        #startMeetingDialog .start-dialog-head h2 { margin: 0; font-size: 17px; }
+        #startMeetingDialog .start-dialog-head button { width: 36px; height: 36px; border: 1px solid var(--kt-border); border-radius: 8px; background: transparent; color: var(--kt-text-2); font-size: 20px; line-height: 1; cursor: pointer; }
+        #startMeetingDialog .start-dialog-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 20px; }
+        .start-new-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--kt-red); color: var(--kt-on-red); text-align: left; font: 700 15px/1.35 var(--stage-font, system-ui); cursor: pointer; }
+        .start-new-btn small { font-size: 12px; font-weight: 500; opacity: .85; }
+        .start-prepared h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--kt-text-3); }
+        .start-plan-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
+        .start-plan-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--kt-border); border-radius: 8px; background: var(--kt-surface-2); color: var(--kt-text-1); text-align: left; cursor: pointer; }
+        .start-plan-row:hover { border-color: var(--kt-red-line); }
+        .start-plan-row strong { font-size: 14px; font-weight: 600; }
+        .start-plan-row small { font-size: 12px; color: var(--kt-text-3); }
+        .start-plan-empty { margin: 0; font-size: 13px; color: var(--kt-text-3); }
         @media (max-width: 370px) {
             .cover-controls:has(#coverExperience:not([hidden])) { padding-inline: 8px; gap: 4px; }
             #coverExperience { padding-inline: 8px; }
@@ -1766,7 +1781,7 @@
             <button id="homeVoiceStart" type="button" aria-haspopup="dialog" hidden>和 AI 对话</button>
             <button id="btnStageSidebar" class="nav-trigger" type="button" aria-controls="stageSidebar"
                     aria-expanded="false" aria-label="会议资料（大屏展示）" onclick="toggleStageSidebar()" hidden>会议资料</button>
-            <button type="button" id="homeStartMeetingTop" class="home-start-top" onclick="startNewMeeting()" hidden>开始会议</button>
+            <button type="button" id="homeStartMeetingTop" class="home-start-top" onclick="openStartDialog()" hidden>开始会议</button>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -1836,7 +1851,7 @@
                             <button type="button" class="stage-btn" id="btnStart" hidden onclick="start()" aria-label="开始连接" title="开始连接">
                                 <svg class="icon" aria-hidden="true"><use href="#i-stage-play"/></svg>开始连接
                             </button>
-                            <button id="homeStartMeeting" type="button" onclick="startNewMeeting()" hidden>开始会议</button>
+                            <button id="homeStartMeeting" type="button" onclick="openStartDialog()" hidden>开始会议</button>
                             <button id="coverExperience" type="button" aria-label="立即体验" title="立即体验：打开工作台"
                                     aria-haspopup="menu" aria-controls="manageDropdown" aria-expanded="false"
                                     onclick="toggleManageMenu(event)" hidden>立即体验 <span aria-hidden="true">→</span></button>
@@ -1936,7 +1951,7 @@
 
         <!-- 手机竖屏的会议入口（≤640 才显示）：直接发起新会议，不再先去找旧节目单或旧彩排。 -->
         <nav class="home-steps" aria-label="会议入口">
-            <button type="button" class="home-start-btn" onclick="startNewMeeting()">开始会议</button>
+            <button type="button" class="home-start-btn" onclick="openStartDialog()">开始会议</button>
             <a class="home-step" href="./minutes.html" target="_blank" rel="noopener">
                 <span class="home-step-copy"><b>会议纪要</b></span>
             </a>
@@ -1998,7 +2013,18 @@
     </footer>
 </dialog>
 <script src="assets/js/kickoff-core.js?v=20261223-home-start"></script>
-<script src="assets/js/meeting-session.js?v=20261223-home-start"></script>
+<dialog id="startMeetingDialog" class="start-dialog" aria-labelledby="startMeetingDialogTitle">
+  <div class="start-dialog-head"><h2 id="startMeetingDialogTitle">开始会议</h2><button type="button" aria-label="关闭" onclick="document.getElementById('startMeetingDialog').close()">×</button></div>
+  <div class="start-dialog-body">
+    <button type="button" class="start-new-btn" id="startChoiceNew" onclick="startNewMeeting()">新建会议<small>使用默认议程</small></button>
+    <section class="start-prepared" aria-labelledby="startPreparedTitle">
+      <h3 id="startPreparedTitle">使用已准备好的节目单</h3>
+      <div id="startPlanList" class="start-plan-list"></div>
+      <p id="startPlanEmpty" class="start-plan-empty" hidden>暂无已保存的节目单</p>
+    </section>
+  </div>
+</dialog>
+<script src="assets/js/meeting-session.js?v=20261223-home-start-2"></script>
 <script src="assets/js/home-voice-chat.js?v=20261217-stream-audio&amp;outloud=1&amp;idle_home=1&amp;feedback=1&amp;xiaotai=1&amp;idle_onset=1&amp;render-guard=1&amp;reply-eof=1&amp;tts-tail=1&amp;voice-diag=1&amp;reply-resume-wire=1&amp;tts-retry-once=1&amp;tts-clip-terminal=1&amp;preview-prefetch=v3" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" role="dialog" aria-modal="true"
      aria-labelledby="meetingPhaseTitle" aria-describedby="meetingPhaseText" hidden aria-live="polite">
@@ -2020,7 +2046,7 @@
             <button id="meetingPhaseCopy" type="button">复制链接</button>
         </div>
         <div class="meeting-phase-hint" id="meetingPhaseHint" hidden></div>
-        <button id="meetingPhaseNew" class="meeting-phase-new" type="button" hidden onclick="startNewMeeting()">开始新会议</button>
+        <button id="meetingPhaseNew" class="meeting-phase-new" type="button" hidden onclick="openStartDialog()">开始新会议</button>
         <button id="meetingPhaseDismiss" class="meeting-phase-dismiss" type="button">返回待机</button>
     </div>
 </div>
@@ -2919,6 +2945,7 @@ function initStageCovers() {
         frame.addEventListener('focusout', () => stageCoverSetPaused(false));
     }
     document.addEventListener('visibilitychange', () => stageCoverSetPaused(document.hidden));
+    if (window.__kunyuHomeNeutral) { stageCoverSetPaused(true); stageCoverShow(0); }
     stageCoverRestart();
     loadStageCoverConfig();
 }
@@ -6769,18 +6796,107 @@ function setManageMenu(opener) {
     }
 }
 
-function startNewMeeting() {
-    let stores = {};
-    try { stores = {sessionStorage, localStorage}; } catch (_) { /* storage blocked */ }
+const startMeetingFlow = {busy: false};
+function openStartDialog() {
+    const dialog = document.getElementById('startMeetingDialog');
+    if (!dialog) { void startNewMeeting(); return; }
+    if (!dialog.open) dialog.showModal();
+    void loadStartPlans();
+}
+function shortPlanTime(value) {
+    const d = new Date(value || '');
+    if (Number.isNaN(d.getTime())) return '';
+    const p = n => String(n).padStart(2, '0');
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+async function loadStartPlans() {
+    const list = document.getElementById('startPlanList');
+    const empty = document.getElementById('startPlanEmpty');
+    if (!list || !empty) return;
+    list.textContent = '正在读取…';
+    empty.hidden = true;
     try {
+        const res = await fetch('/api/show/rehearsal-plan?list=1', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
+        const payload = await res.json();
+        const plans = (Array.isArray(payload?.plans) ? payload.plans : [])
+            .filter(p => p && Number(p.cue_count) > 0 && !String(p.rundown_id || '').startsWith('mtg-'))
+            .slice(0, 8);
+        list.replaceChildren();
+        for (const plan of plans) {
+            const row = document.createElement('button');
+            row.type = 'button'; row.className = 'start-plan-row';
+            const name = document.createElement('strong');
+            name.textContent = String(plan.title || plan.first_cue || '未命名节目单');
+            const meta = document.createElement('small');
+            const when = shortPlanTime(plan.updated_at);
+            meta.textContent = String(plan.cue_count) + ' 个环节' + (when ? ' · ' + when : '');
+            row.append(name, meta);
+            row.onclick = () => void choosePreparedPlan(plan.rundown_id);
+            list.append(row);
+        }
+        empty.hidden = plans.length > 0;
+    } catch (_) {
+        list.replaceChildren();
+        empty.hidden = false;
+    }
+}
+async function choosePreparedPlan(rundownId) {
+    if (!rundownId) return;
+    try {
+        const res = await fetch('/api/show/rehearsal-plan?rundown_id=' + encodeURIComponent(rundownId), {cache: 'no-store', signal: AbortSignal.timeout(5000)});
+        const payload = await res.json();
+        if (!payload?.plan) throw new Error('节目单不存在');
+        await beginNewMeeting(payload.plan);
+    } catch (error) {
+        alert('读取节目单失败：' + (error?.message || error));
+    }
+}
+async function closeActiveMeetingForNew() {
+    try {
+        const res = await fetch('/api/show/state', {cache: 'no-store', signal: AbortSignal.timeout(3000)});
+        if (!res.ok) return true;
+        const data = (await res.json())?.data || {};
+        const meeting = data.meeting || {};
+        if (!meeting.running || !meeting.instance_id) return true;
+        const liveStage = !!(data.stage && data.stage.online && !data.stage.stale);
+        if (liveStage && !window.confirm('当前有一场会议正在进行，结束它并开始新会议？')) return false;
+        let token = '';
+        try { token = window.KunyuControlToken?.get?.() || localStorage.getItem('kunyu_control_token_v1') || ''; } catch (_) {}
+        const close = await fetch('/api/meeting/close', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', ...(token ? {'X-Control-Token': token} : {})},
+            body: JSON.stringify({instance_id: meeting.instance_id}),
+            signal: AbortSignal.timeout(5000),
+        });
+        return close.ok;
+    } catch (_) {
+        return true;
+    }
+}
+async function beginNewMeeting(seedPlan) {
+    if (startMeetingFlow.busy) return;
+    startMeetingFlow.busy = true;
+    try {
+        const ready = await closeActiveMeetingForNew();
+        if (!ready) { alert('当前会议未能结束，请稍后再试。'); return; }
+        let stores = {};
+        try { stores = {sessionStorage, localStorage}; } catch (_) { /* storage blocked */ }
         const localOutput = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
-        const started = window.KunyuMeetingSession?.startNew(stores, {core: window.KunyuKickoffCore, localOutput});
+        const started = window.KunyuMeetingSession?.startNew(stores, {
+            core: window.KunyuKickoffCore, localOutput, plan: seedPlan || undefined,
+        });
+        const dialog = document.getElementById('startMeetingDialog');
+        if (dialog?.open) dialog.close();
         if (started?.url) { location.assign(started.url); return; }
+        location.assign('./console.html');
     } catch (error) {
         console.warn('[meeting-session] start failed', error);
+        alert('开始会议失败：' + (error?.message || error));
+    } finally {
+        startMeetingFlow.busy = false;
     }
-    location.assign('./console.html');
 }
+function startNewMeeting() { return beginNewMeeting(); }
 function syncHomeStartEntry() {
     const btn = document.getElementById('homeStartMeetingTop');
     // 首页只负责发起新会议；每场会议有自己的 session，不能用全局 meeting 状态

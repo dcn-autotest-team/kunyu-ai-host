@@ -28,7 +28,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from aiohttp import web
 
@@ -198,6 +198,49 @@ class RehearsalPlanStore:
         async with self._lock:
             return await asyncio.to_thread(self._latest_sync)
 
+    def _list_sync(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """最近保存的节目单摘要（不含完整 plan），供主页开会前选择。损坏文件跳过。"""
+        try:
+            paths = list(self.root.glob("*.json"))
+        except OSError:
+            return []
+        items: List[tuple] = []
+        for path in paths:
+            rid = path.stem
+            if not valid_rundown_id(rid):
+                continue
+            try:
+                record = self._load_sync(rid)
+                mtime = path.stat().st_mtime
+            except (PlanCorrupt, OSError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            plan = record.get("plan") if isinstance(record.get("plan"), dict) else {}
+            cues = plan.get("cues") if isinstance(plan.get("cues"), list) else []
+            notes = plan.get("notes") if isinstance(plan.get("notes"), dict) else {}
+            first = cues[0] if cues and isinstance(cues[0], dict) else {}
+            title = str(notes.get("title") or notes.get("theme") or record.get("title") or
+                        first.get("title") or "").strip()[:80]
+            items.append((
+                (str(record.get("updated_at") or ""), float(mtime)),
+                {
+                    "rundown_id": rid,
+                    "version": record.get("version"),
+                    "updated_at": record.get("updated_at"),
+                    "meeting_key": record.get("meeting_key") or "",
+                    "title": title,
+                    "cue_count": len(cues),
+                    "first_cue": str(first.get("title") or "").strip()[:80],
+                },
+            ))
+        items.sort(key=lambda item: item[0], reverse=True)
+        return [entry for _, entry in items[:max(1, min(int(limit or 20), 50))]]
+
+    async def list_recent(self, limit: int = 20) -> List[Dict[str, Any]]:
+        async with self._lock:
+            return await asyncio.to_thread(self._list_sync, limit)
+
     async def save(self, *, rundown_id: str, meeting_key: str, actor: str,
                    version: int, plan: Dict[str, Any]) -> Dict[str, Any]:
         """CAS on version; returns the new record or raises PlanConflict/PlanCorrupt."""
@@ -279,6 +322,13 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
         if not authorized(request):
             return _unauthorized()
         rundown_id = request.query.get("rundown_id", "")
+        if not rundown_id and request.query.get("list") in ("1", "true"):
+            try:
+                plans = await store.list_recent(20)
+            except OSError:
+                logger.warning("[REHEARSAL] plan list read failed", exc_info=True)
+                return _unavailable()
+            return _no_store({"plans": plans})
         if not rundown_id and request.query.get("latest") in ("1", "true"):
             try:
                 record = await store.latest()
