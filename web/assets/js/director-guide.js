@@ -13,7 +13,7 @@
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
-        '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div></div>'+
+        '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div><a id="guideStageLink" class="dg-stage-link" target="_blank" rel="noopener" hidden>全屏打开观众大屏</a></div>'+
       '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
         '<span class="dg-script-tools" id="guideScriptTools" hidden><button type="button" id="guideScriptEdit">修改台词</button><button type="button" id="guideScriptAi" aria-expanded="false">AI 改写</button><button type="button" id="guideScriptReplay" hidden>用新台词播报</button></span>'+
         '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
@@ -778,6 +778,39 @@
     const r=window.KunyuAudienceOpening.read(t.target,s);
     return r.ok&&t.receipt===r.clock&&t.receiver===r.receiver;
   }
+  function stageAudienceUrl(){
+    const url=new URL('./index.html',location.href);
+    url.searchParams.set('show_control','1');
+    if(rundownId)url.searchParams.set('rundown_id',rundownId);
+    return url.href;
+  }
+  function openAudienceFullscreen(event){
+    if(event)event.preventDefault();
+    const href=stageAudienceUrl();
+    let win=null;
+    try{
+      const w=Math.max(800,Number(screen.availWidth)||1280),h=Math.max(600,Number(screen.availHeight)||800);
+      win=window.open(href,'kunyu-flow-stage','popup=yes,width='+w+',height='+h+',left=0,top=0');
+    }catch(_){}
+    if(!win){scriptNotice('浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
+    try{win.focus?.();}catch(_){}
+    let tries=0;
+    const timer=setInterval(()=>{
+      tries++;
+      try{
+        if(win.closed){clearInterval(timer);return;}
+        const doc=win.document;
+        if(doc?.readyState==='complete'){
+          clearInterval(timer);
+          const el=doc.documentElement;
+          if(el&&!doc.fullscreenElement&&typeof el.requestFullscreen==='function'){
+            try{const p=el.requestFullscreen({navigationUI:'hide'});if(p?.catch)p.catch(()=>{});}catch(_){}
+          }
+        }
+      }catch(_){clearInterval(timer);}
+      if(tries>25)clearInterval(timer);
+    },150);
+  }
   async function beginAudience(event){
     if(busy||!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||active!=='audienceStart'||openGuard)return;
     let target;
@@ -1512,6 +1545,7 @@
     }
   }
   $('guideScriptReplay').onclick=()=>void replayLiveScript();
+  $('guideStageLink').onclick=openAudienceFullscreen;
   $('guideScriptAi').onclick=toggleAiPanel;
   $('guideScriptAiCancel').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
   $('guideScriptAiStop').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
@@ -1725,6 +1759,12 @@
     if(active!==nextAction){pending='';syncingSince=performance.now();}
     active=nextAction;
     show('guideRemote',active==='device'&&!busy&&!$('rbStageOpen')?.hidden);
+    const stageLink=$('guideStageLink');
+    if(stageLink){
+      const stageLinkOn=!full&&mode==='ready'&&separateOutput&&!!rundownId&&st.writable&&!foreignLiveMeeting();
+      show('guideStageLink',stageLinkOn);
+      if(stageLinkOn)stageLink.href=stageAudienceUrl();
+    }
     const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
       conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步，不会影响大屏。'}[localStatus];
     const checking=openingCheck?openingCheckCopy(openingCheck):null;
@@ -1891,11 +1931,20 @@
       '大屏已就绪，将使用已设置的会场收音并播报开场。':
       '大屏已就绪。本次仅播报，不收音。需要收音，请先到专业台设置。';
     const primary=$('guideNext');
-    busy=true;pending=intent?'大屏已准备好，正在开场…':'请确认开场方式。';recovery='';sync();
+    busy=true;pending=intent?'大屏已准备好，请确认开始。':'请确认开场方式。';recovery='';sync();
     let sent=false,cancelled=false;
     try{
-      if(!intent&&!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirm,'确认开始',{cancelLabel:'暂不开会'})){
-        cancelled=true;pending='';return;
+      if(intent){
+        clearTimeout(intent.timer);
+        intent.until=performance.now()+60000;
+        intent.deadline=Date.now()+60000;
+      }
+      const confirmDetail=intent?confirm+' 确认后开始播报；要修改当前文字请点「暂不开会」。':confirm;
+      if(!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirmDetail,'确认开始',{cancelLabel:'暂不开会'})){
+        cancelled=true;
+        if(intent)releaseAudience(intent,'已取消开场，可先修改当前文字；改好后点「开始会议」。');
+        else pending='';
+        return;
       }
       pending='正在确认开场，勿重复点击。';sync();
       await readOnly();
