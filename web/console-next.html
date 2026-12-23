@@ -2946,7 +2946,8 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
      }catch(_){}
    }
    const validWorkspace=workspace&&typeof workspace.plan==='string'&&Array.isArray(workspace.drafts);
-   if(validWorkspace)meetingWorkspaceKey=workspace.meetingWorkspaceKey||'';
+  const skipWorkspace=validWorkspace&&workspace.meetingWorkspaceKey&&params.get('remote')==='1'&&rehearsalOn();
+  if(validWorkspace&&!skipWorkspace)meetingWorkspaceKey=workspace.meetingWorkspaceKey||'';
    const restoreWorkspace=()=>{
      for(const entry of workspace.drafts)if(Array.isArray(entry)&&entry.length===2)drafts.set(...entry);
    };
@@ -2977,11 +2978,11 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
    };
    if(handoffRequest&&!handed)throw Error('没有收到节目单。请从议程彩排页点「交给正式编导台」');
    if(incoming||handed){const carried=params.get('rundown')||sessionStorage.getItem('kunyu.meeting-agenda.rundown')||'';setPlan(handed||incoming,true,carried);window.kunyuIncomingRun=true;}
-   else if(validWorkspace && !(workspace.meetingWorkspaceKey && params.get('remote')==='1' && rehearsalOn()))setPlan(workspace.plan,!!workspace.rundownId||core.importPlan(workspace.plan).some(c=>!c.id.startsWith('demo-')));
-   else{
-     const legacy=sessionStorage.getItem('kunyu.console.agenda')||sessionStorage.getItem('kunyu.demo.plan');
-     if(legacy&&!(validWorkspace&&workspace.meetingWorkspaceKey&&params.get('remote')==='1'&&rehearsalOn()))setPlan(legacy);
-   }
+  else if(validWorkspace && !skipWorkspace)setPlan(workspace.plan,!!workspace.rundownId||core.importPlan(workspace.plan).some(c=>!c.id.startsWith('demo-')));
+  else{
+    const legacy=sessionStorage.getItem('kunyu.console.agenda')||sessionStorage.getItem('kunyu.demo.plan');
+    if(legacy&&!skipWorkspace)setPlan(legacy);
+  }
    if(handoffRequest){sessionStorage.removeItem('kunyu.console.agenda');params.delete('agenda');params.delete('desk');
      try{history.replaceState(null,'',location.pathname+(params.toString()?'?'+params.toString():'')+location.hash)}catch(_){}}
    if(incoming)sessionStorage.removeItem('kunyu.demo.incoming');
