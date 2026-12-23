@@ -283,6 +283,11 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 /* In-page local screen replaces the planned preview in the cue column. */
 #guideDevice{display:block;margin:0 auto;width:100%;max-width:min(100%,700px)}
 #directorGuide .dg-stage:has(#guideDevice:not([hidden])) #guideSurface{display:none}
+#directorGuide .dg-stage-link{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;
+  margin-top:10px;min-height:44px;padding:0 12px;border:1px solid var(--kt-border);border-radius:9px;
+  color:var(--kt-text-2);background:transparent;font-size:var(--kt-fs-ui);font-weight:550;text-decoration:none}
+#directorGuide .dg-stage-link:hover{border-color:var(--kt-red-line);color:var(--kt-text-1);background:var(--kt-hover-bg)}
+@media(min-width:900px){#directorGuide .dg-stage{display:flex;flex-direction:column;align-items:stretch}}
 #guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;margin:0 0 6px;color:var(--kt-text-3);font-size:var(--kt-fs-ui)}
 #guideDeviceTools #localStageButton{margin:0;flex:none}
 #guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border);border-radius:var(--dg-radius);background:#111}
