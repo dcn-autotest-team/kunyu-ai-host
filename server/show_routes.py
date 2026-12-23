@@ -75,14 +75,8 @@ def _env_token() -> str:
 
 
 def _authorized(request: web.Request, ws: bool = False) -> bool:
-    token = _env_token()
-    if not token:
-        return True
-    if ws:
-        provided = request.query.get("token") or request.headers.get("X-Control-Token", "")
-    else:
-        provided = request.headers.get("X-Control-Token", "")
-    return hmac.compare_digest(str(provided), token)
+    from server.auth_middleware import token_matches
+    return token_matches(request, _env_token())
 
 
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})

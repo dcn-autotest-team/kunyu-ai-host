@@ -96,6 +96,8 @@ class SpeechFirstTest(unittest.TestCase):
         host._say_queue = queue.Queue()
         host._turn_id = 1
         host._speech_rewrite_cache = {}
+        host.current = 0
+        host.agenda = []
         host.speak("口语", display_text="原文")
         entry = host._say_queue.get_nowait()
         self.assertEqual(entry[0], "口语")

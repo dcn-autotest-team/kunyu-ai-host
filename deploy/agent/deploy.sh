@@ -14,9 +14,35 @@ COMPOSE=""
 log() { printf '%s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit "${2:-1}"; }
 
+parse_env_file() {
+  # Parse KEY=VALUE without executing shell metacharacters from .env.
+  local file="$1" line key val
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*# ]] && continue
+    line="${line#export }"
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key//[[:space:]]/}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    elif [[ "$val" =~ ^(.*[^[:space:]])[[:space:]]+#.*$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    else
+      val="${val%%[[:space:]]#*}"
+    fi
+    export "$key=$val"
+  done < "$file"
+}
+
 load_env() {
   [ -f "$ENV_FILE" ] || die "缺少 $ENV_FILE；先运行: $0 init" 2
-  set -a; . "$ENV_FILE"; set +a
+  parse_env_file "$ENV_FILE"
   STATE_DIR="${KUNYU_STATE_DIR:-/srv/kunyu}"
   MODELS_DIR="${KUNYU_MODELS_DIR:-/srv/kunyu/models}"
   LLM_MODELS_DIR="${KUNYU_LLM_MODELS_DIR:-/mnt/data1/models}"
@@ -49,7 +75,7 @@ preflight() {
   STATE_DIR="${KUNYU_STATE_DIR:-/srv/kunyu}"
   MODELS_DIR="${KUNYU_MODELS_DIR:-/srv/kunyu/models}"
   LLM_MODELS_DIR="${KUNYU_LLM_MODELS_DIR:-/mnt/data1/models}"
-  if [ -f "$ENV_FILE" ]; then set -a; . "$ENV_FILE"; set +a; fi
+  if [ -f "$ENV_FILE" ]; then parse_env_file "$ENV_FILE"; fi
   STATE_DIR="${KUNYU_STATE_DIR:-$STATE_DIR}"
   MODELS_DIR="${KUNYU_MODELS_DIR:-$MODELS_DIR}"
   LLM_MODELS_DIR="${KUNYU_LLM_MODELS_DIR:-$LLM_MODELS_DIR}"
@@ -172,7 +198,11 @@ for line in open(sys.argv[1], encoding='utf-8'):
 missing=[c["name"] for c in checks if c["status"]=="fail"]
 warnings=[c["name"] for c in checks if c["status"]=="warn"]
 print(json.dumps({"ok":not missing,"checks":checks,"missing":missing,"warnings":warnings},ensure_ascii=False))
-sys.exit(0 if not missing else 2)
+if missing:
+    sys.exit(3 if "docker" in missing else 2)
+if any(w.startswith("port:") for w in warnings):
+    sys.exit(4)
+sys.exit(0)
 PY
     rc=$?
     return "$rc"
@@ -180,7 +210,9 @@ PY
     awk -F'|' '{printf "%-42s %-4s %s\n",$1,$2,$3}' "$out"
     # Human mode must fail closed too; otherwise bootstrap would continue
     # after missing models/certs/images.
-    grep -q '|fail|' "$out" && return 2
+    if grep -q '|fail|' "$out"; then return 2; fi
+    if grep -qE '^port:[^|]*\|warn\|' "$out"; then return 4; fi
+    return 0
   fi
 }
 
@@ -286,6 +318,7 @@ verify() {
   else
     # 不把 voice 缺失算作端点失败：up 之后先 seed-voices 再 verify 是正常顺序。
     checks+="${checks:+,}{\"name\":\"voice\",\"voice\":\"$voice\",\"ok\":false,\"hint\":\"run seed-voices\"}"
+    failures=$((failures+1))
   fi
 
   # 音色库审计（只读）：种子期望 vs 8002 实际，缺哪个、还剩多少。
@@ -299,6 +332,7 @@ verify() {
     checks+="${checks:+,}{\"name\":\"voice_library\",\"ok\":true,\"audit\":$audit}"
   else
     checks+="${checks:+,}{\"name\":\"voice_library\",\"ok\":false,\"hint\":\"run deploy.sh seed-voices\"}"
+    failures=$((failures+1))
   fi
 
   local avatar="${KUNYU_AVATAR_ID:-wave_stage_man}"
@@ -306,6 +340,7 @@ verify() {
   local clips=0
   [ -d "$cache_dir" ] && clips=$(find -L "$cache_dir" -name meta.json 2>/dev/null | wc -l | tr -d ' ')
   checks+="${checks:+,}{\"name\":\"cache\",\"avatar\":\"$avatar\",\"clips\":${clips:-0},\"ok\":$([ "${clips:-0}" -ge 1 ] && echo true || echo false)}"
+  if [ "${clips:-0}" -lt 1 ]; then failures=$((failures+1)); fi
 
   local want_fps="${KUNYU_RENDER_FPS:-30}"
   local render_fps
@@ -315,6 +350,7 @@ verify() {
     checks+="${checks:+,}{\"name\":\"render_fps\",\"expected\":${want_fps},\"actual\":${render_fps},\"ok\":true}"
   else
     checks+="${checks:+,}{\"name\":\"render_fps\",\"expected\":${want_fps},\"actual\":${render_fps:-0},\"ok\":false,\"hint\":\"render MUSETALK_FPS 必须与 KUNYU_RENDER_FPS 一致\"}"
+    failures=$((failures+1))
   fi
 
   printf '{"ok":%s,"endpoints":[%s],"checks":[%s]}\n' "$([ "$failures" -eq 0 ] && echo true || echo false)" "$out" "$checks"
@@ -325,7 +361,11 @@ backup() {
   load_env
   mkdir -p "$STATE_DIR/backups"
   local f="$STATE_DIR/backups/kunyu-state-$(date +%Y%m%d-%H%M%S).tar.gz"
-  tar czf "$f" -C "$STATE_DIR" config.yaml certs data meeting_host 2>/dev/null || true
+  if ! ( umask 077; tar czf "$f" -C "$STATE_DIR" config.yaml certs data meeting_host ); then
+    rm -f "$f"
+    die "备份失败（tar 返回非零）" 1
+  fi
+  chmod 600 "$f"
   echo "$f"
 }
 
@@ -333,8 +373,33 @@ rollback() {
   local f="${1:?usage: deploy.sh rollback <tarball>}"
   [ -f "$f" ] || die "找不到 $f"
   load_env
-  tar xzf "$f" -C "$STATE_DIR"
+  # Validate archive before extracting: only state entries, no traversal/symlinks.
+  python3 - "$f" <<'PY' || die "归档校验失败，拒绝解包" 1
+import sys, tarfile
+allowed = {"config.yaml", "certs", "data", "meeting_host"}
+with tarfile.open(sys.argv[1], "r:gz") as tf:
+    for m in tf.getmembers():
+        name = m.name
+        parts = [p for p in name.split("/") if p not in ("", ".")]
+        if name.startswith("/") or any(p == ".." for p in parts):
+            raise SystemExit(f"invalid archive member: {name}")
+        if not parts or parts[0] not in allowed:
+            raise SystemExit(f"unexpected archive member: {name}")
+        if m.issym() or m.islnk() or m.isdev():
+            raise SystemExit(f"unsupported archive member: {name}")
+PY
+  local tmp
+  tmp="$(mktemp -d "$STATE_DIR/.rollback.XXXXXX")" || die "无法创建回滚临时目录" 1
+  local cleanup_tmp="rm -rf '$tmp'"
+  trap "$cleanup_tmp" RETURN
+  tar xzf "$f" -C "$tmp" || die "解包失败" 1
   detect_compose && compose_down || true
+  for item in config.yaml certs data meeting_host; do
+    if [ -e "$tmp/$item" ]; then
+      rm -rf "$STATE_DIR/$item"
+      mv "$tmp/$item" "$STATE_DIR/$item"
+    fi
+  done
   compose_up
 }
 
@@ -466,7 +531,13 @@ bootstrap() {
   init
   [ -n "$assets" ] && copy_assets "$assets"
   load_env
-  preflight --json || die "preflight 未通过；先补 missing 项" 2
+  local pcode=0
+  preflight --json || pcode=$?
+  if [ "$pcode" -ne 0 ]; then
+    if [ "$pcode" -ne 4 ] || [ "$allow" != "1" ]; then
+      die "preflight 未通过 (exit $pcode)；先补 missing 项" "$pcode"
+    fi
+  fi
   if [ "$allow" != "1" ]; then
     local busy=""
     for p in "${APP_PORT:-8010}" "${TTS_PORT:-8002}" "${LLM_PORT:-18010}" "${ASR_PORT:-18800}" "${RENDER_PORT:-18830}"; do

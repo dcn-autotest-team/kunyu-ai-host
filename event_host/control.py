@@ -450,8 +450,9 @@ async def _check_one(session, name, url):
 
 
 async def health():
-    """检查 8010/18830/8002/18800/18010 五个依赖；异常只记 false，不抛出。"""
+    """检查 8010/18830/8002/ASR/18010 五个依赖；异常只记 false，不抛出。"""
     targets = []
+    asr_fallback = None
     for name, env_name, default in HEALTH_TARGETS:
         url = os.getenv(env_name)
         if not url:
@@ -459,6 +460,16 @@ async def health():
                 url = os.getenv(alias)
                 if url:
                     break
+        if not url and name == "asr":
+            backend = (os.getenv("HOST_ASR_BACKEND") or "").strip().lower()
+            kuntai_url = (os.getenv("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/") + "/healthz"
+            if backend == "qwen3":
+                qwen_base = (os.getenv("HOST_QWEN_ASR_URL")
+                             or "http://127.0.0.1:8001").rstrip("/")
+                url = qwen_base + "/v1/models"
+                asr_fallback = kuntai_url
+            else:
+                url = kuntai_url
         targets.append((name, url or default))
     timeout = aiohttp.ClientTimeout(total=HEALTH_TIMEOUT_SECONDS)
     try:
@@ -466,6 +477,12 @@ async def health():
             checks = await asyncio.gather(
                 *[_check_one(session, name, url) for name, url in targets]
             )
+            if asr_fallback:
+                for idx, (name, _url) in enumerate(targets):
+                    if name == "asr" and not checks[idx]["ok"]:
+                        alt = await _check_one(session, "asr", asr_fallback)
+                        if alt["ok"]:
+                            checks[idx] = alt
     except Exception as exc:
         # 例如 ClientSession 创建失败；按全部失败上报，绝不 500
         logger.warning("[EVENT-HEALTH] probe session failed: error=%s",

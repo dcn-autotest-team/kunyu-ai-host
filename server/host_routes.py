@@ -1171,7 +1171,7 @@ async def public_minutes(request):
     except share_registry.ShareRegistryError as exc:
         logger.warning("[HOST] share registry visit failed: %s", exc)
         return _share_registry_unavailable("分享链接暂时不可用")
-    if not visit["allowed"]:
+    if not visit["allowed"] or visit.get("revoked"):
         return _share_error(
             "share_revoked", "链接已失效，请联系主持人重新获取", 410)
     return web.json_response({"ok": True, "code": 0, "data": {

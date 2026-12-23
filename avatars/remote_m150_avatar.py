@@ -1263,15 +1263,39 @@ class RemoteMuseAvatar(BaseAvatar):
                 elif step == steps - 1 and is_end:
                     ep["status"] = "end"
                 pcm = (np.clip(seg, -1, 1) * 32767.0).astype(np.int16)
+                backpressure_at = None
+                backpressure_timeout = False
                 while self._current(generation):
                     with self._playback_lock:
                         if not self._current(generation):
                             break
                         if self._push_speech_audio(pcm, ep) is not False:
+                            if backpressure_at is not None:
+                                gap = time.perf_counter() - backpressure_at
+                                if gap > AUDIO_STEP:
+                                    self._af_anchor_shift += gap
+                                    if clock_evt is not None:
+                                        clock_evt.shift = self._af_anchor_shift
+                                    logger.info(
+                                        "[RemoteM150] audio backpressure %.2fs -> "
+                                        "clock shift %.2fs", gap, self._af_anchor_shift)
                             self.record_audio_data(pcm)
                             self._af_pushed_steps = start_step + step + 1
                             break
+                    if backpressure_at is None:
+                        backpressure_at = time.perf_counter()
+                    elif time.perf_counter() - backpressure_at > 2.0:
+                        # No live track / persistent backpressure: never spin here
+                        # forever or let video keep advancing against stale audio.
+                        logger.warning("[RemoteM150] audio backpressure timeout; dropping rest of line")
+                        backpressure_timeout = True
+                        stale = True
+                        break
                     self._render_quit.wait(0.005)
+                if backpressure_timeout:
+                    self._queue_put(self._frame_queue,
+                                    ("sentence_end", None, None, generation), generation)
+                    self._af_open = False
                 if not self._current(generation):
                     stale = True
                     break
@@ -1401,8 +1425,14 @@ class RemoteMuseAvatar(BaseAvatar):
                 continue
             # 取片后立刻在锁内认领结果/占住渲染权；预取侧另有 50ms 队首
             # 静置窗口，保证本片请求先于下一片发往服务端。
-            claim_result, claim_wait = self._claim_prefetch(item)
-            self._fetch_one(item, claim_result, claim_wait)
+            try:
+                claim_result, claim_wait = self._claim_prefetch(item)
+                self._fetch_one(item, claim_result, claim_wait)
+            except Exception:
+                logger.exception("[RemoteM150] fetch loop item failed; continuing")
+                self._release_render(id(item))
+                self._queue_put(self._frame_queue,
+                                ("sentence_end", None, None, item[2]), item[2])
 
     def _peek_render_queue(self):
         """非破坏性读取队首；队列被替换成普通 Queue 时安全降级。"""
@@ -1538,11 +1568,11 @@ class RemoteMuseAvatar(BaseAvatar):
         """
         result = {}
         started = time.perf_counter()
-        body = _wav_bytes(render_samples, self.sample_rate)
         first_timeout = (timeout_read if timeout_read is not None
                          else REMOTE_TIMEOUT_READ)
         attempts = 2 if retry else 1
         try:
+            body = _wav_bytes(render_samples, self.sample_rate)
             for attempt in range(attempts):
                 if attempt and generation is not None and not self._current(generation):
                     break
@@ -1700,6 +1730,8 @@ class RemoteMuseAvatar(BaseAvatar):
                             timeout_read=REMOTE_TIMEOUT_READ_FIRST if is_start else None,
                             retry=is_start, generation=generation,
                         ))
+                    except Exception as exc:
+                        result["err"] = f"render failed: {exc}"
                     finally:
                         done.set()
 
@@ -1708,6 +1740,9 @@ class RemoteMuseAvatar(BaseAvatar):
                     while self._current(generation) and not done.wait(0.05):
                         pass
                     if not self._current(generation):
+                        # Let an immediately-failing aborted request release its
+                        # render slot before the caller (and tests) observes it.
+                        done.wait(0.5)
                         return
                 else:
                     logger.warning("[RemoteM150] prior render requests still in flight; audio-only fallback")

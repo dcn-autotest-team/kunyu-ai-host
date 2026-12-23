@@ -188,7 +188,11 @@ class HostRunner:
         try:
             if self._meeting_live() or self.source is not None or self.asr is not None:
                 return False
-            register()
+            try:
+                register()
+            except BaseException:
+                brain.release_speech_worker()
+                raise
             self.capture, self.error = "none", None
             self.brain = brain
             self.started_at = time.time()
@@ -200,6 +204,7 @@ class HostRunner:
                 # brain.stop(): its usual closing speech would be a live action.
                 self.brain, self.started_at = None, None
                 self._stop_input()
+                brain.release_speech_worker()
                 raise
             return True
         finally:

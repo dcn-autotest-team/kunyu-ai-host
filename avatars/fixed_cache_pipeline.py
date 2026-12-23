@@ -135,6 +135,7 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
         body["initial_codec_chunk_frames"] = initial_frames
 
     header_skip = 44                 # vllm-omni 流式 wav：44 字节头 + s16le 单声道
+    header_remaining = header_skip
     pending = bytearray()
     pcm24_parts = []
     total24 = 0
@@ -161,19 +162,26 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
 
     if not _wait_for_live_idle(cancel_event):
         raise PipelineCancelled("superseded")
+    cancelled = lambda: cancel_event is not None and cancel_event.is_set()
     with requests.post(f"{tts_server.rstrip('/')}/v1/audio/speech", json=body,
-                       stream=True, timeout=(5, timeout)) as resp:
+                      stream=True, timeout=(5, timeout)) as resp:
         resp.raise_for_status()
         for raw in resp.iter_content(chunk_size=None):
             if not raw:
                 continue
             pending.extend(raw)
-            if len(pending) <= header_skip:
+            if header_remaining:
+                drop = min(header_remaining, len(pending))
+                del pending[:drop]
+                header_remaining -= drop
+                if header_remaining or not pending:
+                    continue
+            usable = len(pending) // 2 * 2
+            if not usable:
                 continue
-            usable = (len(pending) - header_skip) // 2 * 2
-            payload = np.frombuffer(bytes(pending[header_skip:header_skip + usable]),
+            payload = np.frombuffer(bytes(pending[:usable]),
                                     dtype="<i2").astype(np.float32) / 32768.0
-            del pending[:header_skip + usable]
+            del pending[:usable]
             pcm24_parts.append(payload)
             total24 += payload.size
             if cancel_event is not None and cancel_event.is_set():
@@ -182,6 +190,8 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
                     (first_step24 if dispatched24 == 0 else step24) + min_tail24):
                 _slice_and_emit(dispatched24 + (first_step24 if dispatched24 == 0 else step24))
     if total24 > dispatched24:
+        if cancel_event is not None and cancel_event.is_set():
+            raise PipelineCancelled("superseded")
         _slice_and_emit(total24)
     full24 = np.concatenate(pcm24_parts) if pcm24_parts else np.zeros(0, np.float32)
     return resample(full24, SRC_SR)
@@ -243,11 +253,14 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
     workdir = tempfile.mkdtemp(prefix="fixed-cache-pipe-")
     futures = []           # [(start16, future_of_mp4_path)]
     chunk_times = []
-    tried = {"n": 0}
     urls = render_urls(render_url) or [render_url.rstrip("/")]
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
+    normal = False
+    cancelled = lambda: cancel_event is not None and cancel_event.is_set()
 
-    def _render_chunk(start16, end16, seg, ctx):
+    def _render_chunk(idx, start16, end16, seg, ctx):
+        if cancelled():
+            raise PipelineCancelled("superseded")
         hdr = chunk_headers(start16, ctx.size)
         body = pcm16_wav(np.concatenate([ctx, seg]) if ctx.size else seg)
         with _rr_lock:
@@ -256,57 +269,75 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
         t1 = time.perf_counter()
         r = requests.post(f"{url}/render", data=body, headers=hdr,
                           timeout=(5, 120))
+        if cancelled():
+            raise PipelineCancelled("superseded")
         if r.status_code != 200 or not r.content:
             raise RuntimeError(f"render HTTP {r.status_code}: {r.text[:160]}")
-        path = os.path.join(workdir, f"chunk{tried['n']:03d}.mp4")
-        tried["n"] += 1
+        path = os.path.join(workdir, f"chunk{idx:03d}.mp4")
         with open(path, "wb") as fh:
             fh.write(r.content)
         chunk_times.append(round(time.perf_counter() - t1, 2))
         return path
 
     def on_chunk(start16, end16, seg, ctx):
-        futures.append((start16, pool.submit(_render_chunk, start16, end16, seg, ctx)))
+        idx = len(futures)
+        futures.append((start16, pool.submit(
+            _render_chunk, idx, start16, end16, seg, ctx)))
 
     try:
         audio16k = stream_tts_16k(text, tts_server, voice, language, task_type,
                                   initial_frames, timeout, on_chunk=on_chunk,
                                   chunk_sec=chunk_sec, cancel_event=cancel_event)
-    except PipelineCancelled:
-        pool.shutdown(wait=False, cancel_futures=True)
+        if cancelled():
+            raise PipelineCancelled("superseded")
+        t_tts = time.perf_counter() - t0
+        mp4_path = os.path.join(workdir, "final.mp4")
+        stats = {"render_urls": len(urls), "tts_and_dispatch_s": round(t_tts, 2),
+                 "chunks": len(futures),
+                 "chunk_render_s": chunk_times, "audio_sec": round(audio16k.size / SAMPLE_RATE, 2)}
+        try:
+            paths = [f.result() for _, f in sorted(futures, key=lambda x: x[0])]
+            if cancelled():
+                raise PipelineCancelled("superseded")
+            concat_chunks(paths, audio16k, mp4_path)
+            stats["pipelined"] = True
+            stats["concat_s"] = round(time.perf_counter() - t0 - t_tts, 2)
+            stats["total_s"] = round(time.perf_counter() - t0, 2)
+        except PipelineCancelled:
+            raise
+        except Exception as exc:                       # 任何分片问题 → 整段兜底（不重跑 TTS）
+            if cancelled():
+                raise PipelineCancelled("superseded")
+            stats["pipelined"] = False
+            stats["fallback"] = str(exc)[:200]
+            fallback_ok = False
+            last_err = ""
+            for url in urls or [render_url.rstrip("/")]:
+                if cancelled():
+                    raise PipelineCancelled("superseded")
+                r = requests.post(f"{url}/render", data=pcm16_wav(audio16k),
+                                  headers={"Content-Type": "application/octet-stream"},
+                                  timeout=(5, 120))
+                if r.status_code == 200 and r.content:
+                    with open(mp4_path, "wb") as fh:
+                        fh.write(r.content)
+                    fallback_ok = True
+                    break
+                last_err = f"render fallback HTTP {r.status_code}: {r.text[:160]}"
+            if not fallback_ok:
+                raise RuntimeError(last_err or "render fallback failed")
+            stats["total_s"] = round(time.perf_counter() - t0, 2)
+        pool.shutdown(wait=True)
+        with open(mp4_path, "rb") as fh:
+            mp4 = fh.read()
+        normal = True
+        return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
+    finally:
+        try:
+            pool.shutdown(wait=normal, cancel_futures=not normal)
+        except Exception:
+            pass
         shutil.rmtree(workdir, ignore_errors=True)
-        raise
-    t_tts = time.perf_counter() - t0
-    mp4_path = os.path.join(workdir, "final.mp4")
-    stats = {"render_urls": len(urls), "tts_and_dispatch_s": round(t_tts, 2),
-             "chunks": len(futures),
-             "chunk_render_s": chunk_times, "audio_sec": round(audio16k.size / SAMPLE_RATE, 2)}
-    try:
-        paths = [f.result() for _, f in sorted(futures, key=lambda x: x[0])]
-        concat_chunks(paths, audio16k, mp4_path)
-        stats["pipelined"] = True
-        stats["concat_s"] = round(time.perf_counter() - t0 - t_tts, 2)
-        stats["total_s"] = round(time.perf_counter() - t0, 2)
-    except PipelineCancelled:
-        pool.shutdown(wait=False, cancel_futures=True)
-        shutil.rmtree(workdir, ignore_errors=True)
-        raise
-    except Exception as exc:                       # 任何分片问题 → 整段兜底（不重跑 TTS）
-        stats["pipelined"] = False
-        stats["fallback"] = str(exc)[:200]
-        r = requests.post(f"{render_url.rstrip('/')}/render", data=pcm16_wav(audio16k),
-                          headers={"Content-Type": "application/octet-stream"},
-                          timeout=(5, 120))
-        if r.status_code != 200 or not r.content:
-            raise RuntimeError(f"render fallback HTTP {r.status_code}: {r.text[:160]}")
-        with open(mp4_path, "wb") as fh:
-            fh.write(r.content)
-        stats["total_s"] = round(time.perf_counter() - t0, 2)
-    pool.shutdown(wait=True)
-    with open(mp4_path, "rb") as fh:
-        mp4 = fh.read()
-    shutil.rmtree(workdir, ignore_errors=True)
-    return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
 
 
 def _sentence_audio(part, tts_server, voice, language, task_type, initial_frames,
@@ -343,6 +374,7 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
     step = max(1, int(chunk_sec * SAMPLE_RATE))
     ctxn = max(0, int(CONTEXT_SEC * SAMPLE_RATE))
     min_tail = max(1, int(MIN_TAIL_SEC * SAMPLE_RATE))
+    cancelled = lambda: cancel_event is not None and cancel_event.is_set()
     pool = ThreadPoolExecutor(max_workers=max(1, RENDER_WORKERS))
     lock = threading.Condition()
     results = {}
@@ -350,8 +382,11 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
     counter = {"n": 0, "rr": 0}
     rendered = []
     urls = render_urls(render_url) or [render_url.rstrip("/")]
+    normal = False
 
     def _render(start16, seg, ctx):
+        if cancelled():
+            raise PipelineCancelled("superseded")
         body = pcm16_wav(np.concatenate([ctx, seg]) if ctx.size else seg)
         with lock:
             url = urls[counter["rr"] % len(urls)]
@@ -359,6 +394,8 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
         t1 = time.perf_counter()
         r = requests.post(f"{url}/render", data=body,
                           headers=chunk_headers(start16, ctx.size), timeout=(5, 120))
+        if cancelled():
+            raise PipelineCancelled("superseded")
         if r.status_code != 200 or not r.content:
             raise RuntimeError(f"render HTTP {r.status_code}: {r.text[:160]}")
         with lock:
@@ -391,10 +428,14 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
         for next_i in range(len(parts)):
             with lock:
                 while next_i not in results:
+                    if cancelled():
+                        raise PipelineCancelled("superseded")
                     lock.wait(0.5)
                 got = results.pop(next_i)
             if isinstance(got, Exception):
                 raise got
+            if cancelled():
+                raise PipelineCancelled("superseded")
             audio_parts.append(got)
             buffered = np.concatenate([buffered, got]) if buffered.size else got
             # Hold back MIN_TAIL_SEC so the final render request never gets a
@@ -414,43 +455,62 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
             futs = [tts_pool.submit(_synth, i, p) for i, p in enumerate(parts)]
             _dispatcher()
             for f in futs:
+                if cancelled():
+                    raise PipelineCancelled("superseded")
                 f.result()
-    except PipelineCancelled:
-        pool.shutdown(wait=False, cancel_futures=True)
-        shutil.rmtree(workdir, ignore_errors=True)
-        raise
+        if cancelled():
+            raise PipelineCancelled("superseded")
 
-    audio16k = np.concatenate(audio_parts) if audio_parts else np.zeros(0, dtype=np.float32)
-    t_tts = time.perf_counter() - t0
-    mp4_path = os.path.join(workdir, "final.mp4")
-    stats = {"split_workers": workers, "render_urls": len(urls),
-             "parts": [len(p) for p in parts],
-             "tts_and_dispatch_s": round(t_tts, 2), "chunks": len(rendered),
-             "chunk_render_s": chunk_times,
-             "audio_sec": round(audio16k.size / SAMPLE_RATE, 2)}
-    try:
-        paths = [f.result() for f in rendered]
-        concat_chunks(paths, audio16k, mp4_path)
-        stats["pipelined"] = True
-        stats["total_s"] = round(time.perf_counter() - t0, 2)
-    except PipelineCancelled:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        stats["pipelined"] = False
-        stats["fallback"] = str(exc)[:200]
-        r = requests.post(f"{render_url.rstrip('/')}/render", data=pcm16_wav(audio16k),
-                          headers={"Content-Type": "application/octet-stream"},
-                          timeout=(5, 120))
-        if r.status_code != 200 or not r.content:
-            raise RuntimeError(f"render fallback HTTP {r.status_code}: {r.text[:160]}")
-        with open(mp4_path, "wb") as fh:
-            fh.write(r.content)
-        stats["total_s"] = round(time.perf_counter() - t0, 2)
-    pool.shutdown(wait=True)
-    with open(mp4_path, "rb") as fh:
-        mp4 = fh.read()
-    shutil.rmtree(workdir, ignore_errors=True)
-    return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
+        audio16k = np.concatenate(audio_parts) if audio_parts else np.zeros(0, dtype=np.float32)
+        t_tts = time.perf_counter() - t0
+        mp4_path = os.path.join(workdir, "final.mp4")
+        stats = {"split_workers": workers, "render_urls": len(urls),
+                 "parts": [len(p) for p in parts],
+                 "tts_and_dispatch_s": round(t_tts, 2), "chunks": len(rendered),
+                 "chunk_render_s": chunk_times,
+                 "audio_sec": round(audio16k.size / SAMPLE_RATE, 2)}
+        try:
+            paths = [f.result() for f in rendered]
+            if cancelled():
+                raise PipelineCancelled("superseded")
+            concat_chunks(paths, audio16k, mp4_path)
+            stats["pipelined"] = True
+            stats["total_s"] = round(time.perf_counter() - t0, 2)
+        except PipelineCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if cancelled():
+                raise PipelineCancelled("superseded")
+            stats["pipelined"] = False
+            stats["fallback"] = str(exc)[:200]
+            fallback_ok = False
+            last_err = ""
+            for url in urls or [render_url.rstrip("/")]:
+                if cancelled():
+                    raise PipelineCancelled("superseded")
+                r = requests.post(f"{url}/render", data=pcm16_wav(audio16k),
+                                  headers={"Content-Type": "application/octet-stream"},
+                                  timeout=(5, 120))
+                if r.status_code == 200 and r.content:
+                    with open(mp4_path, "wb") as fh:
+                        fh.write(r.content)
+                    fallback_ok = True
+                    break
+                last_err = f"render fallback HTTP {r.status_code}: {r.text[:160]}"
+            if not fallback_ok:
+                raise RuntimeError(last_err or "render fallback failed")
+            stats["total_s"] = round(time.perf_counter() - t0, 2)
+        pool.shutdown(wait=True)
+        with open(mp4_path, "rb") as fh:
+            mp4 = fh.read()
+        normal = True
+        return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
+    finally:
+        try:
+            pool.shutdown(wait=normal, cancel_futures=not normal)
+        except Exception:
+            pass
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 def synthesize_audio_split(text: str, *, tts_server: str, voice: str,
@@ -487,7 +547,11 @@ def synthesize_audio_split(text: str, *, tts_server: str, voice: str,
     with ThreadPoolExecutor(max_workers=min(max(1, workers), len(parts))) as pool:
         futs = [pool.submit(_synth, i, p) for i, p in enumerate(parts)]
         for f in futs:
+            if cancel_event is not None and cancel_event.is_set():
+                raise PipelineCancelled("superseded")
             f.result()
+    if cancel_event is not None and cancel_event.is_set():
+        raise PipelineCancelled("superseded")
     for item in results:
         if isinstance(item, Exception):
             raise item

@@ -109,6 +109,16 @@ MANAGED_PREFIXES = (
     "tests/baseline/",
 )
 
+# A PR must not be able to rewrite the harness/baseline that gates itself.
+PROTECTED_GATE_PREFIXES = (
+    "scripts/optimization_gate.py",
+    "scripts/bench_baseline.py",
+    "scripts/rules_gate.py",
+    "scripts/agent_text_gate.py",
+    "scripts/ci.sh",
+    "tests/baseline/",
+)
+
 FIVE_GATE_LABEL = [
     "dry-run",
     "unit-only",
@@ -317,6 +327,13 @@ def touches_managed(paths: list[str]) -> bool:
             if p == prefix or p.startswith(prefix):
                 return True
     return False
+
+
+def protected_gate_changes(paths: list[str]) -> list[str]:
+    """Return changed paths that would let a PR alter its own gate evidence."""
+    return sorted(p for p in paths
+                  if any(p == prefix or p.startswith(prefix)
+                         for prefix in PROTECTED_GATE_PREFIXES))
 
 
 def parse_hhmm(text: str) -> int:
@@ -752,6 +769,15 @@ class Gates:
                          "" if rc == 0 else "agent_text_gate 报硬违规，见日志")
         return rc == 0
 
+    def rules_gate(self, prefix: str) -> bool:
+        rc, log_path = self._run(
+            [PYTHON, str(self.integ.path / "scripts/rules_gate.py")],
+            cwd=self.integ.path, timeout=180, log_name=f"{prefix}-rules-gate.log")
+        status = "PASS" if rc == 0 else "FAIL"
+        self.report.gate(f"rules-gate({prefix})", status, str(log_path),
+                         "" if rc == 0 else "rules_gate 报硬违规，见日志")
+        return rc == 0
+
     def fast(self, prefix: str, managed: bool) -> bool:
         ok = True
         r = self._gate(f"{prefix}-dry", ["--dry-run"], name="dry-run")
@@ -759,6 +785,7 @@ class Gates:
         r = self._gate(f"{prefix}-unit", ["--unit-only"], name="unit-only")
         ok &= r["status"] in ("PASS", "SKIP")
         ok &= self.text_gate(prefix, refs_only=True)
+        ok &= self.rules_gate(prefix)
         if FULL_UNIT_PER_PR:
             u = self.full_unittest(f"{prefix}-full-unittest")
             ok &= u["status"] == "PASS"
@@ -932,6 +959,7 @@ class Gates:
             ok &= r["status"] in ("PASS", "SKIP")
         ok &= self.e2e_pair(f"{self.out_root.name}-rel")
         ok &= self.text_gate(f"{self.out_root.name}-rel", refs_only=False)
+        ok &= self.rules_gate(f"{self.out_root.name}-rel")
         ok &= self.full_unittest(f"{self.out_root.name}-release-unittest")["status"] == "PASS"
         ok &= self.speech()
         ok &= self.ui()
@@ -1146,6 +1174,15 @@ class Agent:
                 {"ref": key, "sha": cand["sha"], "result": "FAIL", "note": note})
             return
         managed = touches_managed(changed)
+        protected = protected_gate_changes(changed)
+        if protected:
+            self.integ.rollback_to(pre)
+            reason = "protected gate files changed: " + ", ".join(protected)
+            blocked[key] = {"sha": cand["sha"], "reason": reason, "at": iso()}
+            self.report.data["merges"].append(
+                {"ref": key, "sha": cand["sha"], "result": "FAIL", "note": reason})
+            self.log.warning("rejected %s: %s", key, reason)
+            return
         prefix = f"PR-{slugify(key)}-{now_local():%Y%m%d_%H%M%S}"
         passed = self.gates.fast(prefix, managed)
         if passed:
@@ -1257,6 +1294,11 @@ class Agent:
     def _deploy(self, version: str, previous: str, rev_range: str, pre_head: str,
                 rollback_version: str) -> None:
         rel = self.report.data["release"]
+        dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+        if dirty:
+            self.report.finish("FAIL", "working tree dirty before deploy",
+                               "commit or stash concurrent edits first")
+            return
         today = f"{now_local():%Y%m%d}"
         notes_rel = Path("deploy") / "docs" / f"RELEASE-{version.lstrip('v')}-{today}.md"
         notes_path = ROOT / notes_rel
@@ -1307,16 +1349,21 @@ class Agent:
         tag = git("tag", "-a", version, "-m", f"Kunyu release {version}")
         if tag.returncode != 0:
             self._rollback_local(pre_head, rollback_version, version,
-                                 "tag exists/failed", restart=False)
+                                 "tag exists/failed", restart=False, delete_tag=False)
             return
 
-        # 4) 重启 + 健康检查
+        # 4) 重启 + 健康检查（统一走 restart_gate 空闲判据与共享锁）
         self.log.info("restart %s for %s", SERVICE, version)
-        subprocess.run(["systemctl", "restart", SERVICE], check=False)
+        gate = restart_gate.apply(source="release-agent", reason=f"release {version}",
+                                  force=getattr(self, "force_release", False),
+                                  log_path=STATE_DIR / "restarts.jsonl")
+        if gate.get("status") != "ok":
+            self._rollback_local(
+                pre_head, rollback_version, version,
+                f"restart {gate.get('status')}: {gate.get('reason') or 'failed'}",
+                restart=(gate.get("status") != "deferred"))
+            return
         healthy = wait_healthy(240)
-        restart_gate.record(source="release-agent", reason=f"release {version}",
-                            ok=healthy, head=_integration_head(),
-                            log_path=STATE_DIR / "restarts.jsonl")
         if not healthy:
             self._rollback_local(pre_head, rollback_version, version,
                                  "health check failed after restart")
@@ -1359,18 +1406,24 @@ class Agent:
         return copied
 
     def _rollback_local(self, pre_head: str, previous: str, version: str,
-                        reason: str, restart: bool = True) -> None:
+                        reason: str, restart: bool = True,
+                        delete_tag: bool = True) -> None:
         self.log.error("rollback to %s: %s", pre_head, reason)
         git("reset", "--hard", pre_head)
-        git("tag", "-d", version)
+        if delete_tag:
+            git("tag", "-d", version)
         (ROOT / "VERSION").write_text(previous + "\n", encoding="utf-8")
         ok = True
         if restart:
-            subprocess.run(["systemctl", "restart", SERVICE], check=False)
-            ok = wait_healthy(240)
-        restart_gate.record(source="release-agent",
-                            reason=f"rollback {previous}: {reason}",
-                            ok=ok, log_path=STATE_DIR / "restarts.jsonl")
+            result = restart_gate.apply(
+                source="release-agent",
+                reason=f"rollback {previous}: {reason}",
+                log_path=STATE_DIR / "restarts.jsonl")
+            ok = result.get("status") == "ok"
+        else:
+            restart_gate.record(source="release-agent",
+                                reason=f"rollback {previous}: {reason}",
+                                ok=ok, log_path=STATE_DIR / "restarts.jsonl")
         self.report.finish("FAIL", f"{reason}; rolled back to {previous}",
                            "rollback healthy" if ok else "rollback health check FAILED")
 

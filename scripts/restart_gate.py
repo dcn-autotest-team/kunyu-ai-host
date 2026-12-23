@@ -126,8 +126,10 @@ def busy_reason(*, api_fn=None, gates=None, base: str = "", ps_args=None):
         lines = subprocess.run(
             ps_args or ["ps", "-eo", "args="],
             capture_output=True, text=True, timeout=10).stdout.splitlines()
-    except Exception:
-        return None  # cannot enumerate: don't invent a blocker
+    except Exception as exc:
+        # Cannot confirm whether a gate is running: fail closed instead of
+        # treating the stage as idle.
+        return f"gate process list unavailable: {type(exc).__name__}"
     for line in lines:
         if gates.search(line) and "git_sync.py" not in line and "restart_gate.py" not in line:
             return "gate running: " + line.strip()[:80]

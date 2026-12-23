@@ -100,13 +100,33 @@ def _env_token() -> str:
 
 def _request_token(request: web.Request) -> str:
     """优先取 X-Control-Token 头；其次 ?token=；再次服务端回写的会话 cookie。"""
-    header = request.headers.get("X-Control-Token")
+    headers = getattr(request, "headers", None) or {}
+    header = headers.get("X-Control-Token")
     if header:
         return header
-    query_token = request.query.get("token", "")
+    query = getattr(request, "query", None) or {}
+    query_token = query.get("token", "")
     if query_token:
         return query_token
-    return request.cookies.get(COOKIE_NAME, "") or ""
+    cookies = getattr(request, "cookies", None) or {}
+    return cookies.get(COOKIE_NAME, "") or ""
+
+
+def token_matches(request: web.Request, configured: str) -> bool:
+    if not configured:
+        return True
+    provided = _request_token(request)
+    return bool(provided) and hmac.compare_digest(str(provided), configured)
+
+
+def is_authorized(request: web.Request, ws: bool = False) -> bool:
+    """Single control-token check shared by the middleware and route guards.
+
+    Accepts the same three carriers everywhere: X-Control-Token header,
+    ``?token=`` query (including WebSocket handshakes) and the HttpOnly cookie
+    written back by :func:`control_auth_middleware`.
+    """
+    return token_matches(request, _env_token())
 
 
 def _is_public_path(path: str, method: str) -> bool:

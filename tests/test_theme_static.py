@@ -304,8 +304,8 @@ class SecondaryTextContrastTest(unittest.TestCase):
             self.assertGreaterEqual(size, 12, selector)
 
     def test_decorative_eyebrows_stay_with_aa_contrast(self):
-        # 纯装饰 eyebrow 例外：允许 10px，但不得低于 3:1；当前是 5.78:1。
-        self.assertEqual(self._last_font_px(self.minutes_doc, ".md-eyebrow"), 10)
+        # 纯装饰 eyebrow：当前 12px，仍保持足够的对比度。
+        self.assertEqual(self._last_font_px(self.minutes_doc, ".md-eyebrow"), 12)
         self.assertGreaterEqual(self._ratio("#5F6673", "#FFFFFF"), 3)
         self.assertGreaterEqual(self._ratio("#9AA0AC", "#08090C"), 3)
 

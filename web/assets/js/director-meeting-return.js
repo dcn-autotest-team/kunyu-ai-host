@@ -7,7 +7,7 @@
  const sessionId=(()=>{const v=params.get('session')||'';return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v)?v:'';})();
  const saveButton=document.getElementById('saveMeetingPlan');
  let current=null, dirty=null, reading=false, saving=false, generation=0, editTarget=null, conflict=false;
- let blocked=false, lastRead=0, handoff=null, initialSettled=false;
+ let blocked=false, lastRead=0, handoff=null, initialSettled=false, readPromise=null;
  const message=text=>{const label=document.getElementById('meetingPlanStatus');label.textContent=text;label.hidden=!text;};
  const snapshot=()=>!blocked&&current&&({key:current.meeting_key,version:current.version});
  const keyOk=record=>record && typeof record.meeting_key==='string' && !!record.meeting_key &&
@@ -40,73 +40,91 @@
     receivePlan(canonical,{identity:record.rundown_id,selected,serverRestore:true});
     paintRundown(state);note('已恢复本场节目单，播出未变');
  }
- async function read() {
-   if(reading||saving||document.hidden||!client.state||Date.now()-lastRead<1800)return;
+ async function read(force=false) {
+   if(saving||document.hidden||!client.state)return false;
+   if(reading){
+     if(readPromise){try{await readPromise;}catch(_){}}
+     return !reading&&!document.hidden&&!!client.state;
+   }
+   if(!force&&Date.now()-lastRead<1800)return false;
    lastRead=Date.now();
    reading=true;
    const own=generation;
+   let stale=false;
+   const run=(async()=>{
+     try{
+       const next=await client.getMeetingSession();
+       if(own!==generation||saving){stale=true;return;}
+       blocked=false;message('');
+       if(next!==null && !keyOk(next))throw Error('会议记录不完整');
+       if(next && sessionId && next.rundown_id!==sessionId){
+         // 显式 session 会话只认自己的 rundown；别的会议正在跑时不接管、不覆盖本场草稿。
+         blocked=true;message('当前有另一场会议在进行，请先结束它再开始本场。');
+         if(current&&current.meeting_key!==next.meeting_key){current=null;meetingWorkspaceKey='';}
+         return;
+       }
+       if(!next) {
+         if(!current && meetingWorkspaceKey)message('原会议已结束或未开始');
+         // An old write target must never attach itself to the next meeting.
+         if(current){conflict=true;dirty=null;rundownProblem='原会议已结束，请重新打开编导台';paintRundown();}
+         current=null;return;
+       }
+       const changed=current && current.meeting_key!==next.meeting_key;
+       if(changed && (dirty||dialog.open)){
+         conflict=true;rundownProblem='已切换会议，请先保留本地修改再重新打开编导台';paintRundown();return;
+       }
+       // An ordinary disconnect can lose the response AFTER the PUT commits. The
+       // protected read may acknowledge only that exact record, never replay a save or TAKE.
+       if(dirty?.unconfirmed && !dialog.open && confirms(next,dirty)){
+         current=next;meetingWorkspaceKey=next.meeting_key;dirty=null;conflict=false;
+         note('本场节目单已同步，未切播','stage');return;
+       }
+       if(dirty||dialog.open){
+         if((dirty&&!same(dirty.target,next))||(editTarget&&!same(editTarget,next))){conflict=true;message('服务器节目单已变化，勿覆盖其他修改');}
+         return;
+       }
+       if(current?.meeting_key===next.meeting_key && current?.version===next.version && current.rundown_id===next.rundown_id)return;
+       if(next.plan)rendered(next);
+       else if(changed||meetingWorkspaceKey && meetingWorkspaceKey!==next.meeting_key){
+         rundownProblem='本场尚未关联节目单，请重新编辑或交接';paintRundown();
+       }
+       current=next;meetingWorkspaceKey=next.meeting_key;
+       if(!dirty)conflict=false;
+       if(handoff && !next.plan && !dirty && !conflict){
+         dirty={...handoff,target:snapshot()};message('节目单尚未保存到本场');
+       }
+       handoff=null;
+     }catch(error){
+       // A deployment without this protected endpoint keeps working in local/private draft mode.
+       blocked=true;
+       if(error.status===401||error.status===403)message('未获准读取本场节目单，播出未变');
+       else if(error.status!==404)message('未能同步节目单，播出未变');
+     }finally{
+       reading=false;update();
+       if(!initialSettled){
+         initialSettled=true;
+         document.dispatchEvent(new Event('kunyu:meeting-session-ready'));
+       }
+     }
+   })();
+   readPromise=run;
    try{
-     const next=await client.getMeetingSession();
-     if(own!==generation||saving)return;
-     blocked=false;message('');
-     if(next!==null && !keyOk(next))throw Error('会议记录不完整');
-     if(next && sessionId && next.rundown_id!==sessionId){
-       // 显式 session 会话只认自己的 rundown；别的会议正在跑时不接管、不覆盖本场草稿。
-       blocked=true;message('当前有另一场会议在进行，请先结束它再开始本场。');
-       if(current&&current.meeting_key!==next.meeting_key){current=null;meetingWorkspaceKey='';}
-       return;
-     }
-     if(!next) {
-       if(!current && meetingWorkspaceKey)message('原会议已结束或未开始');
-       // An old write target must never attach itself to the next meeting.
-       if(current){conflict=true;dirty=null;rundownProblem='原会议已结束，请重新打开编导台';paintRundown();}
-       current=null;return;
-     }
-     const changed=current && current.meeting_key!==next.meeting_key;
-     if(changed && (dirty||dialog.open)){
-       conflict=true;rundownProblem='已切换会议，请先保留本地修改再重新打开编导台';paintRundown();return;
-     }
-     // An ordinary disconnect can lose the response AFTER the PUT commits. The
-     // protected read may acknowledge only that exact record, never replay a save or TAKE.
-     if(dirty?.unconfirmed && !dialog.open && confirms(next,dirty)){
-       current=next;meetingWorkspaceKey=next.meeting_key;dirty=null;conflict=false;
-       note('本场节目单已同步，未切播','stage');return;
-     }
-     if(dirty||dialog.open){
-       if((dirty&&!same(dirty.target,next))||(editTarget&&!same(editTarget,next))){conflict=true;message('服务器节目单已变化，勿覆盖其他修改');}
-       return;
-     }
-     if(current?.meeting_key===next.meeting_key && current?.version===next.version && current.rundown_id===next.rundown_id)return;
-     if(next.plan)rendered(next);
-     else if(changed||meetingWorkspaceKey && meetingWorkspaceKey!==next.meeting_key){
-       rundownProblem='本场尚未关联节目单，请重新编辑或交接';paintRundown();
-     }
-     current=next;meetingWorkspaceKey=next.meeting_key;
-     if(!dirty)conflict=false;
-     if(handoff && !next.plan && !dirty && !conflict){
-       dirty={...handoff,target:snapshot()};message('节目单尚未保存到本场');
-     }
-     handoff=null;
-   }catch(error){
-     // A deployment without this protected endpoint keeps working in local/private draft mode.
-     blocked=true;
-     if(error.status===401||error.status===403)message('未获准读取本场节目单，播出未变');
-     else if(error.status!==404)message('未能同步节目单，播出未变');
+     await run;
+     return !stale&&!blocked&&!document.hidden&&!!client.state;
    }finally{
-     reading=false;update();
-     if(!initialSettled){
-       initialSettled=true;
-       document.dispatchEvent(new Event('kunyu:meeting-session-ready'));
-     }
+     if(readPromise===run)readPromise=null;
    }
  }
  async function prepareSave() {
-   if(saving||conflict||(dirty&&!dirty.unconfirmed))return false;
-   if(dirty?.unconfirmed||blocked){
-     if(dirty?.unconfirmed){dirty=null;editTarget=null;}
-     blocked=false;lastRead=0;
-     await read();
-     if(blocked||conflict||dirty)return false;
+   if(saving||document.hidden||!client.state)return false;
+   if(reading&&readPromise){try{await readPromise;}catch(_){}}
+   if(dirty?.unconfirmed||conflict||blocked||(dirty&&!dirty.unconfirmed)){
+     // A failed 403/409 save or a stale write target must not deadlock future
+     // saves: discard the local write target and force a real reconciliation
+     // read instead of relying on the throttled 6s poll.
+     dirty=null;editTarget=null;conflict=false;blocked=false;lastRead=0;
+     const ok=await read(true);
+     if(!ok||blocked||conflict)return false;
    }
    return true;
  }

@@ -296,12 +296,28 @@ class LLMPool:
 
         last_exc: BaseException | None = None
         tried = []
-        for ep in self.order():
+        order = self.order()
+        for idx, ep in enumerate(order):
             tried.append(ep.name)
             try:
                 resp = self._call_one(ep, messages=messages, timeout=budget, **kwargs)
             except BaseException as exc:  # noqa: BLE001 - classified below
                 if not self._retryable(exc):
+                    # A fatal 4xx on the preferred healthy endpoint still
+                    # surfaces immediately (misconfigured model/key), but if
+                    # we are already failing over and the only remaining
+                    # endpoints are circuit-open last resorts, try them before
+                    # giving up so a stale model alias on one endpoint does
+                    # not hide a recovered primary.
+                    later_open = any(
+                        not later.available(self._clock())
+                        for later in order[idx + 1:])
+                    if later_open:
+                        self._log.error(
+                            "[LLM] %s rejected the request (%s); probing "
+                            "circuit-open endpoint(s)", ep.name, _short(exc))
+                        last_exc = exc
+                        continue
                     self._log.error("[LLM] %s rejected the request (%s); not failing over",
                                     ep.name, _short(exc))
                     raise

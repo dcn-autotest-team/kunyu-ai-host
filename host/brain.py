@@ -1132,13 +1132,17 @@ class MeetingHost:
         except Exception:
             logger.exception("[HOST] minutes ingest failed:")
 
-    def _minutes_flush(self, reason, agenda_index=None, agenda_title=None, wait=False):
+    def _minutes_flush(self, reason, agenda_index=None, agenda_title=None, wait=False,
+                       timeout=None):
         engine = getattr(self, "minutes_engine", None)
         if not engine:
             return
         try:
-            engine.flush_item(reason=reason, agenda_index=agenda_index,
-                              agenda_title=agenda_title, wait=wait)
+            kwargs = {"reason": reason, "agenda_index": agenda_index,
+                      "agenda_title": agenda_title, "wait": wait}
+            if timeout is not None:
+                kwargs["timeout"] = timeout
+            return engine.flush_item(**kwargs)
         except Exception:
             logger.exception("[HOST] minutes flush failed:")
 
@@ -1193,6 +1197,10 @@ class MeetingHost:
 
     def _can_dispatch(self, generation, kind):
         with self._lock:
+            if self.state == "closed":
+                return False
+            if self.state == "closing" and kind != "closing":
+                return False
             return (self._permits_generation(generation, kind) and
                     (not self._muted or kind in ("manual", "closing")))
 
@@ -2097,15 +2105,17 @@ class MeetingHost:
             # line; do not write minutes while it is still playing. ~4 chars/s
             # plus 10s headroom, capped at 120s. Default meetings keep 30s.
             timeout = max(timeout, min(120.0, len(closing) / 4.0 + 10.0))
-        # Long-batch minutes: start the final extraction while the closing
-        # line is playing, so "结束并出纪要" does not wait for it afterwards.
+        # Long-batch minutes: final extraction must land before the closing
+        # line is chosen, otherwise the spoken counts disagree with the minutes
+        # written right afterwards. Wait for the flushing barrier (bounded so a
+        # stuck LLM cannot hold the closing line forever).
         engine = getattr(self, "minutes_engine", None)
         if engine is not None and hasattr(engine, "flush_item") and self.agenda:
             index = self.current
             if not 0 <= index < len(self.agenda):
                 index = len(self.agenda) - 1
             self._minutes_flush("closing", index, self.agenda[index]["title"],
-                                wait=False)
+                                wait=not closing, timeout=5.0 if not closing else None)
         self.speak(
             closing or self._closing_line(),
             kind="closing",
@@ -2145,13 +2155,13 @@ class MeetingHost:
         with self._finalize_lock:
             if self._close_finalized:
                 return
-            self._close_finalized = True
             with self._lock:
                 self.closed_at = datetime.now().isoformat(timespec="seconds")
             self.write_minutes()
             with self._lock:
                 self.state = "closed"
                 self._closing = False
+                self._close_finalized = True
             # A closed snapshot can never be resumed; keep it for audit and
             # stop the writer so no later periodic write can resurrect it.
             self.snapshot_state()

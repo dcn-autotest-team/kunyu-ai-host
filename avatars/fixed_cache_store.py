@@ -182,6 +182,8 @@ class ClipStore:
         if not base.is_dir():
             return counts
         for meta_path in base.glob("*/meta.json"):
+            if meta_path.parent.name.startswith("."):
+                continue
             try:
                 meta = ClipMeta.from_dict(json.loads(meta_path.read_text("utf-8")))
             except Exception:
@@ -348,9 +350,11 @@ class ClipStore:
         if not base.is_dir():
             return
         for avatar_dir in base.iterdir():
-            if not avatar_dir.is_dir():
+            if not avatar_dir.is_dir() or avatar_dir.name.startswith("."):
                 continue
             for d in avatar_dir.iterdir():
+                if d.name.startswith("."):
+                    continue
                 if d.is_dir() and (d / "meta.json").is_file():
                     yield d
 

@@ -118,34 +118,63 @@ class RateLimiter:
         cutoff = now - seconds
         return sum(1 for stamp in bucket if stamp > cutoff)
 
-    def consume(self, key) -> int:
-        """记一次翻译请求；允许返回 0，超限返回 ``retry_after_seconds``。
+    def _retry_after_locked(self, bucket, now):
+        minute = self._count_since(bucket, now, WINDOW_MINUTE_SEC)
+        hour = len(bucket)
+        if minute < self.per_minute and hour < self.per_hour:
+            return 0
+        retry = 0
+        if minute >= self.per_minute:
+            oldest = bucket[-self.per_minute]
+            retry = max(retry, int(math.ceil(
+                WINDOW_MINUTE_SEC - (now - oldest))))
+        if hour >= self.per_hour:
+            oldest = bucket[-self.per_hour]
+            retry = max(retry, int(math.ceil(
+                WINDOW_HOUR_SEC - (now - oldest))))
+        return max(1, retry)
 
-        超限时**不**把本次请求写进窗口（失败请求不占配额），只累加
-        ``limited_total``。返回值至少 1 秒。
+    def reserve(self, key):
+        """先预占一次翻译配额；返回 ``(retry_after, stamp)``。
+
+        允许时 stamp 是本次占用的时间戳，完成翻译后若确认全命中缓存可
+        :meth:`refund` 退还；超限时不占窗口只累计 ``limited_total``。
         """
         now = self.clock()
         with self._lock:
             bucket = self._bucket(key)
             while bucket and bucket[0] <= now - WINDOW_HOUR_SEC:
                 bucket.popleft()
-            minute = self._count_since(bucket, now, WINDOW_MINUTE_SEC)
-            hour = len(bucket)
-            if minute >= self.per_minute or hour >= self.per_hour:
-                retry = 0
-                if minute >= self.per_minute:
-                    oldest = bucket[-self.per_minute]
-                    retry = max(retry, int(math.ceil(
-                        WINDOW_MINUTE_SEC - (now - oldest))))
-                if hour >= self.per_hour:
-                    oldest = bucket[-self.per_hour]
-                    retry = max(retry, int(math.ceil(
-                        WINDOW_HOUR_SEC - (now - oldest))))
+            retry = self._retry_after_locked(bucket, now)
+            if retry > 0:
                 self.limited_total += 1
-                return max(1, retry)
+                return retry, None
             bucket.append(now)
             self.misses_total += 1
-            return 0
+            return 0, now
+
+    def refund(self, key, stamp) -> None:
+        """退还一次未产生上游成本的预占（全缓存命中 / 无可翻译单元）。"""
+        if stamp is None:
+            return
+        with self._lock:
+            bucket = self._events.get(key)
+            if bucket:
+                try:
+                    bucket.remove(stamp)
+                except ValueError:
+                    if bucket:
+                        bucket.pop()
+            self.misses_total = max(0, self.misses_total - 1)
+
+    def consume(self, key) -> int:
+        """记一次翻译请求；允许返回 0，超限返回 ``retry_after_seconds``。
+
+        超限时**不**把本次请求写进窗口（失败请求不占配额），只累加
+        ``limited_total``。返回值至少 1 秒。
+        """
+        retry, _stamp = self.reserve(key)
+        return retry
 
     def note_cache_hit(self) -> None:
         """全部命中缓存的请求：只累加观测计数，不占分钟/小时配额。"""
@@ -236,6 +265,33 @@ def _lang_payload(payload: dict, report: dict, lang: str) -> web.Response:
         headers=LANG_HEADERS)
 
 
+def _all_units_cached(engine, markdown, lang, meeting_id):
+    """True/False when the engine can answer from cache only; None if unknown.
+
+    ``None`` keeps injectable test engines / custom translators on the legacy
+    post-translation accounting path.
+    """
+    peek = getattr(engine, "peek_cached", None)
+    if not callable(peek):
+        return None
+    try:
+        _units, allowed, _paragraphs = minutes_lang_routes._allowed_units(markdown)
+    except Exception:
+        return None
+    if not allowed:
+        return True
+    for unit in allowed:
+        try:
+            hit = peek(unit.body, lang, meeting_id=meeting_id or None)
+        except Exception:
+            return None
+        if not isinstance(hit, dict) or hit.get("translation_unavailable"):
+            return False
+        if not str(hit.get("translation") or "").strip():
+            return False
+    return True
+
+
 @web.middleware
 async def public_minutes_lang_middleware(request, handler):
     if request.method != "GET" or "lang" not in request.query:
@@ -268,29 +324,49 @@ async def public_minutes_lang_middleware(request, handler):
     meeting = data.get("meeting") if isinstance(data.get("meeting"), dict) else {}
     meeting_id = str(meeting.get("id") or "").strip()
     engine = minutes_lang_routes._engine(request)
+    limiter = _limiter(request)
+    token = request.match_info.get("token", "")
+    limit_key = "%s\x00%s" % (token, meeting_id)
     if lang == "zh":
         report = _zero_report(data["markdown"])
-    else:
-        report = await minutes_lang_routes._translate_markdown(
-            data["markdown"], lang, meeting_id or None, engine)
+        return _lang_payload(payload, report, lang)
 
-    limiter = _limiter(request)
+    # Production Translator supports a cache-only peek: when every unit is
+    # already cached we can skip quota entirely (cache hits are free), and
+    # when any unit would call the LLM we must reserve quota BEFORE translating.
+    probe = _all_units_cached(engine, data["markdown"], lang, meeting_id or None)
+    reservation = None
+    if probe is False:
+        retry, reservation = limiter.reserve(limit_key)
+        if retry > 0:
+            logger.warning(
+                "[PUBLIC-MINUTES-LANG] 429 meeting=%s lang=%s retry_after=%ss (before translate)",
+                meeting_id or "-", lang, retry)
+            return _rate_limited(retry)
+    report = await minutes_lang_routes._translate_markdown(
+        data["markdown"], lang, meeting_id or None, engine)
     attempted = int(report.get("attempted") or 0)
     cached = int(report.get("cached") or 0)
     if attempted and cached >= attempted:
         # 全部命中缓存：零上游翻译成本，不计入分钟/小时配额。
+        if reservation is not None:
+            limiter.refund(limit_key, reservation)
         limiter.note_cache_hit()
         logger.info(
             "[PUBLIC-MINUTES-LANG] cache hit meeting=%s lang=%s units=%s total=%s",
             meeting_id or "-", lang, attempted, limiter.cache_hits_total)
     elif attempted:
-        token = request.match_info.get("token", "")
-        retry = limiter.consume("%s\x00%s" % (token, meeting_id))
-        if retry > 0:
-            logger.warning(
-                "[PUBLIC-MINUTES-LANG] 429 meeting=%s lang=%s retry_after=%ss",
-                meeting_id or "-", lang, retry)
-            return _rate_limited(retry)
+        if probe is None:
+            # Unknown/injected engines without peek keep the old post-check
+            # contract; the production Translator always takes the paths above.
+            retry = limiter.consume(limit_key)
+            if retry > 0:
+                logger.warning(
+                    "[PUBLIC-MINUTES-LANG] 429 meeting=%s lang=%s retry_after=%ss",
+                    meeting_id or "-", lang, retry)
+                return _rate_limited(retry)
+    elif reservation is not None:
+        limiter.refund(limit_key, reservation)
     return _lang_payload(payload, report, lang)
 
 

@@ -75,15 +75,8 @@ def _env_token() -> str:
 
 
 def _authorized(request: web.Request, ws: bool = False) -> bool:
-    token = _env_token()
-    if not token:
-        return True
-    provided = ""
-    if ws:
-        provided = request.query.get("token") or request.headers.get("X-Control-Token", "")
-    else:
-        provided = request.headers.get("X-Control-Token", "")
-    return hmac.compare_digest(str(provided), token)
+    from server.auth_middleware import token_matches
+    return token_matches(request, _env_token())
 
 
 def _no_store(payload: dict, status: int = 200) -> web.Response:

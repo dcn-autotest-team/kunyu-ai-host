@@ -61,7 +61,7 @@ class RealtimeASR:
     async def _main(self):
         key = get_api_key()
         uri = f"{WS_URL}?access_token={quote(key, safe='')}"
-        async with websockets.connect(uri, max_size=None) as ws:
+        async with websockets.connect(uri, max_size=None, open_timeout=10) as ws:
             self._ws = ws
             await ws.send(json.dumps({
                 "event": "task_start",
@@ -70,6 +70,7 @@ class RealtimeASR:
                 "transcription_setting": {"recognize_mode": "auto"},
             }))
             finished_cleanly = False
+            failed = False
             async for msg in ws:
                 if self._stop.is_set():
                     break
@@ -91,10 +92,13 @@ class RealtimeASR:
                         if self.on_final:
                             self.on_final(text)
                 elif event == "task_failed":
+                    failed = True
                     self.error = (data.get("base_resp") or {}).get("status_msg", "task failed")
                     logger.warning("SenseTime VAD ASR task failed: %s", self.error)
+                    self._ready.set()
                     if self.on_error:
                         self.on_error(self.error)
+                    break
                 elif event == "task_finished":
                     finished_cleanly = True
                     break
@@ -103,7 +107,7 @@ class RealtimeASR:
             # A socket closed by the peer or the network mid-meeting must reach
             # failover now; otherwise every later PCM frame is dropped silently
             # and the host simply stops hearing the room.
-            if not finished_cleanly and not self._stop.is_set():
+            if not finished_cleanly and not failed and not self._stop.is_set():
                 self.error = self.error or "SenseTime ASR connection closed"
                 logger.warning("SenseTime VAD ASR connection closed")
                 if self.on_error:

@@ -183,6 +183,10 @@ def run(dry_run: bool, force: bool) -> int:
     target = git("rev-parse", f"refs/remotes/{REMOTE}/{BRANCH}").stdout.strip()
     current = head()
     if target == current:
+        if dry_run:
+            print(f"up to date at {current[:10]} (dry-run; queued restart untouched)",
+                  flush=True)
+            return 0
         # A new branch only queues a request; this tick is the gatekeeper that
         # applies it when the single predicate says the stage is idle.
         applied = restart_gate.consume()

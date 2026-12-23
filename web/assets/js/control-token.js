@@ -25,14 +25,17 @@
   }
 
   function currentToken() {
+    var stored = storedToken();
     var fromUrl = urlToken();
     if (fromUrl) {
-      // 首次通过 ?token= 打开时记住，之后同源其它页面（host/manage/index）
-      // 无需再手动输入；令牌仍只存本机 localStorage。
-      try { localStorage.setItem(KEY, fromUrl); } catch (e) { /* 隐私模式 */ }
-      return fromUrl;
+      if (!stored) {
+        // 首次通过 ?token= 打开且本地无令牌时才记住；已有令牌不被旧书签覆盖。
+        try { localStorage.setItem(KEY, fromUrl); } catch (e) { /* 隐私模式 */ }
+        return fromUrl;
+      }
+      return stored;
     }
-    return storedToken();
+    return stored;
   }
 
   function isProtected(url) {
@@ -48,8 +51,9 @@
   }
 
   function withToken(url, opts) {
+    if (!isProtected(url)) return opts;
     var token = currentToken();
-    if (!token || !isProtected(url)) return opts;
+    if (!token) return opts;
     var next = Object.assign({}, opts || {});
     var headers = new Headers(next.headers || {});
     if (!headers.has('X-Control-Token')) headers.set('X-Control-Token', token);

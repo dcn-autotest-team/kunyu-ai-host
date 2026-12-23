@@ -75,7 +75,9 @@ class CaptionStaticTest(unittest.TestCase):
         self.assertIn('aria-hidden="true"', tag.group(0))
 
     def test_caption_font_size_fixed_and_no_balance(self):
-        self.assertIn("clamp(24px, 2.2vw, 40px)", self.html)
+        self.assertIn("font-size: clamp(15px, 1.25vw, 19px)", self.html)
+        self.assertIn("#stage:fullscreen .stage-caption { font-size: clamp(18px, 1.65vw, 30px); }",
+                      self.html)
         self.assertNotIn("text-wrap: balance", self.html)
         # 旧的逐像素缩字逻辑和 class 不应再被调用
         self.assertNotIn("fitStageCaption(", self.html)

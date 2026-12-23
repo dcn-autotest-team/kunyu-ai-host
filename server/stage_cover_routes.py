@@ -22,6 +22,7 @@ from utils.storage import data_root
 MAX_SLIDES = 6
 MAX_BYTES = 8 * 1024 * 1024
 MAX_SIDE = 1920
+MAX_PIXELS = 24_000_000
 _ID_RE = re.compile(r"^[0-9a-f]{32}\.webp$")
 _BUILTINS = {f"builtin-{n}": f"/assets/templates/stage-covers/cover-{n}.webp" for n in (1, 2, 3)}
 _URL_PREFIX = "/api/stage/covers/file/"
@@ -100,10 +101,15 @@ async def serve_cover(request: web.Request) -> web.StreamResponse:
 def _normalize(data: bytes) -> bytes:
     try:
         image = Image.open(io.BytesIO(data))
+        width, height = image.size
+        if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
+            raise ValueError("图片像素过大，请上传不超过 2400 万像素的画面")
         image.load()
+    except ValueError:
+        raise
     except Exception:  # noqa: BLE001 - 任何解码失败都按无效文件处理
         raise ValueError("图片无法解码，请上传 JPG、PNG 或 WebP")
-    if image.width < 640 or image.height < 360:
+    if width < 640 or height < 360:
         raise ValueError("图片太小，请上传至少 640×360 的画面")
     image = image.convert("RGB")
     if image.width > MAX_SIDE:
@@ -122,11 +128,17 @@ async def upload_cover(request: web.Request) -> web.Response:
         field = await reader.next()
     if field is None:
         return _json({"code": 1, "msg": "没有收到图片文件"}, 400)
-    data = await field.read(decode=False)
+    chunks = bytearray()
+    while True:
+        chunk = await field.read_chunk(1024 * 1024)
+        if not chunk:
+            break
+        chunks.extend(chunk)
+        if len(chunks) > MAX_BYTES:
+            return _json({"code": 1, "msg": "图片超过 8 MiB"}, 413)
+    data = bytes(chunks)
     if not data:
         return _json({"code": 1, "msg": "图片是空文件"}, 400)
-    if len(data) > MAX_BYTES:
-        return _json({"code": 1, "msg": "图片超过 8 MiB"}, 413)
     try:
         normalized = await asyncio.get_running_loop().run_in_executor(None, _normalize, data)
     except ValueError as exc:

@@ -97,6 +97,13 @@ class FakeEngine:
                 "lang": lang, "translation_unavailable": False,
                 "cached": self.cached, "reason": ""}
 
+    def peek_cached(self, text, lang, *, meeting_id=None):
+        if not self.cached or self.fail:
+            return None
+        return {"original": text, "translation": f"[{lang}] {text}",
+                "lang": lang, "translation_unavailable": False,
+                "cached": True, "reason": ""}
+
 
 class FailingLLM:
     def __init__(self):
@@ -299,8 +306,11 @@ class PublicMinutesLangTestCase(_Base):
                 self.assertEqual(resp.status, 200)
         self.assertEqual(self.limiter.usage(self._key(token))["minute"], 10)
 
+        before_calls = len(self.engine.calls)
         limited = await self.get(f"/api/public/minutes/{token}?lang=en")
         self.assertEqual(limited.status, 429)
+        # Over-quota cache-miss must be rejected BEFORE calling the translator.
+        self.assertEqual(len(self.engine.calls), before_calls)
         body = await limited.json()
         self.assertEqual(body["code"], "rate_limited")
         retry = body["retry_after_seconds"]

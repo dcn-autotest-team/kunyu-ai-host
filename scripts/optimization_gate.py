@@ -2111,6 +2111,19 @@ def _classify_unit_result(rc: int, output: str, ran: int | None) -> tuple[str, s
         return "PASS", ""
     if ("unittest.loader._FailedTest" in output
             and re.search(r"ModuleNotFoundError|ImportError", output)):
+        # Missing optional third-party dependency/service may be SKIP, but an
+        # import error in a repository package is a real regression and must
+        # fail the gate instead of letting a broken PR pass.
+        repo_pkg = (ROOT / "host").exists() and (
+            "host|server|tts|avatars|utils|scripts|tests|event_host|"
+            "meeting_host|streamout|capture_app")
+        if repo_pkg and re.search(
+                r"(?:No module named ['\"]?(?:%s)(?:[.'\"]|$)|"
+                r"cannot import name .* from ['\"]?(?:%s)(?:[.'\"]|$)|"
+                r"from ['\"]?(?:%s)(?:[.'\"]|$))" % (
+                    repo_pkg, repo_pkg, repo_pkg),
+                output):
+            return "FAIL", "repository import failed"
         return "SKIP", "missing dependency or service"
     return "FAIL", (output.strip().splitlines() or ["unknown failure"])[-1]
 

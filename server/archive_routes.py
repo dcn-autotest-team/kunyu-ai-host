@@ -441,6 +441,17 @@ def _has_pdf(path: Path) -> bool:
         return False
 
 
+def _sanitize_pdf_html(text: str) -> str:
+    """Drop active/remote elements that pandoc may emit from markdown."""
+    text = re.sub(
+        r"(?is)<(script|iframe|object|embed|link|img|video|audio|source)\b[^>]*>.*?</\1\s*>",
+        "", text)
+    text = re.sub(
+        r"(?is)<(script|iframe|object|embed|link|img|video|audio|source)\b[^>]*/?>",
+        "", text)
+    return text
+
+
 def _render_pdf(md_path: Path, out_path: Path, capability) -> tuple:
     """minutes.md → minutes.pdf；返回 (是否成功, 内部失败原因)。
 
@@ -453,20 +464,29 @@ def _render_pdf(md_path: Path, out_path: Path, capability) -> tuple:
         if engine in _CHROMIUM_ENGINES:
             html_path = out_path.with_suffix(".html")
             proc = subprocess.run(
-                [pandoc, str(md_path), "-t", "html5", "--standalone",
-                 "-o", str(html_path)],
+                [pandoc, str(md_path), "-f", "markdown-raw_html-raw_tex",
+                 "-t", "html5", "--standalone", "-o", str(html_path)],
                 capture_output=True, text=True, timeout=_PDF_TIMEOUT,
             )
             if proc.returncode != 0 or not html_path.is_file():
                 return False, _tool_error("pandoc html5", proc)
-            proc = subprocess.run(
-                [engine_path, "--headless", "--disable-gpu", "--no-sandbox",
-                 f"--print-to-pdf={out_path}", html_path.as_uri()],
-                capture_output=True, text=True, timeout=_PDF_TIMEOUT,
-            )
+            html_path.write_text(
+                _sanitize_pdf_html(html_path.read_text(encoding="utf-8", errors="replace")),
+                encoding="utf-8")
+            with tempfile.TemporaryDirectory(prefix="archive-chromium-") as profile:
+                proc = subprocess.run(
+                    [engine_path, "--headless", "--disable-gpu", "--no-sandbox",
+                     "--disable-javascript", "--disable-background-networking",
+                     "--disable-component-update", "--disable-sync",
+                     "--disable-default-apps", "--disable-extensions",
+                     "--no-first-run", f"--user-data-dir={profile}",
+                     f"--print-to-pdf={out_path}", html_path.as_uri()],
+                    capture_output=True, text=True, timeout=_PDF_TIMEOUT,
+                )
         else:
             proc = subprocess.run(
-                [pandoc, str(md_path), "-o", str(out_path), "--standalone",
+                [pandoc, str(md_path), "-f", "markdown-raw_html-raw_tex",
+                 "-o", str(out_path), "--standalone",
                  f"--pdf-engine={engine}"],
                 capture_output=True, text=True, timeout=_PDF_TIMEOUT,
             )

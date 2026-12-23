@@ -114,15 +114,24 @@ class SenseTimeTTS(BaseTTS):
         if sr != self.sample_rate:
             stream = resampy.resample(stream, sr_orig=sr, sr_new=self.sample_rate)
 
-        streamlen = stream.shape[0]
+        total = int(stream.shape[0])
         idx = 0
-        while streamlen >= self.chunk and self.state == State.RUNNING:
+        frames = 0
+        while idx < total and self.state == State.RUNNING:
+            piece = stream[idx:idx + self.chunk]
+            if piece.shape[0] < self.chunk:
+                piece = np.pad(piece, (0, self.chunk - piece.shape[0]))
+            idx += self.chunk
+            is_first, is_last = frames == 0, idx >= total
             eventpoint = {}
-            streamlen -= self.chunk
-            if idx == 0:
+            if is_first:
                 eventpoint = {"status": "start", "text": caption_text(text, textevent)}
-            elif streamlen < self.chunk:
+            elif is_last:
                 eventpoint = {"status": "end", "text": caption_text(text, textevent)}
             eventpoint.update(**textevent)
-            self.parent.put_audio_frame(stream[idx:idx + self.chunk], eventpoint)
-            idx += self.chunk
+            self.parent.put_audio_frame(piece, eventpoint)
+            frames += 1
+        if frames == 1 and self.state == State.RUNNING:
+            self.parent.put_audio_frame(
+                np.zeros(self.chunk, dtype=np.float32),
+                {"status": "end", "text": caption_text(text, textevent), **textevent})

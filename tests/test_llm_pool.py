@@ -65,7 +65,7 @@ class PoolHarness:
                 Endpoint("primary", "http://127.0.0.1:18010/v1", "qwen4-35b",
                          max_failures=max_failures, cooldown=cooldown),
                 Endpoint("secondary", "http://127.0.0.1:3425/v1",
-                         "npu/deepseek-v41-flash-1017-w4a8",
+                         "npu/deepseek-v41-flash-1214-w4a8",
                          max_failures=max_failures, cooldown=cooldown),
             ],
             client_factory=self._client_factory,
@@ -102,7 +102,7 @@ class LLMPoolTest(unittest.TestCase):
         h.fail_next("primary", Boom("connection refused"))
         resp = h.pool.create(messages=[{"role": "user", "content": "hi"}], timeout=20)
         self.assertEqual(resp["endpoint"], "secondary")
-        self.assertEqual(resp["model"], "npu/deepseek-v41-flash-1017-w4a8")
+        self.assertEqual(resp["model"], "npu/deepseek-v41-flash-1214-w4a8")
 
     def test_breaker_opens_after_max_failures_then_skips_endpoint(self):
         h = PoolHarness(max_failures=2)
@@ -214,6 +214,7 @@ class LLMPoolTest(unittest.TestCase):
             self.assertEqual(eps[0].base_url, "http://127.0.0.1:18010/v1")
             self.assertEqual(eps[0].model, "qwen4-35b")
             self.assertEqual(eps[1].base_url, "http://127.0.0.1:3425/v1")
+            self.assertEqual(eps[1].model, "npu/deepseek-v41-flash-1214-w4a8")
         finally:
             for key, value in saved.items():
                 if value is None:

@@ -9,6 +9,7 @@
 import importlib.util
 import pathlib
 import unittest
+from unittest import mock
 
 _PATH = pathlib.Path(__file__).resolve().parents[1] / "avatars" / "fixed_cache_pipeline.py"
 _spec = importlib.util.spec_from_file_location("fixed_cache_pipeline", _PATH)
@@ -70,6 +71,36 @@ class WavTest(unittest.TestCase):
         self.assertEqual(len(raw), 44 + 16000 * 2)
         self.assertEqual(raw[:4], b"RIFF")
         self.assertEqual(raw[8:12], b"WAVE")
+
+
+@unittest.skipUnless(HAVE_NUMPY, "numpy missing")
+class StreamHeaderTest(unittest.TestCase):
+    def test_multi_chunk_stream_keeps_all_pcm_samples(self):
+        import numpy as np
+        pcm = (np.sin(np.arange(2400) * 0.1) * 12000).astype("<i2").tobytes()
+        wav = b"RIFF" + b"\x00" * 40 + pcm
+
+        class Resp:
+            def __init__(self, chunks):
+                self.chunks = chunks
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def raise_for_status(self): pass
+            def iter_content(self, chunk_size=None):
+                yield from self.chunks
+
+        with mock.patch.object(fp, "_wait_for_live_idle", return_value=True):
+            with mock.patch("requests.post", lambda *a, **k: Resp([wav])):
+                single = fp.stream_tts_16k(
+                    "测试", "http://x", "v", "Chinese", "Base", 12, 10.0)
+            with mock.patch("requests.post",
+                            lambda *a, **k: Resp([wav[:2500], wav[2500:4000], wav[4000:]])):
+                multi = fp.stream_tts_16k(
+                    "测试", "http://x", "v", "Chinese", "Base", 12, 10.0)
+        expected = round((len(pcm) // 2) * 16000 / 24000)
+        self.assertEqual(single.size, expected)
+        self.assertEqual(multi.size, expected)
+        self.assertTrue(np.array_equal(single, multi))
 
 
 if __name__ == "__main__":

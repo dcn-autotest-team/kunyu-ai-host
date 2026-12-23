@@ -380,11 +380,39 @@ class Translator:
             result["reason"] = "internal_error: %s" % type(exc).__name__
         result["elapsed_ms"] = round((self._clock() - started) * 1000.0, 1)
         with self._lock:
-            self._cache[key] = dict(result)
-            while len(self._cache) > self.cache_size:
-                self._cache.popitem(last=False)
+            # Failures (timeout/busy/circuit_open/meeting_cap) are transient:
+            # caching them would pin the same line to the failure until LRU
+            # eviction, so retry must still reach _run().
+            if not result.get("translation_unavailable"):
+                self._cache[key] = dict(result)
+                while len(self._cache) > self.cache_size:
+                    self._cache.popitem(last=False)
             self._inflight.pop(key, None).set()
         return _display(result, raw)
+
+    def peek_cached(self, text, lang, *, meeting_id: Optional[str] = None):
+        """Return a cached successful translation without touching the LLM."""
+        try:
+            raw = str(text or "").strip()
+            original = _clean_text(raw)
+            if not original or len(original) > MAX_TEXT_CHARS or not self.enabled:
+                return None
+            target = canonical_lang(lang)
+            meeting = str(meeting_id or vocab.active_meeting() or "").strip()[:MAX_MEETING_CHARS]
+            terms = self._load_terms(meeting or None)
+            version = _vocab_version(terms)
+            key = _cache_key(original, target, version)
+            with self._lock:
+                hit = self._cache.get(key)
+                if hit is None:
+                    return None
+                self._cache.move_to_end(key)
+                result = dict(hit)
+            result["cached"] = True
+            result["elapsed_ms"] = 0.0
+            return _display(result, raw)
+        except Exception:
+            return None
 
     def clear_cache(self) -> int:
         with self._lock:

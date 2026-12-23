@@ -268,7 +268,16 @@ class KuntaiASR:
             data={"hotwords": hotwords} if hotwords else None,
             timeout=(2, 10),
         )
-        data = resp.json()
+        status = getattr(resp, "status_code", 200)
+        if status != 200:
+            detail = str(getattr(resp, "text", "") or "")[:160]
+            raise RuntimeError(f"ASR HTTP {status}: {detail}")
+        try:
+            data = resp.json()
+        except Exception as exc:
+            raise RuntimeError(f"ASR invalid JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise RuntimeError("ASR invalid payload")
         return _fix_name((data.get("text") or "").strip())
 
     def _deliver(self, text: str) -> bool:

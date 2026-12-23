@@ -1486,18 +1486,31 @@
     $('guideNextAiStyles').append(b);
   }
   const prewarmInFlight=new Map();
+  const prewarmControllers=new Map();
+  function abortPrewarm(kind){
+    for(const [key,entry] of prewarmControllers){
+      if(kind&&!key.startsWith(kind+'\n'))continue;
+      clearTimeout(entry.timer);
+      try{entry.ctrl.abort();}catch(_){}
+      prewarmControllers.delete(key);
+      prewarmInFlight.delete(key);
+    }
+  }
   function prewarmLine(kind,text){
     const value=String(text||'').trim();
     if(!value)return Promise.resolve(false);
     const key=kind+'\n'+value;
     if(prewarmInFlight.has(key))return prewarmInFlight.get(key);
+    const ctrl=new AbortController();
+    const timer=setTimeout(()=>{try{ctrl.abort();}catch(_){}},200000);
+    prewarmControllers.set(key,{ctrl,timer});
     const job=(async()=>{
       try{
         const headers={'Content-Type':'application/json'};
         try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
         const resp=await fetch(new URL('api/show/fixed-cache/line',location.href),{method:'POST',
           credentials:'same-origin',mode:'same-origin',redirect:'error',headers,
-          signal:AbortSignal.timeout(200000),body:JSON.stringify({kind,text:value})});
+          signal:ctrl.signal,body:JSON.stringify({kind,text:value})});
         if(!resp.ok)return false;
         const data=await resp.json();
         const status=data?.data?.status;
@@ -1506,7 +1519,12 @@
     })();
     prewarmInFlight.set(key,job);
     // Recheck the server cache after completion: voice and presenter can change.
-    void job.then(()=>{prewarmInFlight.delete(key);},()=>{prewarmInFlight.delete(key);});
+    const cleanup=()=>{
+      const entry=prewarmControllers.get(key);
+      if(entry&&entry.ctrl===ctrl){clearTimeout(entry.timer);prewarmControllers.delete(key);}
+      if(prewarmInFlight.get(key)===job)prewarmInFlight.delete(key);
+    };
+    void job.then(cleanup,cleanup);
     return job;
   }
   let scriptNoticeTimer=0,pendingNextEdit=null,nextAiController=null;
@@ -1989,6 +2007,7 @@
   let pointerPress=null,keyPress=null,nextPrewarmTimer=0,nextPrepToken=0;
   function scheduleNextPrewarm(delay){
     clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
+    abortPrewarm('advance');
     const text=String($('guideNextInput')?.value||'').trim();
     if(!text)return;
     nextPrewarmTimer=setTimeout(()=>{
@@ -2002,6 +2021,7 @@
     const dialog=$('guideNextDialog');
     if(!next||!dialog)return false;
     nextPrepToken++;
+    abortPrewarm('advance');
     pendingNextEdit={cue:next};
     $('guideNextTitle').textContent='下一步：'+(next.title||'未命名环节');
     if(nextAiController)nextAiController.abort();
@@ -2020,6 +2040,7 @@
   function closeNextPrep(){
     nextPrepToken++;
     clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
+    abortPrewarm('advance');
     if(nextAiController)nextAiController.abort();
     nextAiController=null;
     pendingNextEdit=null;
@@ -2039,7 +2060,7 @@
     buttons.forEach(b=>{b.disabled=true;b.setAttribute('aria-busy',String(b.dataset.nextAi===style));});
     if(confirm)confirm.disabled=true;
     status.textContent='正在'+(source?'改写':'生成')+'（'+spec.label+'）…';
-    let timedOut=false;
+    let timedOut=false,phase='fetch';
     const deadline=setTimeout(()=>{timedOut=true;ctrl.abort();},35000);
     try{
       const headers={'Content-Type':'application/json'};
@@ -2048,13 +2069,24 @@
         credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:ctrl.signal,
         body:JSON.stringify({field:'speech',mode:source?'polish':'generate',cue:title||'主持台词',text:source,brief:spec.brief})});
       if(nextAiController!==ctrl)return;
+      const contentType=String(resp.headers?.get?.('content-type')||'').toLowerCase();
       if(resp.status!==200){
+        let serverMessage='';
+        try{
+          if(contentType.includes('application/json')){
+            const errBody=await resp.json();
+            serverMessage=String(errBody?.message||errBody?.msg||'').trim();
+          }
+        }catch(_){}
         const plain={401:'请先在编导台授权。',403:'请从已授权的编导台入口重试。',429:'AI 正忙，请稍后重试。'}[resp.status];
-        throw Error(plain||'AI 暂不可用，请稍后重试。');
+        throw Error(serverMessage||plain||'AI 暂不可用，请稍后重试。');
       }
+      phase='parse';
+      if(!contentType.includes('application/json'))throw Error('响应格式异常，请稍后重试。');
       const data=await resp.json();
+      phase='validate';
       const txt=typeof data?.text==='string'&&data.text.trim();
-      if(!txt||txt.length>400)throw Error('改写结果为空或过长，请重试。');
+      if(!txt||txt.length>400)throw Error(String(data?.message||'').trim()||'改写结果为空或过长，请重试。');
       if(textarea.value!==requestValue){
         status.textContent='台词已修改，未覆盖你的输入；可再次点击改写。';
       }else{
@@ -2066,7 +2098,7 @@
       if(nextAiController!==ctrl)return;
       const raw=String(err?.message||'');
       const msg=timedOut||err?.name==='AbortError'?'等待超时，请重试。':
-        err?.name==='SyntaxError'||err?.name==='TypeError'||/Failed to fetch|NetworkError|Load failed|network error/i.test(raw)?
+        phase==='fetch'&&(err?.name==='TypeError'||/Failed to fetch|NetworkError|Load failed|network error/i.test(raw))?
           '网络连接失败，请检查网络后重试。':
         /[\u4e00-\u9fff]/.test(raw)?raw:'AI 暂不可用，请稍后重试。';
       status.textContent='改写失败：'+msg;

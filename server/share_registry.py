@@ -201,6 +201,10 @@ def record_visit(token, meeting_id: str, exp_ms: int, *, now=None) -> dict:
     now_ms = _now_ms(now)
     conn = _connect()
     try:
+        # BEGIN IMMEDIATE makes the visit upsert and read-back one write
+        # transaction: a concurrent revoke waits until commit, so the response
+        # can never observe allowed=True together with revoked=True.
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.execute(
             _VISIT_SQL,
             (secrets.token_hex(8), token_hash, meeting_id, now_ms,
@@ -210,12 +214,23 @@ def record_visit(token, meeting_id: str, exp_ms: int, *, now=None) -> dict:
         if row is None:
             raise ShareRegistryError("访问计数后读回失败")
         record = dict(row)
+        conn.execute("COMMIT")
         return {
             "allowed": cursor.rowcount == 1,
             "revoked": record["revoked_at_ms"] is not None,
             "record": record,
         }
+    except ShareRegistryError:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
     except sqlite3.Error as exc:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
         raise ShareRegistryError(
             f"分享注册表不可用（计数失败）：{type(exc).__name__}") from exc
     finally:

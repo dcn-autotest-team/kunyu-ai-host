@@ -229,8 +229,7 @@ def _apply(markdown, units, results, lang):
     return "\n".join(lines), translated
 
 
-async def _translate_markdown(markdown, lang, meeting_id, engine):
-    """Return the translation report; never raises for model failures."""
+def _allowed_units(markdown):
     units, paragraphs = _split_units(markdown)
     allowed = [unit for unit in units
                if unit.paragraph <= MAX_PARAGRAPHS and unit.order < MAX_UNITS]
@@ -239,6 +238,12 @@ async def _translate_markdown(markdown, lang, meeting_id, engine):
         cutoff_line = units[len(allowed)].line
         while allowed and allowed[-1].line == cutoff_line:
             allowed.pop()
+    return units, allowed, paragraphs
+
+
+async def _translate_markdown(markdown, lang, meeting_id, engine):
+    """Return the translation report; never raises for model failures."""
+    units, allowed, paragraphs = _allowed_units(markdown)
     started = time.perf_counter()
     results = []
     if allowed and lang in _TRANSLATE_LANGS:

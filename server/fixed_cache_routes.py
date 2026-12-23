@@ -29,10 +29,8 @@ def _control_token() -> str:
 
 
 def _authorized(request: web.Request) -> bool:
-    token = _control_token()
-    if not token:
-        return True
-    return hmac.compare_digest(str(request.headers.get("X-Control-Token", "")), token)
+    from server.auth_middleware import token_matches
+    return token_matches(request, _control_token())
 
 
 def _no_store(payload, status: int = 200) -> web.Response:

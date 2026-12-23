@@ -7197,25 +7197,38 @@ async function choosePreparedPlan(rundownId) {
         alert('读取节目单失败：' + (error?.message || error));
     }
 }
-async function closeActiveMeetingForNew() {
+async function readMeetingForNew() {
     try {
         const res = await fetch('/api/show/state', {cache: 'no-store', signal: AbortSignal.timeout(3000)});
-        if (!res.ok) return true;
+        if (!res.ok) return null;
         const data = (await res.json())?.data || {};
         const meeting = data.meeting || {};
-        if (meeting.running) return false;
-        // 新建下一场前把上一场结束卡记为本机已退休：新大屏/旧观众屏都不再重放旧 resume 卡。
-        window.KunyuMeetingSession?.retireClosedPhase?.(meeting, localStorage);
-        return true;
+        if (meeting.running) return null;
+        let serverNow = Date.now();
+        try {
+            const header = res.headers && res.headers.get ? res.headers.get('Date') : '';
+            const parsed = header ? Date.parse(header) : NaN;
+            if (Number.isFinite(parsed)) serverNow = parsed;
+        } catch (_) { /* use local clock as fallback */ }
+        return {meeting, serverNow};
     } catch (_) {
-        return true;
+        return null;
     }
+}
+async function closeActiveMeetingForNew(options) {
+    const opts = options || {};
+    const ready = await readMeetingForNew();
+    if (!ready) return false;
+    // Backwards-compatible direct helper: record the previous closed phase as
+    // retired. beginNewMeeting defers this until startNew succeeds.
+    if (!opts.deferRetire) window.KunyuMeetingSession?.retireClosedPhase?.(ready.meeting, localStorage);
+    return ready;
 }
 async function beginNewMeeting(seedPlan) {
     if (startMeetingFlow.busy) return;
     startMeetingFlow.busy = true;
     try {
-        const ready = await closeActiveMeetingForNew();
+        const ready = await closeActiveMeetingForNew({deferRetire: true});
         if (!ready) {
             const prepared = document.getElementById('startPreparedSection');
             if (prepared) prepared.hidden = true;
@@ -7226,7 +7239,11 @@ async function beginNewMeeting(seedPlan) {
         try { stores = {sessionStorage, localStorage}; } catch (_) { /* storage blocked */ }
         const started = window.KunyuMeetingSession?.startNew(stores, {
             core: window.KunyuKickoffCore, localOutput: false, plan: seedPlan || undefined,
+            now: ready.serverNow,
         });
+        if (started) {
+            window.KunyuMeetingSession?.retireClosedPhase?.(ready.meeting, localStorage);
+        }
         const dialog = document.getElementById('startMeetingDialog');
         if (dialog?.open) dialog.close();
         if (started?.url) { location.assign(started.url.replace('./console.html', './console-next.html')); return; }
@@ -7909,16 +7926,32 @@ window.addEventListener('pageshow', function (event) {
         // idle：保留已冻结的结束卡，避免 reset_after_meeting 后闪回待机。
         if (closedInfo) showClosed(closedInfo); else hide();
     }
+    let pollSeq = 0, pollAbort = null;
     function poll() {
         if (document.hidden) return;
+        const seq = ++pollSeq;
+        if (pollAbort) { try { pollAbort.abort(); } catch (_) { /* ignore */ } }
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        pollAbort = ctrl;
+        let timer = 0;
+        if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, 8000);
+        const finish = function () {
+            clearTimeout(timer);
+            if (pollAbort === ctrl) pollAbort = null;
+        };
         let token = '';
         try { token = localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* ignore */ }
         fetch('/api/show/state', {
             cache: 'no-store', credentials: 'same-origin',
             headers: token ? {'X-Control-Token': token} : {},
+            signal: ctrl ? ctrl.signal : undefined,
         }).then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (body) { if (body) apply(body.data || body); })
-            .catch(function () { /* keep last state */ });
+            .then(function (body) {
+                finish();
+                if (seq !== pollSeq) return;
+                if (body) apply(body.data || body);
+            })
+            .catch(function () { finish(); /* keep last state */ });
     }
     copyEl.addEventListener('click', async function () {
         const url = linkEl.href;

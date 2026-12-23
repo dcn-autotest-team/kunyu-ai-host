@@ -44,7 +44,7 @@ except ImportError:  # direct script/test import from the avatars directory
 # only the audio track is visible to the audience. Audio-only cache clips are
 # therefore safe (and 10-20s faster to build) for this presenter only.
 AUDIO_ONLY_PRESENTERS = frozenset({"a924-glide-b"})
-CACHE_KINDS_DEFAULT = "opening,closing"
+CACHE_KINDS_DEFAULT = "opening,closing,advance,manual"
 # 缓存视频仍是 25 fps；播放时钟可到 30 fps，用重复帧保持时长和音画同步。
 _OUTPUT_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
                             os.getenv("REMOTE_RENDER_FPS", "25"))

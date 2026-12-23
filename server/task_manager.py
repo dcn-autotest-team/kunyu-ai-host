@@ -218,7 +218,8 @@ class TaskManager:
 
         try:
             logger.info(f"Sending notification for task {task.task_id} to {task.notify_url}")
-            requests.post(task.notify_url, json=payload or task.to_dict(), timeout=5)
+            requests.post(task.notify_url, json=payload or task.to_dict(), timeout=5,
+                          allow_redirects=False)
         except Exception as e:
             logger.error(f"Failed to send notification for task {task.task_id}: {e}")
 

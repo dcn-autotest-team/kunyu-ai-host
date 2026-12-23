@@ -7955,8 +7955,7 @@ renderAgendaEditor();
 if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
-prefetchFixedCache();
-prefetchAgenda();
+// 批量预热改由用户开始会议时触发，避免进页与编导台按需预生成争抢 TTS/渲染。
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadProgrammeVoice();

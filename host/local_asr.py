@@ -45,6 +45,8 @@ class LocalASR(KuntaiASR):
     def _transcribe(self, wav: bytes) -> str:
         with self._ws_lock:
             if self._ws is None:
+                if self._stop.is_set() or getattr(self, "_closing", False):
+                    raise RuntimeError("local ASR is closing")
                 self._ws = connect(LOCAL_ASR_WS, open_timeout=5, close_timeout=1)
             with wave.open(io.BytesIO(wav), "rb") as w:
                 pcm = w.readframes(w.getnframes())
@@ -64,7 +66,17 @@ class LocalASR(KuntaiASR):
                 for off in range(0, len(pcm), CHUNK_BYTES):
                     self._ws.send(pcm[off:off + CHUNK_BYTES])
                 self._ws.send(json.dumps({"is_speaking": False, "mode": "2pass"}))
-                msg = self._ws.recv(timeout=30)
+                msg = None
+                for _ in range(60):
+                    if self._stop.is_set() or getattr(self, "_closing", False):
+                        raise TimeoutError("local ASR is closing")
+                    try:
+                        msg = self._ws.recv(timeout=0.5)
+                        break
+                    except TimeoutError:
+                        continue
+                if msg is None:
+                    raise TimeoutError("local ASR recv timeout")
             except Exception:
                 # A late response from this recording must not become the next transcript.
                 self._close_socket()
@@ -75,6 +87,15 @@ class LocalASR(KuntaiASR):
         return _fix_name((data.get("text") or "").strip())
 
     def close(self):
+        # Wake a worker blocked in recv() within ~0.5s instead of waiting for
+        # the 30s recv timeout, then close the socket outside the worker's lock.
+        self._stop.set()
+        ws, self._ws = self._ws, None
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                logger.debug("ASR WebSocket close failed", exc_info=True)
         super().close()
         with self._ws_lock:
             self._close_socket()

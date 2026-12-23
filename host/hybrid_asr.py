@@ -43,6 +43,7 @@ class HybridASR:
         self.dropped = 0
         self._failures = 0
         self._switching = False
+        self._closed = False
         self._lock = threading.Lock()
         self._qwen_factory = qwen_factory
         self._failover_factory = failover_factory
@@ -106,7 +107,7 @@ class HybridASR:
 
     def _primary_error(self, message):
         with self._lock:
-            if self._switching or self.active is not self.primary:
+            if self._closed or self._switching or self.active is not self.primary:
                 return
             self._failures += 1
             if self._failures < 2:
@@ -138,28 +139,50 @@ class HybridASR:
             except Exception:
                 pass
 
+    def _start_probe(self):
+        if self._closed or self._probe.interval <= 0:
+            return
+        self._probe.start()
+        # close() may have raced with start(): stop a probe that armed after
+        # the close snapshot instead of leaving it alive.
+        if self._closed:
+            self._probe.stop()
+
     def _start_fallback(self):
         factory = self._failover_factory or FailoverASR
-        self.fallback = factory(
+        fallback = factory(
             on_final=self._fallback_final,
             on_delta=self.on_delta,
             on_error=self._fallback_error,
         )
-        self.fallback.start()
-        if self.fallback.connected:
-            self.active = self.fallback
-            self.backend = self.fallback.backend or "kuntai"
-            self.error = None
-            logger.warning("[ASR] Qwen3 unavailable; failover chain active (%s)", self.backend)
-            self._probe.start()
+        fallback.start()
+        connected = bool(fallback.connected)
+        with self._lock:
+            closed = self._closed
+            if not closed:
+                self.fallback = fallback
+                if connected:
+                    self.active = fallback
+                    self.backend = fallback.backend or "kuntai"
+                    self.error = None
+                else:
+                    self.active = None
+                    self.backend = None
+                    self.error = fallback.error or "all ASR backends failed"
+        if closed:
+            try:
+                fallback.close()
+            except Exception:
+                pass
             return
-        self.active = None
-        self.backend = None
-        self.error = self.fallback.error or "all ASR backends failed"
+        if connected:
+            logger.warning("[ASR] Qwen3 unavailable; failover chain active (%s)", self.backend)
+            self._start_probe()
+            return
         logger.error("[ASR] Qwen3 and failover chain failed: %s", self.error)
         # The chain may still come up later (e.g. the cloud WS accepting again),
         # so keep probing even when nothing is serving PCM right now.
-        self._probe.start()
+        self._start_probe()
         if self.on_error:
             try:
                 self.on_error(self.error)
@@ -169,6 +192,8 @@ class HybridASR:
     def _recover_primary(self) -> bool:
         """Try to bring Qwen3 back; swap it in only when it really connects."""
         with self._lock:
+            if self._closed:
+                return False
             if self._switching or self.active is self.primary:
                 return True
             self._switching = True
@@ -184,12 +209,24 @@ class HybridASR:
                 except Exception:
                     pass
                 return False
-            old = self.active
-            self.primary = candidate
-            self.active = candidate
-            self.backend = "qwen3"
-            self.error = None
-            self._failures = 0
+            with self._lock:
+                if self._closed:
+                    closed = True
+                    old = None
+                else:
+                    closed = False
+                    old = self.active
+                    self.primary = candidate
+                    self.active = candidate
+                    self.backend = "qwen3"
+                    self.error = None
+                    self._failures = 0
+            if closed:
+                try:
+                    candidate.close()
+                except Exception:
+                    pass
+                return False
             logger.warning("[ASR] Qwen3 recovered; switched back from %s",
                            getattr(old, "backend", None) or "fallback")
             stop_recovery = getattr(self.fallback, "stop_recovery", None)
@@ -241,12 +278,17 @@ class HybridASR:
             active.finish()
 
     def close(self):
+        with self._lock:
+            self._closed = True
+            backends = (self.primary, self.fallback, self.active)
+            self.active = None
+            self.backend = None
         self._probe.stop()
-        for backend in (self.primary, self.fallback):
-            if backend is not None:
+        seen = set()
+        for backend in backends:
+            if backend is not None and id(backend) not in seen:
+                seen.add(id(backend))
                 try:
                     backend.close()
                 except Exception:
                     pass
-        self.active = None
-        self.backend = None

@@ -110,16 +110,20 @@ def meeting_running() -> tuple[bool, str]:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    probed = 0
     for path, pick in (("/api/host/status", lambda d: bool(d.get("running"))),
                        ("/api/show/state", lambda d: bool((d.get("meeting") or {}).get("running")))):
         try:
             with urllib.request.urlopen(APP_BASE + path, timeout=2, context=ctx) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
+            probed += 1
             if pick(payload.get("data") or {}):
                 return True, path
         except Exception:
-            # 接口不可达时不阻断看板：会议态无法确认，按"未在会议"处理并记录。
             continue
+    if probed < 2:
+        # Cannot confirm meeting state: fail closed so the board skips a tick.
+        return True, "status unavailable"
     return False, ""
 
 

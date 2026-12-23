@@ -188,14 +188,19 @@ def synth_tts(text: str, server: str, voice: str, language: str, task_type: str,
 
 
 def render_mp4(audio16k, render_url: str, connect_timeout: float = 5.0,
-               read_timeout: float = 120.0) -> tuple[bytes, float]:
+               read_timeout: float = 120.0,
+               cancel_event: "threading.Event | None" = None) -> tuple[bytes, float]:
     import requests
+    if cancel_event is not None and cancel_event.is_set():
+        raise BuildCancelled("superseded")
     t0 = time.perf_counter()
     r = requests.post(f"{render_url.rstrip('/')}/render",
                       data=pcm16_wav_bytes(audio16k),
                       headers={"Content-Type": "application/octet-stream"},
                       timeout=(connect_timeout, read_timeout))
     elapsed = time.perf_counter() - t0
+    if cancel_event is not None and cancel_event.is_set():
+        raise BuildCancelled("superseded")
     if r.status_code != 200 or not r.content:
         raise RuntimeError(f"render HTTP {r.status_code}: {r.text[:200]}")
     return r.content, elapsed
@@ -498,7 +503,9 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 _BUILD_INFLIGHT[key_scope] = slot
         if slot is not None:
             break
-        existing_job["event"].wait()
+        while not existing_job["event"].wait(0.1):
+            if cancel_event is not None and cancel_event.is_set():
+                return {"status": "skipped", "reason": "superseded"}
         joined = dict(existing_job["result"] or {
             "status": "skipped", "reason": "build failed"})
         if (joined.get("status") == "skipped"
@@ -591,7 +598,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 if prebuilt_mp4 is not None:
                     mp4 = prebuilt_mp4
                 else:
-                    mp4, render_s = render_mp4(audio, render_url)
+                    mp4, render_s = render_mp4(audio, render_url,
+                                               cancel_event=cancel_event)
                     build_ms["render_ms"] = round(render_s * 1000, 1)
             if cancel_event is not None and cancel_event.is_set():
                 raise BuildCancelled("superseded")

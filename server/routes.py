@@ -586,12 +586,8 @@ def _admin_token() -> str:
 
 
 def _admin_authorized(request: web.Request) -> bool:
-    token = _admin_token()
-    if not token:
-        return True
-    provided = request.headers.get("X-Control-Token", "")
-    import hmac
-    return hmac.compare_digest(str(provided), token)
+    from server.auth_middleware import token_matches
+    return token_matches(request, _admin_token())
 
 
 # 运行时帧率的来源顺序：环境变量（app.py 的 load_dotenv 已注入）> .env 文件 > argparse opt.fps。
@@ -703,10 +699,10 @@ async def admin_sessions(request):
                     s_data.update({
                         "model": getattr(s_opt, "model", ""),
                         "avatar_id": getattr(s_opt, "avatar_id", ""),
-                        "REF_FILE": getattr(s_opt, "REF_FILE", ""),
+                        "REF_FILE": "***" if getattr(s_opt, "REF_FILE", "") else "",
                         "transport": getattr(s_opt, "transport", ""),
                         "batch_size": getattr(s_opt, "batch_size", 0),
-                        "customopt": getattr(s_opt, "customopt", []),
+                        "customopt": [],
                     })
                 sessions_info.append(s_data)
         return json_ok(data={"sessions": sessions_info})

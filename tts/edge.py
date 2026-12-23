@@ -44,20 +44,27 @@ class EdgeTTS(BaseTTS):
 
             self.input_stream.seek(0)
             stream = self.__create_bytes_stream(self.input_stream)
-            streamlen = stream.shape[0]
-            idx=0
-            while streamlen >= self.chunk and self.state==State.RUNNING:
-                eventpoint={}
-                streamlen -= self.chunk
-                if idx==0:
-                    eventpoint={'status':'start','text':text}
-                elif streamlen<self.chunk:
-                    eventpoint={'status':'end','text':text}
-                eventpoint.update(**textevent) #eventpoint={'status':'end','text':text,'msgevent':textevent}
-                self.parent.put_audio_frame(stream[idx:idx+self.chunk],eventpoint)
+            total = int(stream.shape[0])
+            idx = 0
+            frames = 0
+            while idx < total and self.state == State.RUNNING:
+                piece = stream[idx:idx + self.chunk]
+                if piece.shape[0] < self.chunk:
+                    piece = np.pad(piece, (0, self.chunk - piece.shape[0]))
                 idx += self.chunk
-            #if streamlen>0:  #skip last frame(not 20ms)
-            #    self.queue.put(stream[idx:])
+                is_first, is_last = frames == 0, idx >= total
+                eventpoint = {}
+                if is_first:
+                    eventpoint = {'status': 'start', 'text': text}
+                elif is_last:
+                    eventpoint = {'status': 'end', 'text': text}
+                eventpoint.update(**textevent)
+                self.parent.put_audio_frame(piece, eventpoint)
+                frames += 1
+            if frames == 1 and self.state == State.RUNNING:
+                self.parent.put_audio_frame(
+                    np.zeros(self.chunk, dtype=np.float32),
+                    {'status': 'end', 'text': text, **textevent})
         finally:
             # 解码/下游异常时也要清空：否则残 audio 会拼进下一句重复播放。
             self.input_stream.seek(0)

@@ -2,6 +2,7 @@
 #  Output — RTMP 推流输出
 ###############################################################################
 
+import os
 import subprocess
 import time
 import numpy as np
@@ -23,7 +24,11 @@ class RTMPOutput(BaseOutput):
         self.push_url = getattr(opt, 'push_url', 'rtmp://localhost/live/livestream')
         self.width = getattr(opt, 'W', 450)
         self.height = getattr(opt, 'H', 450)
-        self.fps = getattr(opt, 'fps', 25)
+        try:
+            env_fps = int(os.getenv("KUNYU_RENDER_FPS", "") or 0)
+        except ValueError:
+            env_fps = 0
+        self.fps = env_fps or getattr(opt, 'fps', 25) or 25
         self.bitrate = getattr(opt, 'bitrate', 1000000)
         self._streamer = None
 
@@ -35,7 +40,9 @@ class RTMPOutput(BaseOutput):
     def start(self) -> None:
         """Streamer 延迟到第一帧视频到达时再根据实际宽高初始化"""
         import queue
-        self._audio_queue = queue.Queue()
+        # Keep at most ~2s of pre-first-frame audio instead of an unbounded
+        # queue; dropping oldest matches live behaviour (never burst stale audio).
+        self._audio_queue = queue.Queue(maxsize=max(10, int(self.fps * 2)))
         self._quit_event = False
 
     def _init_streamer(self, frame_height, frame_width):
@@ -76,15 +83,20 @@ class RTMPOutput(BaseOutput):
                 
                 # Consume any buffered audio that arrived before the first video frame
                 while not self._audio_queue.empty():
-                    buffered_audio = self._audio_queue.get()
+                    try:
+                        buffered_audio, buffered_event = self._audio_queue.get_nowait()
+                    except Exception:
+                        break
                     self._streamer.stream_frame_audio(buffered_audio)
+                    if buffered_event and self.parent:
+                        self.parent.notify(buffered_event)
                     
             import cv2
             # Convert BGR (OpenCV) to RGB since Streamer expects RGB memory layout
             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             self._streamer.stream_frame(rgb_frame)
 
-            delay = self._starttime+self._totalframe*0.04-time.perf_counter() #40ms
+            delay = self._starttime + self._totalframe / float(self.fps or 25) - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)
             self._totalframe += 1
@@ -108,7 +120,18 @@ class RTMPOutput(BaseOutput):
                 self._streamer.stream_frame_audio(frame)
                 self.parent.notify(eventpoint)
             else:
-                self._audio_queue.put(frame)
+                import queue
+                try:
+                    self._audio_queue.put_nowait((frame, eventpoint))
+                except queue.Full:
+                    try:
+                        self._audio_queue.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        self._audio_queue.put_nowait((frame, eventpoint))
+                    except queue.Full:
+                        pass
 
     def stop(self) -> None:
         self._quit_event = True

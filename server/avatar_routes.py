@@ -6,16 +6,18 @@
 ###############################################################################
 
 import asyncio
+import ipaddress
 import os
 import json
 import re
+import socket
 import subprocess
 import time
 import uuid
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 from aiohttp import web
@@ -44,7 +46,8 @@ def json_error(msg: str, code: int = -1, status: int = 200):
     return web.Response(
         status=status,
         content_type="application/json",
-        text=json.dumps({"code": code, "msg": str(msg)}, ensure_ascii=False),
+        text=json.dumps({"code": code, "msg": str(msg), "message": str(msg)},
+                        ensure_ascii=False),
     )
 
 
@@ -126,6 +129,42 @@ async def read_task_params(request):
     return params, video_path
 
 
+def _validate_notify_url(raw):
+    """Allow only public http(s) callback URLs (blocks loopback/private SSRF)."""
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    if not value:
+        return None
+    if len(value) > 2048:
+        raise ValueError("notifyurl is too long")
+    parsed = urlsplit(value)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("notifyurl must be an http(s) URL")
+    if parsed.username or parsed.password:
+        raise ValueError("notifyurl must not contain credentials")
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("notifyurl has an invalid port") from exc
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError("notifyurl host cannot be resolved") from exc
+    if not infos:
+        raise ValueError("notifyurl host cannot be resolved")
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            raise ValueError("notifyurl host is invalid") from None
+        if (not ip.is_global or ip.is_private or ip.is_loopback
+                or ip.is_link_local or ip.is_multicast or ip.is_unspecified
+                or ip.is_reserved):
+            raise ValueError("notifyurl must point to a public address")
+    return value
+
+
 def build_task_spec(request, params):
     """
     校验任务参数并构建 task_manager.add_task 所需的配置。
@@ -147,10 +186,15 @@ def build_task_spec(request, params):
         raise ValueError("video_file or video_path is required")
 
     data_path = _data_path(request)
-
-    video_path = params['video_path']
-    if not os.path.isabs(video_path):
-        video_path = os.path.join(data_path, video_path)
+    raw_video = params['video_path']
+    if not isinstance(raw_video, str) or "\x00" in raw_video:
+        raise ValueError("video_path is invalid")
+    upload_root = os.path.realpath(os.path.join(data_path, "tmp"))
+    candidate = raw_video if os.path.isabs(raw_video) else os.path.join(data_path, raw_video)
+    resolved = os.path.realpath(candidate)
+    if os.path.commonpath([upload_root, resolved]) != upload_root:
+        raise ValueError("video_path must be inside the server upload directory")
+    video_path = resolved
 
     task_params = {
         "video_path": video_path,
@@ -176,7 +220,7 @@ def build_task_spec(request, params):
         "avatar_id": avatar_id,
         "task_params": task_params,
         "task_id": params.get('task_id'),
-        "notify_url": params.get('notifyurl'),
+        "notify_url": _validate_notify_url(params.get('notifyurl')),
     }
 
 
@@ -205,7 +249,7 @@ async def create_avatar_task(request):
         raise
     except Exception as e:
         logger.exception("create_avatar_task error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
     finally:
         if upload is not None:
             upload.unlink(missing_ok=True)
@@ -330,7 +374,7 @@ async def list_avatars(request):
         ]})
     except Exception as e:
         logger.exception("list_avatars error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
 
 
 async def create_avatar(request):
@@ -374,7 +418,7 @@ async def create_avatar(request):
         raise
     except Exception as e:
         logger.exception("create_avatar error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
     finally:
         if upload is not None:
             upload.unlink(missing_ok=True)
@@ -397,7 +441,7 @@ async def update_avatar(request):
         return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("update_avatar error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
 
 
 async def delete_avatar(request):
@@ -424,7 +468,7 @@ async def delete_avatar(request):
         return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("delete_avatar error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
 
 
 async def get_avatar_thumbnail(request):
@@ -445,7 +489,7 @@ async def get_avatar_thumbnail(request):
         return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("get_avatar_thumbnail error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
 
 
 async def get_avatar_poster(request):
@@ -466,7 +510,7 @@ async def get_avatar_poster(request):
         return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("get_avatar_poster error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
 
 
 async def get_avatar_stage(request):
@@ -497,7 +541,7 @@ async def get_avatar_stage(request):
         return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("get_avatar_stage error:")
-        return json_error(str(e))
+        return json_error("服务暂时不可用", status=500)
 
 
 # ─── 路由注册 ──────────────────────────────────────────────────────────────
