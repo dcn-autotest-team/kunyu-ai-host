@@ -6785,13 +6785,12 @@ function startNewMeeting() {
 function syncHomeStartEntry() {
     const btn = document.getElementById('homeStartMeetingTop');
     const consoleBtn = document.getElementById('homeConsoleTop');
-    const personal = isPersonalStagePage() && !window.__kunyuStandalone
-        && !document.body.classList.contains('audience-standby')
-        && !document.body.classList.contains('bigscreen-on');
+    // 顶栏可见就给出唯一入口：空闲是「开始会议」，进行中是「返回编导台」。
+    // 不再依赖待机画面/连接状态/是否个人舞台页；投屏与只读页由页面自身隐藏 header。
     const running = window.__kunyuHomeMeetingRunning === true
         || document.body.classList.contains('meeting-phase-starting');
-    if (btn) btn.hidden = !personal || running;
-    if (consoleBtn) consoleBtn.hidden = !personal || !running;
+    if (btn) btn.hidden = running;
+    if (consoleBtn) consoleBtn.hidden = !running;
 }
 function syncCoverExperience() {
     const button = document.getElementById('coverExperience');
