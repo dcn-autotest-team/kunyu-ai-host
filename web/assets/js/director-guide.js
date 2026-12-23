@@ -35,6 +35,7 @@
      '</details></div></div></div>'+
     '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideStatus" role="status"></p>'+
       '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
+      '<a id="guideHome" class="secondary" href="./index.html" hidden>返回主页</a>'+
       '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
   $('studioHead').before(desk);
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
@@ -95,7 +96,11 @@
   const playable=()=>cues.filter(c=>Number(c.minutes)>0);
   const title=cue=>cue?.title||'未命名环节';
   const checkKey='kunyu.simple-opening.v1';
-  try{openGuard=JSON.parse(sessionStorage.getItem(checkKey))}catch(_){}
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(checkKey)||'null');
+    if(saved&&saved.rundown_id===rundownId)openGuard=saved;
+    else if(saved)sessionStorage.removeItem(checkKey);
+  }catch(_){}
   const protect=data=>{
     openGuard=data;
     try{if(data)sessionStorage.setItem(checkKey,JSON.stringify(data));else sessionStorage.removeItem(checkKey)}catch(_){}
@@ -1425,6 +1430,9 @@
     button.addEventListener('click',()=>void generateScriptDraft(button.dataset.guideAi));
   // The left rundown mirrors the agenda rehearsal page: browsing a cue only
   // changes this desk's private preview, never the stage or the programme.
+  const cueMemoryKey=()=>rundownId?'kunyu.guide.cue.v1.'+rundownId:'';
+  function rememberedCue(){try{return rundownId?sessionStorage.getItem(cueMemoryKey())||'':''}catch(_){return ''}}
+  function rememberCue(id){try{if(rundownId&&id)sessionStorage.setItem(cueMemoryKey(),id)}catch(_){}}
   function previewCue(id){
     const mode=document.body.dataset.guide;
     if(full||busy||onAir()||!['local','ready'].includes(mode)||document.querySelector('dialog[open]'))return;
@@ -1432,11 +1440,11 @@
     if(index<0)return;
     if(mode==='ready'){
       if(cursor===index)return;
-      cursor=index;pending='';recovery='';sync();
+      cursor=index;rememberCue(id);pending='';recovery='';sync();
       return;
     }
     if(KunyuRehearsal.state?.meeting?.running||index===cursor)return;
-    skippedArt=null;resetAudition();stopSample();step='preview';cursor=index;
+    skippedArt=null;resetAudition();stopSample();step='preview';cursor=index;rememberCue(id);
     pending='';recovery='';resetOpeningProbe();$('guideDetails').open=false;sync();
   }
   let rundownKey='',rundownActive='';
@@ -1503,7 +1511,9 @@
     if(heldAudience&&(heldAudience.plan!==rundownId||phase==='ended'||full))heldAudience=null;
     if(!heldAudience||full||phase==='ended'){clearTimeout(proofTimer);proofTimer=0;}
     if(cues!==plan){
-      plan=cues;cursor=0;step=(openGuard&&openGuard.rundown_id===rundownId||selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
+      const saved=rememberedCue();
+      const restored=playable().findIndex(c=>c.id===saved);
+      plan=cues;cursor=restored>=0?restored:0;step=(openGuard&&openGuard.rundown_id===rundownId||selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
     }
     const st=authority(),s=KunyuRehearsal.state||{};
     const capBtn=$('guideCaptions');
@@ -1631,6 +1641,7 @@
     text('guideStatus',displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');
     show('guideOpeningSkip',active==='openingSample'&&!busy);
+    show('guideHome',mode==='ended');
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
@@ -1660,7 +1671,7 @@
   }
   function local(value,index=0){
     if(onAir()||busy)return;
-    skippedArt=null;resetAudition();stopSample();step=value;cursor=index;pending='';recovery='';resetOpeningProbe();$('guideDetails').open=false;sync();focus();
+    skippedArt=null;resetAudition();stopSample();step=value;cursor=index;if(value==='preview')rememberCue(playable()[index]?.id);pending='';recovery='';resetOpeningProbe();$('guideDetails').open=false;sync();focus();
   }
   function fullMode(value){
     if(busy)return;
