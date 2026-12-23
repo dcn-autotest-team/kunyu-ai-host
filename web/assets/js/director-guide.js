@@ -21,7 +21,10 @@
       '<div id="guideScriptEditor" hidden><textarea id="guideScriptInput" rows="6" maxlength="4000" aria-label="本环节台词"></textarea>'+
         '<div id="guideScriptEditorActions"><button type="button" id="guideScriptSave">保存</button><button type="button" id="guideScriptCancel">取消</button></div></div>'+
       '<div id="guideScriptAiPanel" hidden><div id="guideScriptAiStyles" role="group" aria-label="改写方式">'+
-        '<button type="button" data-guide-ai="talk">更口语</button><button type="button" data-guide-ai="brief">更简洁</button><button type="button" data-guide-ai="short">缩短 20%</button></div>'+
+        '<button type="button" data-guide-ai="talk">更口语</button><button type="button" data-guide-ai="formal">更正式</button>'+
+        '<button type="button" data-guide-ai="brief">更简洁</button><button type="button" data-guide-ai="smooth">润色通顺</button>'+
+        '<button type="button" data-guide-ai="warm">更有感染力</button><button type="button" data-guide-ai="short">缩短 20%</button>'+
+        '<button type="button" data-guide-ai="expand">扩写 20%</button><button type="button" data-guide-ai="bridge">加过渡句</button></div>'+
         '<div id="guideScriptAiProgress" hidden><span id="guideScriptAiLoading" role="status"></span><button type="button" id="guideScriptAiStop">取消</button></div>'+
         '<label id="guideScriptAiResult" hidden><span id="guideScriptAiHeading">改写建议</span>'+
         '<textarea id="guideScriptAiSuggestion" rows="4" maxlength="400"></textarea></label><p id="guideScriptAiStatus" role="status"></p>'+
@@ -1247,8 +1250,13 @@
   // reuse the draft-only copy-assist contract. Nothing here touches stage output.
   const AI_STYLES={
     talk:{label:'更口语',brief:'改写为更口语、自然、可直接朗读的台词；保留原意、姓名、数字。不加说明。'},
+    formal:{label:'更正式',brief:'改写为更正式、庄重、适合发布会正式场合的主持台词；保留原意、姓名、数字。不加说明。'},
     brief:{label:'更简洁',brief:'改写得更简洁、句子更短、适合现场朗读；保留原意、姓名、数字。不加说明。'},
-    short:{label:'缩短 20%',brief:'在保留原意、姓名、数字的前提下缩短约 20%，适合现场朗读；不加说明。'}
+    smooth:{label:'润色通顺',brief:'润色得更通顺、连贯、有节奏，适合现场朗读；不改变原意、姓名、数字和事实。不加说明。'},
+    warm:{label:'更有感染力',brief:'改写为更有感染力、温暖自然、适合现场主持的台词；不过度煽情，保留原意、姓名、数字。不加说明。'},
+    short:{label:'缩短 20%',brief:'在保留原意、姓名、数字的前提下缩短约 20%，适合现场朗读；不加说明。'},
+    expand:{label:'扩写 20%',brief:'在保留原意、姓名、数字、不虚构事实的前提下扩写约 20%，补充自然过渡，适合现场朗读；不加说明。'},
+    bridge:{label:'加过渡句',brief:'保留原句作为主体，在开头补一句自然的承上启下过渡，适合现场主持；不虚构事实、姓名、数字。不加说明。'}
   };
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
   let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null;
