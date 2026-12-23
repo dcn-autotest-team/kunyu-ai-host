@@ -44,6 +44,9 @@
       '<h2 id="guideNextTitle">下一步</h2>'+
       '<p class="guide-next-hint">确认后开始播报；可先修改本环节台词。</p>'+
       '<textarea id="guideNextInput" rows="5" maxlength="4000" aria-label="下一环节台词"></textarea>'+
+      '<div class="guide-next-ai"><select id="guideNextAiStyle" aria-label="改写方式"></select>'+
+      '<button type="button" id="guideNextAiBtn">AI 改写</button></div>'+
+      '<p id="guideNextAiStatus" class="guide-next-ai-status" role="status"></p>'+
       '<p id="guideNextStatus" class="guide-next-status" role="status"></p>'+
       '<div class="guide-next-actions"><button type="button" id="guideNextCancel">取消</button>'+
       '<button type="button" id="guideNextConfirm" class="primary">确认并播报</button></div>'+
@@ -1313,8 +1316,13 @@
     const spec=AI_STYLES[b.dataset.guideAi];
     if(spec){b.title=spec.brief;b.setAttribute('aria-label',spec.label+'：'+spec.brief);}
   }
+  for(const [key,spec] of Object.entries(AI_STYLES)){
+    const o=document.createElement('option');
+    o.value=key;o.textContent=spec.label;o.title=spec.brief;
+    $('guideNextAiStyle').append(o);
+  }
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
-  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null;
+  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null,nextAiController=null;
   function scriptNotice(message){
     clearTimeout(scriptNoticeTimer);scriptNoticeTimer=0;
     text('guideScriptNotice',message||'');
@@ -1561,6 +1569,7 @@
   $('guideStageLink').onclick=openAudienceFullscreen;
   $('guideNextCancel').onclick=closeNextPrep;
   $('guideNextConfirm').onclick=()=>void confirmNextPrep();
+  $('guideNextAiBtn').onclick=()=>void aiRewriteNextPrep();
   $('guideNextDialog').addEventListener('cancel',event=>{event.preventDefault();closeNextPrep();});
   $('guideScriptAi').onclick=toggleAiPanel;
   $('guideScriptAiCancel').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
@@ -1995,17 +2004,60 @@
     if(!next||!dialog)return false;
     pendingNextEdit={cue:next};
     $('guideNextTitle').textContent='下一步：'+(next.title||'未命名环节');
+    if(nextAiController)nextAiController.abort();
+    nextAiController=null;
     $('guideNextInput').value=String(next.content||'');
     $('guideNextStatus').textContent='';
+    if($('guideNextAiStatus'))$('guideNextAiStatus').textContent='';
+    if($('guideNextAiBtn')){$('guideNextAiBtn').disabled=false;$('guideNextAiBtn').textContent='AI 改写';}
     $('guideNextConfirm').disabled=false;
     if(!dialog.open)dialog.showModal();
     try{$('guideNextInput').focus({preventScroll:true});}catch(_){}
     return true;
   }
   function closeNextPrep(){
+    if(nextAiController)nextAiController.abort();
+    nextAiController=null;
     pendingNextEdit=null;
     const dialog=$('guideNextDialog');
     if(dialog?.open)dialog.close();
+  }
+  async function aiRewriteNextPrep(){
+    if(!pendingNextEdit||nextAiController)return;
+    const textarea=$('guideNextInput'),style=$('guideNextAiStyle').value,spec=AI_STYLES[style];
+    const status=$('guideNextAiStatus'),btn=$('guideNextAiBtn'),confirm=$('guideNextConfirm');
+    if(!spec||!textarea||!status||!btn)return;
+    const source=textarea.value.trim(),title=String(pendingNextEdit.cue?.title||'').trim();
+    if(!source&&!title){status.textContent='请先填写台词。';return;}
+    const ctrl=new AbortController();nextAiController=ctrl;
+    btn.disabled=true;btn.textContent='改写中…';if(confirm)confirm.disabled=true;
+    status.textContent='正在'+(source?'改写':'生成')+'（'+spec.label+'）…';
+    const deadline=setTimeout(()=>ctrl.abort(),35000);
+    try{
+      const headers={'Content-Type':'application/json'};
+      try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
+      const resp=await fetch(new URL('api/programme/copy-assist',location.href),{method:'POST',
+        credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:ctrl.signal,
+        body:JSON.stringify({field:'speech',mode:source?'polish':'generate',cue:title||'主持台词',text:source,brief:spec.brief})});
+      if(nextAiController!==ctrl)return;
+      if(resp.status!==200){
+        const plain={401:'请先在编导台授权。',403:'请从已授权的编导台入口重试。',429:'AI 正忙，请稍后重试。'}[resp.status];
+        throw Error(plain||'AI 暂不可用，请重试。');
+      }
+      const data=await resp.json();
+      const txt=typeof data?.text==='string'&&data.text.trim();
+      if(!txt||txt.length>400)throw Error('改写结果为空或过长，请重试。');
+      textarea.value=txt;
+      status.textContent='已生成改写（'+spec.label+'），可继续修改后点「确认并播报」。';
+    }catch(err){
+      if(nextAiController!==ctrl)return;
+      status.textContent='改写失败：'+(err?.message||'请稍后重试。');
+    }finally{
+      clearTimeout(deadline);
+      if(nextAiController===ctrl)nextAiController=null;
+      btn.disabled=false;btn.textContent='AI 改写';
+      if(confirm&&pendingNextEdit)confirm.disabled=false;
+    }
   }
   async function confirmNextPrep(){
     const pending=pendingNextEdit;
