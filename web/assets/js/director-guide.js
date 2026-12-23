@@ -1323,12 +1323,14 @@
     show('guideScriptEditor',scriptEditing&&!full&&mode!=='ended');
     show('guideScript',mode!=='ended'&&!scriptEditing);
     const edit=$('guideScriptEdit'),aiBtn=$('guideScriptAi');
+    const hasAiSource=!!(cue?.content?.trim()||cue?.title?.trim());
     edit.disabled=busy||liveReadOnly;
-    aiBtn.disabled=busy||liveReadOnly||!cue?.content?.trim();
+    aiBtn.disabled=busy||liveReadOnly||!hasAiSource;
     edit.title=liveReadOnly?SCRIPT_LIVE_REASON:'';
-    aiBtn.title=liveReadOnly?SCRIPT_LIVE_REASON:!cue?.content?.trim()?'先填写台词再改写':'';
+    aiBtn.title=liveReadOnly?SCRIPT_LIVE_REASON:!hasAiSource?'当前环节缺少标题，暂时无法生成':'';
     edit.setAttribute('aria-label',live?'修改当前环节台词':'修改台词');
-    aiBtn.setAttribute('aria-label',live?'AI 改写当前环节台词':'AI 改写');
+    aiBtn.textContent=cue?.content?.trim()?'AI 改写':'AI 写台词';
+    aiBtn.setAttribute('aria-label',live?(cue?.content?.trim()?'AI 改写当前环节台词':'AI 生成当前环节台词'):(cue?.content?.trim()?'AI 改写':'AI 写台词'));
     $('guideScriptSave').disabled=busy;
     $('guideScriptCancel').disabled=false;
     renderAiPanel();
@@ -1388,7 +1390,7 @@
   }
   function toggleAiPanel(){
     const mode=scriptMode(),cue=guideCue(mode);
-    if(full||busy||scriptEditing||mode==='ended'||!cue?.content?.trim())return;
+    if(full||busy||scriptEditing||mode==='ended'||!(cue?.content?.trim()||cue?.title?.trim()))return;
     if(mode==='live'&&!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
     if(scriptAi){cancelScriptAi();return;}
     scriptAi={cueId:cue.id,style:'',styleLabel:'',controller:null,suggestion:null,status:''};
@@ -1400,11 +1402,12 @@
     const spec=AI_STYLES[style];
     if(!spec||!scriptAi||scriptAi.controller)return;
     const mode=scriptMode(),cue=guideCue(mode);
-    if(full||mode==='ended'||!cue||cue.id!==scriptAi.cueId||!(cue.content||'').trim()){
+    const sourceText=String(cue?.content||'').trim(),titleText=String(cue?.title||'').trim();
+    if(full||mode==='ended'||!cue||cue.id!==scriptAi.cueId||!(sourceText||titleText)){
       cancelScriptAi();return;
     }
     if(mode==='live'&&!authority().writable){cancelScriptAi();scriptNotice(SCRIPT_LIVE_REASON);return;}
-    const source={id:cue.id,title:String(cue.title||''),text:cue.content};
+    const source={id:cue.id,title:titleText,text:sourceText};
     const req=new AbortController();
     scriptAi={...scriptAi,style,styleLabel:spec.label,controller:req,suggestion:null,status:''};
     $('guideScriptAiSuggestion').value='';
@@ -1417,7 +1420,8 @@
       try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
       const resp=await fetch(new URL('api/programme/copy-assist',location.href),{method:'POST',
         credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:req.signal,
-        body:JSON.stringify({field:'speech',mode:'polish',cue:source.title,text:source.text,brief:spec.brief})});
+        body:JSON.stringify({field:'speech',mode:source.text?'polish':'generate',cue:source.title||'主持台词',
+          text:source.text,brief:spec.brief})});
       if(!scriptAi||scriptAi.controller!==req)return;
       if(resp.status!==200){
         const plain={401:'请先在编导台授权，原稿未变。',403:'请从已授权的编导台入口重试。原稿未变。',
