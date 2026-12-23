@@ -6845,8 +6845,9 @@ async function choosePreparedPlan(rundownId) {
     try {
         const res = await fetch('/api/show/rehearsal-plan?rundown_id=' + encodeURIComponent(rundownId), {cache: 'no-store', signal: AbortSignal.timeout(5000)});
         const payload = await res.json();
-        if (!payload?.plan) throw new Error('节目单不存在');
-        await beginNewMeeting(payload.plan);
+        const record = payload?.plan;
+        if (!record?.plan) throw new Error('节目单不存在');
+        await beginNewMeeting(record.plan);
     } catch (error) {
         alert('读取节目单失败：' + (error?.message || error));
     }
