@@ -67,7 +67,7 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 @media(max-width:600px){.monitor-actions #takeOutcome{flex-basis:100%;margin-right:0}}
 /* #699：上屏后按钮变灰必须写原因。提示与「回切/确认上屏」同组，手机档跟着切播条一起走。 */
 .cut-actions{flex-wrap:wrap}
-.cut-actions .take-reason{flex:1 0 100%;order:9;margin:0;font-size:12px;line-height:1.35;color:var(--kt-text-2)}
+.cut-actions .take-reason{flex:0 1 auto;order:-1;margin:0 8px 0 0;font-size:12px;line-height:1.35;color:var(--kt-text-2);text-align:right}
 /* #702：桌面档「全部环节」限高滚动（议程区自带滚动条，整页不再被一张议程拉到 2.4 屏）；
    手机档仍默认折叠。 */
 @media(min-width:761px){.rundown-fold[open] .pane{max-height:min(44vh,400px);overflow:auto;overscroll-behavior:contain}}
@@ -422,10 +422,10 @@ a:hover { color: var(--kt-red-ink); }
  .screens #stageAudioNotice { white-space:nowrap; }
 }
 .screens .output-strip { order:1; margin-inline-start:auto; }
-.screens .output-name { display:none; }
+.screens .output-strip button { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
+.screens .output-name { display:inline; font-size:12px; font-weight:600; line-height:1.2; white-space:nowrap; }
 @media(min-width:1200px){
- .screens .output-strip button { display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:5px 7px; }
- .screens .output-name { display:inline; font-size:12px; font-weight:600; }
+ .screens .output-strip button { flex-direction:row; align-items:center; gap:4px; padding:5px 7px; }
 }
 .screens .output-strip button[aria-pressed=true] { background:var(--card); border-color:var(--line); }
 .screens .output-strip button[aria-pressed=false] { color:var(--kt-text-2); }
@@ -567,7 +567,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
-<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;caption_toggle=20261222&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;notion_hierarchy=20261223&amp;same_stage_layout=20261223&amp;simple_visual=20261223&amp;mobile_chips=20261223&amp;next_dialog=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223&amp;fast_readonly=20261223&amp;prewarm_lines=20261223&amp;stage_link=20261223&amp;replay_rewrite=20261223&amp;ai_labels=20261223&amp;voice_truth=20261223&amp;verify_copy=20261223&amp;plain_status=20261223&amp;fullscreen_link=20261223&amp;no_popup_start=20261223&amp;next_edit=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223">
+<link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&amp;caption_toggle=20261222&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;notion_hierarchy=20261223&amp;same_stage_layout=20261223&amp;simple_visual=20261223&amp;mobile_chips=20261223&amp;next_dialog=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223&amp;fast_readonly=20261223&amp;prewarm_lines=20261223&amp;stage_link=20261223&amp;replay_rewrite=20261223&amp;ai_labels=20261223&amp;voice_truth=20261223&amp;verify_copy=20261223&amp;plain_status=20261223&amp;fullscreen_link=20261223&amp;no_popup_start=20261223&amp;next_edit=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223&amp;visual_v2=20261223">
 <style id="kt-rail-labels">
 /* #691：三个主干入口保留图标，补可见文字；竖栏图标在上，手机横条三等分铺满。 */
 .rail button{flex-direction:column;gap:4px;width:62px!important;height:auto!important;min-height:52px;padding:5px 0;justify-content:center}
@@ -576,7 +576,17 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
  .rail{justify-content:space-between;gap:0;padding:4px 8px}
  .rail button{flex:1 1 0;width:auto!important;height:44px!important;min-height:44px;flex-direction:row;gap:6px;padding:0 4px}
 }
-</style><link rel="stylesheet" href="assets/console-redesign.css?v=20261223-redesign"></head><body>
+</style><link rel="stylesheet" href="assets/console-redesign.css?v=20261223-redesign"><style id="kt-visual-v2">
+/* 演示前视觉修复：桌面首屏不折叠现场播报；手机只读原因占整行；输出开关始终带文字标签。 */
+@media(min-width:761px){
+ body:not([data-guide]) #studioHead{margin-top:10px}
+ body:not([data-guide]) #meetingAgenda{margin-bottom:6px}
+ body:not([data-guide]) .director-agenda #speech{min-height:5.5em}
+}
+@media(max-width:600px){
+ body:not([data-guide]) .phone-cue-bar>.take-reason{grid-column:1/-1;grid-row:auto;min-width:0;margin:0;font-size:12px;line-height:1.35;color:var(--kt-text-3);white-space:normal;overflow-wrap:anywhere}
+}
+</style></head><body>
 <script>
 /* 简洁编导台：先隐藏完整台骨架，避免脚本到达前闪现旧界面。 */
 try{var bp=new URLSearchParams(location.search);if(bp.get('remote')==='1'&&!bp.has('panel')&&bp.get('workspace')!=='full'&&bp.get('rehearsal')!=='0')document.body.dataset.guide='boot';}catch(_){}
@@ -727,7 +737,7 @@ compactView.addEventListener('change',foldDesktop);
 </div>
 <div id="visual" role="group" aria-label="环节画面"><details id="cuePictureSettings" open><summary>画面设置<span id="cueKindLabel"></span></summary><label data-editor="visual">画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>AI 改写</span></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div>
 <div class="kt-title-edit" hidden><label>标题卡模板<select id="cueTitleStyle"></select></label><div class="kt-title-card" aria-hidden="true"><b></b></div></div>
-</details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="3" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
+</details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="2" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <dialog id="directorConsent" aria-labelledby="directorConsentTitle" aria-describedby="directorConsentHint">
 <h2 id="directorConsentTitle">接管播控？</h2>
@@ -843,7 +853,7 @@ function mountAgendaBoard(root){
    const observed=await KunyuRehearsal.refresh();
    if(observed?.lease?.id===request.lease_id && observed.revision<revision)await KunyuRehearsal.refresh();
   },
-  planLabel:()=>rundownProblem?'运行单未交接':(rundownId?'本场运行单已锁定':'示例节目单 · 未交接'),
+  planLabel:()=>rundownProblem?'运行单待核对':(rundownId?'本场运行单已锁定':'示例节目单'),
   onPhase:phase=>window.KunyuDirectorGuide?.sync(phase),
   inlineEditor:true
  });
@@ -922,7 +932,7 @@ function paintRundown(state=window.KunyuRehearsal?.state){
  if(chip&&chip.textContent!==labelHost)chip.textContent=labelHost;
  const summary=$('rundownSummary'),foldTitle=$('rundownFoldTitle');
  const total=cues.reduce((sum,c)=>sum+c.minutes,0);
- summary.textContent=rundownProblem?'节目单未交接，先打开正确节目单':(rundownId?'本场节目单':'示例节目单')+' · '+cues.length+' 项 / '+total+' 分钟';
+ summary.textContent=rundownProblem?'节目单未载入，先打开正确节目单':(rundownId?'本场节目单':'示例节目单')+' · '+cues.length+' 项 / '+total+' 分钟';
  summary.title=rundownProblem||'';
  if(foldTitle)foldTitle.textContent='全部环节（'+cues.length+'）';
  const pgId=confirmedCue(state,'program'),pvId=confirmedCue(state,'preview');
@@ -1197,9 +1207,16 @@ function paintProgramCaption(){
 }
 /* #699：上屏成功或被本机状态挡住时，按钮变灰要能读到原因（触屏看不到 title）。 */
 const TAKE_TITLE='把待播画面换到观众画面';
-const takeReason=el('span','take-reason');takeReason.id='takeReason';
+const takeReason=el('span','');takeReason.className='take-reason';takeReason.id='takeReason';
 takeReason.setAttribute('role','status');takeReason.hidden=true;
 $('take').after(takeReason);
+const takeReasonPhone=matchMedia('(max-width:600px)');
+function placeTakeReason(){
+ const bar=document.getElementById('phoneCueBar');
+ if(takeReasonPhone.matches)bar.appendChild(takeReason);else $('take').after(takeReason);
+}
+placeTakeReason();
+takeReasonPhone.addEventListener('change',placeTakeReason);
 function paintTakeReason(text, title){
   const b=$('take'),h=takeReason;
   if(h.textContent!==text)h.textContent=text;
@@ -1212,7 +1229,9 @@ function paintTakeReason(text, title){
 function readOnlyAll(st){
   if(st.writable)return '';
   const who=!st.connected?(st.lastError?'播控连接失败':'正在连接播控'):st.lease&&st.lease.id!==st.leaseId?'别人正在控制':'未接管播控';
-  return who+'：确认上屏、回切、只关画面、安全静音都要'+(st.connected?who==='别人正在控制'?'先取回控制':'先接管播控':'先接通播控')+'。';
+  if(!st.connected)return who+'：接通后才能上屏、回切、关画面或静音。';
+  if(st.lease&&st.lease.id!==st.leaseId)return '别人正在控制：取回控制后才能上屏、回切、关画面或静音。';
+  return '未接管播控：先接管，才能上屏、回切、关画面或静音。';
 }
 function readOnlyAction(st,action){
   if(st.writable)return '';
@@ -2773,7 +2792,7 @@ async function handoffOnce(){
    sessionStorage.setItem('kunyu.console.agenda',core.exportPlan(cues));
    // 交给正式编导台：重载本页并强制载入交接运行单；不再回到议程编辑器，避免来回跳。
    location.assign('./console.html?agenda=loaded#meetingAgenda');
- }catch(err){note('未交接：'+err.message,'error')}
+ }catch(err){note('交接失败：'+err.message,'error')}
 }
 function persist(){
  const snapshot=cacheDesk();
@@ -3109,7 +3128,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgra
    if(incoming)sessionStorage.removeItem('kunyu.demo.incoming');
    }
  }catch(err){
-   if(handoffRequest)rundownProblem=err.message||'节目单未交接';
+   if(handoffRequest)rundownProblem=err.message||'节目单未载入';
    note('未恢复节目单：'+err.message,'error');
  }
  paintRundown();
