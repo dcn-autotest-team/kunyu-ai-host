@@ -93,7 +93,7 @@ MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
 # 用“首块之后的实测供给率 + 剩余文本量”估算所需 lead：快供给仍按配置的
 # 1.92s 出声（首声不变），慢供给最多多等 6s，换整句不空档。
 ADAPTIVE_PREBUFFER_MAX_SEC = max(0.0, float(
-    os.getenv("OMNI_TTS_ADAPTIVE_PREBUFFER_MAX_SEC", "8") or 8))
+    os.getenv("OMNI_TTS_ADAPTIVE_PREBUFFER_MAX_SEC", "16") or 16))
 ADAPTIVE_EXPECT_SEC_PER_CHAR = max(0.05, float(
     os.getenv("OMNI_TTS_EXPECT_SEC_PER_CHAR", "0.30") or 0.30))
 ADAPTIVE_RATE_MIN_SEC = max(0.2, float(
@@ -816,6 +816,10 @@ class OmniTTS(BaseTTS):
         text, textevent = msg
         t0 = time.perf_counter()
         mode = "buffered" if self._buffering_enabled(text) else "stream"
+        # 长自定义句（尤其自定义开场）必须等首块后的真实供给率样本再决定
+        # 预缓冲大小；否则首包突发会让基础阈值先触发，随后慢供给导致句内卡顿。
+        line_kind = str((textevent or {}).get("kind") or "")
+        long_line = mode == "buffered" and (len(text) >= 60 or line_kind in ("opening", "closing"))
         writer = _FrameWriter(self, caption_text(text, textevent), textevent, t0, mode)
         buf: list[np.ndarray] | None = [] if mode == "buffered" else None
         buffered_samples = 0
@@ -838,7 +842,8 @@ class OmniTTS(BaseTTS):
         first_block_at: float | None = None
         first_block_audio = 0.0
         rate_est: float | None = None
-        deadline = t0 + BUFFER_MAX_WAIT if BUFFER_MAX_WAIT > 0 else float("inf")
+        wait_limit = max(BUFFER_MAX_WAIT, 35.0) if long_line else BUFFER_MAX_WAIT
+        deadline = t0 + wait_limit if wait_limit > 0 else float("inf")
         prefill_sec = 0.0  # 首帧前已缓冲的音频时长（缓冲代价的可观测值）
         interrupted = False
         runaway = False
@@ -925,8 +930,12 @@ class OmniTTS(BaseTTS):
                                 "check prerender_tts_start is non-blocking", blocked_ms)
                         if done:
                             prerender = None
-                    if target_samples and buffered_samples >= target_samples:
+                    observed_supply = rate_est is not None or (
+                        first_block_at is not None and now - first_block_at >= ADAPTIVE_RATE_MIN_SEC)
+                    if target_samples and buffered_samples >= target_samples and (not long_line or observed_supply):
                         # 攒够预缓冲时长即连续送帧，后续按流式追加。
+                        # 长自定义句首块未观测够 ADAPTIVE_RATE_MIN_SEC 时先不冲，
+                        # 避免“首包突发→按基础阈值开播→慢供给欠载卡顿”。
                         flush_buffer("prebuffer")
                     elif cap_samples and buffered_samples >= cap_samples:
                         # 超长句子：先喂已有缓冲，剩余边收边喂（可能再出现空档，
