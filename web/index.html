@@ -3003,7 +3003,22 @@ function enableAudio(restoreLocalVolume = false) {
     pageAudioMuted = false;
     audioEl.volume = video.volume;
     applyViewerAudio();
+    const lowCtx = _lowAudio.ctx;
+    if (lowCtx && lowCtx.state !== 'running') {
+        try {
+            const resumed = lowCtx.resume?.();
+            if (resumed && typeof resumed.then === 'function') {
+                resumed.then(() => {
+                    if (lowCtx.state === 'running' && !audioEl.srcObject) hideAudioHint();
+                }).catch(() => showAudioHint());
+            }
+        } catch (_) { showAudioHint(); }
+    }
     const source = audioEl.srcObject;
+    if (!source) {
+        if (lowCtx && lowCtx.state === 'running') hideAudioHint();
+        return;
+    }
     audioEl.play().then(() => {
         if (audioEl.srcObject === source) hideAudioHint();
     }).catch(err => {
@@ -3128,13 +3143,32 @@ function ensureLowAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx || !_lowAudio.meta) return null;
     const rate = _lowAudio.meta.sampleRate;
-    if (_lowAudio.ctx && _lowAudio.ctx.sampleRate === rate) return _lowAudio.ctx;
+    if (_lowAudio.ctx && _lowAudio.ctx.sampleRate === rate) {
+        const ctx = _lowAudio.ctx;
+        try {
+            const resumed = ctx.resume?.();
+            if (ctx.state !== 'running') {
+                showAudioHint();
+                if (resumed && typeof resumed.then === 'function') resumed.then(() => { if (ctx.state === 'running') hideAudioHint(); }).catch(() => {});
+            }
+        } catch (_) { showAudioHint(); }
+        return ctx;
+    }
     if (_lowAudio.ctx) { try { _lowAudio.ctx.close(); } catch (_) {} }
     try { _lowAudio.ctx = new Ctx({sampleRate: rate}); }
     catch (_) { _lowAudio.ctx = new Ctx(); }
-    _lowAudio.ctx.resume?.().catch?.(() => {});
-    _lowAudio.nextAt = _lowAudio.ctx.currentTime + 0.06;
-    return _lowAudio.ctx;
+    const ctx = _lowAudio.ctx;
+    try {
+        const resumed = ctx.resume?.();
+        if (ctx.state !== 'running') {
+            showAudioHint();
+            if (resumed && typeof resumed.then === 'function') {
+                resumed.then(() => { if (ctx.state === 'running') hideAudioHint(); }).catch(() => {});
+            }
+        }
+    } catch (_) { showAudioHint(); }
+    _lowAudio.nextAt = ctx.currentTime + 0.06;
+    return ctx;
 }
 function playLowAudio(data) {
     const ctx = ensureLowAudioContext();

@@ -10,9 +10,8 @@
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><span id="guideSafety"></span></div></div>'+
-    '<div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
-    '<div class="dg-main"><div class="dg-stage"><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
+    '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放 · 不自动投屏</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div></div>'+
       '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
@@ -540,15 +539,24 @@
         return {otherOutput:true};
       const tracks=stream?.getAudioTracks?.()||[];
       const track=tracks.find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
-      if(!track)return {reason:!tracks.length?'还没收到本机音轨':tracks.some(t=>t.readyState==='live')?
-        '本机音轨暂时无数据':'本机音轨已断开'};
       const button=doc.getElementById('btnAudio');
       const unlock=button&&!button.disabled&&!button.hidden&&button.getClientRects().length?button:null;
+      const low=w?.__kunyuLowbandEvidence?.();
+      if(!track){
+        if(low?.audio_connected&&low.audio_running&&low.audio_packets>0)
+          return {lowband:true,audio,stream,lowbandAt:Number(low.audio_at)||0,localMuted:who?.localMuted===true};
+        return {reason:!tracks.length?'还没收到本机音轨':tracks.some(t=>t.readyState==='live')?
+          '本机音轨暂时无数据':'本机音轨已断开',audio,stream,unlock,lowbandSuspended:!!low?.audio_active&&!low.audio_running,
+          localMuted:who?.localMuted===true};
+      }
       return {audio,stream,track,unlock,localMuted:who?.localMuted===true};
     }catch(_){return null;}
   }
   function deviceAudio(report){
     const p=devicePlayer(),a=p?.audio;
+    if(p?.lowband){clock=null;return p.lowbandAt>0&&Date.now()-p.lowbandAt<2400&&
+      report.server_muted!==true&&report.muted===false?'':'audio';}
+    if(!p?.track){clock=null;return 'audio';}
     if(!a||report.server_muted===true||report.muted!==false||p.localMuted||a.paused||a.ended||a.muted||!(a.volume>0)||
        a.readyState<2||!Number.isFinite(a.currentTime)){
       clock=null;return 'audio';
@@ -624,9 +632,11 @@
     if(p?.otherOutput)return check('声音由其他页面播放。请在播放页核对，或点本机画面内的「开启声音」监听。');
     if(!a||a.ended)return check((p?.reason||'本机播放器未连接')+'。'+
       (onAir()?'请核对播放页连接。':'若未恢复，请关闭本机屏后重新打开。'));
-    if(p.localMuted||a.muted||!(a.volume>0)||report.output_local_muted||s.stage?.output_local_muted)
+    if(p?.localMuted||a.muted||!(a.volume>0)||report.output_local_muted||s.stage?.output_local_muted)
       return check('请在本机画面内取消静音并调高音量。');
     if(report.muted!==false)return check('还没收到本机取消静音的确认，请稍后再核对。');
+    if(!p.track)return a.paused?['deviceAudioResume','继续播放声音','本机声音已暂停。继续播放不会切换环节。']:
+      check((p.reason||'本机音轨暂时无数据')+'。请核对播放页连接。');
     if(a.paused)return ['deviceAudioResume','继续播放声音',audioResumeFailed===p.track?
       '声音未恢复，请允许此网站播放声音后重试。':'本机声音已暂停。继续播放不会切换环节。'];
     return check(a.readyState<2?'本机声音正在缓冲，请检查网络。':'本机声音播放进度已停止，请检查网络连接。');
@@ -1423,7 +1433,7 @@
   function revealRundown(row){
     const list=$('guideRundown');
     if(!row||!list)return;
-    const horizontal=window.matchMedia('(max-width:899px)').matches||!!desk.querySelector('#guideDevice:not([hidden])');
+    const horizontal=window.matchMedia('(max-width:899px)').matches;
     if(horizontal){
       const left=row.offsetLeft,right=left+row.offsetWidth;
       if(left<list.scrollLeft)list.scrollLeft=Math.max(0,left-8);
@@ -1815,7 +1825,7 @@
       s?.meeting?.instance_id,s?.meeting?.meeting_key,s?.revision,authority().leaseId]);
   }
   const rememberPress=()=>({target:pressTarget(),screen:mounted,track:['deviceSound','deviceAudioResume'].includes(active)?devicePlayer()?.track:
-    active==='deviceResume'?pausedPicture()?.track:null,opening:active==='start'?availability:null,
+    active==='deviceResume'?pausedPicture()?.track:null,audio:active==='deviceAudioResume'?devicePlayer()?.audio:null,opening:active==='start'?availability:null,
     cue:document.body.dataset.guide==='local'?currentCue():null});
   $('guideNext').addEventListener('pointerdown',event=>{
     if(event.isTrusted&&event.isPrimary&&event.button===0)pointerPress=rememberPress();
@@ -1938,11 +1948,11 @@
     }
     if(active==='deviceAudioResume'){
       const p=devicePlayer();
-      if(!event.isTrusted||!p?.track||press&&p.track!==press.track)return;
+      if(!event.isTrusted||!p?.audio||press&&p.audio!==press.audio)return;
       // Only resume the existing unmuted element. Do not grant an owner
       // override, change volume, reconnect the stage or auto-start a cue.
       localUntil=performance.now()+500;audioResumeFailed=null;
-      const failed=()=>{if(devicePlayer()?.track===p.track){audioResumeFailed=p.track;sync();}};
+      const failed=()=>{if(devicePlayer()?.audio===p.audio){audioResumeFailed=p.track||p.audio;sync();}};
       try{p.audio.play().catch(failed);}catch(_){failed();}
       sync();setTimeout(sync,250);setTimeout(sync,505);
       return;

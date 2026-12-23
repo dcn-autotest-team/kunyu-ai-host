@@ -266,23 +266,18 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
   body[data-guide] #directorGuide .dg-footer:has(#guideStatus:empty) .primary{grid-column:1/-1}
 }
 
-/* Preserve one live index frame when switching to or from the professional desk. */
-#guideDevice{margin:0 auto 12px;width:min(100%,720px)}
-#guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--kt-text-3);font-size:var(--kt-fs-ui)}
-#guideDeviceTools #localStageButton{margin:0 0 6px;flex:none}
+/* In-page local screen replaces the planned preview in the cue column. */
+#guideDevice{margin:0;width:100%}
+#directorGuide .dg-stage:has(#guideDevice:not([hidden])) #guideSurface{display:none}
+#guideDeviceTools{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;margin:0 0 6px;color:var(--kt-text-3);font-size:var(--kt-fs-ui)}
+#guideDeviceTools #localStageButton{margin:0;flex:none}
 #guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border);border-radius:var(--dg-radius);background:#111}
 @media(min-width:900px){
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])){
-    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start
+  body[data-guide="local"] #directorGuide .dg-main:has(#guideDevice:not([hidden])),
+  body[data-guide="ready"] #directorGuide .dg-main:has(#guideDevice:not([hidden])),
+  body[data-guide="live"] #directorGuide .dg-main:has(#guideDevice:not([hidden])){
+    display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.45fr);gap:22px;align-items:stretch
   }
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-head{grid-column:1/-1}
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) #guideDevice{grid-column:1;grid-row:2/4;margin:0}
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-card{grid-column:2;margin-top:0}
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-footer{grid-column:2}
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-main{display:block}
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-panes{grid-template-columns:minmax(0,1fr)}
-  body[data-guide] #directorGuide:has(#guideDevice:not([hidden])) .dg-rundown{position:static;padding-right:0;
-    margin-bottom:14px;padding-bottom:10px;border-right:0;border-bottom:1px solid var(--kt-border-2)}
 }
 
 /* Full desk rail entry (#742): icon above a 4-character label, same as the other items. */
