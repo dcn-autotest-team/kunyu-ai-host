@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+import threading
 
 from aiohttp import web
 
@@ -56,10 +57,28 @@ def _fixed_cache_opt(request: web.Request, name: str, default):
     return getattr(request.app.get("opt"), name, default)
 
 
+def _live_session_opt(request: web.Request):
+    """The live programme session's opt (what the player uses for cache keys)."""
+    try:
+        from host.runner import LIVE_STATES, runner
+        brain = getattr(runner, "brain", None)
+        if not brain or getattr(brain, "state", None) not in LIVE_STATES:
+            return None
+        from server.session_manager import session_manager
+        session = session_manager.get_session(str(getattr(brain, "sessionid", "") or ""))
+        return getattr(session, "opt", None)
+    except Exception:
+        return None
+
+
 def _fixed_cache_target(request: web.Request, *, avatar=None, voice=None) -> tuple:
     """Resolve and validate avatar+voice; explicit empty strings are rejected."""
-    avatar_id = avatar if avatar is not None else _fixed_cache_opt(request, "avatar_id", "")
-    avatar_id = str(avatar_id or "").strip()
+    live_opt = _live_session_opt(request)
+    if avatar is None:
+        avatar = (getattr(live_opt, "avatar_id", "") if live_opt is not None else "")
+        if not avatar:
+            avatar = _fixed_cache_opt(request, "avatar_id", "")
+    avatar_id = str(avatar or "").strip()
     if not avatar_id:
         raise _FixedCacheBadRequest(
             400, "invalid_avatar", "avatar 不能为空（当前服务也没有默认形象）")
@@ -71,9 +90,12 @@ def _fixed_cache_target(request: web.Request, *, avatar=None, voice=None) -> tup
     except ValueError:
         raise _FixedCacheBadRequest(400, "invalid_avatar", "avatar 非法")
     if voice is None:
-        from server import programme_state
-        voice = (programme_state.programme_voice()
-                 or str(_fixed_cache_opt(request, "REF_FILE", "") or ""))
+        if live_opt is not None:
+            voice = str(getattr(live_opt, "REF_FILE", "") or "")
+        if not voice:
+            from server import programme_state
+            voice = (programme_state.programme_voice()
+                     or str(_fixed_cache_opt(request, "REF_FILE", "") or ""))
     voice = str(voice or "").strip()
     try:
         from tts.voice_guard import require_voice
@@ -81,6 +103,23 @@ def _fixed_cache_target(request: web.Request, *, avatar=None, voice=None) -> tup
     except ValueError as exc:
         raise _FixedCacheBadRequest(400, "invalid_voice", str(exc))
     return avatar_id, voice
+
+
+def _fixed_cache_presenter(request: web.Request) -> str:
+    try:
+        from server.show_routes import SHOW_STATE
+        state = request.app.get(SHOW_STATE)
+        if state is None:
+            return ""
+        snap = state.snapshot() or {}
+        return str(((snap.get("display") or {}).get("presenter") or "")).strip()
+    except Exception:
+        return ""
+
+
+def _fixed_cache_audio_only(request: web.Request) -> bool:
+    from avatars.fixed_cache_player import AUDIO_ONLY_PRESENTERS
+    return _fixed_cache_presenter(request) in AUDIO_ONLY_PRESENTERS
 
 
 def _fixed_cache_kinds() -> tuple:
@@ -171,7 +210,8 @@ async def show_fixed_cache_get(request: web.Request) -> web.Response:
         data = await asyncio.to_thread(
             service.status, avatar_id=avatar_id, voice=voice,
             kinds=_fixed_cache_kinds(), cache_dir=_fixed_cache_dir(),
-            tts_engine=_fixed_cache_engine(request))
+            tts_engine=_fixed_cache_engine(request),
+            prefer_audio_only=_fixed_cache_audio_only(request))
     except Exception:  # noqa: BLE001 - 只读扫描失败也要给可见错误
         logger.exception("[FixedCache] status failed avatar=%s voice=%s",
                          avatar_id, voice)
@@ -207,13 +247,27 @@ async def show_fixed_cache_line_post(request: web.Request) -> web.Response:
     runtime = _fixed_cache_runtime(request, voice)
     from avatars import fixed_cache_build as build
     from avatars.fixed_cache_store import ClipStore
-    store = ClipStore(runtime["cache_dir"])
-    result = await asyncio.to_thread(
-        build.build_async, store, text.strip(), kind, avatar_id, voice,
-        _fixed_cache_engine(request),
-        tts_server=runtime["tts_server"], render_url=runtime["render_url"],
-        language=runtime["language"], task_type=runtime["task_type"],
-        initial_frames=runtime["initial_frames"], allow_live=True)
+    store = ClipStore(runtime.get("cache_dir") or _fixed_cache_dir())
+    audio_only = _fixed_cache_audio_only(request)
+    cancel_event = threading.Event()
+    try:
+        result = await asyncio.to_thread(
+            build.build_async, store, text.strip(), kind, avatar_id, voice,
+            _fixed_cache_engine(request),
+            tts_server=runtime.get("tts_server") or str(
+                _fixed_cache_opt(request, "TTS_SERVER", "")
+                or os.getenv("TTS_SERVER", "http://127.0.0.1:8002")),
+            render_url=runtime.get("render_url") or str(
+                _fixed_cache_opt(request, "render_url", "")
+                or os.getenv("RENDER_URL", "http://127.0.0.1:18830")),
+            language=runtime.get("language") or "Auto",
+            task_type=runtime.get("task_type") or "Base",
+            initial_frames=int(runtime.get("initial_frames") or 8),
+            allow_live=True, audio_only=audio_only, interactive=True,
+            cancel_event=cancel_event)
+    except asyncio.CancelledError:
+        cancel_event.set()
+        raise
     return _no_store({"code": 0, "data": result})
 
 
@@ -256,6 +310,7 @@ async def show_fixed_cache_prewarm_post(request: web.Request) -> web.Response:
         cache_dir=runtime["cache_dir"], tts_engine=_fixed_cache_engine(request),
         synth_fn=runtime["synth_fn"], render_fn=runtime["render_fn"],
         guard_fn=_fixed_cache_guard, force=force,
+        audio_only=_fixed_cache_audio_only(request),
         app_url=os.getenv("HOST_SERVER_URL", "https://127.0.0.1:8010"))
     return _no_store({"code": 0, "data": started}, 202)
 

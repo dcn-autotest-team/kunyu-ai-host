@@ -56,7 +56,8 @@ def text_sha256(text: str) -> str:
 
 
 def clip_key(*, kind: str, text: str, avatar_id: str, voice: str,
-             tts_engine: str = "omnitts", pipeline: str = PIPELINE_VERSION) -> str:
+             tts_engine: str = "omnitts", pipeline: str = PIPELINE_VERSION,
+             audio_only: bool = False) -> str:
     payload = {
         "schema": SCHEMA,
         "pipeline": pipeline,
@@ -68,6 +69,11 @@ def clip_key(*, kind: str, text: str, avatar_id: str, voice: str,
         "sample_rate": SAMPLE_RATE,
         "fps": FPS,
     }
+    # A/V keys stay byte-identical to existing clips; audio-only clips live
+    # beside them under their own key so switching presenters never reuses a
+    # frozen picture for native lip-sync playback.
+    if audio_only:
+        payload["audio_only"] = True
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(blob).hexdigest()[:20]
 
@@ -103,6 +109,7 @@ class ClipMeta:
     built_at: float
     build_ms: dict
     source_wav: Optional[str] = None
+    audio_only: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -117,6 +124,8 @@ class ClipMeta:
 
     def duration_error_frames(self) -> float:
         """How far the MP4 frame count is from the audio duration (in frames)."""
+        if self.audio_only:
+            return 0.0
         return abs(self.frames - self.frames_expected())
 
 
@@ -144,6 +153,8 @@ class CachedClip:
 
     def open_video(self):
         """Return an open PyAV container for the cached MP4."""
+        if self.meta.audio_only:
+            raise RuntimeError("audio-only cache clip has no video track")
         import av
         return av.open(str(self.video_path))
 
@@ -181,16 +192,18 @@ class ClipStore:
                 continue
             if not (meta_path.parent / "audio16k.wav").is_file():
                 continue
-            if not (meta_path.parent / "video.mp4").is_file():
+            if not meta.audio_only and not (meta_path.parent / "video.mp4").is_file():
                 continue
             counts[meta.voice] = counts.get(meta.voice, 0) + 1
         return counts
 
     def lookup(self, *, kind: str, text: str, avatar_id: str, voice: str,
                tts_engine: str = "omnitts",
-               check_video: bool = False) -> Optional[CachedClip]:
+               check_video: bool = False,
+               audio_only: bool = False) -> Optional[CachedClip]:
         key = clip_key(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
-                       tts_engine=tts_engine, pipeline=self.pipeline)
+                       tts_engine=tts_engine, pipeline=self.pipeline,
+                       audio_only=audio_only)
         d = self.path_for(avatar_id, key)
         meta_path = d / "meta.json"
         if not meta_path.is_file():
@@ -203,19 +216,32 @@ class ClipStore:
                     or meta.avatar_id != avatar_id or meta.voice != voice
                     or meta.tts_engine != tts_engine
                     or meta.sample_rate != SAMPLE_RATE or meta.fps != FPS
+                    or bool(meta.audio_only) != bool(audio_only)
                     or meta.text_sha256 != text_sha256(text)):
                 return None
-            if not clip.audio_path.is_file() or not clip.video_path.is_file():
+            if not clip.audio_path.is_file():
                 return None
-            if clip.audio_path.stat().st_size == 0 or clip.video_path.stat().st_size == 0:
+            if clip.audio_path.stat().st_size == 0:
                 return None
-            if meta.duration_error_frames() > 1.5:
-                return None
-            if check_video and not self._video_ok(clip):
-                return None
+            if not audio_only:
+                if not clip.video_path.is_file() or clip.video_path.stat().st_size == 0:
+                    return None
+                if meta.duration_error_frames() > 1.5:
+                    return None
+                if check_video and not self._video_ok(clip):
+                    return None
             return clip
         except Exception:
             return None
+
+    def lookup_preferred(self, *, prefer_audio_only: bool = False,
+                         **kwargs) -> Optional[CachedClip]:
+        """Pick the variant the current presenter can actually play."""
+        if prefer_audio_only:
+            clip = self.lookup(audio_only=True, **kwargs)
+            if clip is not None:
+                return clip
+        return self.lookup(audio_only=False, **kwargs)
 
     @staticmethod
     def _video_ok(clip: CachedClip) -> bool:
@@ -230,21 +256,27 @@ class ClipStore:
 
     # ── write ────────────────────────────────────────────────
     def write(self, *, kind: str, text: str, avatar_id: str, voice: str,
-              audio16k: np.ndarray, mp4_bytes: bytes, tts_engine: str = "omnitts",
+              audio16k: np.ndarray, mp4_bytes: Optional[bytes] = None,
+              tts_engine: str = "omnitts",
               build_ms: Optional[dict] = None, source_wav: Optional[str] = None,
-              force: bool = False, verify_video: bool = True) -> CachedClip:
+              force: bool = False, verify_video: bool = True,
+              audio_only: bool = False) -> CachedClip:
         key = clip_key(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
-                       tts_engine=tts_engine, pipeline=self.pipeline)
+                       tts_engine=tts_engine, pipeline=self.pipeline,
+                       audio_only=audio_only)
         final_dir = self.path_for(avatar_id, key)
         if final_dir.exists() and not force:
             existing = self.lookup(kind=kind, text=text, avatar_id=avatar_id,
                                    voice=voice, tts_engine=tts_engine,
-                                   check_video=verify_video)
+                                   check_video=verify_video, audio_only=audio_only)
             if existing is not None:
                 return existing
         audio16k = np.asarray(audio16k, dtype=np.float32).reshape(-1)
         if audio16k.size < int(0.2 * SAMPLE_RATE):
             raise ValueError("cache clip audio < 0.2s; render API would reject it")
+        if not audio_only:
+            if mp4_bytes is None or len(mp4_bytes) == 0:
+                raise ValueError("A/V cache clip requires render mp4 bytes")
 
         avatar_dir = self.path_for(avatar_id, "")
         avatar_dir.mkdir(parents=True, exist_ok=True)
@@ -253,10 +285,14 @@ class ClipStore:
             audio_path = tmp_dir / "audio16k.wav"
             sf.write(str(audio_path), audio16k, SAMPLE_RATE, subtype="PCM_16")
             video_path = tmp_dir / "video.mp4"
-            video_path.write_bytes(mp4_bytes)
-
-            frames, width, height = (self._probe_video(video_path)
-                                      if verify_video else (0, 0, 0))
+            if audio_only:
+                frames, width, height = (0, 0, 0)
+                video_sha = ""
+            else:
+                video_path.write_bytes(mp4_bytes)
+                frames, width, height = (self._probe_video(video_path)
+                                          if verify_video else (0, 0, 0))
+                video_sha = _sha256_file(video_path)
             meta = ClipMeta(
                 schema=SCHEMA, pipeline=self.pipeline, key=key, kind=kind,
                 text=normalize_text(text), text_sha256=text_sha256(text),
@@ -265,9 +301,9 @@ class ClipStore:
                 audio_sec=round(audio16k.size / SAMPLE_RATE, 3), frames=frames,
                 width=width, height=height,
                 audio_sha256=_sha256_file(audio_path),
-                video_sha256=_sha256_file(video_path),
+                video_sha256=video_sha,
                 built_at=time.time(), build_ms=dict(build_ms or {}),
-                source_wav=source_wav,
+                source_wav=source_wav, audio_only=audio_only,
             )
             (tmp_dir / "meta.json").write_text(
                 json.dumps(meta.to_dict(), ensure_ascii=False, indent=2), "utf-8")
@@ -278,7 +314,8 @@ class ClipStore:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
                         existing = self.lookup(kind=kind, text=text,
                                                avatar_id=avatar_id, voice=voice,
-                                               tts_engine=tts_engine)
+                                               tts_engine=tts_engine,
+                                               audio_only=audio_only)
                         if existing is None:
                             raise RuntimeError("cache dir appeared concurrently but is invalid")
                         return existing

@@ -1076,6 +1076,13 @@ def _make_effect_executor(request: web.Request):
             if args.get("interrupt"):
                 avatar.flush_talk()
             datainfo: Dict[str, Any] = {"kind": "manual"}
+            try:
+                presenter = str(((get_show_state(app).snapshot().get("display") or {})
+                                 .get("presenter") or "")).strip()
+                if presenter:
+                    datainfo["_stage_presenter"] = presenter
+            except Exception:
+                pass
             if kind == "echo":
                 # 整段 echo 的 text 就是操作者原稿，可以进入舞台资料层；
                 # chat 会被 LLM 拆成多个 TTS 片段，片段文本不能当完整原稿。

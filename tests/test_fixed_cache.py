@@ -265,6 +265,28 @@ class VoiceAvailabilityTest(unittest.TestCase):
             self.assertFalse(player.maybe_play(av, "没缓存的句子", {"kind": "opening"}))
         self.assertEqual(fake_logger.warning.call_args_list, [])
 
+    def test_audio_only_clip_has_separate_key_and_no_video(self):
+        audio = np.zeros(SAMPLE_RATE, dtype=np.float32)
+        audio[100:200] = 0.2
+        clip = self.store.write(kind="opening", text="仅音频", avatar_id="a36",
+                                voice="v1", audio16k=audio, audio_only=True)
+        self.assertTrue(clip.meta.audio_only)
+        self.assertFalse(clip.video_path.exists())
+        self.assertEqual(clip.meta.frames, 0)
+        self.assertEqual(clip.meta.duration_error_frames(), 0.0)
+        self.assertIsNotNone(self.store.lookup(
+            kind="opening", text="仅音频", avatar_id="a36", voice="v1",
+            audio_only=True))
+        self.assertIsNone(self.store.lookup(
+            kind="opening", text="仅音频", avatar_id="a36", voice="v1"))
+        self.assertIsNotNone(self.store.lookup_preferred(
+            prefer_audio_only=True, kind="opening", text="仅音频",
+            avatar_id="a36", voice="v1"))
+        self.assertIsNone(self.store.lookup_preferred(
+            prefer_audio_only=False, kind="opening", text="仅音频",
+            avatar_id="a36", voice="v1"))
+        self.assertEqual(self.store.voices("a36"), {"v1": 3})
+
 
 class PlanTest(unittest.TestCase):
     def test_video_precedes_audio_and_one_frame_per_two_steps(self):
@@ -369,6 +391,37 @@ class CachePlayerTest(unittest.TestCase):
                 break
         # The old clip stops promptly and never emits its sentence_end.
         self.assertNotIn("sentence_end", kinds)
+
+
+    def test_procedural_presenter_skips_video_on_existing_av_clip(self):
+        av = FakeAvatar()
+        self.assertTrue(self.player.maybe_play(
+            av, "各位好", {"kind": "opening"}, presenter="a924-glide-b"))
+        items = self._drain(av, min_items=51)
+        self.assertNotIn("video", [i[0] for i in items])
+        audio = [i for i in items if i[0] == "audio"]
+        self.assertEqual(len(audio), 50)
+        self.assertEqual([a[2]["status"] for a in audio if a[2].get("status")],
+                         ["start", "end"])
+        self.assertEqual(items[-1][0], "sentence_end")
+
+    def test_audio_only_clip_plays_only_for_procedural_presenter(self):
+        self.store.write(kind="opening", text="小泰开场", avatar_id="a36",
+                         voice="v1", audio16k=self.audio, audio_only=True)
+        av = FakeAvatar()
+        self.assertFalse(self.player.maybe_play(
+            av, "小泰开场", {"kind": "opening"}))
+        self.assertFalse(self.player.maybe_play(
+            av, "小泰开场", {"kind": "opening"}, presenter="native"))
+        self.assertTrue(self.player.maybe_play(
+            av, "小泰开场", {"kind": "opening"}, presenter="a924-glide-b"))
+        items = self._drain(av, min_items=51)
+        self.assertNotIn("video", [i[0] for i in items])
+        audio = [i for i in items if i[0] == "audio"]
+        self.assertEqual(len(audio), 50)
+        self.assertEqual([a[2]["status"] for a in audio if a[2].get("status")],
+                         ["start", "end"])
+        self.assertEqual(items[-1][0], "sentence_end")
 
 
 if __name__ == "__main__":

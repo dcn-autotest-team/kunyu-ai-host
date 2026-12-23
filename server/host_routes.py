@@ -180,7 +180,12 @@ async def start(request):
     if os.getenv("HOST_TTS_PRECHECK", "1") != "0":
         opt = request.app.get("opt")
         base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
-        voice = str(getattr(opt, "REF_FILE", "") or "")
+        try:
+            from server import programme_state
+            voice = str(programme_state.programme_voice() or "").strip()
+        except Exception:
+            voice = ""
+        voice = voice or str(getattr(opt, "REF_FILE", "") or "")
         if base:
             probe = await asyncio.to_thread(probe_tts, base, voice)
             err = str(probe.get("error") or "")
@@ -1682,7 +1687,12 @@ async def tts_probe(request):
     """
     opt = request.app.get("opt")
     base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
-    voice = str(getattr(opt, "REF_FILE", "") or "")
+    try:
+        from server import programme_state
+        voice = str(programme_state.programme_voice() or "").strip()
+    except Exception:
+        voice = ""
+    voice = voice or str(getattr(opt, "REF_FILE", "") or "")
     if not base:
         return web.json_response(
             {"code": 0, "data": {"ok": False, "error": "TTS_SERVER 未配置"}, "message": "TTS_SERVER 未配置"},

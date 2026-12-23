@@ -39,6 +39,11 @@ try:  # imported as ``avatars.fixed_cache_player`` in the app
 except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_store import CachedClip, ClipStore, CHUNK  # type: ignore[no-redef]
 
+
+# The procedural Xiaotai stage paints its own canvas over the WebRTC video;
+# only the audio track is visible to the audience. Audio-only cache clips are
+# therefore safe (and 10-20s faster to build) for this presenter only.
+AUDIO_ONLY_PRESENTERS = frozenset({"a924-glide-b"})
 CACHE_KINDS_DEFAULT = "opening,closing"
 # 缓存视频仍是 25 fps；播放时钟可到 30 fps，用重复帧保持时长和音画同步。
 _OUTPUT_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
@@ -137,34 +142,51 @@ class CachedClipPlayer:
                 return str(ref)
         return self.voice
 
-    def maybe_play(self, avatar, text: str, datainfo: dict) -> bool:
+    def maybe_play(self, avatar, text: str, datainfo: dict,
+                   presenter: Optional[str] = None) -> bool:
         kind = (datainfo or {}).get("kind")
         if not kind:
             return False
         if self.require_kind and kind not in self.kinds:
             return False
         voice = self._voice_for(datainfo)
-        clip = self.store.lookup(kind=kind, text=text, avatar_id=self.avatar_id,
-                                 voice=voice,
-                                 tts_engine=self.tts_engine,
-                                 check_video=False)
+        if presenter is None:
+            presenter = (datainfo or {}).get("_stage_presenter")
+        prefer_audio_only = str(presenter or "").strip() in AUDIO_ONLY_PRESENTERS
+        lookup_preferred = getattr(self.store, "lookup_preferred", None)
+        if lookup_preferred is not None:
+            clip = lookup_preferred(
+                prefer_audio_only=prefer_audio_only, kind=kind, text=text,
+                avatar_id=self.avatar_id, voice=voice,
+                tts_engine=self.tts_engine, check_video=False)
+        else:
+            clip = self.store.lookup(
+                kind=kind, text=text, avatar_id=self.avatar_id, voice=voice,
+                tts_engine=self.tts_engine, check_video=False)
         if clip is None:
             self._warn_missing_voice(voice)
             return False
-        return self.play(avatar, clip, text, kind, datainfo)
+        return self.play(avatar, clip, text, kind, datainfo,
+                         audio_only_play=prefer_audio_only)
 
     # ── playback ─────────────────────────────────────────────
     def play(self, avatar, clip: CachedClip, text: str, kind: str,
-             datainfo: Optional[dict] = None) -> bool:
+             datainfo: Optional[dict] = None,
+             audio_only_play: bool = False) -> bool:
         # Preload BEFORE claiming the speech id: failure => live fallback.
         generation = avatar._active_generation
         container = None
+        audio_only = bool(getattr(clip.meta, "audio_only", False)
+                          or audio_only_play)
+        vgen = None
+        first = None
         try:
             audio = clip.read_audio()
-            container = clip.open_video()
-            vstream = container.streams.video[0]
-            vgen = container.decode(vstream)
-            first = next(vgen).to_ndarray(format="bgr24")
+            if not audio_only:
+                container = clip.open_video()
+                vstream = container.streams.video[0]
+                vgen = container.decode(vstream)
+                first = next(vgen).to_ndarray(format="bgr24")
         except Exception:
             if container is not None:
                 try:
@@ -173,7 +195,8 @@ class CachedClipPlayer:
                     pass
             return False
         if audio.size < CHUNK:
-            container.close()
+            if container is not None:
+                container.close()
             return False
 
         meta = {"text": text, "_display_text": text, "kind": kind}
@@ -184,19 +207,21 @@ class CachedClipPlayer:
             if value is not None:
                 meta[key] = value
         admit = getattr(avatar, "_admit_cached_clip", None)
+        close = container.close if container is not None else (lambda: None)
         if admit is not None:
             def enqueue(seq):
                 meta["_remote_speech_id"] = seq
                 self._run(avatar, audio, container, vgen, first, meta,
-                          generation, seq, clip.meta.fps, fifo=True)
+                          generation, seq, clip.meta.fps, fifo=True,
+                          audio_only=audio_only)
 
             return admit(generation, (datainfo or {}).get("_remote_fifo_ticket"),
-                         enqueue, container.close)
+                         enqueue, close)
 
         # Older duck-typed avatars keep their original ownership contract.
         with avatar._buf_lock:
             if not avatar._current(generation):
-                container.close()
+                close()
                 return False
             avatar._speech_seq += 1
             seq = avatar._speech_seq
@@ -214,7 +239,8 @@ class CachedClipPlayer:
             avatar.speaking = True
         t = threading.Thread(target=self._run, name="cache-clip", daemon=True,
                              args=(avatar, audio, container, vgen, first, meta,
-                                   generation, seq, clip.meta.fps))
+                                   generation, seq, clip.meta.fps, False,
+                                   audio_only))
         t.start()
         return True
 
@@ -229,7 +255,11 @@ class CachedClipPlayer:
         return True
 
     def _run(self, avatar, audio, container, vgen, first_frame, meta,
-             generation, seq, src_fps=SOURCE_FPS, fifo=False):
+             generation, seq, src_fps=SOURCE_FPS, fifo=False,
+             audio_only=False):
+        if audio_only:
+            self._run_audio_only(avatar, audio, meta, generation, seq, fifo)
+            return
         steps = clip_steps(audio)
         out_fps = OUTPUT_FPS
         src_fps = src_fps or SOURCE_FPS
@@ -302,3 +332,41 @@ class CachedClipPlayer:
                     avatar._sent_meta = {}
         finally:
             container.close()
+
+    def _run_audio_only(self, avatar, audio, meta, generation, seq, fifo=False):
+        """Feed PCM only; the procedural presenter supplies its own motion."""
+        steps = clip_steps(audio)
+        padded = np.zeros(steps * CHUNK, dtype=np.float32)
+        padded[:audio.size] = audio
+        for step in range(steps):
+            if not avatar._current(generation) or (
+                    not fifo and not self._still_current(avatar, generation, seq)):
+                return
+            seg = padded[step * CHUNK:(step + 1) * CHUNK]
+            ep = dict(meta)
+            if step == 0 and steps > 1:
+                ep["status"] = "start"
+            elif step == steps - 1 or steps == 1:
+                if step == 0:
+                    ep["status"] = "start"
+                else:
+                    ep["status"] = "end"
+            pcm = (np.clip(seg, -1.0, 1.0) * 32767.0).astype(np.int16)
+            if not avatar._queue_put(
+                    avatar._frame_queue, ("audio", pcm, ep, generation),
+                    generation):
+                return
+        if steps == 1:
+            if not avatar._queue_put(
+                    avatar._frame_queue,
+                    ("audio", np.zeros(CHUNK, dtype=np.int16),
+                     dict(meta, status="end"), generation), generation):
+                return
+        avatar._queue_put(avatar._frame_queue,
+                          ("sentence_end", None, None, generation),
+                          generation)
+        with avatar._buf_lock:
+            if not fifo and generation == avatar._active_generation:
+                avatar._sent_open = False
+                avatar._sent_owner = None
+                avatar._sent_meta = {}

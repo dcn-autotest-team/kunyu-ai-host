@@ -44,6 +44,7 @@ from aiohttp import web
 from server.fixed_cache_routes import (
     _FixedCacheBadRequest,
     _authorized,
+    _fixed_cache_audio_only,
     _fixed_cache_dir,
     _fixed_cache_engine,
     _fixed_cache_runtime,
@@ -260,12 +261,14 @@ class _Job:
                  tts_engine: str, cache_dir: str, count: int,
                  lines: List[Dict[str, Any]], missing: List[Dict[str, Any]],
                  ready: int, planned: int, agenda_start: int,
-                 agenda_end: int, agenda_total: int):
+                 agenda_end: int, agenda_total: int,
+                 audio_only: bool = False):
         self.task_id = uuid.uuid4().hex[:12]
         self.meeting_id = meeting_id
         self.avatar_id = avatar_id
         self.voice = voice
         self.tts_engine = tts_engine
+        self.audio_only = bool(audio_only)
         self.cache_dir = cache_dir
         self.count = int(count)
         self.ready = int(ready)
@@ -375,6 +378,7 @@ class _Job:
                 "avatar": self.avatar_id,
                 "voice": self.voice,
                 "tts_engine": self.tts_engine,
+                "audio_only": self.audio_only,
                 "cache_dir": self.cache_dir,
                 "count": self.count,
                 "agenda_start": self.agenda_start,
@@ -429,7 +433,8 @@ class AgendaPrewarmService:
               tts_engine: str, cache_dir: str, count: int,
               lines: List[Dict[str, Any]], missing: List[Dict[str, Any]],
               ready: int, planned: int, agenda_start: int, agenda_end: int,
-              agenda_total: int, synth_fn, render_fn, app_url: str) -> _Job:
+              agenda_total: int, synth_fn, render_fn, app_url: str,
+              audio_only: bool = False) -> _Job:
         with self._lock:
             old = self._jobs.get(meeting_id)
             if old is not None and old.state == "running":
@@ -444,7 +449,7 @@ class AgendaPrewarmService:
                        tts_engine=tts_engine, cache_dir=cache_dir, count=count,
                        lines=lines, missing=missing, ready=ready, planned=planned,
                        agenda_start=agenda_start, agenda_end=agenda_end,
-                       agenda_total=agenda_total)
+                       agenda_total=agenda_total, audio_only=audio_only)
             if old is not None:
                 job.prev_thread = old.thread
                 job.replaced_task_id = old.task_id
@@ -489,7 +494,7 @@ class AgendaPrewarmService:
                 cache_dir=job.cache_dir, tts_engine=job.tts_engine,
                 synth_fn=synth_fn, render_fn=render_fn, guard_fn=guard,
                 app_url=app_url, force=False, max_failures=0, prune=True,
-                progress_fn=progress)
+                progress_fn=progress, audio_only=job.audio_only)
         except _Cancelled:
             logger.info("[PrewarmAgenda] task=%s cancelled at %s/%s",
                         job.task_id, job.done, job.total)
@@ -534,16 +539,19 @@ def _parse_count(body: Dict[str, Any]) -> int:
 
 
 def _cache_scan(*, cache_dir: str, lines: List[Dict[str, Any]], avatar_id: str,
-                voice: str, tts_engine: str, cache_kinds: tuple) -> tuple:
+                voice: str, tts_engine: str, cache_kinds: tuple,
+                prefer_audio_only: bool = False) -> tuple:
     """Plan-time hit check: ready count + queued lines + missing entries."""
     from avatars.fixed_cache_store import ClipStore  # noqa: PLC0415
     store = ClipStore(cache_dir)
     ready = 0
     missing: List[Dict[str, Any]] = []
     for line in lines:
-        hit = store.lookup(kind=line["kind"], text=line["text"],
-                           avatar_id=avatar_id, voice=voice,
-                           tts_engine=tts_engine, check_video=True)
+        hit = store.lookup_preferred(
+            prefer_audio_only=prefer_audio_only,
+            kind=line["kind"], text=line["text"],
+            avatar_id=avatar_id, voice=voice,
+            tts_engine=tts_engine, check_video=not prefer_audio_only)
         if hit is not None:
             line["status"] = "ready"
             ready += 1
@@ -626,14 +634,17 @@ async def prewarm_agenda_post(request: web.Request) -> web.Response:
     kinds = cache_kinds()
     tts_engine = str(context.get("tts_engine")
                      or _fixed_cache_engine(request) or "omnitts")
+    prefer_audio_only = _fixed_cache_audio_only(request)
     ready, missing = await asyncio.to_thread(
         _cache_scan, cache_dir=cache_dir, lines=lines, avatar_id=avatar_id,
-        voice=voice, tts_engine=tts_engine, cache_kinds=kinds)
+        voice=voice, tts_engine=tts_engine, cache_kinds=kinds,
+        prefer_audio_only=prefer_audio_only)
     planned = len(missing)
     from avatars.fixed_cache_store import FPS  # noqa: PLC0415
     base = {"meeting_id": meeting_id, "count": count, "ready": ready,
             "planned": planned, "total": len(lines), "missing": missing,
-            "render_fps": int(FPS), "cache_kinds": list(kinds)}
+            "render_fps": int(FPS), "cache_kinds": list(kinds),
+            "audio_only": prefer_audio_only}
     if planned == 0:
         base.update({"state": "ready", "task_id": None,
                      "lines": [{"kind": line["kind"], "index": line["index"],
@@ -652,6 +663,7 @@ async def prewarm_agenda_post(request: web.Request) -> web.Response:
         agenda_start=agenda_start, agenda_end=agenda_end,
         agenda_total=len(agenda), synth_fn=runtime["synth_fn"],
         render_fn=runtime["render_fn"],
+        audio_only=prefer_audio_only,
         app_url=os.getenv("HOST_SERVER_URL", "https://127.0.0.1:8010"))
     data = job.snapshot()
     data.update({"render_fps": base["render_fps"],
