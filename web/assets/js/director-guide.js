@@ -1871,9 +1871,16 @@
     if(full||phase!=='ended'||!href||new URL(href,location.href).href!==$('guideMinutes').href)event.preventDefault();
   };
   async function readOnly(continueRead=()=>true){
-    await Promise.all([KunyuRehearsal.freshState(),agendaBoard?.refresh()]);
-    if(!continueRead())return;
-    await window.KunyuDirectorMeetingReturn?.refresh?.();
+    // 只读状态核对：三路并行 + 上限 3s，避免某个只读请求卡住把按钮长期锁在“请稍候”。
+    const limit=(p,ms=3000)=>Promise.race([
+      Promise.resolve(p),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error('状态读取超时，请重试。')),ms)),
+    ]);
+    await Promise.all([
+      limit(KunyuRehearsal.freshState()),
+      limit(agendaBoard?.refresh?.()),
+      limit(window.KunyuDirectorMeetingReturn?.refresh?.()),
+    ]);
     if(continueRead())sync();
   }
   async function checkOpeningService(){
@@ -2282,7 +2289,7 @@
     }
     if(active==='availability')return checkOpeningService();
     if(active==='check'||active==='review'||active==='syncing'||active==='continue'){
-      busy=true;pending='';sync();
+      busy=true;pending='正在核对状态，请稍候…';sync();
       try{await readOnly();if(old==='review')await inspectOpening();}
       catch(_){pending='暂时无法核对，请检查连接后重试。';}
       finally{busy=false;sync();}
