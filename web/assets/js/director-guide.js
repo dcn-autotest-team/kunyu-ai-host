@@ -811,12 +811,15 @@
   function openAudienceFullscreen(event){
     if(event)event.preventDefault();
     const href=stageAudienceUrl();
-    let win=null;
+    let target;
     try{
       const w=Math.max(800,Number(screen.availWidth)||1280),h=Math.max(600,Number(screen.availHeight)||800);
-      win=window.open(href,'kunyu-flow-stage','popup=yes,width='+w+',height='+h+',left=0,top=0');
-    }catch(_){}
-    if(!win){scriptNotice('浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
+      // Reuse the named stage window without navigating it: window.open(href,name)
+      // reloaded a stage that was already playing, dropping the digital human to
+      // the standby cover until it reconnected.
+      target=window.KunyuAudienceOpening.take(href,rundownId||'',null,'popup=yes,width='+w+',height='+h+',left=0,top=0');
+    }catch(err){scriptNotice(err?.message||'浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
+    const win=target.win;
     stageWindow=win;
     if(phase==='idle'&&authority().writable)void prewarmLine('opening',playable()[0]?.content);
     recovery='';pending='';resetOpeningProbe();sync();
@@ -1364,7 +1367,46 @@
     text('guideScriptNotice',message||'');
     if(message)scriptNoticeTimer=setTimeout(()=>{text('guideScriptNotice','');scriptNoticeTimer=0;},4000);
   }
+  function openLocalStage(event){
+    if(event&&(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey))return;
+    const link=$('rbStageOpen');
+    if(!link)return;
+    if(typeof directorStageEntry==='function'&&
+       !directorStageEntry(KunyuRehearsal.status(),KunyuRehearsal.state||{}).open){
+      if(event)event.preventDefault();
+      return;
+    }
+    let target;
+    try{
+      const url=new URL(link.href,location.href);
+      url.searchParams.set('show_control','1');
+      const plan=window.KunyuRehearsalPlan?.lastRundown?.();
+      if(plan)url.searchParams.set('rundown_id',plan);
+      link.href=url.href;
+      if(event)event.preventDefault();
+      // Anchor navigation (target=kunyu-flow-stage rel=noopener) reloaded the
+      // playing stage or spawned a second one. Focus an existing stage instead.
+      target=window.KunyuAudienceOpening.take(url.href,plan||'');
+    }catch(err){
+      if(event)event.preventDefault();
+      scriptNotice(err?.message||'大屏窗口未打开。请允许弹窗后再试。');
+      return;
+    }
+    stageWindow=target.win;
+    try{target.win.focus?.();}catch(_){}
+    clearTimeout(stageOpenTimer);
+    stageOpenUntil=performance.now()+10000;
+    stageOpenTimer=setTimeout(sync,10050);
+    sync();
+  }
   $('guideStageLink').onclick=openAudienceFullscreen;
+  document.addEventListener('click',event=>{
+    if(!event.target?.closest?.('#rbStageOpen'))return;
+    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    openLocalStage(event);
+  },true);
+  if($('rbStageOpen'))$('rbStageOpen').onclick=openLocalStage;
   $('guideNextCancel').onclick=closeNextPrep;
   $('guideNextConfirm').onclick=()=>void confirmNextPrep();
   $('guideNextDialog').addEventListener('cancel',event=>{event.preventDefault();closeNextPrep();});
@@ -1448,6 +1490,8 @@
   });
   function sync(current){
     if(current)phase=current;
+    const stageOpenLink=$('rbStageOpen');
+    if(stageOpenLink&&stageOpenLink.onclick!==openLocalStage)stageOpenLink.onclick=openLocalStage;
     if(heldAudience&&(heldAudience.plan!==rundownId||phase==='ended'||full))heldAudience=null;
     if(!heldAudience||full||phase==='ended'){clearTimeout(proofTimer);proofTimer=0;}
     if(cues!==plan){
@@ -1952,7 +1996,7 @@
   function openStageWindow(event){
       // Pass the real gesture through: a synthetic click cannot open the
       // trusted window or use the existing one-shot connection handoff.
-      $('rbStageOpen')?.onclick?.(event);
+      if($('rbStageOpen'))openLocalStage(event);
       if(!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
       if(event.defaultPrevented){
         clearTimeout(stageOpenTimer);

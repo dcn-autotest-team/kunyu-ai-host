@@ -354,7 +354,7 @@ class CommandPaletteBrowserTest(unittest.TestCase):
             with context.expect_page(timeout=10000) as popup_info:
                 self.option(page, "打开大屏").click()
             popup = popup_info.value
-            popup.wait_for_load_state(timeout=10000)
+            popup.wait_for_url("**/index.html*", timeout=10000)
             self.assertIn("/index.html", popup.url)
             popup.close()
             page.locator(".kunyu-cmd-trigger").click()
@@ -507,6 +507,26 @@ class CommandPaletteBrowserTest(unittest.TestCase):
             finally:
                 context.close()
 
+
+    def test_open_big_screen_on_index_does_not_reload_page(self):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        page.route("**/api/**", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"code": 0, "data": {"slides": [], "available": False}})))
+        try:
+            page.goto(self.base_url + "/index.html", wait_until="load", timeout=20000)
+            page.wait_for_selector(".kunyu-cmd-trigger", timeout=10000)
+            page.evaluate("window.__sameIndexDocument = 'kept'")
+            page.locator(".kunyu-cmd-trigger").click()
+            page.locator("#kunyuCommandPalette").wait_for(state="visible")
+            self.option(page, "打开大屏").click()
+            page.wait_for_timeout(500)
+            self.assertEqual(page.evaluate("window.__sameIndexDocument || ''"), "kept")
+            self.assertIn("/index.html", page.url)
+            self.assertEqual(len(context.pages), 1)
+        finally:
+            context.close()
 
 if __name__ == "__main__":
     unittest.main()
