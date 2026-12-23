@@ -245,9 +245,16 @@
             display: grid; grid-template-columns: minmax(0, 1fr);
             align-items: start;
         }
-        /* 观众大屏页：只留画面与字幕，不显示首页顶栏/开始会议/页脚。 */
-        body.stage-page .site-header, body.stage-page .stage-foot { display: none !important; }
+        /* 观众大屏页：只留画面与字幕，不显示首页顶栏/开始会议/页脚与手机入口。 */
+        body.stage-page .site-header, body.stage-page .stage-foot,
+        body.stage-page .topline, body.stage-page .home-steps,
+        body.stage-page #homeStartMeeting, body.stage-page #homeStartMeetingTop { display: none !important; }
         body.stage-page .page { max-width: none; padding: 0; min-height: 100svh; justify-content: center; }
+        /* 显式观众页（带 rundown_id/session/viewer/role/director_screen）：待机封面铺满，不留首页控件条。 */
+        body.audience-page .stage-card,
+        body.audience-page .stage-card[data-connection="idle"] { --cover-controls-h: 0px; }
+        body.audience-page #videoEmpty .cover-slide { inset: 0; }
+        body.audience-page .cover-controls { display: none !important; }
         #btnStageSidebar { width: auto; min-width: 44px; padding-inline: 10px; white-space: nowrap; }
         #btnStageSidebar[hidden] { display: none; }
         /* 手机普通窗口把资料接在画面下方，宽表只在卡片内部滚动。
@@ -561,10 +568,6 @@
             content: ""; width: 14px; height: 2px; border-radius: 2px;
             background: var(--kt-red); flex: none;
         }
-        .cover-meta-en {
-            font-size: 12px; font-weight: 650; letter-spacing: .14em;
-            color: var(--kt-text-4);
-        }
         .cover-controls:has(#btnStart:not([hidden]), #coverExperience:not([hidden]), #homeStartMeeting:not([hidden])) .cover-meta { display: none; }
         #coverExperience {
             flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px;
@@ -600,22 +603,101 @@
         @media (max-width: 640px) { .home-start-top { display: none !important; } }
         body.home-neutral .bigscreen-live { display: none !important; }
         body.home-neutral #meetingPhaseOverlay { display: none !important; }
-        #startMeetingDialog { width: min(92vw, 520px); padding: 0; border: 1px solid var(--kt-border); border-radius: 12px; background: var(--kt-surface-solid); color: var(--kt-text-1); }
-        #startMeetingDialog::backdrop { background: rgba(0, 0, 0, .45); }
-        #startMeetingDialog .start-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--kt-border); }
-        #startMeetingDialog .start-dialog-head h2 { margin: 0; font-size: 17px; }
-        #startMeetingDialog .start-dialog-head button { width: 44px; height: 44px; border: 1px solid var(--kt-border); border-radius: 8px; background: transparent; color: var(--kt-text-2); font-size: 20px; line-height: 1; cursor: pointer; }
-        #startMeetingDialog .start-dialog-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 20px; }
-        .start-new-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 13px 14px; border: 0; border-radius: 10px; background: var(--kt-red); color: var(--kt-on-red); text-align: left; font: 700 15px/1.35 var(--stage-font, system-ui); cursor: pointer; }
-        .start-new-btn small { font-size: 12px; font-weight: 500; opacity: .85; }
-        .start-new-btn.secondary { background: transparent; color: var(--kt-text-1); border: 1px solid var(--kt-border); }
+        /* ── 开始会议弹窗：单一主操作 + 细分隔列表 ─────────────── */
+        #startMeetingDialog {
+            width: min(92vw, 560px); max-height: min(88svh, 720px);
+            padding: 0; border: 1px solid var(--kt-border); border-radius: 16px;
+            background: var(--kt-surface-solid); color: var(--kt-text-1);
+            box-shadow: var(--kt-shadow-pop); overflow: hidden;
+        }
+        #startMeetingDialog[open] { display: flex; flex-direction: column; animation: start-dialog-in .18s cubic-bezier(.2,.7,.3,1); }
+        #startMeetingDialog:focus { outline: none; }
+        #startMeetingDialog::backdrop { background: rgba(0, 0, 0, .48); }
+        @keyframes start-dialog-in { from { opacity: 0; transform: translateY(6px) scale(.99); } to { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { #startMeetingDialog[open] { animation: none; } }
+        #startMeetingDialog .start-dialog-head {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            flex: none; padding: 18px 18px 10px 24px;
+        }
+        #startMeetingDialog .start-dialog-head h2 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+        #startMeetingDialog .start-dialog-head button {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 44px; height: 44px; padding: 0;
+            border: 0; border-radius: 10px; background: transparent;
+            color: var(--kt-text-3); font-size: 22px; line-height: 1; cursor: pointer;
+            transition: background .15s ease, color .15s ease;
+        }
+        #startMeetingDialog .start-dialog-head button:hover { background: var(--kt-hover-bg); color: var(--kt-text-1); }
+        #startMeetingDialog .start-dialog-head button:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: -2px; }
+        #startMeetingDialog .start-dialog-body {
+            display: flex; flex-direction: column; gap: 18px;
+            min-height: 0; overflow-y: auto; scrollbar-width: thin;
+            padding: 4px 24px 24px;
+        }
+        .start-new-btn {
+            position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+            gap: 3px; width: 100%; min-height: 60px; padding: 12px 44px 12px 16px;
+            border: 0; border-radius: 12px; background: var(--kt-red); color: var(--kt-on-red);
+            text-align: left; font: 600 15px/1.35 var(--stage-font, system-ui); cursor: pointer;
+            transition: background .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+        }
+        .start-new-btn::after {
+            content: ""; position: absolute; right: 18px; top: 50%;
+            width: 8px; height: 8px; margin-top: -5px;
+            border-top: 1.6px solid currentColor; border-right: 1.6px solid currentColor;
+            transform: rotate(45deg); opacity: .55;
+        }
+        .start-new-btn:hover { background: var(--primary-dark); }
+        .start-new-btn:active { transform: translateY(1px); }
+        .start-new-btn:focus-visible { outline: 2px solid var(--kt-text-1); outline-offset: 2px; }
+        .start-new-btn small { font-size: 12px; font-weight: 400; line-height: 1.45; opacity: .88; }
+        .start-new-btn.secondary {
+            background: transparent; color: var(--kt-text-1);
+            border: 1px solid var(--kt-border);
+        }
+        html[data-theme="light"] .start-new-btn.secondary { background: #FFFFFF; }
+        .start-new-btn.secondary:hover { background: var(--kt-hover-bg); border-color: var(--kt-red-line); }
+        .start-new-btn.secondary::after { opacity: .32; }
         .start-new-btn.secondary small { color: var(--kt-text-3); opacity: 1; }
-        .start-prepared h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--kt-text-3); }
-        .start-plan-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
-        .start-plan-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--kt-border); border-radius: 8px; background: var(--kt-surface-2); color: var(--kt-text-1); text-align: left; cursor: pointer; }
-        .start-plan-row:hover { border-color: var(--kt-red-line); }
-        .start-plan-row strong { font-size: 14px; font-weight: 600; }
-        .start-plan-row small { font-size: 12px; color: var(--kt-text-3); }
+        .start-prepared { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .start-prepared[hidden] { display: none !important; }
+        .start-prepared h3 { margin: 0 2px; font-size: 12px; font-weight: 600; line-height: 1.4; letter-spacing: .02em; color: var(--kt-text-3); }
+        .start-plan-list {
+            display: flex; flex-direction: column;
+            max-height: min(268px, 36svh); overflow-y: auto; scrollbar-width: thin;
+            border: 1px solid var(--kt-border); border-radius: 12px;
+        }
+        .start-plan-row {
+            position: relative; flex: none;
+            display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+            width: 100%; min-height: 56px; padding: 11px 40px 11px 14px;
+            border: 0; border-top: 1px solid var(--kt-border-2);
+            background: transparent; color: var(--kt-text-1);
+            text-align: left; font: inherit; cursor: pointer;
+            transition: background .15s ease;
+        }
+        .start-plan-row:first-child { border-top: 0; }
+        .start-plan-row::after {
+            content: ""; position: absolute; right: 18px; top: 50%;
+            width: 7px; height: 7px; margin-top: -4px;
+            border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor;
+            transform: rotate(45deg); opacity: .28; transition: opacity .15s ease, border-color .15s ease;
+        }
+        .start-plan-row:hover { background: var(--kt-hover-bg); }
+        .start-plan-row:hover::after { opacity: .75; border-color: var(--kt-red-ink); }
+        .start-plan-row:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: -2px; }
+        .start-plan-row strong {
+            max-width: 100%; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--kt-text-1);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .start-plan-row small { font-size: 12px; line-height: 1.45; color: var(--kt-text-3); }
+        @media (max-width: 520px) {
+            #startMeetingDialog { width: calc(100vw - 20px); max-height: 86svh; border-radius: 14px; }
+            #startMeetingDialog .start-dialog-head { padding: 14px 12px 8px 18px; }
+            #startMeetingDialog .start-dialog-head h2 { font-size: 17px; }
+            #startMeetingDialog .start-dialog-body { padding: 4px 18px 18px; gap: 14px; }
+            .start-plan-list { max-height: min(268px, 32svh); }
+        }
         @media (max-width: 370px) {
             .cover-controls:has(#coverExperience:not([hidden])) { padding-inline: 8px; gap: 4px; }
             #coverExperience { padding-inline: 8px; }
@@ -1352,10 +1434,6 @@
             /* 窄屏没有足够宽度托住「居中海报」，改回自然文档流，卡片贴着顶栏。 */
             .page { justify-content: flex-start; min-height: 0; }
         }
-        /* 最窄屏先收起英文眉标，把位置留给轮播圆点。 */
-        @media (max-width: 520px) {
-            .cover-meta-en { display: none; }
-        }
         @media (max-width: 640px) {
             .header-inner { padding: 10px 16px; }
             .brand img { height: 26px; }
@@ -1748,11 +1826,55 @@
     /* 大屏资料侧栏关闭键：侧栏有 0.985 缩放，46px 布局盒保证 DOMRect ≥44。 */
     :is(.bigscreen-sidebar, .stage-sidebar, .host-sidebar) .ss-close { width: 46px; height: 46px; }
 }
+/* ── 顶栏控件统一：同一套 44px 圆角矩形 ───────────────────
+   #homeVoiceStart / 开始会议 / 管理工作台 / 命令面板 / 主题 / 新手引导
+   全部 44 高、11px 圆角、同一发丝边与底色；主操作开始会议单独用品牌红。 */
+html[data-theme] .site-header .nav-trigger,
+html[data-theme] .site-header #homeVoiceStart,
+html[data-theme] .site-header .kunyu-theme-toggle,
+html[data-theme] .site-header .kunyu-cmd-trigger,
+html[data-theme] .site-header .kon-launcher {
+    height: 44px; min-height: 44px; margin: 0;
+    border: 1px solid var(--kt-border); border-radius: 11px;
+    background: var(--kt-surface-2); color: var(--kt-text-2);
+    font: 600 13px/1 var(--stage-font); letter-spacing: 0;
+    box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+html[data-theme="light"] .site-header :is(.nav-trigger, #homeVoiceStart, .kunyu-theme-toggle, .kunyu-cmd-trigger, .kon-launcher) {
+    border-color: rgba(24, 24, 27, .10);
+    background: rgba(255, 255, 255, .84);
+    color: #3F3F46;
+}
+html[data-theme] .site-header :is(.nav-trigger, #homeVoiceStart:not(:disabled), .kunyu-theme-toggle, .kunyu-cmd-trigger, .kon-launcher):hover {
+    color: var(--kt-red-ink); border-color: var(--kt-red-line); background: var(--kt-red-soft);
+}
+html[data-theme] .site-header #homeVoiceStart:disabled {
+    color: var(--kt-text-3); background: var(--kt-surface-2); border-color: var(--kt-border);
+    opacity: .9;
+}
+html[data-theme] .site-header :is(.nav-trigger, .kunyu-theme-toggle, .kunyu-cmd-trigger) svg { width: 18px; height: 18px; }
+html[data-theme] .site-header .home-start-top {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 44px; min-height: 44px; padding: 0 18px;
+    border: 0; border-radius: 11px;
+    background: var(--kt-red); color: var(--kt-on-red);
+    font: 600 13px/1 var(--stage-font); letter-spacing: .01em;
+}
+html[data-theme] .site-header .home-start-top:hover { background: var(--primary-dark); }
+@media (max-width: 430px) {
+    html[data-theme] .site-header .kon-launcher { width: auto; min-width: 44px; padding: 0 10px; font-size: 12px; }
+    html[data-theme] .site-header #homeVoiceStart { font-size: 12px; padding: 0 10px; }
+    html[data-theme] .site-header :is(.nav-trigger, .kunyu-theme-toggle, .kunyu-cmd-trigger) { width: 44px; padding: 0; }
+}
+@media (max-width: 370px) {
+    html[data-theme] .site-header #homeVoiceStart { padding: 0 8px; max-width: 112px; }
+}
 </style>
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
-<script>try{var sp=new URLSearchParams(location.search);if(sp.has('show_control')||sp.has('rundown_id')||sp.has('session')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||document.documentElement.classList.contains('director-screen'))document.body.classList.add('stage-page');}catch(_){}</script>
+<script>try{var sp=new URLSearchParams(location.search);var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud)document.body.classList.add('audience-page');}}catch(_){}</script>
 <div class="topline"></div>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1860,7 +1982,7 @@
                             <button id="coverExperience" type="button" aria-label="立即体验" title="立即体验：打开工作台"
                                     aria-haspopup="menu" aria-controls="manageDropdown" aria-expanded="false"
                                     onclick="toggleManageMenu(event)" hidden>立即体验 <span aria-hidden="true">→</span></button>
-                            <span class="cover-meta" aria-hidden="true">待机画面<span class="cover-meta-en">STANDBY</span></span>
+                            <span class="cover-meta" aria-hidden="true">待机画面</span>
                             <div class="cover-dots" id="coverDots" role="tablist" aria-label="待机画面切换">
                                 <button type="button" class="cover-dot" role="tab" aria-selected="true" aria-label="第 1 张待机画面" data-cover="0"></button>
                                 <button type="button" class="cover-dot" role="tab" aria-selected="false" aria-label="第 2 张待机画面" data-cover="1"></button>
@@ -2018,7 +2140,7 @@
     </footer>
 </dialog>
 <script src="assets/js/kickoff-core.js?v=20261223-home-start"></script>
-<dialog id="startMeetingDialog" class="start-dialog" aria-labelledby="startMeetingDialogTitle">
+<dialog id="startMeetingDialog" class="start-dialog" tabindex="-1" aria-labelledby="startMeetingDialogTitle">
   <div class="start-dialog-head"><h2 id="startMeetingDialogTitle">开始会议</h2><button type="button" aria-label="关闭" onclick="document.getElementById('startMeetingDialog').close()">×</button></div>
   <div class="start-dialog-body">
     <section id="startResumeMeeting" class="start-prepared" aria-labelledby="startResumeTitle" hidden>
@@ -6815,7 +6937,7 @@ function consoleOutputSuffix() {
 function openStartDialog() {
     const dialog = document.getElementById('startMeetingDialog');
     if (!dialog) { void startNewMeeting(); return; }
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) { dialog.showModal(); dialog.focus(); }
     void loadResumeMeeting();
     void loadStartPlans();
 }
@@ -6900,7 +7022,12 @@ function shortPlanTime(value) {
     const d = new Date(value || '');
     if (Number.isNaN(d.getTime())) return '';
     const p = n => String(n).padStart(2, '0');
-    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    const time = p(d.getHours()) + ':' + p(d.getMinutes());
+    const now = new Date();
+    const dayDiff = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    if (dayDiff === 0) return '今天 ' + time;
+    if (dayDiff === 1) return '昨天 ' + time;
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + time;
 }
 async function loadStartPlans() {
     const list = document.getElementById('startPlanList');
