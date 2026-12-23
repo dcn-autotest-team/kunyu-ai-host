@@ -100,6 +100,16 @@
      }
    }
  }
+ async function prepareSave() {
+   if(saving||conflict||(dirty&&!dirty.unconfirmed))return false;
+   if(dirty?.unconfirmed||blocked){
+     if(dirty?.unconfirmed){dirty=null;editTarget=null;}
+     blocked=false;lastRead=0;
+     await read();
+     if(blocked||conflict||dirty)return false;
+   }
+   return true;
+ }
  async function commit() {
    if(!dirty||saving||blocked||conflict||!same(dirty.target,current)||!client.status().writable)return false;
    const item=dirty;generation++;saving=true;update();
@@ -120,6 +130,7 @@
    }finally{saving=false;update();}
  }
  window.KunyuDirectorMeetingReturn={
+   prepareSave,
    edit(){editTarget=snapshot();},
    accepted(){
      const target=editTarget;editTarget=null;
