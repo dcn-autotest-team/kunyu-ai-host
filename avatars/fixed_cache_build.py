@@ -47,7 +47,69 @@ class BuildCancelled(RuntimeError):
 _BUILD_LOCKS_GUARD = threading.Lock()
 _BUILD_LOCKS: dict = {}
 _BUILD_INFLIGHT: dict = {}
-_BUILD_SCOPES: dict = {}
+_BUILD_ACTIVE: dict | None = None
+_SUPERSEDE_WAIT_SEC = 0.5
+
+
+class _BuildCancelToken:
+    """Shared cancellation view for one in-flight build.
+
+    Callers join an identical build with their own cancel events.  The build
+    stops only when every active waiter has cancelled (the last waiter) or when
+    the token is explicitly superseded / cancelled by a live TTS utterance.
+    """
+
+    def __init__(self, owner_event):
+        self._event = threading.Event()
+        self._supersede = threading.Event()
+        self._lock = threading.Lock()
+        self._waiters = [owner_event] if owner_event is not None else []
+
+    def set(self) -> None:
+        self._event.set()
+
+    def set_supersede(self) -> None:
+        self._supersede.set()
+
+    def clear_supersede(self) -> None:
+        self._supersede.clear()
+
+    def superseded(self) -> bool:
+        return self._event.is_set() or self._supersede.is_set()
+
+    def add_waiter(self, event) -> None:
+        if event is None:
+            return
+        with self._lock:
+            if event not in self._waiters:
+                self._waiters.append(event)
+
+    def remove_waiter(self, event) -> None:
+        if event is None:
+            return
+        with self._lock:
+            try:
+                self._waiters.remove(event)
+            except ValueError:
+                pass
+
+    def is_set(self) -> bool:
+        if self._event.is_set() or self._supersede.is_set():
+            return True
+        with self._lock:
+            waiters = list(self._waiters)
+        return bool(waiters) and all(ev.is_set() for ev in waiters)
+
+    def wait(self, timeout: float | None = None) -> bool:
+        deadline = None if timeout is None else time.monotonic() + max(0.0, float(timeout))
+        while not self.is_set():
+            if deadline is not None and time.monotonic() >= deadline:
+                return self.is_set()
+            step = 0.05
+            if deadline is not None:
+                step = min(step, max(0.0, deadline - time.monotonic()))
+            self._event.wait(step)
+        return True
 
 
 @contextlib.contextmanager
@@ -310,7 +372,7 @@ def inflight_build_started(store, *, kind: str, text: str, avatar_id: str,
                            audio_only: bool = False):
     """Epoch seconds when an identical build is running, else None."""
     key_scope = (str(store.root), kind, normalize_text(text), avatar_id, voice,
-                 tts_engine, bool(audio_only))
+                 tts_engine, str(getattr(store, "pipeline", "")), bool(audio_only))
     with _BUILD_LOCKS_GUARD:
         slot = _BUILD_INFLIGHT.get(key_scope)
     if not slot:
@@ -475,49 +537,106 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
     the same kind/avatar/voice so rapid edits do not queue competing TTS calls.
     """
     import logging
+    global _BUILD_ACTIVE
     log = logging.getLogger("fixed-cache")
     if max_bytes is None:
         max_bytes = _env_max_bytes()
     if max_clips is None:
         max_clips = _env_max_clips()
+    pipeline = str(getattr(store, "pipeline", ""))
     key_scope = (
         str(store.root), kind, normalize_text(text), avatar_id, voice,
-        tts_engine, bool(audio_only),
+        tts_engine, pipeline, bool(audio_only),
     )
-    scope = (str(store.root), kind, avatar_id, voice, tts_engine, bool(audio_only))
-    if interactive and cancel_event is None:
+    scope = (str(store.root), kind, avatar_id, voice, tts_engine,
+             pipeline, bool(audio_only))
+    if cancel_event is None:
         cancel_event = threading.Event()
+    if cancel_event.is_set():
+        return {"status": "skipped", "reason": "superseded"}
     attempts = 0
+    deadline = None
+    waiting_for = None
     while True:
+        wait_busy = False
+        won = False
+        joined_slot = None
         with _BUILD_LOCKS_GUARD:
             existing_job = _BUILD_INFLIGHT.get(key_scope)
-            slot = None
             if existing_job is None:
-                if interactive:
-                    previous = _BUILD_SCOPES.get(scope)
-                    if previous is not None and previous[0] != key_scope:
-                        previous[1].set()
-                    _BUILD_SCOPES[scope] = (key_scope, cancel_event)
-                slot = {"event": threading.Event(), "result": None,
-                        "started_at": time.time()}
-                _BUILD_INFLIGHT[key_scope] = slot
-        if slot is not None:
+                active = _BUILD_ACTIVE
+                if active is None:
+                    token = _BuildCancelToken(cancel_event)
+                    slot = {"event": threading.Event(), "result": None,
+                            "started_at": time.time(), "cancel": token,
+                            "key": key_scope, "scope": scope}
+                    _BUILD_INFLIGHT[key_scope] = slot
+                    _BUILD_ACTIVE = slot
+                    won = True
+                else:
+                    if interactive and active.get("scope") == scope:
+                        if (active["cancel"].superseded()
+                                and active["cancel"] is not waiting_for):
+                            # Another newer edit already cancelled this slot;
+                            # do not churn or queue extra work behind it.
+                            return {"status": "skipped", "reason": "busy"}
+                        if not active["cancel"].superseded():
+                            # A newer edit replaces the old text. Cancel the
+                            # old build and give its physical worker a brief
+                            # chance to exit; never overlap two builds.
+                            active["cancel"].set_supersede()
+                            waiting_for = active["cancel"]
+                        if deadline is None:
+                            deadline = time.monotonic() + _SUPERSEDE_WAIT_SEC
+                        if time.monotonic() < deadline:
+                            wait_busy = True
+                        else:
+                            if active["cancel"] is waiting_for:
+                                active["cancel"].clear_supersede()
+                                waiting_for = None
+                            return {"status": "skipped", "reason": "busy"}
+                    else:
+                        return {"status": "skipped", "reason": "busy"}
+            else:
+                joined_slot = existing_job
+        if won:
             break
-        while not existing_job["event"].wait(0.1):
-            if cancel_event is not None and cancel_event.is_set():
+        if wait_busy:
+            if cancel_event.is_set():
+                if waiting_for is not None:
+                    waiting_for.clear_supersede()
+                    waiting_for = None
                 return {"status": "skipped", "reason": "superseded"}
-        joined = dict(existing_job["result"] or {
-            "status": "skipped", "reason": "build failed"})
+            time.sleep(0.02)
+            continue
+        token = joined_slot.get("cancel")
+        if token is not None:
+            token.add_waiter(cancel_event)
+        try:
+            while not joined_slot["event"].wait(0.05):
+                if cancel_event.is_set():
+                    return {"status": "skipped", "reason": "superseded"}
+            joined = dict(joined_slot["result"] or {
+                "status": "skipped", "reason": "build failed"})
+        finally:
+            if token is not None:
+                token.remove_waiter(cancel_event)
         if (joined.get("status") == "skipped"
                 and joined.get("reason") == "superseded"
-                and (cancel_event is None or not cancel_event.is_set())):
-            with _BUILD_LOCKS_GUARD:
-                current = _BUILD_SCOPES.get(scope)
-                newer_active = current is not None and current[0] != key_scope
-            if not newer_active and attempts < 5:
-                attempts += 1
-                continue
+                and not cancel_event.is_set()
+                and attempts < 5):
+            attempts += 1
+            continue
         return joined
+    # Only the winning caller reaches here; all joined callers returned above.
+    token = slot["cancel"]
+    activity = None
+    try:
+        from tts import activity as _activity
+        activity = _activity
+        activity.register_background_cancel(token)
+    except Exception:  # noqa: BLE001 - standalone imports keep working
+        activity = None
     result = {"status": "skipped", "reason": "build failed"}
     try:
         with clip_build_lock(store, kind=kind, text=text, avatar_id=avatar_id,
@@ -544,7 +663,7 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                           "streaming_playback": False,
                           "playback": "whole_clip"}
                 return result
-            if cancel_event is not None and cancel_event.is_set():
+            if token.is_set():
                 raise BuildCancelled("superseded")
             if not allow_live:
                 idle_guard(app_url, allow_unknown=False)
@@ -563,34 +682,34 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 build_ms["audio_load_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
             elif audio_only and strategy == "split_audio":
-                _wait_live_tts(cancel_event)
+                _wait_live_tts(token)
                 t_audio = time.perf_counter()
                 audio, pstats = _split_audio(
                     text, tts_server=tts_server, voice=voice, language=language,
                     task_type=task_type, initial_frames=initial_frames,
-                    cancel_event=cancel_event)
+                    cancel_event=token)
                 build_ms["tts_split_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
                 build_ms["pipeline"] = pstats
             elif not audio_only and strategy in ("split_parallel", "pipeline"):
-                _wait_live_tts(cancel_event)
+                _wait_live_tts(token)
                 t_audio = time.perf_counter()
                 audio, prebuilt_mp4, pstats = _tts_and_render_pipelined(
                     text, tts_server=tts_server, voice=voice, language=language,
                     task_type=task_type, initial_frames=initial_frames,
-                    render_url=render_url, cancel_event=cancel_event)
+                    render_url=render_url, cancel_event=token)
                 build_ms["tts_render_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
                 build_ms["pipeline"] = pstats
             else:
-                _wait_live_tts(cancel_event)
+                _wait_live_tts(token)
                 t_audio = time.perf_counter()
                 audio = _audio_from_tts(
                     text, tts_server, voice, language, task_type,
-                    initial_frames, str(store.root), cancel_event=cancel_event)
+                    initial_frames, str(store.root), cancel_event=token)
                 build_ms["tts_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
-            if cancel_event is not None and cancel_event.is_set():
+            if token.is_set():
                 raise BuildCancelled("superseded")
             mp4 = None
             render_s = 0.0
@@ -599,9 +718,9 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                     mp4 = prebuilt_mp4
                 else:
                     mp4, render_s = render_mp4(audio, render_url,
-                                               cancel_event=cancel_event)
+                                               cancel_event=token)
                     build_ms["render_ms"] = round(render_s * 1000, 1)
-            if cancel_event is not None and cancel_event.is_set():
+            if token.is_set():
                 raise BuildCancelled("superseded")
             clip = store.write(
                 kind=kind, text=text, avatar_id=avatar_id, voice=voice,
@@ -634,13 +753,16 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
         result = {"status": "skipped", "reason": str(exc)[:200]}
         return result
     finally:
+        if activity is not None:
+            try:
+                activity.unregister_background_cancel(token)
+            except Exception:  # noqa: BLE001
+                pass
         with _BUILD_LOCKS_GUARD:
             if _BUILD_INFLIGHT.get(key_scope) is slot:
                 _BUILD_INFLIGHT.pop(key_scope, None)
-            if interactive:
-                current = _BUILD_SCOPES.get(scope)
-                if current is not None and current[1] is cancel_event:
-                    _BUILD_SCOPES.pop(scope, None)
+            if _BUILD_ACTIVE is slot:
+                _BUILD_ACTIVE = None
             slot["result"] = result
             slot["event"].set()
 

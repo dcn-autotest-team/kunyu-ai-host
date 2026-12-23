@@ -163,6 +163,8 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
     if not _wait_for_live_idle(cancel_event):
         raise PipelineCancelled("superseded")
     cancelled = lambda: cancel_event is not None and cancel_event.is_set()
+    if cancelled():
+        raise PipelineCancelled("superseded")
     with requests.post(f"{tts_server.rstrip('/')}/v1/audio/speech", json=body,
                       stream=True, timeout=(5, timeout)) as resp:
         resp.raise_for_status()
@@ -190,9 +192,11 @@ def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
                     (first_step24 if dispatched24 == 0 else step24) + min_tail24):
                 _slice_and_emit(dispatched24 + (first_step24 if dispatched24 == 0 else step24))
     if total24 > dispatched24:
-        if cancel_event is not None and cancel_event.is_set():
+        if cancelled():
             raise PipelineCancelled("superseded")
         _slice_and_emit(total24)
+    if cancelled():
+        raise PipelineCancelled("superseded")
     full24 = np.concatenate(pcm24_parts) if pcm24_parts else np.zeros(0, np.float32)
     return resample(full24, SRC_SR)
 
@@ -255,7 +259,6 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
     chunk_times = []
     urls = render_urls(render_url) or [render_url.rstrip("/")]
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
-    normal = False
     cancelled = lambda: cancel_event is not None and cancel_event.is_set()
 
     def _render_chunk(idx, start16, end16, seg, ctx):
@@ -330,11 +333,12 @@ def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = 
         pool.shutdown(wait=True)
         with open(mp4_path, "rb") as fh:
             mp4 = fh.read()
-        normal = True
         return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
     finally:
         try:
-            pool.shutdown(wait=normal, cancel_futures=not normal)
+            # Never remove the workdir or release the caller's slot while a
+            # cancelled render/TTS worker is still active inside it.
+            pool.shutdown(wait=True, cancel_futures=True)
         except Exception:
             pass
         shutil.rmtree(workdir, ignore_errors=True)
@@ -382,7 +386,6 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
     counter = {"n": 0, "rr": 0}
     rendered = []
     urls = render_urls(render_url) or [render_url.rstrip("/")]
-    normal = False
 
     def _render(start16, seg, ctx):
         if cancelled():
@@ -503,11 +506,12 @@ def synth_and_render_split(text: str, *, tts_server: str, voice: str,
         pool.shutdown(wait=True)
         with open(mp4_path, "rb") as fh:
             mp4 = fh.read()
-        normal = True
         return {"audio16k": audio16k, "mp4": mp4, "stats": stats}
     finally:
         try:
-            pool.shutdown(wait=normal, cancel_futures=not normal)
+            # Physical render workers must exit before cleanup; the caller's
+            # single slot stays occupied until this function returns.
+            pool.shutdown(wait=True, cancel_futures=True)
         except Exception:
             pass
         shutil.rmtree(workdir, ignore_errors=True)

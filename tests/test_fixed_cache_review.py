@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -58,7 +59,7 @@ class BuildSupersedeRetryTest(unittest.TestCase):
                 w.writeframes(np.zeros(SAMPLE_RATE, dtype=np.int16).tobytes())
             text = "短句"
             key = (str(store.root), "opening", text, "a36", "v1",
-                   "omnitts", False)
+                   "omnitts", store.pipeline, False)
             fake = {"event": threading.Event(), "result": {
                 "status": "skipped", "reason": "superseded"}}
             fake["event"].set()
@@ -75,6 +76,331 @@ class BuildSupersedeRetryTest(unittest.TestCase):
                     if build._BUILD_INFLIGHT.get(key) is fake:
                         build._BUILD_INFLIGHT.pop(key, None)
             self.assertEqual(result["status"], "built")
+
+
+class BuildBudgetTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = ClipStore(Path(self.tmp.name) / "cache")
+        self.env = mock.patch.dict(os.environ, {
+            "HOST_FIXED_CACHE_MAX_CLIPS": "16",
+            "HOST_FIXED_CACHE_MAX_BYTES": str(32 << 20),
+        }, clear=False)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        from tts import activity
+        activity.reset_for_tests()
+        self.addCleanup(activity.reset_for_tests)
+        self.audio = np.zeros(SAMPLE_RATE, dtype=np.float32)
+
+    def _build(self, text="并发句", *, store=None, interactive=False,
+               cancel_event=None, kind="advance", voice="v1"):
+        return build.build_async(
+            store or self.store, text, kind, "a36", voice, "omnitts",
+            tts_server="http://127.0.0.1:9", render_url="http://127.0.0.1:9",
+            allow_live=True, audio_only=True, interactive=interactive,
+            cancel_event=cancel_event)
+
+    def _run_many(self, specs):
+        results = [None] * len(specs)
+
+        def worker(i, kwargs):
+            results[i] = self._build(**kwargs)
+
+        threads = [threading.Thread(target=worker, args=(i, spec))
+                   for i, spec in enumerate(specs)]
+        for thread in threads:
+            thread.start()
+        return threads, results
+
+    def test_different_scopes_share_single_slot_and_reject_extra_work(self):
+        gate = threading.Event()
+        started = threading.Event()
+        active = {"n": 0, "peak": 0}
+        lock = threading.Lock()
+
+        def fake_audio(text, *args, **kwargs):
+            with lock:
+                active["n"] += 1
+                active["peak"] = max(active["peak"], active["n"])
+            started.set()
+            gate.wait(3)
+            with lock:
+                active["n"] -= 1
+            return self.audio
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            threads, results = self._run_many(
+                [dict(text=f"跨稿{i}", kind=f"kind{i}") for i in range(8)])
+            self.assertTrue(started.wait(2))
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and sum(
+                    1 for r in results if r and r.get("reason") == "busy") < 7:
+                time.sleep(0.02)
+            self.assertEqual(sum(
+                1 for r in results if r and r.get("reason") == "busy"), 7)
+            self.assertEqual(active["peak"], 1)
+            gate.set()
+            for thread in threads:
+                thread.join(3)
+        self.assertEqual(active["peak"], 1)
+        statuses = sorted((r or {}).get("status") for r in results)
+        self.assertEqual(statuses.count("built"), 1)
+        self.assertEqual(statuses.count("skipped"), 7)
+
+    def test_same_scope_eight_interactive_drafts_keep_one_build(self):
+        gate = threading.Event()
+        started = threading.Event()
+        active = {"n": 0, "peak": 0}
+        lock = threading.Lock()
+
+        def fake_audio(text, *args, **kwargs):
+            with lock:
+                active["n"] += 1
+                active["peak"] = max(active["peak"], active["n"])
+            started.set()
+            gate.wait(3)
+            with lock:
+                active["n"] -= 1
+            return self.audio
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            threads, results = self._run_many(
+                [dict(text=f"不同稿{i}", interactive=True) for i in range(8)])
+            self.assertTrue(started.wait(2))
+            time.sleep(0.7)
+            gate.set()
+            for thread in threads:
+                thread.join(3)
+        self.assertEqual(active["peak"], 1)
+        statuses = [(r or {}).get("status") for r in results]
+        self.assertEqual(statuses.count("built"), 1)
+        self.assertEqual(statuses.count("skipped"), 7)
+
+    def test_same_key_eight_callers_synthesize_once_and_all_built(self):
+        gate = threading.Event()
+        started = threading.Event()
+        calls = []
+
+        def fake_audio(text, *args, **kwargs):
+            calls.append(text)
+            started.set()
+            gate.wait(3)
+            return self.audio
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            threads, results = self._run_many(
+                [dict(text="同一句") for _ in range(8)])
+            self.assertTrue(started.wait(2))
+            time.sleep(0.15)
+            gate.set()
+            for thread in threads:
+                thread.join(3)
+        self.assertEqual(calls, ["同一句"])
+        self.assertEqual([r["status"] for r in results], ["built"] * 8)
+
+    def test_cancelled_shared_waiter_keeps_synth_once(self):
+        gate = threading.Event()
+        started = threading.Event()
+        first_cancel, second_cancel = threading.Event(), threading.Event()
+        calls = []
+
+        def fake_audio(text, *args, **kwargs):
+            calls.append(text)
+            started.set()
+            gate.wait(3)
+            return self.audio
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            first = threading.Thread(target=lambda: results.append(self._build(
+                "同句", interactive=True, cancel_event=first_cancel)))
+            second = threading.Thread(target=lambda: results.append(self._build(
+                "同句", interactive=True, cancel_event=second_cancel)))
+            results = []
+            first.start()
+            self.assertTrue(started.wait(2))
+            second.start()
+            time.sleep(0.15)
+            first_cancel.set()
+            time.sleep(0.05)
+            gate.set()
+            first.join(3)
+            second.join(3)
+        self.assertEqual(calls, ["同句"])
+        self.assertEqual([r["status"] for r in results], ["built", "built"])
+
+    def test_cancelled_slow_worker_blocks_new_draft_until_exit(self):
+        gate = threading.Event()
+        started = threading.Event()
+        active = {"n": 0, "peak": 0}
+        lock = threading.Lock()
+        cancel = threading.Event()
+
+        def fake_audio(text, *args, **kwargs):
+            with lock:
+                active["n"] += 1
+                active["peak"] = max(active["peak"], active["n"])
+            if text == "慢稿":
+                started.set()
+                gate.wait(3)
+            with lock:
+                active["n"] -= 1
+            token = kwargs.get("cancel_event")
+            if token is not None and token.is_set():
+                raise build.BuildCancelled("superseded")
+            return self.audio
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            first = []
+            t1 = threading.Thread(target=lambda: first.append(self._build(
+                "慢稿", interactive=True, cancel_event=cancel)))
+            t1.start()
+            self.assertTrue(started.wait(2))
+            cancel.set()
+            t0 = time.perf_counter()
+            second = self._build("第二稿", interactive=True)
+            elapsed = time.perf_counter() - t0
+            self.assertEqual(second["status"], "skipped")
+            self.assertEqual(second.get("reason"), "busy")
+            self.assertGreaterEqual(elapsed, build._SUPERSEDE_WAIT_SEC * 0.5)
+            self.assertEqual(active["peak"], 1)
+            gate.set()
+            t1.join(3)
+            after = self._build("第三稿", interactive=True)
+        self.assertEqual(first[0]["status"], "skipped")
+        self.assertEqual(first[0].get("reason"), "superseded")
+        self.assertEqual(after["status"], "built")
+        self.assertEqual(active["peak"], 1)
+
+    def test_live_tts_cancels_running_build_before_cache_write(self):
+        started = threading.Event()
+        from tts import activity
+
+        def fake_audio(text, *args, **kwargs):
+            started.set()
+            token = kwargs.get("cancel_event")
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                if token is not None and token.is_set():
+                    raise build.BuildCancelled("superseded")
+                time.sleep(0.01)
+            return self.audio
+
+        results = []
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            thread = threading.Thread(target=lambda: results.append(
+                self._build("直播抢占", interactive=False)))
+            thread.start()
+            self.assertTrue(started.wait(2))
+            t0 = time.perf_counter()
+            with activity.live_tts():
+                pass
+            elapsed = time.perf_counter() - t0
+            thread.join(3)
+        self.assertLess(elapsed, 0.2)
+        self.assertEqual(results[0], {"status": "skipped", "reason": "superseded"})
+        self.assertIsNone(self.store.lookup(
+            kind="advance", text="直播抢占", avatar_id="a36", voice="v1",
+            audio_only=True))
+
+    def test_cache_identity_separates_pipeline_versions(self):
+        gate = threading.Event()
+        started = threading.Event()
+        p1 = ClipStore(Path(self.tmp.name) / "cache", pipeline="fixed-v1")
+        p2 = ClipStore(Path(self.tmp.name) / "cache", pipeline="fixed-v2")
+
+        def fake_audio(text, *args, **kwargs):
+            started.set()
+            gate.wait(3)
+            return self.audio
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            first = []
+            t1 = threading.Thread(target=lambda: first.append(
+                self._build("同稿", store=p1)))
+            t1.start()
+            self.assertTrue(started.wait(2))
+            with build._BUILD_LOCKS_GUARD:
+                key_p1 = next(iter(build._BUILD_INFLIGHT))
+            self.assertIn("fixed-v1", key_p1)
+            second = self._build("同稿", store=p2)
+            self.assertEqual(second["status"], "skipped")
+            self.assertEqual(second.get("reason"), "busy")
+            gate.set()
+            t1.join(3)
+            third = self._build("同稿", store=p2)
+        self.assertEqual(first[0]["status"], "built")
+        self.assertEqual(third["status"], "built")
+        self.assertIsNotNone(p1.lookup(kind="advance", text="同稿",
+                                       avatar_id="a36", voice="v1",
+                                       audio_only=True))
+        self.assertIsNotNone(p2.lookup(kind="advance", text="同稿",
+                                       avatar_id="a36", voice="v1",
+                                       audio_only=True))
+
+
+class PipelineCancelCleanupTest(unittest.TestCase):
+    def test_slow_render_waits_for_worker_before_cleanup(self):
+        import avatars.fixed_cache_pipeline as fp
+
+        started, release = threading.Event(), threading.Event()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        workdir = str(Path(tmp.name) / "work")
+        os.makedirs(workdir)
+        cancel = threading.Event()
+        result = {}
+
+        class Resp:
+            status_code = 200
+            content = b"mp4"
+            text = ""
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_post(url, **kwargs):
+            if url.endswith("/render"):
+                started.set()
+                release.wait(3)
+            return Resp()
+
+        def fake_stream(text, tts, voice, language, task_type, initial_frames,
+                        timeout, on_chunk=None, **kwargs):
+            audio = np.zeros(fp.SAMPLE_RATE, dtype=np.float32)
+            if on_chunk is not None:
+                on_chunk(0, audio.size, audio,
+                         np.zeros(0, dtype=np.float32))
+            return audio
+
+        def run():
+            try:
+                fp.synth_and_render(
+                    "一句测试台词。", tts_server="http://tts.invalid",
+                    voice="v1", language="Chinese", task_type="Base",
+                    initial_frames=12, render_url="http://render.invalid",
+                    cancel_event=cancel)
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        with mock.patch.object(fp.tempfile, "mkdtemp", return_value=workdir), \
+                mock.patch.object(fp, "render_urls", return_value=["http://render.invalid"]), \
+                mock.patch.object(fp, "stream_tts_16k", side_effect=fake_stream), \
+                mock.patch.object(fp, "concat_chunks", return_value=1), \
+                mock.patch("requests.post", side_effect=fake_post):
+            t = threading.Thread(target=run)
+            t.start()
+            self.assertTrue(started.wait(2))
+            cancel.set()
+            time.sleep(0.1)
+            self.assertTrue(t.is_alive(), "cancel returned before render worker exited")
+            self.assertTrue(os.path.isdir(workdir))
+            release.set()
+            t.join(3)
+        self.assertFalse(t.is_alive())
+        self.assertIsInstance(result.get("error"), fp.PipelineCancelled)
+        self.assertFalse(os.path.exists(workdir),
+                         "workdir removed while worker still writing")
 
 
 class LineRouteCancelTest(unittest.IsolatedAsyncioTestCase):

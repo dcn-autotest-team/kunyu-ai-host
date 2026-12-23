@@ -47,6 +47,7 @@ class Faults:
         self.prewarm_gate = ''
         self.ai_gate = False
         self.save_gate = False
+        self.interrupt_gate = False
         self._events = {}
 
     def gate(self, name):
@@ -101,6 +102,10 @@ def install_faults(app, backend, faults):
             return web.json_response({'text': faults.ai_text}, headers={'Cache-Control': 'no-store'})
         if path == '/api/host/interrupt' and request.method == 'POST':
             faults.interrupts.append(await request.json())
+            if faults.interrupt_gate:
+                started, release = faults._events['interrupt']
+                started.set()
+                await asyncio.wait_for(release.wait(), 10)
             return web.json_response({'code': 0, 'data': {}}, headers={'Cache-Control': 'no-store'})
         if path == '/api/host/speak' and request.method == 'POST':
             faults.speaks.append(await request.json())
@@ -567,6 +572,65 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             await expect(dialog).to_be_hidden()
             self.assertEqual(len(self.faults.interrupts), 2)
             self.assertEqual(len(self.faults.speaks), 1)
+            self.assertEqual(errors, [])
+            await ctx.close()
+
+    async def test_interrupt_cancel_or_cue_switch_blocks_second_speak(self):
+        for width, height in ((1440, 900), (390, 844)):
+            self.backend.reset()
+            self.backend.seed_plan('demo-session', '旧会议环节')
+            self.backend.plans['demo-session'].update(
+                plan={'schema': 'kunyu-kickoff-plan/1',
+                      'cues': [dict(c) for c in PLAN]}, version=2)
+            self.faults.speaks.clear()
+            self.faults.interrupts.clear()
+            self.faults.copy_requests.clear()
+            self.faults.ai_gate = False
+            self.faults.interrupt_gate = False
+            self.faults.ai_status = 200
+            self.faults.ai_text = '晚到的 AI 打断候选'
+            ctx, page, errors = await self.open_live(width, height)
+            await self.set_stage_speaking(page, True)
+            trigger = page.locator('#guideInterrupt')
+            dialog = page.locator('#guideInterruptDialog')
+            confirm = page.locator('#guideInterruptConfirm')
+
+            # 第一段 interrupt 已发出、尚未发第二段 speak 时取消：不发送 speak。
+            self.faults.interrupt_gate = True
+            started, release = self.faults.gate('interrupt')
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await confirm.click()
+            await asyncio.wait_for(started.wait(), 8)
+            cancel = page.locator('#guideInterruptCancel')
+            await expect(cancel).to_be_enabled()
+            await expect(cancel).to_have_text('取消发送')
+            await cancel.click()
+            await expect(dialog).to_be_hidden()
+            release.set()
+            self.faults.interrupt_gate = False
+            await page.wait_for_timeout(400)
+            self.assertEqual(len(self.faults.interrupts), 1)
+            self.assertEqual(self.faults.speaks, [])
+
+            # AI 生成期间切换环节：迟到候选不再填入，也不可提交播报。
+            self.faults.ai_gate = True
+            started, release = self.faults.gate('ai')
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await page.locator('#guideInterruptAi').click()
+            await asyncio.wait_for(started.wait(), 8)
+            self.backend.current = 1
+            self.backend.rev += 1
+            await page.evaluate(
+                'Promise.all([KunyuRehearsal.freshState(), agendaBoard?.refresh?.()])')
+            await expect(dialog).to_be_hidden(timeout=6000)
+            release.set()
+            self.faults.ai_gate = False
+            await page.wait_for_timeout(400)
+            self.assertEqual(await page.locator(
+                '#guideInterruptAiCandidates [data-interrupt-ai-candidate]').count(), 0)
+            self.assertEqual(self.faults.speaks, [])
             self.assertEqual(errors, [])
             await ctx.close()
 
