@@ -337,13 +337,14 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 #guideNextDialog textarea{box-sizing:border-box;width:100%;min-height:120px;resize:vertical;padding:10px 12px;
   border:1px solid var(--kt-border);border-radius:9px;background:var(--kt-surface-2);color:var(--kt-text-1);
   font:inherit;font-size:14px;line-height:1.6}
-#guideNextDialog .guide-next-ai{display:flex;align-items:center;gap:8px;margin-top:10px}
-#guideNextDialog .guide-next-ai select{flex:1 1 auto;min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--kt-border);
-  border-radius:9px;background:var(--kt-surface-2);color:var(--kt-text-1);font-size:13px}
-#guideNextDialog .guide-next-ai button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--kt-border);border-radius:9px;
-  background:transparent;color:var(--kt-text-1);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
-#guideNextDialog .guide-next-ai button:hover{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
-#guideNextDialog .guide-next-ai button:disabled{opacity:.5;cursor:default}
+#guideNextDialog .guide-next-ai{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+#guideNextDialog .guide-next-ai-label{font-size:12px;font-weight:600;line-height:1.4;color:var(--kt-text-3)}
+#guideNextAiStyles{display:flex;flex-wrap:wrap;gap:6px}
+#guideNextAiStyles button{flex:none;min-height:36px;padding:0 10px;border:1px solid var(--kt-border);border-radius:8px;
+  background:transparent;color:var(--kt-text-2);font-size:12px;font-weight:550;cursor:pointer;white-space:nowrap}
+#guideNextAiStyles button:hover{border-color:var(--kt-red-line);color:var(--kt-text-1);background:var(--kt-hover-bg)}
+#guideNextAiStyles button:disabled{opacity:.5;cursor:default}
+#guideNextAiStyles button[aria-busy="true"]{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
 #guideNextDialog .guide-next-ai-status{min-height:18px;margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--kt-text-3)}
 #guideNextDialog .guide-next-status{min-height:18px;margin:4px 0 0;font-size:12px;line-height:1.5;color:var(--kt-red-ink)}
 #guideNextDialog .guide-next-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px}
