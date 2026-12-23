@@ -226,8 +226,11 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
   #directorGuide .dg-rundown{position:static;max-height:none;margin:0 0 12px;padding:0 0 10px;
     border-right:0;border-bottom:1px solid var(--kt-border-2)}
   #directorGuide .dg-rundown-title{display:none}
-  #directorGuide .dg-rundown-list{flex-direction:row;max-width:100%;max-height:none;padding:0;
-    overflow-x:auto;overflow-y:hidden;gap:6px}
+  #directorGuide .dg-rundown-list{flex-direction:row;max-width:100%;max-height:none;padding:0 16px 0 0;
+    overflow-x:auto;overflow-y:hidden;gap:6px;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;
+    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);
+    mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent)}
+  #directorGuide .dg-rundown-list li{scroll-snap-align:start}
   #directorGuide .dg-rundown-list li{flex:0 0 auto;max-width:min(72vw,240px)}
   #directorGuide .dg-rundown-row{width:auto;min-height:44px;align-items:center;gap:6px;padding:7px 10px;border-radius:8px;
     border-color:transparent;background:var(--kt-surface-2);color:var(--kt-text-2)}
