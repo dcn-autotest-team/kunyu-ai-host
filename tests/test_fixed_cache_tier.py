@@ -16,6 +16,7 @@ import numpy as np
 
 from avatars import fixed_cache_build as build
 from avatars import fixed_cache_pipeline as fp
+from avatars import fixed_cache_prebuild as prebuild_mod
 from avatars.fixed_cache_store import SAMPLE_RATE, ClipStore
 from server import fixed_cache_routes as routes
 from tts import activity
@@ -180,6 +181,7 @@ class EstimatePayloadTest(unittest.TestCase):
         self.assertTrue(data["cached"])
         self.assertFalse(data["streaming_playback"])
         self.assertEqual(data["playback"], "whole_clip")
+        self.assertEqual(data["strategy"], "cache_hit")
         self.assertEqual(data["estimated_ready_s"], 0.0)
         self.assertIn("已就绪", data["message"])
 
@@ -217,6 +219,7 @@ class LineRouteLiveStreamTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(routes, "_fixed_cache_audio_only", return_value=False), \
                 mock.patch.object(routes, "_fixed_cache_runtime", return_value={"cache_dir": tmp}), \
                 mock.patch.object(routes, "_fixed_cache_engine", return_value="omnitts"), \
+                mock.patch.object(activity, "live_tts_active", return_value=False), \
                 mock.patch.object(build, "build_async", side_effect=AssertionError("build called")):
             resp = await routes.show_fixed_cache_line_post(
                 self._Request({"kind": "advance", "text": "长" * 310}))
@@ -236,6 +239,7 @@ class LineRouteLiveStreamTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(routes, "_fixed_cache_runtime", return_value={
                     "cache_dir": tmp, "tts_server": "http://tts", "render_url": "http://r",
                     "language": "Chinese", "task_type": "Base", "initial_frames": 8}), \
+                mock.patch.object(activity, "live_tts_active", return_value=False), \
                 mock.patch.object(build, "build_async", return_value={
                     "status": "built", "strategy": "direct"}) as built:
             resp = await routes.show_fixed_cache_line_post(
@@ -244,6 +248,23 @@ class LineRouteLiveStreamTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["status"], "built")
         self.assertFalse(data["streaming_playback"])
         built.assert_called_once()
+
+    async def test_short_line_while_live_tts_active_streams_live(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(routes, "_authorized", return_value=True), \
+                mock.patch.object(routes, "_fixed_cache_kinds", return_value=("advance",)), \
+                mock.patch.object(routes, "_fixed_cache_target", return_value=("a36", "v1")), \
+                mock.patch.object(routes, "_fixed_cache_audio_only", return_value=False), \
+                mock.patch.object(routes, "_fixed_cache_engine", return_value="omnitts"), \
+                mock.patch.object(routes, "_fixed_cache_runtime", return_value={"cache_dir": tmp}), \
+                mock.patch.object(activity, "live_tts_active", return_value=True), \
+                mock.patch.object(build, "build_async", side_effect=AssertionError("build called")):
+            resp = await routes.show_fixed_cache_line_post(
+                self._Request({"kind": "advance", "text": "短句"}))
+        data = json.loads(resp.body)["data"]
+        self.assertEqual(data["status"], "stream_live")
+        self.assertEqual(data["tier"], "short")
+        self.assertFalse(data["cached"])
 
 
 
@@ -373,6 +394,38 @@ class SplitTailHoldbackTest(unittest.TestCase):
             with wave.open(io.BytesIO(data), "rb") as w:
                 durations.append(w.getnframes() / float(w.getframerate()))
         self.assertGreaterEqual(min(durations), fp.MIN_TAIL_SEC)
+
+
+class PrebuildLiveGateTest(unittest.TestCase):
+    def test_prebuild_wait_rechecks_guard_so_cancel_stops_promptly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            synth_called = []
+
+            def guard(app_url, allow_unknown):
+                calls.append((app_url, allow_unknown))
+                if len(calls) >= 2:
+                    raise RuntimeError("cancelled")
+                return {"ok": True}
+
+            def synth(_text):
+                synth_called.append(_text)
+                raise AssertionError("synth called during cancelled wait")
+
+            activity.reset_for_tests()
+            self.addCleanup(activity.reset_for_tests)
+            with activity.live_tts():
+                with self.assertRaises(RuntimeError):
+                    prebuild_mod.prebuild(
+                        avatar_id="a36", voice="v1",
+                        items=[{"kind": "advance", "text": "长句"}],
+                        cache_dir=tmp, synth_fn=synth,
+                        render_fn=lambda a: (b"", 0.0),
+                        guard_fn=guard, app_url="http://x",
+                        no_idle_guard=False, dry_run=False, prune=False,
+                        audio_only=True)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(synth_called, [])
 
 
 if __name__ == "__main__":

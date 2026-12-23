@@ -14,8 +14,9 @@ stream=true, initial_codec_chunk_frames=12, render 18830/18831):
 Streaming-playback decision (revised 2026-12-23): the live OmniTTS path
 already streams long lines with adaptive pre-buffering + audio-first render.
 On 150, 310 chars over the real live path measured first frame 2.74 s and
-0 underrun across 3,248 frames (64.96 s audio); with the +0.8 s long-line
-pre-buffer margin it stays safe under the measured 3.3 s chunk gap.  Short
+0 underrun across 3,248 frames (64.96 s audio); with the +0.8 s extra
+pre-buffer on >40-char streamed lines (target 1.92 + 0.8 render lead + 0.8
+= 3.52 s) it covers the measured 3.3 s concurrent chunk gap.  Short
 lines (<=40 chars, supply 1.33x) still synthesize the whole clip before
 playback; lines >40 chars stream live on a cache miss instead of blocking on
 a 10-20 s fixed-cache build.  Fixed-cache pre-generation remains available

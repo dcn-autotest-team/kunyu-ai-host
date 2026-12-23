@@ -185,8 +185,6 @@ def _fixed_cache_runtime(request: web.Request, voice: str) -> dict:
     cache_dir = _fixed_cache_dir()
 
     def synth(text: str):
-        from tts import activity
-        activity.wait_for_live_idle()
         return build._audio_from_tts(text, tts_server, voice, language,
                                      task_type, initial_frames, cache_dir)
 
@@ -229,6 +227,11 @@ def _fixed_cache_estimate_payload(*, kind: str, text: str, avatar_id: str,
     total_est = line_policy.estimate_generation_seconds(
         text, audio_only=audio_only, stream_render=stream_render,
         split_workers=split_workers, render_endpoints=endpoints)
+    strategy = (
+        "cache_hit" if clip is not None else
+        line_policy.select_build_strategy(
+            text, audio_only=audio_only, stream_render=stream_render,
+            split_workers=split_workers))
     started = None
     if clip is None:
         started = build.inflight_build_started(
@@ -252,9 +255,7 @@ def _fixed_cache_estimate_payload(*, kind: str, text: str, avatar_id: str,
     return {
         "kind": kind, "chars": line_policy.text_chars(text),
         "tier": line_policy.text_tier(text),
-        "strategy": line_policy.select_build_strategy(
-            text, audio_only=audio_only, stream_render=stream_render,
-            split_workers=split_workers),
+        "strategy": strategy,
         "audio_only": bool(audio_only),
         "cached": clip is not None,
         "building": started is not None,
@@ -372,8 +373,8 @@ async def show_fixed_cache_line_post(request: web.Request) -> web.Response:
     from avatars.fixed_cache_store import ClipStore
     store = ClipStore(runtime.get("cache_dir") or _fixed_cache_dir())
     audio_only = _fixed_cache_audio_only(request, avatar_id)
-    from tts import line_policy
-    if line_policy.use_live_stream(text):
+    from tts import activity, line_policy
+    if line_policy.use_live_stream(text) or activity.live_tts_active():
         engine = _fixed_cache_engine(request)
         existing = await asyncio.to_thread(
             store.lookup_preferred, prefer_audio_only=audio_only, kind=kind,

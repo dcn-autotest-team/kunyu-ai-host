@@ -88,11 +88,11 @@ except (TypeError, ValueError):
 # 300-500 字固定台词也要走缓冲+自适应供给保护（2026-12-23，长句边播边生成）。
 MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "800") or 800))
 # 长句基础预缓冲额外余量：留出 1.5-3.3s 的块间抖动（实测长句最大 1.5s，
-# 并发负载下 3.3s），首声只多等约 0.5s，换取整段 0 空档。
-LONG_STREAM_MIN_CHARS = max(1, int(os.getenv("OMNI_TTS_LONG_MIN_CHARS", "150") or 150))
+# 并发负载下 3.3s），首声只多等约 0.5s，换取整段 0 空档；>40 字与
+# line_policy.use_live_stream 同边界。
+LONG_STREAM_MIN_CHARS = max(1, int(os.getenv("OMNI_TTS_LONG_MIN_CHARS", "41") or 41))
 LONG_STREAM_PREBUFFER_EXTRA_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_LONG_PREBUFFER_EXTRA_SEC", "0.8") or 0.8))
-LONG_STREAM_KINDS = ("opening", "closing", "advance", "time_check", "prompt")
 
 # ── 自适应预缓冲（负载/TTS 变慢时不欠载）────────────────────────
 # 固定预缓冲只能覆盖固定长度的空档：线上实测供给率会掉到 0.55–0.98x
@@ -839,7 +839,7 @@ class OmniTTS(BaseTTS):
         # 预缓冲大小；否则首包突发会让基础阈值先触发，随后慢供给导致句内卡顿。
         line_kind = str((textevent or {}).get("kind") or "")
         long_line = mode == "buffered" and (
-            len(text) >= 60 or line_kind in LONG_STREAM_KINDS)
+            len(text) >= 60 or line_kind in ("opening", "closing"))
         writer = _FrameWriter(self, caption_text(text, textevent), textevent, t0, mode)
         buf: list[np.ndarray] | None = [] if mode == "buffered" else None
         buffered_samples = 0

@@ -204,6 +204,19 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
             # spending one TTS + one render request.
             if not no_idle_guard:
                 guard_fn(app_url, allow_unknown)
+            # Background warming must not compete with the live TTS stream.
+            # Re-run the caller's guard while waiting so cancellation/supersede
+            # (e.g. prewarm-agenda replacement) is observed promptly.
+            while True:
+                try:
+                    from tts import activity
+                    if not activity.live_tts_active():
+                        break
+                except Exception:  # noqa: BLE001 - standalone use has no gate
+                    break
+                if not no_idle_guard:
+                    guard_fn(app_url, allow_unknown)
+                time.sleep(0.2)
             t0 = time.perf_counter()
             try:
                 audio = synth_fn(text)

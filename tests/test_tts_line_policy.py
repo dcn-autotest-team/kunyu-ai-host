@@ -63,12 +63,11 @@ class TierAndStrategyTest(unittest.TestCase):
 
     def test_long_line_prebuffer_extra_and_max_chars(self):
         from tts import omnitts
-        self.assertEqual(omnitts.long_stream_prebuffer_extra("短" * 149), 0.0)
+        self.assertEqual(omnitts.long_stream_prebuffer_extra("短" * 40), 0.0)
         self.assertAlmostEqual(
-            omnitts.long_stream_prebuffer_extra("长" * 150),
+            omnitts.long_stream_prebuffer_extra("长" * 41),
             omnitts.LONG_STREAM_PREBUFFER_EXTRA_SEC)
         self.assertGreaterEqual(omnitts.MAX_INPUT_CHARS, 800)
-        self.assertIn("advance", omnitts.LONG_STREAM_KINDS)
 
 
 class EstimateTest(unittest.TestCase):
