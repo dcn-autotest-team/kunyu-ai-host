@@ -133,30 +133,10 @@ body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidd
 #guideScriptNotice{font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3)}
 #guideScriptNotice:empty{display:none}
 #directorGuide .dg-script-header>button{margin-left:auto}
-#directorGuide .dg-script-tools{display:inline-flex;flex-wrap:wrap;gap:2px;margin-left:auto}
-#directorGuide .dg-script-tools button{margin-left:0;padding:8px 8px;border-color:transparent;
-  background:transparent;color:var(--kt-text-3);font-weight:500}
-#directorGuide .dg-script-tools button:hover:not(:disabled){border-color:transparent;background:transparent;color:var(--kt-text-1)}
 #guideScript,#guideCaption{margin:0;font-size:var(--kt-fs-subhead);line-height:1.85;white-space:pre-wrap}
 #guideScript{max-height:12em;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
   padding:2px 0 6px;border:0;border-radius:0;background:transparent;color:var(--kt-text-1);letter-spacing:.002em}
 #guideScript.is-empty{font-size:var(--kt-fs-body);line-height:1.7;color:var(--kt-text-3);padding:2px 0 4px}
-#guideScriptEditor{min-width:0}
-#guideScriptInput,#guideScriptAiSuggestion{display:block;width:100%;box-sizing:border-box;border:1px solid var(--kt-border);
-  border-radius:var(--dg-radius);background:var(--kt-surface-2);color:var(--kt-text-1);font:inherit;line-height:1.8;resize:vertical}
-#guideScriptInput{min-height:9em;max-height:18em;padding:14px 16px;font-size:var(--kt-fs-subhead)}
-#guideScriptInput:focus-visible,#guideScriptAiSuggestion:focus-visible{outline:2px solid var(--kt-red-ink);outline-offset:2px}
-#guideScriptEditorActions,#guideScriptAiFooter{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-#guideScriptAiPanel{margin-top:12px;padding:12px 0 0;border:0;border-top:1px solid var(--kt-border-2);border-radius:0;
-  background:transparent}
-#guideScriptAiStyles{display:flex;flex-wrap:wrap;gap:8px}
-#guideScriptAiProgress{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#guideScriptAiProgress span{flex:1 1 auto;font-size:var(--kt-fs-body);color:var(--kt-text-2)}
-#guideScriptAiResult{display:block;margin-top:8px}
-#guideScriptAiResult span{display:block;margin-bottom:6px;font-size:var(--kt-fs-meta);color:var(--kt-text-3)}
-#guideScriptAiSuggestion{min-height:5em;max-height:14em;padding:10px 12px;font-size:var(--kt-fs-body);border-color:var(--kt-border-2)}
-#guideScriptAiStatus{margin:8px 0 0;font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3)}
-#guideScriptAiStatus:empty{display:none}
 #guideCaption{margin:0;font-size:var(--kt-fs-body);line-height:1.8;white-space:pre-wrap;color:var(--kt-text-3)}
 
 #directorGuide #guideFollowing{display:flex;gap:10px;align-items:baseline;max-width:760px;margin:16px 0 0;padding-top:12px;border-top:1px solid var(--kt-border-2)}
@@ -221,7 +201,6 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
   #directorGuide .dg-stage{margin-bottom:14px}
   #directorGuide .dg-card{padding:18px 18px 10px}
   #guideScript{max-height:8em}
-  #guideScriptInput{max-height:14em}
   #directorGuide .dg-panes{display:block}
   #directorGuide .dg-rundown{position:static;max-height:none;margin:0 0 12px;padding:0 0 10px;
     border-right:0;border-bottom:1px solid var(--kt-border-2)}
@@ -259,13 +238,7 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
   body[data-guide="live"] #directorGuide .dg-copy{display:flex;flex-direction:column}
   body[data-guide="local"] #directorGuide #guideScript,
   body[data-guide="ready"] #directorGuide #guideScript,
-  body[data-guide="live"] #directorGuide #guideScript,
-  body[data-guide="local"] #directorGuide #guideScriptEditor,
-  body[data-guide="ready"] #directorGuide #guideScriptEditor,
-  body[data-guide="live"] #directorGuide #guideScriptEditor{flex:1 1 auto;max-height:none}
-  body[data-guide="local"] #directorGuide #guideScriptInput,
-  body[data-guide="ready"] #directorGuide #guideScriptInput,
-  body[data-guide="live"] #directorGuide #guideScriptInput{flex:1 1 auto;max-height:none}
+  body[data-guide="live"] #directorGuide #guideScript{flex:1 1 auto;max-height:none}
   body[data-guide] main{padding-bottom:56px}
   body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 120px);overflow:auto;overscroll-behavior:contain}
   body[data-guide] #directorGuide .dg-footer{

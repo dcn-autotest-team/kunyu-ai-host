@@ -15,20 +15,8 @@
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div><a id="guideStageLink" class="dg-stage-link" target="_blank" rel="noopener" hidden>全屏打开观众大屏</a></div>'+
       '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
-        '<span class="dg-script-tools" id="guideScriptTools" hidden><button type="button" id="guideScriptEdit">修改台词</button><button type="button" id="guideScriptAi" aria-expanded="false">AI 改写</button><button type="button" id="guideScriptReplay" hidden>用新台词播报</button></span>'+
         '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
-      '<p id="guideScript" tabindex="0"></p><p id="guideCaption" hidden></p>'+
-      '<div id="guideScriptEditor" hidden><textarea id="guideScriptInput" rows="6" maxlength="4000" aria-label="本环节台词"></textarea>'+
-        '<div id="guideScriptEditorActions"><button type="button" id="guideScriptSave">保存</button><button type="button" id="guideScriptCancel">取消</button></div></div>'+
-      '<div id="guideScriptAiPanel" hidden><div id="guideScriptAiStyles" role="group" aria-label="改写方式">'+
-        '<button type="button" data-guide-ai="talk">更口语</button><button type="button" data-guide-ai="formal">更正式</button>'+
-        '<button type="button" data-guide-ai="brief">更简洁</button><button type="button" data-guide-ai="smooth">润色通顺</button>'+
-        '<button type="button" data-guide-ai="warm">更有感染力</button><button type="button" data-guide-ai="short">缩短 20%</button>'+
-        '<button type="button" data-guide-ai="expand">扩写 20%</button><button type="button" data-guide-ai="bridge">加过渡句</button></div>'+
-        '<div id="guideScriptAiProgress" hidden><span id="guideScriptAiLoading" role="status"></span><button type="button" id="guideScriptAiStop">取消</button></div>'+
-        '<label id="guideScriptAiResult" hidden><span id="guideScriptAiHeading">改写建议</span>'+
-        '<textarea id="guideScriptAiSuggestion" rows="4" maxlength="400"></textarea></label><p id="guideScriptAiStatus" role="status"></p>'+
-        '<div id="guideScriptAiFooter"><button type="button" id="guideScriptAiCancel">放弃</button><button type="button" id="guideScriptAiAdopt" hidden>采用</button></div></div></div></div>'+
+      '<p id="guideScript" tabindex="0"></p><p id="guideCaption" hidden></p></div></div>'+
       '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
       '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial" hidden></p>'+
         '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
@@ -1303,8 +1291,7 @@
     const issue=deviceIssue(s);
     return !!(ack&&drawn&&(!issue||issue==='audio'||issue==='measuring'));
   }
-  // Simple-desk script writing: save through the existing rundown plan path and
-  // reuse the draft-only copy-assist contract. Nothing here touches stage output.
+  // Next-step dialog AI rewrite: reuse the draft-only copy-assist contract.
   const AI_STYLES={
     talk:{label:'更口语',brief:'改写为更口语、自然、可直接朗读的台词；保留原意、姓名、数字。不加说明。'},
     formal:{label:'更正式',brief:'改写为更正式、庄重、适合发布会正式场合的主持台词；保留原意、姓名、数字。不加说明。'},
@@ -1315,10 +1302,6 @@
     expand:{label:'扩写 20%',brief:'在保留原意、姓名、数字、不虚构事实的前提下扩写约 20%，补充自然过渡，适合现场朗读；不加说明。'},
     bridge:{label:'加过渡句',brief:'保留原句作为主体，在开头补一句自然的承上启下过渡，适合现场主持；不虚构事实、姓名、数字。不加说明。'}
   };
-  for(const b of $('guideScriptAiStyles').querySelectorAll('[data-guide-ai]')){
-    const spec=AI_STYLES[b.dataset.guideAi];
-    if(spec){b.title=spec.brief;b.setAttribute('aria-label',spec.label+'：'+spec.brief);}
-  }
   for(const [key,spec] of Object.entries(AI_STYLES)){
     const b=document.createElement('button');
     b.type='button';b.dataset.nextAi=key;b.textContent=spec.label;b.title=spec.brief;
@@ -1350,304 +1333,16 @@
     void job.then(()=>{prewarmInFlight.delete(key);},()=>{prewarmInFlight.delete(key);});
     return job;
   }
-  const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
-  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null,nextAiController=null,liveSpeakInFlight=false;
-  function liveCueCurrent(cueId,meetingKey){
-    if(scriptMode()!=='live'||!authority().writable)return false;
-    if(String(KunyuRehearsal.state?.meeting?.meeting_key||'')!==String(meetingKey||''))return false;
-    return guideCue('live')?.id===cueId;
-  }
+  let scriptNoticeTimer=0,pendingNextEdit=null,nextAiController=null;
   function scriptNotice(message){
     clearTimeout(scriptNoticeTimer);scriptNoticeTimer=0;
     text('guideScriptNotice',message||'');
     if(message)scriptNoticeTimer=setTimeout(()=>{text('guideScriptNotice','');scriptNoticeTimer=0;},4000);
   }
-  function scriptMode(){return document.body.dataset.guide||'';}
-  function guideCue(mode){
-    const list=playable(),i=Math.min(cursor,list.length-1);
-    return mode==='live'?agendaBoard?.guideView?.().cue:list[i];
-  }
-  function scriptContextKey(mode,cue){
-    return JSON.stringify([rundownId||'',mode==='live'?'live':mode,cue?.id||'',cue?.content||'']);
-  }
-  function cancelScriptAi(render=true){
-    const active=scriptAi;
-    scriptAi=null;
-    clearTimeout(active?.timeout);
-    if(active?.controller)active.controller.abort();
-    if($('guideScriptAiSuggestion'))$('guideScriptAiSuggestion').value='';
-    if(render)renderAiPanel();
-  }
-  function validateAiSuggestion(){
-    if(!scriptAi)return false;
-    const value=$('guideScriptAiSuggestion').value;
-    const message=value.length>400?'请缩短到 400 个字符以内再采用。':value.trim()?'':'请先填写台词。';
-    scriptAi.status=message;
-    text('guideScriptAiStatus',message);
-    $('guideScriptAiSuggestion').setAttribute('aria-invalid',String(!!message));
-    $('guideScriptAiAdopt').disabled=!!message;
-    return !message;
-  }
-  function renderAiPanel(){
-    const open=!!scriptAi;
-    const busyAi=!!scriptAi?.controller;
-    show('guideScriptAiPanel',open&&!full&&scriptMode()!=='ended');
-    $('guideScriptAi').setAttribute('aria-expanded',String(open));
-    if(!open)return;
-    show('guideScriptAiStyles',!busyAi&&scriptAi.suggestion===null);
-    show('guideScriptAiProgress',busyAi);
-    show('guideScriptAiResult',scriptAi.suggestion!==null);
-    show('guideScriptAiFooter',!busyAi);
-    $('guideScriptAiAdopt').hidden=scriptAi.suggestion===null;
-    text('guideScriptAiLoading',busyAi?(scriptAi.generating?'正在生成':'正在改写')+(scriptAi.styleLabel?'（'+scriptAi.styleLabel+'）':'')+'…':'');
-    text('guideScriptAiStatus',scriptAi.status||'');
-    $('guideScriptAiPanel').setAttribute('aria-busy',String(busyAi));
-  }
-  function syncScriptControls(mode,cue){
-    const key=scriptContextKey(mode,cue);
-    if(key!==scriptContext){
-      if(scriptAi)cancelScriptAi(false);
-      scriptEditing=false;
-      scriptContext=key;
-    }
-    const live=mode==='live',liveReadOnly=live&&!authority().writable;
-    if(liveReplay&&(!live||liveReplay.cueId!==cue?.id||liveReplay.text!==String(cue?.content||'').trim()))liveReplay=null;
-    if(full||mode==='ended'||liveReadOnly){
-      if(scriptAi)cancelScriptAi(false);
-      if(scriptEditing)scriptEditing=false;
-    }
-    const toolsVisible=!!cue&&!full&&mode!=='ended'&&!scriptEditing;
-    show('guideScriptTools',toolsVisible);
-    show('guideScriptReplay',!!liveReplay&&live&&!full&&!scriptEditing&&!liveReadOnly&&!liveSpeakInFlight);
-    show('guideScriptEditor',scriptEditing&&!full&&mode!=='ended');
-    show('guideScript',mode!=='ended'&&!scriptEditing);
-    const edit=$('guideScriptEdit'),aiBtn=$('guideScriptAi');
-    const hasAiSource=!!(cue?.content?.trim()||cue?.title?.trim());
-    edit.disabled=busy||liveReadOnly;
-    aiBtn.disabled=busy||liveReadOnly||!hasAiSource;
-    edit.title=liveReadOnly?SCRIPT_LIVE_REASON:'';
-    aiBtn.title=liveReadOnly?SCRIPT_LIVE_REASON:!hasAiSource?'当前环节缺少标题，暂时无法生成':'';
-    edit.setAttribute('aria-label',live?'修改当前环节台词':'修改台词');
-    aiBtn.textContent=cue?.content?.trim()?'AI 改写':'AI 写台词';
-    aiBtn.setAttribute('aria-label',live?(cue?.content?.trim()?'AI 改写当前环节台词':'AI 生成当前环节台词'):(cue?.content?.trim()?'AI 改写':'AI 写台词'));
-    $('guideScriptSave').disabled=busy;
-    $('guideScriptCancel').disabled=false;
-    renderAiPanel();
-  }
-  function openScriptEditor(){
-    const mode=scriptMode(),cue=guideCue(mode);
-    if(full||busy||!cue||mode==='ended')return;
-    if(mode==='live'&&!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
-    cancelScriptAi(false);
-    scriptEditing=true;
-    $('guideScriptInput').value=cue.content||'';
-    sync();
-    $('guideScriptInput').focus({preventScroll:true});
-    const end=$('guideScriptInput').value.length;
-    try{$('guideScriptInput').setSelectionRange(end,end);}catch(_){}
-  }
-  function cancelScriptEditor(){
-    if(!scriptEditing)return;
-    scriptEditing=false;
-    $('guideScriptInput').value='';
-    sync();
-    if(!$('guideScriptEdit').disabled)$('guideScriptEdit').focus({preventScroll:true});
-  }
-  async function applyScriptValue(cue,value,fromAi){
-    const mode=scriptMode();
-    if(full||busy||!cue||mode==='ended'){
-      scriptNotice('台词未能保存，请重试。');
-      return false;
-    }
-    if(mode==='live'){
-      if(!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return false;}
-      if(typeof saveGuideCueScriptLive!=='function'){scriptNotice('台词未能保存，请重试。');return false;}
-      const save=$('guideScriptSave');if(save)save.disabled=true;
-      clearTimeout(manualPrewarmTimer);
-      const ready=prewarmLine('manual',value);
-      let result;
-      try{result=await saveGuideCueScriptLive(cue.id,value);}
-      finally{if(save)save.disabled=false;}
-      if(!result?.ok){scriptNotice(result?.message||'台词未能保存，请检查内容。');return false;}
-      const nextText=String(value||'').trim();
-      liveReplay=nextText?{cueId:cue.id,text:nextText}:null;
-      scriptEditing=false;cancelScriptAi(false);
-      if(fromAi&&nextText){
-        const meetingKey=String(KunyuRehearsal.state?.meeting?.meeting_key||'');
-        liveSpeakInFlight=true;
-        sync();
-        try{
-          scriptNotice('正在准备新台词语音…');
-          await ready;
-          if(!liveCueCurrent(cue.id,meetingKey)){
-            liveReplay=null;
-            scriptNotice('已保存改写；当前环节已变化，未重新播报。');
-          }else{
-            await KunyuRehearsal.post('/api/host/speak',{text:nextText,kind:'manual',interrupt:true});
-            liveReplay=null;
-            scriptNotice('已采用改写并重新播报。');
-          }
-        }catch(err){
-          scriptNotice(liveCueCurrent(cue.id,meetingKey)?
-            '已采用改写并保存，但没能重新播报：'+(err?.message||'可点「用新台词播报」重试。') :
-            '已保存改写；当前环节已变化，未重新播报。');
-        }finally{liveSpeakInFlight=false;}
-      }else{
-        scriptNotice('台词已保存。需要主持人改说新稿时点「用新台词播报」。');
-      }
-      sync();return true;
-    }
-    if(typeof saveGuideCueScript!=='function'){scriptNotice('台词未能保存，请重试。');return false;}
-    const result=saveGuideCueScript(cue.id,value);
-    if(!result?.ok){
-      scriptNotice(result?.message||'台词未能保存，请检查内容。');
-      return false;
-    }
-    scriptEditing=false;
-    cancelScriptAi(false);
-    scriptNotice(fromAi?'已采用改写并保存。':'台词已保存。');
-    sync();
-    return true;
-  }
-  async function saveScriptEditor(){
-    if(!scriptEditing||busy)return;
-    const mode=scriptMode(),cue=guideCue(mode);
-    if(!cue||mode==='ended')return;
-    await applyScriptValue(cue,$('guideScriptInput').value,false);
-  }
-  function toggleAiPanel(){
-    const mode=scriptMode(),cue=guideCue(mode);
-    if(full||busy||scriptEditing||mode==='ended'||!(cue?.content?.trim()||cue?.title?.trim()))return;
-    if(mode==='live'&&!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
-    if(scriptAi){cancelScriptAi();return;}
-    scriptAi={cueId:cue.id,style:'',styleLabel:'',controller:null,suggestion:null,status:''};
-    sync();
-    const first=$('guideScriptAiStyles').querySelector('button');
-    if(first&&!first.disabled)first.focus({preventScroll:true});
-  }
-  async function generateScriptDraft(style){
-    const spec=AI_STYLES[style];
-    if(!spec||!scriptAi||scriptAi.controller)return;
-    const mode=scriptMode(),cue=guideCue(mode);
-    const sourceText=String(cue?.content||'').trim(),titleText=String(cue?.title||'').trim();
-    if(full||mode==='ended'||!cue||cue.id!==scriptAi.cueId||!(sourceText||titleText)){
-      cancelScriptAi();return;
-    }
-    if(mode==='live'&&!authority().writable){cancelScriptAi();scriptNotice(SCRIPT_LIVE_REASON);return;}
-    const source={id:cue.id,title:titleText,text:sourceText};
-    const req=new AbortController();
-    scriptAi={...scriptAi,style,styleLabel:spec.label,generating:!sourceText,controller:req,suggestion:null,status:''};
-    $('guideScriptAiSuggestion').value='';
-    renderAiPanel();
-    let timedOut=false;
-    const deadline=setTimeout(()=>{timedOut=true;req.abort();},35000);
-    scriptAi.timeout=deadline;
-    try{
-      const headers={'Content-Type':'application/json'};
-      try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
-      const resp=await fetch(new URL('api/programme/copy-assist',location.href),{method:'POST',
-        credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:req.signal,
-        body:JSON.stringify({field:'speech',mode:source.text?'polish':'generate',cue:source.title||'主持台词',
-          text:source.text,brief:spec.brief})});
-      if(!scriptAi||scriptAi.controller!==req)return;
-      if(resp.status!==200){
-        const plain={401:'请先在编导台授权，原稿未变。',403:'请从已授权的编导台入口重试。原稿未变。',
-          429:'AI 正忙，请稍后重试。'}[resp.status];
-        throw Error(plain||'AI 暂不可用，原稿未变。');
-      }
-      if(resp.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')
-        throw Error('未收到有效草稿，请重试。原稿未变。');
-      const data=await resp.json();
-      if(!scriptAi||scriptAi.controller!==req)return;
-      const txt=typeof data?.text==='string'&&Object.keys(data).length===1&&data.text.trim();
-      if(!txt||txt.length>400)throw Error('草稿为空或过长，请重试。原稿未变。');
-      const now=guideCue(scriptMode());
-      if(scriptMode()!==mode||!now||now.id!==source.id||(now.content||'')!==source.text){
-        cancelScriptAi();return;
-      }
-      scriptAi.controller=null;scriptAi.timeout=0;scriptAi.suggestion=txt;scriptAi.status='';
-      $('guideScriptAiSuggestion').value=txt;
-      if(mode==='live'&&authority().writable)void prewarmLine('manual',txt);
-      validateAiSuggestion();
-      renderAiPanel();
-      if(document.activeElement===$('guideScriptAiStop'))$('guideScriptAiSuggestion').focus({preventScroll:true});
-    }catch(err){
-      if(!scriptAi||scriptAi.controller!==req)return;
-      clearTimeout(scriptAi.timeout);scriptAi.timeout=0;
-      scriptAi.controller=null;scriptAi.suggestion=null;
-      const known=['请先在编导台授权，原稿未变。','请从已授权的编导台入口重试。原稿未变。',
-        'AI 正忙，请稍后重试。','AI 暂不可用，原稿未变。','草稿为空或过长，请重试。','未收到有效草稿，请重试。原稿未变。'];
-      scriptAi.status=timedOut?'等待超时，请重试。原稿未变。':
-        known.includes(err?.message)?err.message:'未收到有效草稿，请重试。原稿未变。';
-      renderAiPanel();
-    }finally{clearTimeout(deadline);}
-  }
-  function adoptAiSuggestion(){
-    if(!scriptAi||scriptAi.controller||!validateAiSuggestion())return;
-    const mode=scriptMode(),cue=guideCue(mode);
-    const value=$('guideScriptAiSuggestion').value.trim();
-    if(!cue||mode==='ended'||cue.id!==scriptAi.cueId){cancelScriptAi();return;}
-    if(mode==='live'&&!authority().writable){cancelScriptAi();scriptNotice(SCRIPT_LIVE_REASON);return;}
-    if(value===(cue.content||'').trim()){cancelScriptAi();return;}
-    void applyScriptValue(cue,value,true);
-  }
-  let manualPrewarmTimer=0;
-  function scheduleManualPrewarm(event){
-    clearTimeout(manualPrewarmTimer);
-    if(scriptMode()!=='live'||event.isComposing)return;
-    const input=event.target,context=scriptContext;
-    manualPrewarmTimer=setTimeout(()=>{
-      if(context!==scriptContext||full||busy||scriptMode()!=='live'||!authority().writable)return;
-      if(input===$('guideScriptInput')?!scriptEditing:!scriptAi?.suggestion)return;
-      void prewarmLine('manual',input.value);
-    },500);
-  }
-  $('guideScriptInput').addEventListener('input',scheduleManualPrewarm);
-  $('guideScriptAiSuggestion').addEventListener('input',scheduleManualPrewarm);
-  $('guideScriptEdit').onclick=openScriptEditor;
-  $('guideScriptCancel').onclick=cancelScriptEditor;
-  $('guideScriptSave').onclick=saveScriptEditor;
-  $('guideScriptInput').addEventListener('keydown',event=>{
-    if(event.isComposing||event.keyCode===229)return;
-    if(event.key==='Escape'){event.preventDefault();cancelScriptEditor();}
-  });
-  async function replayLiveScript(){
-    if(busy||full||liveSpeakInFlight)return;
-    const mode=scriptMode(),cue=guideCue(mode);
-    if(mode!=='live'||!cue||!liveReplay||cue.id!==liveReplay.cueId)return;
-    if(!authority().writable){scriptNotice(SCRIPT_LIVE_REASON);return;}
-    const text=String(cue.content||'').trim();
-    if(!text){scriptNotice('当前环节没有可播报的台词。');return;}
-    const meetingKey=String(KunyuRehearsal.state?.meeting?.meeting_key||'');
-    liveSpeakInFlight=true;
-    sync();
-    try{
-      scriptNotice('正在准备新台词语音…');
-      await prewarmLine('manual',text);
-      if(!liveCueCurrent(cue.id,meetingKey)){
-        scriptNotice('当前环节已变化，未重新播报。');
-      }else{
-        await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
-        liveReplay=null;
-        scriptNotice('已让主持人重新播报新台词。');
-      }
-    }catch(err){
-      scriptNotice('重新播报失败：'+(err?.message||'请稍后重试。'));
-    }finally{liveSpeakInFlight=false;}
-    sync();
-  }
-  $('guideScriptReplay').onclick=()=>void replayLiveScript();
   $('guideStageLink').onclick=openAudienceFullscreen;
   $('guideNextCancel').onclick=closeNextPrep;
   $('guideNextConfirm').onclick=()=>void confirmNextPrep();
   $('guideNextDialog').addEventListener('cancel',event=>{event.preventDefault();closeNextPrep();});
-  $('guideScriptAi').onclick=toggleAiPanel;
-  $('guideScriptAiCancel').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
-  $('guideScriptAiStop').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
-  $('guideScriptAiAdopt').onclick=adoptAiSuggestion;
-  $('guideScriptAiSuggestion').addEventListener('input',validateAiSuggestion);
-  for(const button of $('guideScriptAiStyles').querySelectorAll('[data-guide-ai]'))
-    button.addEventListener('click',()=>void generateScriptDraft(button.dataset.guideAi));
   // The left rundown mirrors the agenda rehearsal page: browsing a cue only
   // changes this desk's private preview, never the stage or the programme.
   const cueMemoryKey=()=>rundownId?'kunyu.guide.cue.v1.'+rundownId:'';
@@ -1774,8 +1469,6 @@
     advanced.setAttribute('aria-label',full?'返回'+modeLabel:'打开完整编导台');
     devicePanel(s);
     if(full){
-      if(scriptAi)cancelScriptAi(false);
-      scriptEditing=false;
       window.KunyuRehearsalWings?.show(false);return;
     }
     const board=agendaBoard?.guideView?.(),list=playable(),i=Math.min(cursor,list.length-1);
@@ -1820,7 +1513,7 @@
     text('guideVoiceState',liveSpeech?.label||'');
     syncCaption(s,liveSpeech,mode==='live'?captionIdentity(s,st,board):null);
     text('guideDetailTitle','更多操作');
-    syncScriptControls(mode,cue);
+    show('guideScript',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
     show('guideCueEdit',mode==='live'&&board?.aligned&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
     text('guideCueEdit',$('edit').dataset.cueMode==='draft'?'继续修改本环节':'修改本环节');
@@ -1865,8 +1558,7 @@
     const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
     const checkedTitle=reviewedLive?Array.from(title(cue)):[];
     const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步。'+(active==='board'&&next?'可以继续下一步。':hint):hint;
-    const editingScript=scriptEditing&&!full&&mode!=='ended';
-    text('guideStatus',displayCopy(editingScript?(mode==='live'?'先保存或取消台词，再切到下一项。':'先保存或取消台词，再继续。'):busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
+    text('guideStatus',displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');
     show('guideOpeningSkip',active==='openingSample'&&!busy);
     show('guideHome',mode==='ended');
@@ -1879,7 +1571,7 @@
     $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
     const forwarded=active==='device'?$('localStageButton'):active.startsWith('rb')&&$(active);
     const settling=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
-    $('guideNext').disabled=editingScript||busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
+    $('guideNext').disabled=busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
       active==='syncing'&&(syncBusy||syncTimer!==0||performance.now()-syncingSince<2000)||
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
     for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])$(id).disabled=busy;

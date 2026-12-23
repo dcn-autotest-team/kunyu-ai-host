@@ -2097,23 +2097,6 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
         await self.matrix(cancel, full=True)
 
-    async def test_live_edit_prewarms_latest_line_without_saving(self):
-        async def check(show, page):
-            await show.click('#guideScriptEdit')
-            editor = page.locator('#guideScriptInput')
-            async with page.expect_request(
-                lambda req: req.url.endswith('/fixed-cache/line') and
-                req.post_data_json == {'kind': 'manual', 'text': '新的完整台词。'}, timeout=3000
-            ):
-                await editor.fill('新的')
-                await editor.fill('新的完整台词。')
-            await show.click('#guideScriptCancel')
-            self.assertEqual(show.warm_count, 0)
-            self.assertEqual(show.warmed_lines, [{'kind': 'manual', 'text': '新的完整台词。'}])
-            self.assertEqual(show.writes, [])
-
-        await self.matrix(check, owner='me', live=True, saved=True, sizes=[(1366, 768)])
-
     async def test_live_next_ai_prewarms_rewrite_before_confirm(self):
         async def check(show, page):
             rewrite = '接下来请一起回顾本季度的工作。'
@@ -2562,152 +2545,44 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         await self.matrix(check, owner='me', saved=True, fault='healthy', custom=plan,
                           sizes=[(390, 844), (1440, 900)])
 
-    async def test_inline_script_edit_saves_rundown_plan_without_resetting_cue(self):
+    async def test_simple_desk_removes_inline_script_tools_but_keeps_full_desk_entry(self):
         async def check(show, page):
-            await show.click('#guideSkip', '跳过试听')
-            await show.click('#guideNext', '预览：季度回顾')
-            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
-            await expect(page.locator('#guideScript')).to_have_text('季度回顾串词')
-
-            await show.click('#guideScriptEdit', '修改台词')
-            await expect(page.locator('#guideScriptEditor')).to_be_visible()
-            await expect(page.locator('#guideScript')).to_be_hidden()
-            await expect(page.locator('#guideScriptInput')).to_have_value('季度回顾串词')
-            await expect(page.locator('#guideScriptEdit')).to_be_hidden()
-            await page.locator('#guideScriptInput').fill('新的季度回顾台词。')
-            await show.click('#guideScriptSave', '保存')
-
-            await expect(page.locator('#guideScriptEditor')).to_be_hidden()
+            for selector in ('#guideScriptTools', '#guideScriptEdit', '#guideScriptAi',
+                             '#guideScriptReplay', '#guideScriptEditor', '#guideScriptAiPanel'):
+                self.assertEqual(await page.locator(selector).count(), 0, selector)
+            await expect(page.locator('#guideScriptTitle')).to_have_text('计划台词')
             await expect(page.locator('#guideScript')).to_be_visible()
-            await expect(page.locator('#guideScript')).to_have_text('新的季度回顾台词。')
-            await expect(page.locator('#guideScriptNotice')).to_contain_text('台词已保存')
-            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
-            await asyncio.wait_for(show.plan_saved.wait(), 6)
-            show.plan_saved.clear()
-            self.assertEqual(len(show.plan_saves), 1)
-            saved = show.plan_saves[0]
-            self.assertEqual(saved['rundown_id'], RUN)
-            self.assertEqual(saved['meeting_key'], '')
-            self.assertEqual(saved['plan']['schema'], 'kunyu-kickoff-plan/1')
-            cues = {c['id']: c for c in saved['plan']['cues']}
-            self.assertEqual(cues['opening']['content'], '开场致辞串词')
-            self.assertEqual(cues['review']['content'], '新的季度回顾台词。')
-            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
-            for _ in range(80):
-                if await page.evaluate('window.KunyuRehearsalPlan.versionOf("qa-program")') == 3:
-                    break
-                await asyncio.sleep(0.05)
-            else:
-                self.fail('rundown plan save did not confirm version 3')
-            cached = await page.evaluate("JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || '{}')")
-            cached_plan = json.loads(cached['plan'])
-            self.assertEqual(next(c['content'] for c in cached_plan['cues'] if c['id'] == 'review'),
-                             '新的季度回顾台词。')
-            self.assertEqual(await page.locator('#directorGuide .primary:visible').count(), 1)
-            self.assertEqual(await page.locator('#directorGuide [role="tab"]:visible').count(), 0)
-            self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
-
-            # Cancel discards the edit and does not touch the plan again.
-            await show.click('#guideScriptEdit', '修改台词')
-            await page.locator('#guideScriptInput').fill('这次不保存。')
-            await show.click('#guideScriptCancel', '取消')
-            await expect(page.locator('#guideScriptEditor')).to_be_hidden()
-            await expect(page.locator('#guideScript')).to_have_text('新的季度回顾台词。')
-            await page.wait_for_timeout(500)
-            self.assertEqual(len(show.plan_saves), 1)
-            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
-
-        await self.matrix(check, owner='me', saved=True, fault='healthy',
-                          sizes=[(390, 844), (1440, 900)])
-
-    async def test_inline_ai_rewrite_previews_adopts_and_cancels_without_side_effects(self):
-        async def check(show, page):
-            requests = []
-            mode = {'status': 200, 'text': '改写后的口语台词。'}
-
-            async def assist(route):
-                requests.append(route.request.post_data_json)
-                if mode['status'] != 200:
-                    return await route.fulfill(status=mode['status'],
-                                               headers={'Content-Type': 'application/json'}, body='{}')
-                return await route.fulfill(
-                    status=200, headers={'Content-Type': 'application/json'},
-                    body=json.dumps({'text': mode['text']}, ensure_ascii=False))
-
-            await page.route('**/kunyu/api/programme/copy-assist', assist)
-            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
-            await show.click('#guideScriptAi', 'AI 改写')
-            await expect(page.locator('#guideScriptAiPanel')).to_be_visible()
-            await expect(page.locator('#guideScriptAiStyles')).to_be_visible()
-            await show.click('[data-guide-ai="talk"]', '更口语')
-            await expect(page.locator('#guideScriptAiSuggestion')).to_be_visible()
-            await expect(page.locator('#guideScriptAiSuggestion')).to_have_value('改写后的口语台词。')
-            await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
-            self.assertEqual(len(requests), 1)
-            body = requests[0]
-            self.assertEqual(body['field'], 'speech')
-            self.assertEqual(body['mode'], 'polish')
-            self.assertEqual(body['cue'], '开场致辞')
-            self.assertEqual(body['text'], '开场致辞串词')
-            self.assertIn('口语', body['brief'])
-            self.assertEqual(show.plan_saves, [])
-            self.assertEqual(show.writes, [])
-
-            await show.click('#guideScriptAiAdopt', '采用')
-            await expect(page.locator('#guideScriptAiPanel')).to_be_hidden()
-            await expect(page.locator('#guideScript')).to_have_text('改写后的口语台词。')
-            await asyncio.wait_for(show.plan_saved.wait(), 6)
-            show.plan_saved.clear()
-            self.assertEqual(len(show.plan_saves), 1)
-            saved = show.plan_saves[0]
-            self.assertEqual(saved['plan']['cues'][0]['content'], '改写后的口语台词。')
-            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
-
-            # Cancel after a suggestion leaves the script and plan untouched.
-            mode['text'] = '不应采用的草稿。'
-            await show.click('#guideScriptAi', 'AI 改写')
-            await show.click('[data-guide-ai="brief"]', '更简洁')
-            await expect(page.locator('#guideScriptAiSuggestion')).to_have_value('不应采用的草稿。')
-            self.assertEqual(len(requests), 2)
-            self.assertIn('简洁', requests[1]['brief'])
-            await show.click('#guideScriptAiCancel', '放弃')
-            await expect(page.locator('#guideScriptAiPanel')).to_be_hidden()
-            await expect(page.locator('#guideScript')).to_have_text('改写后的口语台词。')
-            await page.wait_for_timeout(500)
-            self.assertEqual(len(show.plan_saves), 1)
-
-            # A plain error keeps the original and offers the same choices again.
-            mode['status'] = 503
-            await show.click('#guideScriptAi', 'AI 改写')
-            await show.click('[data-guide-ai="short"]', '缩短 20%')
-            await expect(page.locator('#guideScriptAiStatus')).to_contain_text('AI 暂不可用，原稿未变。')
-            await expect(page.locator('#guideScriptAiStyles')).to_be_visible()
-            await expect(page.locator('#guideScriptAiSuggestion')).to_be_hidden()
-            await expect(page.locator('#guideScript')).to_have_text('改写后的口语台词。')
-            self.assertIn('缩短', requests[2]['brief'])
-            await show.click('#guideScriptAiCancel', '放弃')
-            await expect(page.locator('#guideScriptAiPanel')).to_be_hidden()
-            await page.wait_for_timeout(400)
-            self.assertEqual(len(show.plan_saves), 1)
-            self.assertEqual(show.writes, [('PUT', 'api/show/rehearsal-plan', '')])
-            self.assertEqual(await page.locator('#directorGuide .primary:visible').count(), 1)
-            self.assertEqual(await page.locator('#directorGuide [role="tab"]:visible').count(), 0)
+            self.assertTrue((await page.locator('#guideScript').inner_text()).strip())
+            await show.click('#guideDetails summary')
+            await expect(page.locator('#guideEdit')).to_be_visible()
+            await expect(page.locator('#guideAdvanced')).to_be_visible()
+            await show.click('#guideAdvanced')
+            await expect(page.locator('#studioLayout')).to_be_visible()
+            await expect(page.locator('#speech')).to_have_count(1)
+            self.assertEqual(await page.locator('#guideScriptAi').count(), 0)
             self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
 
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(390, 844), (1440, 900)])
 
-    async def test_live_desk_script_controls_explain_restriction_without_writes(self):
+    async def test_live_simple_desk_has_no_inline_script_controls_and_keeps_next_ai(self):
         async def check(show, page):
             show.release.set()
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
-            await expect(page.locator('#guideScriptEdit')).to_be_disabled()
-            await expect(page.locator('#guideScriptAi')).to_be_disabled()
-            self.assertIn('开会中不改节目单', await page.locator('#guideScriptEdit').get_attribute('title') or '')
-            self.assertIn('修改本环节', await page.locator('#guideScriptAi').get_attribute('title') or '')
+            for selector in ('#guideScriptTools', '#guideScriptEdit', '#guideScriptAi',
+                             '#guideScriptReplay', '#guideScriptEditor', '#guideScriptAiPanel'):
+                self.assertEqual(await page.locator(selector).count(), 0, selector)
+            await expect(page.locator('#guideScriptTitle')).to_have_text('计划台词')
+            self.assertTrue((await page.locator('#guideScript').inner_text()).strip())
+            await show.click('#guideNext', '下一步：季度回顾')
+            await expect(page.locator('#guideNextDialog')).to_be_visible()
+            await expect(page.locator('#guideNextInput')).to_have_value('季度回顾串词')
+            await expect(page.locator('#guideNextAiStyles button').first).to_be_visible()
+            await page.locator('#guideNextCancel').click()
+            await expect(page.locator('#guideNextDialog')).to_be_hidden()
             self.assertEqual(show.writes, [])
 
-        await self.matrix(check, owner='me', saved=True, live=True,
+        await self.matrix(check, owner='me', saved=True, live=True, fault='healthy',
                           sizes=[(390, 844), (1366, 768)])
 
     async def test_more_actions_shows_only_real_actions_and_ppt_material(self):
