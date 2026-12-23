@@ -122,11 +122,16 @@
       title.focus({preventScroll:true});
       title.scrollIntoView({block:'nearest'});
     }
-    let linkTarget=null,linkVersion=0;
+    let linkTarget=null,linkVersion=0,linkStamp='';
+    const targetStamp = t => {
+      try { return JSON.stringify([t.id, t.key, t.blocked, t.presenter, t.hostPair, t.plan]); }
+      catch (_) { return ''; }
+    };
     function updateHostLink() {
       const link=el('hostlink'), t=opts.hostTarget?.()||{};
-      if(linkTarget && ['id','key','plan','blocked','presenter','hostPair'].every(k=>t[k]===linkTarget[k]))return;
-      linkTarget=t;const own=++linkVersion;
+      const stamp=targetStamp(t);
+      if(linkTarget && stamp===linkStamp)return;
+      linkTarget=t;linkStamp=stamp;const own=++linkVersion;
       link.removeAttribute('href');link.setAttribute('aria-disabled','true');
       link.title=t.blocked?'请先核对本场节目单':'正在准备主持页';
       const enable=href=>{link.href=href;link.removeAttribute('aria-disabled');link.title='连接画面并选择是否收音，开会后回到这里推进';};

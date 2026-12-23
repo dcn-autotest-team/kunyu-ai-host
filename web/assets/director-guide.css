@@ -201,6 +201,15 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 #directorGuide .primary:hover:not(:disabled){background:var(--kt-red-bright);border-color:transparent;color:var(--kt-on-red)}
 #directorGuide .primary:disabled{opacity:.62;cursor:default}
 #directorGuide a.primary{text-decoration:none}
+#directorGuide #guideHome{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:52px;
+  padding:10px 20px;border:1px solid var(--kt-border);border-radius:var(--dg-radius);
+  background:var(--kt-surface-2);color:var(--kt-text-1);font-weight:600;font-size:var(--kt-fs-body);text-decoration:none}
+#directorGuide #guideHome:hover{border-color:var(--kt-text-3)}
+#directorGuide #guideHome:focus-visible{outline:2px solid var(--kt-red-bright);outline-offset:2px}
+#directorGuide #guideHome[hidden]{display:none}
+@media(max-width:899px){
+  #directorGuide #guideHome{margin-bottom:8px}
+}
 
 /* Narrow: one column, full-width preview, fixed thumb bar. */
 @media(max-width:899px){
@@ -283,6 +292,12 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 /* Full desk rail entry (#742): icon above a 4-character label, same as the other items. */
 .rail #guideAdvanced{font-weight:600;white-space:nowrap}
 .rail #guideAdvanced svg{display:block}
+@media(min-width:900px){
+  body[data-guide] #directorGuide .dg-footer:has(#guideHome:not([hidden])){grid-template-columns:minmax(0,1fr) auto minmax(220px,42%)}
+  body[data-guide] #directorGuide .dg-footer:has(#guideHome:not([hidden])) #guideHome{grid-column:2;grid-row:1;width:auto}
+  body[data-guide] #directorGuide .dg-footer:has(#guideHome:not([hidden])) .primary{grid-column:3;grid-row:1}
+  body[data-guide] #directorGuide .dg-footer:has(#guideHome:not([hidden])) .dg-footer-caption{grid-column:1;grid-row:1}
+}
 .rail #guideAdvanced span{font-size:var(--kt-fs-meta);line-height:1.25;letter-spacing:0;text-align:center}
 .rail #guideAdvanced:focus-visible{outline:3px solid var(--live);outline-offset:-3px}
 @media(max-width:420px){

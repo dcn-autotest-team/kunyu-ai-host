@@ -9,6 +9,8 @@
     const LEASE_KEY = 'kunyu_console_tab_control_v2';
     // Non-secret local hint. Authority comes from an HttpOnly proof plus server validation.
     const RETURN_KEY = 'kunyu_director_return_hint_v1:' + location.pathname;
+    // Explicit homepage sessions keep their own lease restoration scope.
+    const SESSION = (() => { try { return new URLSearchParams(location.search).get('session') || ''; } catch { return ''; } })();
     let lockOwner = '', unlock = null, nextReturnAt = 0, triedLease = '', returnPending = false;
     function readHint() {
         try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
@@ -27,15 +29,21 @@
     }
     function forgetHint(hint) {
         if (!hint) return;
-        try { const current = readHint();
-            if (current?.run === hint.run && current?.id === hint.id && current?.actor === hint.actor)
+        try {
+            if (SESSION && hint.session !== SESSION) return;
+            const current = readHint();
+            if (current?.run === hint.run && current?.id === hint.id && current?.actor === hint.actor &&
+                (!SESSION || current?.session === SESSION))
                 localStorage.removeItem(RETURN_KEY);
         } catch { /* unavailable */ }
         if (lockOwner === hint.actor) dropLock();
     }
     function rememberHint(lease) {
-        try { localStorage.setItem(RETURN_KEY, JSON.stringify({actor:lease.actor, id:lease.id, run:lease.control_run})); }
-        catch { /* usual same-tab behavior remains */ }
+        try {
+            localStorage.setItem(RETURN_KEY, JSON.stringify({
+                actor: lease.actor, id: lease.id, run: lease.control_run, session: SESSION,
+            }));
+        } catch { /* usual same-tab behavior remains */ }
     }
     const ACTOR_KEY = 'kunyu_show_actor_v1';
     // 与 console.js 一致：会议中租约要覆盖浏览器对后台页定时器的节流。
@@ -306,9 +314,10 @@
         // A committed return may replace an expired lease before its HTTP reply arrives.
         // The ID is a hint only. For the same run+actor ask the ORIGINAL private
         // proof endpoint; a new manual owner, even with the same label, fails there.
-        if (!hint || !raw || hint.run !== raw.control_run || hint.actor !== raw.actor) {
+        if (!hint || !raw || hint.run !== raw.control_run || hint.actor !== raw.actor ||
+                (SESSION && hint.session !== SESSION)) {
             returnPending = false;
-            if (hint) forgetHint(hint);
+            if (hint && (!SESSION || hint.session === SESSION)) forgetHint(hint);
             return snapshot;
         }
         // The same profile must not silently produce two writable consoles.
@@ -350,6 +359,7 @@
                 forgetControl(false); return;
             }
             const parsed = JSON.parse(saved);
+            if (SESSION && parsed?.session !== SESSION) { forgetControl(false); return; }
             if (parsed?.id && parsed.run && parsed.actor === actor) savedLease = parsed;
         } catch (_) { forgetControl(false); }
     }
@@ -357,7 +367,7 @@
     function rememberLease(id, run = '') {
         leaseId = id || ''; leaseRun = run; savedLease = null;
         writeStore((k, v) => sessionStorage.setItem(k, v), LEASE_KEY,
-            leaseId && run ? JSON.stringify({id:leaseId, actor, run}) : '');
+            leaseId && run ? JSON.stringify({id:leaseId, actor, run, session:SESSION}) : '');
     }
     function forgetControl(notify = true) {
         if (notify) { returnPending = false; forgetHint(readHint()); }

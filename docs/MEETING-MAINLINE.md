@@ -73,3 +73,10 @@ node --test tests/test_meeting_agenda_runner.js tests/test_meeting_agenda_live.j
 ```
 
 浏览器按 390×844 检查各页无横向溢出；内嵌 iframe 不出现第二条流程条。
+
+## 主页发起新会议（2026-12-23）
+
+- 主页 `index.html` 待机条提供「开始会议」（≤640px 在待机页下方入口）；主页结束卡提供「开始新会议」。
+- 点击后生成新的 `rundown_id`，旧标签页键清空，会前工作区按 `kunyu.session.workspace.v1.<rundown_id>` 分场保存，再进入 `console.html?session=<id>&new=1` 的「开会准备」。
+- 本机回环地址进入编导台时带 `output=local` 使用本机画面；其它部署仍由编导台打开独立大屏。`meeting_key` / `instance_id` 仍由服务端在正式开会时生成。
+- 编导台按 `session` 恢复当前场：刷新保留同一场与已选环节；两个标签页同一场同步节目单，不同场互不读取草稿、租约或开场回执。结束页「返回主页」回到主页后可再发起新会议。
