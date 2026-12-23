@@ -1,0 +1,62 @@
+"""固定缓存「流式 TTS ∥ 分片渲染」流水线的纯函数回归（2026-12-23）。
+
+钉住三条契约：
+  * 分片边界不能产生 <0.6s 的尾片（渲染服务要求 ≥0.2s，太碎的尾片只会多一次请求）；
+  * 分片头与实时链路一致：X-Render-Start-Frame = 16k 采样点 × 25fps / 16000；
+    有前置上下文时给 X-Render-Audio-Offset-Ms；
+  * pcm16 WAV 头 44 字节 + s16le 单声道（服务端按此解）。
+"""
+import importlib.util
+import pathlib
+import unittest
+
+_PATH = pathlib.Path(__file__).resolve().parents[1] / "avatars" / "fixed_cache_pipeline.py"
+_spec = importlib.util.spec_from_file_location("fixed_cache_pipeline", _PATH)
+fp = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fp)
+
+try:  # numpy 只在 150/venv 与本地开发机有；GitHub 静态层不装
+    import numpy  # noqa: F401
+    HAVE_NUMPY = True
+except Exception:  # noqa: BLE001
+    HAVE_NUMPY = False
+
+
+class PlanChunksTest(unittest.TestCase):
+    def test_splits_into_4s_chunks(self):
+        spans = fp.plan_chunks(24 * fp.SAMPLE_RATE)
+        self.assertEqual(len(spans), 6)
+        self.assertEqual(spans[0], (0, 4 * fp.SAMPLE_RATE))
+        self.assertEqual(spans[-1][1], 24 * fp.SAMPLE_RATE)
+
+    def test_short_tail_merges_into_previous(self):
+        spans = fp.plan_chunks(int(8.3 * fp.SAMPLE_RATE))     # 4 + 4 + 0.3
+        self.assertEqual(len(spans), 2)
+        self.assertAlmostEqual(spans[-1][1] / fp.SAMPLE_RATE, 8.3, places=3)
+
+    def test_single_short_utterance_is_one_chunk(self):
+        spans = fp.plan_chunks(fp.SAMPLE_RATE)                # 1s
+        self.assertEqual(spans, [(0, fp.SAMPLE_RATE)])
+
+    def test_chunk_headers_match_live_path(self):
+        h = fp.chunk_headers(4 * fp.SAMPLE_RATE, int(0.2 * fp.SAMPLE_RATE))
+        self.assertEqual(h["X-Render-Start-Frame"], "100")     # 4s × 25fps
+        self.assertEqual(h["X-Render-Audio-Offset-Ms"], "200")
+        first = fp.chunk_headers(0, 0)
+        self.assertEqual(first["X-Render-Start-Frame"], "0")
+        self.assertNotIn("X-Render-Audio-Offset-Ms", first)
+
+
+@unittest.skipUnless(HAVE_NUMPY, "numpy missing")
+class WavTest(unittest.TestCase):
+    def test_pcm16_wav_header_and_length(self):
+        import numpy as np
+        audio = np.zeros(16000, dtype=np.float32)
+        raw = fp.pcm16_wav(audio)
+        self.assertEqual(len(raw), 44 + 16000 * 2)
+        self.assertEqual(raw[:4], b"RIFF")
+        self.assertEqual(raw[8:12], b"WAVE")
+
+
+if __name__ == "__main__":
+    unittest.main()

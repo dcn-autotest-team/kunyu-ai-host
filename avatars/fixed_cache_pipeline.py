@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""固定缓存构建的「流式 TTS ∥ 分片渲染」流水线（2026-12-23）。
+
+串行现状：TTS 整段完成 → 16k 重采样 → 一次 /render → 写缓存（25s 台词 ≈ 28.5s）。
+流水线：TTS 边生成边把凑满 4s 的音频交给渲染服务（卡2 与卡6 并行），最后把各片视频
+**直接拼接（-c copy，不二次编码）**并混入整段音频（25s 台词 ≈ 18–19s）。
+
+约定与边界：
+  * 只用于固定缓存（离线）构建；线上实时链路（avatars/remote_m150_avatar.py）本来就分片渲染。
+  * 分片头与实时链路一致：``X-Render-Start-Frame``（源素材 25fps 帧号）+
+    ``X-Render-Audio-Offset-Ms``（前置上下文毫秒，服务端只当上下文、不出帧）。
+  * 音频只在最后整段重采样一次 → 成片音轨无接缝；分片用的是带上下文的窗口，边界失真落在丢弃区。
+  * 任一分片失败 / 无 ffmpeg → 回退「整段一次 /render」，保留完整音频，不重新 TTS。
+"""
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import subprocess
+import tempfile
+import wave
+from concurrent.futures import ThreadPoolExecutor
+
+SAMPLE_RATE = 16000
+SRC_SR = 24000            # Qwen3-TTS 输出采样率
+SOURCE_FPS = 25           # 渲染素材帧率（与 remote_m150_avatar.SOURCE_FPS 一致）
+CHUNK_SEC = float(os.getenv("KUNYU_FIXED_CACHE_CHUNK_SEC", "4.0") or 4.0)
+CONTEXT_SEC = float(os.getenv("KUNYU_FIXED_CACHE_CONTEXT_SEC", "0.2") or 0.2)
+MIN_TAIL_SEC = float(os.getenv("KUNYU_FIXED_CACHE_MIN_TAIL_SEC", "0.6") or 0.6)
+RENDER_WORKERS = int(os.getenv("KUNYU_FIXED_CACHE_RENDER_WORKERS", "2") or 2)
+
+
+def plan_chunks(total_samples: int, sample_rate: int = SAMPLE_RATE,
+                chunk_sec: float = CHUNK_SEC, min_tail_sec: float = MIN_TAIL_SEC):
+    """[0, total) 切成 [(start, end)]；尾片短于 min_tail_sec 就并进前一片。"""
+    step = max(1, int(chunk_sec * sample_rate))
+    spans, i = [], 0
+    while i < total_samples:
+        spans.append((i, min(total_samples, i + step)))
+        i += step
+    if len(spans) >= 2 and (spans[-1][1] - spans[-1][0]) < int(min_tail_sec * sample_rate):
+        spans[-2] = (spans[-2][0], spans[-1][1])
+        spans.pop()
+    return spans
+
+
+def chunk_headers(start_sample: int, context_samples: int,
+                  sample_rate: int = SAMPLE_RATE, source_fps: int = SOURCE_FPS) -> dict:
+    headers = {"Content-Type": "application/octet-stream",
+               "X-Render-Start-Frame": str(max(0, start_sample * source_fps // sample_rate))}
+    if context_samples > 0:
+        headers["X-Render-Audio-Offset-Ms"] = str(context_samples * 1000 // sample_rate)
+    return headers
+
+
+def pcm16_wav(samples, sample_rate: int = SAMPLE_RATE) -> bytes:
+    import numpy as np
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sample_rate)
+        w.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+def resample(samples, sr_in: int, sr_out: int = SAMPLE_RATE):
+    import numpy as np
+    import resampy
+    arr = np.asarray(samples, dtype=np.float32)
+    if sr_in == sr_out or arr.size == 0:
+        return arr
+    return resampy.resample(arr, sr_orig=sr_in, sr_new=sr_out).astype(np.float32)
+
+
+def stream_tts_16k(text: str, tts_server: str, voice: str, language: str,
+                   task_type: str, initial_frames: int, timeout: float,
+                   on_chunk=None, chunk_sec: float = CHUNK_SEC,
+                   context_sec: float = CONTEXT_SEC):
+    """读一次流式 TTS；凑满 chunk_sec 就把 (start16, end16, 片段16k, 上下文16k) 回调出去。
+
+    返回整段 16k float32 音频（只重采样一次，无接缝）。
+    """
+    import numpy as np
+    import requests
+    body = {"input": text, "voice": voice, "response_format": "wav", "speed": 1.0,
+            "language": language, "task_type": task_type, "stream": True,
+            "stream_format": "audio"}
+    if initial_frames and initial_frames > 0:
+        body["initial_codec_chunk_frames"] = initial_frames
+
+    header_skip = 44                 # vllm-omni 流式 wav：44 字节头 + s16le 单声道
+    pending = bytearray()
+    pcm24_parts = []
+    total24 = 0
+    # 分片边界放在 24k 采样域（96000 = 4.0s，能被 3 整除 → 16k 侧正好 64000）
+    step24 = max(3, int(chunk_sec * SRC_SR) // 3 * 3)
+    ctx24 = max(0, int(context_sec * SRC_SR) // 3 * 3)
+    dispatched24 = 0
+
+    def _slice_and_emit(end24: int):
+        nonlocal dispatched24
+        start24 = dispatched24
+        lo = max(0, start24 - ctx24)
+        win = np.concatenate(pcm24_parts)[lo:end24] if pcm24_parts else np.zeros(0, np.float32)
+        s16 = resample(win, SRC_SR)
+        ctx16 = (start24 - lo) * SAMPLE_RATE // SRC_SR
+        tail16 = (end24 - start24) * SAMPLE_RATE // SRC_SR
+        seg = s16[ctx16:ctx16 + tail16]
+        ctx = s16[:ctx16]
+        if on_chunk is not None and seg.size:
+            on_chunk(start24 * SAMPLE_RATE // SRC_SR, end24 * SAMPLE_RATE // SRC_SR, seg, ctx)
+        dispatched24 = end24
+
+    with requests.post(f"{tts_server.rstrip('/')}/v1/audio/speech", json=body,
+                       stream=True, timeout=(5, timeout)) as resp:
+        resp.raise_for_status()
+        for raw in resp.iter_content(chunk_size=None):
+            if not raw:
+                continue
+            pending.extend(raw)
+            if len(pending) <= header_skip:
+                continue
+            usable = (len(pending) - header_skip) // 2 * 2
+            payload = np.frombuffer(bytes(pending[header_skip:header_skip + usable]),
+                                    dtype="<i2").astype(np.float32) / 32768.0
+            del pending[:header_skip + usable]
+            pcm24_parts.append(payload)
+            total24 += payload.size
+            while total24 - dispatched24 >= step24:
+                _slice_and_emit(dispatched24 + step24)
+    if total24 > dispatched24:
+        _slice_and_emit(total24)
+    full24 = np.concatenate(pcm24_parts) if pcm24_parts else np.zeros(0, np.float32)
+    return resample(full24, SRC_SR)
+
+
+def concat_chunks(chunk_paths: list, audio16k, out_path: str) -> int:
+    """视频流拷贝拼接（不二次编码）+ 混入整段音频；返回 mp4 字节数。"""
+    if not chunk_paths or not shutil.which("ffmpeg"):
+        raise RuntimeError("no chunks or ffmpeg missing")
+    workdir = os.path.dirname(chunk_paths[0])
+    listfile = os.path.join(workdir, "concat.txt")
+    with open(listfile, "w", encoding="utf-8") as fh:
+        for p in chunk_paths:
+            fh.write("file '%s'\n" % os.path.abspath(p))
+    video_only = os.path.join(workdir, "video_only.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0",
+                    "-i", listfile, "-c", "copy", video_only],
+                   check=True, capture_output=True)
+    wav_path = os.path.join(workdir, "audio16k.wav")
+    with open(wav_path, "wb") as fh:
+        fh.write(pcm16_wav(audio16k))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video_only, "-i", wav_path,
+                    "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "128k", "-shortest", out_path],
+                   check=True, capture_output=True)
+    return os.path.getsize(out_path)
+
+
+def synth_and_render(text: str, *, tts_server: str, voice: str, language: str = "Chinese",
+                     task_type: str = "Base", initial_frames: int = 12,
+                     render_url: str = "http://127.0.0.1:18830", timeout: float = 180.0,
+                     chunk_sec: float = CHUNK_SEC, workers: int = RENDER_WORKERS) -> dict:
+    """一次流式 TTS + 边生成边分片渲染 → (audio16k, mp4_bytes, stats)。"""
+    import numpy as np
+    import requests
+
+    import time
+    t0 = time.perf_counter()
+    workdir = tempfile.mkdtemp(prefix="fixed-cache-pipe-")
+    futures = []           # [(start16, future_of_mp4_path)]
+    chunk_times = []
+    tried = {"n": 0}
+    pool = ThreadPoolExecutor(max_workers=max(1, workers))
+
+    def _render_chunk(start16, end16, seg, ctx):
+        hdr = chunk_headers(start16, ctx.size)
+        body = pcm16_wav(np.concatenate([ctx, seg]) if ctx.size else seg)
+        t1 = time.perf_counter()
+        r = requests.post(f"{render_url.rstrip('/')}/render", data=body, headers=hdr,
+                          timeout=(5, 120))
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError(f"render HTTP {r.status_code}: {r.text[:160]}")
+        path = os.path.join(workdir, f"chunk{tried['n']:03d}.mp4")
+        tried["n"] += 1
+        with open(path, "wb") as fh:
+            fh.write(r.content)
+        chunk_times.append(round(time.perf_counter() - t1, 2))
+        return path
+
+    def on_chunk(start16, end16, seg, ctx):
+        futures.append((start16, pool.submit(_render_chunk, start16, end16, seg, ctx)))
+
+    audio16k = stream_tts_16k(text, tts_server, voice, language, task_type,
+                              initial_frames, timeout, on_chunk=on_chunk, chunk_sec=chunk_sec)
+    t_tts = time.perf_counter() - t0
+    mp4_path = os.path.join(workdir, "final.mp4")
+    stats = {"tts_and_dispatch_s": round(t_tts, 2), "chunks": len(futures),
+             "chunk_render_s": chunk_times, "audio_sec": round(audio16k.size / SAMPLE_RATE, 2)}
+    try:
+        paths = [f.result() for _, f in sorted(futures, key=lambda x: x[0])]
+        concat_chunks(paths, audio16k, mp4_path)
+        stats["pipelined"] = True
+        stats["concat_s"] = round(time.perf_counter() - t0 - t_tts, 2)
+        stats["total_s"] = round(time.perf_counter() - t0, 2)
+    except Exception as exc:                       # 任何分片问题 → 整段兜底（不重跑 TTS）
+        stats["pipelined"] = False
+        stats["fallback"] = str(exc)[:200]
+        r = requests.post(f"{render_url.rstrip('/')}/render", data=pcm16_wav(audio16k),
+                          headers={"Content-Type": "application/octet-stream"},
+                          timeout=(5, 120))
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError(f"render fallback HTTP {r.status_code}: {r.text[:160]}")
+        with open(mp4_path, "wb") as fh:
+            fh.write(r.content)
+        stats["total_s"] = round(time.perf_counter() - t0, 2)
+    pool.shutdown(wait=True)
+    with open(mp4_path, "rb") as fh:
+        mp4 = fh.read()
+    shutil.rmtree(workdir, ignore_errors=True)
+    return {"audio16k": audio16k, "mp4": mp4, "stats": stats}

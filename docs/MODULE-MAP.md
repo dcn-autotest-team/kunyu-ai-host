@@ -217,6 +217,7 @@ remote_m150_avatar.py        远程 MuseTalk 形象接入：流式喂片、audio
 fixed_cache_store.py         固定话术音视频缓存：key 方案、原子写入、校验、LRU
 fixed_cache_player.py        命中的缓存片段直接播放
 fixed_cache_build.py         单条缓存片段构建（TTS WAV + MuseTalk MP4）
+fixed_cache_pipeline.py      流式 TTS ∥ 分片渲染 + 视频直拼（固定缓存构建，2026-12-23）
 fixed_cache_prebuild.py      批量重建某形象+音色的全部缓存
 fixed_cache_admin.py         固定话术缓存状态（已预热/期望/失败原因）与异步手动预热（#346）
 audio_first.py               音画优先与计时纯函数

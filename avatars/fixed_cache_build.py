@@ -214,6 +214,31 @@ def _audio_from_tts(text: str, tts_server: str, voice: str, language: str,
         return load_audio_16k(f.name)
 
 
+def _stream_render_enabled() -> bool:
+    """流式 TTS ∥ 分片渲染（avatars/fixed_cache_pipeline.py）。
+
+    默认开启；``KUNYU_FIXED_CACHE_STREAM_RENDER=0`` 关闭；没有 ffmpeg 时自动退回串行。
+    """
+    import shutil
+    raw = os.getenv("KUNYU_FIXED_CACHE_STREAM_RENDER", "1").strip().lower()
+    if raw in ("0", "false", "off", "no"):
+        return False
+    return bool(shutil.which("ffmpeg"))
+
+
+def _tts_and_render_pipelined(text, *, tts_server, voice, language, task_type,
+                              initial_frames, render_url):
+    """一次流式 TTS + 边生成边分片渲染；返回 (audio16k, mp4, stats)。"""
+    try:
+        from avatars.fixed_cache_pipeline import synth_and_render
+    except ImportError:  # 直接脚本方式导入
+        from fixed_cache_pipeline import synth_and_render  # type: ignore[no-redef]
+    res = synth_and_render(text, tts_server=tts_server, voice=voice,
+                           language=language, task_type=task_type,
+                           initial_frames=initial_frames, render_url=render_url)
+    return res["audio16k"], res["mp4"], res["stats"]
+
+
 def main(argv=None) -> int:
     load_env()  # CLI only: .env caps/URLs for this process (no import-time leak)
     ap = argparse.ArgumentParser()
@@ -242,6 +267,8 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--allow-unknown", action="store_true")
     ap.add_argument("--no-idle-guard", action="store_true")
+    ap.add_argument("--no-pipeline", action="store_true",
+                    help="关闭「流式 TTS ∥ 分片渲染」，回归旧的整段串行构建")
     args = ap.parse_args(argv)
 
     text = args.text or (Path(args.text_file).read_text("utf-8") if args.text_file else None)
@@ -266,15 +293,24 @@ def main(argv=None) -> int:
 
     t0 = time.perf_counter()
     build_ms = {}
+    prebuilt_mp4 = None
     if args.wav:
         t = time.perf_counter()
         audio = load_audio_16k(args.wav)
         build_ms["audio_load_ms"] = round((time.perf_counter() - t) * 1000, 1)
     elif args.tts:
         t = time.perf_counter()
-        audio = _audio_from_tts(text, args.tts_server, args.voice, args.language,
-                                args.task_type, args.initial_frames, str(store.root))
-        build_ms["tts_ms"] = round((time.perf_counter() - t) * 1000, 1)
+        if not args.audio_only and not args.no_pipeline and _stream_render_enabled():
+            audio, prebuilt_mp4, pstats = _tts_and_render_pipelined(
+                text, tts_server=args.tts_server, voice=args.voice,
+                language=args.language, task_type=args.task_type,
+                initial_frames=args.initial_frames, render_url=args.render_url)
+            build_ms["tts_render_ms"] = round((time.perf_counter() - t) * 1000, 1)
+            build_ms["pipeline"] = pstats
+        else:
+            audio = _audio_from_tts(text, args.tts_server, args.voice, args.language,
+                                    args.task_type, args.initial_frames, str(store.root))
+            build_ms["tts_ms"] = round((time.perf_counter() - t) * 1000, 1)
     else:
         raise SystemExit("need --wav or --tts")
 
@@ -284,8 +320,11 @@ def main(argv=None) -> int:
     mp4 = None
     render_s = 0.0
     if not args.audio_only:
-        mp4, render_s = render_mp4(audio, args.render_url)
-        build_ms["render_ms"] = round(render_s * 1000, 1)
+        if prebuilt_mp4 is not None:
+            mp4 = prebuilt_mp4
+        else:
+            mp4, render_s = render_mp4(audio, args.render_url)
+            build_ms["render_ms"] = round(render_s * 1000, 1)
 
     if args.dry_run:
         frames = 0
@@ -410,11 +449,21 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                 idle_guard(app_url, allow_unknown=False)
             t0 = time.perf_counter()
             build_ms = {}
+            prebuilt_mp4 = None
             if wav_path:
                 t_audio = time.perf_counter()
                 audio = load_audio_16k(wav_path)
                 build_ms["audio_load_ms"] = round(
                     (time.perf_counter() - t_audio) * 1000, 1)
+            elif not audio_only and _stream_render_enabled():
+                t_audio = time.perf_counter()
+                audio, prebuilt_mp4, pstats = _tts_and_render_pipelined(
+                    text, tts_server=tts_server, voice=voice, language=language,
+                    task_type=task_type, initial_frames=initial_frames,
+                    render_url=render_url)
+                build_ms["tts_render_ms"] = round(
+                    (time.perf_counter() - t_audio) * 1000, 1)
+                build_ms["pipeline"] = pstats
             else:
                 t_audio = time.perf_counter()
                 audio = _audio_from_tts(
@@ -427,8 +476,11 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
             mp4 = None
             render_s = 0.0
             if not audio_only:
-                mp4, render_s = render_mp4(audio, render_url)
-                build_ms["render_ms"] = round(render_s * 1000, 1)
+                if prebuilt_mp4 is not None:
+                    mp4 = prebuilt_mp4
+                else:
+                    mp4, render_s = render_mp4(audio, render_url)
+                    build_ms["render_ms"] = round(render_s * 1000, 1)
             if cancel_event is not None and cancel_event.is_set():
                 raise BuildCancelled("superseded")
             clip = store.write(
