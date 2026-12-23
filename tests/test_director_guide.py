@@ -2669,3 +2669,55 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
         await self.matrix(check, owner='me', saved=True, live=True,
                           sizes=[(390, 844), (1366, 768)])
+
+    async def test_more_actions_shows_only_real_actions_and_ppt_material(self):
+        deck = dict(id='c' * 32, title='年度工作简报', startPage=2, pages=4)
+        plan = {**PLAN, 'cues': [{**PLAN['cues'][0], 'deck': deck}, *PLAN['cues'][1:]]}
+
+        async def check(show, page):
+            details = page.locator('#guideDetails')
+            await show.click('#guideDetails summary')
+            await expect(details).to_have_js_property('open', True)
+            self.assertEqual(await page.locator('#guideDetailScript').count(), 0)
+            material = page.locator('#guideMaterial')
+            await expect(material).to_be_visible()
+            await expect(material).to_have_text('PPT：年度工作简报 · 第 2 页')
+            text = await details.inner_text()
+            self.assertNotIn('数字人主持画面', text)
+            self.assertNotIn('标题卡', text)
+            await expect(page.locator('#guideEdit')).to_be_visible()
+            await expect(page.locator('#guideAdvanced')).to_be_visible()
+            # Ready: script stays in the main panel and is not repeated in 更多操作.
+            await page.evaluate("document.getElementById('guideFinish').click()")
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            script = (await page.locator('#guideScript').inner_text()).strip()
+            self.assertTrue(script)
+            self.assertNotIn(script, await details.inner_text())
+            # A non-deck cue shows no placeholder material line.
+            await show.click('#guideRundown button[data-guide-cue="review"]')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+            await expect(material).to_be_hidden()
+            self.assertNotIn('数字人主持画面', await details.inner_text())
+            self.assertNotIn('标题卡', await details.inner_text())
+            self.assertEqual(await page.locator('#directorGuide .primary:visible').count(), 1)
+            self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)
+
+        await self.matrix(check, owner='me', saved=True, custom=plan, fault='healthy',
+                          sizes=[(390, 844), (1440, 900)])
+
+        async def live(show, page):
+            show.release.set()
+            details = page.locator('#guideDetails')
+            await show.click('#guideDetails summary')
+            await expect(details).to_have_js_property('open', True)
+            self.assertEqual(await page.locator('#guideDetailScript').count(), 0)
+            script = (await page.locator('#guideScript').inner_text()).strip()
+            self.assertTrue(script)
+            self.assertNotIn(script, await details.inner_text())
+            await expect(page.locator('#guideMaterial')).to_be_hidden()
+            self.assertNotIn('数字人主持画面', await details.inner_text())
+            self.assertNotIn('标题卡', await details.inner_text())
+            await expect(page.locator('#guideAdvanced')).to_be_visible()
+
+        await self.matrix(live, owner='me', saved=True, live=True, fault='healthy',
+                          sizes=[(390, 844), (1366, 768)])

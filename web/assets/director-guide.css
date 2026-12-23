@@ -59,7 +59,7 @@ html[data-theme="light"] #directorGuide .dg-card{
 #directorGuide .dg-rundown-title{margin:0;padding:2px 0 8px;border-bottom:0;
   font-size:var(--kt-fs-meta);font-weight:600;letter-spacing:.06em;color:var(--kt-text-3)}
 #directorGuide .dg-rundown-list{position:relative;display:flex;flex-direction:column;gap:1px;list-style:none;
-  margin:0;padding:2px 0 0;max-height:calc(100vh - 320px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  margin:0;padding:2px 0 0;max-height:calc(100vh - 220px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #directorGuide .dg-rundown-list li{min-width:0}
 #directorGuide .dg-rundown-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;width:100%;min-width:0;
   min-height:44px;padding:7px 8px;border:1px solid transparent;border-radius:8px;background:transparent;
@@ -175,7 +175,7 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 #guideDetails[open] summary::before{transform:rotate(45deg)}
 #guideDetails summary:hover{color:var(--kt-text-1)}
 #guideDetails p{margin:0 0 12px;font-size:var(--kt-fs-body);line-height:1.7;white-space:pre-wrap}
-#guideDetailScript,#guideFullTitle{padding:12px 14px;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
+#guideFullTitle{padding:12px 14px;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
   background:var(--kt-surface-2);color:var(--kt-text-2);max-height:10em;overflow:auto}
 #guideMaterial,#guideAudioState{color:var(--kt-text-3);font-size:var(--kt-fs-meta)}
 #guideMaterial:empty{display:none}
@@ -267,7 +267,7 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
   body[data-guide="ready"] #directorGuide #guideScriptInput,
   body[data-guide="live"] #directorGuide #guideScriptInput{flex:1 1 auto;max-height:none}
   body[data-guide] main{padding-bottom:56px}
-  body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 200px);overflow:auto;overscroll-behavior:contain}
+  body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 120px);overflow:auto;overscroll-behavior:contain}
   body[data-guide] #directorGuide .dg-footer{
     position:static;transform:none;display:flex;align-items:center;justify-content:space-between;gap:16px;
     width:auto;margin-top:14px;padding:0;border:0;border-radius:0;background:transparent;backdrop-filter:none
