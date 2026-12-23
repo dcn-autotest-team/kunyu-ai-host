@@ -39,7 +39,15 @@
     '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideStatus" role="status"></p>'+
       '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
       '<a id="guideHome" class="secondary" href="./index.html" hidden>返回主页</a>'+
-      '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>';
+      '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>'+
+    '<dialog id="guideNextDialog" class="guide-next-dialog" aria-labelledby="guideNextTitle">'+
+      '<h2 id="guideNextTitle">下一步</h2>'+
+      '<p class="guide-next-hint">确认后开始播报；可先修改本环节台词。</p>'+
+      '<textarea id="guideNextInput" rows="5" maxlength="4000" aria-label="下一环节台词"></textarea>'+
+      '<p id="guideNextStatus" class="guide-next-status" role="status"></p>'+
+      '<div class="guide-next-actions"><button type="button" id="guideNextCancel">取消</button>'+
+      '<button type="button" id="guideNextConfirm" class="primary">确认并播报</button></div>'+
+    '</dialog>';
   $('studioHead').before(desk);
   const panic=$('panic'),panicParent=panic?.parentNode,panicNext=panic?.nextSibling;
   const panicHint=$('panicHint');let panicHintTimer=0,panicPressAt=0;
@@ -1306,7 +1314,7 @@
     if(spec){b.title=spec.brief;b.setAttribute('aria-label',spec.label+'：'+spec.brief);}
   }
   const SCRIPT_LIVE_REASON='接管播控后才能修改台词。';
-  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null;
+  let scriptEditing=false,scriptContext='',scriptNoticeTimer=0,scriptAi=null,liveReplay=null,pendingNextEdit=null;
   function scriptNotice(message){
     clearTimeout(scriptNoticeTimer);scriptNoticeTimer=0;
     text('guideScriptNotice',message||'');
@@ -1551,6 +1559,9 @@
   }
   $('guideScriptReplay').onclick=()=>void replayLiveScript();
   $('guideStageLink').onclick=openAudienceFullscreen;
+  $('guideNextCancel').onclick=closeNextPrep;
+  $('guideNextConfirm').onclick=()=>void confirmNextPrep();
+  $('guideNextDialog').addEventListener('cancel',event=>{event.preventDefault();closeNextPrep();});
   $('guideScriptAi').onclick=toggleAiPanel;
   $('guideScriptAiCancel').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
   $('guideScriptAiStop').onclick=()=>{cancelScriptAi();if(!$('guideScriptAi').disabled)$('guideScriptAi').focus({preventScroll:true});};
@@ -1791,7 +1802,7 @@
     text('guideNext',busy?checking?.[0]||'请稍候…':long?short:label);
     $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
     const forwarded=active==='device'?$('localStageButton'):active.startsWith('rb')&&$(active);
-    const settling=(active==='preview'||active==='ready'||active==='listen'||mode==='live'||mode==='ready')&&performance.now()<localUntil;
+    const settling=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
     $('guideNext').disabled=editingScript||busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
       active==='syncing'&&(syncBusy||syncTimer!==0||performance.now()-syncingSince<2000)||
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
@@ -1978,6 +1989,49 @@
   // A read-only refresh may turn into a stage write while the button is
   // held. Bind a pointer/keyboard gesture to the action and its actual cue.
   let pointerPress=null,keyPress=null;
+  function openNextPrep(view){
+    const next=view?.next;
+    const dialog=$('guideNextDialog');
+    if(!next||!dialog)return false;
+    pendingNextEdit={cue:next};
+    $('guideNextTitle').textContent='下一步：'+(next.title||'未命名环节');
+    $('guideNextInput').value=String(next.content||'');
+    $('guideNextStatus').textContent='';
+    $('guideNextConfirm').disabled=false;
+    if(!dialog.open)dialog.showModal();
+    try{$('guideNextInput').focus({preventScroll:true});}catch(_){}
+    return true;
+  }
+  function closeNextPrep(){
+    pendingNextEdit=null;
+    const dialog=$('guideNextDialog');
+    if(dialog?.open)dialog.close();
+  }
+  async function confirmNextPrep(){
+    const pending=pendingNextEdit;
+    if(!pending)return;
+    const next=pending.cue, btn=$('guideNextConfirm'), status=$('guideNextStatus');
+    if(btn?.disabled)return;
+    if(btn)btn.disabled=true;
+    if(status)status.textContent='';
+    try{
+      const text=$('guideNextInput').value;
+      if(text!==String(next.content||'')){
+        if(typeof saveGuideCueScriptLive!=='function')throw Error('无法保存台词。');
+        const result=await saveGuideCueScriptLive(next.id,text);
+        if(!result?.ok){if(status)status.textContent=result?.message||'台词未能保存，请重试。';return;}
+      }
+      try{await agendaBoard?.refresh?.();}catch(_){/* view below still rechecks */}
+      const view=agendaBoard?.guideView?.();
+      const dialog=$('guideNextDialog');if(dialog?.open)dialog.close();
+      pendingNextEdit=null;
+      if(view?.action==='advance'&&view.next?.id===next.id){view.run?.();}
+      else if(view?.action==='finish'){view.run?.();}
+      else{recovery='台词已保存，请再点一次下一步。';sync();}
+    }catch(err){
+      if(status)status.textContent=err?.message||'未能播报，请重试。';
+    }finally{if(btn)btn.disabled=false;}
+  }
   function pressTarget(){
     const mode=document.body.dataset.guide;
     if(active==='audienceStart')return JSON.stringify([mode,active,rundownId,document.querySelector('#list [data-v=hostlink]')?.getAttribute('href'),authority().leaseId]);
@@ -2090,6 +2144,9 @@
     }
     if(active==='board'){
       const view=agendaBoard?.guideView?.(),instance=KunyuRehearsal.state?.meeting?.instance_id;
+      if(document.body.dataset.guide==='live'&&view?.action==='advance'&&view.next){
+        if(openNextPrep(view))return;
+      }
       view?.run?.(()=>{
         const at=agendaBoard?.guideView?.();
         if(!full&&focusAvailable()&&instance&&instance===KunyuRehearsal.state?.meeting?.instance_id&&
