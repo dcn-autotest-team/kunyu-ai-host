@@ -106,12 +106,14 @@ async def live(browser,view):
     try:
         page=await s.open(browser,view,entry=g.DEFAULT_ENTRY)
         await expect(page.locator('#guideMode')).to_have_text('会议进行中')
-        panic=page.locator('#panic')
-        await expect(panic).to_be_enabled()
-        assert await panic.evaluate("p=>p.parentElement.id==='guideSafety'")
+        interrupt=page.locator('#guideInterrupt')
+        await expect(interrupt).to_be_enabled()
+        assert await interrupt.evaluate("p=>!!p.closest('.dg-head-tools')")
+        assert await page.locator('#directorGuide #panic').count()==0
         await page.locator('#guideDetailTitle').click()
         await page.locator('#guideAdvanced').click()
         await expect(page.locator('#guideAdvanced')).to_have_text('返回会议进行中')
+        panic=page.locator('#panic')
         await expect(panic).to_be_visible()
         assert await panic.evaluate("p=>p.parentElement.classList.contains('safety-actions')")
         await page.evaluate('window.__qaPanic=document.getElementById("panic");window.__qaHome=window.__qaPanic.parentElement;scrollTo(0,0)')
@@ -128,7 +130,8 @@ async def live(browser,view):
         await expect(panic).to_have_text('安全静音')
         assert s.writes==before+['panic','recover'],s.writes
         await page.locator('#guideAdvanced').click()
-        assert await panic.evaluate("p=>window.__qaPanic===p&&p.parentElement.id==='guideSafety'")
+        await expect(interrupt).to_be_visible()
+        assert await panic.evaluate("p=>p.parentElement.classList.contains('safety-actions')")
         if not await page.locator('#guideDetails').evaluate('d=>d.open'):
             await page.locator('#guideDetailTitle').click()
         await page.locator('#guideAdvanced').click()

@@ -523,11 +523,13 @@ class StaticContract(unittest.TestCase):
         self.assertIn('hint.session !== SESSION', lease)
         self.assertIn('parsed?.session !== SESSION', lease)
 
-    def test_resume_keeps_local_output_and_script_edit_blocks_next(self):
+    def test_resume_keeps_local_output_and_simple_desk_has_no_inline_script_entry(self):
         self.assertEqual(self.index.count('+ consoleOutputSuffix()'), 2)
         self.assertIn('id="startPreparedSection"', self.index)
-        self.assertIn('editingScript', self.guide)
-        self.assertIn('先保存或取消台词', self.guide)
+        self.assertNotIn('guideScriptEdit', self.guide)
+        self.assertNotIn('guideScriptAi', self.guide)
+        self.assertNotIn('editingScript', self.guide)
+        self.assertIn('id="guideNextAiStyles"', self.guide)
         self.assertIn('const workspace=readSessionWorkspace(explicitSessionId);', self.console)
 
 
@@ -605,6 +607,20 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         await skip.click()
         await expect(primary).to_have_text('开始会议', timeout=12000)
 
+    async def edit_script_via_plan_desk(self, page, text):
+        if not await page.locator('#guideDetails').evaluate('d => d.open'):
+            await page.locator('#guideDetails summary').click()
+        await page.locator('#guideEdit').click()
+        frame = page.frame_locator('#deskFrame')
+        row = frame.locator('button.cue-row').first
+        await row.wait_for()
+        await row.click()
+        await frame.locator('#edit-content').fill(text)
+        await frame.get_by_role('button', name='保存环节修改').click()
+        await frame.get_by_role('button', name='保存并返回编导台').click()
+        await expect(page.locator('#planDesk')).to_be_hidden()
+        await expect(page.locator('#guideScript')).to_have_text(text)
+
     async def shot(self, page, name):
         root = os.getenv('KUNYU_HOME_START_SHOTS')
         if not root:
@@ -681,13 +697,8 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertIn('old-a', self.backend.plans)  # seeded old record remains untouched in its own namespace
         self.assertIn(session_b, self.backend.plans)
 
-        # Edit this session's script, refresh: same session + script restored, selected cue kept.
-        await page.locator('#guideDetails summary').click()
-        await expect(page.locator('#guideScriptEdit')).to_be_visible()
-        await page.locator('#guideScriptEdit').click()
-        await page.locator('#guideScriptInput').fill('B 会议专属台词')
-        await page.locator('#guideScriptSave').click()
-        await expect(page.locator('#guideScript')).to_have_text('B 会议专属台词')
+        # Edit this session's script in the plan desk, then refresh: same session, script and cue kept.
+        await self.edit_script_via_plan_desk(page, 'B 会议专属台词')
         for _ in range(100):
             if session_b in self.backend.plans and 'B 会议专属台词' in json.dumps(self.backend.plans[session_b]['plan'], ensure_ascii=False):
                 break
@@ -708,10 +719,7 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         await expect(tab2.locator('#guideScript')).to_have_text('B 会议专属台词')
         self.assertIn('session=' + session_b, tab2.url)
         # A save in one tab is reflected in the other tab of the same meeting.
-        await page.locator('#guideScriptEdit').click()
-        await page.locator('#guideScriptInput').fill('B 会议同步台词')
-        await page.locator('#guideScriptSave').click()
-        await expect(page.locator('#guideScript')).to_have_text('B 会议同步台词')
+        await self.edit_script_via_plan_desk(page, 'B 会议同步台词')
         await expect(tab2.locator('#guideScript')).to_have_text('B 会议同步台词', timeout=10000)
         for _ in range(100):
             if 'B 会议同步台词' in json.dumps(self.backend.plans[session_b]['plan'], ensure_ascii=False):
@@ -752,12 +760,8 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
                 await self.wait_console(page)
                 await self.shot(page, f'02-console-ready-{width}.png')
                 session_b = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
-                # Edit first cue so a later meeting would visibly differ if state leaked.
-                await page.locator('#guideDetails summary').click()
-                await page.locator('#guideScriptEdit').click()
-                await page.locator('#guideScriptInput').fill('B 会议专属台词')
-                await page.locator('#guideScriptSave').click()
-                await expect(page.locator('#guideScript')).to_have_text('B 会议专属台词')
+                # Edit first cue in the plan desk so a later meeting would visibly differ if state leaked.
+                await self.edit_script_via_plan_desk(page, 'B 会议专属台词')
                 await self.ready_local_stage(page)
                 primary = page.locator('#guideNext')
                 await primary.click()
@@ -843,30 +847,18 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('output=local', home.url)
         self.assertEqual(self.errors, [])
 
-    async def test_live_script_edit_blocks_next_until_saved_or_cancelled(self):
+    async def test_simple_desk_start_has_no_inline_script_entry(self):
         ctx = await self.new_context(1440, 900)
         page = await self.open_home(ctx, 1440)
         await self.click_start(page, 1440)
         await self.wait_console(page)
-        await self.ready_local_stage(page)
-        primary = page.locator('#guideNext')
-        await primary.click()
-        await expect(page.locator('dialog[open]')).to_contain_text('开始会议：')
-        await page.locator('dialog[open] [data-a=yes]').click()
-        await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=15000)
-        await expect(primary).to_be_enabled(timeout=15000)
-        await expect(primary).to_have_text(re.compile(r'^下一步：'), timeout=15000)
-        title_before = await page.locator('#guideTitle').text_content()
-        await page.locator('#guideScriptEdit').click()
-        await expect(page.locator('#guideScriptEditor')).to_be_visible()
-        await page.locator('#guideScriptInput').fill('未保存的临时台词')
-        await expect(primary).to_be_disabled()
-        await expect(page.locator('#guideStatus')).to_have_text('先保存或取消台词，再切到下一项。')
-        self.assertEqual(await page.locator('#guideTitle').text_content(), title_before)
-        await page.locator('#guideScriptCancel').click()
-        await expect(primary).to_be_enabled()
-        await primary.click()
-        await expect(page.locator('#guideTitle')).not_to_have_text(title_before)
+        for selector in ('#guideScriptTools', '#guideScriptEdit', '#guideScriptAi', '#guideScriptEditor'):
+            self.assertEqual(await page.locator(selector).count(), 0, selector)
+        await expect(page.locator('#guideScriptTitle')).to_have_text('计划台词')
+        await expect(page.locator('#guideScript')).not_to_be_empty()
+        await page.locator('#guideDetails summary').click()
+        await expect(page.locator('#guideEdit')).to_be_visible()
+        await expect(page.locator('#guideAdvanced')).to_be_visible()
         self.assertEqual(self.errors, [])
 
 

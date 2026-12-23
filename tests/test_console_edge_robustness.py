@@ -39,6 +39,7 @@ class Faults:
     def __init__(self):
         self.saves = []
         self.speaks = []
+        self.interrupts = []
         self.prewarm_texts = []
         self.ai_text = 'AI 改写后的台词。'
         self.prewarm_gate = ''
@@ -93,6 +94,9 @@ def install_faults(app, backend, faults):
                 started.set()
                 await asyncio.wait_for(release.wait(), 10)
             return web.json_response({'text': faults.ai_text}, headers={'Cache-Control': 'no-store'})
+        if path == '/api/host/interrupt' and request.method == 'POST':
+            faults.interrupts.append(await request.json())
+            return web.json_response({'code': 0, 'data': {}}, headers={'Cache-Control': 'no-store'})
         if path == '/api/host/speak' and request.method == 'POST':
             faults.speaks.append(await request.json())
             return web.json_response({'code': 0, 'data': {}}, headers={'Cache-Control': 'no-store'})
@@ -233,25 +237,17 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '用户正在输入的新台词')
         self.assertEqual(errors, [])
 
-    async def test_late_ai_adopt_speak_does_not_interrupt_next_cue(self):
+    async def test_live_simple_desk_removes_inline_ai_but_keeps_next_dialog_ai(self):
         ctx, page, errors = await self.open_live()
-        await page.locator('#guideScriptAi').click()
-        await expect(page.locator('#guideScriptAiPanel')).to_be_visible()
-        self.faults.ai_text = 'AI 改写开场白。'
-        await page.locator('#guideScriptAiStyles button').first.click()
-        await expect(page.locator('#guideScriptAiAdopt')).to_be_visible(timeout=5000)
-        self.faults.prewarm_gate = '开场'
-        started, release = self.faults.gate('prewarm')
-        await page.locator('#guideScriptAiAdopt').click()
-        await asyncio.wait_for(started.wait(), 8)
+        for selector in ('#guideScriptTools', '#guideScriptEdit', '#guideScriptAi',
+                         '#guideScriptReplay', '#guideScriptEditor', '#guideScriptAiPanel'):
+            self.assertEqual(await page.locator(selector).count(), 0, selector)
+        await expect(page.locator('#guideScriptTitle')).to_have_text('计划台词')
+        await expect(page.locator('#guideScript')).not_to_be_empty()
         await self.open_next_dialog(page)
-        await page.locator('#guideNextConfirm').click()
-        await expect(page.locator('#guideTitle')).to_have_text('季度回顾', timeout=12000)
-        self.assertEqual(len(self.backend.advance_posts), 1)
-        release.set()
-        await page.wait_for_timeout(600)
-        self.assertEqual(self.faults.speaks, [])
-        await expect(page.locator('#guideScriptNotice')).to_contain_text('未重新播报')
+        await expect(page.locator('#guideNextAiStyles button').first).to_be_visible()
+        await page.locator('#guideNextCancel').click()
+        await expect(page.locator('#guideNextDialog')).to_be_hidden()
         self.assertEqual(errors, [])
 
     async def test_home_start_dialog_races(self):
@@ -339,7 +335,7 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
           startDialogLive})"""), {'newHidden': False, 'liveNoteHidden': True, 'startDialogLive': False})
         self.assertEqual(errors, [])
 
-    async def test_meeting_start_upgrades_short_lease_and_live_replay_has_no_false_change(self):
+    async def test_meeting_start_upgrades_short_lease_and_simple_desk_has_no_inline_edit(self):
         self.backend.honor_ttl = True
         ctx, page, errors = await self.open_live()
         acquires = [c for c in self.backend.commands if c.get('action') == 'lease_acquire']
@@ -349,25 +345,74 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             c.get('action') == 'lease_renew' and (c.get('args') or {}).get('ttl_sec') == 300
             for c in self.backend.commands), timeout=4)
         self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
-        await page.locator('#guideScriptEdit').click()
-        await page.locator('#guideScriptInput').fill('直播改写的开场白。')
-        await page.locator('#guideScriptSave').click()
-        await expect(page.locator('#guideScriptNotice')).to_contain_text('台词已保存')
-        await expect(page.locator('#guideScriptReplay')).to_be_visible()
-        # 慢 TTS 期间租约必须仍然可写；旧缺陷会在 30s 租约过期后误报“当前环节已变化”。
-        self.faults.prewarm_gate = '直播改写的开场白'
-        started, release = self.faults.gate('prewarm')
-        await page.locator('#guideScriptReplay').click()
-        await expect(page.locator('#guideScriptNotice')).to_contain_text('正在准备新台词语音')
-        await asyncio.wait_for(started.wait(), 8)
-        await asyncio.sleep(0.5)
-        self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
-        release.set()
-        await expect(page.locator('#guideScriptNotice')).to_contain_text('已让主持人重新播报新台词')
-        self.assertEqual(self.faults.speaks[-1]['text'], '直播改写的开场白。')
-        self.assertNotIn('当前环节已变化', await page.locator('#guideScriptNotice').inner_text())
+        for selector in ('#guideScriptTools', '#guideScriptEdit', '#guideScriptAi', '#guideScriptReplay'):
+            self.assertEqual(await page.locator(selector).count(), 0, selector)
+        await expect(page.locator('#guideScriptTitle')).to_have_text('计划台词')
+        await expect(page.locator('#guideScript')).not_to_be_empty()
         self.assertEqual(errors, [])
         await ctx.close()
+
+    async def test_interrupt_input_live_dialog_and_readonly_at_1440_and_390(self):
+        for width, height in ((1440, 900), (390, 844)):
+            self.backend.reset()
+            self.backend.seed_plan('demo-session', '旧会议环节')
+            self.backend.plans['demo-session'].update(
+                plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+            self.faults.speaks.clear()
+            self.faults.interrupts.clear()
+            ctx, page, errors = await self.open_live(width, height)
+            trigger = page.locator('#guideInterrupt')
+            dialog = page.locator('#guideInterruptDialog')
+            input_box = page.locator('#guideInterruptInput')
+            await expect(trigger).to_be_visible()
+            await expect(trigger).to_have_text('打断输入')
+            await expect(trigger).to_be_enabled()
+            self.assertEqual(await page.locator('#guideSafety').count(), 0)
+            self.assertEqual(await page.locator('#directorGuide #panic').count(), 0)
+
+            # 打开对话框后点取消：不发送任何请求。
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await expect(input_box).to_be_focused()
+            await page.locator('#guideInterruptCancel').click()
+            await expect(dialog).to_be_hidden()
+            self.assertEqual(self.faults.speaks, [])
+
+            # 填入文字后按 Esc：关闭且不发送。
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await expect(input_box).to_be_focused()
+            await input_box.fill('不应发送的台词')
+            await page.keyboard.press('Escape')
+            await expect(dialog).to_be_hidden()
+            self.assertEqual(self.faults.speaks, [])
+
+            # 输入空台词不发送，留在对话框提示。
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await page.locator('#guideInterruptConfirm').click()
+            await expect(page.locator('#guideInterruptStatus')).to_have_text('请先输入要播报的台词')
+            self.assertEqual(self.faults.speaks, [])
+
+            # 输入台词确认：立即要求打断并播报该文本。
+            await input_box.fill('打断后立刻播报的台词。')
+            await page.locator('#guideInterruptConfirm').click()
+            await expect(dialog).to_be_hidden()
+            await self.wait_until(lambda: len(self.faults.speaks) == 1)
+            self.assertEqual(self.faults.interrupts, [{}])
+            self.assertEqual(self.faults.speaks[0], {
+                'text': '打断后立刻播报的台词。', 'kind': 'manual', 'interrupt': True})
+            await expect(page.locator('#message')).to_contain_text('已打断当前播报并发送新台词')
+
+            # 释放租约后只读：入口禁用，程序化点击也不能打开或发送。
+            await page.evaluate('KunyuRehearsal.release()')
+            await expect(trigger).to_be_disabled(timeout=5000)
+            await trigger.evaluate('b => b.click()')
+            await expect(dialog).to_be_hidden()
+            self.assertEqual(len(self.faults.speaks), 1)
+            self.assertEqual(len(self.faults.interrupts), 1)
+            self.assertEqual(errors, [])
+            await ctx.close()
 
     async def test_caption_large_is_larger_and_inside_frame(self):
         self.backend.live = True
