@@ -1095,7 +1095,10 @@
     if(issue==='paused')return ['deviceResume','继续播放',resumeFailed===pausedPicture()?.track?
       '播放未恢复，请重试。':'本机画面和声音已暂停。继续播放不会切换环节。'];
     if(issue==='measuring')return ['wait','正在核对本机声音…',''];
-    if(issue==='audio'&&!s.audio?.muted)return localSoundAction(s);
+    if(issue==='audio'&&!s.audio?.muted){
+      // 会中本机音轨缺失/待机只作提示，绝不能锁死「下一步」；会前仍要求声音证据。
+      if(mode!=='live')return localSoundAction(s);
+    }
     if(s.stage?.output_local_muted===true)return ['check','刷新大屏声音状态','请在投屏设备上开启声音。'];
     if(s.audio?.muted)return mounted?['sound','恢复播出声音','播出已静音。']:['sound','恢复大屏声音','大屏已静音。'];
     if(s.program?.scene==='blackout')return mounted?['black','恢复播出画面','播出画面已关闭。']:['black','恢复大屏画面','大屏画面已关闭。'];
@@ -1114,11 +1117,13 @@
     if(onAir()){
       // Title cards and slides do not require a live avatar stream mid-meeting.
       if(directorSurfaceHint(s,background)||!validScreen(s))return ['check','刷新大屏状态','正在等大屏确认当前画面。'];
-      if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!soundKnown(s))
-        return mounted?['check','核对本机声音','还没收到本机声音状态。']:['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
-      if(!background&&s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!directorFrameFresh(s)){
-        if(entry.reconnect&&!$('rbReconnect')?.hidden)return ['rbReconnect','重新连接画面','未收到主持人画面，暂不推进。'];
-        return ['check','核对主持人画面',mounted?'未收到新画面，请核对本机连接。':'未收到新画面，请检查大屏连接。'];
+      if(mode!=='live'){
+        if(s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!soundKnown(s))
+          return mounted?['check','核对本机声音','还没收到本机声音状态。']:['check','刷新大屏声音状态','还没收到声音状态，请核对大屏。'];
+        if(!background&&s.program?.scene==='avatar_live'&&s.graphic?.program?.kind!=='deck'&&!directorFrameFresh(s)){
+          if(entry.reconnect&&!$('rbReconnect')?.hidden)return ['rbReconnect','重新连接画面','未收到主持人画面，暂不推进。'];
+          return ['check','核对主持人画面',mounted?'未收到新画面，请核对本机连接。':'未收到新画面，请检查大屏连接。'];
+        }
       }
       return null;
     }
