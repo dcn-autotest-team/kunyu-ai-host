@@ -102,9 +102,9 @@ body[data-guide="ready"] #directorGuide .dg-main,
 body[data-guide="live"] #directorGuide .dg-main{
   display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.45fr);gap:22px;align-items:stretch
 }
-body[data-guide="local"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))),
-body[data-guide="ready"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))),
-body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))){display:block}
+body[data-guide="local"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))):not(:has(#guideDevice:not([hidden]))),
+body[data-guide="ready"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))):not(:has(#guideDevice:not([hidden]))),
+body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))):not(:has(#guideDevice:not([hidden]))){display:block}
 #guideSurface{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;
   width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
   background:#06070A;color:#B4B9C2}
@@ -283,14 +283,9 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin:16px 0 0;padding-t
 #guideDeviceTools #localStageButton{margin:0;flex:none}
 #guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border);border-radius:var(--dg-radius);background:#111}
 @media(min-width:900px){
-  body[data-guide="local"] #directorGuide .dg-main:has(#guideDevice:not([hidden])),
-  body[data-guide="ready"] #directorGuide .dg-main:has(#guideDevice:not([hidden])),
-  body[data-guide="live"] #directorGuide .dg-main:has(#guideDevice:not([hidden])){display:block}
-  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) .dg-stage{display:flex;justify-content:center;width:100%}
-  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) #guideDevice{
-    max-width:min(100%,700px,calc((100vh - 300px) * 1.7778))
-  }
-  body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) .dg-copy{margin-top:18px}
+  /* 本机画面与计划画面共用同一舞台栏与右侧台词栏，避免开关本机屏或刷新后整页换版。 */
+  body[data-guide] #directorGuide .dg-stage:has(#guideDevice:not([hidden])){min-width:0}
+  body[data-guide] #directorGuide .dg-stage:has(#guideDevice:not([hidden])) #guideDevice{max-width:100%}
   body[data-guide] #directorGuide .dg-main:has(#guideDevice:not([hidden])) #guideScript{max-height:12em}
 }
 
