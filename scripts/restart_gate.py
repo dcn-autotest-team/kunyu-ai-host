@@ -35,6 +35,7 @@ import os
 import re
 import ssl
 import subprocess
+from contextlib import nullcontext
 import sys
 import time
 import urllib.request
@@ -316,10 +317,16 @@ class _FileLock:
 
 def apply(*, source: str, reason: str, force: bool = False,
           timeout: int | None = None, api_fn=None, runner=None, health=None,
-          lock_dir=None, log_path=None, now=None) -> dict:
-    """Restart the service once, behind the shared lock and the single predicate."""
+          lock_dir=None, log_path=None, now=None, locked: bool = False) -> dict:
+    """Restart the service once, behind the shared lock and the single predicate.
+
+    ``locked=True`` is for callers (release_agent) that already hold the shared
+    ``/root/kunyu-release/lock`` via their own RunLock; taking it again in the
+    same process would always be rejected as "another restart owner".
+    """
     timeout = HEALTH_TIMEOUT if timeout is None else int(timeout)
-    with _lock(lock_dir) as acquired:
+    lock_ctx = nullcontext(True) if locked else _lock(lock_dir)
+    with lock_ctx as acquired:
         if acquired is False:
             return {"status": "deferred", "reason": "another restart owner is running"}
         why = None if force else busy_reason(api_fn=api_fn)

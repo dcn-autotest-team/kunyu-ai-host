@@ -28,6 +28,10 @@ import time
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 SERVICE = "kunyu-app"
 DEFAULT_API = "https://127.0.0.1:8010"
 DEFAULT_REMOTE = "backup/main"

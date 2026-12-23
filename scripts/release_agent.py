@@ -1356,6 +1356,7 @@ class Agent:
         self.log.info("restart %s for %s", SERVICE, version)
         gate = restart_gate.apply(source="release-agent", reason=f"release {version}",
                                   force=getattr(self, "force_release", False),
+                                  lock_dir=STATE_DIR, locked=True,
                                   log_path=STATE_DIR / "restarts.jsonl")
         if gate.get("status") != "ok":
             self._rollback_local(
@@ -1418,6 +1419,7 @@ class Agent:
             result = restart_gate.apply(
                 source="release-agent",
                 reason=f"rollback {previous}: {reason}",
+                force=True, locked=True, lock_dir=STATE_DIR,
                 log_path=STATE_DIR / "restarts.jsonl")
             ok = result.get("status") == "ok"
         else:
