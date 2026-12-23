@@ -251,6 +251,9 @@ class UpstreamApp(BaseHTTPRequestHandler):
         entry = self.files.get(path)
         if entry is None:
             self.send_response(404)
+            if path == "/assets/js/error-cache.js":
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("ETag", '"err"')
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -407,6 +410,10 @@ class KunyuPathProxyConditionalTests(unittest.TestCase):
         status, headers, _ = self.get("/assets/js/missing.js")
         self.assertEqual(status, 404)
         self.assertEqual(headers.get("cache-control"), "no-store")
+        status, headers, _ = self.get("/assets/js/error-cache.js")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        self.assertNotIn("etag", headers)
 
 
 class KunyuPathProxyConditionalHelperTests(unittest.TestCase):
@@ -448,6 +455,9 @@ class KunyuPathProxyConditionalHelperTests(unittest.TestCase):
             "text/html", "", 500), "no-store")
         self.assertEqual(proxy.stream_cache_control(
             [], False, "/assets/js/missing.js?v=1", 404), "no-store")
+        self.assertEqual(proxy.stream_cache_control(
+            [("Cache-Control", "public, max-age=3600")],
+            False, "/assets/js/missing.js", 404), "no-store")
         self.assertEqual(proxy.stream_cache_control(
             [], False, "/assets/js/app.js", 200),
             "public, max-age=%d" % proxy.STATIC_CACHE_MAX_AGE)

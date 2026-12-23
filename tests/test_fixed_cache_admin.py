@@ -435,3 +435,31 @@ class FixedCacheRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(kwargs["interactive"])
         self.assertTrue(kwargs["allow_live"])
         self.assertIsInstance(kwargs["cancel_event"], threading.Event)
+
+    async def test_audio_only_requires_explicit_avatar_to_match_stage_avatar(self):
+        from server.show_routes import SHOW_STATE
+        self.app[SHOW_STATE] = SimpleNamespace(
+            snapshot=lambda: {"display": {"presenter": "a924-glide-b"}})
+        req = SimpleNamespace(app=self.app)
+        with mock.patch.object(fixed_cache_routes, "_live_session_opt",
+                               return_value=None):
+            self.assertTrue(fixed_cache_routes._fixed_cache_audio_only(req, AVATAR))
+            self.assertFalse(fixed_cache_routes._fixed_cache_audio_only(
+                req, "tpl_other"))
+            self.app[SHOW_STATE] = SimpleNamespace(
+                snapshot=lambda: {"display": {"presenter": "native"}})
+            self.assertFalse(fixed_cache_routes._fixed_cache_audio_only(
+                req, AVATAR))
+
+        self.app[SHOW_STATE] = SimpleNamespace(
+            snapshot=lambda: {"display": {"presenter": "a924-glide-b"}})
+        from avatars import fixed_cache_build as build
+        with mock.patch.object(fixed_cache_routes, "_live_session_opt",
+                               return_value=None), \
+                mock.patch.object(build, "build_async",
+                                  return_value={"status": "built"}) as fake:
+            resp = await self.client.post(
+                "/api/show/fixed-cache/line",
+                json={"kind": "opening", "text": "另一个形象", "avatar": "tpl_other"})
+        self.assertEqual(resp.status, 200)
+        self.assertFalse(fake.call_args.kwargs["audio_only"])
