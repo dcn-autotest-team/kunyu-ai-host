@@ -352,7 +352,7 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(errors, [])
         await ctx.close()
 
-    async def test_interrupt_input_live_dialog_and_readonly_at_1440_and_390(self):
+    async def test_interrupt_input_direct_preset_and_empty_at_1440_and_390(self):
         for width, height in ((1440, 900), (390, 844)):
             self.backend.reset()
             self.backend.seed_plan('demo-session', '旧会议环节')
@@ -364,11 +364,16 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             trigger = page.locator('#guideInterrupt')
             dialog = page.locator('#guideInterruptDialog')
             input_box = page.locator('#guideInterruptInput')
+            presets = page.locator('#guideInterruptPresets [data-interrupt-preset]')
+            direct = page.locator('#guideInterruptDirect')
+            confirm = page.locator('#guideInterruptConfirm')
+            status = page.locator('#guideInterruptStatus')
             await expect(trigger).to_be_visible()
             await expect(trigger).to_have_text('打断输入')
             await expect(trigger).to_be_enabled()
             self.assertEqual(await page.locator('#guideSafety').count(), 0)
             self.assertEqual(await page.locator('#directorGuide #panic').count(), 0)
+            self.assertEqual(await presets.count(), 4)
 
             # 打开对话框后点取消：不发送任何请求。
             await trigger.click()
@@ -376,32 +381,51 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             await expect(input_box).to_be_focused()
             await page.locator('#guideInterruptCancel').click()
             await expect(dialog).to_be_hidden()
+            self.assertEqual(self.faults.interrupts, [])
             self.assertEqual(self.faults.speaks, [])
 
             # 填入文字后按 Esc：关闭且不发送。
             await trigger.click()
             await expect(dialog).to_be_visible()
-            await expect(input_box).to_be_focused()
             await input_box.fill('不应发送的台词')
             await page.keyboard.press('Escape')
             await expect(dialog).to_be_hidden()
+            self.assertEqual(self.faults.interrupts, [])
             self.assertEqual(self.faults.speaks, [])
 
-            # 输入空台词不发送，留在对话框提示。
+            # 空文本：打断并播报报错，直接打断仍可用且只发 interrupt。
             await trigger.click()
             await expect(dialog).to_be_visible()
-            await page.locator('#guideInterruptConfirm').click()
-            await expect(page.locator('#guideInterruptStatus')).to_have_text('请先输入要播报的台词')
+            await expect(direct).to_have_text('直接打断')
+            await expect(confirm).to_have_text('打断并播报')
+            await confirm.click()
+            await expect(status).to_have_text('请先输入要播报的台词')
+            self.assertEqual(self.faults.interrupts, [])
             self.assertEqual(self.faults.speaks, [])
+            await expect(direct).to_be_enabled()
+            await direct.click()
+            await expect(dialog).to_be_hidden()
+            await self.wait_until(lambda: len(self.faults.interrupts) == 1)
+            self.assertEqual(self.faults.interrupts, [{}])
+            self.assertEqual(self.faults.speaks, [])
+            await expect(page.locator('#message')).to_contain_text('已打断当前播报')
 
-            # 输入台词确认：立即要求打断并播报该文本。
-            await input_box.fill('打断后立刻播报的台词。')
-            await page.locator('#guideInterruptConfirm').click()
+            # 预设填入且可改，确认后才 interrupt + speak。
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await expect(presets.first).to_have_text('打断一下，这里需要补充说明。')
+            await presets.first.click()
+            await expect(input_box).to_have_value('打断一下，这里需要补充说明。')
+            self.assertEqual(self.faults.interrupts, [{}])
+            self.assertEqual(self.faults.speaks, [])
+            edited = '打断一下，这里需要补充说明。补充内容。'
+            await input_box.fill(edited)
+            await confirm.click()
             await expect(dialog).to_be_hidden()
             await self.wait_until(lambda: len(self.faults.speaks) == 1)
-            self.assertEqual(self.faults.interrupts, [{}])
+            self.assertEqual(self.faults.interrupts, [{}, {}])
             self.assertEqual(self.faults.speaks[0], {
-                'text': '打断后立刻播报的台词。', 'kind': 'manual', 'interrupt': True})
+                'text': edited, 'kind': 'manual', 'interrupt': True})
             await expect(page.locator('#message')).to_contain_text('已打断当前播报并发送新台词')
 
             # 释放租约后只读：入口禁用，程序化点击也不能打开或发送。
@@ -409,8 +433,8 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             await expect(trigger).to_be_disabled(timeout=5000)
             await trigger.evaluate('b => b.click()')
             await expect(dialog).to_be_hidden()
+            self.assertEqual(len(self.faults.interrupts), 2)
             self.assertEqual(len(self.faults.speaks), 1)
-            self.assertEqual(len(self.faults.interrupts), 1)
             self.assertEqual(errors, [])
             await ctx.close()
 

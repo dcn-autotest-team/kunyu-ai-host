@@ -41,10 +41,16 @@
     '</dialog>'+
     '<dialog id="guideInterruptDialog" class="guide-next-dialog" aria-labelledby="guideInterruptTitle">'+
       '<h2 id="guideInterruptTitle">打断输入</h2>'+
-      '<p class="guide-next-hint">发送后立即打断当前播报，并播报这段台词。</p>'+
-      '<textarea id="guideInterruptInput" rows="4" maxlength="400" aria-label="要播报的台词" placeholder="输入要立即播报的台词"></textarea>'+
+      '<p class="guide-next-hint">可以直接打断当前播报，或选择预设/输入台词后打断并播报。</p>'+
+      '<div class="guide-interrupt-presets" id="guideInterruptPresets" role="group" aria-label="预设打断台词">'+
+        '<button type="button" data-interrupt-preset="打断一下，这里需要补充说明。">打断一下，这里需要补充说明。</button>'+
+        '<button type="button" data-interrupt-preset="请稍等，我先确认一下。">请稍等，我先确认一下。</button>'+
+        '<button type="button" data-interrupt-preset="先暂停一下，我们调整后继续。">先暂停一下，我们调整后继续。</button>'+
+        '<button type="button" data-interrupt-preset="不好意思打断，接下来由我补充。">不好意思打断，接下来由我补充。</button></div>'+
+      '<textarea id="guideInterruptInput" rows="4" maxlength="400" aria-label="要播报的台词" placeholder="输入或选择要立即播报的台词"></textarea>'+
       '<p id="guideInterruptStatus" class="guide-next-status" role="status"></p>'+
       '<div class="guide-next-actions"><button type="button" id="guideInterruptCancel">取消</button>'+
+      '<button type="button" id="guideInterruptDirect">直接打断</button>'+
       '<button type="button" id="guideInterruptConfirm" class="primary">打断并播报</button></div>'+
     '</dialog>';
   $('studioHead').before(desk);
@@ -447,35 +453,64 @@
     const st=authority();
     if(!st.writable||!interruptDialog)return;
     interruptInput.value='';interruptStatus.textContent='';
-    $('guideInterruptConfirm').disabled=false;
+    setInterruptBusy(false);
     if(!interruptDialog.open)interruptDialog.showModal();
     try{interruptInput.focus({preventScroll:true});}catch(_){}
   };
+  function interruptButtons(){return [$('guideInterruptCancel'),$('guideInterruptDirect'),$('guideInterruptConfirm')].filter(Boolean);}
+  function setInterruptBusy(value){
+    interruptBusy=value;
+    for(const btn of interruptButtons())btn.disabled=value;
+  }
+  function interruptError(err){
+    const raw=String(err?.message||err||'');
+    return /host is not running|会议未运行/i.test(raw)?'会议未开始或已结束':raw;
+  }
   $('guideInterruptCancel').onclick=()=>{if(!interruptBusy)closeInterrupt();};
   interruptDialog?.addEventListener('close',()=>{interruptInput.value='';interruptStatus.textContent='';});
+  $('guideInterruptPresets')?.addEventListener('click',event=>{
+    const btn=event.target.closest?.('[data-interrupt-preset]');
+    if(!btn||interruptBusy)return;
+    interruptInput.value=btn.getAttribute('data-interrupt-preset')||'';
+    interruptStatus.textContent='';
+    interruptInput.focus({preventScroll:true});
+  });
   interruptInput?.addEventListener('keydown',event=>{
     if(event.isComposing||event.keyCode===229)return;
     if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();void submitInterrupt();}
   });
+  async function interruptOnly(){
+    if(interruptBusy)return;
+    const st=authority();
+    if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
+    setInterruptBusy(true);
+    interruptStatus.textContent='正在打断当前播报…';
+    try{
+      await KunyuRehearsal.post('/api/host/interrupt',{});
+      closeInterrupt();
+      note('已打断当前播报','stage');
+    }catch(err){
+      interruptStatus.textContent='打断未生效：'+interruptError(err);
+    }finally{setInterruptBusy(false);}
+  }
   async function submitInterrupt(){
     if(interruptBusy)return;
     const st=authority();
     if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
     const text=String(interruptInput.value||'').trim();
     if(!text){interruptStatus.textContent='请先输入要播报的台词';interruptInput.focus({preventScroll:true});return;}
-    interruptBusy=true;
-    const btn=$('guideInterruptConfirm');if(btn)btn.disabled=true;
+    setInterruptBusy(true);
     interruptStatus.textContent='正在打断并播报…';
     try{
-      try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below is the authoritative stop */} 
+      try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below also stops */}
       await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
       closeInterrupt();
       note('已打断当前播报并发送新台词','stage');
     }catch(err){
-      const raw=String(err?.message||err||'');
-      interruptStatus.textContent='打断输入未生效：'+(/host is not running|会议未运行/i.test(raw)?'会议未开始或已结束':raw);
-    }finally{interruptBusy=false;if(btn)btn.disabled=false;}
+      interruptStatus.textContent='打断输入未生效：'+interruptError(err);
+    }finally{setInterruptBusy(false);}
   }
+  $('guideInterruptDirect').onclick=()=>void interruptOnly();
   $('guideInterruptConfirm').onclick=()=>void submitInterrupt();
   $('guideAudioOnly').onclick=()=>{
     const cue=currentCue();
