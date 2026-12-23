@@ -175,7 +175,7 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 #guideDetails[open] summary::before{transform:rotate(45deg)}
 #guideDetails summary:hover{color:var(--kt-text-1)}
 #guideDetails p{margin:0 0 12px;font-size:var(--kt-fs-body);line-height:1.7;white-space:pre-wrap}
-#guideDetailScript,#guideFullTitle{padding:12px 14px;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
+#guideFullTitle{padding:12px 14px;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
   background:var(--kt-surface-2);color:var(--kt-text-2);max-height:10em;overflow:auto}
 #guideMaterial,#guideAudioState{color:var(--kt-text-3);font-size:var(--kt-fs-meta)}
 #guideMaterial:empty{display:none}

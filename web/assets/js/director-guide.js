@@ -30,7 +30,7 @@
         '<textarea id="guideScriptAiSuggestion" rows="4" maxlength="400"></textarea></label><p id="guideScriptAiStatus" role="status"></p>'+
         '<div id="guideScriptAiFooter"><button type="button" id="guideScriptAiCancel">放弃</button><button type="button" id="guideScriptAiAdopt" hidden>采用</button></div></div></div></div>'+
       '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
-      '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideDetailScript" hidden></p><p id="guideFullTitle" hidden></p><p id="guideMaterial"></p>'+
+      '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial" hidden></p>'+
         '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
         '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
         '<button type="button" id="guideRehearse">返回编辑</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideCueEdit">修改本环节</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
@@ -1802,7 +1802,6 @@
     syncCaption(s,liveSpeech,mode==='live'?captionIdentity(s,st,board):null);
     text('guideDetailTitle','更多操作');
     syncScriptControls(mode,cue);
-    show('guideMaterial',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
     show('guideCueEdit',mode==='live'&&board?.aligned&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled);
     text('guideCueEdit',$('edit').dataset.cueMode==='draft'?'继续修改本环节':'修改本环节');
@@ -1821,11 +1820,9 @@
     if($('guideScript').textContent!==script)$('guideScript').scrollTop=0;
     text('guideScript',script);
     $('guideScript').classList.toggle('is-empty',!!cue&&!hasScript);
-    const detailScript=(mode==='ready'||mode==='live')?cue?.content?.trim()||'':'';
-    show('guideDetailScript',!!detailScript);
-    text('guideDetailScript',detailScript);
-    text('guideMaterial',cue?.deck?'PPT：'+cue.deck.title+' · 第 '+deckPageOf(cue)+' 页':
-      (mode==='live'||cue?.kind==='fixed')?'数字人主持画面':cue?'标题卡':'');
+    const deckLine=cue?.deck?'PPT：'+cue.deck.title+' · 第 '+deckPageOf(cue)+' 页':'';
+    show('guideMaterial',mode!=='ended'&&!!deckLine);
+    text('guideMaterial',deckLine);
     const chosen=preparedHost()?.voice||'zh_meet_f01';
     if(voice!==chosen){if(!sampleScreen)stopSample();voice=chosen;}
     const sampleAllowed=false;
