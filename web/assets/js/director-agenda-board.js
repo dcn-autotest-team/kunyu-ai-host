@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const KINDS = {fixed: '数字人主持', human: '嘉宾发言', break: '茶歇', qa: '受控问答', buffer: '机动'};
-  const POLL_MS = 4000;
+  const POLL_MS = 2000;
   const LIVE = ['discussing', 'closing'];
   const REVIEWED_NOTICE = '主持进度已同步，可以继续下一步。';
 
@@ -451,7 +451,7 @@
       }
       const request = intent();
       if (!request || !canWrite() || !opts.advance || performance.now()<unlockAt){render();return;}
-      unlockAt=performance.now()+500;
+      unlockAt=performance.now()+120;
       advancing = true; problem = ''; pendingFollow=null;
       rejected=null;remember(request);
       render();
@@ -474,7 +474,7 @@
         try{await currentBoard?.poll();}
         finally{
           advancing=false;
-          unlockAt=Math.max(unlockAt,performance.now()+300);
+          unlockAt=Math.max(unlockAt,performance.now()+80);
           currentBoard?.render();
           currentBoard?.paintOutput?.();
         }

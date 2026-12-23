@@ -53,7 +53,7 @@
     const RENEW_MS = 60000;
     const PRE_MEETING_RENEW_MS = 10000;
     const RENEW_TICK_MS = 10000;
-    const POLL_MS = 3000;
+    const POLL_MS = 2000;
 
     const listeners = {state: null, status: null};
     let token = '';
