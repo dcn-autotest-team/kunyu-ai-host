@@ -1133,7 +1133,7 @@
   function action(s,st,board,cue,next,mode,voice){
     if(mode==='ended')return board?.minutes?['minutes','查看本场纪要','']:
       ['check','刷新本场纪要','正在等待纪要生成。'];
-    if(foreignLiveMeeting())return ['blocked','已有会议进行中','另一场会议正在进行，请先结束它再开始本场。'];
+    if(foreignLiveMeeting())return ['home','返回主页','另一场会议正在进行，请先结束它再开始本场。'];
     if(openGuard&&opened)return ['wait','正在同步本场会议…','已确认开场，正在载入本场环节。'];
     if(openGuard)return replacement?['switch','确认当前会议','场次已切换。先确认当前会议，不会自动开场。']:
       ['review','核对开会结果','上次开会请求未核实。只查询，不重复开始。'];
@@ -1661,7 +1661,7 @@
     text('guideStatus',displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint));
     show('guideNext',active!=='minutes');
     show('guideOpeningSkip',active==='openingSample'&&!busy);
-    show('guideHome',mode==='ended'||foreign);
+    show('guideHome',mode==='ended');
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
@@ -1949,6 +1949,7 @@
       return;
     }
     if(active==='start')return start();
+    if(active==='home'){location.assign('./index.html');return;}
     if(active==='edit')return $('guideEdit').click();
     if(active==='retry')return syncCompact();
     if(active==='compare')return reviewCompact();

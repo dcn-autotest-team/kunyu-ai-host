@@ -50,6 +50,16 @@
     return core.exportPlan(cues);
   }
 
+  function adoptPlan(core, source) {
+    if (!core || typeof core.importPlan !== 'function' || typeof core.exportPlan !== 'function')
+      throw new Error('缺少节目单解析');
+    const parsed = core.importPlan(typeof source === 'string' ? source : JSON.stringify(source));
+    if (!Array.isArray(parsed) || !parsed.length) throw new Error('节目单为空');
+    return core.exportPlan(parsed.map((cue, index) => Object.assign({}, cue, {
+      id: String(cue && cue.id || ('cue-' + String(index + 1))),
+    })));
+  }
+
   const workspaceKey = id => validId(id) ? WORKSPACE_PREFIX + id : '';
   const mirrorKey = id => validId(id) ? MIRROR_PREFIX + id : '';
   const blankSnapshot = (id, plan) => ({
@@ -93,7 +103,7 @@
     const safe = stores || {};
     const opts = options || {};
     const id = newId(opts.now, opts.random);
-    const plan = freshPlan(opts.core);
+    const plan = opts.plan ? adoptPlan(opts.core, opts.plan) : freshPlan(opts.core);
     const value = blankSnapshot(id, plan);
     // Old tab state is cleared before the new session page is opened; the new
     // session itself is written only under its own scoped workspace key.
@@ -109,7 +119,7 @@
 
   return Object.freeze({
     WORKSPACE_PREFIX, MIRROR_PREFIX, LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS,
-    validId, newId, freshPlan, workspaceKey, mirrorKey, blankSnapshot,
+    validId, newId, freshPlan, adoptPlan, workspaceKey, mirrorKey, blankSnapshot,
     readWorkspace, writeWorkspace, clearLegacySession, startNew,
   });
 }));
