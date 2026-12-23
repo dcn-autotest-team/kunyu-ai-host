@@ -83,6 +83,7 @@ class FakeBackend:
         self.rev = 10
         self.lease = None
         self.lease_seq = 0
+        self.honor_ttl = False
         self.live = False
         self.done = False
         self.agenda = []
@@ -109,6 +110,16 @@ class FakeBackend:
 
     def now_ms(self):
         return int(time.time() * 1000)
+
+    def lease_ttl_ms(self, body):
+        if not self.honor_ttl:
+            return 300000
+        raw = (body.get('args') or {}).get('ttl_sec')
+        try:
+            ttl = float(raw)
+        except (TypeError, ValueError):
+            ttl = 300
+        return max(100, min(300000, int(ttl * 1000)))
 
     def lease_view(self):
         if not self.lease:
@@ -246,14 +257,18 @@ def build_app(backend):
                 backend.lease_seq += 1
                 backend.lease = {'id': f'lease-{backend.lease_seq}', 'actor': body.get('actor') or 'director',
                                  'control_run': f'run-{backend.lease_seq}',
-                                 'expires_at': backend.now_ms() + 300000}
+                                 'expires_at': backend.now_ms() + backend.lease_ttl_ms(body)}
                 backend.rev += 1
+            elif backend.lease.get('actor') == (body.get('actor') or 'director'):
+                backend.lease['expires_at'] = backend.now_ms() + backend.lease_ttl_ms(body)
             data = {'state': backend.state(), 'lease_id': backend.lease['id'],
                     'degraded': False, 'ack': {'acked': True}}
             return ok(data)
         if action in ('lease_renew', 'lease_release'):
             if action == 'lease_release':
                 backend.lease = None
+            elif backend.lease:
+                backend.lease['expires_at'] = backend.now_ms() + backend.lease_ttl_ms(body)
             data = {'state': backend.state(), 'lease_id': backend.lease['id'] if backend.lease else '',
                     'degraded': False, 'ack': {'acked': True}}
             return ok(data)

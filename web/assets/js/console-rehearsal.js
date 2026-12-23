@@ -48,6 +48,7 @@
     const ACTOR_KEY = 'kunyu_show_actor_v1';
     // 与 console.js 一致：会议中租约要覆盖浏览器对后台页定时器的节流。
     // 会议开始前用短租约，遗留标签页最多 30s 就释放播控。
+    // 续约间隔必须明显小于各自 TTL；会议开始时立即把短租约升级成长租约。
     const LEASE_TTL_SEC = 300;
     const PRE_MEETING_LEASE_TTL_SEC = 30;
     const RENEW_MS = 60000;
@@ -241,6 +242,9 @@
             else { leaseId = remembered.id; leaseRun = remembered.run; savedLease = null; }
         }
         continuityPending = false;
+        // 会议开始/阶段切换后立即核对：会前 30s 短租约不能等 60s 的长间隔再续，
+        // 否则租约在续约前过期，页面被动变只读，在途改词播报也会误报环节已变化。
+        renewLease(true);
         try {
             listeners.state?.(state);
         } catch (e) {
@@ -511,6 +515,37 @@
         return meetingRunning() ? LEASE_TTL_SEC : PRE_MEETING_LEASE_TTL_SEC;
     }
 
+    function leaseRemainingMs() {
+        const lease = state?.lease;
+        if (!lease) return null;
+        const until = leaseDeadlines.get(lease);
+        if (until !== undefined) return until - tick();
+        const expires = Number(lease.expires_at);
+        return Number.isFinite(expires) ? expires - Date.now() : null;
+    }
+
+    function renewDue(onlyShort) {
+        const interval = meetingRunning() ? RENEW_MS : PRE_MEETING_RENEW_MS;
+        if (!onlyShort && Date.now() - lastRenewAt >= interval) return true;
+        const remaining = leaseRemainingMs();
+        // 会前拿到的短租约只剩十几秒，开会后必须先升级 TTL，而不是干等 RENEW_MS。
+        return remaining !== null && remaining <= leaseTtlSec() * 1000 - interval;
+    }
+
+    function renewLease(onlyShort = false) {
+        // A background director still owns the room while a meeting is
+        // running. Never acquire or resume here. Before a meeting starts
+        // a hidden/forgotten tab must let its short lease expire instead
+        // of blocking a new console forever. The server rejects expired
+        // leases and any intervening handoff.
+        if (departed || !status().writable || pending) return false;
+        if (document.hidden && !meetingRunning()) return false;
+        if (!renewDue(onlyShort)) return false;
+        lastRenewAt = Date.now();
+        command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
+        return true;
+    }
+
     function acquire() {
         return command('lease_acquire', {ttl_sec: leaseTtlSec()});
     }
@@ -653,19 +688,7 @@
         clearInterval(pollTimer);
         pollTimer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL_MS);
         clearInterval(renewTimer);
-        renewTimer = setInterval(() => {
-            // A background director still owns the room while a meeting is
-            // running. Never acquire or resume here. Before a meeting starts
-            // a hidden/forgotten tab must let its short lease expire instead
-            // of blocking a new console forever. The server rejects expired
-            // leases and any intervening handoff.
-            if (departed || !status().writable || pending) return;
-            if (document.hidden && !meetingRunning()) return;
-            const interval = meetingRunning() ? RENEW_MS : PRE_MEETING_RENEW_MS;
-            if (Date.now() - lastRenewAt < interval) return;
-            lastRenewAt = Date.now();
-            command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
-        }, RENEW_TICK_MS);
+        renewTimer = setInterval(renewLease, RENEW_TICK_MS);
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) return;
             // 回到前台后先取权威状态；仍持有可写租约就立即续约，不等下一个 tick。
