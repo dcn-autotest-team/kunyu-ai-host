@@ -10,7 +10,17 @@
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div></div>'+
-    '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
+    '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
+    '<section id="guideEndSummary" class="dg-end-summary" aria-label="会后摘要" hidden>'+
+      '<div class="dg-end-top"><div class="dg-end-name-wrap"><span class="dg-end-kicker">会议名称</span><strong id="guideEndName"></strong></div>'+
+        '<p id="guideEndState" class="dg-end-state" role="status"><span class="dg-end-dot" aria-hidden="true"></span><span id="guideEndStateText"></span></p></div>'+
+      '<dl class="dg-end-facts">'+
+        '<div class="dg-end-fact" id="guideEndRangeWrap"><dt>时间</dt><dd id="guideEndRange"></dd></div>'+
+        '<div class="dg-end-fact" id="guideEndDurationWrap"><dt>总时长</dt><dd id="guideEndDuration"></dd></div>'+
+        '<div class="dg-end-fact" id="guideEndAgendaWrap"><dt>议程</dt><dd id="guideEndAgenda"></dd></div>'+
+      '</dl>'+
+      '<div id="guideEndActions" class="dg-end-actions" hidden><button type="button" id="guideCopyMinutes" hidden>复制纪要链接</button></div>'+
+    '</section>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
         '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button>'+
@@ -115,7 +125,8 @@
   const ACQUIRE_RETRY_LIMIT=3;
   let proofTimer=0,proofBusy=false;
   let surfaceExpanded=false;
-  let timingState=null,timingTimer=0,agendaRenderedKey='';
+  let timingState=null,timingTimer=0,agendaRenderedKey='',endCopyTimer=0;
+  let endedStateAt=0,endedStatePending=false;
   function clockText(seconds,hours=false){
     const n=Math.max(0,Math.floor(seconds)),h=Math.floor(n/3600),m=Math.floor((n%3600)/60),s=n%60;
     return h>0?h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'):
@@ -242,6 +253,57 @@
   const selected=()=>!!rundownId&&acceptedCues===cues&&!rundownProblem;
   const playable=()=>cues.filter(c=>Number(c.minutes)>0);
   const title=cue=>cue?.title||'未命名环节';
+  const asMeetingMs=value=>{const n=Number(value);return Number.isFinite(n)&&n>0?(n<1e12?n*1000:n):0;};
+  const pad2=n=>String(n).padStart(2,'0');
+  const dayKey=ms=>{const d=new Date(ms);return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());};
+  const endClockText=ms=>{const d=new Date(ms);return pad2(d.getHours())+':'+pad2(d.getMinutes());};
+  function endRangeText(start,end){
+    if(!start||!end||end<start)return '';
+    if(dayKey(start)===dayKey(end))return endClockText(start)+' – '+endClockText(end);
+    const day=ms=>dayKey(ms).slice(5).replace('-','/');
+    return day(start)+' '+endClockText(start)+' – '+day(end)+' '+endClockText(end);
+  }
+  function endDurationText(start,end){
+    if(!start||!end||end<start)return '';
+    const sec=Math.round((end-start)/1000);
+    if(sec<60)return sec+' 秒';
+    const min=Math.floor(sec/60);
+    if(min<60)return min+' 分钟';
+    const h=Math.floor(min/60),m=min%60;
+    return h+' 小时'+(m?' '+m+' 分钟':'');
+  }
+  function refreshEndedState(s){
+    if(s?.meeting?.state==='closed'&&s.meeting?.ended_at)return;
+    if(endedStatePending||performance.now()-endedStateAt<1500)return;
+    if(typeof KunyuRehearsal?.freshState!=='function')return;
+    endedStatePending=true;endedStateAt=performance.now();
+    let request;
+    try{request=KunyuRehearsal.freshState();}catch(_){request=null;}
+    Promise.resolve(request).catch(()=>{}).finally(()=>{endedStatePending=false;sync();});
+  }
+  function paintEndSummary(mode,s,board,list){
+    if(mode!=='ended'){show('guideEndSummary',false);show('guideEndBadge',false);return;}
+    refreshEndedState(s);
+    const started=asMeetingMs(s?.meeting?.started_at),ended=asMeetingMs(s?.meeting?.ended_at);
+    const planTitle=String(window.KunyuRehearsalPlan?.titleFor?.(rundownId)||'').trim();
+    const meetingTitle=String(s?.meeting?.title||'').trim();
+    const range=endRangeText(started,ended),duration=endDurationText(started,ended);
+    const hasMinutes=!!board?.minutes;
+    const rehearsal=!!(s?.meeting?.rehearsal||s?.meeting?.mode==='rehearsal'||s?.meeting?.kind==='rehearsal');
+    text('guideEndName',planTitle||meetingTitle||'本场会议');
+    text('guideEndRange',range);show('guideEndRangeWrap',!!range);
+    text('guideEndDuration',duration);show('guideEndDurationWrap',!!duration);
+    text('guideEndAgenda',list.length?list.length+' 项':'');show('guideEndAgendaWrap',!!list.length);
+    const stateNode=$('guideEndState');
+    if(stateNode)stateNode.dataset.tone=hasMinutes?'ready':'pending';
+    text('guideEndStateText',hasMinutes?'本场纪要已生成，可查看或复制链接':'纪要整理中，完成后可在会议纪要查看');
+    show('guideEndSummary',true);
+    show('guideEndBadge',rehearsal);
+    show('guideEndActions',true);
+    show('guideCopyMinutes',hasMinutes);
+    const copy=$('guideCopyMinutes');
+    if(copy&&!copy.dataset.label)copy.dataset.label=copy.textContent;
+  }
   const checkKey='kunyu.simple-opening.v1';
   try{
     const saved=JSON.parse(sessionStorage.getItem(checkKey)||'null');
@@ -2078,7 +2140,7 @@
     if(sample&&(full||s.meeting?.running||(sampleScreen?mode!=='ready'||$('localStage')!==sampleScreen:mode!=='local')))stopSample();
     const modeLabel=phaseNow==='live-conflict'?'当前会议进行中':
       mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'演练中';
-    const tools=full?fullNav:$('guideModeTools');
+    const tools=full?fullNav:(mode==='ended'?$('guideEndActions'):$('guideModeTools'));
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
     // 返回按钮写的是它真正回到的那张卡的标题，不再新造页面名。
@@ -2131,7 +2193,8 @@
       next&&clipped('guideFollowingName')?'下一项：'+title(next)+owner(next):''].filter(Boolean);
     show('guideFullTitle',mode!=='ended'&&!!fullTitles.length);
     text('guideFullTitle',fullTitles.join('\n'));
-    show('guideDetails',true);
+    paintEndSummary(mode,s,board,list);
+    show('guideDetails',mode!=='ended');
     previewSurface(mode,cue,s,!mounted&&picture);
     if(surfaceExpanded&&(full||mode==='ended'||$('guideSurface').hidden))setSurfaceExpanded(false);
     const canPreview=false;
@@ -2283,6 +2346,25 @@
   $('guideMinutes').onclick=event=>{
     const href=agendaBoard?.guideView?.().minutes;
     if(full||phase!=='ended'||!href||new URL(href,location.href).href!==$('guideMinutes').href)event.preventDefault();
+  };
+  $('guideCopyMinutes').onclick=async()=>{
+    const href=agendaBoard?.guideView?.().minutes||$('guideMinutes').getAttribute('href');
+    if(!href)return;
+    const url=new URL(href,location.href).href;
+    let ok=false;
+    try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);ok=true;}}catch(_){}
+    if(!ok){
+      try{
+        const field=document.createElement('textarea');
+        field.value=url;field.setAttribute('readonly','');field.style.position='fixed';field.style.opacity='0';
+        document.body.append(field);field.select();ok=document.execCommand('copy');field.remove();
+      }catch(_){ok=false;}
+    }
+    const btn=$('guideCopyMinutes');
+    if(!btn)return;
+    btn.textContent=ok?'已复制链接':'请手动复制地址栏';
+    clearTimeout(endCopyTimer);
+    endCopyTimer=setTimeout(()=>{if(btn.isConnected)btn.textContent=btn.dataset.label||'复制纪要链接';},1800);
   };
   async function readOnly(continueRead=()=>true,force=false){
     // 只读状态核对：三路并行 + 上限 3s，避免某个只读请求卡住把按钮长期锁在“请稍候”。

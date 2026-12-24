@@ -94,7 +94,10 @@ class Show:
                        output_local_muted=self.output_muted,
                        viewport=dict(visible=True, width=1920, height=1080), applied_revision=self.rev),
             meeting=dict(running=active, state='discussing' if active else 'closed' if self.done else 'idle',
-                         instance_id='qa-instance', meeting_key=MEETING if self.live else ''),
+                         instance_id='qa-instance', meeting_key=MEETING if self.live else '',
+                         title='季度经营复盘' if self.done else None,
+                         started_at=1700000000000 if self.done else None,
+                         ended_at=1700002520000 if self.done else None),
             avatar=dict(desired='connected' if online else 'disconnected', conn='connected' if online else 'idle',
                         sessionid='qa-stage' if online else None,
                         video=dict(presented=online, width=1280, height=720, last_frame_age_ms=100)))
@@ -2357,6 +2360,58 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#directorPhaseClock')).to_be_hidden()
             self.assertEqual(show.writes, [('POST', ADVANCE, '')] * 2 + [('POST', END, '')])
         await self.matrix(live, owner='me', live=True)
+
+    async def test_ended_page_summary_quick_actions_and_text_home(self):
+        show=Show(owner='me', live=True, saved=True, fault='healthy')
+        show.index=len(ACTIVE)-1
+        try:
+            page=await show.open(self.browser,(1440,900),entry=DEFAULT_ENTRY)
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
+            await expect(page.locator('#guideNext')).to_have_text('结束会议')
+            await show.click('#guideNext','结束会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#guideEndSummary')).to_be_visible()
+            await expect(page.locator('#guideEndName')).to_have_text('季度经营复盘')
+            await expect(page.locator('#guideEndRange')).to_contain_text('–')
+            await expect(page.locator('#guideEndDuration')).to_have_text('42 分钟')
+            await expect(page.locator('#guideEndAgenda')).to_have_text('3 项')
+            await expect(page.locator('#guideEndStateText')).to_contain_text('本场纪要已生成')
+            await expect(page.locator('#guideDetails')).to_be_hidden()
+            await expect(page.locator('#guideCopyMinutes')).to_be_visible()
+            await expect(page.locator('#guideAdvanced')).to_be_visible()
+            self.assertTrue(await page.locator('#guideAdvanced').evaluate('b=>!!b.closest("#guideEndActions")'))
+            await expect(page.locator('#guideHome')).to_be_visible()
+            style=await page.evaluate("""() => {
+              const home=document.querySelector('#guideHome'), homeStyle=getComputedStyle(home);
+              const minutes=document.querySelector('#guideMinutes');
+              return {border:homeStyle.borderTopWidth, bg:homeStyle.backgroundColor,
+                homeW:home.getBoundingClientRect().width, minutesW:minutes.getBoundingClientRect().width};
+            }""")
+            self.assertEqual(style['border'],'0px')
+            self.assertEqual(style['bg'],'rgba(0, 0, 0, 0)')
+            self.assertLess(style['homeW'],style['minutesW'])
+            await page.evaluate("""() => { window.__copied=''; Object.defineProperty(navigator,'clipboard',
+              {value:{writeText:async t=>{window.__copied=t}},configurable:true}); }""")
+            await page.locator('#guideCopyMinutes').click()
+            self.assertIn('minutes.html?file=qa-minutes.md',
+                          await page.evaluate('window.__copied'))
+            await expect(page.locator('#guideCopyMinutes')).to_have_text('已复制链接')
+            await page.set_viewport_size({'width':390,'height':844})
+            await page.wait_for_timeout(200)
+            mobile=await page.evaluate("""() => {
+              const footer=getComputedStyle(document.querySelector('#directorGuide .dg-footer'));
+              const home=document.querySelector('#guideHome').getBoundingClientRect();
+              const minutes=document.querySelector('#guideMinutes').getBoundingClientRect();
+              return {dir:footer.flexDirection, homeTop:home.top, minutesTop:minutes.top,
+                overflow:document.documentElement.scrollWidth-innerWidth};
+            }""")
+            self.assertEqual(mobile['dir'],'column')
+            self.assertGreater(mobile['homeTop'],mobile['minutesTop'])
+            self.assertLessEqual(mobile['overflow'],1)
+            self.assertEqual(show.errors,[])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show,'context'): await show.context.close()
 
     async def test_no_replay_after_uncertain_ack_and_refresh(self):
         async def verify(show, page):
