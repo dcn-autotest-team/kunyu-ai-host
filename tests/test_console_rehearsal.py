@@ -91,6 +91,16 @@ class StaticContract(unittest.TestCase):
         self.assertNotIn("强制切换（会中断画面）", html)
         self.assertIn("avatar_id:target.id,force:false", html)
 
+    def test_voice_reminder_text_limit_uses_unicode_code_points(self):
+        """#918: 提醒框不能挂 UTF-16 maxlength，计数/截断按 Unicode 码点与后端 320 对齐。"""
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        tag = re.search(r'<textarea id="stageAudioText"[^>]*>', html)
+        self.assertIsNotNone(tag)
+        self.assertNotIn("maxlength", tag.group(0))
+        self.assertIn("function noticeLength(value){return Array.from(", html)
+        self.assertIn("noticeCount.textContent=noticeLength(noticeText.value)", html)
+        self.assertIn("enforceNoticeLimit();", html)
+
     def test_speak_fallback_requires_live_meeting_not_asr_running(self):
         html = (WEB / "console-next.html").read_text(encoding="utf-8")
         # 舞台页没声明会话时不能无条件退回 /api/host/speak：会议没开时
@@ -1584,6 +1594,104 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 全程没有借数字人会话播报，也没有清空/切换节目画面。
         self.assertEqual(self.avatar.spoken, [])
         self.assertFalse(any(c["action"] == "say_text" for c in self.commands))
+        self.assertEqual(self.errors, [])
+
+    async def test_voice_reminder_text_counts_unicode_code_points(self):
+        """#918: 320 字按 Unicode 码点计数/截断；emoji 不再按 UTF-16 双倍计数。"""
+        import io
+        import wave
+        from unittest.mock import AsyncMock, patch
+
+        from server import programme_routes
+
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "none"))
+            w.writeframes(b"\x05\x01" * 800)
+        wav_bytes = out.getvalue()
+
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator("#stageAudioNotice").click()
+        dialog = self.page.locator("#stageAudioDialog")
+        await dialog.wait_for(state="visible")
+        ta = self.page.locator("#stageAudioText")
+        count = self.page.locator("#stageAudioCount")
+        self.assertIsNone(await ta.get_attribute("maxlength"))
+
+        async def snapshot():
+            return await ta.evaluate("""t => {
+              let well = null; try { well = t.value.isWellFormed(); } catch (_) {}
+              return {len: t.value.length, cp: [...t.value].length, well};
+            }""")
+
+        # 161 个 emoji 必须完整保留并显示 161 / 320（旧实现会截成 160 个、显示 320 / 320）。
+        await ta.click()
+        await self.page.keyboard.press("Control+a")
+        await self.page.keyboard.insert_text("😀" * 161)
+        await expect(ta).to_have_value("😀" * 161)
+        await expect(count).to_have_text("161 / 320")
+        self.assertEqual((await snapshot())["cp"], 161)
+        await expect(self.page.locator("#stageAudioSend")).to_be_enabled()
+
+        # 320 个 emoji 可发送；后端 320 码点上限接受，舞台字幕拿到完整原文。
+        with patch.object(programme_routes, "_synth_wav",
+                          new=AsyncMock(return_value=(wav_bytes, "a.wav", "audio/wav"))):
+            await ta.fill("😀" * 320)
+            await expect(ta).to_have_value("😀" * 320)
+            await expect(count).to_have_text("320 / 320")
+            await self.page.locator("#stageAudioSend").click()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 8
+            while not any(c["action"] == "stage_audio_play" for c in self.commands):
+                if loop.time() > deadline:
+                    self.fail("320 个 emoji 提醒没有下发 stage_audio_play；status=%r"
+                              % (await self.page.locator("#stageAudioStatus").inner_text()))
+                await asyncio.sleep(0.05)
+            await self.wait_text("#stageAudioStatus", "大屏已开始播音")
+            play = next(c for c in self.commands if c["action"] == "stage_audio_play")
+            self.assertEqual(play["args"].get("text"), "😀" * 320)
+        await self.page.locator("#stageAudioStop").click()
+        deadline = loop.time() + 8
+        while not any(c["action"] == "stage_audio_stop" for c in self.commands):
+            if loop.time() > deadline:
+                self.fail("停止提醒没有下发 stage_audio_stop；status=%r"
+                          % (await self.page.locator("#stageAudioStatus").inner_text()))
+            await asyncio.sleep(0.05)
+        await self.wait_text("#stageAudioStatus", "已停止语音提醒")
+
+        # 321 个 emoji 被一致限制在 320 码点，且不拆开代理对。
+        await ta.fill("😀" * 321)
+        await expect(ta).to_have_value("😀" * 320)
+        await expect(count).to_have_text("320 / 320")
+        snap = await snapshot()
+        self.assertEqual((snap["cp"], snap["len"], snap["well"]), (320, 640, True))
+        await ta.click()
+        await self.page.keyboard.press("Control+End")
+        await self.page.keyboard.insert_text("😀")
+        await expect(ta).to_have_value("😀" * 320)
+        await expect(count).to_have_text("320 / 320")
+
+        # 纯中文 320 / 321 与旧行为一致。
+        await ta.fill("字" * 320)
+        await expect(ta).to_have_value("字" * 320)
+        await expect(count).to_have_text("320 / 320")
+        await ta.click()
+        await self.page.keyboard.press("Control+End")
+        await self.page.keyboard.insert_text("多")
+        await expect(ta).to_have_value("字" * 320)
+        await expect(count).to_have_text("320 / 320")
+
+        # 混合 emoji/中文：320 码点（480 UTF-16 单元）可用；322 码点安全截到 320。
+        await ta.fill("😀中" * 160)
+        await expect(ta).to_have_value("😀中" * 160)
+        await expect(count).to_have_text("320 / 320")
+        await ta.fill("😀中" * 161)
+        await expect(ta).to_have_value("😀中" * 160)
+        await expect(count).to_have_text("320 / 320")
+        snap = await snapshot()
+        self.assertEqual((snap["cp"], snap["len"], snap["well"]), (320, 480, True))
         self.assertEqual(self.errors, [])
 
     async def test_voice_reminder_quick_wav_cancels_warming_without_409(self):

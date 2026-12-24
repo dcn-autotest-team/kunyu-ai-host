@@ -187,6 +187,47 @@ class StageAudioTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(m["type"],"state")
         self.assertGreater(m["data"]["lease"]["expires_at"],initial["expires_at"])
 
+    async def test_text_limit_counts_unicode_code_points(self):
+        """#918: 320 字上限按 Unicode 码点（与前端计数一致），320 个 emoji 可用、321 个被拒。"""
+        emoji320 = "😀" * 320
+        with patch.object(programme_routes, "_synth_wav",
+                          new=AsyncMock(return_value=(wav(), "a", "audio/wav"))) as synth:
+            pending = asyncio.create_task(self.client.post(
+                "/api/show/stage-audio", headers=self.headers(), json={"text": emoji320}))
+            play = await self.receive("stage_audio_play")
+            self.assertEqual(play["args"].get("text"), emoji320)
+            await self.ack(play, {"started": True})
+            res = await pending
+            self.assertEqual(res.status, 200)
+            self.assertEqual((await res.json())["data"], {"started": True})
+            self.assertEqual(synth.await_args.args[1], emoji320)
+            stop = asyncio.create_task(self.client.post(
+                "/api/show/stage-audio/stop", headers=self.headers()))
+            stopped = await self.receive("stage_audio_stop")
+            await self.ack(stopped, {"stopped": True})
+            self.assertEqual((await stop).status, 200)
+
+            for text in ("😀" * 321, "字" * 321):
+                res = await self.client.post(
+                    "/api/show/stage-audio", headers=self.headers(), json={"text": text})
+                self.assertEqual(res.status, 400)
+                body = await res.json()
+                self.assertEqual(body["code"], "invalid")
+                self.assertEqual(body["message"], "请输入 1 至 320 字的提醒。")
+                self.assertEqual(synth.await_count, 1)
+                cancelled = await self.receive("stage_audio_stop")
+                await self.ack(cancelled, {"stopped": True})
+
+            zh320 = "字" * 320
+            pending = asyncio.create_task(self.client.post(
+                "/api/show/stage-audio", headers=self.headers(), json={"text": zh320}))
+            play = await self.receive("stage_audio_play")
+            self.assertEqual(play["args"].get("text"), zh320)
+            await self.ack(play, {"started": True})
+            res = await pending
+            self.assertEqual(res.status, 200)
+            self.assertEqual(synth.await_args.args[1], zh320)
+
     async def test_full_admission_ledger_does_not_block_stop(self):
         lane = self.bridge.stage_audio
         for i in range(512):
