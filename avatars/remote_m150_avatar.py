@@ -483,6 +483,10 @@ class RemoteMuseAvatar(BaseAvatar):
                 return False
             # An idle/held image is not the first speech frame.
             self._last_video_frame = frame
+            # Audio-only clips never enter the render video path, but idle/held
+            # frames are the actual stage picture: they must teach the recorder
+            # the frame size and be part of any recording (#874).
+            self.record_video_data(frame)
             self._af_last_idle_at = now
             self._af_next_push_at = max(now + AF_SLICE_WAIT,
                                         self._af_next_push_at + VIDEO_STEP_SEC)

@@ -535,6 +535,14 @@ class AudioOnlyVideoContinuityTest(unittest.TestCase):
     def test_legacy_loop_keeps_video_alive_during_audio_only_line(self):
         self._run_loop("_render_legacy_loop")
 
+    def test_stall_frame_records_picture_and_teaches_frame_size(self):
+        av = _make()
+        frame = np.full((12, 16, 3), 7, dtype=np.uint8)
+        av._idle_frame = frame
+        self.assertTrue(av._push_stall_video_frame(now=1.0))
+        self.assertEqual((av.width, av.height), (16, 12))
+        self.assertIs(av._record_last_frame, frame)
+
 
 class FirstChunkRetryTest(unittest.TestCase):
     def _drain(self, av):
