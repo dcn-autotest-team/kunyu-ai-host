@@ -52,7 +52,7 @@ BLOCK_MEDIA = """(() => {
 class Show:
     def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None, rollback=False,
                  acquire_fault=None, render=None, takeover_fault=None, rotate_takeover_lease=False,
-                 return_enabled=False):
+                 return_enabled=False, voice_reason=''):
         self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
         self.render = render
         self.rollback = rollback
@@ -74,7 +74,7 @@ class Show:
         self.host_speaks=[]
         self.warm_count=0
         self.warmed_lines = []
-        self.voice_reason=''
+        self.voice_reason=voice_reason
         self.custom=custom
         self.plan_version=2
         self.plan_saves=[]
@@ -1559,6 +1559,37 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(390, 844), (1440, 900)])
 
+    async def test_tts_service_unavailable_is_actionable_and_distinct_from_mismatch(self):
+        async def check(show, page):
+            primary = page.locator('#guideNext')
+            status = page.locator('#guideStatus')
+            # #922：音色库/TTS 不可达明确提示依赖故障与下一步，不误报主持设置。
+            await expect(primary).to_have_text('重试核对开场')
+            await expect(status).to_contain_text('语音合成（TTS）服务不可用')
+            await expect(status).to_contain_text('8002')
+            await expect(status).to_contain_text('服务监控')
+            await expect(status).not_to_contain_text('检查主持设置')
+            await expect(page.locator('#guideStage')).to_contain_text('观众画面：已确认')
+            self.assertEqual(show.writes, [])
+            # 真正的显式音色不一致仍走既有 host_changed 文案（#921 不回归）。
+            show.voice_reason = 'host_changed'
+            await show.click('#guideNext', '重试核对开场')
+            await expect(primary).to_have_text('开始会议')
+            await expect(primary).to_be_disabled()
+            await expect(status).to_contain_text('形象或音色')
+            self.assertEqual(show.writes, [])
+            # TTS 恢复后重新核对，开场预检回到可开会。
+            show.voice_reason = ''
+            show.rev += 1
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(primary).to_have_text('开始会议', timeout=8000)
+            await expect(primary).to_be_enabled()
+            await expect(status).not_to_contain_text('语音合成（TTS）服务不可用')
+            self.assertEqual(show.writes, [])
+        await self.matrix(check, owner='me', saved=True, fault='healthy',
+                          voice_reason='voice_service_unavailable',
+                          sizes=[(390, 844), (1366, 768)])
+
     async def test_render_degraded_ready_requires_voice_only_and_recovers(self):
         degraded = {"ok": False, "degraded": True, "audio_only": True,
                     "error": "render failed: Connection refused", "probe_healthy": False}
@@ -1574,6 +1605,8 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideStage')).to_have_text('人物画面：不可用（仅语音兜底）')
             await expect(page.locator('#guideNext')).to_have_text('仅语音继续')
             await expect(page.locator('#guideStatus')).to_contain_text('渲染服务不可用')
+            await expect(page.locator('#guideStatus')).not_to_contain_text('语音合成')
+            await expect(page.locator('#guideStatus')).not_to_contain_text('检查主持设置')
             await expect(page.locator('#guideNextHint')).to_contain_text('仅语音继续')
             self.assertEqual(show.writes, [])
             await show.click('#guideNext', '仅语音继续')

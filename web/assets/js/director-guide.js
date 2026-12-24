@@ -219,6 +219,8 @@
       detail:(short?'原因：'+short+'。':'')+'请检查渲染服务后重试；如继续，将只有声音，观众看不到数字人画面。'
     };
   }
+  // #922：TTS/音色服务不可达是依赖故障，不能误报成“主持设置音色不对”。
+  const TTS_UNAVAILABLE_COPY='语音合成（TTS）服务不可用，无法确认本场音色。请检查语音合成服务（8002/8004）是否运行，或到管理后台查看服务监控后重试。';
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
   let localAudioPlayed=false,openingSampleSkipped=false,openingSampleFailed=false;
@@ -1654,6 +1656,7 @@
               first_cue:'请核对第一项的内容和物料。',
               voice_restricted:'本场音色不能用于正式主持，请在主持设置中更换。',
               voice_unverified:'开场服务还不能确认本场音色，请检查主持设置。',
+              voice_service_unavailable:TTS_UNAVAILABLE_COPY,
               host_changed:'当前主持人或音色与节目单不同，请核对主持设置。',
               plan_changed:'节目单已更新，请核对本场版本。',
               meeting_changed:'可能已有会议在进行，请先核对当前会议。',
@@ -2057,6 +2060,7 @@
       if(openingProbe(expected))return ['wait','正在核对开场…','只核对节目单、画面和开会服务，不会开会。'];
       if(availabilityReason==='first_cue')return ['edit','编辑第一项','第一项需要是固定开场并填写台词。'];
       if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色，请稍后重试。'];
+      if(availabilityReason==='voice_service_unavailable')return ['availability','重试核对开场',TTS_UNAVAILABLE_COPY];
       if(availabilityReason==='voice_restricted')return ['blocked','开始会议','当前音色不能用于正式会议，请在「更多操作」打开完整编导台更换。'];
       if(availabilityReason==='host_changed')return ['blocked','开始会议','播出的主持人形象或音色与本场设置不一致，请在「更多操作」打开完整编导台核对。'];
       if(availabilityReason==='plan_changed')return ['edit','核对本场节目单','未确认本机稿已同步，暂不能开会。'];
@@ -2568,7 +2572,7 @@
     const statusText=displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint);
     text('guideStatus',statusText);
     const warning=!busy&&!!statusText&&(active==='edit'||active==='blocked'||active==='retry'||active==='compare'||
-      /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先|渲染服务不可用|仅语音)/.test(statusText));
+      /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先|渲染服务不可用|仅语音|语音合成（TTS）服务不可用)/.test(statusText));
     if(warning)$('guideStatus').dataset.tone='warn';else delete $('guideStatus').dataset.tone;
     const nextHint=active==='board'&&board?.action==='advance'?'下一步会先打开确认，确认后才切换观众画面':
       active==='board'&&board?.action==='finish'?'结束前会再确认一次':
@@ -2829,7 +2833,8 @@
     if(openGuard!==guard)return;
     if(data?.state==='declined'){
       protect(null);resetOpeningProbe();
-      recovery=data.reason==='plan_changed'?'节目单已变化，请重新核对。':'还没开始，可以放心修改。';
+      recovery=data.reason==='plan_changed'?'节目单已变化，请重新核对。':
+        data.reason==='voice_service_unavailable'?TTS_UNAVAILABLE_COPY+' 本次未开会。':'还没开始，可以放心修改。';
     }else if(data?.state==='changed'){replacement=true;recovery='原开场回执已不属于当前场次。';}
     else if(data?.state==='unknown'){
       replacement=true;recovery='未找到这次开场的回执。请确认当前会议，不会重复开场。';

@@ -239,6 +239,25 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("voice", json.loads(self.path.read_bytes()))
             library.assert_awaited_once()
 
+    async def test_voice_library_outage_is_503_not_server_error(self):
+        # #922: raising VoiceCatalogueUnavailable internally must still map to
+        # the existing 503 voice_library_unavailable contract for programme writes.
+        original = self.app["opt"].TTS_SERVER
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            dead = sock.getsockname()[1]
+        self.app["opt"].TTS_SERVER = f"http://127.0.0.1:{dead}"
+        try:
+            async with self.client.post("/api/programme", json={"voice": "zh_meet_m01"}) as resp:
+                self.assertEqual(resp.status, 503)
+                payload = await resp.json()
+            self.assertEqual(payload["code"], "voice_library_unavailable")
+            async with self.client.post("/api/programme", json={"voice": ""}) as resp:
+                self.assertEqual(resp.status, 200)
+        finally:
+            self.app["opt"].TTS_SERVER = original
+
     async def test_unsafe_voice_rejected_locally_before_lookup_or_write(self):
         with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
             for voice in (" ViVian ", "default", "None", "NULL", "auto", "x", "z" * 65):
@@ -448,6 +467,76 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.headers.get("X-Fixed-Cache"), "hit")
         self.assertEqual(self.calls, [])
+
+
+class HostVoicesAvailabilityTest(unittest.IsolatedAsyncioTestCase):
+    """#922：/api/host/voices 保持 200/code=0 兼容，同时明示音色库是否可用。"""
+
+    async def asyncSetUp(self):
+        self.payload = {"voices": ["zh_meet_m01"], "uploaded_voices": []}
+
+        async def voices(request):
+            return web.json_response(self.payload)
+
+        tts_app = web.Application()
+        tts_app.router.add_get("/v1/audio/voices", voices)
+        self.library = TestServer(tts_app)
+        await self.library.start_server()
+        self.addAsyncCleanup(self.library.close)
+        self.app = web.Application()
+        self.app["opt"] = SimpleNamespace(
+            REF_FILE="zh_meet_m01",
+            TTS_SERVER=str(self.library.make_url("/")).rstrip("/"),
+        )
+        from server import host_routes
+        self.app.router.add_get("/api/host/voices", host_routes.voices)
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def test_healthy_catalogue_is_available(self):
+        async with self.client.get("/api/host/voices") as resp:
+            self.assertEqual(resp.status, 200)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], 0)
+        self.assertTrue(payload["data"]["available"])
+        self.assertEqual(payload["data"]["reason"], "")
+        self.assertEqual(payload["data"]["voices"], ["zh_meet_m01"])
+        self.assertNotIn("message", payload)
+
+    async def test_healthy_empty_catalogue_is_still_available(self):
+        self.payload = {"voices": [], "uploaded_voices": []}
+        async with self.client.get("/api/host/voices") as resp:
+            payload = await resp.json()
+        self.assertEqual(payload["code"], 0)
+        self.assertTrue(payload["data"]["available"])
+        self.assertEqual(payload["data"]["voices"], [])
+        self.assertNotIn("message", payload)
+
+    async def test_unreachable_tts_reports_unavailable_with_legacy_shape(self):
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            dead = sock.getsockname()[1]
+        self.app["opt"].TTS_SERVER = f"http://127.0.0.1:{dead}"
+        async with self.client.get("/api/host/voices") as resp:
+            self.assertEqual(resp.status, 200)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], 0)
+        self.assertEqual(payload["data"]["voices"], [])
+        self.assertEqual(payload["data"]["uploaded_voices"], [])
+        self.assertFalse(payload["data"]["available"])
+        self.assertEqual(payload["data"]["reason"], "unreachable")
+        self.assertIn("音色库不可用", payload["message"])
+
+    async def test_invalid_catalogue_response_reports_unavailable(self):
+        self.payload = None
+        async with self.client.get("/api/host/voices") as resp:
+            payload = await resp.json()
+        self.assertEqual(payload["code"], 0)
+        self.assertFalse(payload["data"]["available"])
+        self.assertEqual(payload["data"]["reason"], "invalid_response")
+        self.assertEqual(payload["message"], "音色库响应异常")
 
 
 class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):
