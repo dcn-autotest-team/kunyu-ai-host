@@ -1150,6 +1150,51 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "graphic cleared")
         self.assertEqual(self.errors, [])
 
+    async def test_meeting_reset_does_not_leak_material_preview_to_next_session(self):
+        """#936：上一场收尾后新 session 资料面板不能自动带入旧文本/可一键上屏。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-tab="materials"]').click()
+        box = self.page.locator(".text-card").first
+        await box.wait_for()
+        old_text = "【QA-A-资料】上一场资料"
+        await box.locator("textarea").fill(old_text)
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == old_text,
+                              "old material preview")
+        await box.locator("button", has_text="资料上屏").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("text") == old_text,
+                              "old material taken")
+        await box.locator("button", has_text="撤下资料").click()
+        await self.wait_state(lambda s: s["graphic"].get("program") is None, "old material cleared")
+
+        # 会议结束清场：图形层 preview 一并清掉，随后新 session 重新打开编导台。
+        await self.page.evaluate("KunyuRehearsal.release()")
+        await self.wait_text("#rbLease", "未接管")
+        self.assertTrue(self.show_state.reset_after_meeting())
+        await self.wait_state(lambda s: s["graphic"].get("preview") is None, "preview reset")
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-tab="materials"]').click()
+        box = self.page.locator(".text-card").first
+        await box.wait_for()
+        await self.wait_text(".text-card > small:last-child", "请先送入资料预览")
+        self.assertNotIn("QA-A-资料", await box.locator("textarea").input_value())
+        self.assertNotIn("QA-A-资料", await self.page.locator("body").inner_text())
+        take = box.locator("button", has_text="资料上屏")
+        self.assertTrue(await take.is_disabled())
+        # 新 session 自己的资料预览/上屏仍正常。
+        await box.locator("textarea").fill("【QA-B-资料】新一场资料")
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == "【QA-B-资料】新一场资料",
+                              "new material preview")
+        await self.wait_text(".text-card > small:last-child", "已在资料预览")
+        await take.click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("text") == "【QA-B-资料】新一场资料",
+                              "new material taken")
+        self.assertEqual(self.errors, [])
+
     async def test_long_table_material_pages_all_rows(self):
         """长表格资料：预览/上屏带来一致的 pages/page_rows，编导台可翻完全部页。"""
         await self.start_stage()

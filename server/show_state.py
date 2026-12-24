@@ -1732,8 +1732,10 @@ class ShowState:
         ShowState 里的话，舞台页刷新、换场或新观众加入都会从同一份 state
         恢复它们：2026-12-10 现场在会议收尾后刷新大屏，仍看到上一场的
         “联调验收…”资料和“正式开场”名牌。安全画面（holding/emergency_line/
-        blackout）是操作者显式选择的状态，这里不动；preview 是编导的工作稿，
-        也不清，避免误删下一场已准备好的待播内容。
+        blackout）是操作者显式选择的状态，这里不动；屏幕资料预览
+        （graphic.preview）也是上一场的工作稿：若跨场留给新 session，资料面板
+        会自动回填旧文本并允许一键把上一场资料播到新会议（#936），所以随会议
+        收尾一起清掉。同场刷新/重启保留 preview，直到这场会议收尾为止。
         """
         now = int(now_ms if now_ms is not None else self._clock())
         expected_instance = _text(meeting_instance, 300) if meeting_instance is not None else ""
@@ -1764,6 +1766,9 @@ class ShowState:
             if self._display.pop("voice_theme", None) is not None:
                 changed = True
             graphic = self._graphic
+            if graphic.get("preview") is not None:
+                graphic["preview"] = None
+                changed = True
             if graphic.get("program") is not None:
                 graphic["program"] = None
                 changed = True
