@@ -4555,7 +4555,7 @@ async function start(resumeOnlySid = '') {
             // 声音只在 #audio 上播。即使某天服务端把音轨并进同一个 stream，
             // 这里也只给画面，避免解除静音后出现两路重复声音。
             const srcStream = evt.streams && evt.streams[0];
-            const videoTracks = srcStream ? srcStream.getVideoTracks() : [];
+            const videoTracks = srcStream?.getVideoTracks?.() || [];
             videoEl.srcObject = new MediaStream(videoTracks.length ? videoTracks : [evt.track]);
             const started = videoEl.play();
             if (started && typeof started.catch === 'function') started.catch(() => {});
@@ -4566,7 +4566,7 @@ async function start(resumeOnlySid = '') {
             // A re-offered track must not jump from the operator's set level to 100%.
             audioEl.volume = document.getElementById('video').volume;
             const srcStream = evt.streams && evt.streams[0];
-            const audioTracks = srcStream ? srcStream.getAudioTracks() : [];
+            const audioTracks = srcStream?.getAudioTracks?.() || [];
             audioEl.srcObject = new MediaStream(audioTracks.length ? audioTracks : [evt.track]);
             applyViewerAudio();
             if (holdVoiceForPausedPreview(audioEl)) return;
@@ -5175,7 +5175,7 @@ async function beginDisplayMedia() {
         if (evt.track.kind === 'video') {
             const videoEl = document.getElementById('video');
             const srcStream = evt.streams && evt.streams[0];
-            const videoTracks = srcStream ? srcStream.getVideoTracks() : [];
+            const videoTracks = srcStream?.getVideoTracks?.() || [];
             const stream = new MediaStream(videoTracks.length ? videoTracks : [evt.track]);
             // 自动播放策略只放行静音视频；display 屏本来也不出声。
             setVideoMutedOnly(true);
