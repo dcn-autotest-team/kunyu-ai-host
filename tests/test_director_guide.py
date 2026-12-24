@@ -234,7 +234,9 @@ class Show:
         if key == 'index.html' and 'director_monitor=1' in (url.query or '') and 'role=viewer' in (url.query or ''):
             # Console live mirror: minimal same-origin viewer document; posts ready like the real monitor.
             html = ("<!doctype html><meta charset='utf-8'><body data-monitor-stub='1'>"
-                    "<script>parent.postMessage({source:'kunyu-monitor',type:'ready'},location.origin)</script></body>")
+                    "<script>window.__directorMsgs=[];addEventListener('message',e=>{"
+                    "if(e.origin===location.origin&&e.data&&e.data.source==='kunyu-director')window.__directorMsgs.push(e.data);});"
+                    "parent.postMessage({source:'kunyu-monitor',type:'ready'},location.origin)</script></body>")
             return await route.fulfill(status=200, content_type='text/html; charset=utf-8', body=html)
         if key.startswith('api/'):
             state = self.state()

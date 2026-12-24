@@ -121,6 +121,29 @@ class ConsoleLiveMirror(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.close(show)
 
+    async def test_preview_audio_button_defaults_off_and_toggles_iframe(self):
+        show = Show(owner='me', saved=True, live=True)
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            show.release.set()
+            await expect(page.locator('#guideLive')).to_be_visible()
+            btn = page.locator('#guideLiveAudio')
+            await expect(btn).to_be_visible()
+            await expect(btn).to_have_text('开启预览声音')
+            await expect(btn).to_have_attribute('aria-pressed', 'false')
+            await btn.click()
+            await expect(btn).to_have_text('预览声音：开')
+            await expect(btn).to_have_attribute('aria-pressed', 'true')
+            await expect(btn).to_have_attribute('title', '点击关闭编导台预览声音')
+            frame = await (await page.query_selector('#guideLive')).content_frame()
+            await frame.wait_for_function("window.__directorMsgs.some(m => m.type === 'monitor-audio' && m.on === true)")
+            await btn.click()
+            await expect(btn).to_have_text('开启预览声音')
+            await expect(btn).to_have_attribute('aria-pressed', 'false')
+            await frame.wait_for_function("window.__directorMsgs.some(m => m.type === 'monitor-audio' && m.on === false)")
+        finally:
+            await self.close(show)
+
     async def test_live_mirror_can_be_disabled_for_rollback(self):
         show = Show(owner='me', saved=True, live=True)
         try:

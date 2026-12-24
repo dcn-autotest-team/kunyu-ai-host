@@ -581,7 +581,29 @@
     sync();
   }
   const liveMirrorEnabled=new URLSearchParams(location.search).get('live_mirror')!=='0';
-  let liveMirrorFrame=null,liveMirrorReady=false,liveMirrorFailed=false,liveMirrorTimer=0,liveMirrorRetryAt=0;
+  let liveMirrorFrame=null,liveMirrorReady=false,liveMirrorFailed=false,liveMirrorTimer=0,liveMirrorRetryAt=0,liveMirrorAudio=false;
+  function paintMirrorAudioButton(showIt){
+    const b=$('guideLiveAudio');if(!b)return;
+    b.hidden=!showIt;if(!showIt)return;
+    b.textContent=liveMirrorAudio?'预览声音：开':'开启预览声音';
+    b.setAttribute('aria-pressed',String(liveMirrorAudio));
+    b.title=liveMirrorAudio?'点击关闭编导台预览声音':'默认静音；点击只在本机打开预览声音';
+  }
+  function mirrorAudioButton(){
+    let b=$('guideLiveAudio');
+    if(b)return b;
+    b=document.createElement('button');b.type='button';b.id='guideLiveAudio';b.className='dg-mirror-audio';b.hidden=true;
+    b.setAttribute('aria-pressed','false');
+    b.addEventListener('click',()=>{
+      if(!liveMirrorFrame){liveMirrorAudio=false;paintMirrorAudioButton(false);return;}
+      liveMirrorAudio=!liveMirrorAudio;
+      try{liveMirrorFrame.contentWindow?.postMessage({source:'kunyu-director',type:'monitor-audio',on:liveMirrorAudio},location.origin)}catch(_){}
+      paintMirrorAudioButton(true);
+    });
+    const surface=$('guideSurface'),anchor=$('guideEnlarge');
+    if(anchor&&anchor.parentNode===surface)surface.insertBefore(b,anchor);else surface?.append(b);
+    return b;
+  }
   function mirrorStagePage(stage){
     const page=String(stage?.page||'index').toLowerCase();
     return page==='index'||page==='index.html'||page.endsWith('/index')||page.endsWith('/index.html');
@@ -595,6 +617,7 @@
   }
   function teardownLiveMirror(){
     clearTimeout(liveMirrorTimer);liveMirrorTimer=0;
+    liveMirrorAudio=false;paintMirrorAudioButton(false);
     if(liveMirrorFrame){
       const frame=liveMirrorFrame;liveMirrorFrame=null;
       try{frame.src='about:blank'}catch(_){}
@@ -610,10 +633,11 @@
       const frame=document.createElement('iframe');
       frame.id='guideLive';frame.title='大屏实况';frame.setAttribute('aria-hidden','true');
       frame.tabIndex=-1;frame.allow='autoplay';
-      frame.src='./index.html?role=viewer&director_monitor=1&v=20261224-monitor';
+      frame.src='./index.html?role=viewer&director_monitor=1&v=20261224-monitor2';
       const surface=$('guideSurface'),anchor=$('guideEnlarge');
       if(anchor&&anchor.parentNode===surface)surface.insertBefore(frame,anchor);else surface.append(frame);
-      liveMirrorFrame=frame;liveMirrorReady=false;liveMirrorFailed=false;
+      mirrorAudioButton();
+      liveMirrorFrame=frame;liveMirrorReady=false;liveMirrorFailed=false;liveMirrorAudio=false;paintMirrorAudioButton(false);
       clearTimeout(liveMirrorTimer);
       liveMirrorTimer=setTimeout(()=>{
         if(liveMirrorFrame!==frame||liveMirrorReady)return;
@@ -674,9 +698,11 @@
       surfaceNode?.removeAttribute('data-theme');
       clearTimeout(artTimer);artGap='';image.onload=image.onerror=null;
       image.removeAttribute('src');image.hidden=true;
+      paintMirrorAudioButton(mirror.ready);
       show('guideSurface',visible);
       return;
     }
+    paintMirrorAudioButton(false);
     const stageNode=$('agendaProgrammeStage');if(stageNode)stageNode.hidden=false;
     const pair=mode==='live'?null:preparedHost();
     const presenter=(mode!=='live'&&presenterDraft())||s.display?.presenter;

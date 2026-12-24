@@ -31,6 +31,23 @@ class ConsoleMirrorStatic(unittest.TestCase):
         # Monitor iframe must not register the stage window name for window.open.
         self.assertIn("q0.get('director_monitor')==='1'", index)
 
+    def test_monitor_audio_is_hard_muted_by_default_until_parent_toggle(self):
+        index = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        guide = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
+        self.assertIn("monitorAudioOverride", index)
+        self.assertIn("if (window.KUNYU_DIRECTOR_MONITOR) return !monitorAudioOverride", index)
+        self.assertIn("if (window.KUNYU_DIRECTOR_MONITOR) return; // 只能由编导台父页 postMessage 打开", index)
+        self.assertIn("type:'monitor-audio'", guide)
+        self.assertIn("source:'kunyu-director'", guide)
+        self.assertIn("guideLiveAudio", guide)
+        self.assertIn("开启预览声音", guide)
+
+    def test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag(self):
+        src = (ROOT / "server/rtc_manager.py").read_text(encoding="utf-8")
+        self.assertIn('viewer = self._viewer_roles.get(pc) == "viewer"', src)
+        self.assertIn("relay.subscribe(player.video, buffered=latest)", src)
+        self.assertIn("relay.subscribe(player.audio, buffered=latest)", src)
+
     def test_show_state_exposes_stage_bigscreen(self):
         src = (ROOT / "server/show_state.py").read_text(encoding="utf-8")
         self.assertIn("_stage_bigscreen", src)
@@ -47,6 +64,8 @@ class ConsoleMirrorStatic(unittest.TestCase):
             "monitor_postmessage_ready", "monitor_no_fullscreen_no_stage_slot",
             "plain_viewer_unchanged", "kunyu_proxy_relative_paths",
             "kunyu_proxy_real_relay",
+            "preview_audio_button_toggle", "monitor_audio_parent_toggle",
+            "viewer_unbuffered_latest_frame",
         }
         self.assertEqual(ids, expected)
         self.assertTrue((ROOT / "scripts/console_mirror_gate.py").is_file())
