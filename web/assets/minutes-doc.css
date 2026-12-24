@@ -25,6 +25,9 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
     font-size: 13px;
     line-height: 1.75;
+    /* #916 摘要/正文/结论里的长 URL、连续无空格串按需断行，避免撑宽整页。 */
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 .md-head {
     padding-bottom: 14px;
@@ -142,7 +145,11 @@
     font-variant-numeric: tabular-nums;
 }
 .md-kind {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 9em;
+    overflow: hidden;
+    text-overflow: ellipsis;
     height: 22px;
     padding: 0 6px;
     border-radius: 5px;
@@ -246,7 +253,7 @@
 .md-todo-main { flex: 1 1 auto; min-width: 0; }
 .md-todo-text { color: var(--md-zinc-700); line-height: 1.65; }
 .md-todo-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.md-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #F4F4F5; color: var(--md-zinc-500); font-size: 12px; font-weight: 600; }
+.md-chip { display: inline-flex; align-items: center; min-height: 22px; max-width: 100%; padding: 0 8px; border-radius: 999px; background: #F4F4F5; color: var(--md-zinc-500); font-size: 12px; font-weight: 600; }
 .md-chip-due { background: var(--md-red-soft); color: var(--md-red); }
 .md-note { margin: 10px 0 0; color: var(--md-zinc-400); font-size: 12px; line-height: 1.7; }
 
@@ -269,7 +276,7 @@
     .md-hero h1 { font-size: 22px; }
     .md-hero-art { display: none; }
     .md-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .md-chapters { grid-template-columns: 1fr; }
+    .md-chapters { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ══ 深色主题：纪要文档（屏幕）═══════════════════════════════
