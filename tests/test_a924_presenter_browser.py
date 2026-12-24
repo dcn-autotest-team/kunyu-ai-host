@@ -15,7 +15,7 @@ URL = 'https://kunyu.test/kunyu/'
 HTML = """<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0}#videoFrame,#bigscreen{position:relative;width:960px;height:540px}
 video{width:100%;height:100%;display:block}#ppt{position:absolute;z-index:5;right:0;top:0;width:38%;height:100%;background:#ece5d1}
 #caption{position:absolute;z-index:8;bottom:10px;left:20%;color:white;background:#111} [hidden]{display:none!important}</style>
-<div id="videoFrame"><video muted autoplay id="video"></video><div id="ppt" hidden>资料</div><span id="caption">字幕的位置</span></div>
+<div id="videoFrame"><video muted autoplay id="video"></video><div id="videoEmpty" class="hide"></div><div id="ppt" hidden>资料</div><span id="caption">字幕的位置</span></div>
 <div id="bigscreen" hidden><video muted autoplay id="bigscreenVideo"></video></div><script src="assets/js/a924-geometry.js"></script><script src="assets/js/a924-stage-presenter.js"></script>
 <script>
 window.s={program:{scene:'avatar_live',data:{}},graphic:{program:null},display:{presenter:'a924-glide-b'}};
@@ -232,6 +232,62 @@ class LiveSurface(unittest.TestCase):
         self.ready()
         self.assertEqual(p.locator('.a924-programme-plane').get_attribute('data-motion'),'still')
         self.assertEqual(self.events,[])
+    def test_reconnect_never_exposes_the_raw_host_before_xiaotai_is_painted(self):
+        p=self.pg
+        p.evaluate("apply()")
+        self.ready()
+        # A reconnect drops the old receiver and hides the standby cover as soon
+        # as the new stream presents a frame. Freeze animation frames to model the
+        # gap before the next rAF: the opaque Xiaotai plane must already be drawn.
+        p.evaluate("window.requestAnimationFrame=()=>0")
+        p.evaluate("""() => {
+            window.nextFeed=feed.clone();feed.getVideoTracks()[0].stop();
+            document.getElementById('videoEmpty').classList.remove('hide');
+            const v=document.getElementById('video');
+            v.srcObject=null;v.dispatchEvent(new Event('emptied'));
+        }""")
+        p.wait_for_function("!document.querySelector('.a924-programme-plane')",timeout=3000,polling=50)
+        p.evaluate("""async () => {
+            const v=document.getElementById('video');
+            v.srcObject=nextFeed;
+            await v.play();
+            await new Promise(r=>setTimeout(r,30));
+        }""")
+        self.assertIsNone(p.query_selector('.a924-programme-plane'))
+        p.evaluate("document.getElementById('videoEmpty').classList.add('hide')")
+        p.wait_for_function("!!document.querySelector('.a924-programme-plane')",timeout=3000,polling=50)
+        state=p.evaluate("""() => {
+            const c=document.querySelector('.a924-programme-plane');
+            return {painted:c.hasAttribute('data-tai'),
+                    visibility:getComputedStyle(c).visibility,
+                    ready:KunyuStagePresenter.ready('a924-glide-b')};
+        }""")
+        self.assertEqual(state,{'painted':True,'visibility':'visible','ready':True})
+        self.assertFalse(self.events)
+
+    def test_video_fade_in_never_exposes_the_raw_host_under_xiaotai(self):
+        p=self.pg
+        p.evaluate("""() => {
+            const st=document.createElement('style');
+            st.textContent='#video{transition:opacity .5s ease}';
+            document.head.appendChild(st);
+            const v=document.getElementById('video');
+            v.style.transition='none';v.style.opacity='0';
+            getComputedStyle(v).opacity;
+        }""")
+        p.wait_for_timeout(20)
+        p.evaluate("""() => {
+            const v=document.getElementById('video');
+            document.getElementById('videoFrame').classList.add('is-live');
+            v.style.transition='';v.style.opacity='';
+        }""")
+        p.wait_for_timeout(60)
+        self.assertLess(p.evaluate("+getComputedStyle(document.getElementById('video')).opacity"), .9)
+        p.evaluate("apply()")
+        p.wait_for_function("document.querySelector('.a924-programme-plane')?.hasAttribute('data-tai')",timeout=250)
+        self.assertEqual(p.evaluate("getComputedStyle(document.querySelector('.a924-programme-plane')).visibility"),'visible')
+        self.assertFalse(self.events)
+
     def test_cover_fullscreen_reduced_motion_and_poster(self):
         p=self.pg;p.emulate_media(reduced_motion='reduce');p.evaluate("apply()");self.ready();still=p.evaluate('img()')
         p.evaluate("signal('start',0)");p.wait_for_timeout(250);self.assertEqual(still,p.evaluate('img()'))

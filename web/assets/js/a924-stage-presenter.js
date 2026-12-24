@@ -82,8 +82,11 @@
     if(typeof stageSurfaceCanPresent==='function'&&!stageSurfaceCanPresent(v))return false;
     const cover=document.getElementById(v.id==='bigscreenVideo'?'bigscreenEmpty':'videoEmpty');
     if(cover&&!cover.hidden&&!cover.classList.contains('hide')&&getComputedStyle(cover).display!=='none')return false;
-    const b=v.getBoundingClientRect(),s=getComputedStyle(v);
-    return b.width>0&&b.height>0&&s.display!=='none'&&s.visibility==='visible'&&+s.opacity>.97&&
+    const b=v.getBoundingClientRect(),s=getComputedStyle(v),frame=v.closest('.kt-video-frame, #videoFrame');
+    // 舞台 #video 用 .5s opacity 淡入；等 opacity>.97 才挂画布会让底层真人
+    // 模板在淡入期间露半秒。容器已标 is-live 就允许立即覆盖，由不透明的小泰顶上。
+    const liveFrame=!!frame&&frame.classList.contains('is-live');
+    return b.width>0&&b.height>0&&s.display!=='none'&&s.visibility==='visible'&&(+s.opacity>.97||liveFrame)&&
       v.readyState>=2&&v.videoWidth>=16&&v.videoHeight>=16;
   }
   function sleep(){cancelAnimationFrame(frame);frame=0;last=0}
@@ -377,7 +380,10 @@
     const ratio=Math.min(devicePixelRatio||1,1.5,1920/b.width,1080/b.height);
     const w=Math.max(1,Math.round(b.width*ratio)),h=Math.max(1,Math.round(b.height*ratio));
     if(w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h;force=true;painted=false;}
-    if(force||!painted||!reduce.matches)request();
+    // 重连撤掉待机封面后先在当前任务内画出小泰，不能等下一帧 rAF：
+    // 中间那一帧会露出底层真人视频（当前为女主持人模板）。
+    if(force||!painted){cancelAnimationFrame(frame);frame=0;paint(performance.now());}
+    else if(!reduce.matches)request();
   }
   function bind(){
     if(watch)return;
