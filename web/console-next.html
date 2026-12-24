@@ -755,7 +755,7 @@ compactView.addEventListener('change',foldDesktop);
 </div>
 <div class="sa-field">
 <label for="stageAudioText">提醒内容<span id="stageAudioCount">0 / 320</span></label>
-<textarea id="stageAudioText" rows="3" maxlength="320" placeholder="例如：还剩两分钟，请留意时间。"></textarea>
+<textarea id="stageAudioText" rows="3" placeholder="例如：还剩两分钟，请留意时间。"></textarea>
 </div>
 <div class="sa-alt">
 <button type="button" class="sa-chip" id="stageAudioPreset">填入「还剩两分钟」</button>
@@ -3952,6 +3952,21 @@ function mountRehearsal(){
  const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeFileName=$('stageAudioFileName'),
        noticeCount=$('stageAudioCount'),noticeSend=$('stageAudioSend'),noticeStop=$('stageAudioStop');
  const MAX_NOTICE=320;
+ function noticeLength(value){return Array.from(value||'').length}
+ function noticeClamp(value){
+   const chars=Array.from(value||'');
+   return chars.length>MAX_NOTICE?{value:chars.slice(0,MAX_NOTICE).join(''),trimmed:true}:{value:chars.join(''),trimmed:false};
+ }
+ function enforceNoticeLimit(){
+   const clamped=noticeClamp(noticeText.value);
+   if(!clamped.trimmed)return false;
+   const start=noticeText.selectionStart,end=noticeText.selectionEnd;
+   noticeText.value=clamped.value;
+   if(Number.isInteger(start)&&Number.isInteger(end)){
+     try{noticeText.setSelectionRange(Math.min(start,clamped.value.length),Math.min(end,clamped.value.length))}catch(_){}
+   }
+   return true;
+ }
  function noticeBlock(stopping=false){
    const st=KunyuRehearsal.status(),state=KunyuRehearsal.state;
    if(!st.connected)return '控制连接中断，正在重连';
@@ -3965,7 +3980,7 @@ function mountRehearsal(){
  function renderNotice(){
    const why=noticeBlock(),locked=noticeBusy||noticeStopping;
    const value=noticeValue();
-   noticeCount.textContent=(noticeText.value.length||0)+' / '+MAX_NOTICE;
+   noticeCount.textContent=noticeLength(noticeText.value)+' / '+MAX_NOTICE;
    noticeFileName.textContent=noticeFile.files[0]?.name||'';
    noticeSend.disabled=!!why||locked||!value;
    noticeSend.textContent=noticeBusy?'发送中…':'向大屏播音';
@@ -4069,11 +4084,15 @@ function mountRehearsal(){
      if(ready&&!prep.slow)setNoticeStatus('等待大屏确认播放…','warn');
    }else setNoticeStatus(ready?'语音已准备，尚未播出':'已填入，发送时按节目音色合成');
  };
- noticeText.oninput=()=>{
+ noticeText.oninput=e=>{
    noticePrep=null;noticeFile.value='';
    if(noticeWarmController)stopNoticeWarm();
-   setNoticeStatus('');renderNotice();
+   if(e&&e.isComposing){renderNotice();return}
+   enforceNoticeLimit();setNoticeStatus('');renderNotice();
  };
+ noticeText.addEventListener('compositionend',()=>{
+   noticePrep=null;enforceNoticeLimit();setNoticeStatus('');renderNotice();
+ });
  noticeText.addEventListener('keydown',e=>{
    if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();noticeSend.click()}
  });
