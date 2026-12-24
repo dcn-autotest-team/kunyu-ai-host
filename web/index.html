@@ -2687,6 +2687,10 @@ function applyViewerAudio(legacyMuted) {
     const audio = document.getElementById('audio');
     if (!audio) return;
     const previousLocalMute = window.__kunyuViewerAudio?.localMuted;
+    const previousSilent = window.__kunyuViewerAudio?.silent;
+    const serverMuted = programAudioMuted();
+    // display 大屏只做画面订阅，永不制造第二路声音。
+    const silent = displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
     window.__kunyuViewerAudio = {
         // RTC ownership silences only the avatar stream on an operator page,
         // not its separately authorized stage reminders. Never exempt display.
@@ -2694,15 +2698,20 @@ function applyViewerAudio(legacyMuted) {
         owner: viewerAudioOwner,
         override: viewerAudioOverride,
         localMuted: pageAudioMuted,
+        serverMuted: serverMuted,
+        silent: silent,
     };
-    const serverMuted = programAudioMuted();
-    const silent = viewerAudioSilent(serverMuted);
     audio.muted = silent;
     // 低带宽降级音频也必须服从同一静音判据（节目静音/本页静音/只读屏）。
     syncLowAudioOutput(silent);
+    // 会前 BGM 是独立音轨；静音/归属/display 变化时必须与节目主音轨一起收敛。
+    if (typeof window.syncMeetingPhaseBgmAudio === 'function') {
+        try { window.syncMeetingPhaseBgmAudio(); } catch (e) { /* 只影响 BGM，不影响主音轨 */ }
+    }
     // RTC may already have muted the element: native volumechange would not
     // fire when the operator explicitly mutes the whole page in that state.
     if (previousLocalMute !== pageAudioMuted) window.dispatchEvent(new Event('kunyu-local-output-changed'));
+    if (previousSilent !== silent) window.dispatchEvent(new Event('kunyu-output-silent-changed'));
     syncVideoMuteIndicator(silent);
     renderAudioPrompt(serverMuted);
 }
@@ -8161,8 +8170,57 @@ window.addEventListener('pageshow', function (event) {
         }
         bgmUi('hidden');
     }
+    function bgmDisplayOrProjectionBlocked() {
+        if (typeof displayMode !== 'undefined' && displayMode) return true;
+        if (typeof isDisplayPage === 'function' && isDisplayPage()) return true;
+        try {
+            const q = new URLSearchParams(location.search);
+            if (q.get('program_output') === '1' || q.get('role') === 'display'
+                    || q.get('role') === 'viewer' || q.get('viewer') === '1') return true;
+        } catch (e) { /* ignore */ }
+        return false;
+    }
+    function bgmAudioSilent() {
+        const viewer = window.__kunyuViewerAudio || {};
+        if (viewer.silent === true || viewer.localMuted === true) return true;
+        if (typeof pageAudioMuted !== 'undefined' && pageAudioMuted) return true;
+        if (typeof programAudioMuted === 'function') {
+            try { if (programAudioMuted()) return true; } catch (e) { /* ignore */ }
+        }
+        const st = window.ShowAgent && typeof window.ShowAgent.status === 'function'
+            ? window.ShowAgent.status() : null;
+        return !!(st && st.server_muted === true);
+    }
+    function canPlayBgm() {
+        if (bgmDisplayOrProjectionBlocked() || bgmAudioSilent()) return false;
+        const owner = typeof viewerAudioOwner !== 'undefined'
+            ? viewerAudioOwner : (window.__kunyuViewerAudio || {}).owner;
+        const override = typeof viewerAudioOverride !== 'undefined'
+            ? viewerAudioOverride : (window.__kunyuViewerAudio || {}).override;
+        // 多观众时只有拿音频归属的页面（或用户明确本页开声）能放 BGM。
+        return owner !== false || override === true;
+    }
+    function syncMeetingPhaseBgmAudio() {
+        if (!bgmAudio) return;
+        if (canPlayBgm()) return;
+        try {
+            bgmAudio.muted = true;
+            if (!bgmAudio.paused) bgmAudio.pause();
+        } catch (e) { /* ignore */ }
+        bgmPlaying = false;
+        bgmAttempted = false;
+        bgmUi('hidden');
+    }
+    window.syncMeetingPhaseBgmAudio = syncMeetingPhaseBgmAudio;
     function bgmRejected(err) {
         if (err && err.name === 'AbortError') return;
+        if (!canPlayBgm()) {
+            bgmPlaying = false;
+            bgmAttempted = false;
+            try { bgmAudio && (bgmAudio.muted = true); } catch (e) { /* ignore */ }
+            bgmUi('hidden');
+            return;
+        }
         if (!bgmAudio || bgmAudio.error || (err && err.name === 'NotSupportedError')) {
             bgmFail();
             return;
@@ -8175,8 +8233,16 @@ window.addEventListener('pageshow', function (event) {
         bgmPlaying = false;
         bgmUi('prompt');
     }
+    function bgmMarkPlaying() {
+        if (!canPlayBgm()) {
+            syncMeetingPhaseBgmAudio();
+            return;
+        }
+        bgmPlaying = true;
+        bgmUi('playing');
+    }
     function bgmAttempt(meeting) {
-        if (!bgmAudio) return;
+        if (!bgmAudio || !canPlayBgm()) return;
         const key = String(meeting.instance_id || meeting.event_id ||
             ((meeting.title || '') + '|' + (meeting.starts_at || '')));
         if (key !== bgmKey) {
@@ -8195,14 +8261,12 @@ window.addEventListener('pageshow', function (event) {
             return;
         }
         if (promise && typeof promise.then === 'function') {
-            promise.then(function () {
-                bgmPlaying = true;
-                bgmUi('playing');
-            }).catch(bgmRejected);
+            promise.then(bgmMarkPlaying).catch(bgmRejected);
         }
     }
     function bgmStartByGesture() {
-        if (!bgmAudio || bgmUnavailable) return;
+        if (!bgmAudio || bgmUnavailable || !canPlayBgm()) return;
+        if (bgmPlaying) return;
         bgmAttempted = true;
         try { bgmAudio.muted = false; bgmAudio.volume = BGM_VOLUME; } catch (e) { /* ignore */ }
         if (!bgmAudio.getAttribute('src')) bgmAudio.setAttribute('src', BGM_SRC);
@@ -8214,10 +8278,7 @@ window.addEventListener('pageshow', function (event) {
             return;
         }
         if (promise && typeof promise.then === 'function') {
-            promise.then(function () {
-                bgmPlaying = true;
-                bgmUi('playing');
-            }).catch(bgmRejected);
+            promise.then(bgmMarkPlaying).catch(bgmRejected);
         }
     }
     function tick() {
@@ -8425,6 +8486,8 @@ window.addEventListener('pageshow', function (event) {
     });
     if (bgmPlayBtn) bgmPlayBtn.addEventListener('click', bgmStartByGesture);
     if (bgmAudio) bgmAudio.addEventListener('error', bgmFail);
+    window.addEventListener('kunyu-local-output-changed', syncMeetingPhaseBgmAudio);
+    window.addEventListener('kunyu-output-silent-changed', syncMeetingPhaseBgmAudio);
     window.addEventListener('pagehide', function () { bgmStop(true); });
     setInterval(poll, 1500);
     poll();
