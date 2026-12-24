@@ -340,8 +340,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["data"]["revision"], 1)
         self.assertFalse(first["data"]["duplicate"])
 
-        # 同 command_id + 过期 revision + 已释放租约：仍返回首次结果
-        await self._post("lease_release", lease=lease, revision=None)
+        # 正常重试（同参数、租约有效、结果仍为当前 revision）返回 duplicate。
         resp, replay = await self._post(
             "preview_set", {"scene": "qa_card", "data": {"question": "Q"}},
             lease=lease, revision=0, cid="dup-1")
@@ -350,12 +349,88 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replay["data"]["revision"], 1)
         self.assertEqual(self.state.snapshot()["revision"], 1)
 
+        # #933: 同 command_id 改参数不能返回 200 duplicate。
+        resp, reused = await self._post(
+            "preview_set", {"scene": "qa_card", "data": {"question": "OTHER"}},
+            lease=lease, revision=0, cid="dup-1")
+        self.assertEqual(resp.status, 409, reused)
+        self.assertEqual(reused["code"], "command_id_reused")
+
+        # 租约释放后旧 command_id 重放 -> 403 lease_required（不得假成功）。
+        await self._post("lease_release", lease=lease, revision=None)
+        resp, stale = await self._post(
+            "preview_set", {"scene": "qa_card", "data": {"question": "Q"}},
+            lease=lease, revision=0, cid="dup-1")
+        self.assertEqual(resp.status, 403, stale)
+        self.assertEqual(stale["code"], "lease_required")
+        self.assertEqual(stale["data"]["revision"], 1)
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+
         lease2 = await self._acquire()
         resp, conflict = await self._post("take", lease=lease2, revision=0)
         self.assertEqual(resp.status, 409)
         self.assertEqual(conflict["code"], "conflict")
         self.assertEqual(conflict["data"]["state"]["revision"], 1)
         self.assertEqual(conflict["data"]["revision"], 1)
+
+    async def test_superseded_panic_and_expired_lease_replays_rejected_over_http(self):
+        lease = await self._acquire()
+        resp, panic = await self._post("panic", {"title": "技术调整"},
+                                       lease=lease, revision=0, cid="panic-http")
+        self.assertEqual(resp.status, 200, panic)
+        self.assertEqual(panic["data"]["revision"], 1)
+        self.assertTrue(panic["data"]["state"]["audio"]["muted"])
+        resp, recover = await self._post("recover", lease=lease, revision=1)
+        self.assertEqual(resp.status, 200, recover)
+        self.assertEqual(recover["data"]["revision"], 2)
+        # recover 后原样重放旧 panic：拒绝且现场仍为恢复后的正常直播。
+        resp, replay = await self._post("panic", {"title": "技术调整"},
+                                        lease=lease, revision=0, cid="panic-http")
+        self.assertEqual(resp.status, 409, replay)
+        self.assertEqual(replay["code"], "conflict")
+        self.assertEqual(replay["data"]["revision"], 2)
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], 2)
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertFalse(snap["audio"]["muted"])
+        self.assertTrue(snap["captions"]["visible"])
+        audit = self.state.audit_items(limit=1)[0]
+        self.assertEqual((audit["action"], audit["status"], audit["code"],
+                          audit["duplicate"]),
+                         ("panic", "error", "conflict", False))
+
+        # 短租约过期后，旧 command_id 改参数与原样重放都被拒绝。
+        resp, _ = await self._post("lease_release", lease=lease, revision=None)
+        self.assertEqual(resp.status, 200)
+        resp, acquired = await self._post("lease_acquire", {"ttl_sec": 0.2},
+                                          actor="qa-short")
+        self.assertEqual(resp.status, 200, acquired)
+        short = acquired["data"]["lease_id"]
+        rev = acquired["data"]["revision"]
+        resp, captions = await self._post(
+            "captions_set", {"visible": False, "mode": "all"},
+            lease=short, revision=rev, cid="cap-http", actor="qa-short")
+        self.assertEqual(resp.status, 200, captions)
+        rev = captions["data"]["revision"]
+        await asyncio.sleep(0.4)
+        resp, fresh = await self._post(
+            "captions_set", {"visible": True, "mode": "all"},
+            lease=short, revision=rev, cid="cap-http-fresh", actor="qa-short")
+        self.assertEqual(resp.status, 403, fresh)
+        self.assertEqual(fresh["code"], "lease_required")
+        resp, changed = await self._post(
+            "captions_set", {"visible": True, "mode": "all"},
+            lease=short, revision=rev - 1, cid="cap-http", actor="qa-short")
+        self.assertEqual(resp.status, 409, changed)
+        self.assertEqual(changed["code"], "command_id_reused")
+        resp, same = await self._post(
+            "captions_set", {"visible": False, "mode": "all"},
+            lease=short, revision=rev - 1, cid="cap-http", actor="qa-short")
+        self.assertEqual(resp.status, 403, same)
+        self.assertEqual(same["code"], "lease_required")
+        snap = self.state.snapshot()
+        self.assertFalse(snap["captions"]["visible"])
+        self.assertEqual(snap["revision"], rev)
 
     async def test_take_rollback_panic_recover_over_http(self):
         lease = await self._acquire()

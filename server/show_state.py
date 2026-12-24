@@ -26,6 +26,7 @@ import asyncio
 import base64
 import binascii
 import copy
+import hashlib
 import json
 import os
 import re
@@ -2148,6 +2149,71 @@ class ShowState:
             stored["duplicate"] = True
             return stored
 
+    @staticmethod
+    def _command_fingerprint(payload: Dict[str, Any], action: str, actor: str,
+                             lease_id: str, internal: bool) -> tuple:
+        """Bind command_id to the full request semantics, not just its action."""
+        args = payload.get("args")
+        if args is None:
+            args = {}
+        canonical = {
+            "actor": actor,
+            "lease_id": lease_id,
+            "expected_revision": payload.get("expected_revision"),
+            "args": args,
+            "confirm": payload.get("confirm"),
+            "safety_after": payload.get("safety_after"),
+            "request_digest": _text(payload.get("request_digest"), 128),
+        }
+        try:
+            encoded = json.dumps(canonical, sort_keys=True, ensure_ascii=False,
+                                 separators=(",", ":"), default=str)
+        except (TypeError, ValueError):
+            encoded = repr(canonical)
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        return (action, actor, lease_id, bool(internal), digest)
+
+    def _replay_error(self, action: str, lease_id: str, result: Dict[str, Any],
+                      now: int) -> Optional[ShowCommandError]:
+        """Reject a cached/in-flight replay whose authority or state is stale.
+
+        A real retry (same fingerprint, lease still active, cached result still
+        the current revision) remains duplicate. Replaying an old command after
+        its lease expired/was taken over, or after a later command changed the
+        programme, must not report the old success as current.
+        """
+        with self._lock:
+            revision = self._revision
+            lease = self.active_lease(now)
+            snapshot = self.snapshot(now)
+        lease_required = ShowCommandError(
+            "需要有效的编导租约：请先 lease_acquire", 403, "lease_required",
+            data={"revision": revision, "state": snapshot})
+        if action in ("lease_acquire", "lease_takeover"):
+            cached_lease = result.get("lease_id")
+            if not lease or not cached_lease or lease.get("id") != cached_lease:
+                return ShowCommandError(
+                    "租约状态已变化，旧命令不能重放", 409, "conflict",
+                    data={"revision": revision, "state": snapshot})
+        elif action == "lease_release":
+            if lease is not None:
+                if lease.get("id") != lease_id:
+                    return lease_required
+                return ShowCommandError(
+                    "租约状态已变化，旧命令不能重放", 409, "conflict",
+                    data={"revision": revision, "state": snapshot})
+        elif not lease or not lease_id or lease.get("id") != lease_id:
+            return lease_required
+        if action == "presenter_set":
+            # Its replay path refreshes state/revision and marks a stale result
+            # degraded (never an old take); keep that truthful contract.
+            return None
+        if result.get("revision") != revision:
+            return ShowCommandError(
+                "revision 已变化（当前 %d）" % revision, 409, "conflict",
+                data={"revision": revision, "state": snapshot})
+        return None
+
     def command_known(self, command_id: str) -> bool:
         """Whether command_id already has a cached/in-flight result (for upload preflight)."""
         with self._lock:
@@ -2161,7 +2227,8 @@ class ShowState:
                       prepare: Optional[Callable[[Dict[str, Any], str], Any]] = None) -> Dict[str, Any]:
         """执行一条控制面命令；返回契约中的 data 对象。
 
-        - duplicate / 并发同 command_id：直接返回首次结果（duplicate=true）；
+        - duplicate / 并发同 command_id：仅同请求指纹且租约/结果版本仍有效时
+          返回首次结果（duplicate=true）；过期或被接管的旧重放按错误拒绝；
         - 业务错误抛 ShowCommandError（HTTP 由 show_routes 翻译）；
         - deliver 提供 online()/push_state()/send_command()，可为 None（纯状态机测试）。
         """
@@ -2178,8 +2245,7 @@ class ShowState:
         action = _text(payload.get("action"), 40)
         actor = _text(payload.get("actor"), 80) or "anonymous"
         lease_id = _text(payload.get("lease_id"), 128)
-        request_digest = _text(payload.get("request_digest"), 128)
-        fingerprint = (action, actor, lease_id, bool(internal), request_digest)
+        fingerprint = self._command_fingerprint(payload, action, actor, lease_id, internal)
 
         if action in INTERNAL_ACTIONS and not internal:
             error = ShowCommandError("不支持的动作：%s" % action, 400, "invalid")
@@ -2224,6 +2290,11 @@ class ShowState:
                                            "error", error=inflight_error))
             raise inflight_error
         if duplicate_result is not None:
+            replay_error = self._replay_error(action, lease_id, duplicate_result, now)
+            if replay_error is not None:
+                self._audit(self._audit_record(payload, action, actor, command_id,
+                                               "error", error=replay_error))
+                raise replay_error
             result = duplicate_result
             if action == "presenter_set":
                 result = self._current_presenter_replay(result)
@@ -2235,6 +2306,12 @@ class ShowState:
             # shield it so the primary set_result cannot raise InvalidStateError.
             result = await asyncio.shield(inflight)
             result = copy.deepcopy(result)
+            fresh_now = int(now_ms if now_ms is not None else self._clock())
+            replay_error = self._replay_error(action, lease_id, result, fresh_now)
+            if replay_error is not None:
+                self._audit(self._audit_record(payload, action, actor, command_id,
+                                               "error", error=replay_error))
+                raise replay_error
             result["duplicate"] = True
             if action == "presenter_set":
                 result = self._current_presenter_replay(result)
@@ -2250,7 +2327,7 @@ class ShowState:
         try:
             result = await self._execute_new(payload, command_id, action, actor,
                                              deliver, executor, now, internal,
-                                             prepare)
+                                             prepare, fingerprint)
             self._remember(command_id, result, fingerprint)
             if not fut.done():
                 fut.set_result(result)
@@ -2328,6 +2405,7 @@ class ShowState:
     def _committed_interruption_result(self, payload: Dict[str, Any], action: str,
                                        actor: str, command_id: str,
                                        commit: Dict[str, Any], internal: bool,
+                                       fingerprint: tuple,
                                        error: str = "cancelled_during_ack") -> Dict[str, Any]:
         """Build, audit and cache the result when a committed command is interrupted."""
         snapshot = commit.get("snapshot") or self.snapshot()
@@ -2354,9 +2432,6 @@ class ShowState:
                                     "ok", result=result)
         record["cancelled_during_ack"] = True
         self._audit(record)
-        lease_id = _text(payload.get("lease_id"), 128)
-        request_digest = _text(payload.get("request_digest"), 128)
-        fingerprint = (action, actor, lease_id, bool(internal), request_digest)
         self._remember(command_id, result, fingerprint)
         return result
 
@@ -2364,7 +2439,12 @@ class ShowState:
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
                            internal: bool,
-                           prepare: Optional[Callable] = None) -> Dict[str, Any]:
+                           prepare: Optional[Callable] = None,
+                           fingerprint: Optional[tuple] = None) -> Dict[str, Any]:
+        if fingerprint is None:
+            lease_id = _text(payload.get("lease_id"), 128)
+            fingerprint = self._command_fingerprint(payload, action, actor,
+                                                    lease_id, internal)
         commit: Dict[str, Any] = {}
         try:
             result = await self._run_command(payload, command_id, action, actor,
@@ -2377,13 +2457,13 @@ class ShowState:
         except asyncio.CancelledError:
             if commit.get("committed"):
                 self._committed_interruption_result(
-                    payload, action, actor, command_id, commit, internal)
+                    payload, action, actor, command_id, commit, internal, fingerprint)
             raise
         except BaseException as exc:
             if commit.get("committed"):
                 self._committed_interruption_result(
                     payload, action, actor, command_id, commit, internal,
-                    error=str(exc)[:200] or "cancelled_during_ack")
+                    fingerprint, error=str(exc)[:200] or "cancelled_during_ack")
             raise
         self._audit(self._audit_record(payload, action, actor, command_id,
                                        "ok", result=result))

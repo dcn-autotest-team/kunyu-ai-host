@@ -268,8 +268,7 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                                 lease=lease, revision=0, cid="fixed-id")
         self.assertEqual(first["revision"], 1)
         self.assertFalse(first["duplicate"])
-        # 即使 revision 已过期、lease 已释放，同 command_id 仍返回首次结果
-        await self._cmd("lease_release", lease=lease)
+        # 正常网络重试（租约有效、revision 仍为结果版本）返回首次结果。
         replay = await self._cmd("preview_set", {"scene": "qa_card",
                                                  "data": {"question": "Q?"}},
                                  lease=lease, revision=0, cid="fixed-id")
@@ -277,6 +276,13 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replay["revision"], 1)
         self.assertEqual(self.state.snapshot()["revision"], 1)
         self.assertEqual(replay["state"]["preview"]["scene"], "qa_card")
+        # #933: 租约释放后旧 command_id 不能再返回 200 duplicate 假成功。
+        await self._cmd("lease_release", lease=lease)
+        await self._cmd("preview_set", {"scene": "qa_card",
+                                        "data": {"question": "Q?"}},
+                        lease=lease, revision=0, cid="fixed-id",
+                        expect_error=(403, "lease_required"))
+        self.assertEqual(self.state.snapshot()["revision"], 1)
 
     async def test_stale_revision_conflict_includes_state(self):
         lease = await self._acquire()
@@ -436,8 +442,9 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                                 {"scene": "qa_card", "data": {"question": "Q"}},
                                 lease=lease, revision=0, cid="fp-1")
         self.assertFalse(first["duplicate"])
+        # 参数键顺序不同但语义相同：规范化指纹命中 duplicate。
         replay = await self._cmd("preview_set",
-                                 {"scene": "qa_card", "data": {"question": "Q"}},
+                                 {"data": {"question": "Q"}, "scene": "qa_card"},
                                  lease=lease, revision=0, cid="fp-1")
         self.assertTrue(replay["duplicate"])
         # 同 command_id 换了 action / actor / lease / internal 都必须拒绝，
@@ -508,16 +515,127 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.005)
         self.assertIn("inflight-fp", self.state._inflight)
-        started = asyncio.get_running_loop().time()
-        with self.assertRaises(ShowCommandError) as caught:
-            await self.state.execute(dict(payload, action="take"), deliver=deliver)
-        elapsed = asyncio.get_running_loop().time() - started
-        self.assertEqual((caught.exception.status, caught.exception.code),
-                         (409, "command_id_reused"))
-        self.assertLess(elapsed, 0.1)
+        for change in ({"action": "take"},
+                       {"args": {"scene": "qa_card", "data": {"question": "OTHER"}}},
+                       {"expected_revision": 1}):
+            changed = dict(payload, **change)
+            started = asyncio.get_running_loop().time()
+            with self.assertRaises(ShowCommandError) as caught:
+                await self.state.execute(changed, deliver=deliver)
+            elapsed = asyncio.get_running_loop().time() - started
+            self.assertEqual((caught.exception.status, caught.exception.code),
+                             (409, "command_id_reused"), change)
+            self.assertLess(elapsed, 0.1)
         result = await first
         self.assertFalse(result["duplicate"])
         self.assertEqual(self.state.snapshot()["revision"], 1)
+
+    async def test_replay_of_superseded_panic_is_rejected_without_false_success(self):
+        lease = await self._acquire()
+        payload = {"command_id": "panic-old", "action": "panic",
+                   "actor": "director", "lease_id": lease,
+                   "expected_revision": 0, "args": {"title": "技术调整"}}
+        panic = await self.state.execute(dict(payload))
+        self.assertEqual(panic["revision"], 1)
+        self.assertTrue(panic["state"]["audio"]["muted"])
+        # 仍是当前 revision 的同参重试：真正的网络重试返回 duplicate。
+        retry = await self.state.execute(dict(payload))
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(retry["revision"], 1)
+        recover = await self._cmd("recover", {}, lease=lease, revision=1)
+        self.assertEqual(recover["revision"], 2)
+        # #933: recover 后重放旧 panic 必须拒绝，不能 200 duplicate 却未静音。
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute(dict(payload))
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (409, "conflict"))
+        self.assertEqual(caught.exception.data["revision"], 2)
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], 2)
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertFalse(snap["audio"]["muted"])
+        self.assertTrue(snap["captions"]["visible"])
+        audit = self.state.audit_items(limit=1)[0]
+        self.assertEqual((audit["action"], audit["status"], audit["code"],
+                          audit["duplicate"], audit["revision"]),
+                         ("panic", "error", "conflict", False, 2))
+        # 同 command_id 改参数同样被拒。
+        with self.assertRaises(ShowCommandError) as changed:
+            await self.state.execute(dict(payload, args={"title": "changed"}))
+        self.assertEqual((changed.exception.status, changed.exception.code),
+                         (409, "command_id_reused"))
+        # 新 command_id 的 panic 仍正常切回安全静音。
+        again = await self._cmd("panic", {}, lease=lease, revision=2,
+                                cid="panic-new")
+        self.assertEqual(again["state"]["program"]["scene"], "holding")
+        self.assertTrue(again["state"]["audio"]["muted"])
+
+    async def test_expired_lease_replay_is_rejected_and_changed_args_cannot_duplicate(self):
+        lease = await self._acquire(ttl=0.2, now_ms=10_000)
+        first = await self._cmd("captions_set", {"visible": False, "mode": "all"},
+                                lease=lease, revision=0, cid="cap-exp",
+                                now_ms=10_000)
+        self.assertEqual(first["revision"], 1)
+        # 租约过期后新 command_id 被拒（对照）。
+        await self._cmd("captions_set", {"visible": True, "mode": "all"},
+                        lease=lease, revision=1, cid="cap-fresh",
+                        now_ms=11_000, expect_error=(403, "lease_required"))
+        # 旧 command_id 改参数：不得返回 duplicate。
+        await self._cmd("captions_set", {"visible": True, "mode": "all"},
+                        lease=lease, revision=0, cid="cap-exp",
+                        now_ms=11_000, expect_error=(409, "command_id_reused"))
+        # 旧 command_id 原参数：过期租约同样 403。
+        error = await self._cmd("captions_set", {"visible": False, "mode": "all"},
+                                lease=lease, revision=0, cid="cap-exp",
+                                now_ms=11_000, expect_error=(403, "lease_required"))
+        self.assertEqual(error.data["revision"], 1)
+        snap = self.state.snapshot(11_000)
+        self.assertEqual(snap["revision"], 1)
+        self.assertFalse(snap["captions"]["visible"])
+        audits = [item for item in self.state.audit_items(limit=4)
+                  if item.get("command_id") == "cap-exp"]
+        self.assertEqual([(a["status"], a.get("code"), a["duplicate"])
+                          for a in audits],
+                         [("error", "lease_required", False),
+                          ("error", "command_id_reused", False),
+                          ("ok", None, False)])
+
+    async def test_lease_command_replay_requires_matching_active_lease(self):
+        acquire_payload = {"command_id": "acq-replay", "action": "lease_acquire",
+                           "actor": "director", "args": {"ttl_sec": 15}}
+        acquired = await self.state.execute(acquire_payload, now_ms=10_000)
+        lease1 = acquired["lease_id"]
+        replay = await self.state.execute(acquire_payload, now_ms=10_000)
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(replay["lease_id"], lease1)
+        await self._cmd("captions_set", {"visible": False, "mode": "all"},
+                        lease=lease1, revision=0, cid="cap-take", now_ms=10_000)
+        takeover = await self.state.execute({
+            "command_id": "tk-replay", "action": "lease_takeover",
+            "actor": "other",
+            "args": {"expected_lease_id": lease1, "ttl_sec": 15},
+        }, now_ms=10_000)
+        lease2 = takeover["lease_id"]
+        self.assertNotEqual(lease1, lease2)
+        # 租约被接管后：旧 acquire 重放 409，旧普通命令重放 403。
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute(acquire_payload, now_ms=10_000)
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (409, "conflict"))
+        await self._cmd("captions_set", {"visible": False, "mode": "all"},
+                        lease=lease1, revision=0, cid="cap-take", now_ms=10_000,
+                        expect_error=(403, "lease_required"))
+        release_payload = {"command_id": "rel-replay", "action": "lease_release",
+                           "actor": "other", "lease_id": lease2, "args": {}}
+        released = await self.state.execute(release_payload, now_ms=10_000)
+        self.assertFalse(released["duplicate"])
+        retry = await self.state.execute(release_payload, now_ms=10_000)
+        self.assertTrue(retry["duplicate"])
+        await self._acquire(actor="third", now_ms=10_000)
+        with self.assertRaises(ShowCommandError) as stale_release:
+            await self.state.execute(release_payload, now_ms=10_000)
+        self.assertEqual((stale_release.exception.status, stale_release.exception.code),
+                         (403, "lease_required"))
 
     async def test_cancelled_inflight_waiter_does_not_break_original(self):
         lease = await self._acquire()
