@@ -13,8 +13,8 @@
          body: '开始会议和「下一步」都在这里，按它的提示点就行。'},
         {sel: '#guideDetails > summary', title: '更多操作',
          body: '需要改节目单或打开完整编导台时，才展开这里。'},
-        {sel: '#guideInterrupt', title: '打断输入',
-         body: '需要立刻改口时，点这里打断当前播报并播报你输入的台词。'}
+        {sel: '#guideStageLink', title: '直播大屏',
+         body: '开会前点这里打开直播大屏；大屏就绪后再点「开始会议」。'}
     ];
     var index = 0, target = null, layer = null, hole = null, card = null;
     var launcher = null, prompt = null;
