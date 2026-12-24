@@ -236,11 +236,26 @@ def _numbers(text: str, *, include_years=False) -> List[str]:
     return list(dict.fromkeys(out))
 
 
+_CONDITIONAL_LINE_RE = re.compile(
+    r"^\s*(?:[-*·]\s*)?(?:若|如果|假如|要是|倘若|万一|否则|不然|如未|如不|如遇|届时|"
+    r"顺延|延期|推迟|改期|提前)")
+
+
 def _source_numbers(item: Evidence, query=None):
-    """A different event in the same retrieved chunk cannot supply a time."""
+    """A different event in the same retrieved chunk cannot supply a time.
+
+    A conditional/continuation clause in the same chunk (「若周三未完成，
+    顺延至周四上午十点」) still belongs to the matched event, so its numbers
+    are valid sources once that chunk matches the query.
+    """
     if query is None:
         return _numbers(item.text, include_years=True)
-    return [token for line in split_sentences(item.text) if query.score(line)
+    lines = split_sentences(item.text)
+    matched = [bool(query.score(line)) for line in lines]
+    if not any(matched):
+        return []
+    return [token for line, hit in zip(lines, matched)
+            if hit or _CONDITIONAL_LINE_RE.match(line or "")
             for token in _numbers(line, include_years=True)]
 
 
@@ -317,7 +332,8 @@ def build_messages(question: str, evidence: List[Evidence], brief: str,
     system += ("\n7. 如果资料已经直接回答，只输出该结论句和引用标记；不要补充资料没写、"
                "没提到、未明确的日期/周次/地点/人员等免责说明。\n"
                "8. 主持人回答要短，能一句说完就一句。\n"
-               "9. 资料里有完整原句时，原样引用这个完整句子，不要改写、缩写或只保留一个词。")
+               "9. 资料里有完整原句时，原样引用这个完整句子，不要改写、缩写或只保留一个词。\n"
+               "10. 不要自行统计数量（例如把列举项说成「共三项」），也不要补充原文没有的数字。")
     lines = []
     for item in evidence:
         loc = item.title

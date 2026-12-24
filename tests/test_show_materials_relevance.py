@@ -66,6 +66,58 @@ class DirectorRelevanceGateTest(unittest.TestCase):
         self.assertIn("周三", _spoken_excerpt("联调验收定在哪一天？", hits[0].text))
 
 
+KB_NATURAL_DOC = """# 联调验收安排
+
+- 联调验收时间：周三下午三点，地点为 150 测试环境。
+- 项目负责人：张伟，负责权限与审计模块；李娜负责验收记录。
+- 若周三未完成，顺延至周四上午十点。
+- 本期交付范围包括 AI 会议主持、会议纪要、知识库问答。
+"""
+NATURAL_QUESTIONS = (
+    "联调验收定在什么时候？",
+    "小泰，请问联调验收定在什么时候？",
+    "联调验收由谁负责？",
+    "那联调验收由谁负责？",
+    "小泰，那联调验收由谁负责？",
+    "本期交付范围包括哪些？",
+    "联调验收在哪个环境？",
+)
+OUTSIDE_QUESTIONS = (
+    "量子计算机原理是什么？",
+    "明年差旅预算是多少？",
+    "联调验收需要准备什么材料？",
+    "项目负责人电话是多少？",
+)
+
+
+class KbNaturalPhrasingGateTest(unittest.TestCase):
+    """#938: 自然问法（前导「那」/「小泰」、疑问词、地点字段）不应误拒。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="show-relevance-kb-")
+        root = pathlib.Path(cls.tmp.name)
+        cls.provider = LocalPackProvider(root=root, enable_brief=False,
+                                         db_path=root / "meetings.db")
+        src = root / "kb_lianTiao.md"
+        src.write_text(KB_NATURAL_DOC, encoding="utf-8")
+        cls.provider.build("m1", [str(src)])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_natural_phrasings_hit_the_section(self):
+        for question in NATURAL_QUESTIONS:
+            with self.subTest(question=question):
+                self.assertTrue(retrieve_evidence(self.provider, "m1", question), question)
+
+    def test_questions_outside_the_pack_stay_rejected(self):
+        for question in OUTSIDE_QUESTIONS:
+            with self.subTest(question=question):
+                self.assertEqual(retrieve_evidence(self.provider, "m1", question), [], question)
+
+
 GLOSSARY_DOC = """# 客户
 鲲泰是本项目的最终客户，负责年度维保验收。
 """
