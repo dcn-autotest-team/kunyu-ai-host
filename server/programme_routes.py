@@ -36,6 +36,10 @@ _AGENDA_RENDER_TIMEOUT = 240
 AGENDA_VIDEO_LOCK = web.AppKey("agenda_video_lock", asyncio.Lock)
 
 
+# #922：开场预检用它把「TTS/音色服务依赖故障」与「所选音色未通过核验」分开。
+VOICE_SERVICE_UNAVAILABLE = "voice_service_unavailable"
+
+
 class SynthError(RuntimeError):
     """TTS 合成失败：携带可直接返回给页面的状态码与中文提示。"""
 
@@ -45,6 +49,19 @@ class SynthError(RuntimeError):
         self.code = code
         self.message = message
         self.voices = voices
+
+
+class VoiceCatalogueUnavailable(RuntimeError):
+    """音色库（TTS 服务）未配置、不可达、HTTP 失败或响应结构异常。
+
+    这是依赖故障，不代表主持人设置里的音色不合法；调用方据此返回可行动的
+    中文提示，而不是让页面误报「请检查主持设置」。
+    """
+
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(detail or reason)
+        self.reason = reason
+        self.detail = detail
 
 
 def _meeting_is_live() -> bool:
@@ -110,28 +127,40 @@ async def get_programme(request: web.Request) -> web.Response:
     return _json({"code": 0, "data": data})
 
 
-async def _voice_catalogue(base: str) -> dict | None:
-    """只读服务端音色目录，保留上传来源；不可达不推断默认值。"""
+async def _voice_catalogue(base: str) -> dict:
+    """只读服务端音色目录，保留上传来源；不可达不推断默认值。
+
+    失败时抛 ``VoiceCatalogueUnavailable``，区分 TTS 依赖故障与音色校验失败。
+    """
     if not base:
-        return None
+        raise VoiceCatalogueUnavailable("unconfigured", "TTS_SERVER 未配置")
     try:
         timeout = aiohttp.ClientTimeout(total=3)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(f"{base}/v1/audio/voices") as resp:
                 if resp.status != 200:
-                    return None
+                    logger.warning("[PROGRAMME] voice lookup failed: HTTP %s", resp.status)
+                    raise VoiceCatalogueUnavailable(
+                        "http_error", f"TTS 返回 HTTP {resp.status}")
                 payload = await resp.json(content_type=None)
+    except VoiceCatalogueUnavailable:
+        raise
     except Exception as exc:  # noqa: BLE001 - 查询失败时拒绝写入和合成
         logger.warning("[PROGRAMME] voice lookup failed: %s", type(exc).__name__)
-        return None
+        raise VoiceCatalogueUnavailable(
+            "unreachable", f"音色库不可用: {exc}") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
-        return None
+        logger.warning("[PROGRAMME] voice lookup failed: invalid response")
+        raise VoiceCatalogueUnavailable("invalid_response", "音色目录响应异常")
     return payload
 
 
 async def _known_voices(request: web.Request) -> list[str] | None:
     """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
-    payload = await _voice_catalogue(_tts_base(request))
+    try:
+        payload = await _voice_catalogue(_tts_base(request))
+    except VoiceCatalogueUnavailable:
+        return None
     if payload is None:
         return None
     names = [name for name in payload["voices"] if isinstance(name, str) and name.strip()]

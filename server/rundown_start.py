@@ -235,7 +235,12 @@ def resolve_plan_voices(catalogue, agenda, base_voice):
 
 async def check_voice(proof, agenda=None):
     base, voice = proof[-2:]
-    catalogue = await programme_routes._voice_catalogue(base)
+    try:
+        catalogue = await programme_routes._voice_catalogue(base)
+    except programme_routes.VoiceCatalogueUnavailable as exc:
+        # TTS/音色服务不可达是依赖故障；不要改写成 voice_unverified，
+        # 否则页面会误导操作员去改主持设置（#922）。
+        raise Refused(programme_routes.VOICE_SERVICE_UNAVAILABLE) from exc
     source = await asyncio.to_thread(voice_source, catalogue, voice)
     if agenda is not None:
         try:
@@ -429,7 +434,7 @@ def observe(app, owner, expected, plan, first, *, dispatch=False, receiver=None)
         raise Refused("voice_restricted")
     base = str(getattr(app.get("opt"), "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
     if not base or str(getattr(opt, "TTS_SERVER", base) or base).rstrip("/") != base:
-        raise Refused("voice_unverified")
+        raise Refused(programme_routes.VOICE_SERVICE_UNAVAILABLE)
     if ("stage_presenter" in plan and plan["stage_presenter"] != presenter
             or "stage_host" in plan and (not isinstance(pair, dict)
             or set(pair) != {"avatar_id", "voice"} or pair["voice"] != voice

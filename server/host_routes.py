@@ -1750,9 +1750,13 @@ async def voices(request):
     opt = request.app.get("opt")
     base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
     default = str(getattr(opt, "REF_FILE", "") or "")
-    data = {"voices": [], "uploaded_voices": [], "default": default, "tts_server": base}
+    # available/reason 让调用方区分「音色库不可用」与「音色库正常但为空」；
+    # 仍保持 code=0 + 200，兼容现有页面回退默认音色的约定（#922）。
+    data = {"voices": [], "uploaded_voices": [], "default": default, "tts_server": base,
+            "available": True, "reason": ""}
 
     if not base:
+        data.update(available=False, reason="unconfigured")
         return web.json_response(
             {"code": 0, "data": data, "message": "TTS_SERVER 未配置"},
             headers={"Cache-Control": "no-store"},
@@ -1763,6 +1767,7 @@ async def voices(request):
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(f"{base}/v1/audio/voices") as resp:
                 if resp.status != 200:
+                    data.update(available=False, reason="http_error")
                     return web.json_response(
                         {"code": 0, "data": data, "message": f"TTS 返回 HTTP {resp.status}"},
                         headers={"Cache-Control": "no-store"},
@@ -1770,13 +1775,19 @@ async def voices(request):
                 payload = await resp.json(content_type=None)
     except Exception as e:  # noqa: BLE001
         logger.warning("[HOST] list voices failed: %s", e)
+        data.update(available=False, reason="unreachable")
         return web.json_response(
             {"code": 0, "data": data, "message": f"音色库不可用: {e}"},
             headers={"Cache-Control": "no-store"},
         )
 
-    if not isinstance(payload, dict):
-        payload = {}
+    if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
+        logger.warning("[HOST] list voices failed: invalid response")
+        data.update(available=False, reason="invalid_response")
+        return web.json_response(
+            {"code": 0, "data": data, "message": "音色库响应异常"},
+            headers={"Cache-Control": "no-store"},
+        )
 
     names = []
     for name in payload.get("voices") or []:
