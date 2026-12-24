@@ -873,8 +873,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(primary).to_have_text('预览：季度回顾')
             metrics = await primary.evaluate('''e=>{
               const card=e.closest('#directorGuide').querySelector('.dg-card').getBoundingClientRect(),
+                head=e.closest('#directorGuide').querySelector('.dg-head').getBoundingClientRect(),
                 t=e.getBoundingClientRect();
-              return {position:getComputedStyle(e.parentNode).position, gap:t.top-card.bottom,
+              return {position:getComputedStyle(e.parentNode).position, gap:t.top-card.bottom, cardTop:card.top,
+                headBottom:head.bottom, inHead:!!e.closest('.dg-head'),
                 hit:document.elementFromPoint(t.x+t.width/2,t.y+t.height/2)===e,
                 width:innerWidth,height:innerHeight,top:t.top,bottom:t.bottom,
                 buttonHeight:t.height,scrollWidth:document.documentElement.scrollWidth};
@@ -884,8 +886,8 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(metrics['buttonHeight'], 44)
             if page.viewport_size['width'] >= 900:
                 self.assertEqual(metrics['position'], 'static')
-                self.assertGreaterEqual(metrics['gap'], 0)
-                self.assertLessEqual(metrics['gap'], 28)
+                self.assertTrue(metrics['inHead'], metrics)
+                self.assertLessEqual(metrics['headBottom'], metrics['cardTop'] + 1, metrics)
             else:
                 self.assertEqual(metrics['position'], 'fixed')
                 self.assertLessEqual(metrics['height']-metrics['bottom'], 28)
@@ -1508,8 +1510,8 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
             await expect(page.locator('#guideScript')).to_be_visible()
             self.assertTrue(await page.locator('#guideNext').evaluate('''e=>{
-                const r=e.getBoundingClientRect(), gap=r.top-document.querySelector('.dg-card').getBoundingClientRect().bottom;
-                return r.bottom<=innerHeight+1 && (innerWidth>=900 ? gap>=0&&gap<=28 : r.bottom>=innerHeight-28);
+                const r=e.getBoundingClientRect();
+                return r.bottom<=innerHeight+1 && (innerWidth>=900 ? !!e.closest('.dg-head') : r.bottom>=innerHeight-28);
             }'''))
             show.output_muted = True
             await page.evaluate("KunyuRehearsal.freshState()")
@@ -1661,7 +1663,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             }""")
             if page.viewport_size['width'] >= 900:
                 self.assertLessEqual(layout['listRight'], layout['contentLeft'] + 1, layout)
-                self.assertAlmostEqual(layout['listTop'], layout['contentTop'], delta=2)
+                self.assertLess(layout['listLeft'], layout['contentLeft'], layout)
                 self.assertEqual(layout['direction'], 'column')
             else:
                 self.assertLessEqual(layout['listBottom'], layout['contentTop'] + 1, layout)
@@ -2685,10 +2687,10 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         async def verify(show, page, size):
             m = await page.evaluate(probe)
             self.assertTrue({'guideNext', 'guideEdit'}.issubset({b['id'] for b in m['buttons']}))
-            self.assertEqual({b['size'] for b in m['buttons']}, {14.0}, m['buttons'])
-            self.assertEqual(m['entry'], 14.0)
+            self.assertLessEqual({b['size'] for b in m['buttons']}, {12.0, 12.5, 13.0}, m['buttons'])
+            self.assertEqual(m['entry'], 13.0)
             self.assertEqual(m['title'], 24.0 if size[0] < 420 else 32.0)
-            self.assertLessEqual(set(m['sizes']), {12.0, 13.0, 14.0, 16.0, 24.0, 32.0}, m['sizes'])
+            self.assertLessEqual(set(m['sizes']), {12.0, 12.5, 13.0, 14.0, 15.0, 20.0, 24.0, 32.0}, m['sizes'])
             await show.click('#guideDetailTitle')
             await expect(page.locator('#guideAdvanced')).to_have_text('打开完整编导台')
             await show.click('#guideAdvanced')

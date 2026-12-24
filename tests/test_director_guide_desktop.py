@@ -44,12 +44,19 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
             await expect(status).to_contain_text('先修改并保存本场节目单')
             gap = await page.evaluate("""() => {
               const caption=document.querySelector('.dg-footer-caption').getBoundingClientRect();
-              const button=document.querySelector('#guideNext').getBoundingClientRect();
-              return {gap:button.left-caption.right, statusLeft:document.querySelector('#guideStatus').getBoundingClientRect().left};
+              const button=document.querySelector('#guideNext');
+              const b=button.getBoundingClientRect();
+              const head=document.querySelector('#directorGuide .dg-head').getBoundingClientRect();
+              const card=document.querySelector('#directorGuide .dg-card').getBoundingClientRect();
+              return {inTop:!!button.closest('.dg-head'), buttonRight:b.right, headRight:head.right,
+                captionBottom:caption.bottom, cardTop:card.top,
+                statusLeft:document.querySelector('#guideStatus').getBoundingClientRect().left,
+                captionLeft:caption.left};
             }""")
-            self.assertGreaterEqual(gap['gap'], 0)
-            self.assertLessEqual(gap['gap'], 48, gap)
-            self.assertGreaterEqual(gap['statusLeft'], 0)
+            self.assertTrue(gap['inTop'], gap)
+            self.assertLessEqual(gap['buttonRight'], gap['headRight'] + 1, gap)
+            self.assertLessEqual(gap['captionBottom'], gap['cardTop'] + 1, gap)
+            self.assertGreaterEqual(gap['statusLeft'], gap['captionLeft'], gap)
 
             # Wide left rail and slightly wider script column; no horizontal overflow.
             layout = await page.evaluate("""() => {
@@ -62,7 +69,7 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
             }""")
             self.assertGreaterEqual(layout['rail'], 220, layout)
             self.assertLessEqual(layout['overflow'], 1, layout)
-            self.assertGreater(layout['copy'], layout['stage'], layout)
+            self.assertGreater(layout['stage'], layout['copy'], layout)
 
             # Preview zoom fills the viewport and Escape returns to the card.
             surface = page.locator('#guideSurface')

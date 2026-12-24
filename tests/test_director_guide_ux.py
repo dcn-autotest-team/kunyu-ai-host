@@ -34,9 +34,9 @@ class DirectorGuideUx(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guidePosition')).to_have_attribute('aria-haspopup', 'dialog')
             await expect(page.locator('#guideTiming')).to_contain_text('预计')
             await expect(page.locator('#guideSurfaceTag')).to_contain_text('待切换')
-            # Rehearsal is amber, not the live red; the normal action is not a red danger button.
+            # Rehearsal is paper/ink, not the live red; the normal action is not a red danger button.
             mode_color = await page.locator('#guideMode').evaluate('e => getComputedStyle(e).color')
-            self.assertNotEqual(mode_color, 'rgb(215, 0, 27)')
+            self.assertNotEqual(mode_color, 'rgb(200, 30, 43)')
             next_bg = await page.locator('#guideNext').evaluate('e => getComputedStyle(e).backgroundColor')
             self.assertNotIn('215, 0, 27', next_bg)
             # Top bar: captions is a switch-like chip; interrupt carries an icon but keeps its name.
@@ -46,7 +46,7 @@ class DirectorGuideUx(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideInterrupt')).to_have_text('打断输入')
             await expect(page.locator('#guideInterrupt svg')).to_have_count(1)
             await expect(page.locator('#guideCueEdit')).to_be_visible()
-            await expect(page.locator('#guideCueEdit')).to_have_text('修改')
+            await expect(page.locator('#guideCueEdit')).to_have_text('改台词')
             # Onboarding collapses to a compact help button in the console.
             await expect(page.locator('.kon-launcher')).to_have_text('?')
             # Position opens a read-only agenda sheet; choosing a row previews without stage writes.
@@ -119,7 +119,7 @@ class DirectorGuideUx(unittest.IsolatedAsyncioTestCase):
             await page.locator('#guideInterrupt').click()
             confirm = page.locator('#guideInterruptConfirm')
             await expect(confirm).to_be_visible()
-            self.assertEqual(await confirm.evaluate('e => getComputedStyle(e).backgroundColor'), 'rgb(215, 0, 27)')
+            self.assertEqual(await confirm.evaluate('e => getComputedStyle(e).backgroundColor'), 'rgb(200, 30, 43)')
             await page.locator('#guideInterruptCancel').click()
             self.assertEqual([e for e in show.errors if e != ('unmapped request', 'api/show/rehearsal-plan')], [])
             self.assertLessEqual(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), 1)

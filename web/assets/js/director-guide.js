@@ -3,43 +3,137 @@
 (() => {
   'use strict';
   if(!guidedEntry)return;
+  /* v6 纸面演播室：无显式主题偏好时沿用原型的纸面浅色，顶栏可一键切控制室深色。 */
+  const preferPaperTheme=()=>{try{const tp=new URLSearchParams(location.search);if(tp.get('theme')||localStorage.getItem('kunyu_theme'))return;
+    if(window.KunyuTheme?.apply)window.KunyuTheme.apply('light',{silent:true});else document.documentElement.setAttribute('data-theme','light');}catch(_){}};
+  document.addEventListener('DOMContentLoaded',()=>setTimeout(preferPaperTheme,0));
+  window.addEventListener('load',()=>setTimeout(preferPaperTheme,0));
   const fullNav=document.querySelector('.rail');
   const desk=document.createElement('section');
   desk.id='directorGuide';
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
-    '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
-      '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div></div>'+
-    '<div id="guideRenderWarning" class="dg-render-warning" role="alert" hidden><strong id="guideRenderTitle"></strong><span id="guideRenderDetail"></span></div>'+
-    '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
-    '<section id="guideEndSummary" class="dg-end-summary" aria-label="会后摘要" hidden>'+
-      '<div class="dg-end-top"><div class="dg-end-name-wrap"><span class="dg-end-kicker">会议名称</span><strong id="guideEndName"></strong></div>'+
-        '<p id="guideEndState" class="dg-end-state" role="status"><span class="dg-end-dot" aria-hidden="true"></span><span id="guideEndStateText"></span></p></div>'+
-      '<dl class="dg-end-facts">'+
-        '<div class="dg-end-fact" id="guideEndRangeWrap"><dt>时间</dt><dd id="guideEndRange"></dd></div>'+
-        '<div class="dg-end-fact" id="guideEndDurationWrap"><dt>总时长</dt><dd id="guideEndDuration"></dd></div>'+
-        '<div class="dg-end-fact" id="guideEndAgendaWrap"><dt>议程</dt><dd id="guideEndAgenda"></dd></div>'+
-      '</dl>'+
-      '<div id="guideEndActions" class="dg-end-actions" hidden><button type="button" id="guideCopyMinutes" hidden>复制纪要链接</button></div>'+
-    '</section>'+
-    '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
-        '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
-        '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button>'+
-        '<button type="button" id="guideEnlarge" aria-label="放大查看计划画面" title="放大查看计划画面" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg></button></div></div>'+
-      '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
-        '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
-      '<div class="dg-script-wrap"><p id="guideScript" tabindex="0"></p><div id="guideScriptFade" class="dg-script-fade" aria-hidden="true" hidden><span>继续向下滑动查看全文</span></div></div><p id="guideCaption" hidden></p></div></div>'+
-      '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
-      '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial" hidden></p>'+
-        '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
-        '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
-        '<button type="button" id="guideRehearse">返回编辑</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
-        '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
-     '</details></div></div></div>'+
-    '<div class="dg-footer"><div class="dg-footer-caption"><p id="guideNextHint" class="dg-next-hint" hidden></p><p id="guideStatus" role="status"></p>'+
-      '<button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div><button type="button" id="guideNext" class="primary"></button>'+
-      '<a id="guideHome" class="secondary" href="./index.html" hidden>返回主页</a>'+
-      '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div>'+
+    '<div class="dg-shell" id="dgShell">'+
+      '<aside class="dg-sidebar" aria-label="工作区导航"><div class="dg-sb-inner">'+
+        '<div class="dg-sb-head"><div class="dg-brand"><div class="dg-brand-mark" aria-hidden="true">鲲</div><div class="dg-brand-text"><span class="dg-brand-title">鲲语编导台</span><span class="dg-brand-sub">神州鲲泰 · 播控工作区</span></div></div>'+
+          '<button type="button" class="dg-icon-btn dg-sb-toggle" id="dgSidebarToggle" title="收起侧栏" aria-label="收起侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div>'+
+        '<nav class="dg-sb-nav" aria-label="工作区导航">'+
+          '<button type="button" class="dg-sb-nav-item is-active" data-dg-nav="stage" aria-current="page"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>播控台</span></span></button>'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="docs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8m-8 3h5"/></svg><span>资料和文档</span></span></button>'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="diag"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系统诊断</span></span><span class="dg-sb-nav-badge" id="dgNavDiagBadge" hidden></span></button>'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="logs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>事件日志</span></span><span class="dg-sb-nav-badge" id="dgNavLogBadge" hidden></span></button>'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="preflight"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>上线预检</span></span><span class="dg-sb-nav-badge" id="dgNavPfBadge" hidden></span></button>'+
+        '</nav>'+
+        '<div class="dg-sb-divider"></div>'+
+        '<aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>节目环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside>'+
+      '</div></aside>'+
+      '<div class="dg-workspace">'+
+        '<header class="dg-head" id="dgTopbar"><div class="dg-tb-left"><button type="button" class="dg-icon-btn dg-expand-sb" id="dgExpandSb" title="展开侧栏" aria-label="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button><div class="dg-breadcrumb"><span>鲲语编导台</span><span class="sep">/</span><strong id="dgCrumb"></strong></div>'+
+          '<div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div></div>'+
+          '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div>'+
+          '<div class="dg-tb-right"><span class="dg-clock tabular" id="dgClock">--:--:--</span>'+
+            '<button type="button" class="dg-icon-btn dg-theme-btn" id="dgThemeBtn" title="切换浅色 / 控制室深色" aria-label="切换主题"><svg class="dg-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="dg-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>'+
+            '<div class="dg-footer"><button type="button" id="guideNext" class="primary"></button>'+
+              '<a id="guideHome" class="secondary" href="./index.html" hidden>返回主页</a>'+
+              '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div></div></header>'+
+        '<main class="dg-canvas">'+
+          '<div class="dg-mode-note dg-footer-caption" id="dgModeNote"><div class="dg-mode-note-left"><span class="dg-mode-note-dot" aria-hidden="true"></span><div class="dg-mode-note-text"><p id="guideNextHint" class="dg-next-hint" hidden></p><p id="guideStatus" role="status"></p></div></div><button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div>'+
+          '<div id="guideRenderWarning" class="dg-render-warning" role="alert" hidden><strong id="guideRenderTitle"></strong><span id="guideRenderDetail"></span></div>'+
+          '<div class="dg-card"><div class="dg-panes"><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
+      '<div class="tl" id="guideTimeline" aria-label="全场进度" hidden></div>'+
+      '<section id="guideEndSummary" class="dg-end-summary" aria-label="会后摘要" hidden>'+
+        '<div class="dg-end-top"><div class="dg-end-name-wrap"><span class="dg-end-kicker">会议名称</span><strong id="guideEndName"></strong></div>'+
+          '<p id="guideEndState" class="dg-end-state" role="status"><span class="dg-end-dot" aria-hidden="true"></span><span id="guideEndStateText"></span></p></div>'+
+        '<dl class="dg-end-facts">'+
+          '<div class="dg-end-fact" id="guideEndRangeWrap"><dt>时间</dt><dd id="guideEndRange"></dd></div>'+
+          '<div class="dg-end-fact" id="guideEndDurationWrap"><dt>总时长</dt><dd id="guideEndDuration"></dd></div>'+
+          '<div class="dg-end-fact" id="guideEndAgendaWrap"><dt>议程</dt><dd id="guideEndAgenda"></dd></div>'+
+        '</dl>'+
+        '<div id="guideEndActions" class="dg-end-actions" hidden><button type="button" id="guideCopyMinutes" hidden>复制纪要链接</button></div>'+
+      '</section>'+
+      '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
+          '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
+          '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button>'+
+          '<button type="button" id="guideEnlarge" aria-label="放大查看计划画面" title="放大查看计划画面" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg></button></div>'+
+        '<div class="dg-safe-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div><span class="dg-stage-tally" id="dgStageTally" aria-hidden="true"></span></div>'+
+        '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
+          '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
+        '<div class="dg-script-wrap"><p id="guideScript" tabindex="0"></p><div id="guideScriptFade" class="dg-script-fade" aria-hidden="true" hidden><span>继续向下滑动查看全文</span></div></div><p id="guideCaption" hidden></p></div></div>'+
+        '<div class="dg-props" id="dgProps" role="group" aria-label="播出状态控制">'+
+          '<button type="button" class="dg-prop is-on" data-dg-output="舞台声音" aria-pressed="true"><span class="dg-prop-dot"></span><span>舞台声音</span></button>'+
+          '<button type="button" class="dg-prop is-on" data-dg-output="字幕" aria-pressed="true"><span class="dg-prop-dot"></span><span>字幕叠加</span></button>'+
+          '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true"><span class="dg-prop-dot"></span><span>舞台大屏</span></button>'+
+          '<button type="button" class="dg-prop" data-dg-output="录制" aria-pressed="false"><span class="dg-prop-dot"></span><span>本地录制</span></button>'+
+          '<span class="dg-props-sep" aria-hidden="true"></span>'+
+          '<span class="dg-props-label">字幕</span>'+
+          '<div class="seg dg-scope-seg" id="dgSubScope" role="group" aria-label="字幕范围">'+
+            '<button type="button" class="seg-btn active" data-dg-scope="all">全部</button>'+
+            '<button type="button" class="seg-btn" data-dg-scope="host_only">仅主持</button>'+
+            '<button type="button" class="seg-btn" data-dg-scope="off">关闭</button>'+
+          '</div>'+
+        '</div>'+
+        '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
+        '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial" hidden></p>'+
+          '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
+          '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
+          '<button type="button" id="guideRehearse">返回编辑</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
+          '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
+       '</details></div></div></div>'+
+        '<section class="dg-page" id="dgDocsView" hidden aria-label="资料和文档">'+
+          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">会议资料 · 检索 / 文档 / 屏幕资料</span></div><h1 class="doc-title">资料和文档</h1><p class="doc-meta">资料检索、屏幕文字与演示文稿（PPT / PDF）</p></div>'+
+          '<div class="dg-docs-mount" id="dgDocsMount"></div>'+
+        '</section>'+
+        '<section class="dg-page" id="dgDiagView" hidden aria-label="系统诊断">'+
+          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker tabular" id="dgDiagKicker">运行诊断 · 服务器指标每 5 秒刷新</span></div><h1 class="doc-title">系统诊断</h1><p class="doc-meta" id="dgDiagMeta">正在读取服务器与链路状态…</p></div>'+
+          '<div class="diag-kpi-strip" id="dgDiagKpis">'+
+            '<div class="kpi-card" data-dg-kpi="cpu"><div><div class="kpi-label">主机 CPU</div><div class="kpi-val tabular" id="dgKpiCpu">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="cpu" d="M2 20 L14 17 L26 19 L38 11 L50 14 L66 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="cpu" cx="66" cy="10" r="2.2" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="memory"><div><div class="kpi-label">系统内存</div><div class="kpi-val tabular" id="dgKpiMemory">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="memory" d="M2 16 L16 14 L30 14 L44 12 L56 13 L66 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="memory" cx="66" cy="11" r="2.2" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="disk" id="dgDiskKpi"><div><div class="kpi-label">系统磁盘</div><div class="kpi-val tabular" id="dgKpiDisk">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="disk" d="M2 20 L16 17 L30 14 L44 10 L56 7 L66 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="disk" cx="66" cy="4" r="2.2" fill="currentColor"/></svg></div>'+
+          '</div>'+
+          '<div class="diag-grid"><div class="diag-side">'+
+            '<div><div class="sub-head"><span>服务链路</span><span class="tabular" id="dgSvcMeta"></span></div><div class="svc-list" id="dgSvcList"></div></div>'+
+            '<div class="host-bars"><div class="sub-head"><span>资源水位</span><span></span></div>'+
+              '<div class="hb-row"><span class="lbl">CPU</span><div class="bar-track"><div class="bar-fill" id="dgBarCpu"></div></div><span class="val tabular" id="dgValCpu">—</span></div>'+
+              '<div class="hb-row"><span class="lbl">内存</span><div class="bar-track"><div class="bar-fill is-muted" id="dgBarMem"></div></div><span class="val tabular" id="dgValMem">—</span></div>'+
+              '<div class="hb-row" id="dgDiskRow"><span class="lbl">磁盘</span><div class="bar-track"><div class="bar-fill" id="dgBarDisk"></div></div><span class="val tabular" id="dgValDisk">—</span></div>'+
+            '</div>'+
+          '</div><div class="npu-matrix-wrap"><div class="sub-head"><span>NPU 算力</span><span id="dgNpuMeta"></span></div><div class="npu-grid" id="dgNpuGrid"></div><div class="npu-detail" id="dgNpuDetail">等待设备读数…</div></div></div>'+
+          '<h3 class="diag-section-title">本机编导状态</h3>'+
+          '<div class="kpis" id="dgLocalKpis">'+
+            '<div class="kpi"><div class="kpi-label">舞台连接</div><div class="kpi-value" id="dgKpiStage">—</div><div class="kpi-sub" id="dgKpiStageSub">等待状态</div></div>'+
+            '<div class="kpi"><div class="kpi-label">画面回传</div><div class="kpi-value" id="dgKpiFrame">—</div><div class="kpi-sub" id="dgKpiFrameSub">等待状态</div></div>'+
+            '<div class="kpi"><div class="kpi-label">节目版本</div><div class="kpi-value tabular" id="dgKpiRev">—</div><div class="kpi-sub">每次上屏递增</div></div>'+
+            '<div class="kpi"><div class="kpi-label">最近画面</div><div class="kpi-value tabular" id="dgKpiAge">—</div><div class="kpi-sub">每秒刷新</div></div>'+
+          '</div>'+
+          '<div class="diag-cols"><section class="dg-subcard"><div class="ncs-head"><strong>当前议程</strong><span id="dgAgendaMeta"></span></div><ol class="diag-agenda" id="dgDiagAgenda"></ol></section>'+
+            '<div class="diag-side">'+
+              '<section class="dg-subcard"><div class="ncs-head"><strong>播出状态</strong><span id="dgOutMeta">—</span></div><div class="diag-chips" id="dgOutChips"></div><p class="ncs-desc" id="dgOutDesc"></p></section>'+
+              '<section class="dg-subcard"><div class="ncs-head"><strong>数字人播报</strong><span id="dgSpeechMeta">自动待命</span></div><div class="diag-speech" id="dgSpeechBody"><strong>尚未播报</strong><p>发送播报或手动播放后，这里显示原文。</p></div></section>'+
+            '</div></div>'+
+          '<h3 class="diag-section-title">工具</h3>'+
+          '<div class="dg-tools-grid">'+
+            '<section class="dg-subcard"><div class="ncs-head"><strong>访问令牌</strong><span>本机保存</span></div><label class="dg-field" for="dgActorName">编导名称</label><input class="d-input" id="dgActorName" maxlength="32" autocomplete="nickname" placeholder="编导名称（默认自动生成）"/><input class="d-input" id="dgTokenInput" type="password" autocomplete="off" placeholder="未设置（服务端也未启用令牌）"/><div class="ncs-actions"><button type="button" class="btn btn-outline btn-sm" id="dgTokenSave">保存并重载</button></div><small class="ncs-hint">服务端启用 KUNYU_CONTROL_TOKEN 时才需要填写；留空保存即清除。</small></section>'+
+            '<section class="dg-subcard"><div class="ncs-head"><strong>呈现基线</strong><span id="dgBaseMeta">读取中…</span></div><p class="ncs-desc" id="dgBaseText">正在读取形象与音色…</p><div class="ncs-actions"><button type="button" class="btn btn-outline btn-sm" id="dgBaseRestore">一键调音</button></div></section>'+
+            '<section class="dg-subcard"><div class="ncs-head"><strong>操作速查</strong><span>本页</span></div><p class="ncs-desc">接管 → 应用到待播 → 确认上屏；Alt+T 上屏，Alt+B 回切；安全静音要长按 0.9 秒，再点一次恢复；结束会议后纪要在下方「会议纪要」。</p></section>'+
+            '<section class="dg-subcard"><div class="ncs-head"><strong>会议纪要</strong><span id="dgMinutesMeta">读取中…</span></div><div class="ncs-desc" id="dgMinutesBody">正在读取纪要…</div></section>'+
+            '<section class="dg-subcard"><div class="ncs-head"><strong>会议主持</strong><span id="dgMeetMeta">读取中…</span></div><p class="ncs-desc" id="dgMeetBody">正在读取会议状态…</p><div class="ncs-actions"><button type="button" class="btn btn-outline btn-sm" id="dgMeetBack">回到会议议程</button><button type="button" class="btn btn-red-outline btn-sm" id="dgMeetEnd" hidden>结束会议</button><a class="btn btn-outline btn-sm" href="/host.html" target="_blank" rel="noopener">打开会议主持 ↗</a></div></section>'+
+          '</div>'+
+        '</section>'+
+        '<section class="dg-page" id="dgLogsView" hidden aria-label="事件日志">'+
+          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">播控审计 · 最近操作</span><span class="doc-meta-inline" id="dgLogsMeta"></span></div><h1 class="doc-title">事件日志</h1></div>'+
+          '<div class="log-toolbar"><div class="log-toolbar-left"><div class="seg" id="dgLogSeg" role="group" aria-label="日志筛选"><button type="button" class="seg-btn active" data-dg-log-filter="all">全部</button><button type="button" class="seg-btn" data-dg-log-filter="ctrl">播控</button><button type="button" class="seg-btn" data-dg-log-filter="err">告警</button></div><input type="text" class="log-search" id="dgLogSearch" placeholder="搜事件、来源或时间"/></div></div>'+
+          '<div class="log-card"><div class="log-table-head"><span>时间</span><span>类别</span><span class="col-actor">来源</span><span>详情</span></div><div class="log-scroll" id="dgLogRows"></div><div class="log-footer"><span class="tabular" id="dgLogFoot"></span><span>每 5 秒刷新</span></div></div>'+
+        '</section>'+
+        '<section class="dg-page" id="dgPreflightView" hidden aria-label="上线预检">'+
+          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">上线前检查 · 单一可信结论</span><button type="button" class="btn btn-outline btn-sm" id="dgPfRefresh">重新预检</button></div><h1 class="doc-title">上线预检</h1></div>'+
+          '<div class="pf-hero"><div class="pf-ring-wrap"><svg class="pf-ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="26"/><circle class="prog" id="dgPfRing" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"/></svg><span class="pf-ring-pct tabular" id="dgPfPct">—</span></div>'+
+            '<div class="pf-hero-copy"><div class="pf-hero-heading" id="dgPfHeading">读取中…</div><div class="pf-hero-desc" id="dgPfDesc"></div></div>'+
+            '<div class="pf-hero-actions"><button type="button" class="btn btn-ink btn-sm" id="dgPfRetryAll">全部重试</button><button type="button" class="btn btn-outline btn-sm" id="dgPfCopy">复制诊断清单</button></div></div>'+
+          '<div class="check-list" id="dgPfList"></div>'+
+        '</section>'+
+        '</main>'+
+      '</div>'+
+    '</div>'+
     '<dialog id="guideNextDialog" class="guide-next-dialog" aria-labelledby="guideNextTitle">'+
       '<h2 id="guideNextTitle">下一步</h2>'+
       '<p class="guide-next-hint">确认后将立即切换观众画面并播报；可先修改本环节台词。</p>'+
@@ -50,6 +144,14 @@
       '<p id="guideNextStatus" class="guide-next-status" role="status"></p>'+
       '<div class="guide-next-actions"><button type="button" id="guideNextCancel">取消</button>'+
       '<button type="button" id="guideNextConfirm" class="primary">确认并播报</button></div>'+
+    '</dialog>'+
+    '<dialog id="guideEditDialog" class="guide-next-dialog" aria-labelledby="guideEditTitle">'+
+      '<h2 id="guideEditTitle">改台词</h2>'+
+      '<p id="guideEditHint" class="guide-next-hint">只修改当前环节台词，保存到本场节目单；不会自动播报或重播。</p>'+
+      '<textarea id="guideEditInput" rows="5" maxlength="4000" aria-label="当前环节台词"></textarea>'+
+      '<p id="guideEditStatus" class="guide-next-status" role="status"></p>'+
+      '<div class="guide-next-actions"><button type="button" id="guideEditCancel">取消</button>'+
+      '<button type="button" id="guideEditConfirm" class="primary">保存台词</button></div>'+
     '</dialog>'+
     '<dialog id="guideInterruptDialog" class="guide-next-dialog" aria-labelledby="guideInterruptTitle">'+
       '<h2 id="guideInterruptTitle">打断输入</h2>'+
@@ -86,6 +188,7 @@
   const interruptDefaultLine='打断一下，这里需要补充说明。';
   let interruptBusy=false,interruptBusySeq=0,interruptAiController=null,interruptAiToken=0,interruptRefreshToken=0;
   let interruptOpened=null,interruptActionToken=0;
+  let cueEditDialog=null,cueEditTarget=null,cueEditToken=0,cueEditBusy=false;
   const stageDialog=$('guideStageDialog');
   function closeStageDialog(){if(stageDialog?.open)stageDialog.close();}
   function openStageDialog(){
@@ -613,7 +716,9 @@
     if(document.getElementById('localStage'))return false;
     const dev=$('guideDevice');if(dev&&!dev.hidden)return false;
     const stage=s?.stage||{};
-    return !!(stage.online&&!stage.stale&&mirrorStagePage(stage)&&stage.viewport?.visible!==false);
+    // 舞台页在后台/最小化时仍在线：编导台在另一个标签查看时，预览用只读 viewer iframe
+    // 继续显示实况，不把“在后台”误报成“大屏离线 · 示意”。
+    return !!(stage.online&&!stage.stale&&mirrorStagePage(stage));
   }
   function teardownLiveMirror(){
     clearTimeout(liveMirrorTimer);liveMirrorTimer=0;
@@ -683,9 +788,10 @@
     const relation=mode==='live'?(degraded?'degraded':onair?'onair':'pending'):'pending';
     const surfaceNode=$('guideSurface');
     if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
+    const stageBg=mode==='live'&&s?.stage?.viewport?.visible===false;
     const tag=!visible||mode!=='live'?'计划画面 · 待切换':
       degraded?'当前环节 · 仅语音（画面不可用）':
-      showMirror?(mirror.ready?(picture?'当前环节 · 已上屏':'当前环节 · 待确认'):'大屏实况连接中…'):
+      showMirror?(mirror.ready?(picture?'当前环节 · 已上屏':stageBg?'后台大屏 · 实况':'当前环节 · 待确认'):'大屏实况连接中…'):
       (mirror.eligible&&mirror.failed?'实况未就绪 · 示意':'大屏离线 · 示意');
     text('guideSurfaceTag',!visible?'':tag);
     show('guideSurfaceTag',visible);
@@ -2157,7 +2263,7 @@
     skippedArt=null;resetAudition();stopSample();step='preview';cursor=index;rememberCue(id);
     pending='';recovery='';resetOpeningProbe();$('guideDetails').open=false;sync();
   }
-  let rundownKey='',rundownActive='';
+  let rundownKey='',rundownActive='',timelineKey='';
   function revealRundown(row){
     const list=$('guideRundown');
     if(!row||!list)return;
@@ -2171,6 +2277,31 @@
       if(top<list.scrollTop)list.scrollTop=Math.max(0,top-8);
       else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=bottom-list.clientHeight+8;
     }
+  }
+  function syncTimeline(mode,list,activeIndex){
+    const host=$('guideTimeline');if(!host)return;
+    if(mode==='ended'||!list.length){show('guideTimeline',false);return;}
+    show('guideTimeline',true);
+    const key=JSON.stringify(list.map(c=>[c.id,title(c),Number(c.minutes)||0]));
+    if(key!==timelineKey){
+      timelineKey=key;
+      host.replaceChildren(...list.map((c,index)=>{
+        const seg=document.createElement('button');
+        seg.type='button';seg.className='tl-seg';seg.dataset.guideTimelineCue=c.id;
+        const minutes=Math.max(0,Number(c.minutes)||0);
+        seg.style.flex=Math.max(1,minutes)+' 1 0';
+        seg.title=String(index+1).padStart(2,'0')+' '+title(c)+' · '+minutes+' 分钟';
+        seg.setAttribute('aria-label','跳到 '+title(c));
+        return seg;
+      }));
+    }
+    const segs=Array.from(host.querySelectorAll('.tl-seg'));
+    segs.forEach((seg,index)=>{
+      seg.classList.toggle('is-current',index===activeIndex);
+      seg.classList.toggle('is-done',activeIndex>=0&&index<activeIndex);
+      seg.disabled=mode==='live'&&index!==activeIndex;
+      if(mode==='live'&&index!==activeIndex)seg.title='会议进行中，只能查看当前环节';else seg.title=String(index+1).padStart(2,'0')+' '+title(list[index])+' · '+(Number(list[index].minutes)||0)+' 分钟';
+    });
   }
   function syncRundown(mode,list,activeIndex){
     const host=$('guideRundown');
@@ -2224,6 +2355,11 @@
       revealRundown(active);
     }
   }
+  $('guideTimeline')?.addEventListener('click',event=>{
+    const seg=event.target.closest?.('button[data-guide-timeline-cue]');
+    if(!seg||seg.disabled)return;
+    previewCue(seg.dataset.guideTimelineCue);
+  });
   $('guideRundown').addEventListener('click',event=>{
     const row=event.target.closest?.('button[data-guide-cue]');
     if(!row||row.disabled)return;
@@ -2275,6 +2411,8 @@
     if(stageDialog?.open&&(full||mode!=='ready'||!st.writable))closeStageDialog();
     if($('guideAgendaDialog')?.open&&(full||mode==='ended'))closeAgendaDialog();
     if($('guideNextDialog')?.open&&(full||mode!=='live'||!st.writable))closeNextPrep();
+    if($('guideEditDialog')?.open&&(full||mode==='ended'||(cueEditTarget?.live&&!st.writable)))closeCueEdit();
+
     if(audition&&(full||mode!=='local'||audition.key!==rehearsalKey()||s.meeting?.running))resetAudition();
     const old=document.body.dataset.guide;
     if(full)delete document.body.dataset.guide;
@@ -2332,6 +2470,7 @@
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
     syncRundown(mode,list,at);
+    syncTimeline(mode,list,at);
     const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
     const positionText=(mode==='ready'?(i>0?'当前预览':'开场环节'):mode==='local'?'当前预览':'当前环节')+order;
     text('guidePosition',positionText);
@@ -2339,6 +2478,8 @@
     $('guidePosition')?.setAttribute('title','查看会议议程');
     text('guideTitle',phaseNow==='error'?'指定节目单未加载':phaseNow==='loading'?'正在加载指定节目单…':
       mode==='ended'?'会议已结束':cue?title(cue):mode==='live'?'正在核对当前环节':'还没有会议环节');
+    text('dgCrumb',phaseNow==='error'?'指定节目单未加载':phaseNow==='loading'?'正在加载…':
+      cue&&mode!=='ended'?title(cue):mode==='ended'?'会议已结束':'会议进行台');
     const owner=c=>c?.owner&&list.filter(row=>title(row)===title(c)).length>1?' · '+c.owner:'';
     show('guideOwner',mode!=='ended'&&!!owner(cue));
     text('guideOwner',cue?.owner||'');
@@ -2370,12 +2511,11 @@
     text('guideDetailTitle','更多操作');
     show('guideScript',mode!=='ended');
     show('guideEdit',mode==='local'||mode==='ready');
-    const cueEditable=mode==='live'&&board?.aligned&&st.writable&&!$('cueModify').hidden&&!$('cueModify').disabled;
+    const cueEditable=mode==='live'&&!!board?.aligned&&st.writable&&!blockedControls;
     const planEditable=(mode==='local'||mode==='ready')&&(mode!=='ready'||selected());
     show('guideCueEdit',cueEditable||planEditable);
-    text('guideCueEdit',cueEditable&&$('edit').dataset.cueMode==='draft'?'继续修改':'修改');
-    $('guideCueEdit')?.setAttribute('aria-label',cueEditable?
-      ($('edit').dataset.cueMode==='draft'?'继续修改本环节':'修改本环节'):'修改节目单');
+    text('guideCueEdit','改台词');
+    $('guideCueEdit')?.setAttribute('aria-label',cueEditable?'修改本环节台词':'修改节目单');
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',false);
@@ -2456,6 +2596,10 @@
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
     for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])
       $(id).disabled=busy||blockedControls;
+    const navFullDesk=$('dgFullDeskBtn');
+    if(navFullDesk)navFullDesk.disabled=$('guideAdvanced').disabled;
+    dgRenderProps();
+    if(dgView==='diag')dgRenderLocalStatus();
     if(openingFocus){
       if(!focusAvailable()||performance.now()>openingFocus.until)openingFocus=null;
       else if(!busy&&!openGuard&&phase==='discussing'&&s.meeting?.running&&
@@ -2476,6 +2620,8 @@
   }
   function fullMode(value){
     if(busy)return;
+    dgRestoreDocs();
+    dgSetView('stage');
     if(value)setSurfaceExpanded(false);
     stopSample();full=value;if(full){openingFocus=null;resetOpeningProbe();}
     if(!value){
@@ -2485,6 +2631,66 @@
     }
     sync();agendaBoard?.render();$('guideAdvanced').focus({preventScroll:true});window.scrollTo({top:0});
   }
+  function closeCueEdit(){
+    cueEditToken++;cueEditBusy=false;cueEditTarget=null;
+    const d=$('guideEditDialog');
+    if(d?.open)d.close();
+  }
+  function openCueEdit(){
+    const mode=document.body.dataset.guide;
+    let cue=null,live=false;
+    if(mode==='local'||mode==='ready'){cue=currentCue();}
+    else if(mode==='live'){
+      const board=agendaBoard?.guideView?.();
+      if(!onAir()||busy||!authority().writable||!board?.aligned||!board.cue)return;
+      cue=board.cue;live=true;
+    }else return;
+    if(!cue?.id)return;
+    const d=$('guideEditDialog');
+    if(!d)return;
+    cueEditDialog=d;
+    cueEditToken++;
+    cueEditBusy=false;
+    cueEditTarget={cue,live,mode,token:cueEditToken};
+    $('guideEditTitle').textContent=(live?'改当前环节台词：':'改本环节台词：')+(cue.title||'');
+    $('guideEditInput').value=String(cue.content||'');
+    $('guideEditStatus').textContent='';
+    const ok=$('guideEditConfirm');ok.disabled=false;ok.textContent='保存台词';
+    if(!d.open)d.showModal();
+    try{$('guideEditInput').focus({preventScroll:true});}catch(_){}
+  }
+  async function confirmCueEdit(){
+    const target=cueEditTarget,d=$('guideEditDialog'),ok=$('guideEditConfirm'),status=$('guideEditStatus');
+    if(!target||!d?.open||cueEditBusy||ok?.disabled)return;
+    const token=target.token,text=String($('guideEditInput')?.value??'');
+    if(text===String(target.cue.content||'')){closeCueEdit();return;}
+    const stale=()=>token!==cueEditToken||cueEditTarget!==target||!d.open;
+    const modeStale=()=>document.body.dataset.guide!==target.mode;
+    const sameCue=()=>target.live?(agendaBoard?.guideView?.().cue?.id===target.cue.id):(currentCue()?.id===target.cue.id);
+    cueEditBusy=true;if(ok){ok.disabled=true;ok.textContent='保存中…';}if(status)status.textContent='';
+    try{
+      if(modeStale()||!sameCue()){if(!stale()){closeCueEdit();recovery='会议或环节已变化，未保存。';sync();}return;}
+      if(target.live){
+        if(typeof saveGuideCueScriptLive!=='function')throw Error('无法保存台词。');
+        const result=await saveGuideCueScriptLive(target.cue.id,text,()=>!stale()&&!modeStale()&&sameCue()&&!!authority().writable);
+        if(stale())return;
+        if(!result?.ok){if(status)status.textContent=result?.message||'台词未能保存，请重试。';return;}
+      }else{
+        if(typeof saveGuideCueScript!=='function')throw Error('无法保存台词。');
+        const result=saveGuideCueScript(target.cue.id,text);
+        if(stale())return;
+        if(!result?.ok){if(status)status.textContent=result?.message||'台词未能保存，请重试。';return;}
+      }
+      closeCueEdit();
+      try{note('本环节台词已保存到本场节目单','stage');}catch(_){}
+      sync();
+    }catch(err){
+      if(!stale()&&status)status.textContent='台词未能保存：'+(err?.message||err);
+    }finally{
+      cueEditBusy=false;
+      if(d.open&&ok){ok.disabled=false;ok.textContent='保存台词';}
+    }
+  }
   $('guideAdvanced').onclick=()=>fullMode(!full);
   $('guideRehearse').onclick=()=>{
     if(busy||onAir())return;
@@ -2493,18 +2699,10 @@
   };
   $('guideBack').onclick=()=>local('preview',Math.max(0,cursor-1));
   $('guideEdit').onclick=()=>{if(!onAir()&&!busy&&!meetingWorkspaceKey){resetAudition();stopSample();sync();openDesk();}};
-  $('guideCueEdit').onclick=()=>{
-    const mode=document.body.dataset.guide;
-    if(mode==='local'||mode==='ready'){$('guideEdit').click();return;}
-    const control=$('cueModify');
-    if(!onAir()||busy||!authority().writable||control.hidden||control.disabled||!agendaBoard?.guideView?.().aligned)return;
-    fullMode(true);
-    // The same professional control means “discard” while already editing.
-    if($('edit').dataset.cueMode!=='draft')control.click();
-    const field=$('speech');
-    field.scrollIntoView({block:'center'});
-    field.focus({preventScroll:true});
-  };
+  $('guideCueEdit').onclick=openCueEdit;
+  $('guideEditCancel')?.addEventListener('click',closeCueEdit);
+  $('guideEditConfirm')?.addEventListener('click',()=>void confirmCueEdit());
+  $('guideEditDialog')?.addEventListener('cancel',event=>{event.preventDefault();closeCueEdit();});
   $('guideFinish').onclick=()=>local('ready');
   $('guideRetrySync').onclick=()=>{void syncCompact();};
   $('guideReviewSync').onclick=reviewCompact;
@@ -3185,6 +3383,531 @@
       finally{busy=false;sync();}
     }
   };
+  /* ==========================================================================
+     系统诊断 / 事件日志 / 上线预检（从完整编导台迁入，按原型「纸面演播室」排版）
+     只读取同一组接口，播控写入仍走既有命令通道。
+     ========================================================================== */
+  const DG_ACTION_LABELS={
+    lease_acquire:'接管播控',lease_takeover:'交接控制',lease_renew:'续约',lease_release:'交还控制',
+    preview_set:'应用到待播',take:'上屏',rollback:'回切',program_set:'切换节目',panic:'安全画面',recover:'恢复直播',
+    audio_set:'声音开关',captions_set:'字幕',display_set:'大屏',record_start:'开始录制',record_stop:'停止录制',
+    avatar_start:'连接画面',avatar_stop:'断开画面',avatar_reconnect:'重连画面',graphic_take:'资料上屏',
+    graphic_preview:'资料预览',graphic_clear:'清屏',say_text:'播报',interrupt:'打断',
+    rundown_take:'切换环节',rundown_advance:'推进环节',rundown_start:'开始会议',rundown_end:'结束会议',
+    meeting_end_reset:'结束会议',end_with_stage:'结束会议',stage_audio_play:'语音提醒',stage_audio_stop:'停止提醒',
+    graphic_scene:'资料上屏',graphic_show:'资料展示',graphic_hide:'收起资料',avatar_ready:'画面就绪'
+  };
+  let dgView='stage';
+  let dgDiagTimer=0,dgAgeTimer=0,dgMinutesTimer=0,dgMeetingTimer=0,dgLogsTimer=0,dgPfTimer=0;
+  let dgDiagBusy=false,dgDiagMetrics=null,dgDiagNpuSel=null;
+  let dgDiagHistory={cpu:[],memory:[],disk:[]};
+  let dgLogsItems=[],dgLogsFilter='all',dgLogsQuery='',dgLogsBusy=false,dgLogsError='';
+  let dgPfData=null,dgPfChecks=[],dgPfBusy=false;
+  const dgEl=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+  const dgTok=()=>(window.KunyuControlToken?.get?.()||'');
+  async function dgRead(path,timeout=8000){
+    const c=new AbortController(),tm=setTimeout(()=>c.abort(),timeout);
+    try{
+      const token=dgTok();
+      const r=await fetch(path,{cache:'no-store',redirect:'error',signal:c.signal,headers:token?{'X-Control-Token':token}:{}});
+      if(!r.ok)throw Error(r.status===401?'请在已授权的编导台重试。':'HTTP '+r.status);
+      const j=await r.json();
+      return j?.data;
+    }finally{clearTimeout(tm)}
+  }
+  function dgAgeText(ms){
+    if(!Number.isFinite(ms))return '—';
+    if(ms<4000)return '刚刚';
+    if(ms<60000)return Math.round(ms/1000)+' 秒前';
+    return Math.round(ms/60000)+' 分钟前';
+  }
+  function dgClockText(d){const t=d instanceof Date?d:new Date(d);return isNaN(t.getTime())?'—':[t.getHours(),t.getMinutes(),t.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');}
+  function dgSpark(kind,value){
+    const h=dgDiagHistory[kind]||(dgDiagHistory[kind]=[]);
+    if(Number.isFinite(value))h.push(value);
+    if(h.length>16)h.shift();
+    const path=desk.querySelector(`[data-spark="${kind}"]`),dot=desk.querySelector(`[data-spark-dot="${kind}"]`);
+    if(!path)return;
+    const vals=h.length?h:[0],max=Math.max(...vals),min=Math.min(...vals),span=Math.max(2,max-min);
+    const coords=vals.length===1?[[2,12],[66,12]]:vals.map((v,i)=>{const x=2+(64*(i/Math.max(1,vals.length-1))),y=22-(18*((v-min)/span));return [x,y];});
+    path.setAttribute('d',coords.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '));
+    if(dot&&coords.length){dot.setAttribute('cx',coords.at(-1)[0].toFixed(1));dot.setAttribute('cy',coords.at(-1)[1].toFixed(1));}
+  }
+  function dgDiagBadgeFromMetrics(data){
+    const links=Array.isArray(data?.links)?data.links:[];
+    const cards=Array.isArray(data?.server?.npu?.cards)?data.server.npu.cards:[];
+    let n=links.filter(l=>l.status!=='up').length;
+    n+=cards.filter(c=>String(c.health||'').toUpperCase()!=='OK'||(Number(c.hbm_percent)>=85)||(Number(c.temp_c)>=75)).length;
+    const b=$('dgNavDiagBadge');
+    if(b){b.hidden=!n;b.textContent=n?String(n):'';b.classList.toggle('is-alert',!!n);}
+  }
+  function dgApplyKpi(elId,val,percent,warn,bad){
+    const el=$(elId),card=el?.closest('.kpi-card');
+    if(el)el.textContent=Number.isFinite(percent)?Math.round(percent)+'%':'—';
+    if(card)card.classList.toggle('is-alert',Number.isFinite(percent)&&percent>=(bad||100));
+    dgSpark(elId==='dgKpiCpu'?'cpu':elId==='dgKpiMemory'?'memory':'disk',Number.isFinite(percent)?percent:null);
+    return percent;
+  }
+  function dgBar(kind,percent,warn,bad){
+    const map={cpu:['dgBarCpu','dgValCpu'],memory:['dgBarMem','dgValMem'],disk:['dgBarDisk','dgValDisk']};
+    const [barId,valId]=map[kind];const bar=$(barId),val=$(valId);
+    if(bar)bar.style.width=Math.max(0,Math.min(100,Number.isFinite(percent)?percent:0))+'%';
+    if(val)val.textContent=Number.isFinite(percent)?Math.round(percent)+'%':'—';
+    const row=bar?.closest('.hb-row');
+    if(row)row.classList.toggle('is-crit',Number.isFinite(percent)&&percent>=(bad||100));
+  }
+  function dgNpuDetail(cards,idx){
+    const box=$('dgNpuDetail');if(!box)return;
+    const c=cards[idx];if(!c){box.textContent='等待设备读数…';return;}
+    box.replaceChildren();
+    const name=dgEl('span','',`卡 ${c.id??idx} · ${c.name||'NPU'}`);
+    const strong=dgEl('strong','',` · ${Number.isFinite(c.hbm_percent)?Math.round(c.hbm_percent)+'%':'—'} 显存 · ${Number.isFinite(c.temp_c)?Math.round(c.temp_c)+'°C':'—'} · ${Number.isFinite(c.power_w)?Math.round(c.power_w)+' W':'—'} · ${c.health||'—'}`);
+    box.append(name,strong);
+  }
+  function dgRenderNpu(npu){
+    const grid=$('dgNpuGrid'),meta=$('dgNpuMeta');if(!grid)return;
+    const cards=Array.isArray(npu?.cards)?npu.cards:[];
+    grid.replaceChildren();
+    if(!cards.length){
+      grid.append(dgEl('div','npu-empty',npu?.loading?'正在读取设备…':'暂无设备读数'));
+      if(meta)meta.textContent='';dgNpuDetail([],0);return;
+    }
+    if(dgDiagNpuSel===null||!cards.some(c=>c.id===dgDiagNpuSel))dgDiagNpuSel=cards[0].id;
+    const maxHbm=Math.max(...cards.map(c=>Number(c.hbm_percent)||0));
+    if(meta){meta.textContent=`${cards.length} 卡 · 最高显存 ${Math.round(maxHbm)}%`;meta.style.color=maxHbm>=85?'var(--dg-red-ink)':'';}
+    cards.forEach((c,idx)=>{
+      const crit=(Number(c.hbm_percent)>=85)||(Number(c.temp_c)>=75)||(String(c.health||'').toUpperCase()!=='OK'&&c.health);
+      const tile=dgEl('button','npu-tile'+(crit?' is-crit':'')+(c.id===dgDiagNpuSel?' selected':''));
+      tile.type='button';tile.dataset.dgNpu=c.id??idx;
+      const top=dgEl('div','npu-top');
+      const name=dgEl('span','npu-name',`卡 ${c.id??idx}`);
+      if(crit)name.append(' ',dgEl('span','npu-flag','热'));
+      top.append(name,dgEl('span','npu-temp',Number.isFinite(c.temp_c)?Math.round(c.temp_c)+'°C':'—'));
+      const mk=(label,pct,cls)=>{
+        const line=dgEl('div','npu-line');
+        const track=dgEl('div','bar-track');const fill=dgEl('div','bar-fill'+(cls?' '+cls:''));fill.style.width=Math.max(0,Math.min(100,Number.isFinite(pct)?pct:0))+'%';track.append(fill);
+        const val=dgEl('span','pct'+(cls?' '+cls:''),Number.isFinite(pct)?Math.round(pct)+'%':'—');
+        line.append(dgEl('span','',label),track,val);return line;
+      };
+      tile.append(top,mk('显存',Number(c.hbm_percent),'pct-vram'),mk('算力',Number(c.aicore_percent)));
+      tile.addEventListener('click',()=>{dgDiagNpuSel=c.id;grid.querySelectorAll('.npu-tile').forEach(t=>t.classList.toggle('selected',t===tile));dgNpuDetail(cards,cards.findIndex(x=>x.id===c.id));});
+      grid.append(tile);
+    });
+    dgNpuDetail(cards,cards.findIndex(x=>x.id===dgDiagNpuSel));
+  }
+  function dgRenderMetrics(data,error){
+    dgDiagMetrics=data||null;
+    const server=data?.server||{};
+    const cpu=Number.isFinite(server.cpu?.percent)?server.cpu.percent:null;
+    const mem=Number.isFinite(server.memory?.percent)?server.memory.percent:null;
+    const disk=Number.isFinite(server.disk?.percent)?server.disk.percent:null;
+    dgApplyKpi('dgKpiCpu',null,cpu,70,90);
+    dgApplyKpi('dgKpiMemory',null,mem,80,92);
+    dgApplyKpi('dgKpiDisk',null,disk,85,90);
+    dgBar('cpu',cpu,70,90);dgBar('memory',mem,80,92);dgBar('disk',disk,85,90);
+    const links=Array.isArray(data?.links)?data.links:[];
+    const svc=$('dgSvcList');
+    if(svc){
+      svc.replaceChildren();
+      if(!links.length){svc.append(dgEl('div','svc-row',data?'暂无探活结果':'监控数据不可用'));}
+      else{
+        links.forEach(l=>{
+          const row=dgEl('div','svc-row'+(l.status==='down'?' is-err':''));
+          const name=dgEl('span','svc-name');
+          const dot=dgEl('span','svc-dot '+(l.status==='up'?'ok':l.status==='down'||l.status==='degraded'?'err':'idle'));
+          name.append(dot,dgEl('span','',l.name||'—'));
+          const states={up:'在线',down:'离线',degraded:'降级'};
+          const status=dgEl('span','svc-status',(states[l.status]||'未知')+(Number.isFinite(l.latency_ms)?' · '+Math.round(l.latency_ms)+' ms':''));
+          row.append(name,status);svc.append(row);
+        });
+      }
+    }
+    const up=links.filter(l=>l.status==='up').length;
+    const svcMeta=$('dgSvcMeta');if(svcMeta)svcMeta.textContent=links.length?`${up}/${links.length} 在线`:(error?'不可用':'');
+    const npu=server.npu;dgRenderNpu(npu);
+    const diagMeta=$('dgDiagMeta');
+    if(diagMeta)diagMeta.textContent=(error||!data)?'监控数据不可用，稍后自动重试。':
+      `最近更新 ${dgClockText(Date.now())}${server.hostname?' · '+server.hostname:''}`;
+    dgDiagBadgeFromMetrics(data);
+    const speechBody=$('dgSpeechBody'),speechMeta=$('dgSpeechMeta');
+    if(speechBody){
+      const m=data?.meeting?.host||{},txt=m.last_text||'';
+      speechMeta.textContent=(data?.meeting?.speaking)?'正在播报':'自动待命';
+      speechBody.replaceChildren(dgEl('strong','',txt?'最近一次播报':'尚未播报'),dgEl('p','',txt||'发送播报或手动播放后，这里显示原文。'));
+    }
+  }
+  function dgRenderProps(){
+    const s=KunyuRehearsal.state||{},st=KunyuRehearsal.status?.()||{};
+    const map={'舞台声音':!s.audio?.muted&&s.stage?.output_local_muted!==true,'字幕':!!s.captions?.visible&&s.captions?.mode!=='off','舞台大屏':!!s.display?.bigscreen,'录制':!!s.avatar?.recording};
+    desk.querySelectorAll('[data-dg-output]').forEach(btn=>{
+      const name=btn.dataset.dgOutput,real=document.querySelector(`.output-strip [data-output="${name}"]`);
+      const on=!!map[name];
+      btn.classList.toggle('is-on',on);
+      btn.classList.toggle('is-rec',name==='录制'&&on);
+      btn.setAttribute('aria-pressed',String(on));
+      btn.disabled=real?real.disabled:!st.writable;
+    });
+    const mode=s.captions?.mode||'all';
+    const unsafe=typeof rehearsalSafe==='function'&&rehearsalSafe();
+    const scope=$('dgSubScope');
+    if(scope){
+      scope.querySelectorAll('[data-dg-scope]').forEach(b=>{
+        const on=b.dataset.dgScope===mode;
+        b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));
+        b.disabled=!st.writable||unsafe;
+      });
+    }
+  }
+  function dgRenderLocalStatus(){
+    if(dgView!=='diag')return;
+    const s=KunyuRehearsal.state||{},st=KunyuRehearsal.status?.()||{};
+    const online=!!s.stage?.online&&!s.stage?.stale;
+    const stageEl=$('dgKpiStage');if(stageEl)stageEl.textContent=online?'在线':s.stage?.online?'过期':'离线';
+    const stageSub=$('dgKpiStageSub');if(stageSub)stageSub.textContent=s.stage?.page?('页面 '+s.stage.page):'等待连接';
+    const v=s.avatar?.video||{},presented=!!v.presented;
+    const frameEl=$('dgKpiFrame');if(frameEl)frameEl.textContent=presented?'正常':(online?'等待帧':'未连接');
+    const frameSub=$('dgKpiFrameSub');if(frameSub)frameSub.textContent=Number.isFinite(v.last_frame_age_ms)?('最近帧 '+dgAgeText(v.last_frame_age_ms)):(presented?'模拟输出':'等待回传');
+    const revEl=$('dgKpiRev');if(revEl)revEl.textContent='v'+(s.revision??0);
+    const ageEl=$('dgKpiAge');if(ageEl)ageEl.textContent=dgAgeText(Date.now()-(typeof frameAt!=='undefined'?frameAt:Date.now()));
+    const list=playable(),cur=currentCue(),totalMin=list.reduce((n,c)=>n+(Number(c.minutes)||0),0);
+    const agendaMeta=$('dgAgendaMeta');if(agendaMeta)agendaMeta.textContent=list.length?`${list.length} 环节 · ${totalMin} 分钟`:'暂无环节';
+    const agenda=$('dgDiagAgenda');
+    if(agenda){
+      agenda.replaceChildren();
+      if(!list.length)agenda.append(dgEl('li','diag-empty','当前没有可播环节。'));
+      list.forEach((c,i)=>{
+        const li=dgEl('li',c===cur?'is-current':'');
+        li.append(dgEl('span','idx',String(i+1).padStart(2,'0')),dgEl('span','name',title(c)));
+        if(c===cur){li.append(dgEl('em','','准备中'));}
+        else li.append(dgEl('small','',(Number(c.minutes)||0)+' 分钟'));
+        agenda.append(li);
+      });
+    }
+    const chips=$('dgOutChips'),outMeta=$('dgOutMeta'),outDesc=$('dgOutDesc');
+    const safe=typeof rehearsalSafe==='function'?rehearsalSafe():false;
+    const capOn=!!s.captions?.visible&&s.captions?.mode!=='off';
+    if(outMeta)outMeta.textContent=safe?'安全画面 · 静音':(s.audio?.muted?'已静音':'正常播出');
+    if(outDesc)outDesc.textContent='当前画面：'+(cur?title(cur):(s.program?.scene||'—'));
+    if(chips){
+      chips.replaceChildren();
+      const defs=[
+        ['舞台声音',!s.audio?.muted,!!s.audio?.muted],
+        ['字幕',capOn,false],
+        ['舞台大屏',online,false],
+        ['录制',!!s.avatar?.recording,false]
+      ];
+      defs.forEach(([label,on,warn])=>{
+        const chip=dgEl('span','chip'+(on?'':' off')+(warn?' warn':''));
+        chip.append(dgEl('i',''),document.createTextNode(label));chips.append(chip);
+      });
+    }
+  }
+  async function dgLoadMetrics(){
+    if(dgDiagBusy)return;
+    dgDiagBusy=true;
+    try{const data=await dgRead('./api/admin/metrics');dgRenderMetrics(data,false);}
+    catch(_){dgRenderMetrics(null,true);}
+    finally{dgDiagBusy=false;}
+  }
+  async function dgLoadMinutes(){
+    const meta=$('dgMinutesMeta'),body=$('dgMinutesBody');if(!body)return;
+    try{
+      const data=await dgRead('./api/host/minutes/list');
+      const items=Array.isArray(data?.items)?data.items:[];
+      if(meta)meta.textContent=items.length?items.length+' 场':'暂无纪要';
+      body.replaceChildren();
+      const latest=items.find(i=>i.latest)||items[0];
+      if(latest){
+        body.append(dgEl('p','',(latest.time||'')+' · '+(latest.title||latest.meeting_id||'')+' · '+(latest.status||'已完成')));
+        const open=dgEl('a','','打开最近纪要 ↗');open.href='/minutes.html?file='+encodeURIComponent(latest.file||'');open.target='_blank';open.rel='noopener';
+        const all=dgEl('a','','纪要列表');all.href='/minutes.html';all.target='_blank';all.rel='noopener';all.style.marginLeft='12px';
+        body.append(open,all);
+      }else body.append(dgEl('p','','还没有会议纪要。'));
+    }catch(err){if(meta)meta.textContent='不可用';body.replaceChildren(dgEl('p','','纪要不可用：'+(err?.message||err)));}
+  }
+  async function dgLoadMeeting(){
+    const meta=$('dgMeetMeta'),body=$('dgMeetBody'),endBtn=$('dgMeetEnd');if(!body)return;
+    try{
+      const data=await dgRead('./api/host/status');
+      const live=window.meetingIsLive?window.meetingIsLive(data):!!(data?.brain&&['discussing','closing'].includes(data.brain.state));
+      if(meta)meta.textContent=live?'会议进行中':'未开会';
+      const inst=data?.sessionid||'';
+      body.textContent=live?('已进行 '+(data.mode||'会议')+(inst?' · '+inst:'')):'开始听会请到会议主持页，这里只做播出控制。';
+      const writable=!!KunyuRehearsal.status?.().writable;
+      if(endBtn)endBtn.hidden=!(live&&writable);
+    }catch(err){if(meta)meta.textContent='状态不可用';body.textContent='会议状态读取失败：'+(err?.message||err);if(endBtn)endBtn.hidden=true;}
+  }
+  function dgInitDiagTools(){
+    try{
+      const ti=$('dgTokenInput'),ai=$('dgActorName');
+      if(ti&&!ti.value)ti.value=localStorage.getItem('kunyu_control_token_v1')||'';
+      if(ai&&!ai.value)ai.value=sessionStorage.getItem('kunyu_show_actor_v1')||'';
+    }catch(_){}
+    if(typeof window.loadBaseline==='function')window.loadBaseline($('dgBaseMeta'),$('dgBaseText'),$('dgBaseRestore'));
+    else{const m=$('dgBaseMeta');if(m)m.textContent='不可用';}
+  }
+  function dgStartDiag(){
+    dgRenderLocalStatus();
+    dgLoadMetrics();dgDiagTimer=setInterval(dgLoadMetrics,5000);
+    dgAgeTimer=setInterval(dgRenderLocalStatus,1000);
+    dgLoadMinutes();dgMinutesTimer=setInterval(dgLoadMinutes,10000);
+    dgLoadMeeting();dgMeetingTimer=setInterval(dgLoadMeeting,10000);
+    dgInitDiagTools();
+  }
+  function dgRenderLogs(){
+    const rows=$('dgLogRows'),foot=$('dgLogFoot'),meta=$('dgLogsMeta');
+    if(!rows)return;
+    rows.replaceChildren();
+    const q=dgLogsQuery.trim().toLowerCase();
+    const all=dgLogsItems.map(row=>{
+      const bad=/error|deny|fail/.test(String(row.status||''));
+      const degraded=!bad&&(row.degraded===true||String(row.degraded||'').toLowerCase()==='true'||/degrad/.test(String(row.status||'')));
+      const action=String(row.action||'');
+      const label=DG_ACTION_LABELS[action]||action||'其他操作';
+      const when=row.at||row.ts||row.time||row.ts_ms;
+      const time=dgClockText(when);
+      const actor=row.actor||'—';
+      const msg=bad?(row.message||'失败'):degraded?(row.message||'未确认（降级）'):'已完成';
+      const hb=action==='lease_renew';
+      return {raw:row,time,actor,label,msg,bad,degraded,hb,tone:bad?'bad':degraded?'warn':'ok',cat:bad||degraded?'err':'ctrl'};
+    });
+    const heartbeats=all.filter(r=>r.hb).length;
+    let list=all;
+    if(dgLogsFilter==='err')list=list.filter(r=>r.cat==='err');
+    else if(dgLogsFilter==='ctrl')list=list.filter(r=>!r.hb&&r.cat==='ctrl');
+    const visible=list.filter(r=>!r.hb);
+    const shown=dgLogsFilter==='err'?list:visible;
+    const filtered=q?shown.filter(r=>[r.time,r.label,r.actor,r.msg,r.cat==='err'?'告警':'播控'].join(' ').toLowerCase().includes(q)):shown;
+    if(dgLogsError){
+      rows.append(dgEl('div','log-empty','审计暂不可用：'+dgLogsError));
+    }else if(!filtered.length){
+      rows.append(dgEl('div','log-empty',q?'没有匹配的事件。':dgLogsFilter==='err'?'当前没有告警事件。':'还没有播控操作。'));
+    }else{
+      filtered.forEach(r=>{
+        const row=dgEl('div','log-row');
+        row.append(dgEl('span','log-time tabular',r.time));
+        const tagWrap=dgEl('span','');
+        tagWrap.append(dgEl('span','log-tag'+(r.cat==='err'?' is-hist-red':''),r.cat==='err'?'告警':'播控'));
+        row.append(tagWrap,dgEl('span','log-actor',r.actor),dgEl('span','log-msg',r.label+' · '+r.msg));
+        rows.append(row);
+      });
+    }
+    if(foot)foot.textContent=`显示 ${filtered.length} 条${heartbeats?' · 已折叠 '+heartbeats+' 条续约心跳':''}`;
+    if(meta)meta.textContent=dgLogsError?('读取失败'):(`${all.length-heartbeats} 条操作${heartbeats?' · '+heartbeats+' 条心跳已折叠':''}`);
+    const b=$('dgNavLogBadge');
+    if(b){const n=all.length-heartbeats;b.hidden=!n;b.textContent=n?String(n):'';b.classList.remove('is-alert','is-solid-red');}
+  }
+  async function dgLoadAudit(){
+    if(dgLogsBusy)return;
+    dgLogsBusy=true;
+    try{const data=await dgRead('./api/show/audit?limit=50');dgLogsItems=Array.isArray(data?.items)?data.items:[];dgLogsError='';}
+    catch(err){dgLogsError=err?.message||String(err);}
+    finally{dgLogsBusy=false;}
+    dgRenderLogs();
+  }
+  function dgStartLogs(){dgLoadAudit();dgLogsTimer=setInterval(dgLoadAudit,5000);}
+  function dgPfBadge(status){
+    const b=$('dgNavPfBadge');if(!b)return;
+    const go=status==='GO',noGo=status==='NO-GO';
+    b.hidden=false;b.textContent=go?'GO':noGo?'NO-GO':(status?'!':'—');
+    b.classList.toggle('is-alert',!go&&!noGo);
+    b.classList.toggle('is-solid-red',noGo);
+  }
+  function dgPfActionNode(action,retry){
+    if(!action)return null;
+    if(action.kind==='open'&&action.href){
+      const a=dgEl('a','btn btn-outline btn-sm',(action.label||'打开')+' ↗');
+      a.href=action.href;a.target='_blank';a.rel='noopener';return a;
+    }
+    if(action.kind==='retry'){
+      const b=dgEl('button','btn btn-outline btn-sm',action.label||'重新预检');b.type='button';
+      b.addEventListener('click',retry);return b;
+    }
+    return null;
+  }
+  function dgRenderPreflight(data,checks,error){
+    dgPfData=data||null;dgPfChecks=checks||[];
+    const list=$('dgPfList'),heading=$('dgPfHeading'),desc=$('dgPfDesc'),pctEl=$('dgPfPct'),ring=$('dgPfRing');
+    const status=data?.status||'';
+    const total=dgPfChecks.length,pass=dgPfChecks.filter(c=>c.ok).length,pct=total?Math.round(pass*100/total):0;
+    const criticalFail=dgPfChecks.filter(c=>!c.ok&&c.critical);
+    if(ring){
+      ring.style.strokeDashoffset=(163.36*(1-pct/100)).toFixed(2);
+      ring.classList.toggle('is-go',status==='GO');
+    }
+    if(pctEl)pctEl.textContent=total?pct+'%':'—';
+    if(heading)heading.textContent=error?'预检未确认':total?(status==='GO'?'可以上线':'存在阻塞项，暂不可以上线'):'等待预检';
+    if(desc)desc.textContent=error?error:total?(`${pass}/${total} 项通过`+(criticalFail.length?' · 必需项未过：'+criticalFail.map(c=>c.label||c.id).join('、'):'')):'预检服务未返回检查项。';
+    if(list){
+      list.replaceChildren();
+      if(error){
+        const row=dgEl('div','check-row');row.append(dgEl('span','check-mark warn','!'),dgEl('div','check-copy',error));list.append(row);
+      }else if(!total){
+        const row=dgEl('div','check-row');row.append(dgEl('span','check-mark warn','!'),dgEl('div','check-copy','预检服务未返回检查项。'));list.append(row);
+      }else{
+        dgPfChecks.forEach(check=>{
+          const ok=!!check.ok;
+          const neutral=check.id==='kb'&&!ok&&!check.critical;
+          const mark=dgEl('span','check-mark '+(ok?'pass':check.critical?'fail':'warn'),ok?'✓':check.critical?'✕':'!');
+          const copy=dgEl('div','check-copy');
+          copy.append(dgEl('div','check-title',(check.label||check.id||'检查')+(check.critical?'（必需）':'')));
+          if(check.detail)copy.append(dgEl('div','check-desc',check.detail));
+          const act=dgPfActionNode(check.action,()=>dgLoadPreflight(true));
+          if(act&&!ok){const acts=dgEl('div','check-actions');acts.append(act);copy.append(acts);}
+          const tag=dgEl('span','check-tag'+(check.critical&&!ok?' fail':''),check.critical?'必需':(neutral?'待确认':'可选'));
+          const row=dgEl('div','check-row');row.dataset.check=check.id||'';row.dataset.tone=ok?'ok':criticalFail.includes(check)?'fail':'warn';
+          row.append(mark,copy,tag);list.append(row);
+        });
+      }
+    }
+    dgPfBadge(error?'':status);
+  }
+  async function dgLoadPreflight(manual=false){
+    if(dgPfBusy)return;
+    dgPfBusy=true;
+    const btns=[$('dgPfRefresh'),$('dgPfRetryAll')].filter(Boolean);
+    if(manual)btns.forEach(b=>{b.disabled=true;});
+    const started=Date.now();
+    try{
+      const data=typeof window.deskPreflight==='function'?await window.deskPreflight():await dgRead('./api/show/preflight');
+      const checks=Array.isArray(data?.checks)?data.checks:[];
+      dgRenderPreflight(data,checks,'');
+      if(manual&&typeof note==='function')note('预检已刷新 · 舞台 '+(data?.status||'—')+' · '+(Date.now()-started)+'ms','stage');
+    }catch(err){
+      dgRenderPreflight(null,[],'预检不可用：'+(err?.message||err));
+    }finally{
+      dgPfBusy=false;
+      btns.forEach(b=>{b.disabled=false;});
+    }
+  }
+  function dgStartPf(){dgLoadPreflight();dgPfTimer=setInterval(dgLoadPreflight,10000);}
+  function dgStopTimers(){
+    clearInterval(dgDiagTimer);dgDiagTimer=0;
+    clearInterval(dgAgeTimer);dgAgeTimer=0;
+    clearInterval(dgMinutesTimer);dgMinutesTimer=0;
+    clearInterval(dgMeetingTimer);dgMeetingTimer=0;
+    clearInterval(dgLogsTimer);dgLogsTimer=0;
+    clearInterval(dgPfTimer);dgPfTimer=0;
+  }
+  let dgDocsMoved=false,dgDocsFoldHome=null,dgDocsEditorHome=null;
+  function dgPutBack(el,home){
+    if(!el||!home||!home.parent)return;
+    if(home.next&&home.next.parentNode===home.parent)home.parent.insertBefore(el,home.next);
+    else home.parent.appendChild(el);
+  }
+  function dgMountDocs(){
+    const mount=$('dgDocsMount'),fold=$('rundownFold'),editor=$('editorHome');
+    if(!mount)return;
+    if(!dgDocsMoved&&fold&&editor){
+      dgDocsFoldHome={parent:fold.parentNode,next:fold.nextSibling};
+      dgDocsEditorHome={parent:editor.parentNode,next:editor.nextSibling};
+      dgDocsMoved=true;
+    }
+    if(fold&&fold.parentNode!==mount)mount.append(fold);
+    if(editor&&editor.parentNode!==mount)mount.append(editor);
+    const matTab=document.querySelector('[data-tab="materials"]');
+    if(matTab)matTab.click();
+    if(fold&&fold.tagName==='DETAILS')fold.open=true;
+  }
+  function dgRestoreDocs(){
+    if(!dgDocsMoved)return;
+    dgPutBack($('rundownFold'),dgDocsFoldHome);
+    dgPutBack($('editorHome'),dgDocsEditorHome);
+  }
+  function dgSetView(view){
+    view=['stage','docs','diag','logs','preflight'].includes(view)?view:'stage';
+    dgStopTimers();
+    dgView=view;
+    desk.dataset.view=view;
+    desk.classList.toggle('is-page',view!=='stage');
+    show('dgDocsView',view==='docs');
+    show('dgDiagView',view==='diag');
+    show('dgLogsView',view==='logs');
+    show('dgPreflightView',view==='preflight');
+    desk.querySelectorAll('[data-dg-nav]').forEach(btn=>{
+      const on=btn.dataset.dgNav===view;
+      btn.classList.toggle('is-active',on);
+      if(on)btn.setAttribute('aria-current','page');else btn.removeAttribute('aria-current');
+    });
+    if(view==='docs')dgMountDocs();
+    else if(view==='diag')dgStartDiag();
+    else if(view==='logs')dgStartLogs();
+    else if(view==='preflight')dgStartPf();
+    if(view!=='stage')window.scrollTo({top:0});
+  }
+  function dgInitDiagEvents(){
+    const scope=$('dgDiagView');
+    if(scope){
+      $('dgTokenSave')?.addEventListener('click',()=>{
+        try{localStorage.setItem('kunyu_control_token_v1',($('dgTokenInput')?.value||'').trim())}catch(_){}
+        try{sessionStorage.setItem('kunyu_show_actor_v1',($('dgActorName')?.value||'').trim())}catch(_){}
+        location.reload();
+      });
+      $('dgBaseRestore')?.addEventListener('click',()=>{
+        if(typeof window.restoreBaseline==='function')window.restoreBaseline($('dgBaseMeta'),$('dgBaseText'),$('dgBaseRestore'));
+        else if(typeof note==='function')note('调音功能不可用','error');
+      });
+      $('dgMeetBack')?.addEventListener('click',()=>{dgSetView('stage');$('guideTitle')?.focus?.({preventScroll:true});});
+      $('dgMeetEnd')?.addEventListener('click',event=>{
+        if(typeof window.endMeetingAndStage==='function')window.endMeetingAndStage(event.currentTarget);
+        else if(typeof note==='function')note('结束会议不可用','error');
+      });
+    }
+    const seg=$('dgLogSeg');
+    if(seg)seg.addEventListener('click',event=>{
+      const btn=event.target.closest?.('[data-dg-log-filter]');if(!btn)return;
+      dgLogsFilter=btn.dataset.dgLogFilter||'all';
+      seg.querySelectorAll('[data-dg-log-filter]').forEach(b=>b.classList.toggle('active',b===btn));
+      dgRenderLogs();
+    });
+    $('dgLogSearch')?.addEventListener('input',event=>{dgLogsQuery=event.target.value||'';dgRenderLogs();});
+    $('dgPfRefresh')?.addEventListener('click',()=>dgLoadPreflight(true));
+    $('dgPfRetryAll')?.addEventListener('click',()=>dgLoadPreflight(true));
+    $('dgPfCopy')?.addEventListener('click',async()=>{
+      const status=dgPfData?.status||'',checks=dgPfChecks;
+      const text=typeof window.preflightMarkdown==='function'?window.preflightMarkdown(status,checks):
+        ['## 上线预检 · 舞台 '+(status||'未知'),...checks.map(c=>'- ['+(c.ok?'x':' ')+'] '+(c.label||c.id)+' · '+(c.ok?'PASS':'FAIL')+' — '+(c.detail||''))].join('\n');
+      if(typeof window.copyDiagnosis==='function')window.copyDiagnosis(text);
+      else{try{await navigator.clipboard.writeText(text);if(typeof note==='function')note('诊断清单已复制','stage');}catch(_){if(typeof note==='function')note('复制失败','error');}}
+    });
+  }
+  /* v6 纸面演播室：侧栏、顶栏主题与时钟（只挂已有动作，不改播控语义）。 */
+  const setSidebarCollapsed=collapsed=>{
+    const shell=$('dgShell');if(!shell)return;
+    shell.classList.toggle('is-sb-collapsed',collapsed);
+    $('dgSidebarToggle')?.setAttribute('aria-label',collapsed?'展开侧栏':'收起侧栏');
+    if($('dgSidebarToggle'))$('dgSidebarToggle').title=collapsed?'展开侧栏':'收起侧栏';
+  };
+  $('dgSidebarToggle')?.addEventListener('click',()=>setSidebarCollapsed(true));
+  $('dgExpandSb')?.addEventListener('click',()=>setSidebarCollapsed(false));
+  $('dgThemeBtn')?.addEventListener('click',()=>window.KunyuTheme?.toggle?.());
+  desk.querySelectorAll('[data-dg-nav]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      if(btn.disabled)return;
+      const nav=btn.dataset.dgNav;
+      if(nav==='stage')dgSetView('stage');
+      else if(nav==='docs'||nav==='diag'||nav==='logs'||nav==='preflight')dgSetView(nav);
+    });
+  });
+  $('dgFullDeskBtn')?.addEventListener('click',()=>{if(!$('dgFullDeskBtn').disabled){dgSetView('stage');$('guideAdvanced')?.click();}});
+  desk.querySelectorAll('[data-dg-output]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      if(btn.disabled)return;
+      const real=document.querySelector(`.output-strip [data-output="${btn.dataset.dgOutput}"]`);
+      if(real&&!real.disabled)real.click();
+    });
+  });
+  $('dgSubScope')?.addEventListener('click',event=>{
+    const b=event.target.closest?.('[data-dg-scope]');if(!b||b.disabled)return;
+    const value=b.dataset.dgScope,visible=value!=='off';
+    const label={all:'全部',host_only:'仅主持',off:'关闭'}[value]||value;
+    if(typeof window.rehearsalWrite==='function')window.rehearsalWrite('captions_set',{visible,mode:value},'字幕范围：'+label);
+    else if(typeof note==='function')note('播控通道尚未就绪','error');
+  });
+  dgInitDiagEvents();
+  const paintClock=()=>{const n=$('dgClock');if(!n)return;const d=new Date();
+    n.textContent=[d.getHours(),d.getMinutes(),d.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');};
+  paintClock();setInterval(()=>{if(!document.hidden)paintClock();},1000);
   $('guidePosition').onclick=openAgendaDialog;
   $('guideMore').onclick=()=>{
     const d=$('guideDetails');if(!d)return;

@@ -52,6 +52,26 @@ class ConsoleLiveMirror(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.close(show)
 
+    async def test_live_background_stage_keeps_real_mirror(self):
+        show = Show(owner='me', saved=True, live=True)
+        original = show.state
+
+        def background():
+            state = original()
+            state['stage'] = dict(state['stage'], viewport=dict(visible=False, width=1920, height=1080))
+            return state
+
+        show.state = background
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            show.release.set()
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
+            await expect(page.locator('#guideLive')).to_be_visible()
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('后台大屏 · 实况')
+            self.assertNotIn('大屏离线', await page.locator('#guideSurfaceTag').text_content())
+        finally:
+            await self.close(show)
+
     async def test_live_deck_mirror_hides_private_pager(self):
         show = Show(owner='me', saved=True, live=True, custom=deck_plan())
         try:

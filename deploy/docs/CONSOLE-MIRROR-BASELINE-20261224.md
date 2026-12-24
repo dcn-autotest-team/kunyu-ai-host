@@ -13,8 +13,10 @@
   - 跳过 `requestFullscreen()`，不写 `window.name`；
   - 把 `state.captions.recent` 最新一条投影到现有大屏/画面字幕样式，约 3.5s 清除；
   - 同源 `postMessage` 通知父页 `ready`，父页 8s 未就绪或出错则回退示意图。
-- 舞台离线/stale/在后台/页面不可见/同 tab 已有 `#localStage`：不挂 iframe，
-  预览回退示意图并标 `大屏离线 · 示意`，不出现 `已上屏`。
+- 舞台在线但页面在后台/最小化（`stage.viewport.visible=false`）：仍挂只读 iframe
+  继续显示实况，标签为 `后台大屏 · 实况`；舞台离线/stale/同 tab 已有 `#localStage`
+  或 `live_mirror=0` 时不挂 iframe，预览回退示意图并标 `大屏离线 · 示意`（连接失败为
+  `实况未就绪 · 示意`），不出现 `已上屏`。
 - 离开 live / ended / 全屏详情 / 页面隐藏：销毁 iframe 与计时器（含 viewer-leave）。
 - 紧急回滚开关：控制台 URL 加 `live_mirror=0` 即退回旧示意图，无需改代码。
 
