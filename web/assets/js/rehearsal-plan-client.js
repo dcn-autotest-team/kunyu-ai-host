@@ -226,29 +226,33 @@
         stable(record.plan) !== stable(plan)) return null;
     return record.host;
   }
-  // Only a genuinely new, unbound rundown can acquire the default voice.
+  // Only a genuinely new, unbound rundown can acquire the default host pair.
   // Programme settings, imported/old plans and explicit choices remain authoritative.
-  const TAI_VOICE = 'zh_meet_f01';
+  // An empty programme voice resolves to the server's effective default
+  // (/api/programme.default_voice); never hardcode a different voice that
+  // rundown-start would reject as host_changed before the first meeting.
   const freshTai = id => {
     const current=validId(id)&&mirror(id);
     return !!(current?.newTai&&current.version===0&&current.meeting_key===''&&
       current.presenter==='a924-glide-b'&&!current.host);
   };
-  let taiVoiceProbe=null;
-  function checkDefaultTaiVoice(){
-    if(taiVoiceProbe)return taiVoiceProbe;
-    if(typeof AbortSignal.timeout!=='function')return Promise.resolve(false);
+  let defaultTaiVoiceProbe=null;
+  function defaultTaiVoice(){
+    if(defaultTaiVoiceProbe)return defaultTaiVoiceProbe;
+    if(typeof AbortSignal.timeout!=='function')return Promise.resolve('');
     const signal=AbortSignal.timeout(1250);
     const read=async path=>{
       const resp=await fetch('api/'+path,{cache:'no-store',redirect:'error',signal});
       const json=resp.ok&&await resp.json();
       return json?.code===0?json.data:null;
     };
-    taiVoiceProbe=Promise.all([read('programme'),read('host/voices')]).then(([active,catalogue])=>
-      !!(active&&typeof active.voice==='string'&&!active.voice.trim()&&
-        Array.isArray(catalogue?.voices)&&catalogue.voices.includes(TAI_VOICE))
-    ).catch(()=>false).finally(()=>{taiVoiceProbe=null});
-    return taiVoiceProbe;
+    defaultTaiVoiceProbe=Promise.all([read('programme'),read('host/voices')]).then(([active,catalogue])=>{
+      if(!active||typeof active.voice!=='string'||active.voice.trim())return '';
+      const voice=String(active.default_voice||catalogue?.default||'').trim();
+      const voices=Array.isArray(catalogue?.voices)?catalogue.voices:[];
+      return voice&&voices.includes(voice)?voice:'';
+    }).catch(()=>'').finally(()=>{defaultTaiVoiceProbe=null});
+    return defaultTaiVoiceProbe;
   }
   function seedPresenter(id) {
     if (validId(id) && !mirror(id)) {
@@ -545,11 +549,11 @@
     let host = draft && (selectedHost || (observed?.version>0?observed.host:hostFor(id)));
     if (draft && !host && version===0 && !Number.isSafeInteger(retryVersion) && freshTai(id) &&
         !window.KunyuRehearsal?.state?.meeting?.running) {
-      const supported=await checkDefaultTaiVoice();
+      const voice=await defaultTaiVoice();
       // A slow result cannot override a concurrent selection, handoff or restore.
-      if(supported&&freshTai(id)&&!state.pending?.host&&!state.pending?.meetingKey&&
+      if(voice&&freshTai(id)&&!state.pending?.host&&!state.pending?.meetingKey&&
           !state.blocked&&!window.KunyuRehearsal?.state?.meeting?.running)
-        host={avatar_id:'a924-glide-b',voice:TAI_VOICE};
+        host={avatar_id:'a924-glide-b',voice};
     }
     const choice = draft && (host ? presenterOf(host) :
       observed?.version>0?observed.presenter:presenterFor(id));
