@@ -29,6 +29,7 @@ class RealtimeASR:
         self._thread = None
         self._ready = threading.Event()
         self._stop = threading.Event()
+        self._deliver_lock = threading.RLock()
         self.connected = False
         self.error = None
         self.sent = 0
@@ -36,6 +37,9 @@ class RealtimeASR:
         self.send_errors = 0
 
     def start(self):
+        if self._stop.is_set():
+            self._ready.set()
+            return
         self._thread = threading.Thread(target=self._run, name="sensetime-vad-asr", daemon=True)
         self._thread.start()
         self._ready.wait(timeout=15)
@@ -59,16 +63,27 @@ class RealtimeASR:
                 pass
 
     async def _main(self):
+        if self._stop.is_set():
+            self._ready.set()
+            return
         key = get_api_key()
         uri = f"{WS_URL}?access_token={quote(key, safe='')}"
         async with websockets.connect(uri, max_size=None, open_timeout=10) as ws:
             self._ws = ws
+            if self._stop.is_set():
+                await ws.close()
+                self._ready.set()
+                return
             await ws.send(json.dumps({
                 "event": "task_start",
                 "model": "seed-asr-2.0",
                 "audio_setting": {"sample_rate": 16000, "format": "pcm", "channel": 1},
                 "transcription_setting": {"recognize_mode": "auto"},
             }))
+            if self._stop.is_set():
+                await ws.close()
+                self._ready.set()
+                return
             finished_cleanly = False
             failed = False
             async for msg in ws:
@@ -87,17 +102,20 @@ class RealtimeASR:
                     logger.info("SenseTime VAD ASR connected")
                 elif event == "result_final":
                     text = ((data.get("data") or {}).get("text") or "").strip()
-                    if text:
+                    if text and not self._stop.is_set():
                         logger.info("[ASR] %s", text)
-                        if self.on_final:
-                            self.on_final(text)
+                        with self._deliver_lock:
+                            if not self._stop.is_set() and self.on_final:
+                                self.on_final(text)
                 elif event == "task_failed":
                     failed = True
                     self.error = (data.get("base_resp") or {}).get("status_msg", "task failed")
                     logger.warning("SenseTime VAD ASR task failed: %s", self.error)
                     self._ready.set()
-                    if self.on_error:
-                        self.on_error(self.error)
+                    if not self._stop.is_set():
+                        with self._deliver_lock:
+                            if not self._stop.is_set() and self.on_error:
+                                self.on_error(self.error)
                     break
                 elif event == "task_finished":
                     finished_cleanly = True
@@ -110,8 +128,9 @@ class RealtimeASR:
             if not finished_cleanly and not failed and not self._stop.is_set():
                 self.error = self.error or "SenseTime ASR connection closed"
                 logger.warning("SenseTime VAD ASR connection closed")
-                if self.on_error:
-                    self.on_error(self.error)
+                with self._deliver_lock:
+                    if not self._stop.is_set() and self.on_error:
+                        self.on_error(self.error)
 
     def send_pcm(self, pcm: bytes):
         if not self._ws or self._stop.is_set() or not self.connected:
@@ -153,14 +172,16 @@ class RealtimeASR:
             await self._ws.send(json.dumps({"event": "task_finish"}))
 
     def close(self):
-        self._stop.set()
+        with self._deliver_lock:
+            self._stop.set()
         if self._loop and not self._loop.is_closed():
             try:
                 asyncio.run_coroutine_threadsafe(self._close_ws(), self._loop)
             except RuntimeError:
                 pass
-        if self._thread:
+        if self._thread and self._thread is not threading.current_thread():
             self._thread.join(timeout=5)
+        self.connected = False
 
     async def _close_ws(self):
         if self._ws:

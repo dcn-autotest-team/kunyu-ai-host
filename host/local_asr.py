@@ -27,19 +27,35 @@ class LocalASR(KuntaiASR):
         self._ws_lock = threading.Lock()
 
     def start(self):
+        if self._closing or self._stop.is_set():
+            self.connected = False
+            self.error = self.error or "local ASR closed"
+            self._ready.set()
+            return
         try:
-            self._ws = connect(LOCAL_ASR_WS, open_timeout=5, close_timeout=1)
+            ws = connect(LOCAL_ASR_WS, open_timeout=5, close_timeout=1)
         except Exception as e:
             self.error = f"local ASR unreachable: {e}"
             self.connected = False
             self._ready.set()
             logger.warning(self.error)
             return
-        self.connected = True
-        self.error = None
-        self._worker = threading.Thread(target=self._run, name="local-asr", daemon=True)
-        self._worker.start()
-        self._ready.set()
+        with self._deliver_lock:
+            if self._closing or self._stop.is_set():
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+                self.connected = False
+                self.error = self.error or "local ASR closed"
+                self._ready.set()
+                return
+            self._ws = ws
+            self.connected = True
+            self.error = None
+            self._worker = threading.Thread(target=self._run, name="local-asr", daemon=True)
+            self._worker.start()
+            self._ready.set()
         logger.info("Local funasr ASR connected: %s", LOCAL_ASR_WS)
 
     def _transcribe(self, wav: bytes) -> str:
@@ -81,10 +97,18 @@ class LocalASR(KuntaiASR):
                 # A late response from this recording must not become the next transcript.
                 self._close_socket()
                 raise
-        data = json.loads(msg)
+        try:
+            data = json.loads(msg)
+        except Exception as exc:
+            raise RuntimeError(f"local ASR invalid JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise RuntimeError("local ASR invalid payload")
         if data.get("error"):
             raise RuntimeError(data["error"])
-        return _fix_name((data.get("text") or "").strip())
+        text = data.get("text")
+        if not isinstance(text, str):
+            raise RuntimeError("local ASR response missing string text")
+        return _fix_name(text.strip())
 
     def close(self):
         # Wake a worker blocked in recv() within ~0.5s instead of waiting for

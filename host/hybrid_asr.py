@@ -44,6 +44,9 @@ class HybridASR:
         self._failures = 0
         self._switching = False
         self._closed = False
+        # Serializes outer callbacks with close(): once close() returns no
+        # late final/delta/error can reach the brain.
+        self._callback_lock = threading.RLock()
         self._lock = threading.Lock()
         self._qwen_factory = qwen_factory
         self._failover_factory = failover_factory
@@ -53,6 +56,14 @@ class HybridASR:
         )
         self._probe = RecoveryProbe("qwen3", self._recover_primary,
                                     self._recover_seconds)
+
+    def _close_backend(self, backend):
+        if backend is None:
+            return
+        try:
+            backend.close()
+        except Exception:
+            pass
 
     @property
     def connected(self):
@@ -90,182 +101,316 @@ class HybridASR:
 
     def _new_primary(self):
         factory = self._qwen_factory or QwenASR
-        return factory(
-            on_final=self._primary_final,
-            on_delta=self.on_delta,
-            on_error=self._primary_error,
+        source = {}
+        backend = factory(
+            on_final=lambda text: self._primary_final(
+                text, source=source.get("backend")),
+            on_delta=lambda text: self._primary_delta(
+                text, source=source.get("backend")),
+            on_error=lambda message: self._primary_error(
+                message, source=source.get("backend")),
         )
+        source["backend"] = backend
+        return backend
 
-    def _primary_final(self, text):
+    def _primary_final(self, text, source=None):
         # A SenseVoice-recovered final proves the worker is alive, not that
         # Qwen is healthy. Keep counting consecutive Qwen failures so the
         # existing two-error promotion still happens after local recovery.
-        if not getattr(self.primary, "last_transcript_recovered", False):
-            self._failures = 0
-        if self.on_final:
-            self.on_final(text)
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                primary = self.primary
+                if primary is None or (source is not None and source is not primary):
+                    return False
+                if self.active is not primary:
+                    return False
+                if not getattr(primary, "last_transcript_recovered", False):
+                    self._failures = 0
+            if self.on_final:
+                self.on_final(text)
+            return True
 
-    def _primary_error(self, message):
+    def _primary_delta(self, text, source=None):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                primary = self.primary
+                if primary is None or (source is not None and source is not primary):
+                    return False
+                if self.active is not primary:
+                    return False
+            if self.on_delta:
+                self.on_delta(text)
+            return True
+
+    def _primary_error(self, message, source=None):
         with self._lock:
-            if self._closed or self._switching or self.active is not self.primary:
-                return
+            if self._closed or self._switching:
+                return False
+            primary = self.primary
+            if primary is None or (source is not None and source is not primary):
+                return False
+            if self.active is not primary:
+                return False
             self._failures += 1
             if self._failures < 2:
                 logger.warning("[ASR] Qwen3 request failed (%d/2), keep primary: %s",
                                self._failures, message)
-                return
+                return True
             self._switching = True
+            self.active = None
+            self.backend = None
             logger.warning("[ASR] Qwen3 ASR failed: %s; switching to failover chain", message)
-            try:
-                self.primary.close()
-            except Exception:
-                pass
         try:
-            self._start_fallback()
+            self._close_backend(primary)
+            if not self._closed:
+                self._start_fallback()
         finally:
             with self._lock:
                 self._switching = False
+        return True
 
-    def _fallback_final(self, text):
-        # FailoverASR already applies _fix_name and its own chain callbacks.
-        if self.on_final:
-            self.on_final(text)
+    def _fallback_final(self, text, source=None):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                fallback = self.fallback
+                if fallback is None or (source is not None and source is not fallback):
+                    return False
+                if self.active is not fallback:
+                    return False
+            if self.on_final:
+                self.on_final(text)
+            return True
 
-    def _fallback_error(self, message):
-        self.error = message
-        if self.on_error:
-            try:
-                self.on_error(message)
-            except Exception:
-                pass
+    def _fallback_delta(self, text, source=None):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                fallback = self.fallback
+                if fallback is None or (source is not None and source is not fallback):
+                    return False
+                if self.active is not fallback:
+                    return False
+            if self.on_delta:
+                self.on_delta(text)
+            return True
+
+    def _fallback_error(self, message, source=None):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                fallback = self.fallback
+                if fallback is None or (source is not None and source is not fallback):
+                    return False
+                if self.active is not fallback:
+                    return False
+                self.error = message
+            if self.on_error:
+                try:
+                    self.on_error(message)
+                except Exception:
+                    pass
+            return True
+
+    def _notify_outer_error(self, message):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+            if self.on_error:
+                try:
+                    self.on_error(message)
+                except Exception:
+                    pass
+            return True
 
     def _start_probe(self):
-        if self._closed or self._probe.interval <= 0:
-            return
-        self._probe.start()
-        # close() may have raced with start(): stop a probe that armed after
-        # the close snapshot instead of leaving it alive.
-        if self._closed:
-            self._probe.stop()
+        with self._lock:
+            if self._closed:
+                return
+            self._probe.start()
 
     def _start_fallback(self):
+        with self._lock:
+            if self._closed:
+                return
         factory = self._failover_factory or FailoverASR
+        source = {}
         fallback = factory(
-            on_final=self._fallback_final,
-            on_delta=self.on_delta,
-            on_error=self._fallback_error,
+            on_final=lambda text: self._fallback_final(
+                text, source=source.get("backend")),
+            on_delta=lambda text: self._fallback_delta(
+                text, source=source.get("backend")),
+            on_error=lambda message: self._fallback_error(
+                message, source=source.get("backend")),
         )
-        fallback.start()
-        connected = bool(fallback.connected)
+        source["backend"] = fallback
+        try:
+            fallback.start()
+        except Exception as exc:
+            if not getattr(fallback, "error", None):
+                try:
+                    fallback.error = str(exc)
+                except Exception:
+                    pass
+            logger.warning("[ASR] failover chain start failed: %s", exc)
+        connected = bool(getattr(fallback, "connected", False))
         with self._lock:
             closed = self._closed
+            backend_label = None
             if not closed:
                 self.fallback = fallback
                 if connected:
                     self.active = fallback
-                    self.backend = fallback.backend or "kuntai"
+                    self.backend = getattr(fallback, "backend", None) or "kuntai"
+                    backend_label = self.backend
                     self.error = None
                 else:
                     self.active = None
                     self.backend = None
-                    self.error = fallback.error or "all ASR backends failed"
+                    self.error = getattr(fallback, "error", None) or "all ASR backends failed"
         if closed:
-            try:
-                fallback.close()
-            except Exception:
-                pass
+            self._close_backend(fallback)
             return
         if connected:
-            logger.warning("[ASR] Qwen3 unavailable; failover chain active (%s)", self.backend)
+            logger.warning("[ASR] Qwen3 unavailable; failover chain active (%s)",
+                           backend_label)
             self._start_probe()
             return
         logger.error("[ASR] Qwen3 and failover chain failed: %s", self.error)
         # The chain may still come up later (e.g. the cloud WS accepting again),
         # so keep probing even when nothing is serving PCM right now.
         self._start_probe()
-        if self.on_error:
-            try:
-                self.on_error(self.error)
-            except Exception:
-                pass
+        self._notify_outer_error(self.error)
 
     def _recover_primary(self) -> bool:
         """Try to bring Qwen3 back; swap it in only when it really connects."""
         with self._lock:
             if self._closed:
                 return False
-            if self._switching or self.active is self.primary:
+            if self.active is self.primary:
                 return True
+            if self._switching:
+                return False
             self._switching = True
         candidate = None
         try:
             candidate = self._new_primary()
-            candidate.start()
-            if not candidate.connected:
+            try:
+                candidate.start()
+            except Exception as exc:
+                if not getattr(candidate, "error", None):
+                    try:
+                        candidate.error = str(exc)
+                    except Exception:
+                        pass
+                logger.info("[ASR] Qwen3 recovery probe failed: %s", exc)
+            if self._closed:
+                self._close_backend(candidate)
+                return False
+            if not bool(getattr(candidate, "connected", False)):
                 logger.info("[ASR] Qwen3 recovery probe: still unavailable (%s)",
                             getattr(candidate, "error", None))
-                try:
-                    candidate.close()
-                except Exception:
-                    pass
+                self._close_backend(candidate)
                 return False
             with self._lock:
                 if self._closed:
                     closed = True
                     old = None
+                    fallback = None
                 else:
                     closed = False
                     old = self.active
+                    fallback = self.fallback
                     self.primary = candidate
                     self.active = candidate
                     self.backend = "qwen3"
                     self.error = None
                     self._failures = 0
             if closed:
-                try:
-                    candidate.close()
-                except Exception:
-                    pass
+                self._close_backend(candidate)
                 return False
             logger.warning("[ASR] Qwen3 recovered; switched back from %s",
                            getattr(old, "backend", None) or "fallback")
-            stop_recovery = getattr(self.fallback, "stop_recovery", None)
-            if callable(stop_recovery):
-                try:
-                    stop_recovery()
-                except Exception:
-                    logger.debug("[ASR] fallback probe stop failed", exc_info=True)
-            if old is not None and old is not candidate:
-                try:
-                    old.close()
-                except Exception:
-                    pass
+            if fallback is not None:
+                stop_recovery = getattr(fallback, "stop_recovery", None)
+                if callable(stop_recovery):
+                    try:
+                        stop_recovery()
+                    except Exception:
+                        logger.debug("[ASR] fallback probe stop failed", exc_info=True)
+            to_close = []
+            for backend in (old, fallback):
+                if (backend is not None and backend is not candidate
+                        and all(backend is not b for b in to_close)):
+                    to_close.append(backend)
+            if not self._closed:
+                for backend in to_close:
+                    self._close_backend(backend)
             return True
         finally:
             with self._lock:
                 self._switching = False
 
     def start(self):
-        self.primary = self._new_primary()
-        self.primary.start()
-        if self.primary.connected:
-            self.active = self.primary
-            self.backend = "qwen3"
-            self.error = None
+        with self._lock:
+            if self._closed:
+                return
+        primary = self._new_primary()
+        with self._lock:
+            if self._closed:
+                closed = True
+            else:
+                closed = False
+                self.primary = primary
+        if closed:
+            self._close_backend(primary)
+            return
+        try:
+            primary.start()
+        except Exception as exc:
+            if not getattr(primary, "error", None):
+                try:
+                    primary.error = str(exc)
+                except Exception:
+                    pass
+            logger.warning("[ASR] Qwen3 primary start failed: %s", exc)
+        connected = bool(getattr(primary, "connected", False))
+        with self._lock:
+            if self._closed:
+                closed = True
+            else:
+                closed = False
+                if connected:
+                    self.active = primary
+                    self.backend = "qwen3"
+                    self.error = None
+                else:
+                    self.error = getattr(primary, "error", None) or "Qwen3 ASR unavailable"
+        if closed:
+            self._close_backend(primary)
+            return
+        if connected:
             logger.info("[ASR] Qwen3 primary connected (failover chain armed)")
             return
-        self.error = self.primary.error or "Qwen3 ASR unavailable"
         logger.warning("[ASR] Qwen3 primary unavailable: %s", self.error)
         # A failed backend still owns sockets/threads; release it before the
         # recovery probe starts building new candidates.
-        try:
-            self.primary.close()
-        except Exception:
-            logger.debug("[ASR] closing failed Qwen3 primary failed", exc_info=True)
+        self._close_backend(primary)
+        if self._closed:
+            return
         self._start_fallback()
 
     def send_pcm(self, pcm: bytes):
-        active = self.active
+        with self._lock:
+            active = None if self._closed else self.active
         if active is None:
             self.dropped += 1
             return
@@ -273,22 +418,21 @@ class HybridASR:
         self.sent += 1
 
     def finish(self):
-        active = self.active
+        with self._lock:
+            active = None if self._closed else self.active
         if active is not None:
             active.finish()
 
     def close(self):
-        with self._lock:
-            self._closed = True
-            backends = (self.primary, self.fallback, self.active)
-            self.active = None
-            self.backend = None
+        with self._callback_lock:
+            with self._lock:
+                self._closed = True
+                backends = (self.primary, self.fallback, self.active)
+                self.active = None
+                self.backend = None
         self._probe.stop()
         seen = set()
         for backend in backends:
             if backend is not None and id(backend) not in seen:
                 seen.add(id(backend))
-                try:
-                    backend.close()
-                except Exception:
-                    pass
+                self._close_backend(backend)

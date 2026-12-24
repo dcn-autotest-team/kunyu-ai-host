@@ -122,6 +122,7 @@ class KuntaiASR:
         # after the runner stopped.
         self._closing = False
         self._deliver_lock = threading.RLock()
+        self._sentinel_sent = False
         self._stop_grace = float(os.getenv("HOST_ASR_STOP_GRACE", "10") or 10)
         self._lock = threading.Lock()
         self._queue = queue.Queue()
@@ -143,6 +144,11 @@ class KuntaiASR:
             self._smart_turn = TurnDetector()
 
     def start(self):
+        if self._closing or self._stop.is_set():
+            self.connected = False
+            self.error = self.error or "150 ASR closed"
+            self._ready.set()
+            return
         try:
             resp = requests.get(f"{ASR_URL}/healthz", timeout=5)
             data = resp.json()
@@ -157,11 +163,17 @@ class KuntaiASR:
             self.connected = False
             self._ready.set()
             return
-        self.connected = True
-        self.error = None
-        self._worker = threading.Thread(target=self._run, name="kuntai-asr", daemon=True)
-        self._worker.start()
-        self._ready.set()
+        with self._deliver_lock:
+            if self._closing or self._stop.is_set():
+                self.connected = False
+                self.error = self.error or "150 ASR closed"
+                self._ready.set()
+                return
+            self.connected = True
+            self.error = None
+            self._worker = threading.Thread(target=self._run, name="kuntai-asr", daemon=True)
+            self._worker.start()
+            self._ready.set()
         logger.info("KunTai 150 ASR connected: %s", ASR_URL)
 
     def send_pcm(self, pcm: bytes):
@@ -270,7 +282,10 @@ class KuntaiASR:
         )
         status = getattr(resp, "status_code", 200)
         if status != 200:
-            detail = str(getattr(resp, "text", "") or "")[:160]
+            try:
+                detail = str(getattr(resp, "text", "") or "")[:160]
+            except Exception:
+                detail = ""
             raise RuntimeError(f"ASR HTTP {status}: {detail}")
         try:
             data = resp.json()
@@ -278,7 +293,13 @@ class KuntaiASR:
             raise RuntimeError(f"ASR invalid JSON: {exc}") from exc
         if not isinstance(data, dict):
             raise RuntimeError("ASR invalid payload")
-        return _fix_name((data.get("text") or "").strip())
+        error = data.get("error")
+        if error:
+            raise RuntimeError(f"ASR error: {error}")
+        text = data.get("text")
+        if not isinstance(text, str):
+            raise RuntimeError("ASR invalid payload: missing string text")
+        return _fix_name(text.strip())
 
     def _deliver(self, text: str) -> bool:
         # No callback after stop: close() settles in-progress callbacks and
@@ -351,7 +372,9 @@ class KuntaiASR:
                 self._closing = True
                 if self._speech:
                     self._flush_locked()
-            self._queue.put(None)
+            if self._worker is not None and not self._sentinel_sent:
+                self._sentinel_sent = True
+                self._queue.put(None)
         # Never join the worker from its own callback thread: RuntimeError
         # would otherwise leave the retired worker alive and reporting a
         # connected backend while all later PCM is dropped.
