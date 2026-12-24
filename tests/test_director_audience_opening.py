@@ -163,6 +163,67 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         async with self.show.context.expect_page() as new:
             await self.show.click('#guideNext','开始会议')
         p=await new.value;await p.bring_to_front();await p.wait_for_load_state('domcontentloaded');return p
+    async def test_start_when_stage_not_ready_opens_modal_and_does_not_auto_start(self):
+        original = self.show.state
+        ready = {'value': False}
+        def state():
+            s = original()
+            s['stage']['online'] = ready['value']
+            s['stage']['connected'] = ready['value']
+            return s
+        self.show.state = state
+        await self.page.evaluate('KunyuRehearsal.freshState()')
+        page = self.page
+        dialog = page.locator('#guideStageDialog')
+        await expect(page.locator('#guideStageLink')).to_be_visible()
+        await expect(page.locator('#guideStageLink')).to_have_text('直播大屏')
+        await expect(page.locator('#guideStageLink')).to_be_in_viewport()
+        self.assertTrue(await page.locator('#guideStageLink').evaluate("b => !!b.closest('.dg-head-tools')"))
+        self.assertEqual(await page.locator('.dg-main #guideStageLink, .dg-main .dg-stage-link').count(), 0)
+        await expect(page.locator('#guideInterrupt')).to_be_hidden()
+        await expect(page.locator('#guideCaptions')).to_be_hidden()
+        self.assertNotIn('请先点', await page.locator('#guideStatus').inner_text())
+
+        # 取消与 Esc 都只关闭弹窗：不打开窗口、不发命令。
+        await self.show.click('#guideNext', '开始会议')
+        await expect(dialog).to_be_visible()
+        await expect(dialog.locator('h2')).to_have_text('直播大屏还没打开')
+        await expect(page.locator('#guideStageOpen')).to_have_text('打开直播大屏')
+        await expect(page.locator('#guideStageCancel')).to_have_text('取消')
+        self.assertGreaterEqual(await page.locator('#guideStageOpen').evaluate('b => b.getBoundingClientRect().height'), 44)
+        self.assertGreaterEqual(await page.locator('#guideStageCancel').evaluate('b => b.getBoundingClientRect().height'), 44)
+        await page.locator('#guideStageCancel').click()
+        await expect(dialog).to_be_hidden()
+        self.assertEqual(self.show.writes, [])
+        self.assertEqual(len(self.show.context.pages), 1)
+        await self.show.click('#guideNext', '开始会议')
+        await expect(dialog).to_be_visible()
+        await page.keyboard.press('Escape')
+        await expect(dialog).to_be_hidden()
+        self.assertEqual(self.show.writes, [])
+        self.assertEqual(len(self.show.context.pages), 1)
+
+        # 打开直播大屏只触发既有打开流程，不自动开始会议。
+        await self.show.click('#guideNext', '开始会议')
+        await expect(dialog).to_be_visible()
+        async with self.show.context.expect_page() as opened:
+            await page.locator('#guideStageOpen').click()
+        stage = await opened.value
+        await stage.wait_for_load_state('domcontentloaded')
+        await expect(dialog).to_be_hidden()
+        await asyncio.sleep(.4)
+        self.assertEqual(self.show.writes, [])
+        self.assertEqual(len(self.show.context.pages), 2)
+
+        # 大屏就绪后用户再点开始会议，按原流程开始。
+        ready['value'] = True
+        await page.bring_to_front()
+        await page.evaluate('KunyuRehearsal.freshState()')
+        await self.show.click('#guideNext', '开始会议')
+        await asyncio.wait_for(self.show.opening.wait(), 10)
+        self.assertEqual(self.show.writes, [('POST', START, '')])
+        self.show.allow_opening.set()
+        await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=10000)
     async def test_success_and_duplicate(self):
         p=await self.open()
         await asyncio.wait_for(self.show.opening.wait(),10)

@@ -9,11 +9,11 @@
   desk.setAttribute('aria-label','会议进行台');
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
-      '<div class="dg-head-tools"><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled>打断输入</button></div></div>'+
+      '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled>打断输入</button></div></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title">环节</h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><p id="guidePosition"></p><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><p id="guideOwner" hidden></p></div>'+
     '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
         '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
-        '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div><a id="guideStageLink" class="dg-stage-link" target="_blank" rel="noopener" hidden>全屏打开观众大屏</a></div>'+
+        '<div class="kt-title-card" id="guideCard" hidden><b></b></div><div id="agendaProgrammeStage"></div><button id="guideImageRetry" type="button" hidden>重试加载画面</button></div></div>'+
       '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
         '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
       '<p id="guideScript" tabindex="0"></p><p id="guideCaption" hidden></p></div></div>'+
@@ -55,12 +55,28 @@
       '<div class="guide-next-actions"><button type="button" id="guideInterruptCancel">取消</button>'+
       '<button type="button" id="guideInterruptDirect" hidden>直接打断</button>'+
       '<button type="button" id="guideInterruptConfirm" class="primary">立即播报</button></div>'+
+    '</dialog>'+
+    '<dialog id="guideStageDialog" class="guide-next-dialog" aria-labelledby="guideStageTitle">'+
+      '<h2 id="guideStageTitle">直播大屏还没打开</h2>'+
+      '<p class="guide-next-hint">打开直播大屏后，再点「开始会议」。</p>'+
+      '<div class="guide-next-actions"><button type="button" id="guideStageCancel">取消</button>'+
+      '<button type="button" id="guideStageOpen" class="primary">打开直播大屏</button></div>'+
     '</dialog>';
   $('studioHead').before(desk);
   const interruptDialog=$('guideInterruptDialog'),interruptInput=$('guideInterruptInput'),
     interruptStatus=$('guideInterruptStatus');
   const interruptDefaultLine='打断一下，这里需要补充说明。';
   let interruptBusy=false,interruptAiController=null,interruptAiToken=0;
+  const stageDialog=$('guideStageDialog');
+  function closeStageDialog(){if(stageDialog?.open)stageDialog.close();}
+  function openStageDialog(){
+    if(!stageDialog)return;
+    if(!stageDialog.open)stageDialog.showModal();
+    try{$('guideStageCancel')?.focus({preventScroll:true});}catch(_){}
+  }
+  $('guideStageCancel').onclick=closeStageDialog;
+  $('guideStageOpen').onclick=event=>{closeStageDialog();openAudienceFullscreen(event);};
+  stageDialog?.addEventListener('cancel',event=>{event.preventDefault();closeStageDialog();});
   function closeInterrupt(){if(interruptDialog?.open)interruptDialog.close();}
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
@@ -991,12 +1007,15 @@
   }
   async function beginAudience(event){
     if(busy||!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||active!=='audienceStart'||openGuard)return;
-    if(!stageWindow||stageWindow.closed){
-      recovery='请先点「全屏打开观众大屏」，大屏就绪后再点「开始会议」。';
-      sync();return;
-    }
+    const hadWindow=!!stageWindow;
+    if(stageWindow?.closed)stageWindow=null;
+    if(hadWindow&&!stageWindow){sync();openStageDialog();return;}
+    const live=KunyuRehearsal.state||{};
+    const ready=!!stageWindow||!!(live.stage?.online&&!live.stage?.stale&&
+      ['index','index.html'].includes(live.stage?.page));
+    if(!ready){sync();openStageDialog();return;}
     let target;
-    try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,stageWindow);}
+    try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,stageWindow||null);}
     catch(e){audienceRetry=cues;recovery=e.message;sync();return;}
     // The user's click authorizes just this rundown, lease, window and short deadline.
     const st=authority(),duration=14000,t=audienceIntent={target,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
@@ -1684,6 +1703,11 @@
     refreshLiveSession();
     const foreign=foreignLiveMeeting();
     const mode=phase==='ended'?'ended':foreign?'ready':onAir()?'live':step==='ready'?'ready':'local';
+    const liveTools=mode==='live';
+    show('guideCaptions',liveTools);
+    show('guideInterrupt',liveTools);
+    if(!liveTools&&interruptDialog?.open)closeInterrupt();
+    if(stageDialog?.open&&(full||mode!=='ready'||!st.writable))closeStageDialog();
     if(audition&&(full||mode!=='local'||audition.key!==rehearsalKey()||s.meeting?.running))resetAudition();
     const old=document.body.dataset.guide;
     if(full)delete document.body.dataset.guide;
@@ -1782,9 +1806,9 @@
     show('guideRemote',active==='device'&&!busy&&!$('rbStageOpen')?.hidden);
     const stageLink=$('guideStageLink');
     if(stageLink){
-      const stageLinkOn=!full&&mode==='ready'&&separateOutput&&!!rundownId&&st.writable&&!foreignLiveMeeting();
+      const stageLinkOn=!full&&mode==='ready'&&separateOutput&&!!rundownId&&!foreignLiveMeeting();
       show('guideStageLink',stageLinkOn);
-      if(stageLinkOn)stageLink.href=stageAudienceUrl();
+      if(stageLinkOn){stageLink.title='打开直播大屏';stageLink.setAttribute('aria-label','打开直播大屏');}
     }
     const localHint={pending:'已保存到本机，正在同步。不影响大屏。',error:'仅保存到本机，开会前需重试同步。',
       conflict:'别人已更新节目单。本机稿未覆盖新版。',synced:'节目单已同步，不会影响大屏。'}[localStatus];
