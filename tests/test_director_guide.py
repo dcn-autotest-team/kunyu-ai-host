@@ -51,12 +51,18 @@ BLOCK_MEDIA = """(() => {
 
 class Show:
     def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None, rollback=False,
-                 acquire_fault=None, render=None):
+                 acquire_fault=None, render=None, takeover_fault=None, rotate_takeover_lease=False,
+                 return_enabled=False):
         self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
         self.render = render
         self.rollback = rollback
         self.acquire_fault = acquire_fault
         self.acquire_attempts = []
+        self.takeover_fault = takeover_fault
+        self.takeover_attempts = []
+        self.rotate_takeover_lease = rotate_takeover_lease
+        self.return_enabled = return_enabled
+        self.lease_id, self.lease_seq = LEASE, 0
         self.done, self.index, self.rev, self.actor = False, 0, 17, ACTOR
         self.stage_online = self.output_muted = False
         self.errors, self.writes = [], []
@@ -79,7 +85,7 @@ class Show:
         active = self.live and not self.done
         lease = None
         if self.owner:
-            lease = dict(id=LEASE, actor=self.actor if self.owner == 'me' else 'other',
+            lease = dict(id=self.lease_id, actor=self.actor if self.owner == 'me' else 'other',
                          control_run=CONTROL, expires_at=int(time.time() * 1000) + 290000)
         running = dict(rundown_id=RUN, cue_id=ACTIVE[self.index]['id']) if active else {}
         scene = dict(scene='avatar_live', data=running)
@@ -115,8 +121,11 @@ class Show:
         key = url.path[len('/kunyu/'):]
 
         async def reply(data, status=200):
+            headers = {'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))}
+            if self.return_enabled:
+                headers['X-Kunyu-Return-Enabled'] = '1'
             await route.fulfill(status=status, json={'code': 0 if status == 200 else status, 'data': data},
-                                headers={'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
+                                headers=headers)
 
         # Track speculative cache requests separately from meeting commands.
         if key == 'api/show/fixed-cache/line' and request.method == 'POST':
@@ -140,7 +149,7 @@ class Show:
             action = body.get('action', '')
             self.writes.append((request.method, key, action))
             if key == START and self.fault in ('start','start-timeout'):
-                expected=dict(rundown_id=RUN,lease_id=LEASE,expected_revision=self.rev,plan_version=2,
+                expected=dict(rundown_id=RUN,lease_id=self.lease_id,expected_revision=self.rev,plan_version=2,
                               capture='none',start_token='test-closed-path',actor=self.actor)
                 if self.live or self.disconnected or self.owner!='me' or len(body.get('plan_sha256',''))!=64 or any(body.get(k)!=v for k,v in expected.items()):
                     self.errors.append(('start identity mismatch',body))
@@ -165,17 +174,31 @@ class Show:
                     await asyncio.wait_for(self.release.wait(), 10)
                 self.owner, self.actor = 'me', body['actor']
                 self.rev += 1
-                return await reply(dict(state=self.state(), lease_id=LEASE))
+                return await reply(dict(state=self.state(), lease_id=self.lease_id))
             if key == 'api/show/command' and action == 'lease_takeover':
                 expected = (body.get('args') or {}).get('expected_lease_id')
-                if self.owner == 'other' and expected == LEASE and not self.disconnected:
+                if self.takeover_fault:
+                    self.takeover_attempts.append(time.time())
+                    fault = self.takeover_fault
+                    if fault == 'network':
+                        return await route.abort()
+                    status = fault if isinstance(fault, int) else 500
+                    code = 'lease_held' if status == 409 else 'takeover_denied'
+                    message = '另一位编导正在控制' if status == 409 else '接管失败，请稍后重试'
+                    return await route.fulfill(status=status, json={'code': code, 'message': message},
+                        headers={'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
+                if (expected == self.lease_id and not self.disconnected and
+                        (self.owner == 'other' or self.rotate_takeover_lease)):
+                    if self.rotate_takeover_lease:
+                        self.lease_seq += 1
+                        self.lease_id = '%s-%d' % (LEASE, self.lease_seq)
                     self.owner, self.actor = 'me', body['actor']
                     self.rev += 1
-                    return await reply(dict(state=self.state(), lease_id=LEASE))
+                    return await reply(dict(state=self.state(), lease_id=self.lease_id))
                 self.errors.append(('takeover mismatch', body))
                 return await reply(None, 409)
             if key == ADVANCE and self.live and self.owner == 'me':
-                expected = dict(meeting_key=MEETING, rundown_id=RUN, lease_id=LEASE, plan_version=2,
+                expected = dict(meeting_key=MEETING, rundown_id=RUN, lease_id=self.lease_id, plan_version=2,
                                 expected_revision=self.rev, from_cue_id=ACTIVE[self.index]['id'],
                                 to_cue_id=ACTIVE[self.index + 1]['id'])
                 if body != expected:
@@ -196,7 +219,7 @@ class Show:
                 self.rev += 1
                 return await reply(dict(**body, revision=self.rev, advanced=True, stage_confirmed=True))
             if key == END and self.live and self.owner == 'me':
-                if body != dict(lease_id=LEASE, expected_revision=self.rev, expected_started_at=1010):
+                if body != dict(lease_id=self.lease_id, expected_revision=self.rev, expected_started_at=1010):
                     self.errors.append(('end identity mismatch', body))
                     return await reply(None, 409)
                 self.done, self.owner = True, None
@@ -226,7 +249,7 @@ class Show:
                 self.attempt_reads+=1
                 return await reply(dict(state='changed' if self.changed else 'pending'))
             ready=(self.owner=='me' and not self.disconnected and self.fault in ('healthy','start','start-timeout')
-                   and headers.get('x-show-lease')==LEASE and headers.get('x-show-actor')==self.actor)
+                   and headers.get('x-show-lease')==self.lease_id and headers.get('x-show-actor')==self.actor)
             receiver=headers.get('x-show-opening-receiver')
             return await reply(dict(supported=True, ready=ready and not self.voice_reason,reason=self.voice_reason,expected_revision=self.rev,capture=['none'],
                 start_token='test-closed-path',attempt_id='test-review',
@@ -2651,23 +2674,203 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 show.release.set(); show.allow_opening.set()
                 if hasattr(show, 'context'): await show.context.close()
 
-    async def test_other_holder_requires_an_explicit_takeover(self):
+    async def test_other_holder_requires_confirmed_takeover(self):
         for size in ((390, 844), (1440, 900)):
             show = Show(owner='other', saved=True, fault='healthy')
             try:
                 page = await show.open(self.browser, size, entry=DEFAULT_ENTRY)
-                await expect(page.locator('#guideNext')).to_have_text('接管播控')
+                primary = page.locator('#guideNext')
+                await expect(primary).to_have_text('接管播控')
                 await expect(page.locator('#guideStatus')).to_have_text('另一位编导正在控制')
                 self.assertFalse(await page.evaluate('KunyuRehearsal.status().writable'))
                 self.assertEqual(show.writes, [])
+                # A single click only warns; cancel/Esc must not send anything.
                 await show.click('#guideNext', '接管播控')
-                await expect(page.locator('#guideNext')).to_have_text('开始会议')
+                dialog = page.locator('dialog.ma-confirm[open]')
+                await expect(dialog).to_be_visible()
+                await expect(dialog.locator('h2')).to_have_text('确认交接播控？')
+                await expect(dialog.locator('p')).to_contain_text('另一位编导正在控制')
+                await expect(dialog.locator('p')).to_contain_text('只读')
+                await expect(dialog.locator('[data-a=yes]')).to_have_text('确认接管')
+                await expect(dialog.locator('[data-a=no]')).to_have_text('取消')
+                self.assertTrue(await dialog.locator('[data-a=no]').evaluate('b=>document.activeElement===b'))
+                for selector in ('[data-a=no]', '[data-a=yes]'):
+                    box = await dialog.locator(selector).bounding_box()
+                    self.assertGreaterEqual(box['height'], 44, selector)
+                    self.assertGreaterEqual(box['width'], 44, selector)
+                await show.click('dialog.ma-confirm[open] [data-a=no]')
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+                await expect(primary).to_have_text('接管播控')
+                await expect(page.locator('#guideStatus')).to_have_text('另一位编导正在控制')
+                self.assertFalse(await page.evaluate('KunyuRehearsal.status().writable'))
+                self.assertEqual(show.lease_id, LEASE)
+                self.assertEqual(show.writes, [])
+                # Esc cancels too, without sending a request or changing the lease.
+                await show.click('#guideNext', '接管播控')
+                await expect(dialog).to_be_visible()
+                await page.keyboard.press('Escape')
+                await expect(page.locator('dialog[open]')).to_have_count(0)
+                await expect(primary).to_have_text('接管播控')
+                self.assertFalse(await page.evaluate('KunyuRehearsal.status().writable'))
+                self.assertEqual(show.writes, [])
+                # Only an explicit confirmation sends lease_takeover.
+                await show.click('#guideNext', '接管播控')
+                await expect(dialog).to_be_visible()
+                await show.click('dialog.ma-confirm[open] [data-a=yes]')
+                await expect(primary).to_have_text('开始会议')
                 self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
                 self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_takeover')])
                 self.assertEqual(show.errors, [])
             finally:
                 show.release.set(); show.allow_opening.set()
                 if hasattr(show, 'context'): await show.context.close()
+
+    async def test_takeover_confirmation_keyboard_focus_and_escape(self):
+        show = Show(owner='other', saved=True, fault='healthy')
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            await primary.focus()
+            await page.keyboard.press('Enter')
+            dialog = page.locator('dialog.ma-confirm[open]')
+            await expect(dialog).to_be_visible()
+            await expect(dialog.locator('[data-a=no]')).to_be_focused()
+            self.assertEqual(show.writes, [])
+            await page.keyboard.press('Escape')
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await expect(primary).to_be_focused()
+            await expect(page.locator('#guideStatus')).to_have_text('另一位编导正在控制')
+            self.assertEqual(show.writes, [])
+            # Cancel is focused by default; Tab moves to confirm.
+            await page.keyboard.press('Enter')
+            await expect(dialog).to_be_visible()
+            await page.keyboard.press('Tab')
+            await expect(dialog.locator('[data-a=yes]')).to_be_focused()
+            await page.keyboard.press('Enter')
+            await expect(primary).to_have_text('开始会议')
+            self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
+            self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_takeover')])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'): await show.context.close()
+
+    async def test_failed_takeover_closes_dialog_and_can_retry(self):
+        for fault, copy in ((500, '接管失败，请稍后重试'), (409, '另一位编导正在控制'), ('network', None)):
+            with self.subTest(fault=fault):
+                show = Show(owner='other', saved=True, fault='healthy', takeover_fault=fault)
+                try:
+                    page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+                    primary = page.locator('#guideNext')
+                    await expect(primary).to_have_text('接管播控')
+                    await show.click('#guideNext', '接管播控')
+                    await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+                    await show.click('dialog.ma-confirm[open] [data-a=yes]')
+                    await expect(page.locator('dialog[open]')).to_have_count(0)
+                    await expect(primary).to_have_text('接管播控', timeout=6000)
+                    await expect(primary).to_be_enabled()
+                    if copy:
+                        await expect(page.locator('#guideStatus')).to_contain_text(copy)
+                    else:
+                        await expect(page.locator('#guideStatus')).not_to_have_text('')
+                    self.assertFalse(await page.evaluate('KunyuRehearsal.status().writable'))
+                    self.assertEqual(len(show.takeover_attempts), 1)
+                    show.takeover_fault = None
+                    await show.click('#guideNext', '接管播控')
+                    await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+                    await show.click('dialog.ma-confirm[open] [data-a=yes]')
+                    await expect(primary).to_have_text('开始会议')
+                    self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
+                    self.assertEqual([a for _, _, a in show.writes], ['lease_takeover', 'lease_takeover'])
+                    self.assertEqual(show.errors, [])
+                finally:
+                    show.release.set(); show.allow_opening.set()
+                    if hasattr(show, 'context'): await show.context.close()
+
+    async def test_takeover_confirmation_aborts_when_holder_changes(self):
+        show = Show(owner='other', saved=True, fault='healthy')
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            await show.click('#guideNext', '接管播控')
+            await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+            old = show.lease_id
+            show.lease_id = old + '-new'
+            await show.click('dialog.ma-confirm[open] [data-a=yes]')
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await expect(page.locator('#guideStatus')).to_contain_text('播控已变化，未接管')
+            await expect(primary).to_have_text('接管播控')
+            self.assertFalse(await page.evaluate('KunyuRehearsal.status().writable'))
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.takeover_attempts, [])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'): await show.context.close()
+
+    async def test_same_actor_duplicated_tab_requires_confirmation_and_takes_over(self):
+        show = Show(owner='', saved=True, fault='healthy', rotate_takeover_lease=True, return_enabled=True)
+        other = None
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('开始会议')
+            self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
+            self.assertEqual([a for _, _, a in show.writes], ['lease_acquire'])
+            old_lease, old_actor = show.lease_id, show.actor
+            stored = await page.evaluate("""() => ({
+              actor: sessionStorage.getItem('kunyu_show_actor_v1') || '',
+              lease: sessionStorage.getItem('kunyu_console_tab_control_v2') || '',
+              hint: localStorage.getItem('kunyu_director_return_hint_v1:/kunyu/console-next.html') || '',
+            })""")
+            self.assertEqual(stored['actor'], old_actor)
+            self.assertTrue(stored['lease'])
+            self.assertTrue(stored['hint'])
+            # Duplicating a tab copies sessionStorage; the old tab still holds the
+            # per-actor lock, so the copy is read-only until explicit takeover.
+            other = await show.context.new_page()
+            other.on('pageerror', lambda error: show.errors.append(str(error)))
+            await other.add_init_script("""(() => {
+              if (window !== top || location.hostname !== 'novice.test' || sessionStorage.getItem('__dup')) return;
+              sessionStorage.setItem('kunyu_show_actor_v1', %s);
+              sessionStorage.setItem('kunyu_console_tab_control_v2', %s);
+              sessionStorage.setItem('__dup', '1');
+            })()""" % (json.dumps(stored['actor']), json.dumps(stored['lease'])))
+            await other.goto(DEFAULT_ENTRY)
+            second = other.locator('#guideNext')
+            await expect(second).to_have_text('接管播控', timeout=8000)
+            await expect(other.locator('#guideStatus')).to_have_text('另一位编导正在控制')
+            self.assertFalse(await other.evaluate('KunyuRehearsal.status().writable'))
+            await other.locator('#guideNext').click()
+            await expect(other.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await other.locator('dialog.ma-confirm[open] [data-a=no]').click()
+            await expect(other.locator('dialog[open]')).to_have_count(0)
+            await expect(second).to_have_text('接管播控')
+            self.assertFalse(await other.evaluate('KunyuRehearsal.status().writable'))
+            self.assertEqual(show.lease_id, old_lease)
+            self.assertEqual([a for _, _, a in show.writes], ['lease_acquire'])
+            await other.locator('#guideNext').click()
+            await expect(other.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await other.locator('dialog.ma-confirm[open] [data-a=yes]').click()
+            await expect(second).to_have_text('开始会议')
+            self.assertTrue(await other.evaluate('KunyuRehearsal.status().writable'))
+            self.assertNotEqual(show.lease_id, old_lease)
+            new_actor = await other.evaluate("sessionStorage.getItem('kunyu_show_actor_v1') || ''")
+            self.assertNotEqual(new_actor, old_actor)
+            self.assertEqual([a for _, _, a in show.writes], ['lease_acquire', 'lease_takeover'])
+            # The original tab loses control when its next poll sees the new lease.
+            await expect(primary).to_have_text('接管播控', timeout=6000)
+            await expect(page.locator('#guideStatus')).to_have_text('另一位编导正在控制')
+            self.assertFalse(await page.evaluate('KunyuRehearsal.status().writable'))
+            self.assertEqual(show.errors, [])
+        finally:
+            if other is not None:
+                try: await other.close()
+                except Exception: pass
+            try: await show.context.close()
+            except Exception: pass
 
     async def test_simple_desk_advance_labels_begin_next_and_finish(self):
         show = Show(owner='me', saved=True, fault='healthy')

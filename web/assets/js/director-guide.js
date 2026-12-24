@@ -2997,8 +2997,29 @@
     if(active==='acquiring'||active==='rbAcquire'||active==='leaseTakeover'){
       if(!event.isTrusted||busy)return;
       const takeover=active==='leaseTakeover';
+      let expectedLease='';
+      if(takeover){
+        // Taking over another director's live control is destructive: the other
+        // tab/user turns read-only immediately. Never do that on a single click.
+        expectedLease=KunyuRehearsal.status().lease?.id||'';
+        if(!expectedLease)return;
+        if(!await KunyuDialog.ask('确认交接播控？',
+          '另一位编导正在控制。接管后，对方将失去控制权并变为只读。请先与对方确认。',
+          '确认接管',{cancelLabel:'取消'}))return;
+        if(busy)return;
+      }
       busy=true;pending='正在接管播控…';sync();
       try{
+        if(takeover){
+          // The warning described one specific lease. If control moved while
+          // the dialog was open, do not silently take over the new holder.
+          await KunyuRehearsal.freshState().catch(()=>null);
+          const now=KunyuRehearsal.status();
+          if(active!=='leaseTakeover'||(now.writable&&now.leaseId)){pending='';return;}
+          if(!now.lease?.id||now.lease.id!==expectedLease){
+            pending='播控已变化，未接管。请重新核对。';return;
+          }
+        }
         await (takeover?KunyuRehearsal.takeover():KunyuRehearsal.acquire());
         resetAcquireFailure();pending='';recovery='';
       }catch(err){
