@@ -366,8 +366,13 @@
         const pageMuted = viewer?.localMuted === true;
         const zero = element?.volume === 0;
         const muted = element ? element.muted || zero : !!st.serverAudioMuted;
+        // The server only emits audio frames while TTS is active; an idle
+        // remote track therefore starts muted until the first speech frame.
+        // A live, enabled track is usable (the element is playing and its clock
+        // advances); requiring !track.muted blocked start/background advance
+        // after any reconnect that happened between speeches.
         const hasTrack = !!stream?.getAudioTracks?.().some(track =>
-            track.readyState === 'live' && track.enabled && !track.muted);
+            track.readyState === 'live' && track.enabled);
         return {element, stream, muted, hasTrack, pageMuted, zero, viewer,
             localMuted: pageMuted || zero,
             ready: !!(element && hasTrack && !element.paused && !muted && element.readyState >= 2)};
@@ -385,7 +390,7 @@
             return null;
         }
         const a=output.element, stream=output.stream, sid=readSessionId();
-        const track=stream?.getAudioTracks?.().find(t=>t.readyState==='live'&&t.enabled&&!t.muted);
+        const track=stream?.getAudioTracks?.().find(t=>t.readyState==='live'&&t.enabled);
         if(!sid||!track||!Number.isFinite(a.currentTime)){backgroundAudioClock=null;return null;}
         const now=performance.now(), time=a.currentTime;
         let mark=backgroundAudioClock;
