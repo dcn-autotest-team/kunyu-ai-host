@@ -138,6 +138,35 @@
     for (const template of deskPrograms) {
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
     }
+    const titleRequired = '环节名称不能为空（不能只有空格）。';
+    const titleTooLong = '环节名称不能超过 ' + inputs.title.maxLength + ' 字符。';
+    const minutesRequired = '时长需在 0–180 分钟之间（整数）。';
+    function titleProblem() {
+      const value = inputs.title.value;
+      return !value.trim() ? titleRequired : value.length > inputs.title.maxLength ? titleTooLong : '';
+    }
+    function syncTitleValidity() {
+      inputs.title.setCustomValidity(titleProblem());
+    }
+    function syncMinutesValidity() {
+      const raw = inputs.minutes.value, value = inputs.minutes.valueAsNumber;
+      inputs.minutes.setCustomValidity(!raw.trim() || !Number.isFinite(value) ||
+        !Number.isInteger(value) || value < 0 || value > 180 ? minutesRequired : '');
+    }
+    function resetValidation() {
+      for (const input of [inputs.title, inputs.minutes]) {
+        input.removeAttribute('aria-invalid');
+        input.setCustomValidity('');
+      }
+    }
+    inputs.title.addEventListener('invalid', () => {
+      inputs.title.setAttribute('aria-invalid', 'true');
+      say(titleProblem() || inputs.title.validationMessage || titleRequired);
+    });
+    inputs.minutes.addEventListener('invalid', () => {
+      inputs.minutes.setAttribute('aria-invalid', 'true');
+      say(minutesRequired);
+    });
     let state = core.create(), editing = false, editorId = null, shownId = null;
     let replacedPlan = false, filePlan = false;
     /* 流程条“上一步”回到本页时恢复上次交接的运行单，避免回退把已排好的节目单退回默认模板。 */
@@ -546,6 +575,8 @@
       save.disabled = !selected || !dirty(editorId);
       add.disabled = !canEdit(); remove.disabled = !selected || state.cues.length === 1;
       up.disabled = !selected || i === 0; down.disabled = !selected || i === state.cues.length - 1;
+      const removeReason = !selected ? '请先选择要删除的环节。' : state.cues.length === 1 ? '节目单至少保留 1 个环节' : '';
+      remove.title = removeReason; remove.setAttribute('aria-description', removeReason);
       editMode.disabled = state.mode === 'program'; editMode.title = editMode.disabled ? '先停止模拟，再修改节目单。' : '';
       importButton.disabled = state.mode === 'program'; useTemplate.disabled = !canEdit();
       exportButton.disabled = !canEdit();
@@ -581,6 +612,7 @@
         inputs[k].disabled = !canEdit() || !cue;
         if (shownId !== editorId) inputs[k].value = cue ? (edits.get(editorId)?.[k] ?? String(cue[k] ?? '')) : '';
       }
+      if (shownId !== editorId) resetValidation();
       paintDeck(cue); cueWord.sync(canEdit() && cue ? cue.id : null); shownId = editorId; inputs.minutes.max = '180'; controls();
       if (lastLog !== state.eventLog) {
         lastLog = state.eventLog;
@@ -630,6 +662,8 @@
     form.addEventListener('input',e => {
       if (!Object.values(inputs).includes(e.target)) return;
       const cue = original(editorId); if (!canEdit() || !cue) return;
+      if (e.target === inputs.title) { inputs.title.removeAttribute('aria-invalid'); syncTitleValidity(); }
+      else if (e.target === inputs.minutes) { inputs.minutes.removeAttribute('aria-invalid'); syncMinutesValidity(); }
       const current = values(); bumpRevision();
       if (fields.some(k => current[k] !== String(cue[k] ?? ''))) edits.set(editorId,current);
       else edits.delete(editorId);
@@ -645,7 +679,10 @@
     });
     form.addEventListener('submit',e => {
       e.preventDefault(); if(compactDesk)return;
-      if (save.disabled || !canEdit() || !form.reportValidity()) return;
+      if (save.disabled || !canEdit()) return;
+      syncTitleValidity(); syncMinutesValidity();
+      if (!inputs.title.reportValidity()) { inputs.title.focus(); return; }
+      if (!inputs.minutes.reportValidity()) { inputs.minutes.focus(); return; }
       const patch = values(); patch.minutes = inputs.minutes.valueAsNumber;
       act({type:'edit',id:editorId,patch},()=>{edits.delete(editorId); shownId=null;armed=false;},
         patch.minutes === 0 ? '已保存为 0 分钟，播出时会跳过。':'已保存修改，节目单和时间已更新。');

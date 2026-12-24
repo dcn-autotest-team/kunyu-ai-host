@@ -3,6 +3,7 @@
 # test_host_first_frame / test_frame_fallback_first_frame）仍然保留，它们负责把套件接进 unittest discover。
 tests/console_director.test.cjs
 tests/console_issue_906.test.cjs
+tests/kickoff_validation.test.cjs
 tests/console_practice.test.cjs
 tests/console_rehearsal_lease.test.cjs
 tests/host_first_frame.cjs
