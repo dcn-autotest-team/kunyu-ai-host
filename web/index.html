@@ -7062,63 +7062,118 @@ function clearEndedSession(id) {
     if (!api?.clearSession || !api.validId?.(id)) return false;
     return api.clearSession(homeStores(), id);
 }
-async function meetingArchiveClosed(meetingKey) {
+function meetingKeyValid(key) {
+    return typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(key);
+}
+function meetingKeyOf(meeting) {
+    const key = String(meeting?.meeting_key || '').trim();
+    return meetingKeyValid(key) ? key : '';
+}
+async function meetingArchiveRecord(meetingKey) {
     const key = String(meetingKey || '');
-    if (!key) return false;
+    if (!meetingKeyValid(key)) return null;
     try {
         const res = await fetch('/api/show/meeting-session/' + encodeURIComponent(key),
             {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
-        return res.ok;
+        if (!res.ok) return null;
+        const payload = await res.json();
+        const data = payload?.data;
+        return data && typeof data === 'object' ? data : null;
     } catch (_) {
-        return false;
+        return null;
     }
 }
 // 只有真正未开始、也未结束的草稿才能当「继续上次编导台」恢复。
+// 结束判定只认服务端同场归档（meeting_key + rundown_id），无证据时宁保留不猜删。
 async function sessionAlreadyEnded(id, meeting, mirror) {
     const api = window.KunyuMeetingSession;
     if (!api || !api.validId?.(id)) return false;
     const stores = homeStores();
     if (api.wasStarted?.(stores.localStorage, id)) return true;
-    if (api.sessionEndedBy?.(id, meeting)) return true;
-    const key = String(mirror?.meetingWorkspaceKey || '');
-    return key ? meetingArchiveClosed(key) : false;
+    const keys = [];
+    const mirrorKey = String(mirror?.meetingWorkspaceKey || '');
+    if (meetingKeyValid(mirrorKey)) keys.push(mirrorKey);
+    const currentKey = meetingKeyOf(meeting);
+    if (currentKey) keys.push(currentKey);
+    const seen = new Set();
+    for (const key of keys) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const record = await meetingArchiveRecord(key);
+        if (api.archiveEndsSession?.(id, key, record)) return true;
+    }
+    return false;
 }
-function clearEndedDraftMarkers(meeting, extraIds) {
+async function clearEndedDraftMarkers(meeting, extraIds) {
     const api = window.KunyuMeetingSession;
-    if (!api?.clearSession || !api.validId) return [];
+    if (!api?.clearSession || !api.validId || !api.archiveEndsSession) return [];
+    if (!(api.meetingEndedAt?.(meeting) > 0)) return [];
     const stores = homeStores();
-    const forced = new Set((extraIds || []).filter(id => api.validId(id)));
-    const candidates = new Set(forced);
+    const candidates = new Set();
     for (const id of api.startedIds?.(stores.localStorage) || []) candidates.add(id);
     let last = '';
     try { last = stores.localStorage?.getItem(api.LAST_KEY) || ''; } catch (_) { /* 隐私模式 */ }
     if (api.validId(last)) candidates.add(last);
+    for (const id of extraIds || []) if (api.validId(id)) candidates.add(id);
+    const currentKey = meetingKeyOf(meeting);
+    const archives = new Map();
+    const archiveFor = async key => {
+        if (!archives.has(key)) archives.set(key, await meetingArchiveRecord(key));
+        return archives.get(key);
+    };
     const cleared = [];
     for (const id of candidates) {
         if (!api.validId(id)) continue;
-        if (forced.has(id) || api.sessionEndedBy?.(id, meeting) || api.wasStarted?.(stores.localStorage, id)) {
+        const keys = [];
+        if (currentKey) keys.push(currentKey);
+        let mirror = null;
+        try {
+            mirror = JSON.parse(stores.localStorage?.getItem(api.mirrorKey?.(id) || '') || 'null');
+        } catch (_) { /* ignore */ }
+        const mirrorKey = String(mirror?.meetingWorkspaceKey || '');
+        if (meetingKeyValid(mirrorKey)) keys.push(mirrorKey);
+        let ended = false;
+        const seen = new Set();
+        for (const key of keys) {
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const record = await archiveFor(key);
+            if (api.archiveEndsSession(id, key, record)) { ended = true; break; }
+        }
+        if (ended) {
             api.clearSession(stores, id);
             cleared.push(id);
         }
     }
     return cleared;
 }
+let liveDraftStartedStamp = '';
 function markLiveDraftStarted(state) {
     const api = window.KunyuMeetingSession;
     if (!api?.markStarted) return;
-    const ids = [];
-    try {
-        const q = new URLSearchParams(location.search);
-        ['rundown_id', 'session'].forEach(name => {
-            const value = q.get(name);
-            if (api.validId?.(value)) ids.push(value);
-        });
-    } catch (_) { /* ignore */ }
-    const rid = state?.program?.data?.rundown_id;
-    if (api.validId?.(rid)) ids.push(rid);
     let store = null;
     try { store = localStorage; } catch (_) { /* 隐私模式 */ }
-    for (const id of ids) api.markStarted(store, id);
+    if (!store) return;
+    const mark = id => { if (api.validId?.(id)) api.markStarted(store, id); };
+    // URL 里的 rundown_id/session 是自称场次，不是当前会议身份；只认服务端权威发布。
+    mark(state?.program?.data?.rundown_id);
+    const meeting = state?.meeting || {};
+    const stamp = [meeting.instance_id, meeting.meeting_key, meeting.started_at]
+        .map(value => String(value || '')).join('|');
+    if (!meeting.instance_id && !meeting.meeting_key && !meeting.started_at) return;
+    if (stamp === liveDraftStartedStamp) return;
+    liveDraftStartedStamp = stamp;
+    try {
+        fetch('/api/show/meeting-session', {cache: 'no-store', credentials: 'same-origin',
+            signal: AbortSignal.timeout(3000)})
+            .then(res => res.ok ? res.json() : null)
+            .then(payload => {
+                const rec = payload?.data;
+                if (!rec || rec.status !== 'live' || !api.validId?.(rec.rundown_id)) return;
+                mark(rec.rundown_id);
+            })
+            .catch(() => { if (liveDraftStartedStamp === stamp) liveDraftStartedStamp = ''; });
+    } catch (_) { liveDraftStartedStamp = ''; }
 }
 async function loadResumeMeeting() {
     const box = document.getElementById('startResumeMeeting');
@@ -8054,16 +8109,8 @@ window.addEventListener('pageshow', function (event) {
                     if (meeting.started_at) closedInfo.started_at = meeting.started_at;
                     if (meeting.ended_at) closedInfo.ended_at = meeting.ended_at;
                 }
-                // 会议真正结束后清掉这一场的草稿/续接标记，避免下次「开始会议」又列出它。
-                var endedIds = [];
-                try {
-                    var qEnd = new URLSearchParams(location.search);
-                    ['rundown_id', 'session'].forEach(function (nameKey) {
-                        var value = qEnd.get(nameKey);
-                        if (value) endedIds.push(value);
-                    });
-                } catch (_) { /* ignore */ }
-                if (typeof clearEndedDraftMarkers === 'function') clearEndedDraftMarkers(meeting, endedIds);
+                // 会议真正结束后清掉这一场的草稿/续接标记；只认服务端同场归档，不猜删。
+                if (typeof clearEndedDraftMarkers === 'function') clearEndedDraftMarkers(meeting);
                 showClosed(closedInfo);
             } else {
                 hide();
