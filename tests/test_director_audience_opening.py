@@ -111,6 +111,13 @@ window.ShowAgent={status:()=>({
 });
 </script>"""
 
+VIEWER = """<script>
+window.ShowAgent={status:()=>({page:'index.html',role:'viewer',viewer:true,accepted:true,transport:'ws',
+ viewport:{visible:true,width:innerWidth,height:innerHeight},applied_revision:17,conn:'connected',sessionid:'qa-stage',
+ video:{presented:true,width:1280,height:720,last_frame_age_ms:100},
+ server_muted:false,output_local_muted:false,muted:false})};
+</script>"""
+
 FALLBACK = """<title>旧版回退页</title><script>
 window.name='kunyu-flow-stage';window.StageControl={};
 window.__kunyuShowAgentLoad={state:'legacy',src:'/assets/js/show-agent.js',at:Date.now(),attempt:1,reason:'show_agent_load_failed'};
@@ -298,6 +305,41 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         else:
             await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
             self.assertEqual(self.show.writes,[('POST',START,'')])
+
+    async def test_viewer_stage_window_is_replaced_by_fresh_stage(self):
+        original_route=self.stage_route
+        async def routed(route):
+            if 'qa_viewer=1' in route.request.url:
+                source=(WEB/'index.html').read_text()
+                source=re.sub(r'<script\b[^>]*>[\s\S]*?</script>','',source,flags=re.I)
+                source=re.sub(r'<link\b[^>]*>','',source,flags=re.I)
+                await route.fulfill(content_type='text/html',body=source.rsplit('</body>',1)[0]+VIEWER+'</body></html>')
+                return
+            await original_route(route)
+        await self.show.context.unroute('**/kunyu/index.html*')
+        await self.show.context.route('**/kunyu/index.html*',routed)
+        await self.page.evaluate("""()=>{
+          const b=document.createElement('button');b.id='qaViewer';b.textContent='测试：旁观屏';
+          b.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(b);
+          b.onclick=()=>window.open('./index.html?show_control=1&qa_viewer=1','kunyu-flow-stage');
+        }""")
+        async with self.show.context.expect_page() as obj:
+            await self.page.locator('#qaViewer').click()
+        viewer=await obj.value
+        await viewer.wait_for_load_state('domcontentloaded')
+        await self.page.bring_to_front()
+        self.assertTrue(await viewer.evaluate("() => ShowAgent.status().viewer"))
+        async with self.show.context.expect_page() as opened:
+            await self.show.click('#guideNext','开始会议')
+        fresh=await opened.value
+        await fresh.bring_to_front()
+        await fresh.wait_for_load_state('domcontentloaded')
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertNotIn('qa_viewer=1',fresh.url)
+        self.assertTrue(viewer.is_closed())
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
 
     async def test_lowband_background(self):
         await self.lowband()
