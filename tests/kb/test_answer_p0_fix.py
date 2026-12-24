@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 from host.kb.answer import _auto_cite_by_numbers, _numbers, _verify_numbers, answer_with_kb
 from host.kb.base import Evidence
+from host.kb.relevance import EvidenceQuery
 
 
 def _ev(text, no=1):
@@ -108,6 +109,30 @@ class GroundedNumberTest(unittest.TestCase):
                         self.assertEqual(result.text, message.content.split(" [")[0])
                     elif "[资料1]" in reply:
                         self.assertEqual(result.error, "unsupported_number")
+
+    def test_conditional_clause_in_same_chunk_can_source_numbers(self):
+        """#938: 同一 chunk 的「若…未完成，顺延至…」属于同一事件。"""
+        source = ("- 联调验收时间：周三下午三点，地点为 150 测试环境。\n"
+                  "- 项目负责人：张伟，负责权限与审计模块；李娜负责验收记录。\n"
+                  "- 若周三未完成，顺延至周四上午十点。")
+        evidence = _ev(source)
+        provider = SimpleNamespace(name="local", retrieve=lambda *a, **kw: evidence,
+                                   brief=lambda _: "")
+        model = Mock()
+        message = SimpleNamespace(content="")
+        model.return_value.chat.completions.create.return_value.choices = [
+            SimpleNamespace(message=message)]
+        with patch.dict("sys.modules", {"openai": SimpleNamespace(OpenAI=model)}):
+            message.content = ("联调验收定在周三下午三点，地点为150测试环境；"
+                               "若未完成则顺延至周四上午十点。 [资料1]")
+            result = answer_with_kb(provider, "sample", "联调验收定在什么时候？")
+        self.assertTrue(result.verified)
+        self.assertFalse(result.refused)
+        self.assertEqual([c["n"] for c in result.citations], [1])
+        # A concrete different event in the same chunk still cannot lend its time.
+        other = _ev("联调验收定在周三下午三点。总结大会在周三下午四点。")
+        self.assertFalse(_verify_numbers("联调验收定在周三下午4点", other,
+                                         EvidenceQuery("联调验收几点开始？")))
 
 
 if __name__ == "__main__":
