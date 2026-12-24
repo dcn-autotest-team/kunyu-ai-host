@@ -350,6 +350,12 @@ SAY_RETRY_SECONDS = 30.0
 # 收尾语播完之后才写纪要并置 closed；等队列/说话落定的上限（秒）。
 CLOSE_SETTLE_TIMEOUT = 30.0
 
+# 纪要落账确认失败（超时/异常/引擎未确认）时的中性收尾词：不宣称“没有识别到”，
+# 也不宣称已整理出具体条数，只把听众指回最终纪要。
+CLOSING_NEUTRAL = (
+    f"今天的会议到这里，我是{PRESENTER_NAME}，具体结论与待办请以纪要为准。散会。"
+)
+
 # Floor v2（HOST_FLOOR_V2=1）的话权优先级，只传给 FloorState.may_speak，
 # 不改变 say 队列的 FIFO 语义：收尾/换项/报时是 P0，回答 P1，追问提示 P2。
 # /is_speaking 轮询节奏。默认值即线上行为；抽成常量只为基线压测能改一个参数重跑。
@@ -621,6 +627,7 @@ class MeetingHost:
         self._closing = False
         self._minutes_written = False
         self._close_finalized = False
+        self._close_settled = threading.Event()
         # 可重入：_finalize_close 持锁调 write_minutes，后者也要用同一守卫。
         # 整个收尾期间只在“落定之后”短暂持有，不含秒级等待。
         self._finalize_lock = threading.RLock()
@@ -721,6 +728,26 @@ class MeetingHost:
             # close_meeting 内部会等待它落定（_minutes_written 守卫防双写）。
             self.close_meeting(wait=True)
         trace.end_meeting(self.run_id)
+        # 等写纪要真的落定后才释放 say worker；等待超时时不能把仍在写纪要的
+        # 收尾流程甩掉（否则 finalize 还会用到已关闭的 worker/状态线程）。
+        with self._lock:
+            finalized = self._close_finalized or self.state == "closed"
+        if finalized:
+            self.release_speech_worker()
+        else:
+            threading.Thread(
+                target=self._release_after_close,
+                name="host-stop-release",
+                daemon=True,
+            ).start()
+
+    def _release_after_close(self):
+        while not self._await_close_settled(0.05):
+            if self._speech_worker_closed:
+                return
+            with self._lock:
+                if self.state == "closed":
+                    break
         self.release_speech_worker()
 
     def release_speech_worker(self):
@@ -1195,13 +1222,23 @@ class MeetingHost:
         # manual override; no queued line, including a manual one, crosses a hold.
         return generation == self._speech_generation and (not self._standby or kind == "manual")
 
+    def _state_allows(self, kind):
+        """Called under _lock: which line kinds may be dispatched in this state."""
+        state = getattr(self, "state", "idle")
+        if state == "discussing":
+            return True
+        if state == "idle":
+            # Never started: only an explicit operator audition may speak.
+            return kind == "manual"
+        if state == "closing":
+            return kind == "closing"
+        # closed (or unknown) never dispatches.
+        return False
+
     def _can_dispatch(self, generation, kind):
         with self._lock:
-            if self.state == "closed":
-                return False
-            if self.state == "closing" and kind != "closing":
-                return False
-            return (self._permits_generation(generation, kind) and
+            return (self._state_allows(kind) and
+                    self._permits_generation(generation, kind) and
                     (not self._muted or kind in ("manual", "closing")))
 
     def _post_speech(self, payload, generation, kind, cue_dispatch=None):
@@ -1263,6 +1300,10 @@ class MeetingHost:
         with self._lock:
             generation = _origin_generation(self)
             if self._speech_worker_closed or not self._permits_generation(generation, kind):
+                return
+            if not self._state_allows(kind):
+                logger.info("[HOST] state=%s, drop line (%s): %s",
+                            getattr(self, "state", "idle"), kind, text[:40])
                 return
             # Mute drops automatic lines. Manual lines from the operator
             # console and the closing line are still allowed (the console
@@ -2081,6 +2122,7 @@ class MeetingHost:
         # 一次性闸门：只有在这里消费 _closing；收尾的写纪要/置 closed 由
         # _finalize_close 在队列落定后完成（同一把 _finalize_lock 兜住并发）。
         with self._lock:
+            started = self.state == "discussing"
             if self._closing or self.state == "closed":
                 finalize = False
             else:
@@ -2105,39 +2147,78 @@ class MeetingHost:
             # line; do not write minutes while it is still playing. ~4 chars/s
             # plus 10s headroom, capped at 120s. Default meetings keep 30s.
             timeout = max(timeout, min(120.0, len(closing) / 4.0 + 10.0))
-        # Long-batch minutes: final extraction must land before the closing
-        # line is chosen, otherwise the spoken counts disagree with the minutes
-        # written right afterwards. Wait for the flushing barrier (bounded so a
-        # stuck LLM cannot hold the closing line forever).
         engine = getattr(self, "minutes_engine", None)
-        if engine is not None and hasattr(engine, "flush_item") and self.agenda:
-            index = self.current
-            if not 0 <= index < len(self.agenda):
-                index = len(self.agenda) - 1
-            self._minutes_flush("closing", index, self.agenda[index]["title"],
-                                wait=not closing, timeout=5.0 if not closing else None)
-        self.speak(
-            closing or self._closing_line(),
-            kind="closing",
-        )
-        if wait:
-            self._finalize_close(timeout)
-        else:
-            # ASR final 线程触发的 close 不能阻塞收尾语播放：后台线程兜住。
+        can_flush = bool(engine is not None and hasattr(engine, "flush_item")
+                         and self.agenda)
+        if not wait and started and can_flush:
+            # ASR final / 最后一次推进触发的 close 不能在调用线程里等 flush
+            # barrier（真实长批 flush 可阻塞 ~2s）。整个“等落账→算收尾词→
+            # 播报→落定”放后台，调用线程立刻返回。
             threading.Thread(
-                target=self._finalize_close,
-                args=(timeout,),
+                target=self._drive_close,
+                args=(closing, timeout, started, True),
                 name="host-close-finalize",
                 daemon=True,
             ).start()
+            return
+        self._drive_close(closing, timeout, started, wait)
+
+    @_speech_producer
+    def _drive_close(self, closing, timeout, started, wait):
+        try:
+            if started:
+                # Long-batch minutes: final extraction must land before the
+                # closing line is chosen, otherwise the spoken counts disagree
+                # with the minutes written right afterwards. Bounded so a stuck
+                # LLM cannot hold the closing line forever.
+                flushed = True
+                engine = getattr(self, "minutes_engine", None)
+                if engine is not None and hasattr(engine, "flush_item") and self.agenda:
+                    index = self.current
+                    if not 0 <= index < len(self.agenda):
+                        index = len(self.agenda) - 1
+                    result = self._minutes_flush(
+                        "closing", index, self.agenda[index]["title"],
+                        wait=not closing,
+                        timeout=5.0 if not closing else None,
+                    )
+                    if not closing:
+                        flushed = result is True
+                if closing:
+                    line = closing
+                elif flushed:
+                    line = self._closing_line()
+                else:
+                    # Flush timed out / failed / raised: the ledger may still be
+                    # incomplete, so never claim “no conclusions” or a count.
+                    line = CLOSING_NEUTRAL
+                self.speak(line, kind="closing")
+        except Exception:
+            logger.exception("[HOST] closing drive failed:")
+        finally:
+            if wait:
+                self._finalize_close(timeout)
+            else:
+                threading.Thread(
+                    target=self._finalize_close,
+                    args=(timeout,),
+                    name="host-close-finalize",
+                    daemon=True,
+                ).start()
 
     def _await_close_settled(self, timeout):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = None if timeout is None else time.time() + max(0.0, timeout)
+        while True:
             with self._lock:
                 if self._close_finalized:
-                    return
-            time.sleep(0.05)
+                    return True
+            if deadline is None:
+                self._close_settled.wait(0.05)
+            else:
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    return False
+                self._close_settled.wait(min(0.05, remaining))
 
     def _finalize_close(self, timeout=CLOSE_SETTLE_TIMEOUT):
         # 在收尾语播完（队列空 + 不再说话）后，才写纪要并置 closed。
@@ -2152,20 +2233,38 @@ class MeetingHost:
             time.sleep(0.1)
         else:
             logger.warning("[HOST] closing speech not settled within %.1fs; closing anyway", timeout)
+            try:
+                # Timeout must not leave a residual closing line/queue alive
+                # behind a closed meeting.
+                self._silence("close")
+            except Exception:
+                logger.exception("[HOST] closing timeout cleanup failed:")
         with self._finalize_lock:
             if self._close_finalized:
+                self._close_settled.set()
                 return
             with self._lock:
                 self.closed_at = datetime.now().isoformat(timespec="seconds")
-            self.write_minutes()
+            try:
+                self.write_minutes()
+            except Exception as exc:
+                # A write failure must still settle the closing state instead of
+                # leaking the exception and leaving closing/awaiters stranded.
+                logger.exception("[HOST] write minutes failed during close:")
+                self.error = f"纪要写入失败：{exc}"
             with self._lock:
                 self.state = "closed"
                 self._closing = False
                 self._close_finalized = True
-            # A closed snapshot can never be resumed; keep it for audit and
-            # stop the writer so no later periodic write can resurrect it.
-            self.snapshot_state()
-            self._stop_state_worker()
+            try:
+                # A closed snapshot can never be resumed; keep it for audit and
+                # stop the writer so no later periodic write can resurrect it.
+                self.snapshot_state()
+                self._stop_state_worker()
+            except Exception:
+                logger.exception("[HOST] close snapshot/state stop failed:")
+            finally:
+                self._close_settled.set()
 
     def _legacy_minutes_sections(self):
         agenda_lines = []

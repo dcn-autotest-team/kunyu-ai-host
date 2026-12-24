@@ -6,6 +6,7 @@
 """
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -61,6 +62,10 @@ class ClosingClaimTest(unittest.TestCase):
 
     def _close(self, host):
         host.close_meeting(wait=False)
+        # wait=False 的收尾驱动在后台等 flush 后再念收尾词；等它入 spoken。
+        deadline = time.time() + 3
+        while not host.spoken and time.time() < deadline:
+            time.sleep(0.01)
 
     def _closing_line(self, host):
         self._close(host)
