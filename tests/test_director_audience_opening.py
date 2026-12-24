@@ -23,6 +23,12 @@ window.ShowAgent={status:()=>({page:'index.html',role:'stage',viewer:false,accep
  server_muted:false,output_local_muted:false,muted:a.muted})};
 </script>"""
 
+STALE_SESSION = STAGE.replace(
+ "window.ShowAgent={status:()=>({page:'index.html'",
+ "const stale=localStorage.getItem('qa-stale-reloaded')!=='1';if(stale)localStorage.setItem('qa-stale-reloaded','1');\n"
+ "window.ShowAgent={status:()=>({page:'index.html'"
+).replace("sessionid:'qa-stage',", "sessionid:stale?'qa-old':'qa-stage',")
+
 BACKGROUND = """<script>
 window.name='kunyu-flow-stage';
 const mode=localStorage.getItem('qa-background')||'fresh';
@@ -254,6 +260,15 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.show.context.pages),2)
         self.assertEqual(await self.page.locator('#localStage').count(),0)
         self.assertTrue(await p.locator('#audio').evaluate('a=>!a.paused&&a.currentTime>0&&!a.muted'))
+    async def test_stale_stage_session_reloads_once_and_then_starts(self):
+        self.stage_script=STALE_SESSION
+        await self.page.evaluate("localStorage.removeItem('qa-stale-reloaded')")
+        p=await self.open()
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertEqual(await p.evaluate("localStorage.getItem('qa-stale-reloaded')"),'1')
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
     async def lowband(self, *, background=True, frame_age=80, audio_age=80, paused=False):
         self.stage_script=LOWBAND
         await self.page.evaluate("test=>localStorage.setItem('qa-lowband',JSON.stringify(test))",
