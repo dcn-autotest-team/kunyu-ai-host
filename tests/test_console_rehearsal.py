@@ -261,6 +261,16 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         root = Path(self._tmp.name)
+        # 彩排节目单服务端持久化必须隔离在临时目录，避免会话用例写进仓库的
+        # meeting_host/rehearsal 后被同进程其它 ?rehearsal=1 用例自动恢复。
+        original_rehearsal = os.environ.get("KUNYU_REHEARSAL_ROOT")
+        os.environ["KUNYU_REHEARSAL_ROOT"] = str(root / "rehearsal")
+        def restore_rehearsal_env():
+            if original_rehearsal is None:
+                os.environ.pop("KUNYU_REHEARSAL_ROOT", None)
+            else:
+                os.environ["KUNYU_REHEARSAL_ROOT"] = original_rehearsal
+        self.addCleanup(restore_rehearsal_env)
         from server import deck_routes as _decks
         self._deck_root = root / "presentations"
         original = _decks.ROOT
@@ -439,6 +449,33 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.goto(self.base + "/console-next.html?rehearsal=1")
         await self.wait_text("#rbLease", "未接管")
         await self.dismiss_takeover_prompt()
+
+    async def open_session_console(self, session):
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1&session=" + session)
+        await self.wait_text("#rbLease", "未接管")
+        await self.dismiss_takeover_prompt()
+
+    async def bind_program_cue(self, session, cue):
+        """Put the stage on a confirmed programme cue for temporary-deck tests."""
+        st = await self.state()
+        lease, actor = st["lease"]["id"], st["lease"]["actor"]
+        for command_id, action, args in (
+                ("bind-cue-preview", "preview_set",
+                 {"scene": "avatar_live", "data": {"rundown_id": session, "cue_id": cue}}),
+                ("bind-cue-take", "take", {})):
+            st = await self.state()
+            resp = await self.http.post(self.base + "/api/show/command", json={
+                "command_id": command_id, "actor": actor, "lease_id": lease,
+                "expected_revision": st["revision"], "action": action, "args": args})
+            self.assertEqual(resp.status, 200, await resp.text())
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+
+    def add_deck_folder(self, deck_id, title, pages=2):
+        folder = self._deck_root / deck_id
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "meta.json").write_text(json.dumps({"pages": pages, "title": title}))
+        for page in range(1, pages + 1):
+            (folder / ("%d.jpg" % page)).write_bytes(TINY_JPEG)
 
     async def dismiss_takeover_prompt(self):
         self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
@@ -1814,6 +1851,146 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await notice.is_hidden())
         await self.page.evaluate("KunyuRehearsal.getMeetingSession()")
         self.assertGreaterEqual(granted["n"], 1)
+        self.assertEqual(self.errors, [])
+
+    async def test_unlinked_materials_deck_stages_as_temporary_insert_and_takes_once(self):
+        """未关联环节的文稿：临时绑定当前确认的播出环节，不改资料归属，可上屏。"""
+        session = "issue877-session"
+        linked_id = "b" * 32
+        self.add_deck_folder(linked_id, "已关联文稿")
+        library = [
+            {"id": self.deck_id, "title": "未关联文稿", "pages": 2, "speaker": "张三"},
+            {"id": linked_id, "title": "已关联文稿", "pages": 2, "cueId": "cue-4",
+             "cueTitle": "业务重点分享", "speaker": "李四", "rundownId": session},
+        ]
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps(library)))
+        await self.start_stage()
+        await self.open_session_console(session)
+        await self.take_lease()
+        await self.bind_program_cue(session, "cue-3")
+
+        writes = []
+
+        def on_request(req):
+            if req.method == "POST" and req.url.endswith("/api/show/command"):
+                try:
+                    body = req.post_data_json
+                except Exception:  # noqa: BLE001
+                    body = None
+                writes.append(body.get("action") if isinstance(body, dict) else None)
+        self.page.on("request", on_request)
+
+        await self.page.locator('[data-tab="materials"]').click()
+        await self.page.locator(".doc-summary").wait_for()
+        other = self.page.locator(".doc-group").filter(has_text="其他文档")
+        await other.locator(".deck-file").first.click()
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("kind") == "deck"
+                              and (s["graphic"].get("preview") or {}).get("cue_id") == "cue-3",
+                              "unlinked deck temp preview")
+        snap = await self.state()
+        preview = snap["graphic"]["preview"]
+        self.assertEqual(preview["id"], self.deck_id)
+        self.assertEqual(preview["rundown_id"], session)
+        self.assertEqual(preview["cue_id"], "cue-3")
+        self.assertTrue(preview.get("temporary_cue"))
+        # Preview must not disturb Program or the program's confirmed cue.
+        self.assertIsNone(snap["graphic"]["program"])
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        await self.wait_text("#apply", "已在待播")
+        self.assertTrue(await self.page.locator("#apply").is_disabled())
+
+        # Deck sheet TAKE: one graphic_take, program scene/binding untouched.
+        deck_take = self.page.locator(".deck-card button", has_text="文稿上屏")
+        await deck_take.wait_for()
+        self.assertFalse(await deck_take.is_disabled())
+        await deck_take.click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("id") == self.deck_id,
+                              "unlinked deck program")
+        snap = await self.state()
+        self.assertEqual(snap["graphic"]["program"]["page"], 1)
+        self.assertEqual(snap["graphic"]["program"]["cue_id"], "cue-3")
+        self.assertTrue(snap["graphic"]["program"].get("temporary_cue"))
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        self.assertEqual(writes.count("graphic_take"), 1)
+
+        # Page 2 through the deck sheet: still one graphic_take per click, no scene switch.
+        picker = self.page.locator('#ops select[aria-label="预览页码"]')
+        await picker.select_option("2")
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("page") == 2,
+                              "unlinked deck page 2 preview")
+        await self.wait_enabled(".deck-card button:has-text(\"文稿上屏\")")
+        await self.page.locator(".deck-card button", has_text="文稿上屏").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("page") == 2,
+                              "unlinked deck page 2 program")
+        self.assertEqual(writes.count("graphic_take"), 2)
+        snap = await self.state()
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        # Temporary binding never rewrites the document's own cue ownership.
+        stored = await self.page.evaluate(
+            "JSON.parse(sessionStorage.getItem('kunyu.presentation-library.v1'))")
+        unlinked = next(d for d in stored if d["id"] == self.deck_id)
+        self.assertNotIn("cueId", unlinked)
+
+        # A genuinely linked document keeps its own cue-4 binding on preview/take.
+        linked = self.page.locator(".doc-group").filter(has_text="业务重点分享")
+        await linked.locator(".deck-file").first.click()
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("id") == linked_id
+                              and (s["graphic"].get("preview") or {}).get("cue_id") == "cue-4",
+                              "linked deck preview")
+        await self.wait_enabled("#take")
+        await self.page.locator("#take").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("id") == linked_id,
+                              "linked deck program")
+        snap = await self.state()
+        self.assertEqual(snap["graphic"]["program"]["cue_id"], "cue-4")
+        self.assertNotIn("temporary_cue", snap["graphic"]["program"])
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        self.assertEqual(writes.count("graphic_take"), 3)
+        self.assertEqual(self.errors, [])
+
+    async def test_unlinked_deck_without_confirmed_cue_prompts_to_link_first(self):
+        """没有已确认的播出环节时，未关联文稿禁用上屏并明确要求先选归属环节。"""
+        session = "issue877-no-cue"
+        library = [{"id": self.deck_id, "title": "未关联文稿", "pages": 2, "speaker": "张三"}]
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps(library)))
+        await self.start_stage()
+        await self.open_session_console(session)
+        await self.take_lease()
+        writes = []
+        self.page.on("request", lambda req: writes.append(req.post_data_json.get("action"))
+                     if req.method == "POST" and req.url.endswith("/api/show/command") else None)
+        await self.page.locator('[data-tab="materials"]').click()
+        await self.page.locator(".doc-summary").wait_for()
+        other = self.page.locator(".doc-group").filter(has_text="其他文档")
+        await other.locator(".deck-file").first.click()
+        await self.wait_text("#applyHint", "未关联环节")
+        self.assertIn("归属环节", await self.page.locator("#applyHint").inner_text())
+        self.assertTrue(await self.page.locator("#apply").is_disabled())
+        self.assertIn("未关联环节", await self.page.locator(".deck-card").inner_text())
+        await self.page.wait_for_timeout(300)
+        self.assertNotIn("graphic_preview", writes)
+        self.assertIsNone((await self.state())["graphic"].get("preview"))
+
+        # The explicit way out: choose an owning cue, then the same document stages.
+        await other.locator(".deck-relink").select_option("cue-1")
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("cue_id") == "cue-1",
+                              "relinked deck preview")
+        await self.wait_enabled('.deck-card button:has-text("文稿上屏")')
         self.assertEqual(self.errors, [])
 
 

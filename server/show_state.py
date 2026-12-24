@@ -1845,12 +1845,63 @@ class ShowState:
             "pages": pages,
             "source": source,
             "since": int(_as_int(raw.get("since")) or now),
-            **(_rundown_binding(raw) if kind == "deck" and layout == "full" else {}),
         }
         if page_rows is not None:
             # 分页行数随资料冻结；舞台不再按自己的视口重新切页，避免丢行。
             graphic["page_rows"] = page_rows
+        if kind == "deck" and layout == "full":
+            binding = _rundown_binding(raw)
+            if binding:
+                graphic.update(binding)
+                # A deck without its own cue may be inserted temporarily under the
+                # currently confirmed on-air cue. Record that fact so graphic_take
+                # can re-check the same cue instead of letting it drift across cues.
+                if raw.get("temporary_cue") is True:
+                    graphic["temporary_cue"] = True
         return graphic
+
+    def _graphic_meeting(self) -> Dict[str, Any]:
+        return {key: self._meeting.get(key)
+                for key in ("instance_id", "event_id", "started_at", "running")}
+
+    def _confirmed_program_binding(self) -> Dict[str, str]:
+        scene = self._program.get("scene")
+        graphic = self._graphic.get("program")
+        if (isinstance(graphic, dict) and graphic.get("kind") == "deck"
+                and scene in DECK_SCENES):
+            return _rundown_binding(graphic)
+        if scene in ("avatar_live", "lower_third"):
+            data = self._program.get("data")
+            return _rundown_binding(data) if isinstance(data, dict) else {}
+        return {}
+
+    def _validate_graphic_guard(self, args: Dict[str, Any], action: str,
+                                graphic: Optional[Dict[str, Any]] = None) -> None:
+        """Reject a deck preview/take captured before the meeting or on-air cue changed.
+
+        Meeting reports can change without bumping revision, and a cue can advance
+        while a preview is queued. Both must be pinned to the operator's snapshot.
+        """
+        if "expected_meeting" in args:
+            expected = args.get("expected_meeting")
+            if not isinstance(expected, dict):
+                raise ShowCommandError("expected_meeting 必须是对象", 400, "invalid")
+            if expected != self._graphic_meeting():
+                raise ShowCommandError("会议已变化，请重新预览文稿", 409, "conflict")
+        if "expected_program_binding" in args:
+            expected = args.get("expected_program_binding")
+            if not isinstance(expected, dict):
+                raise ShowCommandError("expected_program_binding 必须是对象",
+                                       400, "invalid")
+            normalized = _rundown_binding(expected)
+            if ((expected and not normalized)
+                    or normalized != self._confirmed_program_binding()):
+                raise ShowCommandError("播出环节已变化，请重新预览文稿", 409, "conflict")
+        if action == "graphic_preview" and args.get("temporary_cue") is True:
+            binding = _rundown_binding(graphic if isinstance(graphic, dict) else args)
+            if not binding or binding != self._confirmed_program_binding():
+                raise ShowCommandError("当前没有已确认的播出环节，请先选择归属环节",
+                                       409, "conflict")
 
     def _restore_graphic(self, raw: Any, now: int) -> Optional[Dict[str, Any]]:
         graphic = self._graphic_payload(raw, now, lenient=True)
@@ -2320,6 +2371,7 @@ class ShowState:
                 if args["expected_material_meeting"] != current:
                     raise ShowCommandError("会议已变化，请重新检索本场资料", 409, "conflict")
             graphic = self._graphic_args(args, now)
+            self._validate_graphic_guard(args, "graphic_preview", graphic)
             self._graphic["preview"] = graphic
             if (args.get("compose_deck_preview") is True and graphic["kind"] == "deck"
                     and self._preview["scene"] not in DECK_SCENES
@@ -2336,6 +2388,12 @@ class ShowState:
             if not isinstance(preview, dict):
                 raise ShowCommandError("预览没有屏幕资料，先应用预览",
                                        400, "invalid")
+            self._validate_graphic_guard(args, "graphic_take", preview)
+            if preview.get("temporary_cue") is True:
+                binding = _rundown_binding(preview)
+                if not binding or binding != self._confirmed_program_binding():
+                    raise ShowCommandError("播出环节已变化，请重新选择或关联环节",
+                                           409, "conflict")
             if preview.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
                 raise ShowCommandError("先恢复正常播出场景，再上屏 PPT", 409, "unsafe_scene")
             old = self._graphic.get("program")
