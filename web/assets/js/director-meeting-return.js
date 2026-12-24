@@ -31,6 +31,7 @@
    const writable=client.status().writable;
    saveButton.hidden=!dirty||!current||!writable;
    saveButton.disabled=saving||blocked||conflict||!same(dirty?.target,current);
+   try{window.__kunyuSyncTemplateLocks?.();}catch(_){}
  };
  function rendered(record) {
     const canonical=core.exportPlan(core.importPlan(JSON.stringify(record.plan)));
@@ -86,6 +87,7 @@
        // An ordinary disconnect can lose the response AFTER the PUT commits. The
        // protected read may acknowledge only that exact record, never replay a save or TAKE.
        if(dirty?.unconfirmed && !dialog.open && confirms(next,dirty)){
+         rendered(next);
          current=next;meetingWorkspaceKey=next.meeting_key;dirty=null;conflict=false;
          note('本场节目单已同步，未切播','stage');return;
        }
