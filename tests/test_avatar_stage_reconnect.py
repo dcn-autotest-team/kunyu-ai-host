@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, patch
 from aiohttp import web
 
 from server import avatar_routes
-from server.show_routes import SHOW_STAGE, StageBridge
+from server.show_routes import SHOW_STAGE, SHOW_STATE, StageBridge
 from server.show_state import ShowState
 
 
@@ -99,6 +99,16 @@ class ReconnectAfterSwitchTest(_BridgeFixture):
     async def test_skips_when_show_control_disabled(self):
         app = web.Application()
         self.assertEqual(await avatar_routes._reconnect_stage_after_switch(app), {})
+
+    async def test_skips_when_show_state_has_no_media_intent(self):
+        app = web.Application()
+        app[SHOW_STAGE] = self.bridge
+        app[SHOW_STATE] = self.state
+        with patch.object(self.bridge, "request_reconnect",
+                          new=AsyncMock(return_value={"acked": True})) as mocked:
+            result = await avatar_routes._reconnect_stage_after_switch(app)
+        self.assertEqual(result, {})
+        mocked.assert_not_awaited()
 
     async def test_bridge_failure_does_not_raise(self):
         app = web.Application()

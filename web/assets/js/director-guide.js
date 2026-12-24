@@ -1716,7 +1716,13 @@
       if(window.KunyuDirectorMeetingReturn?.initialSettled===false||endingMeeting||rehearsalSafe()||phase==='ended')return;
       if(acquireBlocked||acquireFailures>=ACQUIRE_RETRY_LIMIT||performance.now()<acquireRetryAt)return;
       acquireBusy=true;
-      KunyuRehearsal.acquire().then(()=>{resetAcquireFailure();recovery='';})
+      KunyuRehearsal.acquire().then(async()=>{
+        resetAcquireFailure();recovery='';
+        // 自动拿到租约同样进入受控状态：舞台已在线且媒体未连时立即写连接意图。
+        if(typeof window.KunyuDirectorConnectAvatar==='function'){
+          try{await window.KunyuDirectorConnectAvatar()}catch(_){/* 连接失败保留待核对 */}
+        }
+      })
         .catch(err=>noteAcquireFailure(err))
         .finally(()=>{acquireBusy=false;sync();});
     },120);
@@ -3022,6 +3028,12 @@
         }
         await (takeover?KunyuRehearsal.takeover():KunyuRehearsal.acquire());
         resetAcquireFailure();pending='';recovery='';
+        // 接管成功进入受控状态：按既有约定自动连接数字人（舞台离线时等打开大屏后补连）。
+        let linked=false;
+        if(typeof window.KunyuDirectorConnectAvatar==='function'){
+          try{linked=await window.KunyuDirectorConnectAvatar()}catch(_){linked=false}
+        }
+        if(!linked)note('已接管播控','stage');
       }catch(err){
         noteAcquireFailure(err);
         pending=displayCopy(err?.code==='lease_held'?'另一位编导正在控制':err?.message||'接管失败，请重试。');

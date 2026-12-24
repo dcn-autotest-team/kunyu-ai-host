@@ -3635,7 +3635,10 @@ function directorBackgroundStage(s){
 }
 function directorFrameFresh(s){
  const conn=s.avatar?.conn,v=s.avatar?.video;
- return conn==='connected'&&s.avatar?.video?.presented===true&&!s.avatar.stalled&&v.width>2&&v.height>2&&
+ // 期望连接断开/残留低带宽时不能把旧帧或待机画面当作“已确认”；
+ // 明确的 frames=0 也不是真正出画（旧客户端/测试夹具缺该字段时不否决）。
+ return s.avatar?.desired==='connected'&&conn==='connected'&&s.avatar?.video?.presented===true&&!s.avatar.stalled&&v.width>2&&v.height>2&&
+   (v.frames===undefined||v.frames>0)&&
    Number.isFinite(v.last_frame_age_ms)&&v.last_frame_age_ms>=0&&v.last_frame_age_ms+directorReportAge(s)<6000;
 }
 function directorStageEntry(st,s, openingBackground=false, liveVisible=false){
@@ -4724,7 +4727,6 @@ function liveTakeReason(hiddenMaterial){
  let autoConnectingAvatar=false,firstStageGrant=null,setupEpoch=0;
  window.KunyuDirectorMediaBusy=()=>preparingAvatar||autoConnectingAvatar;
  const localGuide=()=>document.body.dataset.guide==='local';
- const guidedOpening=()=>document.body.dataset.guide==='ready'&&new URLSearchParams(location.search).get('output')!=='local';
  // Leaving preparation revokes both a pending window and a late acquisition.
  // A later visit to the same meeting must not make either old grant usable again.
  document.addEventListener('kunyu:director-local-preview',()=>{
@@ -4734,16 +4736,19 @@ function liveTakeReason(hiddenMaterial){
  function stageSetupKey(){
    if(localGuide())return null;
    const s=KunyuRehearsal.state,st=KunyuRehearsal.status();
+   // 只要求“还没有连接意图”：重启后的残留 conn/sessionid 不能否决下一次打开大屏补连。
    return st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&!rehearsalSafe()
-     &&s.avatar?.desired==='disconnected'&&s.avatar.conn==='idle'&&!s.avatar.sessionid
+     &&s.avatar?.desired==='disconnected'
      ?JSON.stringify([setupEpoch,st.leaseId,st.lease.control_run,s.revision,s.meeting?.instance_id,rundownId,meetingWorkspaceKey]):null;
  }
  // 另一台设备打开大屏时没有窗口句柄，按主舞台回执确认，只消费一次授权。
  function prepareRemoteStage(s){
-   if(guidedOpening()){firstStageGrant=null;return;}
    const grant=firstStageGrant;
    if(!grant)return;
    if(grant!==stageSetupKey()){firstStageGrant=null;return}
+   const a=s.avatar||{};
+   const mediaSeen=a.conn==='connected'||['connecting','new','checking'].includes(a.conn)||a.video?.presented===true;
+   const action=mediaSeen?'avatar_reconnect':'avatar_start';
    function ready(current){
      return grant===stageSetupKey()&&directorStageEntry(KunyuRehearsal.status(),current).prepare
        &&current.stage.viewport?.visible===true&&current.stage.applied_revision===current.revision;
@@ -4751,13 +4756,12 @@ function liveTakeReason(hiddenMaterial){
    if(preparingAvatar||autoConnectingAvatar||!ready(s))return;
    firstStageGrant=null;
    preparingAvatar=true;
-   checkedOutput('avatar_start',{},s,KunyuRehearsal.status().leaseId,ready)
+   checkedOutput(action,{},s,KunyuRehearsal.status().leaseId,ready)
      .then(()=>note('已请求连接数字人，等待大屏出画','stage'))
      .catch(()=>note('连接未确认，请核对大屏状态。','error'))
      .finally(()=>{preparingAvatar=false;paintStatus()});
  }
  async function connectAvatarAfterTakeover(){
-   if(guidedOpening()){firstStageGrant=null;return false;}
    if(localGuide()||explicitAuthorityBlocked())return false;
    const ticket=setupEpoch;
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
@@ -4784,7 +4788,11 @@ function liveTakeReason(hiddenMaterial){
    if(stage.page&&!['index','index.html'].includes(stage.page))return false;
    const a=s.avatar||{};
    // 已在连/已连（含 connecting）就不打断，卡住的连接由舞台自己的超时看护处理。
-   if(a.video?.presented===true||['connected','connecting','new','checking'].includes(a.conn))return false;
+   // 注意：desired 变为 disconnected 但媒体仍 connected 是既有合法状态，
+   // 重取/接管控制权不能重启这条正在工作的媒体连接；但 stage 仍 report lowband
+   // 待机时属于无意图残留媒体，需要补写 connected 意图让它回到 WebRTC 判据。
+   const lowbandOrphan=a.desired==='disconnected'&&s.stage?.mode==='lowband';
+   if(!lowbandOrphan&&(a.video?.presented===true||['connected','connecting','new','checking'].includes(a.conn)))return false;
    const action=a.desired==='connected'?'avatar_reconnect':'avatar_start';
    autoConnectingAvatar=true;paintStatus();
    try{
@@ -4798,6 +4806,8 @@ function liveTakeReason(hiddenMaterial){
      return false;
    }finally{autoConnectingAvatar=false;paintStatus()}
  }
+ // 简洁编导台的接管/自动接管路径与完整编导台共用同一连接规则（#935）。
+ window.KunyuDirectorConnectAvatar=connectAvatarAfterTakeover;
 
 // #682：横幅「接管真实播控」一次点击就接管空闲租约，不再落在只读状态。
 // 别人正持有租约时不抢，只说清原因并保留「交接控制」。

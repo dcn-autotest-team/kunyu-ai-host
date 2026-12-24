@@ -112,6 +112,22 @@ class ProgramSupervisor:
         pcs = getattr(self.rtc_manager, "pcs_by_session", {}).get(sid) or ()
         return any(getattr(pc, "connectionState", "") == "connected" for pc in pcs)
 
+    def _media_intended(self) -> Optional[bool]:
+        """Whether ShowState still has a media intent (None for light test doubles)."""
+        snapshot = getattr(self.state, "snapshot", None)
+        if not callable(snapshot):
+            return None
+        try:
+            snap = snapshot() or {}
+        except Exception:  # noqa: BLE001
+            return None
+        avatar = snap.get("avatar") or {}
+        stage = snap.get("stage") or {}
+        if avatar.get("desired") == "connected":
+            return True
+        return bool(stage.get("online") and avatar.get("sessionid")
+                    and avatar.get("conn") in ("connected", "connecting"))
+
     async def _ensure_startup_media(self) -> None:
         """8010 启动宽限期后补一次媒体恢复（老页面也认 avatar_reconnect）。"""
         if time.monotonic() - self._started_at < STARTUP_MEDIA_GRACE_SEC:
@@ -123,6 +139,23 @@ class ProgramSupervisor:
         self._startup_media_done = True
         if self._active_media():
             return
+        # 8010 重启后 desired 默认 disconnected；补媒体前先恢复连接意图并推送，
+        # 否则舞台媒体连上后 stage.mode 仍停在 lowband、大屏继续被待机层遮盖。
+        restore = getattr(self.state, "restore_avatar_intent", None)
+        if callable(restore):
+            try:
+                restored = bool(restore(reason="stage-media-recover"))
+            except Exception:  # noqa: BLE001
+                restored = False
+                logger.warning("[PROGRAM] restore media intent failed", exc_info=True)
+            if restored:
+                push = getattr(self.bridge, "push_state", None)
+                if callable(push):
+                    try:
+                        await push()
+                    except Exception:  # noqa: BLE001
+                        logger.warning("[PROGRAM] push recovered media intent failed",
+                                       exc_info=True)
         try:
             await self._request_reconnect(reason="stage-media-recover", timeout=1.0)
             logger.info("[PROGRAM] startup stage media reconnect requested")
@@ -151,6 +184,10 @@ class ProgramSupervisor:
             pcs = getattr(self.rtc_manager, "pcs_by_session", {}).get(sid) or ()
             if any(getattr(pc, "connectionState", "") == "connected" for pc in pcs):
                 return
+        # 没有任何媒体意图时，渲染恢复不能凭空拉起媒体（否则留下无意图的
+        # 低带宽连接，预检/编导台判据与舞台实际传输不一致）。
+        if self._media_intended() is False:
+            return
         try:
             await self._request_reconnect(reason="render-recovered", timeout=1.0)
             logger.info("[PROGRAM] stage media reconnect requested sid=%s", sid)

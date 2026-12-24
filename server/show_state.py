@@ -1243,6 +1243,35 @@ class ShowState:
                 return self._avatar_intent_revision
             return None
 
+    def restore_avatar_intent(self, *, actor: str = "system", reason: str = "") -> bool:
+        """Write back explicit connected intent before a transport-level media recovery.
+
+        ProgramSupervisor 在 8010 重启后为仍在线的舞台页补发 avatar_reconnect；
+        重启后 desired 默认是 disconnected，若不写回意图，舞台媒体虽然连上，但
+        WebRTC 判据/预检仍判未连接，stage.mode 停在 lowband，大屏也被待机层遮住。
+        只恢复“有连接意图”，不改其它节目状态；已是 connected 时返回 False。
+        """
+        now = self._now()
+        with self._lock:
+            if self._avatar["desired"] == "connected":
+                return False
+            self._avatar["desired"] = "connected"
+            self._avatar_intent_revision = self._bump(now)
+            revision = self._revision
+        self.save_state()
+        self._audit({
+            "command_id": "system-media-recover-%s" % revision,
+            "actor": actor,
+            "action": "avatar_start",
+            "args": {"recover": reason} if reason else {},
+            "lease_id": None,
+            "status": "ok",
+            "duplicate": False,
+            "degraded": False,
+            "ack": {},
+        })
+        return True
+
     def presented_stage_sid(self) -> Optional[str]:
         """Prior real picture from this primary and the still-current media intent."""
         with self._lock:
