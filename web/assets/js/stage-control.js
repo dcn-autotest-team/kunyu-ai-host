@@ -33,6 +33,7 @@
         captionTimer: null,
         lastCaptionText: '',
         lastCaptionAt: 0,
+        reconnectTimer: null,
     };
 
     function wsUrl() {
@@ -199,6 +200,13 @@
         }, delay);
     }
 
+    function cancelReconnectTimer() {
+        if (st.reconnectTimer !== null) {
+            clearTimeout(st.reconnectTimer);
+            st.reconnectTimer = null;
+        }
+    }
+
     function scheduleReconnect() {
         if (st.stopped || st.replaced) return;
         const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(st.retry, 4)));
@@ -233,7 +241,9 @@
             try { msg = JSON.parse(event.data); } catch (e) { return; }
             if (!msg || typeof msg !== 'object') return;
             if (msg.type === 'command') {
-                handleCommand(msg);
+                handleCommand(msg, ws).catch(function (e) {
+                    console.warn('[StageControl] command failed:', e);
+                });
                 return;
             }
             if (msg.type === 'registered') {
@@ -252,16 +262,19 @@
             stopLoops();
             if (event && event.code === 4009) {
                 st.replaced = true;
+                cancelReconnectTimer();
                 notice('舞台控制已由另一个页面接管');
                 return;
             }
             if (event && event.code === 4401) {
                 st.stopped = true;
+                cancelReconnectTimer();
                 notice('编导台控制令牌无效：请在舞台页 URL 加 ?control_token=…');
                 return;
             }
             if (event && event.code === 4008) {
                 // 另一个舞台页正在投屏：保持低频重试，等它关闭/离线后再接管。
+                cancelReconnectTimer();
                 notice('另一个舞台页正在投屏；本页会在它离线后自动接管');
                 scheduleConnect(5000);
                 return;
@@ -275,6 +288,7 @@
     function closeControl() {
         st.stopped = true;
         clearRetry();
+        cancelReconnectTimer();
         stopLoops();
         const ws = st.ws;
         st.ws = null;
@@ -296,8 +310,11 @@
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({type: on ? 'start_record' : 'end_record', sessionid: String(sid)}),
             });
-            const data = await response.json();
-            if (data && data.code) throw new Error(data.msg || ('code ' + data.code));
+            const data = await response.json().catch(function () { return null; });
+            if (!response.ok || !data || data.code !== 0) {
+                throw new Error((data && (data.msg || data.message))
+                    || (response.ok ? '录像接口未返回有效结果' : 'HTTP ' + response.status));
+            }
             return data;
         } catch (e) {
             throw new Error('录像操作失败：' + ((e && e.message) || e));
@@ -315,12 +332,12 @@
 
     function setAudioMuted(muted) {
         const audio = document.getElementById('audio');
-        if (!audio) return {muted: false};
+        if (!audio) throw new Error('当前页面没有 #audio');
         if (typeof window.applyViewerAudio === 'function') window.applyViewerAudio(!!muted);
         else audio.muted = !!muted;
         const hint = document.getElementById('stageMuteHint');
         if (hint) hint.textContent = muted ? '节目已静音，由编导台恢复。' : '';
-        return {muted: !!muted};
+        return {muted: !!audio.muted};
     }
 
     function showStandby(text) {
@@ -450,6 +467,15 @@
 
     function onSubtitle(data, speaker, fullText) {
         if (!data) return;
+        if (data.cancelled === true) {
+            st.speaking = false;
+            st.pendingCaption = null;
+            if (st.captionTimer) {
+                clearTimeout(st.captionTimer);
+                st.captionTimer = null;
+            }
+            return;
+        }
         if (data.status === 'start') {
             st.speaking = true;
             return;
@@ -485,7 +511,7 @@
         }
     }
 
-    async function handleCommand(msg) {
+    async function handleCommand(msg, sourceWs) {
         const id = msg.id;
         const action = String(msg.action || '');
         const args = msg.args && typeof msg.args === 'object' ? msg.args : {};
@@ -494,6 +520,7 @@
         try {
             switch (action) {
                 case 'start_media': {
+                    cancelReconnectTimer();
                     const conn = readConnState();
                     if (conn === 'connected') {
                         result = {state: 'connected'};
@@ -508,14 +535,22 @@
                     break;
                 }
                 case 'stop_media': {
-                    if (typeof stop === 'function') stop();
+                    if (typeof stop !== 'function') throw new Error('当前页面没有媒体连接');
+                    cancelReconnectTimer();
+                    stop();
                     result = {state: 'stopped'};
                     break;
                 }
                 case 'reconnect_media': {
-                    if (typeof stop === 'function') stop();
-                    setTimeout(function () {
-                        if (typeof start === 'function') start();
+                    if (typeof stop !== 'function' || typeof start !== 'function') {
+                        throw new Error('当前页面没有媒体连接');
+                    }
+                    cancelReconnectTimer();
+                    stop();
+                    st.reconnectTimer = setTimeout(function () {
+                        st.reconnectTimer = null;
+                        if (st.stopped || st.replaced) return;
+                        try { start(); } catch (e) { console.warn('[StageControl] reconnect start failed:', e); }
                     }, 700);
                     result = {state: 'reconnecting'};
                     break;
@@ -549,7 +584,8 @@
                     result = setAudioMuted(!!args.muted);
                     break;
                 case 'enable_audio':
-                    if (typeof enableAudio === 'function') enableAudio();
+                    if (typeof enableAudio !== 'function') throw new Error('当前页面没有音频恢复入口');
+                    enableAudio();
                     result = {enabled: true};
                     break;
                 case 'standby_show':
@@ -567,6 +603,7 @@
         } catch (e) {
             error = (e && e.message) || String(e);
         }
+        if (sourceWs !== st.ws) return; // Never ACK a previous socket on its successor.
         send({
             type: 'ack',
             id: id,
@@ -590,6 +627,7 @@
             st.stopped = false;
             st.replaced = false;
             st.retry = 0;
+            cancelReconnectTimer();
             connect();
         },
         status: stageStatus,

@@ -7,6 +7,7 @@ tests/host_first_frame.cjs
 tests/frame_fallback_first_frame.cjs
 tests/stage_edge_replay.cjs
 tests/stage_open_deadline.cjs
+tests/show_agent_issue909.cjs
 tests/test_meeting_agenda_runner.js
 tests/test_meeting_agenda_live.js
 tests/home_voice_entry.test.cjs

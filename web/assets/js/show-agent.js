@@ -49,6 +49,7 @@
     const st = {
         ws: null,
         stopped: false,
+        userStopped: false,
         standby: false,
         retry: 0,
         retryTimer: null,
@@ -87,6 +88,7 @@
         audioTapAttempted: false,
         audioPending: null,
         audioError: null,
+        serverAudioMuted: false,
 
         avatarActionAt: 0,
         lastDesired: null,
@@ -272,7 +274,10 @@
             st.bigscreenLocal = bigscreenOn();
         }
         window.__kunyuBigscreenToggleHook = true;
-        document.addEventListener('fullscreenchange', syncBlackoutSurface);
+        document.addEventListener('fullscreenchange', function () {
+            syncBlackoutSurface();
+            syncHomeProgramSurface();
+        });
         window.enterBigScreen = function () {
             // 本页手动进大屏：记住本页选择，后续 state 对账不再收回（编导台
             // 真正切换 display.bigscreen 时才清掉）。
@@ -280,6 +285,7 @@
             const result = realEnter.apply(this, arguments);
             // enterBigScreen 先同步打开覆盖层，再等待原生全屏授权；不能先闪出节目。
             syncBlackoutSurface();
+            syncHomeProgramSurface();
             const after = () => {
                 try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
                 syncBigscreenClock(true);
@@ -294,6 +300,7 @@
             if (!st.applyingBigscreen) st.bigscreenLocal = false;
             const result = realExit.apply(this, arguments);
             syncBlackoutSurface();
+            syncHomeProgramSurface();
             try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
             return result;
         };
@@ -432,6 +439,11 @@
                 const deferredScene = st.state?.program?.scene;
                 if (deferredScene && deferredScene !== 'avatar_live' && deferredScene !== 'blackout'
                     && homeProgramDeferred(st.state)) return null;
+                // 本地 Esc 兜底清掉覆盖层后，状态里的节目版本就不再是本机正在显示的画面。
+                const overlayId = {holding:'guestStandby', emergency_line:'guestStandby',
+                    qa_card:'showQaCard', lower_third:'showLowerThird'}[deferredScene];
+                if (overlayId && (st.programScene !== deferredScene
+                        || !isShown(document.getElementById(overlayId)))) return null;
                 const slide = document.getElementById('stageDeckPage');
                 return slide && !slide.hidden && !(slide.complete && slide.naturalWidth) ? null : revision;
             })(),
@@ -1451,6 +1463,14 @@
         }
     }
 
+    function cancelPendingDesired() {
+        if (st.pendingDesiredTimer !== null) {
+            clearTimeout(st.pendingDesiredTimer);
+            st.pendingDesiredTimer = null;
+        }
+        st.pendingDesired = null;
+    }
+
     function _desireFlags(desire) {
         return {
             wantsConnected: ['connected', 'start', 'started', 'running', 'live', 'on'].indexOf(desire) >= 0,
@@ -1460,6 +1480,7 @@
 
     // 真正按 desired 执行 start/stop（不含“是否变化”的判定），供首次与窗口补执行共用。
     function actOnDesired(desire) {
+        if (st.viewer || st.standby || st.stopped) return null;
         const flags = _desireFlags(desire);
         const conn = readConnState();
         const stamp = Date.now();
@@ -1605,7 +1626,7 @@
 
     function applyState(next, opts) {
         const options = opts || {};
-        const readOnly = !!options.readOnly;   // 观众屏：只落显示层，不执行舞台动作。
+        const readOnly = !!options.readOnly || !!st.viewer;   // 观众屏：只落显示层，不执行舞台动作。
         const state = next && typeof next === 'object' ? next : null;
         if (!state) return false;
         // 能拿到 ShowState 就说明 v1 控制面在跑：舞台资料层改为只认
@@ -1663,11 +1684,8 @@
             probe.sid && probe.sid === readSessionId() && (!state.avatar?.sessionid || probe.sid === state.avatar.sessionid) &&
             presenterContext(state) === probe.context;
         if (!audition) finishPresenter(false);
-        if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
-        st.hasApplied = true;
-        clearSyncFallback();
 
         // 会议实例/状态：display 媒体用 meeting.instance_id 加入当前节目；
         // 会议 closed（或 running 由 true 变 false）时由页面停掉 display 订阅。
@@ -1692,15 +1710,42 @@
             } catch (e) { /* 宿主无 CustomEvent 时忽略 */ }
         }
 
-        const scene = applyProgram(state.program || {}, state);
+        let scene = st.programScene || 'avatar_live';
+        let programError = null;
+        try {
+            scene = applyProgram(state.program || {}, state);
+        } catch (e) {
+            // A broken program render must never skip safety audio or advance the
+            // applied revision; a later same-revision snapshot is allowed to retry.
+            programError = e;
+            console.warn('[ShowAgent] program apply failed:', e);
+        }
         // 本机保留首页不等于真实节目已切回直播。黑场与普通首页残留资料/PPT 不得显露。
         const graphicScene = (state.program?.scene === 'blackout' || homeProgramDeferred(state))
             ? 'blackout' : scene;
-        applyGraphic(state.graphic || {}, graphicScene);
-        if (!audition) window.KunyuStagePresenter?.apply(state);
-        applyCaptions(state.captions || {});
-        applyAudio(state.audio || {});
+        try { applyGraphic(state.graphic || {}, graphicScene); }
+        catch (e) { console.warn('[ShowAgent] graphic apply failed:', e); }
+        if (!audition) {
+            try { window.KunyuStagePresenter?.apply(state); }
+            catch (e) { console.warn('[ShowAgent] presenter apply failed:', e); }
+        }
+        try { applyCaptions(state.captions || {}); }
+        catch (e) { console.warn('[ShowAgent] captions apply failed:', e); }
+        try {
+            applyAudio(state.audio || {});
+        } catch (e) {
+            console.warn('[ShowAgent] audio apply failed:', e);
+            try {
+                if (state.audio?.muted) {
+                    const audio = document.getElementById('audio');
+                    if (audio) audio.muted = true;
+                }
+            } catch (fallbackError) { /* ignore */ }
+        }
         refreshStageClip();
+        if (!programError && revisionKnown) st.lastAppliedRevision = revision;
+        st.hasApplied = !programError;
+        if (!programError) clearSyncFallback();
         // 首次 HTTP 快照可能早于握手结论。黑场下不能凭别台的意愿把闲置首页
         // 自动拉进大屏/连接媒体；本机获准后 hello 会重新完整应用同版本状态。
         const pendingHome = state.program?.scene === 'blackout' && !st.everConnected && personalHomeSurface();
@@ -1711,7 +1756,7 @@
         }
 
         statusNow();
-        return true;
+        return !programError;
     }
 
     // ─── 音频监看（节目音频 → 16k mono PCM）──────────────────
@@ -2073,8 +2118,12 @@
     }
 
     function emitCaption(text, speaker, fromUser, distinctPlayback) {
+        if (st.viewer) return;
         const content = String(text || '').trim();
         if (!content) return;
+        // A real host/guest caption replaced the reminder caption; stopping the
+        // reminder must not clear this newer sentence.
+        stageClipCaption = false;
         const stamp = Date.now();
         if (!distinctPlayback && content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
         st.lastCaptionText = content;
@@ -2098,13 +2147,15 @@
     }
 
     function trackSubtitle(data, speaker, fullText) {
-        if (!data) return;
+        if (!data || st.viewer) return;
         const fromUser = isUserSpeaker(data, speaker);
         if (data.cancelled === true) {
+            stageClipCaption = false;
             setSpeaking(false);
             return; // 没有已确认的终点，不把旧句上报为定稿
         }
         if (data.status === 'start') {
+            stageClipCaption = false;
             setSpeaking(true);
             updateUserCaptionVisibility(fromUser);
             return;
@@ -2112,6 +2163,7 @@
         if (data.status === 'partial' || data.partial) {
             return;
         }
+        stageClipCaption = false;
         if (!fromUser || !window.kunyuCaptionPlayoutEvents) setSpeaking(false);
         const text = String(fullText || data.text || '').trim();
         if (!text) return;
@@ -2137,11 +2189,13 @@
     }
 
     function installCaptionObserverFallback() {
+        if (st.viewer) return;
         if (window.kunyuCaptionPlayoutEvents || window.StageControl || st.captionObserver) return;
         const line = document.getElementById('vcLine');
         if (!line || typeof MutationObserver !== 'function') return;
         try {
             const observer = new MutationObserver(function () {
+                if (st.viewer) return;
                 clearTimeout(st.captionObserverTimer);
                 st.captionObserverTimer = setTimeout(function () {
                     try {
@@ -2283,6 +2337,7 @@
                         break;
                     case 'avatar_start': {
                         cancelAvatarReconnect();
+                        cancelPendingDesired();
                         const conn = readConnState();
                         st.avatarActionAt = Date.now();
                         if (conn === 'connected') {
@@ -2318,6 +2373,7 @@
                     }
                     case 'avatar_stop': {
                         cancelAvatarReconnect();
+                        cancelPendingDesired();
                         const stop = pageFn('stop');
                         if (!stop) throw new Error('当前页面没有媒体连接');
                         st.avatarActionAt = Date.now();
@@ -2331,6 +2387,7 @@
                         if (!stop || !start) throw new Error('当前页面没有媒体连接');
                         st.avatarActionAt = Date.now();
                         cancelAvatarReconnect();
+                        cancelPendingDesired();
                         stop();
                         const timer = setTimeout(function () {
                             if (st.avatarReconnectTimer !== timer) return;
@@ -2511,7 +2568,7 @@
                 const state = extractState(data);
                 if (state) {
                     // 每次从 WS 切到 HTTP 轮询后，同 revision 也重新对账一次。
-                    applyState(state, {force: st.pollForceOnce});
+                    applyState(state, {force: st.pollForceOnce, readOnly: !!st.viewer});
                     st.pollForceOnce = false;
                 }
             })
@@ -2550,7 +2607,7 @@
                 if (st.stopped || st.ws !== source) return;
                 const data = body && body.data;
                 const state = extractState(data);
-                if (state) applyState(state, {force: true, syncSource: source});
+                if (state) applyState(state, {force: true, syncSource: source, readOnly: !!st.viewer});
             })
             .catch(function (e) {
                 console.debug('[ShowAgent] state sync failed:', e);
@@ -2607,9 +2664,15 @@
         // applyViewerAudio 落一次（节目静音、副屏静音、本页静音都算在内）。
         if (typeof window.applyViewerAudio === 'function') {
             try { window.applyViewerAudio(); } catch (e) { /* ignore */ }
-        } else if (st.state && st.state.audio && typeof st.state.audio.muted !== 'undefined') {
-            const el = document.getElementById('audio');
-            if (el && el.muted !== !!st.state.audio.muted) el.muted = !!st.state.audio.muted;
+        } else {
+            const audio = document.getElementById('audio');
+            const stateMuted = !!(st.state && st.state.audio && st.state.audio.muted);
+            const viewer = window.__kunyuViewerAudio;
+            if (audio && (st.state?.audio?.muted !== undefined || st.serverAudioMuted || viewer)) {
+                const silent = stateMuted || !!st.serverAudioMuted
+                    || viewer?.localMuted === true || (viewer?.owner === false && !viewer.override);
+                if (audio.muted !== silent) audio.muted = silent;
+            }
         }
         statusNow();
     }
@@ -2629,6 +2692,7 @@
     }
 
     function enterStandby(code) {
+        cancelPendingDesired();
         if (st.standby) return;
         st.standby = true;
         resetStageAudio();
@@ -2643,6 +2707,7 @@
     // 服务端在舞台页离开后通知观众屏去抢舞台位；可见页才抢，后台页等切到前台。
     function promoteToStage() {
         if (st.stopped) return;
+        cancelPendingDesired();
         const ws = st.ws;
         st.ws = null;
         if (ws) { try { ws.close(1000, 'promote'); } catch (e) { /* ignore */ } }
@@ -2695,7 +2760,8 @@
         stageAudioKey = audioKey;
         mediaKey = nextKey;
         returnMediaKey = nextKey;  // RAM only: reloads and new pages do not inherit an active receiver.
-        if (!viewerHello) st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
+        if (viewerHello) cancelPendingDesired();
+        else st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         if (viewerHello || mediaKey) window.dispatchEvent(new Event(
             viewerHello ? 'kunyu-stage-media-standby' : 'kunyu-stage-media-granted'));
         installCaptionHook();
@@ -2721,11 +2787,11 @@
 
     function handleRegistered(data) {
         markAccepted();
-        st.standby = false;
+        if (!st.viewer) st.standby = false;
         installCaptionHook();
         const state = extractState(data);
         if (state) {
-            applyState(state, {force: true});
+            applyState(state, {force: true, readOnly: !!st.viewer});
         } else {
             requestFullState();
         }
@@ -2891,6 +2957,8 @@
             }
             if (code === 4401) {
                 cancelAvatarReconnect();
+                cancelPendingDesired();
+                st.userStopped = true;
                 st.stopped = true;
                 stopPolling();
                 notice('控制面令牌无效或已变更：请在舞台页 URL 加 ?control_token=… 后刷新。');
@@ -2898,6 +2966,7 @@
             }
             if (st.stopped) {
                 cancelAvatarReconnect();
+                cancelPendingDesired();
                 return;
             }
             // 普通控制 WS 抖动/被服务端短暂断开：不要动 avatar_reconnect 的
@@ -2922,7 +2991,9 @@
         returnMediaKey = '';
         resetStageAudio();
         cancelAvatarReconnect();
+        cancelPendingDesired();
         const wasActive = !!(st.ws || st.pollTimer);
+        st.userStopped = true;
         st.stopped = true;
         st.standby = false;
         st.linkNotice = false;  // 手动断开后不再等重连提示；下一次 start 也不报“已重新连接”。
@@ -2945,7 +3016,9 @@
     }
 
     function startControl() {
+        const asViewer = !!st.viewer;
         st.stopped = false;
+        st.userStopped = false;
         st.retry = 0;
         if (st.retryTimer) {
             clearTimeout(st.retryTimer);
@@ -2956,6 +3029,10 @@
         if (st.ws && st.ws.readyState === WebSocket.OPEN) {
             send({type: 'hello', data: helloPayload()});
             statusNow();
+            return;
+        }
+        if (asViewer) {
+            connect('viewer');
             return;
         }
         connect();
@@ -3148,8 +3225,11 @@
     window.addEventListener('pagehide', function () {
         resetStageAudio();
         cancelAvatarReconnect();
+        cancelPendingDesired();
         st.stopped = true;
         if (st.retryTimer) { clearTimeout(st.retryTimer); st.retryTimer = null; }
+        clearInterval(st.viewerVisibleTimer);
+        st.viewerVisibleTimer = null;
         clearSyncFallback();
         stopLoops();
         stopPolling();
@@ -3158,5 +3238,9 @@
         if (ws) {
             try { ws.close(1000, 'pagehide'); } catch (e) { /* ignore */ }
         }
+    });
+    window.addEventListener('pageshow', function (event) {
+        if (!event || !event.persisted || st.userStopped || !st.stopped) return;
+        startControl();
     });
 })();
