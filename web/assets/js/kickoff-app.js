@@ -217,7 +217,7 @@
       // 同页锚点不离开；指向其他页面的链接才需要确认。
       if (url.origin !== location.origin
           || (url.pathname === location.pathname && url.search === location.search)) return;
-      // 「带去议程彩排」走交接：会校验并确认整份节目单，不算丢弃修改。
+      // 「去编辑议程」走交接：会校验并确认整份节目单，不算丢弃修改。
       if (link.matches('.kt-flow-next,[data-next-key]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -981,13 +981,13 @@
       try {
         const plan = outgoingPlan(true);
         const risk = titleHandoffRisk();
-        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去会议议程？不会上屏或开播。'
+        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去编辑议程？不会上屏或开播。'
             + (risk ? '\n' + risk : ''))) return false;
         const id = saveRehearsalPlan(plan);
         try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
         rememberHandoffTitle(plan,['kunyu.meeting-agenda.incoming']);
         if (risk) say(risk);
-        if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
+        if (window.KunyuMeetingFlow) { window.KunyuMeetingFlow.clearHandoff?.(); window.KunyuMeetingFlow.markPlan('kickoff'); }
         // 交接跳转前把挂起的保存发出去；服务端不可达时最多等 700ms，不阻塞进入议程页。
         leaving = true;
         flushThen(() => location.assign('./meeting-agenda.html#handoff'));
@@ -1059,7 +1059,7 @@
           const id = saveRehearsalPlan(plan);
           try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
           rememberHandoffTitle(plan,['kunyu.console.agenda']);
-          if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
+          if (window.KunyuMeetingFlow) { window.KunyuMeetingFlow.clearHandoff?.(); window.KunyuMeetingFlow.markPlan('kickoff'); }
           flushThen(() => location.assign('./console.html?agenda=loaded#meetingAgenda'));
         }
       } catch (error) { problem=error.message||'请核对节目单。';say('交接未完成，可导出节目单：'+problem); }

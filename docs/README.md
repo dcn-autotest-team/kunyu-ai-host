@@ -3,7 +3,7 @@
 | 我现在要做什么 | 先读什么 | 能据此确认什么 |
 |---|---|---|
 | 演示或彩排 | [舞台大屏验收清单](../deploy/docs/STAGE-DEMO-ACCEPTANCE-20261209.md) | **待验证**：用演示电脑、投影和现场音响跑开场、混排、打断和恢复；开始前记下实际提交。 |
-| 跑完整会议主线 | [五步流程与交接键](MEETING-MAINLINE.md) → [编排节目单](../web/kickoff.html) → [议程彩排](../web/meeting-agenda.html) → [接管播控](../web/console.html) → [开会大屏](../web/index.html) → [纪要](../web/minutes.html) | **步骤可见**：kickoff / 议程 / 纪要顶部流程条标出当前位置和下一步（编导台 `console-next` 与开会大屏 `index` 自 2026-12-11 起不挂）；① ② 仍是隔离彩排，流程条只读状态、不接管播控。开会的听会/答疑控制仍在 [会议主持](../web/host.html)。 |
+| 跑完整会议主线 | [五步流程与交接键](MEETING-MAINLINE.md) → [编排节目单](../web/kickoff.html) → [编辑议程](../web/meeting-agenda.html) → [接管播控](../web/console.html) → [开会大屏](../web/index.html) → [纪要](../web/minutes.html) | **步骤可见**：kickoff / 议程 / 纪要顶部流程条标出当前位置和下一步（编导台 `console-next` 与开会大屏 `index` 自 2026-12-11 起不挂）；①② 只编辑/交接，不接管播控；流程条只读状态。开会的听会/答疑控制仍在 [会议主持](../web/host.html)。 |
 | 排节目单或练播控 | [议程彩排台](../web/kickoff.html)与[彩排说明](KICKOFF-REHEARSAL.md) → [编导台](../web/console.html)「用样例练一次」 | **隔离**：彩排台不连会场、不写正式导播台；演练只在本页模拟，真实 PANIC 仍可用。现场投影音响仍须按验收清单实测。 |
 | 检查性能回归 | [门禁准则](../deploy/docs/BASELINE-POLICY.md) → [T16 / 30fps 批准记录](../deploy/docs/BASELINE-CHANGE-20261208-RENDER-30FPS.md) | **现行**：确定比较基线与隔离测试；[12 月 8 日发布前记录](../deploy/docs/RELEASE-PREP-20261208.md)只证明当次样本。 |
 | 接手现有 150 环境 | [项目交接](../AGENTS.md)与 [ASR 主用 / 回退说明](../deploy/docs/ASR-QWEN3-20261206.md) | 先确认目标实例、提交、运行配置和会议状态。不把历史端口、音色或回滚命令直接套用到现网。 |

@@ -228,7 +228,7 @@
         list.filter(item=>Number(item?.minutes)>0) : list;
       text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(numbered.indexOf(cue)+1) + ' / ' + pad(numbered.length) + ' · ' + kindText(cue) : '暂无环节');
       text('title', cue ? (cue.title || '未命名环节') : '还没有运行单');
-      text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从议程彩排交接运行单。');
+      text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从编辑议程交接运行单。');
       // Zero-minute/omitted programme items may move local row indices. Live identities
       // come only from the host's actual agenda. Before the meeting, preview stays local.
       const currentName = lookingAhead && list[current] ? '当前：'+list[current].title+' · ' : '';
