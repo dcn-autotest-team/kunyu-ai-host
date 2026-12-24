@@ -4901,9 +4901,20 @@ async function beginDisplayMedia() {
     let instance = '';
     try { instance = await resolveDisplayInstance(abort.signal); } catch (e) { instance = ''; }
     if (generation !== displayGen || abort.signal.aborted) return false;
-    displayAbort = null;
-    if (!instance) { scheduleDisplayRetry(); return false; }
+    if (!instance) {
+        if (displayAbort === abort) displayAbort = null;
+        scheduleDisplayRetry();
+        return false;
+    }
     let myPc = null;
+    const displayIceCandidates = [];
+    const onDisplayIceCandidate = evt => {
+        const candidate = evt && evt.candidate;
+        const raw = candidate ? String(candidate.candidate || '') : '';
+        if (raw && isUsableIceCandidate(candidate) && !displayIceCandidates.includes(raw)) {
+            displayIceCandidates.push(raw);
+        }
+    };
     try {
         const config = {sdpSemantics: 'unified-plan'};
         const defaultIceServers = isPrivateLanHost(location.hostname) ? [] : [{urls: [
@@ -4917,14 +4928,6 @@ async function beginDisplayMedia() {
         resetIceDiagnostics(iceServers);
         myPc = new RTCPeerConnection(config);
         trackIceDiagnostics(myPc);
-        const displayIceCandidates = [];
-        const onDisplayIceCandidate = evt => {
-            const candidate = evt && evt.candidate;
-            const raw = candidate ? String(candidate.candidate || '') : '';
-            if (raw && isUsableIceCandidate(candidate) && !displayIceCandidates.includes(raw)) {
-                displayIceCandidates.push(raw);
-            }
-        };
         myPc.addEventListener('icecandidate', onDisplayIceCandidate);
         // 只收：显式 recvonly 收发器，服务端才能复用同一路节目媒体。
         if (typeof myPc.addTransceiver === 'function') {
@@ -4932,6 +4935,7 @@ async function beginDisplayMedia() {
             myPc.addTransceiver('audio', {direction: 'recvonly'});
         }
     } catch (e) {
+        if (displayAbort === abort) displayAbort = null;
         scheduleDisplayRetry();
         return false;
     }
@@ -5023,6 +5027,7 @@ async function beginDisplayMedia() {
         _answerAppliedAt = performance.now();
         setStatusCopy('正在打开数字人画面', pictureWaitCopy());
         markStageLive();   // 首帧也可能在 setRemoteDescription 完成前先到
+        if (displayAbort === abort) displayAbort = null;
         return true;
     } catch (e) {
         if (myPc === displayPc) stopDisplayMedia('display-offer-failed', !displayMeetingClosed());
