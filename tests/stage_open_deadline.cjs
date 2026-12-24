@@ -166,12 +166,14 @@ test('independent voice reads overlap on resume; identical and changed voice kee
         else{assert.equal(req.body.new_session,true);assert.equal(req.body.resume,undefined);}
     }
 });
-test('a masked admin sessions REF_FILE never forces a new programme session on resume',async()=>{
-    const h=setup({resume:'old',voice:'A',applied:'***'});
-    await h.start();await h.advance(1050);
-    const req=h.requests.find(r=>r.key==='offer');
-    assert.equal(req.body.resume,'old');
-    assert.equal(req.body.new_session,undefined);
+test('masked or empty admin sessions REF_FILE never forces a new programme session on resume',async()=>{
+    for (const applied of ['***', '']) {
+        const h=setup({resume:'old',voice:'A',applied});
+        await h.start();await h.advance(1050);
+        const req=h.requests.find(r=>r.key==='offer');
+        assert.equal(req.body.resume,'old');
+        assert.equal(req.body.new_session,undefined);
+    }
 });
 test('an empty programme voice setting never rebuilds the programme on resume',async()=>{
     const h=setup({resume:'old',voice:'',applied:'zh_meet_m01'});

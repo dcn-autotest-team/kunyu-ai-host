@@ -39,6 +39,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
 
     async def offer(self, request):
         body = await request.json()
+        self.offers.append(body)
         pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.addAsyncCleanup(pc.close)
         await pc.setRemoteDescription(RTCSessionDescription(sdp=body["sdp"], type="offer"))
@@ -62,6 +63,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         self.show_bridge = app[show_routes.SHOW_STAGE]
         for key in ("opt", "rtc_manager", meeting_routes.REGISTRY_KEY, meeting_routes.LIFECYCLE_LOCK):
             app[key] = self.app[key]
+        self.offers = []
         self.plan["cues"] = self.plan["cues"][1:]
         self.plan["cues"][1]["title"] = "嘉宾致辞"
         self.plan["cues"].append(dict(self.plan["cues"][0], id="last", title="总结", content="谢谢各位。"))
@@ -86,7 +88,8 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         }""")
         extra = {"/api/host/voices": dict(voices=self.catalog["voices"], default="zh_meet_f01"),
                  "/api/avatar": dict(avatars=[]), "/api/programme": dict(voice="zh_meet_f01"),
-                 "/api/show/fixed-cache": {}, "/api/show/prewarm-agenda": {}, "/api/sessions": []}
+                 "/api/show/fixed-cache": {}, "/api/show/prewarm-agenda": {}, "/api/sessions": [],
+                 "/api/admin/sessions": dict(sessions=[{"sessionid": self.sid, "REF_FILE": "***"}])}
 
         async def route(r):
             url = urlsplit(r.request.url)
@@ -110,18 +113,145 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         await p.locator("#guideNext").click()
         await expect(p.locator("#guideMode")).to_have_text("会议进行中", timeout=18000)
         await p.bring_to_front()
-        await self.screen.evaluate("""() => {
-            Object.defineProperty(document,'hidden',{value:true});
-            Object.defineProperty(document,'visibilityState',{value:'hidden'});
-            window.requestAnimationFrame = () => 0;
-            document.dispatchEvent(new Event('visibilitychange'));
-        }""")
+        await self.hide_page(self.screen)
         await expect(p.locator("#guideStage")).to_contain_text("大屏已连接", timeout=8000)
         await p.locator("#guideDetailTitle").click()
         await p.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
         self.advance = p.locator("#list [data-a=advance]")
         await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=10000)
         self.assertFalse(self.state.snapshot()["stage"]["viewport"]["visible"])
+
+    async def hide_page(self, page):
+        await page.evaluate("""() => {
+            window.__qaHidden = true;
+            Object.defineProperty(document,'hidden',{configurable:true,get:()=>window.__qaHidden});
+            Object.defineProperty(document,'visibilityState',{configurable:true,
+                get:()=>window.__qaHidden?'hidden':'visible'});
+            window.requestAnimationFrame = () => 0;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+
+    async def wait_show(self, predicate, timeout=10000):
+        last = None
+        for _ in range(max(1, timeout // 250)):
+            last = await self.page.evaluate(
+                "fetch('/api/show/state').then(r=>r.json()).then(b=>b.data)")
+            if predicate(last):
+                return last
+            await self.page.wait_for_timeout(250)
+        self.fail("show state condition not met: %r" % (last,))
+
+    async def wait_console_state(self):
+        await self.page.wait_for_function(
+            """() => window.KunyuRehearsal?.state?.stage?.online === true &&
+                     window.KunyuRehearsal?.state?.stage?.applied_revision ===
+                     window.KunyuRehearsal?.state?.revision""", timeout=8000)
+
+
+    async def test_hidden_frozen_audio_clock_still_advances(self):
+        await self.screen.locator("#audio").evaluate("""a => {
+            Object.defineProperty(a, 'currentTime', {configurable: true, get: () => 0});
+        }""")
+        self.assertEqual(await self.click_advance(), 200)
+        await expect(self.advance).to_have_text("进入：总结")
+        self.assertEqual(self.runner.brain.current, 1)
+
+    async def test_hidden_visibility_hide_race_advances_without_waiting_for_heartbeat(self):
+        # Stage was visible for a moment, then hidden and the operator clicks
+        # immediately: the HTTP advance can overtake the viewport report.
+        await self.screen.evaluate("""() => {
+            window.__qaHidden = false;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        await self.wait_show(lambda s: s["stage"].get("viewport", {}).get("visible") is True)
+        await self.screen.evaluate("""() => {
+            window.__qaHidden = true;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+
+    async def test_reload_stage_midmeeting_resumes_masked_voice_and_advances_hidden(self):
+        await self.screen.reload()
+        await self.hide_page(self.screen)
+        await self.wait_show(lambda s: (
+            s["stage"]["online"] and s["stage"].get("applied_revision") == s["revision"]
+            and s["avatar"]["conn"] == "connected"))
+        self.assertTrue(self.offers)
+        last = self.offers[-1]
+        self.assertEqual(last.get("resume"), self.sid)
+        self.assertNotIn("new_session", last)
+        await self.wait_console_state()
+        await self.page.wait_for_timeout(300)
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+
+    async def test_muted_stage_audio_blocks_and_recovers_after_unmute(self):
+        before = self.state.snapshot()["program"]
+        # Mute through the stage's real surface control path (the video's
+        # native mute indicator drives pageAudioMuted/applyViewerAudio).
+        await self.screen.locator("#video").evaluate("""v => {
+            v.muted = false; v.dispatchEvent(new Event('volumechange'));
+            v.muted = true; v.dispatchEvent(new Event('volumechange'));
+        }""")
+        self.assertEqual(await self.click_advance(), 409)
+        self.assertEqual(self.runner.brain.current, 0)
+        self.assertEqual(self.state.snapshot()["program"]["data"], before["data"])
+        await self.screen.locator("#video").evaluate("""v => {
+            v.muted = false; v.dispatchEvent(new Event('volumechange'));
+        }""")
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+
+    async def test_console_reload_midmeeting_recovers_and_advances_hidden(self):
+        await self.page.reload()
+        await self.page.wait_for_load_state("domcontentloaded")
+        # The reloaded console may be read-only until it reacquires the lease;
+        # the stage page and its hidden media stay untouched.
+        for _ in range(40):
+            if await self.page.locator("#rbAcquire").is_visible():
+                await self.page.locator("#rbAcquire").click()
+                break
+            if await self.page.locator("#list [data-a=advance]").is_visible():
+                break
+            await self.page.wait_for_timeout(250)
+        if not await self.page.locator("#list [data-a=advance]").is_visible():
+            await self.page.locator("#guideDetailTitle").click()
+            await self.page.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
+        self.advance = self.page.locator("#list [data-a=advance]")
+        await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=15000)
+        await expect(self.advance).to_be_enabled(timeout=15000)
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+
+    async def test_stage_closed_then_reopened_from_console_advances(self):
+        ctx = self.screen.context
+        await self.screen.close()
+        await self.wait_show(lambda s: s["stage"]["online"] is False)
+        self.assertEqual(self.runner.brain.current, 0)
+        await self.page.wait_for_function(
+            "() => window.KunyuRehearsal?.state?.stage?.online === false", timeout=8000)
+        link = self.page.locator("#rbStageOpen")
+        await expect(link).to_be_visible(timeout=8000)
+        async with ctx.expect_page() as opened:
+            await link.click()
+        fresh = await opened.value
+        await fresh.wait_for_load_state("domcontentloaded")
+        await self.hide_page(fresh)
+        await self.wait_show(lambda s: (
+            s["stage"]["online"] and s["stage"].get("applied_revision") == s["revision"]))
+        await self.wait_console_state()
+        await expect(self.advance).to_be_enabled(timeout=8000)
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+
+    async def test_double_click_advance_only_advances_once(self):
+        revision = self.state.snapshot()["revision"]
+        await self.advance.evaluate("b => { b.click(); b.click(); }")
+        await expect(self.advance).to_have_text("进入：总结", timeout=10000)
+        await self.page.wait_for_timeout(500)
+        self.assertEqual(self.runner.brain.current, 1)
+        self.assertEqual(self.state.snapshot()["revision"], revision + 1)
 
     async def click_advance(self):
         async with self.page.expect_response("**/api/show/rundown/advance") as pending:
@@ -136,8 +266,12 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.speak.call_count, 3)
 
     async def test_paused_audio_cannot_advance_or_replay(self):
+        before_program = self.state.snapshot()["program"]
         await self.screen.locator("#audio").evaluate("a => a.pause()")
         self.assertEqual(await self.click_advance(), 409)
+        after_program = self.state.snapshot()["program"]
+        self.assertEqual(after_program["data"].get("cue_id"), before_program["data"].get("cue_id"),
+                         "failed stage receipt must not leave the next cue committed")
         self.assertEqual(self.runner.brain.current, 0)
         self.assertEqual(self.speak.call_count, 1)
         # A definitive 409 clears the pending-check state: the next click is
@@ -146,6 +280,12 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=5000)
         self.assertEqual(await self.click_advance(), 409)
         self.assertEqual(self.runner.brain.current, 0)
+        # Resuming audio in the stage tab must recover without reloading or
+        # restarting the meeting: the next click proceeds and advances the host.
+        await self.screen.locator("#audio").evaluate("a => a.play()")
+        self.assertEqual(await self.click_advance(), 200)
+        await expect(self.advance).to_have_text("进入：总结")
+        self.assertEqual(self.runner.brain.current, 1)
 
     async def test_lease_takeover_then_hidden_rundown_take(self):
         bridge = self.show_bridge
@@ -168,6 +308,16 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot()["revision"], snap["revision"])
         self.assertEqual(bridge.stage_plan, "run-1")
         self.assertTrue(self.state.snapshot()["stage"]["online"])
+        renewed = await self.state.execute({
+            "command_id": "d" * 32,
+            "actor": "console-next-other",
+            "action": "lease_renew",
+            "args": {"ttl_sec": 300, "rundown_id": "run-1"},
+            "lease_id": taken["lease_id"],
+        }, deliver=bridge)
+        self.assertEqual(renewed["lease_id"], taken["lease_id"])
+        self.assertEqual(self.state.snapshot()["revision"], snap["revision"])
+        self.assertTrue(self.state.snapshot()["stage"]["online"])
         out = await self.state.execute({
             "command_id": "c" * 32,
             "actor": "console-next-other",
@@ -187,28 +337,13 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         await self.screen.close()
         fresh = await ctx.new_page()
         await fresh.goto(url)
-        await fresh.evaluate("""() => {
-            Object.defineProperty(document,'hidden',{value:true});
-            Object.defineProperty(document,'visibilityState',{value:'hidden'});
-            window.requestAnimationFrame = () => 0;
-            document.dispatchEvent(new Event('visibilitychange'));
-        }""")
-        st = None
-        for _ in range(80):
-            st = await self.page.evaluate(
-                "fetch('/api/show/state').then(r=>r.json()).then(b=>b.data)")
-            if (st["stage"]["online"] and st["avatar"]["conn"] == "connected"
-                    and st["stage"].get("viewport", {}).get("visible") is False
-                    and st["stage"].get("applied_revision") == st["revision"]):
-                break
-            await self.page.wait_for_timeout(250)
-        self.assertTrue(st["stage"]["online"])
+        await self.hide_page(fresh)
+        st = await self.wait_show(lambda s: (
+            s["stage"]["online"] and s["avatar"]["conn"] == "connected"
+            and s["stage"].get("viewport", {}).get("visible") is False
+            and s["stage"].get("applied_revision") == s["revision"]))
         self.assertEqual(st["stage"]["applied_revision"], st["revision"])
-        # Let the console's own state poll settle on the fresh hidden stage.
-        await self.page.wait_for_function(
-            """() => window.KunyuRehearsal?.state?.stage?.online === true &&
-                     window.KunyuRehearsal?.state?.stage?.applied_revision ===
-                     window.KunyuRehearsal?.state?.revision""", timeout=8000)
+        await self.wait_console_state()
         await self.page.wait_for_timeout(300)
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 1)

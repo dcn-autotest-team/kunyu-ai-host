@@ -1102,6 +1102,73 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         result = await task
         self.assertTrue(result["background"] and result["acked"])
 
+    async def test_failed_rundown_take_reverts_program_and_revision(self):
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire(ttl=300)
+        await ws.receive_json(timeout=2)  # lease sync state
+        snap = self.state.snapshot()
+        revision = snap["revision"]
+        before = snap["program"]
+        with patch("server.show_routes.ACK_TIMEOUT_SEC", 0.05):
+            result = await self.state.execute({
+                "command_id": "u" * 32,
+                "action": "rundown_take",
+                "actor": "director",
+                "lease_id": lease,
+                "expected_revision": revision,
+                "args": {"scene": "avatar_live",
+                         "data": {"rundown_id": "run-1", "cue_id": "cue-2"}},
+            }, deliver=self.bridge, internal=True)
+        self.assertTrue(result["degraded"])
+        self.assertFalse(result["ack"]["acked"])
+        after = self.state.snapshot()
+        self.assertEqual(after["program"]["scene"], before["scene"])
+        self.assertEqual(after["program"]["data"], before["data"])
+        self.assertEqual(after["revision"], revision + 2)
+        # The stage received the candidate state, then the rollback state.
+        candidate = await ws.receive_json(timeout=2)
+        self.assertEqual(candidate["data"]["revision"], revision + 1)
+        restored = await ws.receive_json(timeout=2)
+        self.assertEqual(restored["data"]["revision"], revision + 2)
+        self.assertEqual(restored["data"]["program"]["data"], before["data"])
+
+    async def test_background_receipt_survives_stale_heartbeat_and_lagging_viewport(self):
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire(ttl=300)
+        await ws.receive_json(timeout=2)  # lease sync state
+        async def barrier():
+            await ws.send_json({"type": "caption",
+                                "data": {"speaker": "主持", "text": "检查", "final": True}})
+            for _ in range(100):
+                if self.state.snapshot()["captions"]["recent"]:
+                    return
+                await asyncio.sleep(.01)
+        snap = self.state.snapshot()
+        revision = snap["revision"]
+        # The page has not yet delivered its hidden viewport update: the last
+        # status still reports visible=true. The background ACK message itself
+        # is only emitted by the hidden path and must still be accepted.
+        await ws.send_json({"type": "status", "data": {
+            "viewport": {"visible": True, "width": 1280, "height": 720},
+            "applied_revision": revision, "output_local_muted": False,
+        }})
+        await barrier()
+        await ws.send_json({"type": "status", "data": {
+            "viewport": {"visible": False, "width": 1280, "height": 720},
+            "applied_revision": revision, "output_local_muted": False,
+        }})
+        await barrier()
+        # Simulate a throttled hidden page: heartbeat is now long stale.
+        self.state._stage_last_seen_ms = int(time.time() * 1000) - 60_000
+        self.assertTrue(self.state.stage_heartbeat_stale())
+        task = asyncio.create_task(self.bridge.push_confirmed_rundown(self.state.snapshot()))
+        pushed = await ws.receive_json(timeout=2)
+        self.assertTrue(pushed["confirm_rundown"])
+        await ws.send_json({"type": "rundown_applied", "revision": revision})
+        result = await task
+        self.assertTrue(result["acked"])
+        self.assertTrue(result["background"])
+
     async def test_monitor_changes_cannot_start_a_weaker_presenter_receipt(self):
         stage = await self._stage()
         frame = dict(self.state.snapshot(), confirm_presenter=True)

@@ -1223,17 +1223,17 @@ class ShowState:
             return viewport.get("visible") is False
 
     def stage_background_ack_ready(self) -> bool:
-        """A live background-receipt target: connected, hidden, unmuted.
+        """A live background-receipt target: connected, unmuted.
 
-        Do not gate this on recent heartbeat age: a real minimized/background
-        browser throttles timers, so the stage can correctly acknowledge a
-        state frame over its still-open WebSocket while its periodic status
-        timer looks stale. Deliberate mute or a visible viewport still refuses.
+        ``rundown_applied`` is emitted only by the stage's hidden-tab path, so
+        the receipt itself proves the page is in the background. Do not also
+        gate on the last reported viewport or heartbeat age: a real minimized
+        browser throttles timers and its visibility report can race an
+        immediately following HTTP advance by one WebSocket message. Deliberate
+        server mute or a locally muted stage still refuses.
         """
         with self._lock:
-            viewport = self._stage_viewport
             return (bool(self._stage_connected)
-                    and isinstance(viewport, dict) and viewport.get("visible") is False
                     and self._stage_output_local_muted is False
                     and not self._audio["muted"])
 
@@ -2035,6 +2035,42 @@ class ShowState:
             self._program["data"] = data
             self._program["since"] = now
 
+    def _capture_rundown_state(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "revision": self._revision,
+                "program": copy.deepcopy(self._program),
+                "graphic": copy.deepcopy(self._graphic),
+                "display": {key: copy.deepcopy(self._display[key])
+                            for key in ("voice", "voice_theme") if key in self._display},
+            }
+
+    def _revert_failed_rundown(self, saved: Dict[str, Any], expected_revision: int,
+                               now: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        """Undo a committed rundown_take that never reached the stage.
+
+        The caller only advances the host after the stage confirms. Leaving the
+        new cue in ShowState while returning 409 made the big screen show the
+        next cue during a paused/offline failure and desynchronised it from the
+        host. Restore the exact previous programme/graphic/voice and publish a
+        fresh revision so the stage (which may already have applied the failed
+        cue) rolls back with the server. Returns None if another command
+        changed the revision while the receipt was pending.
+        """
+        with self._lock:
+            if not saved or self._revision != expected_revision:
+                return None
+            self._program = copy.deepcopy(saved["program"])
+            self._graphic = copy.deepcopy(saved["graphic"])
+            for key in ("voice", "voice_theme"):
+                if key in saved["display"]:
+                    self._display[key] = copy.deepcopy(saved["display"][key])
+                else:
+                    self._display.pop(key, None)
+            self._updated_at = int(now if now is not None else self._clock())
+            self._revision += 1
+            return self.snapshot(now)
+
     def _safe_scene_data(self, scene: str, data: Any) -> Dict[str, Any]:
         if data is None:
             return {}
@@ -2686,6 +2722,7 @@ class ShowState:
         revoke_lane_before_effect = False
 
         with self._lock:
+            rundown_saved = self._capture_rundown_state() if action == "rundown_take" and internal else None
             if action == "lease_acquire":
                 ttl = self._lease_ttl(args.get("ttl_sec"))
                 current = self.active_lease(now)
@@ -3272,6 +3309,21 @@ class ShowState:
             }
             extra.pop("stage_result", None)
             snapshot = self.snapshot(now)
+        if action == "rundown_take" and degraded and rundown_saved is not None:
+            reverted = self._revert_failed_rundown(rundown_saved, snapshot["revision"], now)
+            if reverted is not None:
+                failed_revision = snapshot["revision"]
+                snapshot = reverted
+                if not self.save_state():
+                    persisted = False
+                sync_state = getattr(deliver, "sync_stage_state", None)
+                if callable(sync_state):
+                    await sync_state(snapshot)
+                elif deliver is not None:
+                    await self._deliver_push(deliver, snapshot)
+                logger.warning(
+                    "[SHOW] rundown_take unconfirmed at revision %s; reverted to revision %s",
+                    failed_revision, snapshot["revision"])
 
         result: Dict[str, Any] = {
             "revision": snapshot["revision"],

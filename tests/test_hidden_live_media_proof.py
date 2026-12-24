@@ -29,14 +29,15 @@ class HiddenLiveMediaProof(unittest.TestCase):
         cls.browser.close()
         cls._pw.stop()
 
-    def read(self, *, running=True, paused=False, frames=144, frozen_clock=False):
-        return self.page.evaluate("""async ({running,paused,frames,frozen_clock}) => {
+    def read(self, *, running=True, paused=False, frames=144, frozen_clock=False,
+             muted=False, status_session='sid-1'):
+        return self.page.evaluate("""async ({running,paused,frames,frozen_clock,muted,status_session}) => {
           const href='https://example.test/index.html?show_control=1&rundown_id=plan-1';
           const targetUrl=new URL(href);
           const t0=performance.now();
           const audioTrack={readyState:'live',enabled:true,muted:false};
           const videoTrack={readyState:'live',enabled:true};
-          const audio={paused,ended:false,muted:false,volume:1,readyState:4,
+          const audio={paused,ended:false,muted,volume:1,readyState:4,
             get currentTime(){return frozen_clock?10:10+(paused?0:(performance.now()-t0)/1000)},
             srcObject:{getAudioTracks:()=>[audioTrack]}};
           const video={paused:false,ended:false,readyState:4,videoWidth:1920,videoHeight:1080,
@@ -44,7 +45,7 @@ class HiddenLiveMediaProof(unittest.TestCase):
           const doc={hidden:true,getElementById:id=>id==='audio'?audio:id==='video'?video:null};
           const win={closed:false,location:{href},document:doc,
             ShowAgent:{status:()=>({page:'index.html',role:'stage',viewer:false,accepted:true,transport:'ws',
-              viewport:{visible:false,width:2048,height:695},applied_revision:7,conn:'connected',sessionid:'sid-1',
+              viewport:{visible:false,width:2048,height:695},applied_revision:7,conn:'connected',sessionid:status_session,
               video:{width:1920,height:1080,frames,dropped:53,last_frame_age_ms:51,ready_state:4,paused:false,presented:false,stalled:false},
               opening_background:null,server_muted:false,output_local_muted:false,muted:false})},
             __kunyuViewerAudio:{avatarOwnerMuted:false,owner:true,override:false,localMuted:false,serverMuted:false,silent:false}};
@@ -58,7 +59,9 @@ class HiddenLiveMediaProof(unittest.TestCase):
           await new Promise(r=>setTimeout(r,220));
           const second=KunyuAudienceOpening.read(target,state);
           return {first,second};
-        }""", {"running": running, "paused": paused, "frames": frames, "frozen_clock": frozen_clock})
+        }""", {"running": running, "paused": paused, "frames": frames,
+                 "frozen_clock": frozen_clock, "muted": muted,
+                 "status_session": status_session})
 
     def test_hidden_live_meeting_accepts_audio_clock_when_frames_frozen(self):
         result = self.read(running=True)
@@ -78,6 +81,14 @@ class HiddenLiveMediaProof(unittest.TestCase):
         result = self.read(running=True, paused=True)
         self.assertFalse(result["second"].get("ok"), result)
         self.assertIn("声音尚未播放", result["second"].get("reason", ""))
+
+    def test_hidden_live_meeting_rejects_muted_audio_and_session_mismatch(self):
+        muted = self.read(running=True, muted=True)
+        self.assertFalse(muted["first"].get("ok"), muted)
+        self.assertIn("声音尚未播放", muted["first"].get("reason", ""))
+        mismatch = self.read(running=True, status_session="sid-other")
+        self.assertFalse(mismatch["first"].get("ok"), mismatch)
+        self.assertIn("别的节目会话", mismatch["first"].get("reason", ""))
 
     def test_pre_meeting_frozen_frames_still_require_receiver_proof(self):
         result = self.read(running=False)

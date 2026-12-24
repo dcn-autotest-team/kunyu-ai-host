@@ -738,6 +738,22 @@ test('live hidden rundown ACK uses applied state + live media without frame/audi
     assert.equal(env.agent.backgroundCueReady(state), false, 'stale lease must not acknowledge');
 });
 
+// ─── visibility change reports viewport immediately ────────────
+test('stage visibilitychange sends a status update immediately for the new viewport', () => {
+    const env = loadAgent();
+    env.agent.connect();
+    const ws = env.wsInstances[env.wsInstances.length - 1];
+    ws.readyState = env.sandbox.WebSocket.OPEN;
+    env.agent.st.ws = ws;
+    env.agent.st.accepted = true;
+    env.dom.document.hidden = true;
+    env.dom.document.visibilityState = 'hidden';
+    env.dom.document._fire('visibilitychange', {});
+    const status = ws.sent.filter(m => m.type === 'status').pop();
+    assert.ok(status, 'visibilitychange must publish a status immediately');
+    assert.equal(status.data.viewport.visible, false);
+});
+
 // ─── #909-10 Esc clear applied_revision ────────────────────────
 test('#909-10 Esc-local overlay clear stops reporting applied_revision', () => {
     for (const scene of ['holding', 'qa_card', 'lower_third']) {
