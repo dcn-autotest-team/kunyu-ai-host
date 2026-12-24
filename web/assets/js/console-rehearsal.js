@@ -318,11 +318,22 @@
         // A committed return may replace an expired lease before its HTTP reply arrives.
         // The ID is a hint only. For the same run+actor ask the ORIGINAL private
         // proof endpoint; a new manual owner, even with the same label, fails there.
-        if (!hint || !raw || hint.run !== raw.control_run || hint.actor !== raw.actor ||
-                (SESSION && hint.session !== SESSION)) {
+        if (!hint || (SESSION && hint.session !== SESSION)) {
             returnPending = false;
             if (hint && (!SESSION || hint.session === SESSION)) forgetHint(hint);
             return snapshot;
+        }
+        if (raw && (hint.run !== raw.control_run || hint.actor !== raw.actor)) {
+            returnPending = false; forgetHint(hint); return snapshot;
+        }
+        if (!raw) {
+            const nav = (() => {
+                try { return performance.getEntriesByType?.('navigation')?.[0]?.type || ''; }
+                catch { return ''; }
+            })();
+            // A released lease may only be reclaimed by the same tab returning
+            // (reload/history), never a brand-new tab after a real close.
+            if (nav !== 'reload' && nav !== 'back_forward') { returnPending = false; return snapshot; }
         }
         // The same profile must not silently produce two writable consoles.
         if (!await ownTab(hint.actor)) {
@@ -331,13 +342,14 @@
             return snapshot;
         }
         if (expected !== controlVersion) return snapshot;
-        if (hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
+        if (raw && hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
                 && actor === raw.actor && validLease(raw)) {
             returnPending = false; return snapshot;
         }
         returnPending = true;
-        if (tick() < nextReturnAt && triedLease === raw.id) return snapshot;
-        triedLease = raw.id; nextReturnAt = tick() + 8000;
+        const tried = raw?.id || hint.id;
+        if (tick() < nextReturnAt && triedLease === tried) return snapshot;
+        triedLease = tried; nextReturnAt = tick() + 8000;
         try {
             const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
             const result=reply.data, lease=result?.state?.lease;
@@ -710,11 +722,12 @@
             try {
                 const st = status(), live = state;
                 if (st.writable && leaseId && live && Number.isSafeInteger(live.revision) && typeof fetch === 'function') {
-                    fetch('/api/show/command', {
+                    fetch('/api/show/director-unload', {
                         method: 'POST', keepalive: true, cache: 'no-store',
-                        headers: {'Content-Type': 'application/json', ...(token ? {'X-Control-Token': token} : {})},
+                        headers: {'Content-Type': 'application/json', 'X-Kunyu-Director-Return': '1',
+                            ...(token ? {'X-Control-Token': token} : {})},
                         body: JSON.stringify({
-                            command_id: newCommandId(), actor, action: 'lease_release', args: {},
+                            command_id: newCommandId(), actor, action: 'lease_release', args: {unload: true},
                             lease_id: leaseId, expected_revision: live.revision,
                         }),
                     }).catch(() => {});
