@@ -51,6 +51,7 @@ from server.show_state import (
     ShowState,
 )
 from server.render_health import current_render_health
+from server.speech_health import current_speech_health
 from utils.logger import logger
 
 ACK_TIMEOUT_SEC = 2.0
@@ -2030,6 +2031,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     state.stage_mode_provider = lambda snapshot: stage_mode(app, snapshot)
     # 渲染健康与舞台传输分开判据：#924 预检/快照必须如实说明人物画面降级。
     state.render_health_provider = lambda: current_render_health(app)
+    # 语音合成健康与渲染分开判据：#923 编导台/大屏必须如实说明本句未播。
+    state.speech_health_provider = lambda: current_speech_health()
     rtc = app.get("rtc_manager")
     if rtc is not None:
         rtc.stage_hold_marker = lambda sid: _stage_hold_marker(state, bridge, sid)

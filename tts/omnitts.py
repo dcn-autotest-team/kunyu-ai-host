@@ -444,6 +444,13 @@ class OmniTTS(BaseTTS):
         if self.fallback is not None:
             self.fallback.flush_talk()
 
+    def reset_failover(self):
+        """操作员显式重试本句时立刻重新尝试主链，不必等满 60s 冷却（#923）。"""
+        self._omni_down_until = 0.0
+        fb = getattr(self, "fallback", None)
+        if fb is not None and callable(getattr(fb, "reset_failover", None)):
+            fb.reset_failover()
+
     def txt_to_audio(self, msg: tuple[str, dict]):
         """Live TTS entry: mark the GPU/stream window for background pre-warmers."""
         from tts import activity

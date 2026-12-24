@@ -70,6 +70,9 @@ class Show:
         self.opening, self.allow_opening = asyncio.Event(), asyncio.Event()
         self.attempt_reads, self.disconnected, self.changed = 0, False, False
         self.speaking=False
+        self.tts_error=''
+        self.speech=None
+        self.recover_on_speak=False
         self.host_interrupts=[]
         self.host_speaks=[]
         self.warm_count=0
@@ -110,6 +113,8 @@ class Show:
                         video=dict(presented=online, width=1280, height=720, last_frame_age_ms=100)))
         if self.render is not None:
             state['render'] = dict(self.render)
+        if self.speech is not None:
+            state['speech'] = dict(self.speech)
         return state
 
     async def serve(self, route):
@@ -230,6 +235,10 @@ class Show:
                 return await reply({})
             if key == 'api/host/speak':
                 self.host_speaks.append(body)
+                if self.recover_on_speak:
+                    self.tts_error = ''
+                    self.speech = None
+                    self.speaking = True
                 return await reply({})
             self.errors.append(('unexpected write', key))
             return await reply(None, 403)
@@ -267,6 +276,7 @@ class Show:
             session = dict(status='closed' if self.done else 'live', meeting_key=MEETING, version=2,
                            rundown_id=RUN, plan=PLAN, program=state['program']['data'])
             host = dict(running=meeting['running'], started_at=1010 if self.live else None,
+                        tts_error=self.tts_error or None, tts_degraded=bool(self.tts_error),
                         brain=dict(state=meeting['state'], current=self.index, agenda=ACTIVE, speaking=self.speaking,
                                    meeting_key=meeting['meeting_key'],
                                    minutes_path='/test/qa-minutes.md' if self.done else '',
@@ -1648,6 +1658,94 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 已上屏')
         await self.matrix(check, owner='me', saved=True, live=True, render=degraded,
                           sizes=[(1366, 768)])
+
+    async def test_live_tts_failure_blocks_advance_and_retry_recovers(self):
+        error = "开场音色不可用，本句未播。请检查音色后再播。"
+        async def check(show, page):
+            original = show.state
+            def state():
+                s = original()
+                s['avatar']['speaking'] = show.speaking
+                return s
+            show.state = state
+            show.release.set()
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
+            await expect(page.locator('#guideNext')).to_have_text('下一步：季度回顾')
+            # 服务端已确认本句未播（500/开场音色不可用）：页面立即走失败路径。
+            show.tts_error = error
+            show.speech = dict(ok=False, degraded=True, error=error, silent=False)
+            await page.evaluate('KunyuRehearsal.freshState()')
+            warning = page.locator('#guideSpeechWarning')
+            await expect(warning).to_be_visible(timeout=8000)
+            await expect(warning).to_contain_text('语音合成失败，本句未播')
+            await expect(warning).to_contain_text('当前现场无声')
+            await expect(page.locator('#guideRenderWarning')).to_be_hidden()
+            await expect(page.locator('#guideNext')).to_have_text('重试本句')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 语音失败（未播报）')
+            await expect(page.locator('#guideVoiceState')).to_have_text('语音合成失败 · 当前无声')
+            await expect(page.locator('#guideStage')).to_contain_text('语音异常')
+            await expect(page.locator('#guideStatus')).to_contain_text('本句未播')
+            await expect(page.locator('#guideSpeechContinue')).to_be_visible()
+            await expect(page.locator('#guideSpeechRetry')).to_be_enabled()
+            body = await page.locator('#directorGuide').inner_text()
+            self.assertNotIn('当前环节 · 已上屏', body)
+            self.assertNotIn('下一步：季度回顾', body)
+            self.assertEqual(show.host_speaks, [])
+            self.assertEqual(show.writes, [])
+            # 重试本句：通过既有 /api/host/speak 重播当前环节台词，不切议程/画面。
+            show.recover_on_speak = True
+            await show.click('#guideNext', '重试本句')
+            for _ in range(60):
+                if show.host_speaks: break
+                await asyncio.sleep(0.1)
+            self.assertEqual(show.host_speaks[-1], {
+                'text': '开场致辞串词', 'kind': 'manual', 'interrupt': True,
+                'retry': True})
+            await expect(warning).to_be_hidden(timeout=8000)
+            await expect(page.locator('#guideNext')).to_contain_text('正在播报')
+            show.speaking = False
+            await expect(page.locator('#guideNext')).to_have_text('下一步：季度回顾', timeout=8000)
+            await expect(page.locator('#guideVoiceState')).to_contain_text('会场未静音')
+            await expect(page.locator('#guideStage')).not_to_contain_text('语音异常')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 已上屏')
+            self.assertIn(('POST', 'api/host/speak', ''), show.writes)
+        await self.matrix(check, owner='me', saved=True, live=True, sizes=[(1366, 768)])
+
+    async def test_live_tts_silent_requires_confirmation_to_continue(self):
+        error = "语音只输出了静音"
+        async def check(show, page):
+            show.release.set()
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(page.locator('#guideNext')).to_have_text('下一步：季度回顾')
+            show.tts_error = error
+            show.speech = dict(ok=False, degraded=True, error=error, silent=True)
+            await page.evaluate('KunyuRehearsal.freshState()')
+            warning = page.locator('#guideSpeechWarning')
+            await expect(warning).to_be_visible(timeout=8000)
+            await expect(warning).to_contain_text('语音只输出了静音，本句未播')
+            await expect(page.locator('#guideNext')).to_have_text('重试本句')
+            await expect(page.locator('#guideRenderWarning')).to_be_hidden()
+            cont = page.locator('#guideSpeechContinue')
+            await expect(cont).to_be_visible()
+            await expect(cont).to_have_text('仍要继续下一项')
+            # 取消继续：不写议程、不切环节，仍在失败提示与“重试本句”。
+            await cont.click()
+            dialog = page.locator('dialog[open]')
+            await expect(dialog).to_contain_text('仍要继续下一项：季度回顾？')
+            await expect(dialog).to_contain_text('不会补播本句')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes, [])
+            await expect(page.locator('#guideNext')).to_have_text('重试本句')
+            # 显式确认后才允许继续；TTS 仍失败时下一项继续如实提示、不假装正常。
+            await cont.click()
+            await expect(dialog).to_contain_text('仍要继续下一项：季度回顾？')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾', timeout=8000)
+            await expect(warning).to_be_visible()
+            await expect(page.locator('#guideNext')).to_have_text('重试本句')
+            self.assertEqual(show.writes, [('POST', ADVANCE, '')])
+        await self.matrix(check, owner='me', saved=True, live=True, sizes=[(1366, 768)])
 
     async def test_rundown_list_previews_cues_without_stage_writes(self):
         async def check(show, page):

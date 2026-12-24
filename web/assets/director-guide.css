@@ -43,6 +43,19 @@ body[data-guide="ended"] #guideMode{color:var(--kt-text-2)}
 #directorGuide .dg-render-warning strong{flex:none;font-weight:650;white-space:nowrap}
 #directorGuide .dg-render-warning span{min-width:0;color:var(--kt-text-2);overflow-wrap:anywhere}
 @media(max-width:600px){#directorGuide .dg-render-warning{flex-direction:column;gap:2px}}
+/* #923：语音合成失败/全静音的持续提示；与 #924 渲染降级分开呈现，沿用磨砂描边。 */
+#directorGuide .dg-speech-warning{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:12px 0 0;padding:10px 14px;
+  border:1px solid color-mix(in srgb,var(--kt-warning) 36%,var(--kt-border));border-radius:12px;
+  background:color-mix(in srgb,var(--kt-warning) 9%,var(--kt-surface-solid));
+  font-size:var(--kt-fs-ui);line-height:1.5;color:var(--kt-text-1)}
+#directorGuide .dg-speech-warning::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--kt-warning)}
+#directorGuide .dg-speech-warning strong{flex:none;font-weight:650}
+#directorGuide .dg-speech-warning .dg-speech-copy{flex:1 1 280px;min-width:0}
+#directorGuide .dg-speech-warning .dg-speech-copy span{min-width:0;color:var(--kt-text-2);overflow-wrap:anywhere}
+#directorGuide .dg-speech-warning .dg-speech-actions{display:flex;flex:none;flex-wrap:wrap;gap:8px;margin-left:auto}
+#directorGuide .dg-speech-warning .dg-speech-actions button{min-height:36px;padding:6px 12px;border-radius:999px;font-size:var(--kt-fs-meta)}
+@media(max-width:600px){#directorGuide .dg-speech-warning{align-items:flex-start}
+  #directorGuide .dg-speech-warning .dg-speech-actions{margin-left:0;width:100%}}
 #directorGuide #guideCaptions{display:inline-flex;align-items:center;gap:7px;padding:0 10px;border-radius:999px;border-color:var(--kt-border);background:var(--kt-surface-2);color:var(--kt-text-1);font-size:var(--kt-fs-body);font-weight:550;white-space:nowrap}
 #guideCaptions::before{content:"";flex:none;width:28px;height:16px;border-radius:999px;background:radial-gradient(circle at 6px 50%,#fff 0 4.5px,rgba(0,0,0,.18) 5px 5.5px,transparent 6px),var(--kt-border);transition:background .16s ease}
 #guideCaptions[aria-pressed="true"]::before{background:radial-gradient(circle at 22px 50%,#fff 0 4.5px,rgba(0,0,0,.18) 5px 5.5px,transparent 6px),var(--kt-success)}

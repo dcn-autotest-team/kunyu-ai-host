@@ -42,6 +42,7 @@ from utils.logger import logger
 from utils.presenter_identity import caption_speaker
 from server import cue_voice
 from server.render_health import normalize_render_health
+from server.speech_health import normalize_speech_health
 
 # ─── 常量 ────────────────────────────────────────────────────────────────
 STAGE_STALE_SEC = 12.0
@@ -763,6 +764,9 @@ class ShowState:
         # 可选注入：渲染服务健康快照（#924）。生产由 show_routes 结合
         # ProgramSupervisor 探活与当前会话 render_status 注入；未注入时按正常处理。
         self.render_health_provider: Optional[Callable[[], Dict[str, Any]]] = None
+        # 可选注入：语音合成健康快照（#923）。生产由 show_routes 读取
+        # tts.status + 主持 brain 状态；未注入时按正常处理。
+        self.speech_health_provider: Optional[Callable[[], Dict[str, Any]]] = None
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._result_fingerprints: Dict[str, tuple] = {}
@@ -1345,7 +1349,19 @@ class ShowState:
             raw = None
         return normalize_render_health(raw if isinstance(raw, dict) else None)
 
-    def _preflight_data(self, now: int, render: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _speech_health(self) -> Dict[str, Any]:
+        provider = self.speech_health_provider
+        if not callable(provider):
+            return normalize_speech_health(None)
+        try:
+            raw = provider()
+        except Exception:  # noqa: BLE001 - 只读诊断，不能打断控制面
+            logger.warning("[SHOW] speech health provider failed", exc_info=True)
+            raw = None
+        return normalize_speech_health(raw if isinstance(raw, dict) else None)
+
+    def _preflight_data(self, now: int, render: Optional[Dict[str, Any]] = None,
+                        speech: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         online = self.stage_online(now)
         connected = bool(self._stage_connected)
         lease = self.active_lease(now)
@@ -1353,6 +1369,7 @@ class ShowState:
         media_connected = self._avatar["conn"] == "connected"
         presented = bool(self._avatar["video"]["presented"])
         render = render if isinstance(render, dict) else self._render_health()
+        speech = speech if isinstance(speech, dict) else self._speech_health()
         # 单一“舞台仍在出帧”真值：frame 检查与 avatar 兜底共用同一判据。
         frame_ok = bool(frame["available"] and frame["age_sec"] is not None
                         and frame["age_sec"] <= 5.0)
@@ -1376,6 +1393,17 @@ class ShowState:
                 avatar_detail += "（%s）" % render_error
         else:
             avatar_detail = None
+        speech_error = str(speech.get("error") or "").strip()
+        if len(speech_error) > 160:
+            speech_error = speech_error[:157] + "..."
+        muted = bool(self._audio["muted"])
+        if speech["degraded"]:
+            audio_detail = ("语音只输出了静音：" if speech["silent"] else "语音合成失败：") + (
+                speech_error or "本句未播出音频")
+            if muted:
+                audio_detail += "；大屏已静音"
+        else:
+            audio_detail = "已静音" if muted else "声音输出正常"
         checks = [
             {
                 "id": "stage", "label": "舞台页在线", "ok": online, "critical": True,
@@ -1401,8 +1429,9 @@ class ShowState:
                 "detail": ("%s 持有租约" % lease["actor"]) if lease else "当前无人持有租约",
             },
             {
-                "id": "audio", "label": "现场声音", "ok": not self._audio["muted"], "critical": False,
-                "detail": "已静音" if self._audio["muted"] else "声音输出正常",
+                "id": "audio", "label": "现场声音",
+                "ok": not muted and not speech["degraded"], "critical": False,
+                "detail": audio_detail,
             },
             {
                 "id": "captions", "label": "字幕显示", "ok": bool(self._captions["visible"]),
@@ -1416,7 +1445,8 @@ class ShowState:
             },
         ]
         status = "GO" if all(item["ok"] for item in checks if item["critical"]) else "NO-GO"
-        return {"status": status, "checks": checks, "render": copy.deepcopy(render)}
+        return {"status": status, "checks": checks, "render": copy.deepcopy(render),
+                "speech": copy.deepcopy(speech)}
 
     def preflight(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
@@ -1491,6 +1521,7 @@ class ShowState:
             voice = str(self._display.get("voice") or "")
             theme = self._display.get("voice_theme") or cue_voice.voice_theme(voice)
             render = self._render_health()
+            speech = self._speech_health()
             snapshot = {
                 "revision": self._revision,
                 "updated_at": self._updated_at,
@@ -1527,7 +1558,8 @@ class ShowState:
                 },
                 "lease": lease_view,
                 "render": copy.deepcopy(render),
-                "preflight": self._preflight_data(now, render),
+                "speech": copy.deepcopy(speech),
+                "preflight": self._preflight_data(now, render, speech),
             }
         snapshot["stage"]["mode"] = self._stage_mode(snapshot)
         return snapshot

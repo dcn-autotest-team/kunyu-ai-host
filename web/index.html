@@ -2291,6 +2291,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
                 <span class="stage-actions">
                     <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">未连接</span></span>
                     <span class="monitor-degrade" id="renderDegradeChip" role="status" aria-live="polite" hidden>人物画面不可用 · 仅语音兜底</span>
+                    <span class="monitor-degrade" id="speechDegradeChip" role="status" aria-live="polite" hidden>语音合成失败 · 当前无声</span>
                     <span class="monitor-rec" id="monitorRec" hidden>REC · 00:00</span>
                     <span class="monitor-notice" id="monitorNotice"></span>
                 </span>
@@ -2465,6 +2466,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
         <img class="bigscreen-logo" data-bigscreen-logo="dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
         <span class="bigscreen-live" role="status" aria-live="polite" aria-label="大屏状态：待机"><span class="bigscreen-dot" aria-hidden="true"></span>待机</span>
         <span class="bigscreen-degrade" id="bigscreenRenderDegrade" role="status" aria-live="polite" hidden>人物画面不可用 · 仅语音兜底</span>
+        <span class="bigscreen-degrade" id="bigscreenSpeechDegrade" role="status" aria-live="polite" hidden>语音合成失败 · 当前无声</span>
     </div>
     <div class="bigscreen-main">
         <div class="bigscreen-video-wrap">
@@ -3107,7 +3109,10 @@ function renderStageMediaState() {
     if (live) autoReconnectTries = 0;   // 通道接通但首帧未到，不重置重试预算
     if (live && resumedNoticePending) { resumedNoticePending = false; flashMonitorNotice('已恢复直播'); }
     const degraded = window.__kunyuRenderDegraded === true;
-    const liveLabel = degraded ? '直播中 · 仅语音' : '直播中';
+    const speechDegraded = window.__kunyuSpeechDegraded === true;
+    const liveLabel = speechDegraded
+        ? (degraded ? '直播中 · 画面与语音异常' : '直播中 · 语音异常')
+        : (degraded ? '直播中 · 仅语音' : '直播中');
     const statConn = document.getElementById('statConn');
     if (statConn) {
         statConn.textContent = connState === 'connected' ? (live ? liveLabel : '等待首帧') : (connState === 'connecting' ? '连接中' : '未连接');
@@ -8588,10 +8593,13 @@ window.addEventListener('pageshow', function (event) {
         if (!badge) return;
         const key = BADGE_LABELS[name] ? name : 'standby';
         const degraded = key === 'live' && window.__kunyuRenderDegraded === true;
-        const visualKey = key + (degraded ? ':audio' : '');
+        const speechBroken = key === 'live' && window.__kunyuSpeechDegraded === true;
+        const visualKey = key + (degraded ? ':audio' : '') + (speechBroken ? ':speech' : '');
         if (visualKey === badgeState && badge.querySelector('.bigscreen-dot')) return;
         badgeState = visualKey;
-        const label = degraded ? '直播中 · 仅语音' : BADGE_LABELS[key];
+        const label = speechBroken
+            ? (degraded ? '直播中 · 画面与语音异常' : '直播中 · 语音异常')
+            : degraded ? '直播中 · 仅语音' : BADGE_LABELS[key];
         badge.innerHTML = '<span class="bigscreen-dot" aria-hidden="true"></span>' + label;
         badge.setAttribute('aria-label', '大屏状态：' + label);
         badge.dataset.state = key;
@@ -8932,9 +8940,32 @@ window.addEventListener('pageshow', function (event) {
         });
         if (typeof renderStageMediaState === 'function') renderStageMediaState();
     }
+    function applySpeechDegraded(state) {
+        const chips = [document.getElementById('speechDegradeChip'), document.getElementById('bigscreenSpeechDegrade')];
+        if (window.__kunyuHomeNeutral) {
+            window.__kunyuSpeechDegraded = false;
+            document.body.classList.remove('speech-degraded');
+            chips.forEach(chip => { if (chip) chip.hidden = true; });
+            return;
+        }
+        const speech = state && typeof state.speech === 'object' ? state.speech : null;
+        const degraded = !!(speech && (speech.degraded === true || speech.error));
+        const error = degraded ? String(speech.error || '').trim() : '';
+        const silent = degraded && (/静音/.test(error) || speech.silent === true);
+        window.__kunyuSpeechDegraded = degraded;
+        document.body.classList.toggle('speech-degraded', degraded);
+        chips.forEach(chip => {
+            if (!chip) return;
+            chip.hidden = !degraded;
+            chip.textContent = degraded ? (silent ? '语音只输出静音 · 当前无声' : '语音合成失败 · 当前无声') : '';
+            chip.title = degraded ? ('语音异常：' + (error || '本句未播出音频')) : '';
+        });
+        if (typeof renderStageMediaState === 'function') renderStageMediaState();
+    }
     function apply(state) {
         lastState = state && typeof state === 'object' ? state : null;
         applyRenderDegraded(lastState);
+        applySpeechDegraded(lastState);
         try {
             applyMeetingPhase(state);
         } finally {

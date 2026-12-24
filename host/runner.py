@@ -28,6 +28,15 @@ VOICE_RMS_THRESHOLD = 0.004
 FAILED_START_REASON_MAX = 300
 
 
+def reset_tts_status():
+    """New meeting starts from a clean speech state; a prior failure is stale (#923)."""
+    try:
+        from tts.status import mark_ok
+        mark_ok()
+    except Exception:  # noqa: BLE001 - cleanup must never block a meeting start
+        pass
+
+
 def close_failed_start_minutes(brain, error, *, reason="start_failed"):
     """Close the meeting row that MinutesEngine registered before audio came up.
 
@@ -148,6 +157,7 @@ class HostRunner:
                 self._start_input(mode, wav_path, device, defer_wav=(mode == "wav"),
                                   capture=capture)
                 if not restored:
+                    reset_tts_status()
                     brain.start()
             except Exception as exc:
                 # 收音没起来就不留一个空 brain，也不把这一场留在“进行中”（#600）。
@@ -201,6 +211,7 @@ class HostRunner:
             self.started_at = time.time()
             try:
                 self._start_input("loopback", capture="none")
+                reset_tts_status()
                 brain.start(opening_guard=opening_guard)
             except BaseException:
                 # Disarm the new dispatch guard before any cleanup. Never call
@@ -665,6 +676,7 @@ class HostRunner:
             "source_error": getattr(source, "error", None),
             "error": self.error,
             "tts_error": tts_error,
+            "tts_degraded": bool(tts_error),
             # 没有 brain 时不能把通用启动错误（如 ASR 不可达）冒名成「问答异常」。
             "llm_error": (brain or {}).get("error") if brain else None,
             "render_audio_only": render_audio_only,
