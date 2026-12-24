@@ -5630,8 +5630,9 @@ async function entryTakeover(){
         status('上一场还没有保存可沿用的环节。', 'error');
         return;
       }
-      // 会名只保存在本机，必须按刚读到的源节目单查，不能借用当前会名或环节标题。
-      const title = window.KunyuRehearsalPlan?.titleFor?.(rundownId) || '';
+      // 按刚读到的源节目单查会名：本机记忆优先，换机/清缓存时用记录里保存的 title。
+      const title = String(window.KunyuRehearsalPlan?.titleFor?.(rundownId) || record?.title || '')
+        .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
       const updated = typeof record.updated_at === 'string' ? new Date(record.updated_at) : null;
       const saved = updated && Number.isFinite(updated.getTime())
         ? '节目单更新于 ' + updated.toLocaleString('zh-CN', {

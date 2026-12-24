@@ -131,7 +131,8 @@
     }
 
 
-    /* 会名只随本机 rundown 记忆（不写服务端节目单，见 rehearsal-plan-client）：换人换机不冒充同一场。
+    /* 会名随 rundown 身份：本机键优先；#926 起服务端记录也带可选的 title，换机/清缓存后
+       由 rehearsal-plan-client 的镜像提供；换人换机不冒充同一场。
        #711：只认当前 rundown 自己的键；没有就不显示，绝不回退到上一场交接的标题或 kickoff 草稿桶。
        #715：localStorage 不可用（隐私/配额）时，读同标签页交接留下的 rundown 专属 sessionStorage 键；
        键里带 rundown id，因此另一场即使还有旧键也不会被借用。 */
@@ -357,6 +358,7 @@
                     serverVersion = Number(record.version) || 0;
                     syncPresenter();
                     rememberRundown(pageRundown);
+                    showMeetingTitle();
                 }
                 desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(initialCues));
                 window.KunyuMeetingFlow?.refreshPlan?.();

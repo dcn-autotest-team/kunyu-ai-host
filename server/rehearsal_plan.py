@@ -2,8 +2,10 @@
 
 存储 ``meeting_host/rehearsal/<rundown_id>.json``（``KUNYU_REHEARSAL_ROOT`` 可覆盖，
 测试用临时目录）。记录结构 ``{rundown_id, meeting_key, actor, version, plan,
-updated_at, updated_by}``；``meeting_key`` 为空表示纯彩排，客户端给了 event/instance
-关联键时 GET 只返回同键记录，避免跨会议串台。
+updated_at, updated_by}``，并可带可选的顶层 ``title``（会议名称，供主页已保存节目单
+列表显示；不与 plan 摘要/plan_sha256 混在一起）；``meeting_key`` 为空表示纯彩排，
+客户端给了 event/instance 关联键时 GET 只返回同键记录，避免跨会议串台。列表摘要会
+合并标题与节目单内容都相同的重复交接副本（保留最新），但同标题不同内容仍分别列出。
 
 写入：同目录临时文件 + fsync + ``os.replace``（0o600），同一 rundown 的
 「读版本-比较-写」由 ``asyncio.Lock`` 串行化；并发版本冲突返回 409。
@@ -22,6 +24,7 @@ PUT 覆盖同一个文件（无历史附件、无审计库）；version 只是�
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -38,6 +41,7 @@ ROUNDOWN_ID_RE = re.compile(r"[A-Za-z0-9._:-]{1,64}\Z")
 MAX_RUNDOWN_ID_LEN = 64
 MAX_ACTOR_LEN = 64
 MAX_MEETING_KEY_LEN = 128
+MAX_TITLE_LEN = 80
 MAX_PLAN_BYTES = 512 * 1024
 DEFAULT_ROOT = "meeting_host/rehearsal"
 ROUTE = "/api/show/rehearsal-plan"
@@ -83,6 +87,32 @@ def valid_actor(value: Any) -> bool:
         return False
     actor = value.strip()
     return 0 < len(actor) <= MAX_ACTOR_LEN and all(ch.isprintable() for ch in actor)
+
+
+def clean_title(value: Any) -> Optional[str]:
+    """Optional display title for the saved plan list; None means not provided."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("title must be text")
+    title = value.strip()
+    if len(title) > MAX_TITLE_LEN or any(not ch.isprintable() for ch in title):
+        raise ValueError("title is too long or not printable")
+    return title
+
+
+def _plan_fingerprint(plan: Any) -> str:
+    """Stable content fingerprint for collapsing repeated handoff copies."""
+    if not isinstance(plan, dict):
+        return ""
+    portable = {key: value for key, value in plan.items()
+                if key not in ("stage_host", "stage_presenter")}
+    try:
+        raw = json.dumps(portable, sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":"))
+    except (TypeError, ValueError):
+        raw = repr(portable)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _iso(clock) -> str:
@@ -220,39 +250,59 @@ class RehearsalPlanStore:
             cues = plan.get("cues") if isinstance(plan.get("cues"), list) else []
             notes = plan.get("notes") if isinstance(plan.get("notes"), dict) else {}
             first = cues[0] if cues and isinstance(cues[0], dict) else {}
-            title = str(notes.get("title") or notes.get("theme") or record.get("title") or
-                        first.get("title") or "").strip()[:80]
+            saved_title = str(record.get("title") or "").strip()[:MAX_TITLE_LEN]
+            notes_title = str(notes.get("title") or notes.get("theme") or "").strip()[:MAX_TITLE_LEN]
+            title = saved_title or notes_title or str(first.get("title") or "").strip()[:80]
             items.append((
                 (str(record.get("updated_at") or ""), float(mtime)),
+                _plan_fingerprint(plan),
                 {
                     "rundown_id": rid,
                     "version": record.get("version"),
                     "updated_at": record.get("updated_at"),
                     "meeting_key": record.get("meeting_key") or "",
                     "title": title,
+                    "has_title": bool(saved_title),
                     "cue_count": len(cues),
                     "first_cue": str(first.get("title") or "").strip()[:80],
                 },
             ))
         items.sort(key=lambda item: item[0], reverse=True)
-        return [entry for _, entry in items[:max(1, min(int(limit or 20), 50))]]
+        # 同一会议内容的重复交接（新标签页/重新打开 kickoff 常生成新 rundown id）
+        # 只保留最新一条：标题与节目单内容都相同才合并；同标题不同内容仍各自保留。
+        selected = []
+        seen = set()
+        limit_n = max(1, min(int(limit or 20), 50))
+        for _, fingerprint, entry in items:
+            key = (str(entry.get("meeting_key") or ""), entry["title"], fingerprint)
+            if key in seen:
+                continue
+            seen.add(key)
+            selected.append(entry)
+            if len(selected) >= limit_n:
+                break
+        return selected
 
     async def list_recent(self, limit: int = 20) -> List[Dict[str, Any]]:
         async with self._lock:
             return await asyncio.to_thread(self._list_sync, limit)
 
     async def save(self, *, rundown_id: str, meeting_key: str, actor: str,
-                   version: int, plan: Dict[str, Any]) -> Dict[str, Any]:
+                   version: int, plan: Dict[str, Any],
+                   title: Optional[str] = None) -> Dict[str, Any]:
         """CAS on version; returns the new record or raises PlanConflict/PlanCorrupt."""
         async with self._lock:
             current = await asyncio.to_thread(self._load_sync, rundown_id)
+            existing_title = str(current.get("title") or "") if current else ""
+            next_title = existing_title if title is None else title
             next_version = (int(current.get("version") or 0) + 1) if current else 1
             if version != (current.get("version") if current else 0):
                 # 同一会议、同一份内容的重发（双窗口 pagehide 兜底、重复点击）不是冲突：
                 # 没有任何信息会丢，按幂等接受，返回服务端当前版本且不写盘。
                 if (current
                         and str(current.get("meeting_key") or "") == str(meeting_key or "")
-                        and _same_plan(current.get("plan"), plan)):
+                        and _same_plan(current.get("plan"), plan)
+                        and existing_title == next_title):
                     return {**current, "idempotent": True}
                 raise PlanConflict(current)
             record = {
@@ -264,6 +314,8 @@ class RehearsalPlanStore:
                 "updated_at": _iso(self._clock),
                 "updated_by": actor,
             }
+            if next_title:
+                record["title"] = next_title
             await asyncio.to_thread(self._write_sync, rundown_id, record)
         return record
 
@@ -380,6 +432,11 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
         if not valid_meeting_key(meeting_key):
             return _bad_request("meeting_key 不合法（不超过 128 个非空白字符）。")
 
+        try:
+            title = clean_title(body.get("title")) if "title" in body else None
+        except ValueError:
+            return _bad_request("title 必须是不超过 80 个字符的可打印文本。")
+
         actor = body.get("actor")
         if not valid_actor(actor):
             return _bad_request("actor 缺失或超过 64 个字符。")
@@ -400,7 +457,7 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
 
         try:
             record = await store.save(rundown_id=rundown_id, meeting_key=meeting_key,
-                                      actor=actor, version=version, plan=plan)
+                                      actor=actor, version=version, plan=plan, title=title)
         except PlanConflict as conflict:
             current = conflict.current
             logger.info("[REHEARSAL] plan conflict rundown=%s client=%s current=%s",
