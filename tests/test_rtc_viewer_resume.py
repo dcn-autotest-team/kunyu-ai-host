@@ -54,7 +54,7 @@ class ViewerResumeTest(unittest.IsolatedAsyncioTestCase):
         await self.http.start_server()
         self.addAsyncCleanup(self.http.close)
 
-    async def _offer(self, viewer_id=None, resume=None):
+    async def _offer(self, viewer_id=None, resume=None, role=None):
         client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.addAsyncCleanup(client.close)
         client.addTransceiver("audio", direction="recvonly")
@@ -65,6 +65,8 @@ class ViewerResumeTest(unittest.IsolatedAsyncioTestCase):
             body["viewer_id"] = viewer_id
         if resume:
             body["resume"] = resume
+        if role:
+            body["role"] = role
         async with self.http.post("/offer", json=body) as resp:
             answer = await resp.json()
         await client.setRemoteDescription(
@@ -121,6 +123,24 @@ class ViewerResumeTest(unittest.IsolatedAsyncioTestCase):
             "instance": ans_a2.get("viewer_instance")})
         self.assertEqual((await r.json()).get("detached"), 1)
         self.assertEqual(len(self.rtc.pcs_by_session[sid]), 1)
+
+    async def test_new_stage_takeover_owns_audio_over_standby_stage(self):
+        old_stage, ans_old = await self._offer(viewer_id="stage-a", role="stage")
+        self.assertTrue(ans_old.get("audio_owner"))
+        new_stage, ans_new = await self._offer(viewer_id="stage-b", role="stage")
+        self.assertEqual(ans_new.get("sessionid"), ans_old.get("sessionid"))
+        self.assertTrue(ans_new.get("audio_owner"))
+        sid = ans_old["sessionid"]
+        self.assertTrue(await self._wait_connected(old_stage))
+        self.assertTrue(await self._wait_connected(new_stage))
+        pcs = self.rtc.pcs_by_session[sid]
+        self.assertEqual(len(pcs), 2)
+        owner = self.rtc._audio_owner_pc(sid)
+        self.assertEqual(self.rtc._viewer_ids.get(owner), "stage-b")
+        old_pc = next(pc for pc in pcs if self.rtc._viewer_ids.get(pc) == "stage-a")
+        self.assertEqual(self.rtc._viewer_roles.get(old_pc), "viewer")
+        # The standby page keeps its media connection, just no longer owns sound.
+        self.assertEqual(old_stage.connectionState, "connected")
 
     async def test_viewer_leave_hands_audio_to_remaining_viewer(self):
         a, ans_a = await self._offer(viewer_id="viewer-a")

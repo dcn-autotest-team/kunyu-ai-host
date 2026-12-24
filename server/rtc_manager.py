@@ -340,6 +340,18 @@ class RTCManager:
         pc.addTrack(relay.subscribe(player.audio, buffered=latest))
         pc.addTrack(relay.subscribe(player.video, buffered=latest))
 
+    def _demote_other_stage_peers(self, sessionid, keep):
+        """A new primary stage takes audio from a standby stage page.
+
+        A page that yielded stage control keeps its media connection alive so
+        its picture stays readable. That old pc must no longer rank as the
+        stage audio owner, otherwise the new visible stage joins muted
+        (audio_owner=false) and cannot open a meeting until the old page closes.
+        """
+        for pc in list(self.pcs_by_session.get(sessionid) or ()):
+            if pc is not keep and self._viewer_roles.get(pc) == "stage":
+                self._viewer_roles[pc] = "viewer"
+
     def _audio_owner_pc(self, sessionid):
         """节目里唯一该出声的观众：stage 优先，其次 host，再其次首个 viewer。"""
         pcs = list(self.pcs_by_session.get(sessionid) or ())
@@ -777,6 +789,8 @@ class RTCManager:
                 await self.close_session(sessionid)
             raise
         if browser:
+            if role == "stage":
+                self._demote_other_stage_peers(sessionid, pc)
             # 新观众加入可能改变 audio_owner（例如 stage 后加入，原 host 要静音）。
             self._notify_viewer_state(sessionid)
         return pc, sessionid
@@ -810,6 +824,7 @@ class RTCManager:
             peer.emit("datachannel", peer.channel)
             await peer.wait_for_complete()
             peer.emit("connectionstatechange")
+            self._demote_other_stage_peers(sid, peer)
             self._notify_viewer_state(sid)
             return sid, dict(self._viewer_state(sid, peer), sessionid=sid,
                              viewer_instance=self._viewer_instances[peer],
