@@ -168,26 +168,34 @@
         html[data-theme="light"] .stage-foot-brand,
         html[data-theme="light"] .stage-foot-hint { color: #5F6673 !important; }
         .stage-foot-brand { color: var(--kt-text-4); letter-spacing: .08em; }
-        .stage-foot-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .stage-foot-hint {
+            display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+            min-height: 44px; padding: 0 6px;
+            border: 0; border-radius: 8px; background: transparent;
+            color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer;
+        }
+        .stage-foot-hint:hover { color: var(--kt-text-2); text-decoration: underline; text-underline-offset: 3px; }
+        .stage-foot-hint:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; }
         .stage-foot-hint .icon { width: 12px; height: 12px; opacity: .8; }
 
         /* 手机竖屏的会议主线入口（≤640 才显示）：把待机页下半屏的空白换成真入口（#356）。 */
         .home-steps { display: none; }
+        /* 会议纪要是次级入口：透明文字链接，把视觉重心留给「开始会议」。 */
         .home-step {
-            display: flex; align-items: center; gap: 11px;
-            min-height: 56px; padding: 10px 14px;
-            border: 1px solid var(--kt-border); border-radius: 12px;
-            background: var(--kt-surface-solid); color: var(--kt-text-1);
-            transition: border-color .15s ease, background .15s ease;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            min-height: 44px; padding: 6px 10px;
+            border: 0; border-radius: 10px;
+            background: transparent; color: var(--kt-text-2);
+            transition: color .15s ease, background .15s ease;
         }
-        .home-step:hover { border-color: var(--kt-red-line); background: var(--kt-red-soft); }
+        .home-step:hover { background: var(--kt-hover-bg); color: var(--kt-text-1); }
         .home-step:focus-visible { outline: 2px solid var(--kt-red-bright); outline-offset: 2px; }
         .home-step-no {
             flex: none; font-size: 12px; font-weight: 650; letter-spacing: .08em;
             color: var(--kt-red-ink); font-variant-numeric: tabular-nums;
         }
-        .home-step-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
-        .home-step-copy b { font-size: 14px; font-weight: 600; line-height: 1.3; }
+        .home-step-copy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
+        .home-step-copy b { font-size: 13px; font-weight: 500; line-height: 1.3; }
         .home-step-copy small { font-size: 12px; line-height: 1.35; color: var(--kt-text-3); }
         .home-step::after { content: "→"; flex: none; color: var(--kt-text-3); }
         .home-start-btn {
@@ -1299,6 +1307,9 @@
             letter-spacing: .004em; word-break: break-word;
         }
         .cd-text mark { background: #FDE68A; color: #3F2E00; padding: 0 2px; border-radius: 3px; }
+        /* 同一位发言人的连续分段按段换行，长发言不再挤成一整块。 */
+        .cd-seg { display: block; }
+        .cd-seg + .cd-seg { margin-top: 5px; }
         .cd-item.is-live { position: relative; background: linear-gradient(90deg, var(--kt-red-soft), transparent 74%); }
         .cd-item.is-live::before {
             content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 2px;
@@ -1500,12 +1511,27 @@
             .header-inner { flex-wrap: nowrap; gap: 6px; padding: 8px 14px; }
             .site-header .brand img[data-brand-theme] { max-width: 88px; }
             #homeVoiceStart { font-size: 12px; padding-inline: 10px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            /* 未开通语音对话时把长状态文案收成 44×44 静音麦克风图标（完整文案仍在 DOM 供读屏），
+               窄屏顶栏不再被一枚大号状态标签占满。 */
+            html[data-theme] .site-header #homeVoiceStart[data-state="denied"] {
+                display: inline-flex; align-items: center; justify-content: center;
+                width: 44px; min-width: 44px; padding: 0; gap: 0;
+                font-size: 0; line-height: 0; color: var(--kt-text-3);
+            }
+            html[data-theme="light"] .site-header #homeVoiceStart[data-state="denied"] { color: #52525B; }
+            html[data-theme] .site-header #homeVoiceStart[data-state="denied"]::before {
+                content: ""; width: 18px; height: 18px; flex: none; background: currentColor;
+                -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='3' width='6' height='10' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 11 5M19 11a7 7 0 0 1-1 3.8M12 18v3m-3 0h6M4 4l16 16'/%3E%3C/svg%3E") center / contain no-repeat;
+                mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='3' width='6' height='10' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 11 5M19 11a7 7 0 0 1-1 3.8M12 18v3m-3 0h6M4 4l16 16'/%3E%3C/svg%3E") center / contain no-repeat;
+            }
             /* 触摸屏没有键盘快捷键，把这一格让给主题切换与新手引导，顶部才排得下一行。 */
             #kunyuCmdTrigger { display: none; }
             .home-steps { display: grid; gap: 8px; }
         }
         @media (max-width: 430px) {
             .header-inner { gap: 4px; padding: 8px 10px; }
+            /* 语音入口收成图标后腾出了空间，给品牌标和其余按钮补回呼吸感。 */
+            .header-inner:has(#homeVoiceStart[data-state="denied"]) { gap: 8px; padding: 8px 12px; }
             .site-header .brand img[data-brand-theme] { max-width: 64px; }
             #homeVoiceStart { font-size: 12px; padding-inline: 8px; }
             /* 顶部控件排成一行后，管理工作台菜单不能再按触发器右缘对齐（320 会顶出屏幕左边），
@@ -2234,7 +2260,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
 
     <footer class="stage-foot">
         <span class="stage-foot-brand">神州鲲泰 · 智算神州 鲲泰领航</span>
-        <span class="stage-foot-hint"><svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>点击左上角品牌标识进入大屏模式</span>
+        <button type="button" class="stage-foot-hint" id="homeBigScreenBtn" onclick="enterBigScreen()" aria-label="打开大屏模式" title="打开大屏模式"><svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>大屏模式</button>
     </footer>
 
 </main>
@@ -6363,7 +6389,9 @@ function refreshCaptionChips() {
         counts.set(e.speaker, counts.get(e.speaker) + 1);
     });
     if (_capSpeakerFilter && !counts.has(_capSpeakerFilter)) _capSpeakerFilter = '';
-    box.hidden = !_capHistory.length;
+    // 只有一位发言人时「全部 / 小泰」是重复信息，筛选条等出现第二位发言人再显示。
+    if (names.length < 2) _capSpeakerFilter = '';
+    box.hidden = names.length < 2;
     const old = new Map(Array.from(box.children, chip => [chip.dataset.speaker, chip]));
     const ordered = [];
 
@@ -6511,8 +6539,13 @@ function patchCaptionTurn(view, turn, query, live) {
         || !turn.entries.every((e, i) => e === view.entries[i])) {
         view.entries = turn.entries;
         view.query = query;
-        if (query) view.body.replaceChildren();
-        appendHighlighted(view.body, joinCaptionTexts(view.entries), query);
+        view.body.replaceChildren();
+        for (const entry of view.entries) {
+            const seg = document.createElement('span');
+            seg.className = 'cd-seg';
+            appendHighlighted(seg, String(entry.text || ''), query);
+            view.body.append(seg);
+        }
     }
     if (live && !view.liveTag) {
         const tag = document.createElement('span');

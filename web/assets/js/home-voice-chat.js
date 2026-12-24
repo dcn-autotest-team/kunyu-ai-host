@@ -142,6 +142,8 @@
     entry.disabled = denied || entryBusy;
     entry.textContent = entryBusy ? '正在连接…' : denied ? '语音对话暂未开通' : '和 AI 对话';
     entry.title = denied ? '这台设备暂时没有开通语音对话' : entryBusy ? '正在确认语音对话是否可用' : '';
+    // 窄屏 CSS 依据状态把未开通态收成图标；文字仍是上面的完整文案。
+    entry.dataset.state = denied ? 'denied' : entryBusy ? 'busy' : availability === 'yes' ? 'ready' : 'checking';
   }
   function notify(message) {
     if (!notice) return;
