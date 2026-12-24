@@ -1,6 +1,8 @@
 """TTS line tiers, streaming-playback gate and live-activity tests (2026-12-23)."""
 from __future__ import annotations
 
+import os
+
 import threading
 import time
 import unittest
@@ -50,6 +52,24 @@ class TierAndStrategyTest(unittest.TestCase):
             line_policy.select_build_strategy(
                 text, audio_only=True, stream_render=True, split_workers=0),
             "direct")
+
+    def test_use_live_stream_boundary(self):
+        self.assertFalse(line_policy.use_live_stream("短" * 40))
+        self.assertTrue(line_policy.use_live_stream("长" * 41))
+        self.assertTrue(line_policy.use_live_stream("长" * 310))
+        self.assertFalse(line_policy.use_live_stream(""))
+
+    def test_live_stream_first_sound_estimate(self):
+        self.assertGreaterEqual(
+            line_policy.live_stream_first_sound_seconds(), 2.5)
+
+    def test_long_line_prebuffer_extra_and_max_chars(self):
+        from tts import omnitts
+        self.assertEqual(omnitts.long_stream_prebuffer_extra("短" * 40), 0.0)
+        self.assertAlmostEqual(
+            omnitts.long_stream_prebuffer_extra("长" * 41),
+            omnitts.LONG_STREAM_PREBUFFER_EXTRA_SEC)
+        self.assertGreaterEqual(omnitts.MAX_INPUT_CHARS, 800)
 
 
 class EstimateTest(unittest.TestCase):
@@ -159,6 +179,75 @@ class LiveActivityTest(unittest.TestCase):
             t0 = time.perf_counter()
             self.assertFalse(activity.wait_for_live_idle(cancel_event=cancel))
             self.assertLess(time.perf_counter() - t0, 0.5)
+
+
+class SlowSupplyFallbackTest(unittest.TestCase):
+    def test_projected_underrun_uses_remaining_deficit(self):
+        from tts import omnitts
+        self.assertTrue(omnitts.projected_underrun(
+            0.53, produced_sec=3.0, expected_sec=63.0, buffer_sec=3.52))
+        self.assertFalse(omnitts.projected_underrun(
+            1.35, produced_sec=3.0, expected_sec=63.0, buffer_sec=3.52))
+        self.assertFalse(omnitts.projected_underrun(
+            0.53, produced_sec=4.0, expected_sec=6.2, buffer_sec=3.52))
+
+    def test_slow_stream_degrades_before_first_sound(self):
+        from unittest import mock
+        from tts import omnitts
+        from tests.test_omnitts_buffer import TimedResponse, _make, _pcm, _ramp
+
+        tts, parent, calls = _make(prebuffer_sec=1.5)
+        samples = _ramp(16000)  # 1.0 s @16k per chunk, 1.5 s apart => ~0.67x
+        res = TimedResponse([_pcm(samples), _pcm(samples)], delay=1.5)
+        with mock.patch("tts.omnitts.requests.post", return_value=res), \
+                mock.patch.object(omnitts, "RENDER_LEAD_SEC", 0.0), \
+                mock.patch.object(omnitts.voice_switch, "get_gate") as get_gate:
+            get_gate.return_value.allow.return_value = True
+            tts.txt_to_audio(("长" * 310, {}))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "长" * 310)
+        # 首声前降级：主链不能留下孤立 start/end 或已送帧。
+        self.assertEqual(parent.frames, [])
+        self.assertTrue(res.closed)
+
+    def test_slow_stream_prefers_zipvoice_before_cloud_gate(self):
+        from unittest import mock
+        from tts import omnitts, zipvoice
+        from tests.test_omnitts_buffer import TimedResponse, _make, _pcm, _ramp
+
+        tts, parent, calls = _make(prebuffer_sec=1.5)
+        samples = _ramp(16000)
+        res = TimedResponse([_pcm(samples), _pcm(samples)], delay=1.5)
+        with mock.patch("tts.omnitts.requests.post", return_value=res), \
+                mock.patch.object(omnitts, "RENDER_LEAD_SEC", 0.0), \
+                mock.patch.dict(os.environ, {"KUNYU_TTS_ZIPVOICE_URL": "http://zv.invalid"}), \
+                mock.patch.object(zipvoice, "speak", return_value="done") as speak, \
+                mock.patch.object(omnitts.voice_switch, "get_gate") as get_gate:
+            tts.txt_to_audio(("长" * 310, {}))
+        speak.assert_called_once()
+        self.assertEqual(speak.call_args.args[1][0], "长" * 310)
+        # 同声线 ZipVoice 成功后不再走改音色的云端兜底。
+        self.assertEqual(calls, [])
+        get_gate.assert_not_called()
+
+    def test_zipvoice_unavailable_still_falls_back_to_cloud(self):
+        from unittest import mock
+        from tts import omnitts, zipvoice
+        from tests.test_omnitts_buffer import TimedResponse, _make, _pcm, _ramp
+
+        tts, parent, calls = _make(prebuffer_sec=1.5)
+        samples = _ramp(16000)
+        res = TimedResponse([_pcm(samples), _pcm(samples)], delay=1.5)
+        with mock.patch("tts.omnitts.requests.post", return_value=res), \
+                mock.patch.object(omnitts, "RENDER_LEAD_SEC", 0.0), \
+                mock.patch.dict(os.environ, {"KUNYU_TTS_ZIPVOICE_URL": "http://zv.invalid"}), \
+                mock.patch.object(zipvoice, "speak", return_value="unavailable"), \
+                mock.patch.object(omnitts.voice_switch, "get_gate") as get_gate:
+            get_gate.return_value.allow.return_value = True
+            tts.txt_to_audio(("长" * 310, {}))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "长" * 310)
+        self.assertEqual(parent.frames, [])
 
 
 if __name__ == "__main__":

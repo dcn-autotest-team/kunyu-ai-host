@@ -85,7 +85,14 @@ try:
 except (TypeError, ValueError):
     SLOW_VOICE_PREBUFFER_SEC = 2.5
 # 文本上限（字符）：超过则不做整句缓冲（内存/首声等待都不可控），退回流式。
-MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
+# 300-500 字固定台词也要走缓冲+自适应供给保护（2026-12-23，长句边播边生成）。
+MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "800") or 800))
+# 长句基础预缓冲额外余量：留出 1.5-3.3s 的块间抖动（实测长句最大 1.5s，
+# 并发负载下 3.3s），首声只多等约 0.5s，换取整段 0 空档；>40 字与
+# line_policy.use_live_stream 同边界。
+LONG_STREAM_MIN_CHARS = max(1, int(os.getenv("OMNI_TTS_LONG_MIN_CHARS", "41") or 41))
+LONG_STREAM_PREBUFFER_EXTRA_SEC = max(0.0, float(
+    os.getenv("OMNI_TTS_LONG_PREBUFFER_EXTRA_SEC", "0.8") or 0.8))
 
 # ── 自适应预缓冲（负载/TTS 变慢时不欠载）────────────────────────
 # 固定预缓冲只能覆盖固定长度的空档：线上实测供给率会掉到 0.55–0.98x
@@ -111,6 +118,38 @@ ADAPTIVE_SLOW_RATE = max(0.0, float(
 # 在基础预缓冲之上再加这段 lead；0 = 关（旧行为）。
 RENDER_LEAD_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_RENDER_LEAD_SEC", "0") or 0))
+# 慢供给降级：首声前实测供给低于实时且预计会欠载时，不继续硬播，转既有
+# 兜底链（Kuntai/SenseTime/Edge，换音色仍受 voice_switch gate 约束）。
+SLOW_FALLBACK_ENABLED = os.getenv(
+    "OMNI_TTS_SLOW_FALLBACK", "1").strip().lower() not in ("", "0", "false", "off", "no")
+SLOW_FALLBACK_RATE = max(0.0, float(
+    os.getenv("OMNI_TTS_SLOW_FALLBACK_RATE", "1.0") or 1.0))
+SLOW_FALLBACK_MARGIN = max(0.0, float(
+    os.getenv("OMNI_TTS_SLOW_FALLBACK_MARGIN", "1.0") or 1.0))
+
+
+class SlowSupplyFallback(RuntimeError):
+    """8002 首声前供给低于实时且预计欠载，交由外层降级。"""
+
+
+def projected_underrun(rate, produced_sec: float, expected_sec: float,
+                       buffer_sec: float, margin: float = 1.0) -> bool:
+    """供给侧预测：慢于实时且剩余音频缺口超过当前预缓冲。"""
+    try:
+        rate = float(rate) if rate is not None else None
+    except (TypeError, ValueError):
+        return False
+    if rate is None or rate >= SLOW_FALLBACK_RATE:
+        return False
+    remaining = max(0.0, float(expected_sec or 0.0) - float(produced_sec or 0.0))
+    need = remaining * max(0.0, 1.0 - rate) / max(rate, 1e-6)
+    return need > max(0.0, float(buffer_sec or 0.0)) * max(0.0, float(margin))
+
+
+def long_stream_prebuffer_extra(text: str) -> float:
+    """Extra base pre-buffer (seconds) for long fixed lines."""
+    return (LONG_STREAM_PREBUFFER_EXTRA_SEC
+            if len(text or "") >= LONG_STREAM_MIN_CHARS else 0.0)
 
 # ── 单句失控生成保护 ─────────────────────────────────────────────
 # Qwen3-TTS 偶发退化：一句十几字的文本会连续生成数分钟音频。2026-12-08 现场
@@ -402,6 +441,7 @@ class OmniTTS(BaseTTS):
         self._omni_spoke = False
         self._omni_peak = 0.0
         self._omni_zero_blocks = 0
+        slow_fallback = None
         try:
             self.stream_tts(
                 self._synthesize(
@@ -414,6 +454,11 @@ class OmniTTS(BaseTTS):
                 ),
                 msg,
             )
+        except SlowSupplyFallback as exc:
+            slow_fallback = str(exc)
+            self._omni_failed = True
+            logger.warning("OmniTTS slow supply (%s); degrading before first sound",
+                           slow_fallback)
         except Exception:
             # 解码/下游异常也要进兜底判定，不能把整句静音吞掉。
             # 但网络层异常已经在 _synthesize 里被捕获置 _omni_failed，
@@ -448,6 +493,37 @@ class OmniTTS(BaseTTS):
                 # 一帧未送且没失败：首声前被插话/换会话打断。不是静音故障，
                 # 不报错、不冷却兜底（否则后续句会被错误降级）。
                 logger.info("OmniTTS interrupted before first sound; nothing played")
+            return
+        if slow_fallback is not None:
+            if self.state != State.RUNNING:
+                return
+            if self._omni_spoke:
+                return
+            # 先试本地 ZipVoice sidecar：同声线克隆、不触发换音色闸门；
+            # 只有它首帧前不可用才继续走云端兜底（换音色需门禁）。
+            from tts import zipvoice
+            if zipvoice.sidecar_url():
+                outcome = zipvoice.speak(
+                    self.parent, msg,
+                    state_ok=lambda: self.state == State.RUNNING,
+                    chunk=self.chunk, sample_rate=16000,
+                )
+                if outcome in ("done", "partial"):
+                    self._omni_spoke = True
+                    if outcome == "done":
+                        tts_status.mark_ok()
+                    else:
+                        tts_status.mark_error(
+                            "8002 供给低于实时（%s），ZipVoice 兜底中途失败"
+                            % slow_fallback)
+                    logger.warning(
+                        "OmniTTS slow supply (%s); served by ZipVoice (%s)",
+                        slow_fallback, outcome)
+                    return
+                if outcome == "interrupted" or self.state != State.RUNNING:
+                    return
+            tts_status.mark_error("8002 供给低于实时（%s），已触发降级" % slow_fallback)
+            self._use_fallback(msg)
             return
         # 服务失败后冷却 60s，期间不再让每句都付一次超时。
         self._omni_down_until = time.time() + FAILOVER_COOLDOWN
@@ -825,7 +901,8 @@ class OmniTTS(BaseTTS):
         # 长自定义句（尤其自定义开场）必须等首块后的真实供给率样本再决定
         # 预缓冲大小；否则首包突发会让基础阈值先触发，随后慢供给导致句内卡顿。
         line_kind = str((textevent or {}).get("kind") or "")
-        long_line = mode == "buffered" and (len(text) >= 60 or line_kind in ("opening", "closing"))
+        long_line = mode == "buffered" and (
+            len(text) >= 60 or line_kind in ("opening", "closing"))
         writer = _FrameWriter(self, caption_text(text, textevent), textevent, t0, mode)
         buf: list[np.ndarray] | None = [] if mode == "buffered" else None
         buffered_samples = 0
@@ -840,6 +917,8 @@ class OmniTTS(BaseTTS):
         base_prebuffer = effective_prebuffer
         if prebuffer_samples and RENDER_LEAD_SEC > 0:
             base_prebuffer = effective_prebuffer + RENDER_LEAD_SEC
+        if prebuffer_samples:
+            base_prebuffer += long_stream_prebuffer_extra(text)
         target_samples = (int(base_prebuffer * 16000)
                           if prebuffer_samples else 0)
         expected_sec = min(120.0, ADAPTIVE_EXPECT_SEC_PER_CHAR * max(1, len(text)) + 0.6)
@@ -918,6 +997,18 @@ class OmniTTS(BaseTTS):
                         target_sec = adaptive_prebuffer_target(
                             base_prebuffer, rate_est, produced_sec, expected_sec)
                         target_samples = int(target_sec * 16000)
+                        if (SLOW_FALLBACK_ENABLED and buf is not None
+                                and writer.first_at is None
+                                and projected_underrun(
+                                    rate_est, produced_sec,
+                                    min(expected_sec,
+                                        0.22 * max(1, len(text)) + 1.0),
+                                    base_prebuffer, SLOW_FALLBACK_MARGIN)):
+                            logger.warning(
+                                "OmniTTS slow supply %.2fx before first sound "
+                                "(produced=%.2fs, buffer=%.2fs); fallback",
+                                rate_est, produced_sec, base_prebuffer)
+                            raise SlowSupplyFallback("%.2fx" % rate_est)
                     # Start the first picture as soon as the first cut is available,
                     # before the prebuffer flush.  The flush can otherwise win the
                     # race and the preview is never called.
@@ -951,6 +1042,17 @@ class OmniTTS(BaseTTS):
                         flush_buffer("wait")
                     continue
                 writer.write(block)
+        except SlowSupplyFallback:
+            buf = None
+            if writer.started:
+                writer.finish()
+                log_done(" (slow supply)")
+                return
+            try:
+                audio_stream.close()
+            except Exception:
+                pass
+            raise
         except Exception:
             # 解码/生成器异常：已出声就不整句重播，剩下的缓冲先补出去再结束；
             # 首声前失败则丢弃缓冲，交给上层既有兜底（此时没有已说过的音频）。
