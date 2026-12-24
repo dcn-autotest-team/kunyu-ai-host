@@ -227,6 +227,11 @@ class Show:
             return await reply(dict(supported=True, ready=ready and not self.voice_reason,reason=self.voice_reason,expected_revision=self.rev,capture=['none'],
                 start_token='test-closed-path',attempt_id='test-review',
                 **({'opening_receiver':receiver} if receiver else {})))
+        if key == 'index.html' and 'director_monitor=1' in (url.query or '') and 'role=viewer' in (url.query or ''):
+            # Console live mirror: minimal same-origin viewer document; posts ready like the real monitor.
+            html = ("<!doctype html><meta charset='utf-8'><body data-monitor-stub='1'>"
+                    "<script>parent.postMessage({source:'kunyu-monitor',type:'ready'},location.origin)</script></body>")
+            return await route.fulfill(status=200, content_type='text/html; charset=utf-8', body=html)
         if key.startswith('api/'):
             state = self.state()
             meeting = state['meeting']

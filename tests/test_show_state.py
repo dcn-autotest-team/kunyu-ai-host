@@ -779,6 +779,18 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(err.exception.code,"safety_hold")
         self.assertTrue(self.state.snapshot()["audio"]["muted"])
 
+    async def test_stage_bigscreen_is_reported_and_reset_per_stage_page(self):
+        self.state.update_stage_hello({"page": "index.html"})
+        self.assertIsNone(self.state.snapshot()["stage"]["bigscreen"])
+        self.state.update_stage_status({"bigscreen": True})
+        self.assertIs(self.state.snapshot()["stage"]["bigscreen"], True)
+        self.state.update_stage_hello({"page": "index.html"})
+        self.assertIsNone(self.state.snapshot()["stage"]["bigscreen"])
+        self.state.update_stage_status({"bigscreen": False})
+        self.assertIs(self.state.snapshot()["stage"]["bigscreen"], False)
+        self.state.set_stage_online(False)
+        self.assertIsNone(self.state.snapshot()["stage"]["bigscreen"])
+
     async def test_captions_set_rejection_is_atomic(self):
         lease = await self._acquire()
         before = self.state.snapshot()

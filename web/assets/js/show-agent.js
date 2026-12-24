@@ -1404,7 +1404,7 @@
         statusNow();
     }
 
-    function applyBigscreen(display, fromCommand) {
+    function applyBigscreen(display, fromCommand, state) {
         const stateOn = !!(display && display.bigscreen);
         // 编导台从“关”切到“开”是一次明确的现场指令：即使还没连上节目也要
         // 把大屏层拉起来（否则操作员点了「舞台大屏」却什么也没发生）。
@@ -1417,7 +1417,10 @@
         // 初次快照只建立基线，不是切换指令。显式 display_set 仍优先。
         if (st.bigscreenState !== null && stateOn !== st.bigscreenState) st.bigscreenLocal = null;
         st.bigscreenState = stateOn;
-        const on = st.bigscreenLocal === null ? stateOn : st.bigscreenLocal;
+        // 内存监视器跟随舞台实际布局（含舞台本机 Esc/大屏切换）；普通舞台页仍保留本机选择。
+        const stageOn = isDirectorMonitor() && state && typeof state.stage?.bigscreen === 'boolean'
+            ? state.stage.bigscreen : null;
+        const on = stageOn !== null ? stageOn : (st.bigscreenLocal === null ? stateOn : st.bigscreenLocal);
         const stage = document.getElementById('bigscreen');
         if (!stage) return {bigscreen: false, applied: false};
         const shown = !stage.hidden;
@@ -1427,7 +1430,8 @@
         const ignoreOldSession = on && !explicitOn && st.bigscreenLocal === null
             && !shown && !bodyOn && window.storedStageSession?.()
             && (idlePersonalHome(st.state) || (st.state?.program?.scene === 'blackout' && deferHomeBlackout()));
-        const allowAuto = explicitOn || (!ignoreOldSession && (typeof window.kunyuAllowAutoBigscreen === 'function'
+        const allowAuto = explicitOn || (isDirectorMonitor() && stageOn === true)
+            || (!ignoreOldSession && (typeof window.kunyuAllowAutoBigscreen === 'function'
             ? !!window.kunyuAllowAutoBigscreen() : true));
         // 这里的 enter/exit 是状态落地，不是用户本页操作，不能记成本页选择。
         st.applyingBigscreen = true;
@@ -1762,10 +1766,14 @@
         // 首次 HTTP 快照可能早于握手结论。黑场下不能凭别台的意愿把闲置首页
         // 自动拉进大屏/连接媒体；本机获准后 hello 会重新完整应用同版本状态。
         const pendingHome = state.program?.scene === 'blackout' && !st.everConnected && personalHomeSurface();
-        if (!readOnly && !pendingHome) {
-            // 大屏/形象连接是舞台页的输出动作，观众屏不跟随，只显示节目内容。
-            applyBigscreen(state.display || {});
-            applyDesired(state.avatar || {});
+        if ((!readOnly && !pendingHome) || (readOnly && isDirectorMonitor())) {
+            // 大屏/形象连接是舞台页的输出动作，普通观众屏不跟随，只显示节目内容；
+            // 编导台监视器需要跟随舞台大屏布局。
+            applyBigscreen(state.display || {}, false, state);
+            if (!readOnly) applyDesired(state.avatar || {});
+        }
+        if (readOnly && isDirectorMonitor()) {
+            try { window.kunyuDirectorMonitor?.onState?.(state, {accepted: !!st.accepted}); } catch (_) { /* ignore */ }
         }
 
         statusNow();
@@ -2830,6 +2838,11 @@
         return role === 'display' || role === 'viewer' || params.get('viewer') === '1';
     }
 
+    // 编导台内嵌的只读监视器：仍是 viewer，只是跟舞台大屏布局并投影最近字幕。
+    function isDirectorMonitor() {
+        return params.get('director_monitor') === '1' && isExplicitDisplayPage();
+    }
+
     function connect(role) {
         if (st.stopped) return;
         if (st.ws && (st.ws.readyState === WebSocket.CONNECTING || st.ws.readyState === WebSocket.OPEN)) {
@@ -2940,6 +2953,9 @@
                     // 弹给首页访客看；留一条控制台线索足够定位部署问题。
                     st.controlError = String(text).slice(0, 160);
                     console.info('[ShowAgent] 控制面拒绝：' + st.controlError);
+                    if (isDirectorMonitor()) {
+                        try { window.kunyuDirectorMonitor?.error?.(st.controlError); } catch (_) { /* ignore */ }
+                    }
                 }
             }
         };

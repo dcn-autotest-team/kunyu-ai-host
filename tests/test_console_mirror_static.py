@@ -1,0 +1,61 @@
+"""Static contract for the console live-mirror preview and its gate inputs."""
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ConsoleMirrorStatic(unittest.TestCase):
+    def test_console_uses_relative_viewer_monitor_src(self):
+        src = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
+        self.assertIn("./index.html?role=viewer&director_monitor=1", src)
+        self.assertIn("live_mirror", src)
+        self.assertNotIn("'/index.html?role=viewer", src)
+
+    def test_monitor_mode_stays_read_only_and_visible_only(self):
+        src = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
+        self.assertIn("function liveMirrorEligible", src)
+        self.assertIn("document.getElementById('localStage')", src)
+        self.assertIn("document.hidden", src)
+        self.assertIn("source!=='kunyu-monitor'", src)
+
+    def test_stage_monitor_mode_guards_fullscreen_and_window_name(self):
+        index = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        agent = (ROOT / "web/assets/js/show-agent.js").read_text(encoding="utf-8")
+        self.assertIn("window.KUNYU_DIRECTOR_MONITOR", index)
+        self.assertIn("director_monitor", index)
+        self.assertIn("director_monitor", agent)
+        self.assertIn("isDirectorMonitor", agent)
+        self.assertIn("stage.bigscreen", agent)
+        # Monitor iframe must not register the stage window name for window.open.
+        self.assertIn("q0.get('director_monitor')==='1'", index)
+
+    def test_show_state_exposes_stage_bigscreen(self):
+        src = (ROOT / "server/show_state.py").read_text(encoding="utf-8")
+        self.assertIn("_stage_bigscreen", src)
+        self.assertIn('"bigscreen": self._stage_bigscreen if online and not stale else None', src)
+
+    def test_functional_baseline_matrix_and_gate_inputs_exist(self):
+        baseline = json.loads((ROOT / "tests/baseline/20261224_console_mirror/functional.json").read_text(encoding="utf-8"))
+        ids = {row["id"] for row in baseline["matrix"]}
+        expected = {
+            "live_stage_online_real_monitor", "live_deck_hides_private_pager",
+            "live_stage_offline_fallback_label", "stage_offline_teardown",
+            "local_stage_no_second_viewer", "rollback_live_mirror_disable",
+            "monitor_follows_stage_bigscreen", "monitor_projects_captions",
+            "monitor_postmessage_ready", "monitor_no_fullscreen_no_stage_slot",
+            "plain_viewer_unchanged", "kunyu_proxy_relative_paths",
+            "kunyu_proxy_real_relay",
+        }
+        self.assertEqual(ids, expected)
+        self.assertTrue((ROOT / "scripts/console_mirror_gate.py").is_file())
+
+    def test_new_browser_modules_registered(self):
+        manifest = (ROOT / "scripts/ci_browser_modules.txt").read_text(encoding="utf-8")
+        for module in ("tests.test_console_live_mirror", "tests.test_stage_monitor_mode", "tests.test_console_mirror_proxy"):
+            self.assertIn(module, manifest)
+
+
+if __name__ == "__main__":
+    unittest.main()

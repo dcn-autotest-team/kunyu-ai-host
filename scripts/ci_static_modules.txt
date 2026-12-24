@@ -66,3 +66,4 @@ tests.test_stage_client_header_static
 tests.test_fixed_line_seed
 tests.test_meeting_time
 tests.test_english_touch_static
+tests.test_console_mirror_static

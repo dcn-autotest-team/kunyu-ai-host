@@ -5,7 +5,8 @@
 #   bash scripts/ci.sh static    # 免服务：compileall + 静态规则门 + 静态契约 + node 套件（默认）
 #   bash scripts/ci.sh gates     # 只跑 §8 五道门（dry-run/unit-only/components/E2E-A/E2E-B）
 #   bash scripts/ci.sh fast      # 150：static + dry-run 门 + unit-only 门 + 文档引用门
-#   bash scripts/ci.sh full      # 150：fast + 五道门（需空闲环境，别和会议/别的门禁并行）
+#   bash scripts/ci.sh full      # 150：fast + 五道门 + 编导台实况预览门（需空闲环境）
+#   bash scripts/ci.sh mirror    # 只跑编导台实况预览门（functional + perf，浏览器 fixture）
 #
 # 环境变量：
 #   PYTHON             解释器（默认优先 venv/bin/python，其次 python3）
@@ -225,6 +226,13 @@ run_text_gate() {  # $1=refs-only|full
   record $? "agent_text_gate($1)"
 }
 
+run_console_mirror_gate() {  # 参数直接传给 scripts/console_mirror_gate.py
+  note "编导台实况预览门（$*）"
+  local ts="MIRROR-$(date -u +%Y%m%d-%H%M%S)"
+  "$PY" scripts/console_mirror_gate.py "$@" --id "$ts"
+  record $? "编导台实况预览门($*，$ts)"
+}
+
 run_gates() {
   run_gate "门禁 dry-run" --dry-run
   run_gate "门禁 unit-only" --unit-only
@@ -269,11 +277,13 @@ case "$LANE" in
     run_gate "门禁 dry-run" --dry-run
     run_gate "门禁 unit-only" --unit-only
     run_text_gate refs-only
+    run_console_mirror_gate --functional-only
     ;;
   full)
     run_static
     run_gates
     run_text_gate full
+    run_console_mirror_gate --functional-only --perf
     # 全量单测按模块动态分片并行（默认 4 片；954s 串行 → 约 250s）。
     # 分片日志在 reports/shards/<i>.log；想串行复现用 KUNYU_CI_SHARDS=1。
     note "全量单测（分片并行，KUNYU_CI_SHARDS=${KUNYU_CI_SHARDS:-4}）"
@@ -287,6 +297,9 @@ case "$LANE" in
     note "全量单测（串行，对照用）"
     "$PY" -m unittest discover -s tests -t . -p 'test_*.py'
     record $? "全量单测(串行)"
+    ;;
+  mirror)
+    run_console_mirror_gate --functional-only --perf
     ;;
   *)
     echo "unknown lane: $LANE (static|gates|fast|full|full-serial)" >&2
