@@ -92,6 +92,7 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
         self.current = 1
         self.advances = []
         self.session = None
+        self.advance_fault = None
 
         async def host_status(request):
             data = {
@@ -105,6 +106,10 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
 
         async def host_advance(route):
             self.advances.append(route.request.post_data)
+            if self.advance_fault == 409:
+                await route.fulfill(status=409, json={"code":"rundown_changed",
+                    "message":"大屏未确认画面，主持未推进；请核对大屏后重试。"})
+                return
             self.current = min(len(AGENDA) - 1, self.current + 1)
             payload=json.loads(self.advances[-1]);response={**payload,"advanced":True,"stage_confirmed":True,
                 "revision":payload["expected_revision"]+1}
@@ -197,6 +202,30 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
             ".map(r => r.innerText.replace(/\\n/g, ' / '))")
         self.assertEqual(rows[1], "02 / 领导致辞 / 已过")
         self.assertEqual(rows[2], "03 / 年度战略发布 / 当前")
+        self.assertEqual(self.errors, [])
+
+    async def test_explicit_409_shows_reason_and_clears_pending_check(self):
+        await self.page.evaluate("() => KunyuRehearsal.acquire()")
+        await self.wait_board("正式会议 · 进行中 · 已接管")
+        advance = self.page.locator("[data-a=advance]")
+        await advance.wait_for(state="visible")
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 8
+        while await advance.is_disabled():
+            if loop.time() > deadline:
+                self.fail("接管并绑定后「下一环节」仍不可用")
+            await asyncio.sleep(0.1)
+        self.advance_fault = 409
+        await advance.click()
+        await self.wait_board("大屏未确认画面，主持未推进；请核对大屏后重试。")
+        # A definitive 409 never leaves the board stuck on a read-only check.
+        self.assertEqual(await advance.inner_text(), "进入：年度战略发布")
+        self.assertFalse(await advance.is_disabled())
+        self.assertIsNone(await self.page.evaluate("sessionStorage.getItem('kunyu.rundown.check')"))
+        self.advance_fault = None
+        await advance.click()
+        await self.wait_board("当前 03 / 12")
+        self.assertEqual(len(self.advances), 2)
         self.assertEqual(self.errors, [])
 
 
