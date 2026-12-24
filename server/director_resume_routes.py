@@ -160,6 +160,10 @@ def observe(req, response, state, before, payload, result, *, configured):
             _handback_cookie(response, hand_proof)
         if live_proof or hand_proof:
             response.headers["X-Kunyu-Return-Enabled"] = "1"
+        if live_proof:
+            # Only the durable live-meeting proof can replace the same-tab local
+            # lease on refresh; a handback-only hint must not trigger that path.
+            response.headers["X-Kunyu-Live-Return"] = "1"
 
 
 def _resume_handback(state, proof, now):
@@ -244,6 +248,8 @@ def setup(app, *, authorized, configured, get_state):
             state._audit({"command_id":uuid.uuid4().hex,"actor":actor,"action":"lease_resume",
                           "args":{},"lease_id":proposed["id"],"status":"ok","duplicate":False})
             response = _no_store({"code":0,"data":{"actor":actor,"lease_id":proposed["id"],"state":state.snapshot(now)}})
+            response.headers["X-Kunyu-Return-Enabled"] = "1"
+            response.headers["X-Kunyu-Live-Return"] = "1"
             _cookie(response, proof)
             return response
     async def unload(request):

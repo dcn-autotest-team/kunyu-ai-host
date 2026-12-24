@@ -389,6 +389,7 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([act for _,act in self.events if act],['lease_acquire','lease_takeover'])
 
     async def test_meeting_reload_continues_same_lease_with_private_proof_and_requires_it(self):
+        self.state._meeting['running']=True
         page=await self.open()
         await page.locator("#directorConsentAllow").click()
         await expect(page.locator("#rbLease")).to_have_text("已接管")
