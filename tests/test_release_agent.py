@@ -1,6 +1,7 @@
 """发布代理纯逻辑单元测试（不联网、不动生产 git、不起服务）。"""
 import json
 import logging
+import os
 import subprocess
 import sys
 import tempfile
@@ -175,6 +176,25 @@ class ReleaseSafetyRecheckTest(unittest.TestCase):
         self.run_release([self.IDLE, self.IDLE])._deploy.assert_called_once()
 
 
+def _gate_json(ts, **overrides):
+    data = {
+        "schema": "kunyu.optimization_gate.v1",
+        "run": ts,
+        "status": "PASS",
+        "components": [],
+        "component_status": {},
+        "checks": [],
+        "unit_tests": {
+            "status": "PASS",
+            "tests": [{"module": "tests.example", "status": "PASS", "ran": 2}],
+        },
+        "failures": [],
+        "unit_failures": [],
+    }
+    data.update(overrides)
+    return data
+
+
 class GateOutcomeTest(unittest.TestCase):
     def test_failing_modules_are_deduped(self):
         text = (
@@ -186,36 +206,288 @@ class GateOutcomeTest(unittest.TestCase):
         self.assertEqual(ra.failing_test_modules(text),
                          ["tests.kb.test_prefetch", "tests.test_remote_m150"])
 
-    def test_pass_and_fail(self):
+    def _gate_result(self, data=None, *, ts="t1", rc=0, raw=None, log_text=None):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            ts = "t1"
-            (out / f"{ts}.json").write_text(json.dumps({"status": "PASS", "failures": []}),
-                                            encoding="utf-8")
-            self.assertEqual(ra.gate_outcome(out, ts, 0)[0], "PASS")
-            (out / f"{ts}.json").write_text(
-                json.dumps({"status": "FAIL", "failures": [{"check": "x"}]}), encoding="utf-8")
-            status, note = ra.gate_outcome(out, ts, 1)
-            self.assertEqual(status, "FAIL")
-            self.assertIn("failures=1", note)
+            if raw is not None:
+                (out / f"{ts}.json").write_text(raw, encoding="utf-8")
+            elif data is not None:
+                (out / f"{ts}.json").write_text(json.dumps(data), encoding="utf-8")
+            log = None
+            if log_text is not None:
+                log = out / "gate.log"
+                log.write_text(log_text, encoding="utf-8")
+            return ra.gate_outcome(out, ts, rc, log)
 
-    def test_missing_json_is_fail(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(ra.gate_outcome(Path(tmp), "nope", 1)[0], "FAIL")
+    def test_pass_and_fail(self):
+        status, _ = self._gate_result(_gate_json("t1"))
+        self.assertEqual(status, "PASS")
+        status, note = self._gate_result(
+            _gate_json("t1", status="FAIL", failures=[{"check": "x"}]), rc=1)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("failures=1", note)
+
+    def test_missing_json_is_fail_even_with_exit_zero(self):
+        self.assertEqual(self._gate_result(None, ts="nope", rc=1)[0], "FAIL")
+        status, note = self._gate_result(None, ts="nope", rc=0,
+                                     log_text="all good\n")
+        self.assertEqual(status, "FAIL")
+        self.assertIn("missing", note)
+
+    def test_bad_or_empty_json_is_fail(self):
+        for raw in ("{not json", "[]", "{}"):
+            with self.subTest(raw=raw):
+                self.assertEqual(self._gate_result(raw=raw)[0], "FAIL")
+        self.assertEqual(self._gate_result(_gate_json("t1", schema="other"))[0], "FAIL")
+        self.assertEqual(self._gate_result(_gate_json("other-run"))[0], "FAIL")
+
+    def test_non_pass_status_is_fail(self):
+        for status in ("FAIL", "SKIP", "WARN"):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    self._gate_result(_gate_json("t1", status=status))[0], "FAIL")
+
+    def test_failures_with_pass_status_is_fail(self):
+        status, note = self._gate_result(
+            _gate_json("t1", failures=[{"check": "render"}]))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("failures=1", note)
+
+    def test_empty_or_all_skipped_evidence_is_fail(self):
+        cases = [
+            _gate_json("t1", checks=[], unit_tests=None),
+            _gate_json("t1", checks=[{"component": "render", "status": "SKIP"}],
+                       unit_tests=None),
+            _gate_json("t1", checks=[], unit_tests={
+                "status": "SKIP", "tests": [{"module": "tests.x", "status": "SKIP"}]}),
+            _gate_json("t1", checks=[], unit_tests={
+                "status": "PASS", "tests": [{"module": "tests.x", "status": "SKIP"}]}),
+            _gate_json("t1", checks=[], unit_tests={"status": "PASS", "tests": []}),
+            _gate_json("t1", checks=[], unit_tests=None),
+        ]
+        for data in cases:
+            with self.subTest(data=data):
+                self.assertEqual(self._gate_result(data)[0], "FAIL")
+
+    def test_component_gate_rejects_missing_or_skipped_component(self):
+        base = dict(
+            components=["asr", "tts"],
+            component_status={"asr": "PASS"},
+            checks=[{"component": "asr", "status": "PASS"},
+                    {"component": "tts", "status": "PASS"}],
+            unit_tests=None,
+        )
+        self.assertEqual(self._gate_result(_gate_json("t1", **base), rc=0)[0], "FAIL")
+        base["component_status"] = {"asr": "PASS", "tts": "SKIP"}
+        status, note = self._gate_result(_gate_json("t1", **base))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("tts", note)
+
+    def test_component_warn_is_allowed_when_a_check_passes(self):
+        data = _gate_json(
+            "t1",
+            components=["asr", "tts"],
+            component_status={"asr": "PASS", "tts": "WARN"},
+            checks=[{"component": "asr", "status": "PASS"},
+                    {"component": "tts", "status": "PASS"},
+                    {"component": "tts", "status": "WARN"}],
+            unit_tests=None,
+        )
+        self.assertEqual(self._gate_result(data)[0], "PASS")
+
+    def test_component_must_have_checks(self):
+        data = _gate_json(
+            "t1", components=["render"], component_status={"render": "PASS"},
+            checks=[], unit_tests=None)
+        self.assertEqual(self._gate_result(data)[0], "FAIL")
 
     def test_dry_run_log_is_pass(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "dry.log"
-            log.write_text("self-check PASS\nDRY RUN: OK\n", encoding="utf-8")
-            status, note = ra.gate_outcome(Path(tmp), "dry", 0, log)
-            self.assertEqual(status, "PASS")
-            self.assertIn("dry-run", note)
+        status, note = self._gate_result(
+            None, ts="dry", rc=0, log_text="self-check PASS\nDRY RUN: OK\n")
+        self.assertEqual(status, "PASS")
+        self.assertIn("dry-run", note)
 
     def test_dry_run_failed_log_is_fail(self):
+        self.assertEqual(
+            self._gate_result(None, ts="dry", rc=2, log_text="DRY RUN: FAILED\n")[0],
+            "FAIL")
+        self.assertEqual(
+            self._gate_result(None, ts="dry", rc=0, log_text="self-check PASS\n")[0],
+            "FAIL")
+
+    def test_nonzero_exit_with_pass_json_is_fail(self):
+        self.assertEqual(self._gate_result(_gate_json("t1"), rc=1)[0], "FAIL")
+
+
+class GatesPolicyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.integ = SimpleNamespace(path=self.root)
+        self.report = SimpleNamespace(run_id="run", gate=Mock())
+        with patch.object(ra, "STATE_DIR", self.root):
+            self.gates = ra.Gates(self.integ, self.report,
+                                  logging.getLogger("test-gates"))
+
+    def test_fast_rejects_unit_skip_and_dry_skip(self):
+        def fast(statuses, *, managed=False, text=True, rules=True,
+                 components=True, e2e=True):
+            with patch.object(self.gates, "_gate",
+                              side_effect=[{"status": s} for s in statuses]), \
+                 patch.object(self.gates, "text_gate", return_value=text), \
+                 patch.object(self.gates, "rules_gate", return_value=rules), \
+                 patch.object(self.gates, "components", return_value=components), \
+                 patch.object(self.gates, "e2e_pair", return_value=e2e), \
+                 patch.object(ra, "FULL_UNIT_PER_PR", False):
+                return self.gates.fast("pr", managed=managed)
+
+        self.assertTrue(fast(["PASS", "PASS"]))
+        self.assertFalse(fast(["PASS", "SKIP"]))
+        self.assertFalse(fast(["SKIP", "PASS"]))
+        self.assertFalse(fast(["PASS", "PASS"], text=False))
+        self.assertFalse(fast(["PASS", "PASS"], rules=False))
+        self.assertFalse(fast(["PASS", "PASS"], managed=True, components=False))
+        self.assertFalse(fast(["PASS", "PASS"], managed=True, e2e=False))
+
+    def test_components_requires_pass(self):
+        with patch.object(self.gates, "_gate", return_value={"status": "SKIP"}):
+            self.assertFalse(self.gates.components("pr"))
+        with patch.object(self.gates, "_gate", return_value={"status": "PASS"}):
+            self.assertTrue(self.gates.components("pr"))
+
+    def _release_verify(self, statuses, *, e2e=True, text=True, rules=True,
+                        full="PASS", speech=True, ui=True):
+        with patch.object(self.gates, "_gate",
+                          side_effect=[{"status": s} for s in statuses]), \
+             patch.object(self.gates, "e2e_pair", return_value=e2e), \
+             patch.object(self.gates, "text_gate", return_value=text), \
+             patch.object(self.gates, "rules_gate", return_value=rules), \
+             patch.object(self.gates, "full_unittest", return_value={"status": full}), \
+             patch.object(self.gates, "speech", return_value=speech), \
+             patch.object(self.gates, "ui", return_value=ui):
+            return self.gates.release_verify()
+
+    def test_release_verify_requires_pass_for_all_gates(self):
+        self.assertTrue(self._release_verify(["PASS", "PASS", "PASS"]))
+        for statuses in (["SKIP", "PASS", "PASS"],
+                         ["PASS", "SKIP", "PASS"],
+                         ["PASS", "PASS", "SKIP"]):
+            with self.subTest(statuses=statuses):
+                self.assertFalse(self._release_verify(statuses))
+        self.assertFalse(self._release_verify(["PASS", "PASS", "PASS"], e2e=False))
+        self.assertFalse(self._release_verify(["PASS", "PASS", "PASS"], text=False))
+        self.assertFalse(self._release_verify(["PASS", "PASS", "PASS"], rules=False))
+        self.assertFalse(self._release_verify(["PASS", "PASS", "PASS"], full="FAIL"))
+        self.assertFalse(self._release_verify(["PASS", "PASS", "PASS"], speech=False))
+        self.assertFalse(self._release_verify(["PASS", "PASS", "PASS"], ui=False))
+
+    def test_manual_e2e_skip_is_preserved(self):
+        with patch.object(ra, "SKIP_E2E", True), \
+             patch.object(self.gates, "_gate") as gate_mock:
+            self.assertTrue(self.gates.e2e_pair("pr"))
+            gate_mock.assert_not_called()
+        self.report.gate.assert_called_with(
+            "E2E-A/B", "SKIP", "", "KUNYU_RELEASE_SKIP_E2E=1（人工维护）")
+
+    def test_rules_gate_uses_explicit_root(self):
+        log_path = self.root / "rules.log"
+        with patch.object(self.gates, "_run",
+                          return_value=(0, log_path)) as run_mock:
+            self.assertTrue(self.gates.rules_gate("pr"))
+        cmd = run_mock.call_args.args[0]
+        self.assertIn("--root", cmd)
+        self.assertEqual(cmd[cmd.index("--root") + 1], str(self.root))
+
+    def test_protected_gate_changes(self):
+        changed = ["host/brain.py", "scripts/rules_gate.py", "tests/baseline/x.json"]
+        self.assertEqual(ra.protected_gate_changes(changed),
+                         ["scripts/rules_gate.py", "tests/baseline/x.json"])
+
+
+class CiShGateEvidenceTest(unittest.TestCase):
+    """ci.sh must accept only gate JSON evidence, not just producer exit 0."""
+
+    GOOD_GATE = """import json, sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+args = sys.argv[1:]
+if "--dry-run" in args:
+    print("DRY RUN: OK (stub)")
+    sys.exit(0)
+ts = args[args.index("--timestamp") + 1]
+comps = (args[args.index("--components") + 1].split(",")
+         if "--components" in args else [])
+payload = {
+    "schema": "kunyu.optimization_gate.v1", "run": ts, "status": "PASS",
+    "components": comps,
+    "component_status": {c: "PASS" for c in comps},
+    "checks": [{"id": c + ".x", "component": c, "status": "PASS"} for c in comps],
+    "unit_tests": {"status": "PASS", "tests": [
+        {"module": "tests.x", "status": "PASS", "ran": 1}]},
+    "failures": [], "unit_failures": [],
+}
+out = ROOT / "tests/baseline/gates"
+out.mkdir(parents=True, exist_ok=True)
+path = out / (ts + ".json")
+path.write_text(json.dumps(payload), encoding="utf-8")
+(out / (ts + ".GATE.md")).write_text("stub", encoding="utf-8")
+print(f"[gate] json: {path}")
+"""
+
+    NO_EVIDENCE_GATE = """import sys
+if "--dry-run" in sys.argv:
+    print("DRY RUN: OK (stub)")
+sys.exit(0)
+"""
+
+    E2E_STUB = """import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+eid = args[args.index("--id") + 1]
+ROOT = Path(__file__).resolve().parents[2]
+out = ROOT / "tests/baseline/gates"
+out.mkdir(parents=True, exist_ok=True)
+path = out / (eid + ".json")
+path.write_text(json.dumps({
+    "schema": "kunyu.optimization_gate.v1", "run": eid, "status": "PASS",
+    "components": ["e2e"], "component_status": {"e2e": "PASS"},
+    "checks": [{"id": "e2e.x", "component": "e2e", "status": "PASS"}],
+    "unit_tests": None, "failures": [], "unit_failures": [],
+}), encoding="utf-8")
+(out / (eid + ".GATE.md")).write_text("stub", encoding="utf-8")
+"""
+
+    def _run(self, gate_src):
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "dry.log"
-            log.write_text("DRY RUN: FAILED\n", encoding="utf-8")
-            self.assertEqual(ra.gate_outcome(Path(tmp), "dry", 2, log)[0], "FAIL")
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "tests/tools").mkdir(parents=True)
+            (root / "tests/baseline/gates").mkdir(parents=True)
+            (root / "scripts/ci.sh").write_text(
+                (REPO_ROOT / "scripts/ci.sh").read_text(encoding="utf-8"),
+                encoding="utf-8")
+            (root / "scripts/optimization_gate.py").write_text(gate_src,
+                                                               encoding="utf-8")
+            (root / "tests/tools/e2e_b_gate.py").write_text(self.E2E_STUB,
+                                                             encoding="utf-8")
+            env = dict(os.environ)
+            env["PYTHON"] = sys.executable
+            p = subprocess.run(["bash", str(root / "scripts/ci.sh"), "gates"],
+                               cwd=str(root), env=env, capture_output=True,
+                               text=True, timeout=60)
+            return p.returncode, p.stdout + p.stderr
+
+    def test_complete_json_evidence_passes(self):
+        rc, out = self._run(self.GOOD_GATE)
+        self.assertEqual(rc, 0, out[-2000:])
+        self.assertIn("gate evidence check: PASS", out)
+
+    def test_exit_zero_without_json_evidence_fails(self):
+        rc, out = self._run(self.NO_EVIDENCE_GATE)
+        self.assertEqual(rc, 1, out[-2000:])
+        self.assertIn("missing JSON", out)
+        self.assertIn("FAIL  门禁 unit-only", out)
 
 
 class CacheClipTest(unittest.TestCase):

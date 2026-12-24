@@ -86,6 +86,14 @@ def yaml_scalar(path: Path, key: str):
     return m.group(1).strip().strip("'\"") if m else None
 
 
+def string_const(path: Path, key: str):
+    """Read a simple module-level string constant without importing it."""
+    m = re.search(
+        rf"^{re.escape(key)}(?:\s*:\s*[^=]+)?\s*=\s*['\"]([^'\"]+)['\"]",
+        read(path), re.M)
+    return m.group(1) if m else None
+
+
 def compose_default(path: Path, key: str):
     m = re.search(r"\$\{" + re.escape(key) + r":-([^}]+)\}", read(path))
     return m.group(1).strip() if m else None
@@ -131,6 +139,57 @@ def check_config(root: Path = ROOT):
             ok = (got == expected) if _num(expected) is None else _same(got, float(expected))
             if not ok:
                 errs.append(f"{name}: {key}={got!r}，期望 {expected!r}")
+
+    # 示例 env 的 LLM 主备端点/模型别名必须与 host/llm_pool.py 默认值一致；
+    # 否则按示例新建环境会把 secondary 端点丢弃（同主端点）或请求已退役别名。
+    example = root / ".env.example"
+    if example.exists():
+        ex = env_file(example)
+        pool = root / "host/llm_pool.py"
+        defaults = {
+            key: string_const(pool, key) for key in (
+                "DEFAULT_PRIMARY_BASE", "DEFAULT_PRIMARY_MODEL",
+                "DEFAULT_SECONDARY_BASE", "DEFAULT_SECONDARY_MODEL")
+        }
+        detail[".env.example"]["llm"] = dict(defaults)
+        missing_defaults = [k for k, v in defaults.items() if not v]
+        if missing_defaults:
+            errs.append("host/llm_pool.py 缺少默认 LLM 端点常量: "
+                        + ", ".join(missing_defaults))
+        primary_base = ex.get("HOST_LLM_PRIMARY_BASE") or ex.get("MAGPIE_BASE_URL")
+        primary_model = ex.get("HOST_LLM_PRIMARY_MODEL") or ex.get("HOST_LLM_MODEL")
+        secondary_base = (ex.get("HOST_LLM_SECONDARY_BASE")
+                          or defaults["DEFAULT_SECONDARY_BASE"])
+        secondary_model = (ex.get("HOST_LLM_SECONDARY_MODEL")
+                           or defaults["DEFAULT_SECONDARY_MODEL"])
+        for env_key, got, const_key in (
+            ("MAGPIE_BASE_URL/HOST_LLM_PRIMARY_BASE", primary_base,
+             "DEFAULT_PRIMARY_BASE"),
+            ("HOST_LLM_MODEL/HOST_LLM_PRIMARY_MODEL", primary_model,
+             "DEFAULT_PRIMARY_MODEL"),
+            ("HOST_LLM_SECONDARY_BASE", secondary_base, "DEFAULT_SECONDARY_BASE"),
+            ("HOST_LLM_SECONDARY_MODEL", secondary_model, "DEFAULT_SECONDARY_MODEL"),
+        ):
+            expected = defaults.get(const_key)
+            if not got:
+                errs.append(f".env.example: 缺 {env_key}（LLM 端点配置不完整）")
+            elif expected and got != expected:
+                errs.append(
+                    f".env.example: {env_key}={got!r}，与 host/llm_pool.py "
+                    f"{const_key}={expected!r} 不一致")
+            elif not expected:
+                errs.append(
+                    f".env.example: {env_key}={got!r}，无法核对默认别名"
+                    f"（host/llm_pool.py 缺 {const_key}）")
+        if (primary_base and secondary_base
+                and primary_base.rstrip("/") == secondary_base.rstrip("/")):
+            errs.append(
+                ".env.example: primary/secondary LLM 端点相同，"
+                "endpoints_from_env() 会丢弃 secondary（failover 关闭）")
+        detail[".env.example"]["llm_effective"] = {
+            "primary": [primary_base, primary_model],
+            "secondary": [secondary_base, secondary_model],
+        }
 
     # 150 生产配置（.env 存在时才判；工作树里没有 .env 是正常的）
     prod = env_file(root / ".env") if (root / ".env").exists() else {}
@@ -259,7 +318,11 @@ def _routes_from(path: Path, prefix: str):
             if arg.value.startswith(prefix):
                 found.append(arg.value)
         else:
-            bad.append(f"{path.relative_to(ROOT)}:{node.lineno}: 非字面量路由")
+            try:
+                shown = path.relative_to(ROOT)
+            except ValueError:
+                shown = path
+            bad.append(f"{shown}:{node.lineno}: 非字面量路由")
     return found, bad
 
 
@@ -555,9 +618,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="AGENTS.md 静态规则门")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--only", help="逗号分隔：" + ",".join(CHECKS))
+    ap.add_argument("--root", default=str(ROOT),
+                    help="检查的仓库根目录（默认脚本所在仓库）")
     args = ap.parse_args(argv)
     only = {x.strip() for x in args.only.split(",")} if args.only else None
-    report = build_report(only)
+    report = build_report(only, Path(args.root).resolve())
     failed = [n for n, r in report.items() if not r["ok"]]
 
     if args.json:

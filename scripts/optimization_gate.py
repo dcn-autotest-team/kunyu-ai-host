@@ -2097,6 +2097,34 @@ def load_run_e2e_evidence(meas: dict) -> dict | None:
 # ── unit test step ────────────────────────────────────────────────
 
 
+REPO_IMPORT_ROOTS = frozenset({
+    "host", "server", "tts", "avatars", "utils", "scripts", "tests",
+    "event_host", "meeting_host", "streamout", "capture_app",
+    "app", "config", "llm", "registry",
+})
+
+
+def _repo_import_failure(output: str) -> bool:
+    """True when a failed test-module import names a repository module.
+
+    Only inspect the actual exception message (``No module named ...`` /
+    ``cannot import name ... from ...``), not arbitrary traceback import
+    lines; a repo test importing an optional third-party package must still
+    stay SKIP rather than becoming a false hard failure.
+    """
+    for m in re.finditer(r"No module named ['\"]?([A-Za-z_][A-Za-z0-9_.]*)",
+                         output):
+        if m.group(1).split(".", 1)[0] in REPO_IMPORT_ROOTS:
+            return True
+    for m in re.finditer(
+            r"cannot import name ['\"][^'\"]+['\"] from "
+            r"(?:partially initialized module )?['\"]?"
+            r"([A-Za-z_][A-Za-z0-9_.]*)", output):
+        if m.group(1).split(".", 1)[0] in REPO_IMPORT_ROOTS:
+            return True
+    return False
+
+
 def _classify_unit_result(rc: int, output: str, ran: int | None) -> tuple[str, str]:
     """Map a unittest process result to (status, reason).
 
@@ -2114,15 +2142,7 @@ def _classify_unit_result(rc: int, output: str, ran: int | None) -> tuple[str, s
         # Missing optional third-party dependency/service may be SKIP, but an
         # import error in a repository package is a real regression and must
         # fail the gate instead of letting a broken PR pass.
-        repo_pkg = (ROOT / "host").exists() and (
-            "host|server|tts|avatars|utils|scripts|tests|event_host|"
-            "meeting_host|streamout|capture_app")
-        if repo_pkg and re.search(
-                r"(?:No module named ['\"]?(?:%s)(?:[.'\"]|$)|"
-                r"cannot import name .* from ['\"]?(?:%s)(?:[.'\"]|$)|"
-                r"from ['\"]?(?:%s)(?:[.'\"]|$))" % (
-                    repo_pkg, repo_pkg, repo_pkg),
-                output):
+        if _repo_import_failure(output):
             return "FAIL", "repository import failed"
         return "SKIP", "missing dependency or service"
     return "FAIL", (output.strip().splitlines() or ["unknown failure"])[-1]

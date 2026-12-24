@@ -746,7 +746,8 @@ class Gates:
                "--timestamp", ts, "--output-dir", str(out_dir)]
         rc, log_path = self._run(cmd, cwd=self.integ.path, env_extra=env_extra,
                                  timeout=timeout, log_name=f"{ts}.log")
-        status, note = gate_outcome(out_dir, ts, rc, log_path)
+        status, note = gate_outcome(out_dir, ts, rc, log_path,
+                                    components=_gate_expected_components(args))
         artifact = out_dir / f"{ts}.GATE.md"
         if not artifact.exists():
             artifact = log_path
@@ -771,7 +772,8 @@ class Gates:
 
     def rules_gate(self, prefix: str) -> bool:
         rc, log_path = self._run(
-            [PYTHON, str(self.integ.path / "scripts/rules_gate.py")],
+            [PYTHON, str(self.integ.path / "scripts/rules_gate.py"),
+             "--root", str(self.integ.path)],
             cwd=self.integ.path, timeout=180, log_name=f"{prefix}-rules-gate.log")
         status = "PASS" if rc == 0 else "FAIL"
         self.report.gate(f"rules-gate({prefix})", status, str(log_path),
@@ -783,7 +785,7 @@ class Gates:
         r = self._gate(f"{prefix}-dry", ["--dry-run"], name="dry-run")
         ok &= r["status"] == "PASS"
         r = self._gate(f"{prefix}-unit", ["--unit-only"], name="unit-only")
-        ok &= r["status"] in ("PASS", "SKIP")
+        ok &= r["status"] == "PASS"
         ok &= self.text_gate(prefix, refs_only=True)
         ok &= self.rules_gate(prefix)
         if FULL_UNIT_PER_PR:
@@ -797,7 +799,7 @@ class Gates:
     def components(self, prefix: str) -> bool:
         r = self._gate(f"{prefix}-components", ["--components", "asr,tts,llm,render"],
                        name="components(asr,tts,llm,render)")
-        return r["status"] in ("PASS", "SKIP")
+        return r["status"] == "PASS"
 
     def _test_modules(self) -> list[str]:
         mods = [f"tests.{p.stem}" for p in sorted((self.integ.path / "tests").glob("test_*.py"))]
@@ -859,7 +861,7 @@ class Gates:
         return {"name": "full unittest", "status": "FAIL", "log": log_path, "note": note}
 
     def e2e_pair(self, prefix: str) -> bool:
-        if SKIP_E2E:
+        if SKIP_E2E or os.getenv("KUNYU_RELEASE_SKIP_E2E", "0") == "1":
             self.report.gate("E2E-A/B", "SKIP", "", "KUNYU_RELEASE_SKIP_E2E=1（人工维护）")
             return True
         avatar = read_config_value("avatar_id") or "wave_stage_man"
@@ -888,7 +890,7 @@ class Gates:
                      "--target-final-audio", "0.5", "--target-opening-audio", "0.5"],
                     env_extra=app.gate_env(), name="E2E-A 全缓存(0.5/0.5)", timeout=1800)
                 app.stop()
-                if a["status"] not in ("PASS", "SKIP"):
+                if a["status"] != "PASS":
                     return False
                 app.start(cache_b)
                 b = self._gate(
@@ -897,7 +899,7 @@ class Gates:
                      "--target-final-audio", "3.2", "--target-opening-audio", "0.5"],
                     env_extra=app.gate_env(), name="E2E-B 缓存 miss(3.2/0.5)", timeout=1800)
                 app.stop()
-                return b["status"] in ("PASS", "SKIP")
+                return b["status"] == "PASS"
             finally:
                 app.stop()
         except Exception as exc:  # pragma: no cover - 环境问题按 FAIL 报告
@@ -956,7 +958,7 @@ class Gates:
              "components(asr,tts,llm,render)"),
         ]:
             r = self._gate(ts, args, name=name)
-            ok &= r["status"] in ("PASS", "SKIP")
+            ok &= r["status"] == "PASS"
         ok &= self.e2e_pair(f"{self.out_root.name}-rel")
         ok &= self.text_gate(f"{self.out_root.name}-rel", refs_only=False)
         ok &= self.rules_gate(f"{self.out_root.name}-rel")
@@ -978,26 +980,145 @@ def failing_test_modules(text: str) -> list[str]:
     return sorted(mods)
 
 
+def _gate_expected_components(args: list[str]) -> list[str] | None:
+    """Return the components a gate invocation must prove PASS for.
+
+    ``--dry-run``/``--unit-only`` do not cover benchmark components.  When
+    ``--components`` is absent the producer's own component list is still
+    validated, but no fixed list is required by the caller.
+    """
+    if "--dry-run" in args or "--unit-only" in args:
+        return []
+    if "--components" in args:
+        idx = args.index("--components")
+        if idx + 1 >= len(args):
+            return None
+        return [x.strip() for x in args[idx + 1].split(",") if x.strip()]
+    return None
+
+
+def _gate_payload_problem(data: dict, ts: str,
+                          components: list[str] | None = None) -> str | None:
+    """Return why a gate JSON is not acceptable evidence, or None when valid."""
+    if data.get("schema") != "kunyu.optimization_gate.v1":
+        return f"bad gate schema: {data.get('schema')!r}"
+    if data.get("run") != ts:
+        return f"run mismatch: expected {ts!r}, got {data.get('run')!r}"
+    failures = data.get("failures", [])
+    if not isinstance(failures, list):
+        return "bad failures field"
+    if failures:
+        return f"failures={len(failures)}"
+    unit_failures = data.get("unit_failures")
+    if unit_failures:
+        n = len(unit_failures) if isinstance(unit_failures, list) else unit_failures
+        return f"unit_failures={n}"
+    status = data.get("status")
+    if status != "PASS":
+        return f"status={status!r}"
+
+    listed = data.get("components", [])
+    if listed is None:
+        listed = []
+    if not isinstance(listed, list):
+        return "bad components field"
+    listed = [str(c) for c in listed]
+    cstatus = data.get("component_status", {})
+    if cstatus is None:
+        cstatus = {}
+    if not isinstance(cstatus, dict):
+        return "bad component_status field"
+    for comp, st in cstatus.items():
+        if st not in ("PASS", "WARN"):
+            return f"component {comp} status={st!r}"
+    known = list(dict.fromkeys(listed + list(components or [])))
+    for comp in known:
+        if comp not in cstatus:
+            return f"component missing: {comp}"
+        if cstatus.get(comp) not in ("PASS", "WARN"):
+            return f"component {comp} status={cstatus.get(comp)!r}"
+
+    checks = data.get("checks", [])
+    if checks is None:
+        checks = []
+    if not isinstance(checks, list):
+        return "bad checks field"
+    for check in checks:
+        if not isinstance(check, dict):
+            return "bad check entry"
+        st = check.get("status")
+        if st == "FAIL":
+            return f"check FAIL: {check.get('id')}"
+        if st not in ("PASS", "WARN", "SKIP"):
+            return f"bad check status: {st!r}"
+    for comp in known:
+        subset = [c for c in checks if c.get("component") == comp]
+        if not subset:
+            return f"component {comp} has no checks"
+        if any(c.get("status") == "FAIL" for c in subset):
+            return f"component {comp} check FAIL"
+        if not any(c.get("status") in ("PASS", "WARN") for c in subset):
+            return f"component {comp} all skipped"
+
+    unit = data.get("unit_tests")
+    unit_ok = False
+    if unit is not None:
+        if not isinstance(unit, dict):
+            return "bad unit_tests field"
+        if unit.get("status") != "PASS":
+            return f"unit_tests status={unit.get('status')!r}"
+        rows = unit.get("tests")
+        if not isinstance(rows, list) or not rows:
+            return "unit_tests has no rows"
+        if any(not isinstance(r, dict) for r in rows):
+            return "bad unit_tests row"
+        if any(r.get("status") == "FAIL" for r in rows):
+            return "unit test row FAIL"
+        if any(r.get("status") not in ("PASS", "SKIP") for r in rows):
+            return "bad unit test row status"
+        if not any(r.get("status") == "PASS" for r in rows):
+            return "all unit tests skipped"
+        unit_ok = True
+
+    if not any(c.get("status") == "PASS" for c in checks) and not unit_ok:
+        return "no PASS evidence (empty or all skipped)"
+    return None
+
+
 def gate_outcome(out_dir: Path, ts: str, rc: int,
-                 log_path: Path | None = None) -> tuple[str, str]:
+                 log_path: Path | None = None,
+                 components: list[str] | None = None,
+                 expected_components: list[str] | None = None) -> tuple[str, str]:
+    if expected_components is not None:
+        components = expected_components
     path = out_dir / f"{ts}.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        # --dry-run 只打印结论、不写 json；以日志里的显式结论为准。
-        text = ""
-        if log_path and log_path.exists():
-            text = log_path.read_text(encoding="utf-8", errors="replace")
-        if rc == 0 and "DRY RUN: OK" in text:
-            return "PASS", "dry-run self-check OK (no artifact)"
-        if rc == 0 and "FAILED" not in text and "FAIL" not in text:
-            return "PASS", "exit 0 (no artifact)"
-        return ("FAIL", f"gate exit={rc}, no json") if rc else ("SKIP", "no json")
-    fails = len(data.get("failures") or [])
-    status = data.get("status") or ("FAIL" if fails else "PASS")
-    if rc != 0 or fails:
-        return "FAIL", f"failures={fails}"
-    return status, ""
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            return "FAIL", f"invalid gate json: {exc}"
+        if not isinstance(data, dict):
+            return "FAIL", "invalid gate json: root is not an object"
+        problem = _gate_payload_problem(data, ts, components)
+        if rc != 0:
+            fails = data.get("failures")
+            if isinstance(fails, list) and fails:
+                return "FAIL", f"failures={len(fails)}"
+            return "FAIL", f"gate exit={rc}"
+        if problem:
+            return "FAIL", problem
+        return "PASS", ""
+    # --dry-run prints an explicit conclusion and writes no JSON.  Any other
+    # zero-exit run without a machine-readable payload is missing evidence.
+    text = ""
+    if log_path and log_path.exists():
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    if (rc == 0 and "DRY RUN: OK" in text
+            and "DRY RUN: FAILED" not in text):
+        return "PASS", "dry-run self-check OK (no artifact)"
+    if rc != 0:
+        return "FAIL", f"gate exit={rc}, no json"
+    return "FAIL", "gate exit=0, missing verification json"
 
 
 def _link_or_copy(src: str, dst: str) -> None:
