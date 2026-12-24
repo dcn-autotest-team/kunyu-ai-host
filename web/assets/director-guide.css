@@ -31,8 +31,18 @@ body[data-guide="ended"] #guideMode{color:var(--kt-text-2)}
 #guidePlan{font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3);border:1px solid var(--kt-border);border-radius:999px;padding:0 8px;white-space:nowrap}
 #guidePlan:empty{display:none}
 #guideStage{font-size:var(--kt-fs-meta);line-height:1.5;color:var(--kt-text-3)}
+#guideStage[data-tone="warn"]{color:var(--kt-warning);font-weight:600}
 #guideStage:empty{display:none}
 #directorGuide .dg-head-tools{flex:none;gap:4px}
+/* #924：渲染服务不可达/仅语音兜底的持续提示；磨砂玻璃 + 发丝边，不用大红色块。 */
+#directorGuide .dg-render-warning{display:flex;align-items:flex-start;gap:10px;margin:12px 0 0;padding:10px 14px;
+  border:1px solid color-mix(in srgb,var(--kt-warning) 36%,var(--kt-border));border-radius:12px;
+  background:color-mix(in srgb,var(--kt-warning) 9%,var(--kt-surface-solid));
+  font-size:var(--kt-fs-ui);line-height:1.5;color:var(--kt-text-1)}
+#directorGuide .dg-render-warning::before{content:"";flex:none;width:6px;height:6px;margin-top:.48em;border-radius:50%;background:var(--kt-warning)}
+#directorGuide .dg-render-warning strong{flex:none;font-weight:650;white-space:nowrap}
+#directorGuide .dg-render-warning span{min-width:0;color:var(--kt-text-2);overflow-wrap:anywhere}
+@media(max-width:600px){#directorGuide .dg-render-warning{flex-direction:column;gap:2px}}
 #directorGuide #guideCaptions{display:inline-flex;align-items:center;gap:7px;padding:0 10px;border-radius:999px;border-color:var(--kt-border);background:var(--kt-surface-2);color:var(--kt-text-1);font-size:var(--kt-fs-body);font-weight:550;white-space:nowrap}
 #guideCaptions::before{content:"";flex:none;width:28px;height:16px;border-radius:999px;background:radial-gradient(circle at 6px 50%,#fff 0 4.5px,rgba(0,0,0,.18) 5px 5.5px,transparent 6px),var(--kt-border);transition:background .16s ease}
 #guideCaptions[aria-pressed="true"]::before{background:radial-gradient(circle at 22px 50%,#fff 0 4.5px,rgba(0,0,0,.18) 5px 5.5px,transparent 6px),var(--kt-success)}
@@ -158,6 +168,8 @@ body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidd
 #guideSurface #guideSurfaceTag{position:absolute;z-index:1;bottom:8px;left:8px;padding:2px 8px;border-radius:999px;
   font-size:var(--kt-fs-meta);line-height:1.5;background:rgba(10,11,14,.72);color:#F2F3F5}
 #guideSurface[data-relation="onair"] #guideSurfaceTag::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:var(--kt-success);vertical-align:middle}
+#guideSurface[data-relation="degraded"]::after{display:none}
+#guideSurface[data-relation="degraded"] #guideSurfaceTag::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:var(--kt-warning);vertical-align:middle}
 #guideSurface #guideImageRetry{position:absolute;z-index:1}
 #guideSurface:has(canvas[data-tai]) #guideImageRetry{display:none}
 #guideSurface #guideEnlarge{position:absolute;z-index:3;top:4px;right:4px;min-width:44px;min-height:44px;padding:0;

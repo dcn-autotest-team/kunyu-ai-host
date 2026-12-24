@@ -10,6 +10,7 @@
   desk.innerHTML=
     '<div class="dg-head"><div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div>'+
       '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div></div>'+
+    '<div id="guideRenderWarning" class="dg-render-warning" role="alert" hidden><strong id="guideRenderTitle"></strong><span id="guideRenderDetail"></span></div>'+
     '<div class="dg-card"><div class="dg-panes"><aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
     '<section id="guideEndSummary" class="dg-end-summary" aria-label="会后摘要" hidden>'+
       '<div class="dg-end-top"><div class="dg-end-name-wrap"><span class="dg-end-kicker">会议名称</span><strong id="guideEndName"></strong></div>'+
@@ -98,6 +99,23 @@
   function closeInterrupt(){if(interruptDialog?.open)interruptDialog.close();}
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
   function text(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
+  // #924：渲染服务不可达/仅语音兜底时，编导台不能继续宣称“观众画面已确认/
+  // 已上屏”。只认服务端 show state 的 render 降级字段，不把 TTS/ASR 故障混进来。
+  function renderDegraded(s){
+    const r=s&&typeof s.render==='object'?s.render:null;
+    if(!r)return null;
+    const degraded=r.degraded===true||r.audio_only===true||!!r.error;
+    if(!degraded)return null;
+    return {audioOnly:r.audio_only===true,error:String(r.error||'').trim()};
+  }
+  function renderDegradedCopy(issue){
+    if(!issue)return {title:'',detail:''};
+    const short=issue.error&&issue.error.length>90?issue.error.slice(0,87)+'…':issue.error;
+    return {
+      title:issue.audioOnly?'人物画面已降级为仅语音':'渲染服务不可用，人物画面不可用',
+      detail:(short?'原因：'+short+'。':'')+'请检查渲染服务后重试；如继续，将只有声音，观众看不到数字人画面。'
+    };
+  }
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
   let localAudioPlayed=false,openingSampleSkipped=false,openingSampleFailed=false;
@@ -631,16 +649,18 @@
       if(document.body.dataset.guide==='live')sync();
     }
   });
-  function previewSurface(mode,cue,s,picture){
+  function previewSurface(mode,cue,s,picture,renderIssue=null){
     const image=$('guideArt'),card=$('guideCard');
     const mirror=updateLiveMirror(mode,s);
     const showMirror=mirror.eligible&&!mirror.failed;
     const visible=(showMirror||!!cue)&&!full&&(mode==='local'||mode==='ready'||mode==='live'||picture===true);
-    const onair=mode==='live'&&!mirror.failed&&picture&&(showMirror?mirror.ready:true);
-    const relation=mode==='live'?(onair?'onair':'pending'):'pending';
+    const degraded=mode==='live'&&!!renderIssue;
+    const onair=mode==='live'&&!degraded&&!mirror.failed&&picture&&(showMirror?mirror.ready:true);
+    const relation=mode==='live'?(degraded?'degraded':onair?'onair':'pending'):'pending';
     const surfaceNode=$('guideSurface');
     if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
     const tag=!visible||mode!=='live'?'计划画面 · 待切换':
+      degraded?'当前环节 · 仅语音（画面不可用）':
       showMirror?(mirror.ready?(picture?'当前环节 · 已上屏':'当前环节 · 待确认'):'大屏实况连接中…'):
       (mirror.eligible&&mirror.failed?'实况未就绪 · 示意':'大屏离线 · 示意');
     text('guideSurfaceTag',!visible?'':tag);
@@ -1259,8 +1279,10 @@
 
   function liveVoice(s,st,board){
     const unknown=mounted?'本机声音未确认':'会场声音未确认';
+    const degrade=renderDegraded(s);
+    const degraded=!!degrade;
     if(s.audio?.muted===true||s.stage?.output_local_muted===true||board?.hostMuted)
-      return {label:'已静音',playing:false};
+      return {label:'已静音',playing:false,degraded};
     let playing=false,ready=false;
     const avatar=s.avatar||{};
     if(st.connected&&!st.lastError&&!st.continuityPending&&s.meeting?.running===true&&
@@ -1283,9 +1305,11 @@
         ready=true; // known mute settings, not a remote loudspeaker test
       }
     }
-    const label=playing?(mounted?(ready?'小泰正在播报':'主持端正在播报'):'现场正在播报'):
-      ready?(mounted?'本机声音已就绪':'会场未静音'):unknown;
-    return {playing,label,captionReady:!!mounted&&playing&&ready};
+    const label=playing?(mounted?(ready?(degraded?'小泰正在播报（仅语音）':'小泰正在播报'):
+      (degraded?'主持端正在播报（仅语音）':'主持端正在播报')):(degraded?'正在播报（仅语音）':'现场正在播报')):
+      ready?(mounted?(degraded?'本机声音已就绪（仅语音）':'本机声音已就绪'):
+        (degraded?'会场未静音（仅语音）':'会场未静音')):unknown;
+    return {playing,label,captionReady:!!mounted&&playing&&ready,degraded};
   }
 
   // A global "recent" entry can be ASR, a previous cue, or another screen.
@@ -1854,7 +1878,9 @@
       const block=gap(s,st,'live');
       if(block)return block;
       if(board?.hostMuted)return ['check','刷新声音状态','主持已静音，请核对声音设置。'];
-      if(voice.playing)return ['wait','正在播报…','正在播报，暂不切换环节。'];
+      if(voice.playing)return voice.degraded
+        ?['wait','正在播报（仅语音）…','渲染服务不可用，当前仅语音播报；暂不切换环节。']
+        :['wait','正在播报…','正在播报，暂不切换环节。'];
       if(board?.action==='advance'&&next)return ['board','下一步：'+title(next),board.notice||''];
       return ['check','核对当前环节','还没确认当前环节，暂不推进。'];
     }
@@ -2239,9 +2265,12 @@
     advanced.setAttribute('aria-label',full?'返回'+modeLabel:'打开完整编导台');
     devicePanel(s);
     if(full){
+      show('guideRenderWarning',false);
       teardownLiveMirror();
       window.KunyuRehearsalWings?.show(false);return;
     }
+    const renderIssue=renderDegraded(s);
+    const showRenderWarning=!!renderIssue&&(mode==='ready'||mode==='live');
     const board=agendaBoard?.guideView?.(),list=playable(),i=Math.min(cursor,list.length-1);
     const cue=mode==='live'?board?.cue:list[i],next=mode==='live'?board?.next:list[i+1];
     const run=window.KunyuDirectorMeetingReturn?.runBinding?.();
@@ -2249,6 +2278,12 @@
        run?.meeting_key===opened.meeting_key&&run?.rundown_id===opened.rundown_id&&
        openGuard?.rundown_id===opened.rundown_id){protect(null);opened=null;recovery='';}
     text('guideMode',modeLabel);
+    const renderCopy=renderDegradedCopy(renderIssue);
+    show('guideRenderWarning',showRenderWarning);
+    if(showRenderWarning){
+      text('guideRenderTitle',renderCopy.title);
+      text('guideRenderDetail',renderCopy.detail);
+    }
     const modeNode=$('guideMode');
     if(modeNode)modeNode.title=mode==='local'?'演练模式：只在本机预览，不会切换观众画面':
       mode==='ready'?'开会准备：尚未开始正式会议':mode==='live'?'正式会议正在进行':'';
@@ -2256,8 +2291,12 @@
       phaseNow==='live-conflict'?'当前会议':mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
     show('guideStage',picture!==null);
-    text('guideStage',picture===null?'':!mounted&&directorBackgroundStage(s)?'大屏已连接':
-      (mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认'));
+    const stageLabel=showRenderWarning?'人物画面：不可用（仅语音兜底）':
+      !mounted&&directorBackgroundStage(s)?'大屏已连接':
+      (mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认');
+    text('guideStage',picture===null?'':stageLabel);
+    const stageNode=$('guideStage');
+    if(stageNode){if(showRenderWarning)stageNode.dataset.tone='warn';else delete stageNode.dataset.tone;}
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
     syncRundown(mode,list,at);
@@ -2283,7 +2322,7 @@
     text('guideFullTitle',fullTitles.join('\n'));
     paintEndSummary(mode,s,board,list);
     show('guideDetails',mode!=='ended');
-    previewSurface(mode,cue,s,!mounted&&picture);
+    previewSurface(mode,cue,s,!mounted&&picture,showRenderWarning?renderIssue:null);
     if(surfaceExpanded&&(full||mode==='ended'||$('guideSurface').hidden))setSurfaceExpanded(false);
     const canPreview=false;
     const reviewed=['done','skipped'].includes(audition?.state);
@@ -2329,7 +2368,13 @@
     if(voice!==chosen){if(!sampleScreen)stopSample();voice=chosen;}
     const sampleAllowed=false;
     show('guideAudio',sampleAllowed);show('guideAudioState',sampleAllowed);
-    const [nextAction,label,hint]=action(s,st,board,cue,next,mode,liveSpeech);
+    const [nextAction,baseLabel,hint]=action(s,st,board,cue,next,mode,liveSpeech);
+    let label=baseLabel;
+    let actionHint=hint;
+    if(showRenderWarning&&mode==='ready'&&['audienceStart','start'].includes(nextAction)){
+      label='仅语音继续';
+      actionHint='渲染服务不可用：人物画面不可用，继续将仅有语音播报；请检查渲染服务后重试。';
+    }
     if(sampleScreen&&nextAction!=='stopOpeningSample')stopSample();
     if(active!==nextAction){pending='';syncingSince=performance.now();}
     active=nextAction;
@@ -2347,15 +2392,15 @@
     // a different next action. This is not a receipt for the original audio.
     const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
     const checkedTitle=reviewedLive?Array.from(title(cue)):[];
-    const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步。'+(active==='board'&&next?'可以继续下一步。':hint):hint;
+    const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步。'+(active==='board'&&next?'可以继续下一步。':actionHint):actionHint;
     const statusText=displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint);
     text('guideStatus',statusText);
     const warning=!busy&&!!statusText&&(active==='edit'||active==='blocked'||active==='retry'||active==='compare'||
-      /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先)/.test(statusText));
+      /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先|渲染服务不可用|仅语音)/.test(statusText));
     if(warning)$('guideStatus').dataset.tone='warn';else delete $('guideStatus').dataset.tone;
     const nextHint=active==='board'&&board?.action==='advance'?'下一步会先打开确认，确认后才切换观众画面':
       active==='board'&&board?.action==='finish'?'结束前会再确认一次':
-      active==='start'||active==='audienceStart'?'开始前会再确认一次':'';
+      active==='start'||active==='audienceStart'?(showRenderWarning?'渲染服务不可用：仅语音继续，或检查渲染服务后重试。':'开始前会再确认一次'):'';
     show('guideNextHint',!!nextHint&&!busy);
     text('guideNextHint',nextHint);
     show('guideMore',mode!=='ended');
@@ -2590,16 +2635,19 @@
     const capture=confirmed.preferred==='server'&&confirmed.capture.includes('server')?'server':'none';
     const opening=playable()[0];
     const screen=mounted;
-    const confirm=screen?(capture==='server'?'本机画面已就绪。将按设置收音并播报开场。':'本机画面已就绪。本次仅播报，不收音。'):
+    const degradedStart=!!renderDegraded(KunyuRehearsal.state||{});
+    const confirm=degradedStart?'渲染服务不可用，人物画面不可用。本次将以仅语音方式开会，观众看不到数字人画面。':
+      screen?(capture==='server'?'本机画面已就绪。将按设置收音并播报开场。':'本机画面已就绪。本次仅播报，不收音。'):
       capture==='server'?
       '大屏已就绪，将使用已设置的会场收音并播报开场。':
       '大屏已就绪。本次仅播报，不收音。需要收音，请先到专业台设置。';
     const primary=$('guideNext');
-    busy=true;pending=intent?'大屏已准备好，请确认开始。':'请确认开场方式。';recovery='';sync();
+    busy=true;pending=degradedStart?'渲染不可用，准备仅语音开场。':intent?'大屏已准备好，请确认开始。':'请确认开场方式。';recovery='';sync();
     let sent=false,cancelled=false;
     try{
       const openingReady=prewarmLine('opening',opening?.content);
-      if(!intent&&!await KunyuDialog.ask('开始会议：'+title(opening)+'？',confirm,'确认开始',{cancelLabel:'暂不开会'})){
+      if(!intent&&!await KunyuDialog.ask((degradedStart?'仅语音开始会议：':'开始会议：')+title(opening)+'？',
+        confirm,degradedStart?'仅语音继续':'确认开始',{cancelLabel:'暂不开会'})){
         cancelled=true;pending='';
         if(!intent)abortPrewarm('opening');
         return;

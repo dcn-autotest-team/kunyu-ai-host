@@ -41,6 +41,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 from utils.logger import logger
 from utils.presenter_identity import caption_speaker
 from server import cue_voice
+from server.render_health import normalize_render_health
 
 # ─── 常量 ────────────────────────────────────────────────────────────────
 STAGE_STALE_SEC = 12.0
@@ -759,6 +760,9 @@ class ShowState:
         # 可选注入：返回 webrtc|lowband|none 的舞台传输判据。生产由
         # show_routes 注入；裸状态机/单元测试不注入时按 none 处理。
         self.stage_mode_provider: Optional[Callable[[Dict[str, Any]], str]] = None
+        # 可选注入：渲染服务健康快照（#924）。生产由 show_routes 结合
+        # ProgramSupervisor 探活与当前会话 render_status 注入；未注入时按正常处理。
+        self.render_health_provider: Optional[Callable[[], Dict[str, Any]]] = None
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._result_fingerprints: Dict[str, tuple] = {}
@@ -1301,25 +1305,48 @@ class ShowState:
             media_connected, online, self._revision,
         )
 
-    def _preflight_data(self, now: int) -> Dict[str, Any]:
+    def _render_health(self) -> Dict[str, Any]:
+        provider = self.render_health_provider
+        if not callable(provider):
+            return normalize_render_health(None)
+        try:
+            raw = provider()
+        except Exception:  # noqa: BLE001 - 只读诊断，不能打断控制面
+            logger.warning("[SHOW] render health provider failed", exc_info=True)
+            raw = None
+        return normalize_render_health(raw if isinstance(raw, dict) else None)
+
+    def _preflight_data(self, now: int, render: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         online = self.stage_online(now)
         connected = bool(self._stage_connected)
         lease = self.active_lease(now)
         frame = self._frame_info(now)
         media_connected = self._avatar["conn"] == "connected"
         presented = bool(self._avatar["video"]["presented"])
+        render = render if isinstance(render, dict) else self._render_health()
         # 单一“舞台仍在出帧”真值：frame 检查与 avatar 兜底共用同一判据。
         frame_ok = bool(frame["available"] and frame["age_sec"] is not None
                         and frame["age_sec"] <= 5.0)
         # 媒体重绑窗口内 presented 会短暂回落，但舞台仍按会话持续出帧；此时用
         # 新鲜舞台帧兜底判画面正常，避免 avatar(等待首帧) 与 frame(刚有帧) 互相打脸。
+        # 渲染服务不可达/audio-only 时，待机/held 帧仍在推流，但不能算“数字人画面”。
         avatar_ok = (online and media_connected and not self._avatar["stalled"]
-                     and (presented or frame_ok))
+                     and (presented or frame_ok) and not render["degraded"])
         # 只在判据矛盾时留诊断日志，落定“矛盾是真实窗口还是轮询/重绑假象”。
         self._maybe_log_preflight_mismatch(
             now, avatar_ok=avatar_ok, frame_ok=frame_ok, presented=presented,
             media_connected=media_connected, online=online,
             frame_age_sec=frame["age_sec"])
+        render_error = str(render.get("error") or "").strip()
+        if len(render_error) > 160:
+            render_error = render_error[:157] + "..."
+        if render["degraded"]:
+            avatar_detail = ("仅语音兜底，人物画面不可用" if render["audio_only"]
+                             else "渲染服务不可达，人物画面不可用")
+            if render_error:
+                avatar_detail += "（%s）" % render_error
+        else:
+            avatar_detail = None
         checks = [
             {
                 "id": "stage", "label": "舞台页在线", "ok": online, "critical": True,
@@ -1329,7 +1356,8 @@ class ShowState:
             },
             {
                 "id": "avatar", "label": "数字人画面", "ok": avatar_ok, "critical": True,
-                "detail": ("节目画面已呈现" if avatar_ok and presented
+                "detail": (avatar_detail if avatar_detail is not None
+                           else "节目画面已呈现" if avatar_ok and presented
                            else "画面持续输出（按舞台帧判定）" if avatar_ok
                            else "画面停滞" if media_connected and self._avatar["stalled"]
                            else "媒体已接通，等待舞台首帧" if media_connected else "媒体连接 %s" % self._avatar["conn"]),
@@ -1359,7 +1387,7 @@ class ShowState:
             },
         ]
         status = "GO" if all(item["ok"] for item in checks if item["critical"]) else "NO-GO"
-        return {"status": status, "checks": checks}
+        return {"status": status, "checks": checks, "render": copy.deepcopy(render)}
 
     def preflight(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
@@ -1433,6 +1461,7 @@ class ShowState:
                 lease_view["control_run"] = run_stamp
             voice = str(self._display.get("voice") or "")
             theme = self._display.get("voice_theme") or cue_voice.voice_theme(voice)
+            render = self._render_health()
             snapshot = {
                 "revision": self._revision,
                 "updated_at": self._updated_at,
@@ -1468,7 +1497,8 @@ class ShowState:
                     "mode": "none",
                 },
                 "lease": lease_view,
-                "preflight": self._preflight_data(now),
+                "render": copy.deepcopy(render),
+                "preflight": self._preflight_data(now, render),
             }
         snapshot["stage"]["mode"] = self._stage_mode(snapshot)
         return snapshot

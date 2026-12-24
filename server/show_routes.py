@@ -50,6 +50,7 @@ from server.show_state import (
     ShowCommandError,
     ShowState,
 )
+from server.render_health import current_render_health
 from utils.logger import logger
 
 ACK_TIMEOUT_SEC = 2.0
@@ -2027,6 +2028,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     # stage.mode 与开场判定共用同一传输判据（show_routes 注入，rundown_start 实现）。
     from server.rundown_start import stage_mode
     state.stage_mode_provider = lambda snapshot: stage_mode(app, snapshot)
+    # 渲染健康与舞台传输分开判据：#924 预检/快照必须如实说明人物画面降级。
+    state.render_health_provider = lambda: current_render_health(app)
     rtc = app.get("rtc_manager")
     if rtc is not None:
         rtc.stage_hold_marker = lambda sid: _stage_hold_marker(state, bridge, sid)
