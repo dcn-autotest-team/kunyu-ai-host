@@ -253,6 +253,11 @@
         /* 观众页进页时不闪待机封面/人物图，等真实舞台状态接管画面；
            show_control=0 的独立舞台页（standalone-stage）仍保留待机封面与「开始连接」。 */
         body.stage-page:not(.standalone-stage) #videoEmpty { display: none !important; }
+        /* 新场次尚未开会 / 结束卡已关闭：确认是空闲待机时铺待机封面，不再露出纯黑画面。 */
+        body.stage-page:not(.standalone-stage).stage-idle-standby #videoEmpty:not(.hide) { display: flex !important; }
+        body.stage-idle-standby #videoEmpty .cover-slide { inset: 0; }
+        body.stage-idle-standby #videoEmpty .cover-controls,
+        body.stage-idle-standby #videoEmpty .cover-dots { display: none !important; }
         body.stage-page:not(.standalone-stage) #videoFrame { background: #050506; }
         /* 显式观众页（带 rundown_id/session/viewer/role/director_screen）：待机封面铺满，不留首页控件条。 */
         body.audience-page .stage-card,
@@ -8094,6 +8099,7 @@ window.addEventListener('pageshow', function (event) {
     function openOverlay() {
         const wasHidden = overlay.hidden;
         overlay.hidden = false;
+        document.body.classList.remove('stage-idle-standby');
         if (wasHidden) setBackgroundInert(true);
     }
     function dismissPhase() {
@@ -8150,22 +8156,16 @@ window.addEventListener('pageshow', function (event) {
         if (!running && (phase === 'starting' || name === 'starting')) return 'connecting';
         if (!running && (name === 'closed' || name === 'ended' || name === 'failed')) {
             // 取消 prepare 也落成 closed，但没有 started_at：是待机不是散场。
-            return startedAt > 0 ? 'closed' : 'standby';
+            if (!(startedAt > 0)) return 'standby';
+            // 新场次的大屏不沿用上一场的「会议已结束」。
+            if (belongsToNewerSession(meeting, phaseKeyOf(meeting, 'closed'))) return 'standby';
+            return 'closed';
         }
         // speaking 也是本场正在播报的事实：不能因为 meeting 字段短暂回落显示待机。
         if (running || name === 'discussing' || name === 'closing' || speaking) return stageLinkState(state);
         // idle：结束卡冻结时沿用「会议已结束」，否则回「待机」，不闪回旧静态文案。
         if (frozenClosed) return 'closed';
         return 'standby';
-    }
-    function hide() {
-        clearTimer();
-        bgmStop(false);
-        clearShareLink();
-        overlay.hidden = true;
-        setBackgroundInert(false);
-        document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
-        if (newBtn) newBtn.hidden = true;
     }
     function fmt(ms) {
         const total = Math.max(0, Math.floor(ms / 1000));
@@ -8403,7 +8403,55 @@ window.addEventListener('pageshow', function (event) {
         }
         openOverlay();
     }
+    let lastState = null;
+    function idleStageStandby(state) {
+        // 只在受控/观众舞台页生效；独立舞台页有自己的待机封面与「开始连接」。
+        if (!document.body.classList.contains('stage-page')
+                || document.body.classList.contains('standalone-stage')
+                || window.__kunyuStandalone || window.__kunyuHomeNeutral) return false;
+        if (!state || typeof state !== 'object') return false;
+        const program = state.program && typeof state.program === 'object' ? state.program : null;
+        const scene = String((program && program.scene) || 'avatar_live');
+        if (scene !== 'avatar_live') return false;
+        if (state.graphic && state.graphic.program) return false;
+        const avatar = state.avatar && typeof state.avatar === 'object' ? state.avatar : null;
+        const conn = String((avatar && avatar.conn) || '').toLowerCase();
+        if (avatar && (avatar.desired === 'connected' || avatar.sessionid || avatar.speaking
+                || conn === 'connected' || conn === 'connecting')) return false;
+        const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        if (!meeting || meeting.running === true) return false;
+        const name = String(meeting.state || '').toLowerCase();
+        const phase = String(meeting.phase || '').toLowerCase();
+        if (name === 'starting' || phase === 'starting'
+                || name === 'discussing' || name === 'closing') return false;
+        return true;
+    }
+    function syncIdleStageStandby(state) {
+        const empty = document.getElementById('videoEmpty');
+        if (!empty) return;
+        const on = !!(overlay.hidden && idleStageStandby(state));
+        if (on) empty.classList.remove('hide');
+        document.body.classList.toggle('stage-idle-standby', on);
+    }
+    function hide() {
+        clearTimer();
+        bgmStop(false);
+        clearShareLink();
+        overlay.hidden = true;
+        setBackgroundInert(false);
+        document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
+        if (newBtn) newBtn.hidden = true;
+        syncIdleStageStandby(lastState);
+    }
     function apply(state) {
+        lastState = state && typeof state === 'object' ? state : null;
+        try {
+            applyMeetingPhase(state);
+        } finally {
+            syncIdleStageStandby(lastState);
+        }
+    }
+    function applyMeetingPhase(state) {
         if (window.__kunyuHomeNeutral) {
             overlay.hidden = true;
             document.body.classList.remove('meeting-phase-open', 'meeting-phase-starting', 'meeting-phase-closed');

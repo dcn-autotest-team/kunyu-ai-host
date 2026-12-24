@@ -261,6 +261,49 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await ctx.close()
 
+    async def test_idle_stage_shows_standby_cover_instead_of_black(self):
+        import time
+        now = int(time.time() * 1000)
+        def b36(value):
+            digits = '0123456789abcdefghijklmnopqrstuvwxyz'
+            out = ''
+            while value:
+                value, rem = divmod(value, 36)
+                out = digits[rem] + out
+            return out or '0'
+        new_session = 'mtg-' + b36(now) + '-idle1'
+        old_session = 'mtg-' + b36(now - 120_000) + '-idle0'
+        self.state = _state(state="closed", running=False, title="上一场会议",
+                            instance_id="meet_prev_idle", started_at=now - 60_000,
+                            ended_at=now - 5_000)
+        await self.page.goto(self.base + "/index.html?show_control=1&rundown_id=" + new_session,
+                             wait_until="domcontentloaded")
+        await expect(self.page.locator("#meetingPhaseOverlay")).to_be_hidden()
+        # 新场次未开会：确认是空闲待机，铺待机封面，不再露出纯黑画面。
+        await expect(self.page.locator("#videoEmpty")).to_be_visible()
+        await expect(self.page.locator(".bigscreen-live")).to_have_text("待机")
+        self.assertTrue(await self.page.evaluate(
+            "() => document.body.classList.contains('stage-idle-standby')"))
+        # 会议进入 live：撤掉待机封面，交给真实画面。
+        self.state = _state(state="discussing", running=True, title="新一场会议",
+                            instance_id="meet_idle_live", started_at=now)
+        await expect(self.page.locator("#videoEmpty")).to_be_hidden()
+        self.assertFalse(await self.page.evaluate(
+            "() => document.body.classList.contains('stage-idle-standby')"))
+        # 上一场自己的大屏仍显示结束卡；关闭结束卡（返回待机）后回到待机封面。
+        self.state = _state(state="closed", running=False, title="上一场会议",
+                            instance_id="meet_prev_idle2", started_at=now - 60_000,
+                            ended_at=now - 5_000)
+        await self.page.goto(self.base + "/index.html?show_control=1&rundown_id=" + old_session,
+                             wait_until="domcontentloaded")
+        await expect(self.page.locator("#meetingPhaseOverlay")).to_be_visible()
+        await expect(self.page.locator("#videoEmpty")).to_be_hidden()
+        await self.page.locator("#meetingPhaseDismiss").click()
+        await expect(self.page.locator("#meetingPhaseOverlay")).to_be_hidden()
+        await expect(self.page.locator("#videoEmpty")).to_be_visible()
+        self.assertTrue(await self.page.evaluate(
+            "() => document.body.classList.contains('stage-idle-standby')"))
+
     async def test_home_new_meeting_retires_previous_closed_card(self):
         import time
         now = int(time.time() * 1000)
