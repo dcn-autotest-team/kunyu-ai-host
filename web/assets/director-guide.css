@@ -3,8 +3,8 @@
    controls stay mounted; none are extra choices on the simple path. */
 html[data-theme] body[data-guide]{background-image:none!important}
 body[data-guide]{padding-left:0;--dg-max:1180px;--dg-pad:24px;--dg-radius:12px}
-#directorGuide{--dg-go:#15803D;--dg-go-ink:#FFFFFF;--dg-go-hover:#166534}
-html[data-theme="dark"] #directorGuide{--dg-go:#7EE2A8;--dg-go-ink:#07160E;--dg-go-hover:#9BE9BC}
+#directorGuide{--dg-go:#18181B;--dg-go-ink:#FFFFFF;--dg-go-hover:#27272A}
+html[data-theme="dark"] #directorGuide{--dg-go:#E8E9EC;--dg-go-ink:#0E1014;--dg-go-hover:#FFFFFF}
 body[data-guide] main{width:min(100%,var(--dg-max));margin-inline:auto;padding:0 var(--dg-pad) 150px}
 body[data-guide] header,body[data-guide] .rail,
 body[data-guide] :is(.agenda-entry,#studioHead,#studioLayout,#editorHome,.source-strip),
@@ -55,11 +55,11 @@ body[data-guide="ended"] #guideMode{color:var(--kt-text-2)}
 
 /* Document card: the meeting cue reads from top to bottom like a page. */
 #directorGuide .dg-card{
-  margin:16px 0 0;padding:26px 30px 12px;border:1px solid var(--kt-border-2);border-radius:14px;
+  margin:16px 0 0;padding:24px 28px 18px;border:1px solid var(--kt-border-2);border-radius:14px;
   background:var(--kt-surface-solid)
 }
 html[data-theme="light"] #directorGuide .dg-card{
-  box-shadow:0 1px 2px rgba(24,24,27,.04),0 18px 36px -34px rgba(24,24,27,.26)
+  box-shadow:0 1px 2px rgba(24,24,27,.04),0 12px 32px -24px rgba(24,24,27,.18)
 }
 /* Left agenda column + right cue document, like the agenda rehearsal page. */
 #directorGuide .dg-panes{display:grid;grid-template-columns:clamp(200px,17vw,236px) minmax(0,1fr);gap:28px;align-items:start;min-width:0}
@@ -71,7 +71,7 @@ html[data-theme="light"] #directorGuide .dg-card{
 #directorGuide #guideRundownTotal{font-weight:500;letter-spacing:0;color:var(--kt-text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
 #directorGuide #guideRundownTotal:empty{display:none}
 #directorGuide .dg-rundown-list{position:relative;display:flex;flex-direction:column;gap:1px;list-style:none;
-  margin:0;padding:2px 0 0;max-height:calc(100vh - 220px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  margin:0;padding:2px 0 0;max-height:calc(100vh - 245px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #directorGuide .dg-rundown-list li{min-width:0}
 #directorGuide .dg-rundown-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;width:100%;min-width:0;
   min-height:44px;padding:7px 8px;border:1px solid transparent;border-radius:8px;background:transparent;
@@ -101,7 +101,7 @@ body[data-guide="ended"] #directorGuide .dg-panes{display:block}
 #directorGuide .dg-hero{display:block}
 #directorGuide .dg-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 #directorGuide .dg-hero-actions{display:flex;align-items:center;gap:4px;flex:none}
-#directorGuide #guidePosition{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;flex:1 1 auto;min-width:0;max-width:100%;margin:0 0 2px -8px;padding:4px 8px;min-height:44px;border-color:transparent;background:transparent;color:var(--kt-text-3);font-size:var(--kt-fs-body);font-weight:500;line-height:1.4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;text-align:left}
+#directorGuide #guidePosition{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;flex:0 1 auto;min-width:0;max-width:100%;margin:0 0 2px -8px;padding:4px 8px;min-height:44px;border-color:transparent;background:transparent;color:var(--kt-text-3);font-size:var(--kt-fs-body);font-weight:500;line-height:1.4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;text-align:left}
 #guidePosition::after{content:"";flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin-left:2px}
 #directorGuide #guidePosition:hover:not(:disabled){border-color:transparent;background:var(--kt-hover-bg);color:var(--kt-text-1)}
 #directorGuide #guideCueEdit,#directorGuide #guideMore{padding:0 10px;min-height:44px;font-size:var(--kt-fs-body)}
@@ -141,14 +141,14 @@ body[data-guide="ended"] #directorGuide #guideDetails{display:none}
 body[data-guide="local"] #directorGuide .dg-main,
 body[data-guide="ready"] #directorGuide .dg-main,
 body[data-guide="live"] #directorGuide .dg-main{
-  display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.55fr);gap:24px;align-items:start
+  display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:24px;align-items:start
 }
 body[data-guide="local"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))):not(:has(#guideDevice:not([hidden]))),
 body[data-guide="ready"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))):not(:has(#guideDevice:not([hidden]))),
 body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidden]))):not(:has(#guideDevice:not([hidden]))){display:block}
 #guideSurface{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;
   width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
-  background:#06070A;color:#B4B9C2}
+  background:#111318;color:#B4B9C2;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
 #guideSurface :is(img,#guideCard,#agendaProgrammeStage){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #guideSurface #agendaProgrammeStage{pointer-events:none}
 #guideSurface[data-relation="pending"]{border-style:dashed}
@@ -157,10 +157,12 @@ body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidd
 #guideSurface[data-relation="onair"] #guideSurfaceTag::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:var(--kt-success);vertical-align:middle}
 #guideSurface #guideImageRetry{position:absolute;z-index:1}
 #guideSurface:has(canvas[data-tai]) #guideImageRetry{display:none}
-#guideSurface #guideEnlarge{position:absolute;z-index:3;top:8px;right:8px;min-width:44px;min-height:44px;padding:0;
-  border:0;border-radius:999px;background:rgba(10,11,14,.62);color:#F2F3F5;backdrop-filter:blur(4px)}
-#guideSurface #guideEnlarge:hover:not(:disabled){background:rgba(10,11,14,.84);border-color:transparent;color:#fff}
-#guideSurface #guideEnlarge svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#guideSurface #guideEnlarge{position:absolute;z-index:3;top:4px;right:4px;min-width:44px;min-height:44px;padding:0;
+  border:0;border-radius:999px;background:transparent;color:#F2F3F5}
+#guideSurface #guideEnlarge::before{content:"";position:absolute;inset:6px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(10,11,14,.56);backdrop-filter:blur(6px);transition:background .15s ease}
+#guideSurface #guideEnlarge:hover:not(:disabled){background:transparent;border-color:transparent;color:#fff}
+#guideSurface #guideEnlarge:hover:not(:disabled)::before{background:rgba(10,11,14,.82)}
+#guideSurface #guideEnlarge svg{position:relative;z-index:1;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #guideSurface.is-expanded{position:fixed;inset:0;z-index:120;width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;border:0;border-radius:0;background:#000}
 #guideSurface.is-expanded #guideEnlarge{top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));background:rgba(10,11,14,.82)}
 #guideSurface.is-expanded #guideSurfaceTag{bottom:max(14px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left))}
@@ -188,7 +190,7 @@ body.guide-surface-expanded{overflow:hidden}
 #directorGuide .dg-script-header>button{margin-left:auto}
 #directorGuide .dg-script-wrap{position:relative;min-width:0}
 #guideScript,#guideCaption{margin:0;font-size:var(--kt-fs-subhead);line-height:1.85;white-space:pre-wrap}
-#guideScript{max-height:12em;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+#guideScript{max-width:42ch;max-height:12em;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
   padding:2px 0 6px;border:0;border-radius:0;background:transparent;color:var(--kt-text-1);letter-spacing:.002em}
 #guideScript.is-empty{font-size:var(--kt-fs-body);line-height:1.7;color:var(--kt-text-3);padding:2px 0 4px}
 #guideScriptFade{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:flex-end;justify-content:center;
@@ -197,7 +199,7 @@ body.guide-surface-expanded{overflow:hidden}
 #guideScriptFade span{padding:0 8px;border:1px solid var(--kt-border-2);border-radius:999px;background:var(--kt-surface-solid)}
 #guideCaption{margin:0;font-size:var(--kt-fs-body);line-height:1.8;white-space:pre-wrap;color:var(--kt-text-3)}
 
-#directorGuide #guideFollowing{display:flex;gap:10px;align-items:baseline;max-width:760px;margin:16px 0 0;padding-top:12px;border-top:1px solid var(--kt-border-2)}
+#directorGuide #guideFollowing{display:flex;gap:10px;align-items:baseline;width:100%;margin:18px 0 0;padding-top:14px;border-top:1px solid var(--kt-border-2)}
 body[data-guide="ready"] #directorGuide #guideFollowing,
 body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 #guideFollowing>span{flex:none;margin:0;font-size:var(--kt-fs-meta);letter-spacing:0;color:var(--kt-text-3)}
@@ -235,9 +237,8 @@ body[data-guide="live"] #directorGuide #guideFollowing{margin-top:14px}
 #guideNextHint:empty{display:none}
 #guideStatus{margin:0;color:var(--kt-text-3);font-size:var(--kt-fs-ui);line-height:1.45}
 #guideStatus:empty{display:none}
-#guideStatus[data-tone="warn"]{display:inline-flex;align-items:flex-start;gap:8px;padding:6px 12px;
-  border:1px solid color-mix(in srgb,var(--kt-warning) 55%,transparent);border-radius:8px;
-  background:color-mix(in srgb,var(--kt-warning) 14%,transparent);color:var(--kt-warning);font-weight:600;line-height:1.45;text-align:left}
+#guideStatus[data-tone="warn"]{display:inline-flex;align-items:flex-start;gap:8px;padding:4px 0;
+  border:0;border-radius:0;background:transparent;color:var(--kt-warning);font-weight:550;line-height:1.45;text-align:left}
 #guideStatus[data-tone="warn"]::before{content:"";flex:none;width:6px;height:6px;margin-top:.42em;border-radius:50%;background:currentColor}
 #directorGuide #guideOpeningSkip{flex:none;min-height:44px;min-width:44px;padding:6px 4px;border:0;
   background:none;color:var(--kt-text-3);text-decoration:underline;white-space:nowrap}
@@ -277,10 +278,10 @@ body[data-guide="ended"] #directorGuide #guideHome:hover{background:transparent;
   #directorGuide .dg-rundown{position:static;max-height:none;margin:0 0 12px;padding:0 0 10px;
     border-right:0;border-bottom:1px solid var(--kt-border-2)}
   #directorGuide .dg-rundown-title{display:none}
-  #directorGuide .dg-rundown-list{flex-direction:row;max-width:100%;max-height:none;padding:0 16px 0 0;
+  #directorGuide .dg-rundown-list{flex-direction:row;max-width:100%;max-height:none;padding:0 28px 0 0;
     overflow-x:auto;overflow-y:hidden;gap:6px;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;
-    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);
-    mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent)}
+    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 34px),transparent);
+    mask-image:linear-gradient(to right,#000 calc(100% - 34px),transparent)}
   #directorGuide .dg-rundown-list li{scroll-snap-align:start}
   #directorGuide .dg-rundown-list li{flex:0 0 auto;max-width:min(72vw,240px)}
   #directorGuide .dg-rundown-row{width:auto;min-height:44px;align-items:center;gap:6px;padding:7px 10px;border-radius:8px;
@@ -324,11 +325,11 @@ body[data-guide="ended"] #directorGuide #guideHome:hover{background:transparent;
   body[data-guide="local"] #directorGuide #guideScript,
   body[data-guide="ready"] #directorGuide #guideScript,
   body[data-guide="live"] #directorGuide #guideScript{flex:1 1 auto;max-height:none}
-  body[data-guide] main{padding-bottom:56px}
-  body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 120px);overflow:auto;overscroll-behavior:contain}
+  body[data-guide] main{padding-bottom:24px}
+  body[data-guide] #directorGuide .dg-card{max-height:calc(100vh - 160px);overflow:auto;overscroll-behavior:contain}
   body[data-guide] #directorGuide .dg-footer{
     position:static;transform:none;display:flex;align-items:center;justify-content:flex-end;gap:16px;
-    width:auto;margin-top:14px;padding:0;border:0;border-radius:0;background:transparent;backdrop-filter:none
+    width:auto;margin-top:12px;padding:0;border:0;border-radius:0;background:transparent;backdrop-filter:none
   }
   body[data-guide] #directorGuide .dg-footer .dg-footer-caption{margin:0;flex:0 1 auto;justify-content:flex-end;text-align:right}
   body[data-guide] #directorGuide #guideNextHint{text-align:right}
@@ -396,7 +397,7 @@ body[data-guide="ended"] #directorGuide #guideHome:hover{background:transparent;
 :is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog) .guide-next-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px}
 :is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog) .guide-next-actions button{flex:0 0 auto;min-height:44px;padding:0 18px;border:1px solid var(--kt-border);border-radius:9px;
   background:transparent;color:var(--kt-text-1);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
-:is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog) .guide-next-actions button.primary{flex:1 1 auto;border-color:transparent;background:var(--dg-go,#15803D);color:var(--dg-go-ink,#FFFFFF)}
+:is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog) .guide-next-actions button.primary{flex:1 1 auto;border-color:transparent;background:var(--dg-go,#18181B);color:var(--dg-go-ink,#FFFFFF)}
 #guideInterruptDialog .guide-next-actions button.primary{background:var(--kt-red);color:var(--kt-on-red)}
 :is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog) .guide-next-actions button.primary:disabled{opacity:.5;cursor:default}
 #guideInterruptDialog{max-height:calc(100vh - 24px);overflow:auto}
