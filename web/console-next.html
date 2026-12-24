@@ -768,7 +768,7 @@ compactView.addEventListener('change',foldDesktop);
 <script src="/assets/js/meeting-session.js?v=20261223-phase-retire-1"></script>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -3597,7 +3597,8 @@ function mountRehearsal(){
  }
  const noticeDialog=$('stageAudioDialog'),noticeOpen=$('stageAudioNotice'),noticeStatus=$('stageAudioStatus');
  let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='',noticePrep=null;
- let noticeWarm=null,noticeWarmDone=false;
+ let noticeWarm=null,noticeWarmDone=false,noticeWarmKey='',noticeWarmToken=0,noticeWarmController=null;
+ const NOTICE_PRESET_TEXT='还剩两分钟，请留意时间。',NOTICE_PREPARING='正在准备语音，尚未播出';
  const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeFileName=$('stageAudioFileName'),
        noticeCount=$('stageAudioCount'),noticeSend=$('stageAudioSend'),noticeStop=$('stageAudioStop');
  const MAX_NOTICE=320;
@@ -3621,25 +3622,72 @@ function mountRehearsal(){
    noticeSend.setAttribute('aria-busy',String(noticeBusy));
    noticeStop.disabled=noticeStopping||!!noticeBlock(true);
    noticeText.disabled=noticeFile.disabled=$('stageAudioPreset').disabled=locked;
+   if(why&&noticeWarmController)stopNoticeWarm();
    if(why&&noticePrep){noticePrep=null;if(!locked)setNoticeStatus('')}
    if(!locked&&(!noticeStatus.textContent||noticeStatus.textContent===noticeGateText)){
      setNoticeStatus(why,why?'warn':'');
      noticeGateText=why;
    }
  }
+ // 预热只服务“打开弹窗后直接点发送”的场景：显式选文件/改字/发送/停止/关闭
+ // 都放弃在途预热；状态轮询只刷新界面，不再反复补发 preset 导致 409 噪声。
+ function noticeScope(){
+   const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
+   return [st.leaseId||'',s.lease?.id||'',s.meeting?.instance_id||'',s.meeting?.program_session_id||'',
+     s.stage?.online?1:0,s.stage?.connected?1:0].join('|');
+ }
+ function abortNoticeWarm(){
+   const controller=noticeWarmController;noticeWarmController=null;
+   if(controller){try{controller.abort()}catch(_){}}
+ }
+ function stopNoticeWarm(){
+   noticeWarmToken++;abortNoticeWarm();
+   noticeWarm=null;noticeWarmDone=true;
+ }
+ function resetNoticeWarm(){
+   noticeWarmToken++;abortNoticeWarm();
+   noticeWarm=null;noticeWarmDone=false;noticeWarmKey='';
+ }
+ function warmStageNotice(force=false){
+   const key=noticeScope();
+   if(noticeWarmKey&&noticeWarmKey!==key)resetNoticeWarm();
+   if(noticeWarm)return noticeWarm;
+   if(!noticeDialog.open||(!force&&noticeWarmDone))return Promise.resolve(false);
+   if(noticeBusy||noticeStopping||noticeFile.files[0]||noticeBlock())return Promise.resolve(false);
+   if(!window.KunyuRehearsal?.prepareStageNotice)return Promise.resolve(false);
+   const token=++noticeWarmToken,controller=new AbortController();
+   noticeWarmKey=key;noticeWarmController=controller;noticeWarmDone=false;
+   noticeWarm=Promise.resolve().then(()=>controller.signal.aborted?false:KunyuRehearsal.prepareStageNotice(controller))
+     .catch(()=>false).then(v=>{
+       if(token!==noticeWarmToken)return false;
+       noticeWarmController=null;noticeWarmDone=true;
+       const ready=v===true;
+       if(!ready)noticeWarm=null;
+       return ready;
+     });
+   return noticeWarm;
+ }
  // 租约/大屏/静音状态变化时，开着的弹窗要实时刷新，而不是停在“请先接管播控”。
-function warmStageNotice(){
-  if(noticeWarm)return noticeWarm;
-  if(!window.KunyuRehearsal?.prepareStageNotice)return Promise.resolve(false);
-  noticeWarm=Promise.resolve(KunyuRehearsal.prepareStageNotice()).catch(()=>false).then(v=>{
-    noticeWarmDone=true;if(!v)noticeWarm=null;return v;
-  });
-  return noticeWarm;
-}
-window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNotice();}};
+ window.__kunyuNoticeSync=()=>{
+   if(!noticeDialog.open)return;
+   if(noticeWarmKey&&noticeWarmKey!==noticeScope()){
+     resetNoticeWarm();
+     if(!noticeBusy&&!noticeStopping){
+       noticePrep=null;
+       if(noticeStatus.textContent===NOTICE_PREPARING){setNoticeStatus('');noticeGateText=''}
+     }
+   }
+   renderNotice();
+ };
  noticeOpen.hidden=!rehearsalOn();
  noticeOpen.setAttribute('aria-controls',noticeDialog.id);noticeOpen.setAttribute('aria-expanded','false');
- const closeNotice=()=>{noticeDialog.close();noticeOpen.setAttribute('aria-expanded','false');noticeOpen.focus()};
+ const closeNotice=()=>{
+   noticeDialog.close();
+   noticePrep=null;
+   if(noticeWarmController)stopNoticeWarm();
+   if(!noticeBusy&&!noticeStopping){setNoticeStatus('');noticeGateText=''}
+   noticeOpen.setAttribute('aria-expanded','false');noticeOpen.focus();
+ };
  noticeOpen.onclick=()=>{
    if(noticeDialog.open){closeNotice();return;}
    if(!noticeBusy&&!noticeStopping&&!noticePrep){setNoticeStatus('');noticeGateText=''}
@@ -3652,25 +3700,38 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
  $('stageAudioClose').onclick=closeNotice;
  $('stageAudioPreset').onclick=async()=>{
    if(noticeBusy||noticeStopping||noticePrep?.pending)return;
-   noticeFile.value='';noticeText.value='还剩两分钟，请留意时间。';setNoticeStatus('');renderNotice();noticeText.focus();
+   noticeFile.value='';noticeText.value=NOTICE_PRESET_TEXT;setNoticeStatus('');renderNotice();noticeText.focus();
    if(noticeBlock()||!KunyuRehearsal.prepareStageNotice)return;
    const prep=noticePrep={pending:true};
+   if(noticeWarmKey&&noticeWarmKey!==noticeScope())resetNoticeWarm();
    let ready=false;
-   if(noticeWarmDone) ready=await (noticeWarm||Promise.resolve(false));
-   else { setNoticeStatus('正在准备语音，尚未播出'); ready=await warmStageNotice(); }
-   if(!ready) ready=await KunyuRehearsal.prepareStageNotice().catch(()=>false);
-   if(noticePrep!==prep)return;
+   if(noticeWarm){
+     if(!noticeWarmDone)setNoticeStatus(NOTICE_PREPARING);
+     ready=await noticeWarm;
+   }else{
+     setNoticeStatus(NOTICE_PREPARING);
+     ready=await warmStageNotice(true);
+   }
+   if(noticePrep!==prep||!noticeDialog.open)return;
    prep.pending=false;
    if(noticeBlock()){renderNotice();return}
    if(noticeBusy){
      if(ready&&!prep.slow)setNoticeStatus('等待大屏确认播放…','warn');
    }else setNoticeStatus(ready?'语音已准备，尚未播出':'已填入，发送时按节目音色合成');
  };
- noticeText.oninput=()=>{noticePrep=null;noticeFile.value='';setNoticeStatus('');renderNotice()};
+ noticeText.oninput=()=>{
+   noticePrep=null;noticeFile.value='';
+   if(noticeWarmController)stopNoticeWarm();
+   setNoticeStatus('');renderNotice();
+ };
  noticeText.addEventListener('keydown',e=>{
    if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();noticeSend.click()}
  });
- noticeFile.onchange=()=>{noticePrep=null;setNoticeStatus('');renderNotice()};
+ noticeFile.onchange=()=>{
+   noticePrep=null;
+   if(noticeWarmController)stopNoticeWarm();
+   setNoticeStatus('');renderNotice();
+ };
  function reportNotice(text,tone){setNoticeStatus(text,tone||'ok');note(text,tone==='error'?'error':'stage')}
  noticeSend.onclick=async()=>{
    const why=noticeBlock();
@@ -3680,6 +3741,8 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    if(value instanceof File&&(!/\.wav$/i.test(value.name)||value.size>4*1024*1024)){
      setNoticeStatus('请选 4 MB 以内的 WAV 文件','error');return;
    }
+   const presetText=typeof value==='string'&&value===NOTICE_PRESET_TEXT;
+   if(!presetText&&noticeWarmController)stopNoticeWarm();
    const op=++noticeGeneration;noticeBusy=true;
    setNoticeStatus(value instanceof File?'正在发送音频，等待大屏确认…':'正在准备播音，等待大屏确认…','warn');
    renderNotice();
@@ -3693,10 +3756,14 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
      if(op!==noticeGeneration)return;
      if(data?.started!==true)throw Error('未收到大屏开始播放的确认');
      if(value instanceof File)noticeFile.value='';
+     if(!presetText)resetNoticeWarm();
      reportNotice('大屏已开始播音');
    }catch(e){
-     if(op===noticeGeneration)setNoticeStatus(e?.code==='tts_error'?'语音合成失败，未播出。请重试或改用 WAV。':
-       stageAudioErrorText(e?.name==='AbortError'?'未收到大屏回执，请先核实是否播放，不要重复发送':e?.message||e),'error');
+     if(op===noticeGeneration){
+       resetNoticeWarm();
+       setNoticeStatus(e?.code==='tts_error'?'语音合成失败，未播出。请重试或改用 WAV。':
+         stageAudioErrorText(e?.name==='AbortError'?'未收到大屏回执，请先核实是否播放，不要重复发送':e?.message||e),'error');
+     }
    }finally{
      clearTimeout(slow);
      if(op===noticeGeneration){noticePrep=null;noticeBusy=false;renderNotice()}
@@ -3706,7 +3773,9 @@ window.__kunyuNoticeSync=()=>{if(noticeDialog.open){renderNotice();warmStageNoti
    if(noticeStopping)return;
    const why=noticeBlock(true);
    if(why)return setNoticeStatus(why,'warn');
-   const op=++noticeGeneration;noticePrep=null;noticeBusy=false;noticeStopping=true;setNoticeStatus('正在停止…','warn');renderNotice();
+   const op=++noticeGeneration;noticePrep=null;noticeBusy=false;noticeStopping=true;
+   if(noticeWarmController)stopNoticeWarm();
+   setNoticeStatus('正在停止…','warn');renderNotice();
    try{
      const data=await KunyuRehearsal.stageAudio(null,{stop:true});
      if(data?.stopped!==true)throw Error('未收到停止确认');

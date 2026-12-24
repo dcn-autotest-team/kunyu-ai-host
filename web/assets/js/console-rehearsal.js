@@ -624,7 +624,7 @@
 
     // Independent programme audio: no digital-human session and no screen TAKE.
     let pendingNotice = null;
-    async function prepareStageNotice() {
+    async function prepareStageNotice(controller) {
         const st = status();
         if (!st.writable || !st.stageOnline || !state || state.audio?.muted || pendingNotice) return false;
         const lease = leaseId;
@@ -632,6 +632,7 @@
         const reply = await api('./api/show/stage-audio/preset', {
             method: 'POST', timeout: 35000,
             headers: {'X-Show-Lease':lease, 'X-Show-Revision':String(state.revision)},
+            ...(controller ? {controller} : {}),
         });
         return reply.data?.prepared === true && status().writable && lease === leaseId;
     }

@@ -1375,6 +1375,63 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(c["action"] == "say_text" for c in self.commands))
         self.assertEqual(self.errors, [])
 
+    async def test_voice_reminder_quick_wav_cancels_warming_without_409(self):
+        """#869：弹窗预热在途时改发 WAV，必须取消预热且不产生 409/控制台错误。"""
+        import io
+        import os
+        import tempfile
+        import wave
+        from unittest.mock import patch
+
+        from server import programme_routes, programme_state
+
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "none"))
+            w.writeframes(b"\x05\x01" * 1600)
+        wav_bytes = out.getvalue()
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        env = patch.dict(os.environ, {"TTS_SERVER": "http://127.0.0.1:1",
+                                     "KUNYU_PROGRAMME_PATH": root.name + "/programme.json"})
+        env.start()
+        self.addCleanup(env.stop)
+        programme_state.save("A", "fixture")
+
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        preset_statuses, console_errors = [], []
+        self.page.on("response", lambda r: preset_statuses.append(r.status)
+                     if r.url.endswith("/api/show/stage-audio/preset") else None)
+        self.page.on("console", lambda m: console_errors.append(m.text)
+                     if m.type == "error" and "409" in m.text else None)
+        entered = asyncio.Event()
+
+        async def slow_synth(*args, **kwargs):
+            entered.set()
+            await asyncio.sleep(30)
+            return wav_bytes, "a.wav", "audio/wav"
+
+        with patch.object(programme_routes, "_synth_wav", new=slow_synth):
+            await self.page.locator("#stageAudioNotice").click()
+            await self.page.locator("#stageAudioDialog").wait_for(state="visible")
+            await asyncio.wait_for(entered.wait(), 5)
+            await self.page.locator("#stageAudioFile").set_input_files(
+                files=[{"name": "reminder.wav", "mimeType": "audio/wav", "buffer": wav_bytes}])
+            await self.page.locator("#stageAudioSend").click()
+            await self.wait_text("#stageAudioStatus", "大屏已开始播音")
+            play = next(c for c in self.commands if c["action"] == "stage_audio_play")
+            self.assertNotIn("text", play["args"])
+            # 播放期间状态刷新不得再次触发后台预热。
+            for _ in range(3):
+                await self.page.evaluate("window.__kunyuNoticeSync?.()")
+            await self.page.locator("#stageAudioStop").click()
+            await self.wait_text("#stageAudioStatus", "已停止语音提醒")
+        self.assertNotIn(409, preset_statuses)
+        self.assertEqual(console_errors, [])
+        self.assertEqual(self.errors, [])
+
     async def test_preflight_and_meeting_cards_on_tools_page(self):
         await self.start_stage()
         await self.open_console()

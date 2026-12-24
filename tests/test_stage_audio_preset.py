@@ -189,6 +189,35 @@ class PresetTest(unittest.IsolatedAsyncioTestCase):
             await self.play(base.wav())
         self.assertEqual(len(self.calls), 4)
 
+    async def test_warming_is_advisory_while_explicit_play_is_busy(self):
+        """WAV/文字提醒播放中，后台预热返回 prepared:false 且不干扰正式播报。"""
+        self.resume.clear()
+        send = asyncio.create_task(self.send("自定义提醒"))
+        await asyncio.wait_for(self.entered.wait(), 2)
+        warming = await self.prepare()
+        self.assertEqual(warming.status, 200)
+        self.assertEqual((await warming.json())["data"], {"prepared": False})
+        self.assertEqual(warming.headers["Cache-Control"], "no-store")
+        self.resume.set()
+        cmd = await self.receive("stage_audio_play")
+        self.assertEqual(cmd["args"].get("text"), "自定义提醒")
+        await self.ack(cmd, {"started": True})
+        result = await send
+        self.assertEqual(result.status, 200)
+        self.assertEqual((await result.json())["data"], {"started": True})
+        await self.stop()
+
+        play = asyncio.create_task(self.send_file(base.wav()))
+        cmd = await self.receive("stage_audio_play")
+        for _ in range(2):
+            warming = await self.prepare()
+            self.assertEqual(warming.status, 200)
+            self.assertEqual((await warming.json())["data"], {"prepared": False})
+        await self.ack(cmd, {"started": True})
+        self.assertEqual((await play).status, 200)
+        await self.stop()
+        self.assertEqual((await self.prepare()).status, 200)
+
     async def test_lease_loss_while_warming_cannot_publish_a_late_clip(self):
         self.resume.clear()
         request = asyncio.create_task(self.prepare())
