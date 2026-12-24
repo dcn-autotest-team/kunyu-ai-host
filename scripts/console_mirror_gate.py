@@ -69,6 +69,9 @@ EXPECTED_FUNCTIONAL_IDS = [
     "plain_viewer_unchanged",
     "kunyu_proxy_relative_paths",
     "kunyu_proxy_real_relay",
+    "preview_audio_button_toggle",
+    "monitor_audio_parent_toggle",
+    "viewer_unbuffered_latest_frame",
 ]
 
 LIMIT_RULES = {

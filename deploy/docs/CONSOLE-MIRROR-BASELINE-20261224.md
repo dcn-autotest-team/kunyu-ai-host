@@ -83,6 +83,12 @@
 - 部署后（无会议/无 HOLD）需在 `https://kunyu.yanwh.ggff.net/kunyu/index.html` 与
   `/kunyu/console-next.html` 做一次页面点击复验并留截图；异常立即回滚。
 
+## 5.1 2026-12-24 修正：默认静音 + 预览延迟
+
+- **默认静音**：编导台预览 iframe 仍走只读 viewer/display，但改为硬静音——`viewerAudioSilent()` 在 `KUNYU_DIRECTOR_MONITOR` 下只认 `monitorAudioOverride`，默认 false；iframe 内自带「开启声音」按钮隐藏且 `enableAudio()` 直接返回，只有编导台预览上的 `#guideLiveAudio` 按钮通过同源 `postMessage({source:'kunyu-director',type:'monitor-audio',on})` 才能临时打开/关闭。离开直播/重建 iframe 自动回到静音。
+- **预览延迟**：`MediaRelay.subscribe(..., buffered=True)` 会给每个订阅者建无界队列；第二路浏览器预览编码稍慢就会越积越慢。`server/rtc_manager.py` 的 `_add_tracks()` 对 `role=viewer`（display/监视器/副屏）改为 `buffered=False` 最新帧语义，舞台/主机角色保持原行为。需重启 `kunyu-app` 生效（先 `restart_gate --busy` 确认空闲）。
+- 回归：`tests/test_console_live_mirror.py::test_preview_audio_button_defaults_off_and_toggles_iframe`、`tests/test_stage_monitor_mode.py::test_monitor_audio_defaults_muted_and_parent_can_toggle`、`tests/test_console_mirror_static.py::test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag`；functional matrix 增补 3 条。
+
 ## 6. 回滚
 
 1. 临时开关：编导台入口加 `live_mirror=0`，预览立即回退旧示意图。

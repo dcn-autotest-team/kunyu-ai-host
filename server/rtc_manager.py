@@ -333,8 +333,12 @@ class RTCManager:
         program = self._ensure_program(sessionid, avatar_session)
         player, relay = program["player"], program["relay"]
         self._players[pc] = player
-        pc.addTrack(relay.subscribe(player.audio))
-        pc.addTrack(relay.subscribe(player.video))
+        # 只读观众/编导台监视器按“最新帧”订阅：默认的 buffered=True 会给每个
+        # 订阅者建无限队列，第二路编码稍慢就会越积越久，预览比大屏慢数秒。
+        viewer = self._viewer_roles.get(pc) == "viewer"
+        latest = not viewer
+        pc.addTrack(relay.subscribe(player.audio, buffered=latest))
+        pc.addTrack(relay.subscribe(player.video, buffered=latest))
 
     def _audio_owner_pc(self, sessionid):
         """节目里唯一该出声的观众：stage 优先，其次 host，再其次首个 viewer。"""

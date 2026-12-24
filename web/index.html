@@ -2839,6 +2839,7 @@ let viewerInstance = null;
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
 // 否则原生静音按钮看起来“无效”。
 let pageAudioMuted = false;
+let monitorAudioOverride = false; // 编导台监视器声音：仅父页显式开启，默认静音。
 let lastLocalAudibleVolume = 0.5; // Explicit local recovery only; never raise a zero on a state push.
 let audioNeedsGesture = false;
 let legacyProgramMuted = false;
@@ -2855,7 +2856,9 @@ function programAudioMuted() {
 }
 
 function viewerAudioSilent(serverMuted = programAudioMuted()) {
-    // display 大屏只做画面订阅，永不制造第二路声音。
+    // 编导台监视器默认硬静音，只有控制台里的手动开关可临时打开；
+    // 其它 display 大屏只做画面订阅，永不制造第二路声音。
+    if (window.KUNYU_DIRECTOR_MONITOR) return !monitorAudioOverride || pageAudioMuted || serverMuted;
     return displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
 }
 
@@ -2866,8 +2869,10 @@ function applyViewerAudio(legacyMuted) {
     const previousLocalMute = window.__kunyuViewerAudio?.localMuted;
     const previousSilent = window.__kunyuViewerAudio?.silent;
     const serverMuted = programAudioMuted();
-    // display 大屏只做画面订阅，永不制造第二路声音。
-    const silent = displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+    const silent = viewerAudioSilent(serverMuted);
+    if (window.KUNYU_DIRECTOR_MONITOR && monitorAudioOverride && !silent && audio.srcObject && !(audio.volume > 0)) {
+        audio.volume = lastLocalAudibleVolume || 0.5;
+    }
     window.__kunyuViewerAudio = {
         // RTC ownership silences only the avatar stream on an operator page,
         // not its separately authorized stage reminders. Never exempt display.
@@ -3363,6 +3368,16 @@ function netErrText(e) {
 }
 
 function renderAudioPrompt(serverMuted = programAudioMuted()) {
+    if (window.KUNYU_DIRECTOR_MONITOR) {
+        // 监视器声音统一由编导台预览上的开关控制，iframe 内不再显示第二颗「开启声音」。
+        const localBtn = document.getElementById('btnAudio');
+        if (localBtn) localBtn.style.display = 'none';
+        const bigAudio = document.getElementById('bigscreenAudio');
+        if (bigAudio) bigAudio.hidden = true;
+        const hint = document.getElementById('audioHint');
+        if (hint) hint.textContent = '';
+        return;
+    }
     const audio = document.getElementById('audio');
     const video = document.getElementById('video');
     const big = document.getElementById('bigscreen');
@@ -3416,6 +3431,7 @@ function restoreDirectorStageOutput() {
 }
 
 function enableAudio(restoreLocalVolume = false) {
+    if (window.KUNYU_DIRECTOR_MONITOR) return; // 只能由编导台父页 postMessage 打开
     const audioEl = document.getElementById('audio');
     if (programAudioMuted() || holdVoiceForPausedPreview(audioEl)) return;
     const video = document.getElementById('video');
@@ -5351,7 +5367,7 @@ async function beginDisplayMedia() {
             syncBigscreenVideo();
             watchDisplayFirstFrame(myPc, generation, stream);
         } else {
-            // display 屏不制造第二路声音：音轨照常接上但永久静音、不播放。
+            // display 屏不制造第二路声音；编导台监视器默认也静音，只有父页手动开启才播放。
             const audioEl = document.getElementById('audio');
             audioEl.srcObject = new MediaStream([evt.track]);
             audioEl.muted = true;
@@ -8044,7 +8060,32 @@ window.kunyuDirectorMonitor = (function () {
             try { clearSubtitles(); } catch (_) { /* ignore */ }
         }, 3500);
     }
+    function setMonitorAudio(on) {
+        if (!enabled) return;
+        monitorAudioOverride = !!on;
+        if (monitorAudioOverride) { pageAudioMuted = false; viewerAudioOverride = true; }
+        else { viewerAudioOverride = false; }
+        const audio = document.getElementById('audio');
+        applyViewerAudio();
+        if (!audio) return;
+        if (!monitorAudioOverride) {
+            try { audio.pause(); } catch (_) { /* ignore */ }
+            return;
+        }
+        if (!audio.srcObject) return;
+        if (!(audio.volume > 0)) audio.volume = lastLocalAudibleVolume || 0.5;
+        const source = audio.srcObject;
+        audio.play().then(function () { if (monitorAudioOverride && audio.srcObject === source) hideAudioHint(); })
+            .catch(function () { /* 保留开关状态，等下一次手势/重连 */ });
+    }
+    window.addEventListener('message', function (event) {
+        if (!enabled || event.origin !== location.origin || event.source !== window.parent) return;
+        const data = event.data;
+        if (!data || data.source !== 'kunyu-director' || data.type !== 'monitor-audio') return;
+        setMonitorAudio(!!data.on);
+    });
     window.addEventListener('pagehide', function () { post('closed'); });
+    if (enabled) { try { applyViewerAudio(); } catch (_) { /* ignore */ } }
     return {
         enabled: enabled,
         onState: function (state, opts) {

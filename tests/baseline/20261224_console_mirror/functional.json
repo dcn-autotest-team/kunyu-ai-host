@@ -68,6 +68,21 @@
       "id": "kunyu_proxy_real_relay",
       "test": "tests.test_console_mirror_proxy.ConsoleMirrorProxy.test_monitor_iframe_loads_and_signals_ready_through_real_kunyu_proxy",
       "expect": "real kunyu_path_proxy: iframe src and every request stay under /kunyu/, viewer accepted, ready emitted, no 4xx/errors"
+    },
+    {
+      "id": "preview_audio_button_toggle",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_preview_audio_button_defaults_off_and_toggles_iframe",
+      "expect": "preview audio button defaults off and toggles iframe via same-origin postMessage"
+    },
+    {
+      "id": "monitor_audio_parent_toggle",
+      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_monitor_audio_defaults_muted_and_parent_can_toggle",
+      "expect": "monitor audio hard-muted by default; iframe button no-op; parent postMessage enables/disables"
+    },
+    {
+      "id": "viewer_unbuffered_latest_frame",
+      "test": "tests.test_console_mirror_static.ConsoleMirrorStatic.test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag",
+      "expect": "viewer/display peers subscribe relay tracks with buffered=False to avoid queue lag"
     }
   ]
 }

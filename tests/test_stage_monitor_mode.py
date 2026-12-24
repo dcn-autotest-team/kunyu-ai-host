@@ -143,6 +143,28 @@ class StageMonitorMode(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await frame.evaluate("document.getElementById('bigscreen').hidden"))
         self.assertEqual(self.errors, [])
 
+    async def test_monitor_audio_defaults_muted_and_parent_can_toggle(self):
+        await self.page.goto("http://127.0.0.1:18002/parent.html")
+        await asyncio.wait_for(self.ws_ready.wait(), 3)
+        frame = await self.monitor_frame()
+        await frame.wait_for_function("ShowAgent.status().viewer && ShowAgent.status().applied_revision === 7")
+        await frame.wait_for_function("document.body.classList.contains('bigscreen-on')")
+        self.assertTrue(await frame.evaluate("document.getElementById('audio').muted"))
+        self.assertEqual(await frame.evaluate("document.getElementById('bigscreenAudio').hidden"), True)
+        await frame.evaluate("enableAudio(true)")
+        self.assertTrue(await frame.evaluate("document.getElementById('audio').muted"))
+        await self.page.evaluate("""() => {
+            document.getElementById('monitor').contentWindow.postMessage(
+                {source: 'kunyu-director', type: 'monitor-audio', on: true}, location.origin);
+        }""")
+        await frame.wait_for_function("document.getElementById('audio').muted === false")
+        await self.page.evaluate("""() => {
+            document.getElementById('monitor').contentWindow.postMessage(
+                {source: 'kunyu-director', type: 'monitor-audio', on: false}, location.origin);
+        }""")
+        await frame.wait_for_function("document.getElementById('audio').muted === true")
+        self.assertEqual(self.errors, [])
+
     async def test_plain_viewer_does_not_enter_bigscreen_or_project_caption(self):
         state = snapshot(7, bigscreen=True, stage_bigscreen=True, caption="普通观众不应投影")
         self.state = state

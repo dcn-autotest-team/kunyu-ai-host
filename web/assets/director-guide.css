@@ -154,6 +154,9 @@ body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidd
 #guideSurface #guideLive{z-index:0;border:0;background:#000;pointer-events:none;display:block}
 #guideSurface #guideLive[hidden]{display:none}
 #guideSurface:has(#guideLive)::after{display:none}
+#guideSurface #guideLiveAudio{position:absolute;z-index:3;top:4px;right:52px;min-height:36px;padding:0 12px;border:0;border-radius:999px;background:rgba(10,11,14,.62);backdrop-filter:blur(6px);color:#F2F3F5;font-size:var(--kt-fs-meta);cursor:pointer}
+#guideSurface #guideLiveAudio[aria-pressed="true"]{background:rgba(215,0,27,.82);color:#fff}
+#guideSurface #guideLiveAudio[hidden]{display:none}
 #guideSurface[data-relation="pending"]{border-style:dashed}
 #guideSurface #guideSurfaceTag{position:absolute;z-index:1;bottom:8px;left:8px;padding:2px 8px;border-radius:999px;
   font-size:var(--kt-fs-meta);line-height:1.5;background:rgba(10,11,14,.72);color:#F2F3F5}
