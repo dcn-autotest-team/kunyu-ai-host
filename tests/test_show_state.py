@@ -320,6 +320,116 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(second["duplicate"])
         self.assertEqual(len(deliver.pushed), 1)
 
+    async def test_cancelled_duplicate_waiter_does_not_break_primary(self):
+        lease = await self._acquire()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        class GatedDeliver(FakeDeliver):
+            async def push_state(self, state):
+                entered.set()
+                await release.wait()
+                self.pushed.append(state)
+                return True
+
+        deliver = GatedDeliver()
+        payload = {
+            "command_id": "cancel-waiter-895", "action": "preview_set",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"scene": "qa_card", "data": {"question": "Q"}},
+        }
+        primary = asyncio.create_task(self.state.execute(payload, deliver=deliver))
+        await asyncio.wait_for(entered.wait(), 1)
+        waiter = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        await asyncio.sleep(0.01)
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+        release.set()
+        first = await asyncio.wait_for(primary, 1)
+        self.assertEqual(first["revision"], 1)
+        self.assertFalse(first["duplicate"])
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertEqual(len(deliver.pushed), 1)
+        # 原命令已记住结果：同键重试返回 duplicate=true，且不产生第二次推送。
+        retry = await self.state.execute(dict(payload), deliver=deliver)
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(retry["revision"], 1)
+        self.assertEqual(len(deliver.pushed), 1)
+
+    async def test_cancelled_duplicate_waiter_leaves_other_waiters_intact(self):
+        lease = await self._acquire()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        class GatedDeliver(FakeDeliver):
+            async def push_state(self, state):
+                entered.set()
+                await release.wait()
+                self.pushed.append(state)
+                return True
+
+        deliver = GatedDeliver()
+        payload = {
+            "command_id": "cancel-one-waiter-895", "action": "take",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {},
+        }
+        primary = asyncio.create_task(self.state.execute(payload, deliver=deliver))
+        await asyncio.wait_for(entered.wait(), 1)
+        cancelled = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        survivor = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        await asyncio.sleep(0.01)
+        cancelled.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await cancelled
+        release.set()
+        first, second = await asyncio.wait_for(
+            asyncio.gather(primary, survivor), 1)
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(first["revision"], 1)
+        self.assertEqual(second["revision"], 1)
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertEqual(len(deliver.pushed), 1)
+
+    async def test_duplicate_waiter_cancellation_leaves_primary_error_path(self):
+        lease = await self._acquire()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def failing_executor(action, args):
+            entered.set()
+            await release.wait()
+            raise RuntimeError("effect failed")
+
+        payload = {
+            "command_id": "failing-primary-895", "action": "say_text",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"text": "hello", "type": "echo"},
+        }
+        primary = asyncio.create_task(self.state.execute(
+            payload, deliver=FakeDeliver(), executor=failing_executor))
+        await asyncio.wait_for(entered.wait(), 1)
+        waiter = asyncio.create_task(self.state.execute(
+            dict(payload), deliver=FakeDeliver(), executor=failing_executor))
+        await asyncio.sleep(0.01)
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+        release.set()
+        with self.assertRaises(ShowCommandError) as caught:
+            await asyncio.wait_for(primary, 1)
+        self.assertEqual(caught.exception.status, 503)
+        # 失败结果不入幂等缓存：重试会重新执行而非假装 duplicate。
+        calls = []
+
+        async def ok_executor(action, args):
+            calls.append(action)
+            return {"ok": True}
+
+        retry = await self.state.execute(
+            dict(payload), deliver=FakeDeliver(), executor=ok_executor)
+        self.assertFalse(retry["duplicate"])
+        self.assertEqual(calls, ["say_text"])
+
     # ─── Program / Preview / Take / Rollback / Panic ───────────────
     async def test_take_rollback_stack(self):
         lease = await self._acquire()

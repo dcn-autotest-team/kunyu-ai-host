@@ -1977,7 +1977,10 @@ class ShowState:
             return result
         inflight = self._inflight.get(command_id)
         if inflight is not None:
-            result = await inflight
+            # Shield the shared future: a duplicate waiter that is cancelled
+            # (client disconnect/timeout) must not cancel the primary command's
+            # result future or make its final set_result raise InvalidStateError.
+            result = await asyncio.shield(inflight)
             result = copy.deepcopy(result)
             result["duplicate"] = True
             if action == "presenter_set":
@@ -1993,7 +1996,8 @@ class ShowState:
             result = await self._execute_new(payload, command_id, action, actor,
                                              deliver, executor, now, internal)
             self._remember(command_id, result)
-            fut.set_result(result)
+            if not fut.done():
+                fut.set_result(result)
             return result
         except BaseException as exc:
             if not fut.done():
