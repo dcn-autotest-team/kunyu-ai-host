@@ -262,6 +262,12 @@ def setup(app, *, authorized, configured, get_state):
         if not isinstance(payload, dict):
             return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
         state = get_state(request.app)
+        record = getattr(state, "_director_handback", None)
+        digest = _digest(request.cookies.get(_HAND_COOKIE))
+        if (not record or digest is None
+                or not hmac.compare_digest(record.get("digest") or b"", digest)):
+            return _no_store({"code": "return_unavailable",
+                              "message": "播控交还凭证已失效。"}, 403)
         prior = (live_context(), state.snapshot().get("lease"))
         action_payload = dict(payload, action="lease_release", args={"unload": True})
         try:

@@ -794,9 +794,23 @@
                         // Live meeting: keep the public lease and ask the private
                         // proof endpoint on reload; drop the copyable local lease.
                         if (privateHint) forgetControl(false);
-                    } else {
-                        // Pre-meeting close: release immediately and keep only the
-                        // HttpOnly handback proof for a same-tab reload.
+                    } else if (privateHint && typeof fetch === 'function') {
+                        // Pre-meeting close: release the public lease immediately and
+                        // keep the HttpOnly handback proof for a same-tab reload.
+                        const release = {
+                            command_id: newCommandId(), actor, action: 'lease_release',
+                            args: {unload: true},
+                            lease_id: leaseId, expected_revision: live.revision,
+                        };
+                        forgetControl(false);
+                        fetch('./api/show/director-unload', {
+                            method: 'POST', keepalive: true, cache: 'no-store',
+                            headers: {'Content-Type': 'application/json',
+                                'X-Kunyu-Director-Return': '1',
+                                ...(token ? {'X-Control-Token': token} : {})},
+                            body: JSON.stringify(release),
+                        }).catch(() => {});
+                    } else if (typeof fetch === 'function') {
                         const release = {
                             command_id: newCommandId(), actor, action: 'lease_release',
                             args: {unload: true},
@@ -806,12 +820,10 @@
                             'X-Kunyu-Director-Return': '1',
                             ...(token ? {'X-Control-Token': token} : {})};
                         forgetHint(hint); forgetControl(false);
-                        if (typeof fetch === 'function') {
-                            fetch('./api/show/command', {
-                                method: 'POST', keepalive: true, cache: 'no-store',
-                                headers, body: JSON.stringify(release),
-                            }).catch(() => {});
-                        }
+                        fetch('./api/show/command', {
+                            method: 'POST', keepalive: true, cache: 'no-store',
+                            headers, body: JSON.stringify(release),
+                        }).catch(() => {});
                     }
                 }
             } catch (_) { /* pagehide must never throw */ }
