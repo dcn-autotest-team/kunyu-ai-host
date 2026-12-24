@@ -91,6 +91,8 @@ class FakeBackend:
         self.meeting_key = ''
         self.instance_id = ''
         self.started_at = None
+        self.ended_at = None
+        self.archives = {}
         self.rundown_id = ''
         self.plan_version = 0
         self.avatar_connected = False
@@ -166,6 +168,7 @@ class FakeBackend:
                 'meeting_key': self.meeting_key if (active or self.done) else '',
                 'event_id': self.meeting_key if (active or self.done) else None,
                 'started_at': self.started_at,
+                'ended_at': self.ended_at,
                 'title': '新会议',
                 'mode': 'live' if active else 'idle',
             },
@@ -293,6 +296,12 @@ def build_app(backend):
             return web.json_response({'code': 'changed', 'message': 'changed'}, status=409)
         backend.live = False
         backend.done = True
+        backend.ended_at = backend.now_ms()
+        record = backend.plans.get(backend.rundown_id) or {}
+        backend.archives[backend.meeting_key] = {
+            'status': 'closed', 'meeting_key': backend.meeting_key,
+            'rundown_id': backend.rundown_id, 'plan': record.get('plan'),
+        }
         backend.rev += 1
         backend.lease = None
         return ok({'host_ended': True, 'stage': {'ack': {'acked': True}, 'degraded': False}})
@@ -344,6 +353,10 @@ def build_app(backend):
                                  headers={'Cache-Control': 'no-store'})
 
     async def meeting_session_archive(request):
+        key = request.match_info.get('key', '')
+        record = backend.archives.get(key)
+        if record is not None:
+            return ok(record)
         return web.json_response({'code': 'not_found', 'message': '找不到指定会议的归档。'}, status=404)
 
     async def meeting_session(request):
@@ -387,10 +400,10 @@ def build_app(backend):
         backend.current = 0
         backend.meeting_key = 'meet-' + uuid.uuid4().hex[:16]
         backend.instance_id = uuid.uuid4().hex
-        backend.started_at = 1010
+        backend.started_at = backend.now_ms()
+        backend.ended_at = None
         backend.live = True
         backend.done = False
-        backend.rev += 1
         return ok({'rundown_id': rid, 'meeting_key': backend.meeting_key,
                    'instance_id': backend.instance_id, 'stage_confirmed': True,
                    'started': True, 'state': 'started', 'plan_version': record['version'],
@@ -796,13 +809,34 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.backend.start_posts[0]['rundown_id'], session_b)
                 self.assertEqual(self.backend.start_posts[0]['capture'], 'none')
                 self.assertTrue(any(u['rundown_id'] == session_b for u in [self.backend.plans[session_b]]))
-                # Return home and start a new meeting; C is a new session with fresh plan.
+                # Return home: the just-ended session must not be offered as a resumable draft.
                 await page.locator('#guideHome').click()
                 await page.wait_for_url(lambda url: url.endswith('/index.html') or '/index.html?' in url)
                 home_start = page.locator('nav.home-steps .home-start-btn') if width <= 640 else page.locator('#homeStartMeetingTop')
                 await expect(home_start).to_be_visible()
+                await home_start.click()
+                await expect(page.locator('#startMeetingDialog')).to_be_visible()
+                await expect(page.locator('#startResumeBtn')).to_be_hidden()
+                await expect(page.locator('#startChoiceNew')).to_be_visible()
+                dialog_text = await page.locator('#startMeetingDialog').inner_text()
+                self.assertNotIn('继续上次编导台', dialog_text)
+                self.assertNotIn('继续上次的准备', dialog_text)
+                await page.wait_for_function("""(sid) =>
+                  localStorage.getItem('kunyu.session.last.v1') === null &&
+                  localStorage.getItem('kunyu.session.mirror.v1.' + sid) === null""", session_b)
+                markers = await page.evaluate("""(sid) => ({
+                  last: localStorage.getItem('kunyu.session.last.v1'),
+                  mirror: localStorage.getItem('kunyu.session.mirror.v1.' + sid),
+                  workspace: sessionStorage.getItem('kunyu.session.workspace.v1.' + sid),
+                  started: localStorage.getItem('kunyu.session.started.v1')
+                })""", session_b)
+                self.assertIsNone(markers['last'])
+                self.assertIsNone(markers['mirror'])
+                self.assertIsNone(markers['workspace'])
+                self.assertIsNone(markers['started'])
                 await self.shot(page, f'05-home-ended-{width}.png')
-                await self.click_start(page, width)
+                await page.locator('#startChoiceNew').click()
+                await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
                 await self.wait_console(page)
                 await self.shot(page, f'06-console-new-{width}.png')
                 session_c = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
@@ -821,6 +855,177 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
                 self.dump_exchanges(width)
                 self.assertEqual(self.errors, [])
                 await ctx.close()
+
+
+    def old_plan(self, title):
+        return {'schema': 'kunyu-kickoff-plan/1', 'cues': [{
+            'id': 'cue-old', 'title': title, 'kind': 'fixed', 'minutes': 5, 'owner': '',
+            'content': '旧草稿串词', 'backup': '', 'topic': '', 'question': '', 'backupQuestion': ''}]}
+
+    def session_id_at(self, created_ms, suffix='olddraft'):
+        digits = '0123456789abcdefghijklmnopqrstuvwxyz'
+        n, out = int(created_ms), ''
+        while n:
+            n, rem = divmod(n, 36)
+            out = digits[rem] + out
+        return f'mtg-{out or "0"}-{suffix}'
+
+    async def seed_last_draft(self, page, rundown_id, plan, meeting_key=''):
+        await page.evaluate("""(seed) => {
+          const snap = {plan: JSON.stringify(seed.plan), drafts: [], selected: '',
+                        rundownId: seed.id, meetingWorkspaceKey: seed.meetingKey || ''};
+          localStorage.setItem('kunyu.session.last.v1', seed.id);
+          localStorage.setItem('kunyu.session.mirror.v1.' + seed.id, JSON.stringify(snap));
+          sessionStorage.setItem('kunyu.session.workspace.v1.' + seed.id, JSON.stringify(snap));
+        }""", {'id': rundown_id, 'plan': plan, 'meetingKey': meeting_key})
+
+    async def test_ended_meeting_draft_is_not_resumed_and_new_draft_stays_recoverable(self):
+        ctx = await self.new_context(1440, 900)
+        ended_at = int(time.time() * 1000) - 5000
+        created = ended_at - 60000
+        old_id = self.session_id_at(created)
+        plan = self.old_plan('旧场台词不回放')
+        self.backend.live = False
+        self.backend.done = True
+        self.backend.started_at = created + 1000
+        self.backend.ended_at = ended_at
+        self.backend.meeting_key = 'meet-ended-old'
+        self.backend.instance_id = 'inst-ended-old'
+        self.backend.rundown_id = old_id
+        self.backend.plans[old_id] = {'rundown_id': old_id, 'meeting_key': 'meet-ended-old',
+                                      'actor': 'old', 'version': 2, 'plan': plan,
+                                      'updated_at': '2026-12-24T00:00:00Z', 'updated_by': 'old'}
+        self.backend.archives['meet-ended-old'] = {'status': 'closed', 'meeting_key': 'meet-ended-old',
+                                                   'rundown_id': old_id, 'plan': plan}
+        page = await self.open_home(ctx, 1440)
+        await self.seed_last_draft(page, old_id, plan, 'meet-ended-old')
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await expect(page.locator('#homeStartMeetingTop')).to_be_visible()
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        await expect(page.locator('#startResumeBtn')).to_be_hidden()
+        await expect(page.locator('#startChoiceNew')).to_be_visible()
+        self.assertNotIn('继续上次编导台', await page.locator('#startMeetingDialog').inner_text())
+        await page.wait_for_function("() => localStorage.getItem('kunyu.session.last.v1') === null")
+        state = await page.evaluate("""(id) => ({
+          last: localStorage.getItem('kunyu.session.last.v1'),
+          mirror: localStorage.getItem('kunyu.session.mirror.v1.' + id),
+          workspace: sessionStorage.getItem('kunyu.session.workspace.v1.' + id)
+        })""", old_id)
+        self.assertEqual(state, {'last': None, 'mirror': None, 'workspace': None})
+        await self.shot(page, 'ended-home-dialog-1440.png')
+        # 新建会议进入全新 session，不继承刚结束场次的草稿或台词。
+        await page.locator('#startChoiceNew').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(page)
+        new_id = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
+        self.assertNotEqual(new_id, old_id)
+        self.assertNotIn('旧场台词不回放', await page.locator('#directorGuide').inner_text())
+        await expect(page.locator('#guideTitle')).to_contain_text('正式开场')
+        # 误关这个真正未开始的新草稿后，仍可从主页恢复同一 session。
+        await page.close()
+        home = await self.open_home(ctx, 1440)
+        await home.locator('#homeStartMeetingTop').click()
+        await expect(home.locator('#startResumeBtn')).to_be_visible()
+        await expect(home.locator('#startResumeBtn')).to_contain_text('继续上次编导台')
+        hint = await home.locator('#startResumeHint').inner_text()
+        self.assertIn('未开始的草稿', hint)
+        self.assertNotIn('旧场台词不回放', hint)
+        await self.shot(home, 'recovery-draft-dialog-1440.png')
+        await home.locator('#startResumeBtn').click()
+        await home.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(home)
+        self.assertIn('session=' + new_id, home.url)
+        self.assertNotIn('旧场台词不回放', await home.locator('#directorGuide').inner_text())
+        self.assertEqual(self.errors, [])
+        await ctx.close()
+
+    async def test_mirror_meeting_key_and_started_marker_hide_stale_drafts(self):
+        # 归档仍绑定在 meeting_key 上前提下，即使 session id 不含时间也会被识别为已结束。
+        ctx = await self.new_context(390, 844)
+        page = await self.open_home(ctx, 390)
+        plan = self.old_plan('归档旧场')
+        self.backend.archives['meet-archive-only'] = {'status': 'closed', 'meeting_key': 'meet-archive-only',
+                                                      'rundown_id': 'draft-legacy', 'plan': plan}
+        await self.seed_last_draft(page, 'draft-legacy', plan, 'meet-archive-only')
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        start = page.locator('nav.home-steps .home-start-btn')
+        await expect(start).to_be_visible()
+        await start.click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        await expect(page.locator('#startResumeBtn')).to_be_hidden()
+        await page.wait_for_function("() => localStorage.getItem('kunyu.session.last.v1') === null")
+        self.assertIsNone(await page.evaluate("() => localStorage.getItem('kunyu.session.last.v1')"))
+
+        # ShowState 回落 idle 时，本机记过的「已开过」session 也不能再当草稿恢复。
+        ctx2 = await self.new_context(1440, 900)
+        page2 = await self.open_home(ctx2, 1440)
+        created = int(time.time() * 1000) - 30000
+        started_id = self.session_id_at(created, 'started')
+        await self.seed_last_draft(page2, started_id, plan)
+        await page2.evaluate("""(id) => localStorage.setItem('kunyu.session.started.v1', JSON.stringify([id]))""", started_id)
+        await page2.reload(wait_until='domcontentloaded')
+        await page2.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page2.locator('#homeStartMeetingTop').click()
+        await expect(page2.locator('#startMeetingDialog')).to_be_visible()
+        await expect(page2.locator('#startResumeBtn')).to_be_hidden()
+        await page2.wait_for_function("() => localStorage.getItem('kunyu.session.last.v1') === null")
+        self.assertEqual(await page2.evaluate("""(id) => ({
+          last: localStorage.getItem('kunyu.session.last.v1'),
+          mirror: localStorage.getItem('kunyu.session.mirror.v1.' + id),
+          started: localStorage.getItem('kunyu.session.started.v1')
+        })""", started_id), {'last': None, 'mirror': None, 'started': None})
+        self.assertEqual(self.errors, [])
+
+    async def test_ended_stage_url_new_meeting_dialog_has_no_stale_resume(self):
+        ended_at = int(time.time() * 1000) - 5000
+        created = ended_at - 60000
+        old_id = self.session_id_at(created, 'stageold')
+        plan = self.old_plan('末尾旧场')
+        self.backend.live = False
+        self.backend.done = True
+        self.backend.started_at = created + 1000
+        self.backend.ended_at = ended_at
+        self.backend.meeting_key = 'meet-stage-old'
+        self.backend.instance_id = 'inst-stage-old'
+        self.backend.rundown_id = old_id
+        self.backend.plans[old_id] = {'rundown_id': old_id, 'meeting_key': 'meet-stage-old',
+                                      'actor': 'old', 'version': 2, 'plan': plan,
+                                      'updated_at': '2026-12-24T00:00:00Z', 'updated_by': 'old'}
+        self.backend.archives['meet-stage-old'] = {'status': 'closed', 'meeting_key': 'meet-stage-old',
+                                                   'rundown_id': old_id, 'plan': plan}
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                ctx = await self.new_context(width, height)
+                page = await ctx.new_page()
+                page.set_default_timeout(12000)
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                url = self.base + '/index.html?show_control=1&rundown_id=' + old_id + '&theme=dark'
+                await page.goto(url, wait_until='domcontentloaded')
+                await self.seed_last_draft(page, old_id, plan, 'meet-stage-old')
+                await page.reload(wait_until='domcontentloaded')
+                await expect(page.locator('#meetingPhaseOverlay')).to_be_visible()
+                await expect(page.locator('#meetingPhaseNew')).to_be_visible()
+                await page.wait_for_function("() => localStorage.getItem('kunyu.session.last.v1') === null")
+                await self.shot(page, f'ended-stage-overlay-{width}.png')
+                await page.locator('#meetingPhaseNew').click()
+                await expect(page.locator('#startMeetingDialog')).to_be_visible()
+                await expect(page.locator('#startResumeBtn')).to_be_hidden()
+                await expect(page.locator('#startChoiceNew')).to_be_visible()
+                self.assertNotIn('继续上次编导台', await page.locator('#startMeetingDialog').inner_text())
+                await self.shot(page, f'ended-stage-dialog-{width}.png')
+                self.assertEqual(await page.evaluate("""(id) => ({
+                  last: localStorage.getItem('kunyu.session.last.v1'),
+                  mirror: localStorage.getItem('kunyu.session.mirror.v1.' + id),
+                  workspace: sessionStorage.getItem('kunyu.session.workspace.v1.' + id)
+                })""", old_id), {'last': None, 'mirror': None, 'workspace': None})
+                self.assertEqual(errors, [])
+                await ctx.close()
+
+
 
 
     async def test_start_dialog_hides_empty_prepared_section_and_resume_keeps_local_output(self):

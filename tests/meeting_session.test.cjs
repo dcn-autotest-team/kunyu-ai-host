@@ -101,3 +101,62 @@ test('retiring a closed phase only records ended meetings with a real start', ()
   assert.equal(session.retireClosedPhase({...closed, started_at: null}, s.localStorage), '');
   assert.equal(s.localStorage.getItem(session.PHASE_RETIRED_KEY), 'closed:inst-old');
 });
+
+test('only sessions created no later than a real ended meeting count as ended', () => {
+  const created = 1700000000000;
+  const endedId = session.newId(created, Math.random);
+  const laterId = session.newId(created + 60000, Math.random);
+  const closed = {running: false, state: 'closed', phase: null,
+                  started_at: created + 1000, ended_at: created + 5000};
+  assert.equal(session.sessionEndedBy(endedId, closed), true);
+  assert.equal(session.sessionEndedBy(laterId, closed), false);
+  // Cancelled prepare has no started_at; idle/running meetings are not ended.
+  assert.equal(session.sessionEndedBy(endedId, {...closed, started_at: 0, ended_at: 0}), false);
+  assert.equal(session.sessionEndedBy(endedId, {...closed, running: true}), false);
+  assert.equal(session.sessionEndedBy(endedId, {...closed, state: 'idle', phase: null}), false);
+  assert.equal(session.sessionEndedBy('legacy-draft', closed), false);
+});
+
+test('started marker and clearSession drop only the ended session', () => {
+  const s = stores({'kunyu_control_token_v1': 'keep-token'});
+  const ended = 'mtg-ended-1';
+  const other = 'mtg-keep-2';
+  s.localStorage.setItem('kunyu.session.last.v1', ended);
+  s.localStorage.setItem('kunyu.last-rundown.v1', ended);
+  s.localStorage.setItem(session.workspaceKey(ended), 'ended-workspace');
+  s.localStorage.setItem(session.mirrorKey(ended), 'ended-mirror');
+  s.sessionStorage.setItem(session.workspaceKey(ended), 'ended-workspace');
+  s.sessionStorage.setItem('kunyu.rehearsal.rundown.v1', ended);
+  s.sessionStorage.setItem('kunyu.control.rehearsal-plan.' + ended, '{}');
+  s.localStorage.setItem(session.mirrorKey(other), 'other-mirror');
+  s.sessionStorage.setItem(session.workspaceKey(other), 'other-workspace');
+  assert.equal(session.markStarted(s.localStorage, ended), true);
+  assert.equal(session.markStarted(s.localStorage, ended), true);
+  assert.equal(session.wasStarted(s.localStorage, ended), true);
+  assert.equal(session.wasStarted(s.localStorage, other), false);
+  assert.equal(session.clearSession(s, ended), true);
+  assert.equal(s.localStorage.getItem(session.workspaceKey(ended)), null);
+  assert.equal(s.localStorage.getItem(session.mirrorKey(ended)), null);
+  assert.equal(s.sessionStorage.getItem(session.workspaceKey(ended)), null);
+  assert.equal(s.localStorage.getItem('kunyu.session.last.v1'), null);
+  assert.equal(s.localStorage.getItem('kunyu.last-rundown.v1'), null);
+  assert.equal(s.sessionStorage.getItem('kunyu.rehearsal.rundown.v1'), null);
+  assert.equal(s.sessionStorage.getItem('kunyu.control.rehearsal-plan.' + ended), null);
+  assert.equal(s.localStorage.getItem(session.STARTED_KEY), null);
+  // Unrelated session and token stay intact.
+  assert.equal(s.localStorage.getItem(session.mirrorKey(other)), 'other-mirror');
+  assert.equal(s.sessionStorage.getItem(session.workspaceKey(other)), 'other-workspace');
+  assert.equal(s.localStorage.getItem('kunyu_control_token_v1'), 'keep-token');
+});
+
+test('started marker survives other sessions and clears only its own id', () => {
+  const s = stores();
+  assert.equal(session.markStarted(s.localStorage, 's1'), true);
+  assert.equal(session.markStarted(s.localStorage, 's2'), true);
+  assert.deepEqual(session.startedIds(s.localStorage), ['s1', 's2']);
+  s.localStorage.setItem('kunyu.session.last.v1', 's2');
+  assert.equal(session.clearSession(s, 's1'), true);
+  assert.deepEqual(session.startedIds(s.localStorage), ['s2']);
+  assert.equal(s.localStorage.getItem('kunyu.session.last.v1'), 's2');
+  assert.equal(session.wasStarted(s.localStorage, 's2'), true);
+});

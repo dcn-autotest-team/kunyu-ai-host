@@ -12,6 +12,12 @@
   const WORKSPACE_PREFIX = 'kunyu.session.workspace.v1.';
   const MIRROR_PREFIX = 'kunyu.session.mirror.v1.';
   const LAST_KEY = 'kunyu.session.last.v1';
+  const STARTED_KEY = 'kunyu.session.started.v1';
+  const REHEARSAL_LAST_KEY = 'kunyu.last-rundown.v1';
+  const REHEARSAL_SESSION_KEYS = Object.freeze([
+    'kunyu.rehearsal.rundown.v1', 'kunyu.meeting-agenda.rundown',
+  ]);
+  const REHEARSAL_MIRROR_PREFIX = 'kunyu.control.rehearsal-plan.';
   const LEGACY_SESSION_KEYS = Object.freeze([
     'kunyu.console.agenda', 'kunyu.demo.plan', 'kunyu.demo.incoming',
     'kunyu.demo.workspace', 'kunyu.simple-opening.v1', 'kunyu.rundown.check',
@@ -94,6 +100,95 @@
     try { if (store) store.setItem(PHASE_RETIRED_KEY, key); } catch (_) { /* 隐私模式 */ }
     return key;
   }
+  // 会议已真正结束（取消准备落成 closed 但没有 started_at，不算散场）。
+  function meetingEndedAt(meeting) {
+    if (!meeting || typeof meeting !== 'object' || meeting.running === true) return 0;
+    const name = String(meeting.state || '').toLowerCase();
+    const phase = String(meeting.phase || '').toLowerCase();
+    if (!['closed', 'ended', 'failed'].includes(name) && phase !== 'closed') return 0;
+    const started = Number(meeting.started_at || 0);
+    if (!(started > 0)) return 0;
+    const ended = Number(meeting.ended_at || 0);
+    return ended > 0 ? ended : started;
+  }
+
+  // 新建 session 的 id 带创建时刻：创建不晚于会议结束，即已开过/已结束的场次。
+  function sessionEndedBy(id, meeting) {
+    const created = sessionCreatedAt(id);
+    const ended = meetingEndedAt(meeting);
+    return created > 0 && ended > 0 && created <= ended;
+  }
+
+  // 会议实际开过后记下 session id：即使 ShowState 之后回落成 idle，也不能再当
+  // 未开始草稿恢复。只存 id，不存台词或租约。
+  function startedIds(store) {
+    if (!store) return [];
+    try {
+      const raw = JSON.parse(store.getItem(STARTED_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter(validId) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function markStarted(store, id) {
+    if (!store || !validId(id)) return false;
+    const list = startedIds(store);
+    if (list.includes(id)) return true;
+    list.push(id);
+    try {
+      store.setItem(STARTED_KEY, JSON.stringify(list.slice(-64)));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function wasStarted(store, id) {
+    return validId(id) && startedIds(store).includes(id);
+  }
+
+  // 结束会议后清掉对应 session 的草稿/续接标记；其它 session 的键不动。
+  function clearSession(stores, id) {
+    if (!validId(id)) return false;
+    const safe = stores || {};
+    let cleared = false;
+    const remove = (store, key) => {
+      if (!store || !key) return;
+      try {
+        if (store.getItem(key) !== null) { store.removeItem(key); cleared = true; }
+      } catch (_) { /* 隐私模式 */ }
+    };
+    const removeIfValue = (store, key) => {
+      if (!store) return;
+      try {
+        if (store.getItem(key) === id) { store.removeItem(key); cleared = true; }
+      } catch (_) { /* 隐私模式 */ }
+    };
+    remove(safe.sessionStorage, workspaceKey(id));
+    remove(safe.localStorage, workspaceKey(id));
+    remove(safe.sessionStorage, mirrorKey(id));
+    remove(safe.localStorage, mirrorKey(id));
+    remove(safe.sessionStorage, REHEARSAL_MIRROR_PREFIX + id);
+    for (const key of REHEARSAL_SESSION_KEYS) removeIfValue(safe.sessionStorage, key);
+    for (const key of [LAST_KEY, REHEARSAL_LAST_KEY]) {
+      removeIfValue(safe.localStorage, key);
+      removeIfValue(safe.sessionStorage, key);
+    }
+    for (const store of [safe.localStorage, safe.sessionStorage]) {
+      if (!store) continue;
+      const list = startedIds(store);
+      if (!list.includes(id)) continue;
+      const next = list.filter(value => value !== id);
+      try {
+        if (next.length) store.setItem(STARTED_KEY, JSON.stringify(next));
+        else store.removeItem(STARTED_KEY);
+        cleared = true;
+      } catch (_) { /* 隐私模式 */ }
+    }
+    return cleared;
+  }
+
   const blankSnapshot = (id, plan) => ({
     plan, drafts: [], selected: '', rundownId: id, meetingWorkspaceKey: '',
   });
@@ -151,10 +246,11 @@
   }
 
   return Object.freeze({
-    WORKSPACE_PREFIX, MIRROR_PREFIX, LAST_KEY, LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS,
-    PHASE_RETIRED_KEY,
+    WORKSPACE_PREFIX, MIRROR_PREFIX, LAST_KEY, STARTED_KEY, REHEARSAL_LAST_KEY,
+    LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS, PHASE_RETIRED_KEY,
     validId, newId, freshPlan, adoptPlan, workspaceKey, mirrorKey, blankSnapshot,
     readWorkspace, writeWorkspace, clearLegacySession, startNew,
     sessionCreatedAt, phaseKey, retireClosedPhase,
+    meetingEndedAt, sessionEndedBy, startedIds, markStarted, wasStarted, clearSession,
   });
 }));
