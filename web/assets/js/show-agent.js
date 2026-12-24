@@ -54,6 +54,8 @@
         retryTimer: null,
         syncFallbackTimer: null,
         statusTimer: null,
+        statusPaceTimer: null,
+        statusLastAt: 0,
         frameTimer: null,
         viewerVisibleTimer: null,
         canvas: null,
@@ -496,10 +498,30 @@
         }
     }
 
+    const STATUS_PACE_MS = 100;
     function statusNow() {
         // 观众屏是只读的：不上报状态，也不参与监视/命令。
         if (st.viewer) return false;
+        st.statusLastAt = Date.now();
+        if (st.statusPaceTimer) {
+            clearTimeout(st.statusPaceTimer);
+            st.statusPaceTimer = null;
+        }
         return send({type: 'status', data: statusPayload()});
+    }
+
+    // 播报起止状态变化时立即补报，100ms 内的连续变化合并成一次；2s 心跳仍由 tickStatus 保留。
+    function statusChangeSoon() {
+        if (st.viewer) return false;
+        const wait = STATUS_PACE_MS - (Date.now() - st.statusLastAt);
+        if (wait <= 0) return statusNow();
+        if (!st.statusPaceTimer) {
+            st.statusPaceTimer = setTimeout(function () {
+                st.statusPaceTimer = null;
+                statusNow();
+            }, wait);
+        }
+        return false;
     }
 
     // ─── 用户可见提示 ─────────────────────────────────────────
@@ -2054,23 +2076,29 @@
         patchCaptionTranslation(payload);
     }
 
+    function setSpeaking(value) {
+        const next = !!value;
+        if (st.speaking === next) return;
+        st.speaking = next;
+        statusChangeSoon();
+    }
+
     function trackSubtitle(data, speaker, fullText) {
         if (!data) return;
         const fromUser = isUserSpeaker(data, speaker);
         if (data.cancelled === true) {
-            st.speaking = false;
-            statusNow();
+            setSpeaking(false);
             return; // 没有已确认的终点，不把旧句上报为定稿
         }
         if (data.status === 'start') {
-            st.speaking = true;
+            setSpeaking(true);
             updateUserCaptionVisibility(fromUser);
             return;
         }
         if (data.status === 'partial' || data.partial) {
             return;
         }
-        if (!fromUser || !window.kunyuCaptionPlayoutEvents) st.speaking = false;
+        if (!fromUser || !window.kunyuCaptionPlayoutEvents) setSpeaking(false);
         const text = String(fullText || data.text || '').trim();
         if (!text) return;
         emitCaption(text, speaker, fromUser, window.kunyuCaptionPlayoutEvents && data._remote_speech_id != null);
@@ -2537,6 +2565,10 @@
         if (st.statusTimer) {
             clearInterval(st.statusTimer);
             st.statusTimer = null;
+        }
+        if (st.statusPaceTimer) {
+            clearTimeout(st.statusPaceTimer);
+            st.statusPaceTimer = null;
         }
         if (st.frameTimer) {
             clearInterval(st.frameTimer);
