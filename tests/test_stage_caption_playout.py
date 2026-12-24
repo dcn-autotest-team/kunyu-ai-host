@@ -298,6 +298,7 @@ class StageCaptionPlayout(unittest.TestCase):
             "sentToDesk.filter(m=>m.type==='status').at(-1)?.data.speaking"))
         p.evaluate("say('end','即时播报',60)")
         self.assertFalse(p.evaluate("ShowAgent.status().speaking"))
+        p.clock.fast_forward(150)  # #872 合并窗口 100ms，仍远小于 2s 心跳
         self.assertFalse(p.evaluate(
             "sentToDesk.filter(m=>m.type==='status').at(-1)?.data.speaking"))
 
