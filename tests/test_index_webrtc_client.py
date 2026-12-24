@@ -258,6 +258,7 @@ class IndexCancelAbortTest(unittest.TestCase):
 FAILED_STATE_INIT_SCRIPT = r"""
 (() => {
   window.__offerRequests = 0;
+  window.__offerBodies = [];
   window.__pcs = [];
 
   class FakeDataChannel {
@@ -301,11 +302,29 @@ FAILED_STATE_INIT_SCRIPT = r"""
     status: 200, headers: { 'Content-Type': 'application/json' }
   });
 
+  const FRAME_PNG = Uint8Array.from(atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  ), c => c.charCodeAt(0));
+
   window.fetch = (url, opts) => {
     const target = String(url);
-    if (target.indexOf('/offer') >= 0) {
+    if (target.indexOf('/offer') >= 0 || target.indexOf('/api/rtc/stage-resume') >= 0) {
       const seq = window.__offerRequests++;
-      return Promise.resolve(okResp({ type: 'answer', sdp: 'v=0 fake answer', sessionid: 'sid-' + seq }));
+      const body = JSON.parse((opts && opts.body) || '{}');
+      window.__offerBodies.push({ url: target, body });
+      return Promise.resolve(okResp({
+        type: 'answer', sdp: 'v=0 fake answer', sessionid: body.resume || ('sid-' + seq),
+      }));
+    }
+    if (target.indexOf('/api/show/frame') === 0) {
+      return Promise.resolve(new Response(FRAME_PNG, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/png',
+          'X-Frame-Ts': String(Date.now()),
+          'X-Frame-Source': 'render',
+        },
+      }));
     }
     return Promise.resolve(okResp({ code: 0, msg: 'ok', data: {} }));
   };
@@ -367,6 +386,84 @@ class IndexFailedConnectionStateTest(unittest.TestCase):
             # 还能重连：失败浮层上的「重新连接」必须真的再发一次 /offer
             page.click("#videoStatusRetry")
             page.wait_for_function("window.__offerRequests === 2", timeout=8000)
+            browser.close()
+
+        self.assertEqual(page_errors, [])
+
+    def test_failed_lowband_fallback_cleans_dead_peer_but_keeps_badge(self):
+        from playwright.sync_api import sync_playwright
+
+        page_errors = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.add_init_script(FAILED_STATE_INIT_SCRIPT)
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
+            page.click("#btnStart")
+            page.wait_for_function("typeof sessionid !== 'undefined' && sessionid === 'sid-0'")
+            page.evaluate("window.__pcs[0].setConnectionState('connected')")
+            page.wait_for_function("connState === 'connected' && everConnected === true")
+            page.evaluate("window.__pcs[0].setConnectionState('failed')")
+            page.wait_for_function(
+                "pc === null && sessionid === null && connState === 'idle'"
+                " && window.__kunyuFrameFallback?.active === true", timeout=3000)
+            state = page.evaluate("""() => ({
+                badge: document.getElementById('frameFallbackBadge')?.textContent || '',
+                badgeHidden: document.getElementById('frameFallbackBadge')?.hidden,
+                overlay: document.getElementById('videoStatus').classList.contains('is-error'),
+                status: document.getElementById('statusBadge').textContent,
+            })""")
+            self.assertIn("低带宽", state["badge"], state)
+            self.assertFalse(state["badgeHidden"], state)
+            self.assertTrue(state["overlay"], state)
+            self.assertIn("未连接", state["status"], state)
+            # 自动重连仍要用已记住的 sid 续接，而不是冷启动新建会话。
+            page.wait_for_function("window.__offerRequests >= 2", timeout=7000)
+            second = page.evaluate("window.__offerBodies[1]")
+            self.assertIn("/api/rtc/stage-resume", second["url"], second)
+            self.assertEqual(second["body"].get("resume"), "sid-0", second)
+            browser.close()
+
+        self.assertEqual(page_errors, [])
+
+    def test_failed_with_https_stage_route_retries_instead_of_deadlocking(self):
+        from playwright.sync_api import sync_playwright
+
+        page_errors = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.add_init_script(FAILED_STATE_INIT_SCRIPT)
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
+            page.click("#btnStart")
+            page.wait_for_function("typeof sessionid !== 'undefined' && sessionid === 'sid-0'")
+            page.evaluate("""() => {
+                window.__httpsOpens = [];
+                window.ShowAgent = Object.assign({}, window.ShowAgent || {}, {
+                    isDisplay: () => false,
+                    mediaAvailable: () => true,
+                    supportsMediaResume: true,
+                    mediaGrantEpoch: () => 1,
+                    mediaTicket: async () => 'fixture-ticket',
+                });
+                window.KunyuStageMedia = {
+                    supported: () => true,
+                    hasTurn: () => true,
+                    open: opts => {
+                        window.__httpsOpens.push({ at: Date.now() });
+                        return { transport: 'https', connectionState: 'connecting', close() {} };
+                    },
+                };
+                httpsStageRoute = { liveSid: 'sid-0', acceptedSid: 'sid-0', attempts: [], pending: false, standby: false };
+                drivingState = 'live';
+            }""")
+            page.evaluate("window.__pcs[0].setConnectionState('failed')")
+            page.wait_for_function(
+                "pc === null && sessionid === null && connState === 'idle'"
+                " && httpsStageRoute.pending === true", timeout=3000)
+            page.wait_for_function("window.__httpsOpens.length >= 1", timeout=4000)
             browser.close()
 
         self.assertEqual(page_errors, [])

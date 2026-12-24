@@ -12,7 +12,28 @@
   const TITLE_WRITE_FALLBACK = 'kunyu.rundown-title.failed-write.v1.';
   const DEBOUNCE_MS = 300;
   const queues = new Map();
-  let lastConflict = null;
+  /* 冲突按 rundownId 索引：多个节目单同时撞 409/收到广播时互不覆盖；
+     无参 conflict() 仍返回最近一次，兼容既有调用。 */
+  const conflicts = new Map();
+  let lastConflictId = '';
+  const setConflict = (id, detail) => {
+    const key = String(id || '');
+    conflicts.set(key, detail);
+    lastConflictId = key;
+    return detail;
+  };
+  const clearConflict = id => {
+    const key = String(id || '');
+    conflicts.delete(key);
+    if (lastConflictId === key) {
+      const remaining = [...conflicts.keys()];
+      lastConflictId = remaining.length ? remaining[remaining.length - 1] : '';
+    }
+  };
+  const conflictFor = id => {
+    if (id) return conflicts.get(String(id)) || null;
+    return lastConflictId ? (conflicts.get(lastConflictId) || null) : null;
+  };
 
   const validId = value => {
     const id = String(value || '');
@@ -251,8 +272,8 @@
     save(id,'',plan);
     await flushOne(id);
   }
-  function choosePresenter(id, value) {
-    if (!asPresenter(value) || !presenterFor(id) || stateFor(id).blocked) return false;
+  function choosePresenter(id, value, allowBlocked = false) {
+    if (!asPresenter(value) || !presenterFor(id) || (!allowBlocked && stateFor(id).blocked)) return false;
     setMirror(id, {...mirror(id), presenter:value, newTai:value==='a924-glide-b'&&freshTai(id), host:asHost(mirror(id)?.host, value)});
     return presenterFor(id) === value;
   }
@@ -386,13 +407,13 @@
 
   function stateFor(id) {
     let state = queues.get(id);
-    if (!state) { state = { timer: 0, pending: null, running: null, blocked: false }; queues.set(id, state); }
+    if (!state) { state = { timer: 0, pending: null, running: null, blocked: false, failedPending: null }; queues.set(id, state); }
     return state;
   }
 
   /* 409 与跨窗口广播共用同一条人工裁决路径（页面监听同一个事件）。 */
-  const announceConflict = () => {
-    try { window.dispatchEvent(new CustomEvent('kunyu:rehearsal-plan-conflict', { detail: lastConflict })); }
+  const announceConflict = detail => {
+    try { window.dispatchEvent(new CustomEvent('kunyu:rehearsal-plan-conflict', { detail })); }
     catch { /* ignore */ }
   };
 
@@ -402,18 +423,20 @@
     const id = String(msg.rundownId);
     const key = String(msg.meetingKey || '');
     const version = Number(msg.version) || 0;
+    const local = mirror(id);
+    if (local && String(local.meeting_key || '') !== key) return; // 别的会议记录不串台
     const state = stateFor(id);
     if (state.blocked) return; // 已经有横幅，不叠加
     if (state.pending || state.running) {
       state.blocked = true;
-      lastConflict = {
+      const detail = setConflict(id, {
         rundownId: id, message: '节目单已被更新',
         currentVersion: version,
         updatedAt: String(msg.updatedAt || ''),
         updatedBy: String(msg.updatedBy || ''),
         meetingKey: key,
-      };
-      announceConflict();
+      });
+      announceConflict(detail);
       return;
     }
     if (editingNow()) {
@@ -426,8 +449,10 @@
     }
     peek(id, key).then(record => {
       if (!record || !record.plan || state.blocked || state.pending || state.running || editingNow()) return;
+      const localMirror = mirror(id);
+      if (localMirror && String(localMirror.meeting_key || '') !== key) return;
       if ((record.rundown_id && record.rundown_id !== id) ||
-          String(record.meeting_key || '') !== key || Number(record.version) <= Number(mirror(id)?.version || 0)) return;
+          String(record.meeting_key || '') !== key || Number(record.version) <= Number(localMirror?.version || 0)) return;
       let adopted = false;
       remoteHandlers.forEach(handler => {
         try {
@@ -466,9 +491,10 @@
     remember(id);
     const state = stateFor(id);
     state.pending = { meetingKey: String(meetingKey || ''), plan };
+    state.failedPending = null;
     clearTimeout(state.timer); state.timer = 0;
     if (state.blocked) return; // 等页面按钮；pending 保留最新一次修改
-    state.timer = setTimeout(() => { state.timer = 0; void flushOne(id); }, DEBOUNCE_MS);
+    state.timer = setTimeout(() => { state.timer = 0; void flushOne(id).catch(() => {}); }, DEBOUNCE_MS);
   }
 
   // Only an explicit confirmation may introduce a pair. Never change the
@@ -543,7 +569,7 @@
         presenter: observed ? choice||'' : host ? choice : !meetingKey ? presenterFor(id) : '',
         host: host || null,
       });
-      state.blocked = false; lastConflict = null;
+      state.blocked = false; clearConflict(id);
       try {
         window.dispatchEvent(new CustomEvent('kunyu:rehearsal-plan-saved', {
           detail: { rundownId: id, version: Number(result.version) || version + 1 },
@@ -565,14 +591,14 @@
       if (error.status === 409) {
         state.blocked = true;
         const cur = error.data || {};
-        lastConflict = {
+        const detail = setConflict(id, {
           rundownId: id, message: error.message,
           currentVersion: Number(cur.current_version) || 0,
           updatedAt: String(cur.updated_at || ''),
           updatedBy: String(cur.updated_by || ''),
           meetingKey: String(cur.meeting_key || ''),
-        };
-        announceConflict();
+        });
+        announceConflict(detail);
       } else {
         // 网络/5xx/404：页面照常，下一次编辑会再试。
         try { console.warn('[rehearsal-plan] save failed', id, error.status || '', error.message); } catch { /* ignore */ }
@@ -591,11 +617,25 @@
     const item = state.pending;
     if (!item) return Promise.resolve();
     state.pending = null;
+    state.failedPending = null;
     state.running = (async () => {
+      let failedItem = null;
       try { return await putOnce(id, item.meetingKey, item.plan, state, item.host,undefined,item.observed); }
+      catch (error) {
+        if (error?.status !== 409 && !state.blocked && !state.pending) {
+          // 网络/5xx/404 不能静默丢掉待写内容：保留 pending 供下一次编辑/显式 flush 重试，
+          // 但不在 finally 自动重试，避免故障时形成无限 PUT 循环。
+          state.pending = item;
+          state.failedPending = item;
+          failedItem = item;
+        }
+        throw error;
+      }
       finally {
         state.running = null;
-        if (state.pending && !state.blocked) void flushOne(id);
+        if (state.pending && !state.blocked && state.pending !== failedItem) {
+          void flushOne(id).catch(() => {});
+        }
       }
     })();
     return state.running;
@@ -608,9 +648,11 @@
       throw Error('本场版本尚未核对。');
     const state=stateFor(id);
     if(state.blocked){const e=Error('节目单版次冲突。');e.status=409;throw e;}
-    if(state.running||state.pending)throw Error('上次同步尚未完成，请稍后重试。');
+    if(state.running||(state.pending&&state.pending!==state.failedPending))
+      throw Error('上次同步尚未完成，请稍后重试。');
     remember(id);
     state.pending={meetingKey:'',plan,observed};
+    state.failedPending=null;
     const ack=await flushOne(id);
     if(!Number.isSafeInteger(ack?.version)||ack.version<1)throw Error('未收到节目单保存确认。');
     return ack;
@@ -622,29 +664,53 @@
     const id = String(rundownId || '');
     if (!validId(id) || !plan || typeof plan !== 'object') throw new Error('节目单编号或内容不合法');
     const state = stateFor(id);
+    // 与 flushOne 共用 state.running 单飞队列：已有 PUT 在途时先等它结束，
+    // overwrite 自身的 GET+PUT 也占用 running，期间任何 save/flush 不会并发 PUT。
+    while (state.running) {
+      try { await state.running; } catch { /* 前一次失败不阻塞用户显式裁决 */ }
+    }
     // A failed host selection was deliberately never published to the mirror.
     // Only this explicit “keep local” click can retry it against the latest CAS.
     const attempt = state.blocked && !meetingKey && state.lastAttempt?.host;
-    if (attempt) {
-      const current = await peek(id);
-      if (!current || current.rundown_id !== id || current.meeting_key !== '' ||
-          !Number.isSafeInteger(current.version) || current.version < 1)
-        throw Error('本场状态已变，请先核对节目单。');
-      state.pending = null;
-      return putOnce(id, '', plan, state, attempt, current.version);
-    }
-    state.blocked = false; state.pending = null;
+    const pendingBefore = state.pending;
     clearTimeout(state.timer); state.timer = 0;
-    remember(id);
-    if (state.running) await state.running;
-    const localChoice = !meetingKey && presenterFor(id), localHost = !meetingKey && hostFor(id);
-    await load(id, meetingKey);
-    if (localChoice) choosePresenter(id, localChoice);
-    const fresh = mirror(id) || {};
-    if (String(fresh.meeting_key || '') !== String(meetingKey || '')) {
-      // 服务端当前记录属于别的会议：仍按服务端 0 版本尝试，失败会再次 409。
-    }
-    return putOnce(id, meetingKey, plan, state, localHost);
+    const work = (async () => {
+      let succeeded = false;
+      try {
+        if (attempt) {
+          const current = await peek(id);
+          if (!current || current.rundown_id !== id || current.meeting_key !== '' ||
+              !Number.isSafeInteger(current.version) || current.version < 1)
+            throw Error('本场状态已变，请先核对节目单。');
+          const result = await putOnce(id, '', plan, state, attempt, current.version);
+          succeeded = true;
+          return result;
+        }
+        remember(id);
+        const localChoice = !meetingKey && presenterFor(id), localHost = !meetingKey && hostFor(id);
+        await load(id, meetingKey);
+        if (localChoice) choosePresenter(id, localChoice, true);
+        const fresh = mirror(id) || {};
+        if (String(fresh.meeting_key || '') !== String(meetingKey || '')) {
+          // 服务端当前记录属于别的会议：仍按服务端 0 版本尝试，失败会再次 409。
+        }
+        const result = await putOnce(id, meetingKey, plan, state, localHost);
+        succeeded = true;
+        return result;
+      } finally {
+        state.running = null;
+        if (succeeded) {
+          // putOnce 成功（_blocked 已清）后才清本次裁决前的 pending/lastAttempt；
+          // 期间新到的 pending 保留并由下面的队列继续写。
+          if (state.pending === pendingBefore) state.pending = null;
+          state.failedPending = null;
+          state.lastAttempt = null;
+        }
+        if (succeeded && state.pending && !state.blocked) void flushOne(id).catch(() => {});
+      }
+    })();
+    state.running = work;
+    return work;
   }
 
   /* 清空某 rundown 的本地版本镜像（新运行单不继承旧版本号）。 */
@@ -712,6 +778,9 @@
     const keepLocal = make('保留本地');
     const cancel = make('返回本机稿');
     cancel.addEventListener('click',()=>{try{box.close?.()}catch(_){}box.remove();});
+    // 原生 <dialog> 按 Esc 关闭时只触发 close 事件、不移除节点；不清理会让
+    // #kunyuPlanConflict 永久占位，后续 showNotice 全部被吞掉。
+    box.addEventListener('close', () => box.remove());
     if(handlers.reviewOnly)text.textContent='别人已保存新版（v'+v+'）。当前修改未覆盖新版；载入新版前会保留一份本机备份。';
     const note = document.createElement('span');
     note.style.cssText = 'flex-basis:100%;color:#f2b8b5;font-size:13px;min-height:0';
@@ -721,10 +790,12 @@
       note.textContent = '';
       try {
         await fn();
-        if (button === useServer && detail === lastConflict) {
-          const state = stateFor(detail.rundownId);
-          state.pending = state.lastAttempt = lastConflict = null;
+        const id = String((detail && detail.rundownId) || '');
+        if (button === useServer && detail && detail === conflictFor(id)) {
+          const state = stateFor(id);
+          state.pending = state.lastAttempt = state.failedPending = null;
           state.blocked = false;
+          clearConflict(id);
         }
         try { box.close?.(); } catch { /* ignore */ }
         box.remove();
@@ -793,7 +864,7 @@
     seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost, restorePresenter,
     titleFor, setTitle,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
-    conflict: () => lastConflict,
+    conflict: id => conflictFor(id),
     unsynced: unsyncedOnExit,
   };
 })();

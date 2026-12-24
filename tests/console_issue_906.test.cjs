@@ -191,6 +191,10 @@ test('confirms(next,dirty) renders the confirmed plan instead of leaving local c
     window, core, dialog: {open: false},
     document: {
       hidden: false,
+      createElement: () => ({style: {}, setAttribute() {}, append() {}, remove() {},
+        contains: () => false, querySelector: () => null, parentElement: null,
+        id: '', type: '', className: '', textContent: '', onclick: null}),
+      body: {append() {}},
       getElementById: id => (id === 'saveMeetingPlan' ? save : id === 'meetingPlanStatus' ? statusEl : null),
       addEventListener() {}, dispatchEvent() {}, querySelector: () => null,
     },

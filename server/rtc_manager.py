@@ -439,8 +439,20 @@ class RTCManager:
             # active 是后台仍在进行的会议；即使旧页面的 WebRTC 已掉线，也不能
             # 在这里回收它，否则第二个页面一连就把正在播的会议掐掉。
             if sid and sid != incoming_sid and sid != active:
+                if self._stage_peer_attached(sid):
+                    raise SessionBusyError(
+                        "舞台正在预览/彩排中，不能通过 WHEP 连接替换；"
+                        "请先在舞台页断开后再连接。"
+                    )
                 logger.info("Single-session policy: closing idle session %s", sid)
                 await self.close_session(sid)
+
+    def _stage_peer_attached(self, sessionid):
+        """该会话是否仍挂载活跃的舞台 pc（预览/彩排或舞台页观众）。"""
+        for pc in list(self.pcs_by_session.get(sessionid) or ()):
+            if self._viewer_roles.get(pc) == "stage":
+                return True
+        return False
 
     def _current_program_sid(self):
         """当前可复用的节目会话；优先会议绑定，其次最近创建的浏览器会话。"""
@@ -737,14 +749,17 @@ class RTCManager:
                     params, resume=resume, viewer_id=viewer_id, role=role
                 )
         else:
-            await self._enforce_single_active_session(sessionid)
-            try:
-                sessionid = await session_manager.create_session(params, sessionid)
-                created = True
-            except DuplicateSessionError:
-                raise
-            except (ValueError, FileNotFoundError) as exc:
-                raise InvalidOfferError("invalid avatar session parameters") from exc
+            # WHEP/外部集成：回收旧会话与创建新会话是一个原子操作，必须与
+            # 浏览器路径共用同一把节目锁，避免并发首连相互踩掉。
+            async with self._program_lock:
+                await self._enforce_single_active_session(sessionid)
+                try:
+                    sessionid = await session_manager.create_session(params, sessionid)
+                    created = True
+                except DuplicateSessionError:
+                    raise
+                except (ValueError, FileNotFoundError) as exc:
+                    raise InvalidOfferError("invalid avatar session parameters") from exc
         try:
             pc = await self._create_pc_and_answer(
                 session_manager.get_session(sessionid), sessionid, offer,

@@ -288,6 +288,55 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await ctx.close()
 
+    async def test_closed_share_link_rejects_unsafe_protocols_and_clears_stale_href(self):
+        import time
+        now = int(time.time() * 1000)
+        share = "https://meeting.example/after-meeting.html?t=v1.demo.token"
+        self.state = _state(state="closed", phase=None, title="安全链接 1",
+                            instance_id="meet_phase_share_1", started_at=now,
+                            ended_at=now + 60_000, share_url=share)
+        await self.open()
+        await self._wait_overlay(True)
+        await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("安全链接 1")
+        await expect(self.page.locator("#meetingPhaseShare")).to_be_visible()
+        await expect(self.page.locator("#meetingPhaseLink")).to_have_attribute("href", share)
+
+        # 非法协议：隐藏链接块、清掉旧 href，复制按钮不得带回旧链接。
+        for index, bad in enumerate((
+                "javascript:alert(1)",
+                "data:text/html,<script>alert(1)</script>",
+                "//evil.example/after-meeting.html",
+                "/\\evil.example/after-meeting.html",
+        ), start=2):
+            with self.subTest(bad=bad):
+                title = f"安全链接 {index}"
+                self.state = _state(state="closed", phase=None, title=title,
+                                    instance_id=f"meet_phase_share_{index}", started_at=now,
+                                    ended_at=now + 60_000, share_url=bad)
+                await expect(self.page.locator("#meetingPhaseTitle")).to_have_text(title)
+                await expect(self.page.locator("#meetingPhaseShare")).to_be_hidden()
+                await expect(self.page.locator("#meetingPhaseHint")).to_be_visible()
+                self.assertIsNone(await self.page.locator("#meetingPhaseLink").get_attribute("href"))
+                self.assertNotIn("点击下方链接", await self.page.locator("#meetingPhaseText").inner_text())
+
+        # 合法根相对路径仍可用；下一场开始时隐藏 shareEl 也要清掉 href。
+        rel = "/after-meeting.html?t=v1.rel.token"
+        self.state = _state(state="closed", phase=None, title="安全链接 6",
+                            instance_id="meet_phase_share_rel", started_at=now,
+                            ended_at=now + 60_000, share_url=rel)
+        await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("安全链接 6")
+        await expect(self.page.locator("#meetingPhaseShare")).to_be_visible()
+        await expect(self.page.locator("#meetingPhaseLink")).to_have_attribute("href", rel)
+        await self.page.keyboard.press("Escape")
+        await self._wait_overlay(False)
+        self.assertIsNone(await self.page.locator("#meetingPhaseLink").get_attribute("href"))
+        self.state = _state(state="starting", phase="starting", title="下一场安全链接",
+                            instance_id="meet_phase_share_next", starts_at=None)
+        await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("下一场安全链接")
+        await expect(self.page.locator("#meetingPhaseShare")).to_be_hidden()
+        self.assertIsNone(await self.page.locator("#meetingPhaseLink").get_attribute("href"))
+        self.assertEqual(self.errors, [])
+
 
 class IndexMeetingPhaseStaticTest(unittest.TestCase):
     def test_overlay_markup_and_safety_guard_exist(self):

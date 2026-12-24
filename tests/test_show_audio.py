@@ -25,6 +25,9 @@ from server import show_audio
 from server.show_audio import FRAME_BYTES, FRAME_SAMPLES, AudioServer, AudioTap
 from server.show_routes import setup_show_routes
 
+# #900：无 Origin 的脚本/测试客户端须显式声明身份。
+WS_HEADERS = {"X-Kunyu-Stage": "1"}
+
 
 def _frame(marker: int):
     return np.full(FRAME_SAMPLES, marker, dtype=np.int16)
@@ -115,7 +118,7 @@ class ShowAudioRouteTest(unittest.IsolatedAsyncioTestCase):
         return hmac.compare_digest(provided, token)
 
     async def _connect(self, path="/api/show/audio"):
-        ws = await self.client.ws_connect(path)
+        ws = await self.client.ws_connect(path, headers=WS_HEADERS)
         hello = await ws.receive_json()
         return ws, hello
 
@@ -154,7 +157,7 @@ class ShowAudioRouteTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_programme_audio_is_404(self):
         with self.assertRaises(WSServerHandshakeError) as caught:
-            await self.client.ws_connect("/api/show/audio")
+            await self.client.ws_connect("/api/show/audio", headers=WS_HEADERS)
         self.assertEqual(caught.exception.status, 404)
 
     async def test_auth_rejection_closes_4401(self):
@@ -200,7 +203,7 @@ class ShowAudioRouteTest(unittest.IsolatedAsyncioTestCase):
         self.server.tap.observe(_frame(1))
         ws1, _ = await self._connect()
         with self.assertRaises(WSServerHandshakeError) as caught:
-            await self.client.ws_connect("/api/show/audio")
+            await self.client.ws_connect("/api/show/audio", headers=WS_HEADERS)
         self.assertEqual(caught.exception.status, 503)
         self.assertEqual(self.server.rejected_busy, 1)
         await ws1.close()
@@ -300,7 +303,7 @@ class ShowRoutesRegistrationTest(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     async def test_show_routes_mounts_get_audio(self):
-        ws = await self.client.ws_connect("/api/show/audio")
+        ws = await self.client.ws_connect("/api/show/audio", headers=WS_HEADERS)
         hello = await ws.receive_json()
         self.assertEqual(hello["type"], "hello")
         self.assertEqual(hello["frameSamples"], FRAME_SAMPLES)

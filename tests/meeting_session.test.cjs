@@ -102,19 +102,27 @@ test('retiring a closed phase only records ended meetings with a real start', ()
   assert.equal(s.localStorage.getItem(session.PHASE_RETIRED_KEY), 'closed:inst-old');
 });
 
-test('only sessions created no later than a real ended meeting count as ended', () => {
+test('ended closure requires authoritative archive identity, not creation clock', () => {
   const created = 1700000000000;
   const endedId = session.newId(created, Math.random);
   const laterId = session.newId(created + 60000, Math.random);
-  const closed = {running: false, state: 'closed', phase: null,
+  const closed = {running: false, state: 'closed', phase: null, meeting_key: 'meet-A',
                   started_at: created + 1000, ended_at: created + 5000};
-  assert.equal(session.sessionEndedBy(endedId, closed), true);
-  assert.equal(session.sessionEndedBy(laterId, closed), false);
+  const archive = {status: 'closed', meeting_key: 'meet-A', rundown_id: endedId};
+  // Time alone is never enough: another meeting's closure must not end this draft.
+  assert.equal(session.sessionEndedBy(endedId, closed), false);
+  assert.equal(session.sessionEndedBy(endedId, closed, archive), true);
+  assert.equal(session.sessionEndedBy(laterId, closed, archive), false);
+  // Clock skew: same authoritative rundown still counts even if created after ended_at.
+  assert.equal(session.sessionEndedBy(laterId, closed, {...archive, rundown_id: laterId}), true);
+  assert.equal(session.archiveEndsSession(endedId, 'meet-A', archive), true);
+  assert.equal(session.archiveEndsSession(endedId, 'meet-B', archive), false);
+  assert.equal(session.archiveEndsSession(endedId, 'meet-A', {...archive, status: 'live'}), false);
   // Cancelled prepare has no started_at; idle/running meetings are not ended.
-  assert.equal(session.sessionEndedBy(endedId, {...closed, started_at: 0, ended_at: 0}), false);
-  assert.equal(session.sessionEndedBy(endedId, {...closed, running: true}), false);
-  assert.equal(session.sessionEndedBy(endedId, {...closed, state: 'idle', phase: null}), false);
-  assert.equal(session.sessionEndedBy('legacy-draft', closed), false);
+  assert.equal(session.sessionEndedBy(endedId, {...closed, started_at: 0, ended_at: 0}, archive), false);
+  assert.equal(session.sessionEndedBy(endedId, {...closed, running: true}, archive), false);
+  assert.equal(session.sessionEndedBy(endedId, {...closed, state: 'idle', phase: null}, archive), false);
+  assert.equal(session.sessionEndedBy('legacy.draft', closed, {...archive, rundown_id: 'legacy.draft'}), false);
 });
 
 test('started marker and clearSession drop only the ended session', () => {

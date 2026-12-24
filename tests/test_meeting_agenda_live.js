@@ -14,7 +14,7 @@ test('channelFor prefers the running meeting, then a visible connected avatar, n
   assert.equal(channelFor({}, {brain:{state:'closing'}}), 'host');
   assert.equal(channelFor({}, {brain:{state:'listening'}}), 'none');
   const visible = {
-    avatar:{sessionid:'s1', desired:'connected', speaking:false},
+    avatar:{sessionid:'s1', desired:'connected', conn:'connected', speaking:false},
     program:{scene:'avatar_live'}, graphic:{program:null}
   };
   assert.equal(channelFor(visible, {brain:{state:'idle'}}), 'say_text');
@@ -23,6 +23,12 @@ test('channelFor prefers the running meeting, then a visible connected avatar, n
   assert.equal(channelFor({...visible, graphic:{program:{layout:'full'}}}, {}), 'none');
   assert.equal(channelFor({...visible, avatar:{sessionid:null, desired:'connected'}}, {}), 'none');
   assert.equal(channelFor({...visible, avatar:{sessionid:'s1', desired:'disconnected'}}, {}), 'none');
+  // Connection and scene are both required: desired/sessionid alone is not a visible avatar.
+  assert.equal(channelFor({...visible, avatar:{sessionid:'s1', desired:'connected'}}, {}), 'none');
+  assert.equal(channelFor({...visible, avatar:{sessionid:'s1', desired:'connected', conn:'connecting'}}, {}), 'none');
+  assert.equal(channelFor({...visible, avatar:{sessionid:'s1', desired:'connected', conn:'idle'}}, {}), 'none');
+  assert.equal(channelFor({...visible, program:{scene:''}}, {}), 'none');
+  assert.equal(channelFor({...visible, program:{}}, {}), 'none');
 });
 
 test('waitIdle waits for any previous line to stop before a new cue is sent', async () => {
@@ -50,4 +56,35 @@ test('waitSpeaking stops on abort', async () => {
   await sleep(10);
   ctl.abort();
   await assert.rejects(pending, /正式主持已停止/);
+});
+
+test('waitUntil times out and aborts the fetch signal while a read is pending', async () => {
+  let readSignal = null;
+  const read = signal => { readSignal = signal; return new Promise(() => {}); };
+  const started = Date.now();
+  const timedOut = waitSpeaking(read, null, {intervalMs:5, startTimeoutMs:40});
+  const outcome = await Promise.race([
+    timedOut.then(() => 'resolved', error => 'rejected:' + error.message),
+    sleep(500).then(() => 'hung')
+  ]);
+  assert.match(outcome, /等待播报回执超时/, 'pending read blocked timeout');
+  assert.ok(Date.now() - started < 400);
+  assert.ok(readSignal, 'read did not receive an abort signal');
+  assert.equal(readSignal.aborted, true, 'pending read was not aborted after timeout');
+});
+
+test('waitUntil abort interrupts a pending read through its signal', async () => {
+  let readSignal = null;
+  const ctl = new AbortController();
+  const read = signal => { readSignal = signal; return new Promise(() => {}); };
+  const pending = waitIdle(read, ctl.signal, {intervalMs:5, timeoutMs:5000});
+  await sleep(10);
+  ctl.abort();
+  const outcome = await Promise.race([
+    pending.then(() => 'resolved', error => 'rejected:' + error.message),
+    sleep(300).then(() => 'hung')
+  ]);
+  assert.match(outcome, /正式主持已停止/);
+  assert.ok(readSignal, 'read did not receive an abort signal');
+  assert.equal(readSignal.aborted, true, 'pending read was not aborted on cancel');
 });

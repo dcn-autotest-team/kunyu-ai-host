@@ -40,6 +40,11 @@ INIT_SCRIPT = r"""
   window.__wss = [];
   window.__meetingsList = 0;
   window.__offerSeq = 0;
+  window.__offerPlan = [];
+  window.__offerHold = false;
+  window.__offerPending = false;
+  window.__offerAborts = 0;
+  window.__offerRelease = null;
   window.__revision = 7;
   window.__meetingState = {instance_id: 'live-inst-1', state: 'live', running: true};
 
@@ -157,9 +162,30 @@ INIT_SCRIPT = r"""
       const body = JSON.parse((opts && opts.body) || '{}');
       window.__offers.push(body);
       const seq = window.__offerSeq++;
+      const ok = () => json({type: 'answer', sdp: 'v=0 fake answer', sessionid: 'display-sid-' + seq,
+        viewer_instance: seq + 1, audio_owner: false});
+      if (window.__offerHold) {
+        window.__offerPending = true;
+        return new Promise((resolve, reject) => {
+          const abort = () => {
+            window.__offerAborts += 1;
+            window.__offerPending = false;
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          };
+          if (opts && opts.signal) {
+            if (opts.signal.aborted) return abort();
+            opts.signal.addEventListener('abort', abort, {once: true});
+          }
+          window.__offerRelease = () => {
+            window.__offerPending = false;
+            resolve(ok());
+          };
+        });
+      }
+      const status = window.__offerPlan.length ? window.__offerPlan.shift() : 200;
+      if (status !== 200) return Promise.resolve(json({message: 'fixture offer failure'}, status));
       // 假后端接受 N 块屏：每次都返回可用的 answer（不限制第一个页面）。
-      return Promise.resolve(json({type: 'answer', sdp: 'v=0 fake answer', sessionid: 'display-sid-' + seq,
-        viewer_instance: seq + 1, audio_owner: false}));
+      return Promise.resolve(ok());
     }
     if (target === '/api/meeting/list') {
       window.__meetingsList += 1;
@@ -205,12 +231,14 @@ class _StaticPageServer(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def _open_page(self, browser):
+    def _open_page(self, browser, extra_init=None):
         page = browser.new_page()
         page.add_init_script(INIT_SCRIPT)
+        if extra_init:
+            page.add_init_script(extra_init)
         self._errors = getattr(self, "_errors", [])
         page.on("pageerror", lambda e: self._errors.append(str(e)))
-        page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+        page.goto(self.base_url + "/index.html?show_control=1", wait_until="domcontentloaded")
         return page
 
     def _wait_display(self, page):
@@ -258,6 +286,87 @@ class DisplayMediaContractTest(_StaticPageServer):
             self.assertEqual(hellos[-1].get("role"), "display")
             # 只有控制面 WS 的两段（stage 被拒 → viewer），没有额外的 stage 媒体。
             self.assertEqual(page.evaluate("window.__pcs.length"), 1)
+            # 合法 offer 恰好发出一次，并已安装服务端 answer；display 保持静音。
+            self.assertEqual(page.evaluate("window.__offers.length"), 1)
+            self.assertEqual(page.evaluate("window.__pcs[0].localDescription.type"), "offer")
+            self.assertEqual(page.evaluate("window.__pcs[0].remoteDescription.type"), "answer")
+            self.assertEqual(page.evaluate("displayAnswer.sessionid"), "display-sid-0")
+            self.assertTrue(page.evaluate("document.getElementById('audio').muted"))
+            self.assertIsNone(page.evaluate("window.__kunyuDisplayStop || null"))
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_display_offer_failure_cleans_up_and_retries_once(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            # 第一次 /offer 返回 404；页面应关闭旧 PC、退避一次后重连并安装 answer。
+            page = self._open_page(browser, "window.__offerPlan = [404];")
+            page.wait_for_function("() => window.__offers.length >= 1", timeout=8000)
+            page.wait_for_function(
+                "() => window.__kunyuDisplayStop && window.__kunyuDisplayStop.reason === 'display-offer-failed'",
+                timeout=5000,
+            )
+            self.assertTrue(page.evaluate(
+                "() => window.__pcs.length === 1 && window.__pcs[0].signalingState === 'closed'"
+            ))
+            self.assertIsNone(page.evaluate("displayPc"))
+            self.assertEqual(page.evaluate("window.__offers.length"), 1)
+
+            page.wait_for_function(
+                "() => window.__offers.length >= 2 && !!displayAnswer", timeout=8000,
+            )
+            self.assertEqual(page.evaluate("window.__offers.length"), 2)
+            self.assertTrue(page.evaluate(
+                "() => window.__pcs.length === 2 && window.__pcs[0].signalingState === 'closed'"
+            ))
+            self.assertEqual(page.evaluate("window.__pcs[1].remoteDescription.type"), "answer")
+            self.assertEqual(page.evaluate("displayAnswer.sessionid"), "display-sid-1")
+            self.assertEqual(page.evaluate("window.__offers[1].role"), "display")
+            self.assertTrue(page.evaluate("document.getElementById('audio').muted"))
+            # 成功后不再额外重试。
+            page.wait_for_timeout(500)
+            self.assertEqual(page.evaluate("window.__offers.length"), 2)
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_display_meeting_change_aborts_inflight_offer_and_reconnects(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser, "window.__offerHold = true;")
+            page.wait_for_function(
+                "() => window.__offers.length === 1 && window.__offerPending === true", timeout=8000,
+            )
+            first_meeting = page.evaluate("window.__offers[0].meeting")
+            self.assertEqual(first_meeting, "live-inst-1")
+            self.assertTrue(page.evaluate("!!displayPc && !displayAnswer"))
+
+            # 切到新会议实例：旧在途 /offer 必须被 abort，旧 PC 关闭，再重连新实例。
+            page.evaluate(
+                "window.__pushShowState({revision: 8, program: {}, avatar: {}, captions: {}, display: {}, "
+                "meeting: {instance_id: 'live-inst-2', state: 'live', running: true}})"
+            )
+            page.wait_for_function(
+                "() => window.__kunyuDisplayStop && window.__kunyuDisplayStop.reason === 'meeting-changed'",
+                timeout=5000,
+            )
+            self.assertEqual(page.evaluate("window.__offerAborts"), 1)
+            self.assertIsNone(page.evaluate("displayPc"))
+            self.assertTrue(page.evaluate("window.__pcs[0].signalingState === 'closed'"))
+            page.evaluate("window.__offerHold = false")
+
+            page.wait_for_function(
+                "() => window.__offers.length >= 2 && !!displayAnswer", timeout=8000,
+            )
+            self.assertEqual(page.evaluate("window.__offers.length"), 2)
+            self.assertEqual(page.evaluate("window.__offers[1].meeting"), "live-inst-2")
+            self.assertEqual(page.evaluate("window.__pcs[1].remoteDescription.type"), "answer")
+            self.assertEqual(page.evaluate("displayAnswer.sessionid"), "display-sid-1")
+            page.wait_for_timeout(500)
+            self.assertEqual(page.evaluate("window.__offers.length"), 2)
             self.assertEqual(self._errors, [])
             browser.close()
 

@@ -720,6 +720,9 @@ async def control_ws(request: web.Request) -> web.WebSocketResponse:
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
         return ws
+    from server.show_routes import _origin_required, _reject_origin
+    if _origin_required(request):
+        return await _reject_origin(request)
 
     hub: StageHub = request.app[CONTROL_HUB]
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=MAX_FRAME_BYTES * 3)

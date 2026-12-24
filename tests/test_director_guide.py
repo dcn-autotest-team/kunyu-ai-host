@@ -50,9 +50,12 @@ BLOCK_MEDIA = """(() => {
 
 
 class Show:
-    def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None, rollback=False):
+    def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None, rollback=False,
+                 acquire_fault=None):
         self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
         self.rollback = rollback
+        self.acquire_fault = acquire_fault
+        self.acquire_attempts = []
         self.done, self.index, self.rev, self.actor = False, 0, 17, ACTOR
         self.stage_online = self.output_muted = False
         self.errors, self.writes = [], []
@@ -143,6 +146,11 @@ class Show:
                 self.release.set()
                 return await reply(dict(rundown_id=RUN,meeting_key=MEETING,instance_id='qa-instance',stage_confirmed=True,
                     plan_version=2,plan_sha256=body['plan_sha256']))
+            if key == 'api/show/command' and action == 'lease_acquire' and not self.owner and self.acquire_fault:
+                self.acquire_attempts.append(time.time())
+                return await route.fulfill(status=self.acquire_fault,
+                    json={'code': 'acquire_denied', 'message': '接管失败，请稍后重试'},
+                    headers={'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
             if key == 'api/show/command' and action == 'lease_acquire' and not self.owner:
                 if self.fault == 'late':
                     self.waiting.set()
@@ -363,6 +371,14 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         self.browser = await getattr(pw, self.engine).launch(
             executable_path=os.getenv('KUNYU_TEST_' + self.engine.upper()) or None)
         self.addAsyncCleanup(self.browser.close)
+
+    async def wait_until(self, check, timeout=5):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not await check():
+            if loop.time() > deadline:
+                self.fail('等待条件超时')
+            await asyncio.sleep(0.05)
 
     async def matrix(self, check, *, full=False, sizes=VIEWS, **kwargs):
         async def run(size):
@@ -2105,6 +2121,150 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('test-closed-path',saved)
         await self.matrix(walk, owner='me',saved=True,fault='start-timeout')
 
+    async def test_unknown_opening_receipt_offers_safe_exit_without_reopening(self):
+        async def walk(show, page):
+            headers_seen = []
+            async def unknown(route):
+                request = route.request
+                headers = await request.all_headers()
+                if (request.method == 'GET' and
+                        urlsplit(request.url).path.endswith('/' + START) and
+                        headers.get('x-show-attempt')):
+                    headers_seen.append(headers)
+                    await route.fulfill(json={'code': 0, 'data': {'state': 'unknown'}})
+                    return
+                await route.fallback()
+            await page.route('**/' + START + '*', unknown)
+            await show.click('#guideNext', '开始会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(), 7)
+            show.allow_opening.set()
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('核对开会结果')
+            await show.click('#guideNext', '核对开会结果')
+            await expect(primary).to_have_text('确认当前会议')
+            await expect(page.locator('#guideStatus')).to_contain_text('未找到这次开场的回执')
+            self.assertEqual([h.get('x-show-attempt') for h in headers_seen], ['test-review'])
+            self.assertTrue(headers_seen and all('x-show-start' not in h for h in headers_seen))
+            await show.click('#guideNext', '确认当前会议')
+            await expect(page.locator('dialog[open]')).to_contain_text('切到当前会议')
+            await show.click('dialog[open] [data-a=no]')
+            await expect(primary).to_have_text('确认当前会议')
+            await show.click('#guideNext', '确认当前会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(primary).not_to_have_text('确认当前会议')
+            await self.wait_until(lambda: page.evaluate(
+                "sessionStorage.getItem('kunyu.simple-opening.v1') === null"))
+            self.assertIsNone(await page.evaluate("sessionStorage.getItem('kunyu.simple-opening.v1')"))
+            self.assertEqual(show.writes, [('POST', START, '')])
+        await self.matrix(walk, owner='me', saved=True, fault='start-timeout', sizes=[(1366, 768)])
+
+    async def test_opening_receipt_without_attempt_id_offers_safe_exit(self):
+        show = Show(owner='me', saved=True, fault='healthy')
+        try:
+            page = await show.open(self.browser, (1366, 768))
+            guard = dict(rundown_id=RUN, plan_sha256='a' * 64, plan_version=2, since=1)
+            await page.evaluate(
+                "g => sessionStorage.setItem('kunyu.simple-opening.v1', JSON.stringify(g))", guard)
+            await page.reload()
+            await show.settled()
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('核对开会结果')
+            await show.click('#guideNext', '核对开会结果')
+            await expect(primary).to_have_text('确认当前会议')
+            await expect(page.locator('#guideStatus')).to_contain_text('缺少核对编号')
+            await show.click('#guideNext', '确认当前会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(primary).not_to_have_text('确认当前会议')
+            await self.wait_until(lambda: page.evaluate(
+                "sessionStorage.getItem('kunyu.simple-opening.v1') === null"))
+            self.assertIsNone(await page.evaluate("sessionStorage.getItem('kunyu.simple-opening.v1')"))
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_opening_receipt_check_failure_reports_error_and_retries(self):
+        async def walk(show, page):
+            fail = True
+            async def receipt(route):
+                request = route.request
+                headers = await request.all_headers()
+                if (request.method == 'GET' and
+                        urlsplit(request.url).path.endswith('/' + START) and
+                        headers.get('x-show-attempt')):
+                    if fail:
+                        await route.fulfill(status=503, json={'code': 503})
+                    else:
+                        await route.fulfill(json={'code': 0, 'data': {'state': 'declined', 'reason': 'expired'}})
+                    return
+                await route.fallback()
+            await page.route('**/' + START + '*', receipt)
+            await show.click('#guideNext', '开始会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(), 7)
+            show.allow_opening.set()
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('核对开会结果')
+            await show.click('#guideNext', '核对开会结果')
+            await expect(primary).to_have_text('核对开会结果')
+            await expect(primary).to_be_enabled()
+            await expect(page.locator('#guideStatus')).to_contain_text('未能核对开会结果')
+            self.assertIsNotNone(await page.evaluate("sessionStorage.getItem('kunyu.simple-opening.v1')"))
+            fail = False
+            await show.click('#guideNext', '核对开会结果')
+            await expect(primary).not_to_have_text('核对开会结果')
+            await self.wait_until(lambda: page.evaluate(
+                "sessionStorage.getItem('kunyu.simple-opening.v1') === null"))
+            self.assertIsNone(await page.evaluate("sessionStorage.getItem('kunyu.simple-opening.v1')"))
+            await expect(page.locator('#guideStatus')).to_contain_text('还没开始')
+            self.assertEqual(show.writes, [('POST', START, '')])
+        await self.matrix(walk, owner='me', saved=True, fault='start-timeout', sizes=[(1366, 768)])
+
+    async def test_confirmed_opening_missing_binding_retries_read_only_then_offers_exit(self):
+        async def walk(show, page):
+            await page.evaluate("""() => {
+              window.__guideRefreshCount = 0;
+              const api = window.KunyuDirectorMeetingReturn;
+              if (api && typeof api.refresh === 'function') {
+                const original = api.refresh;
+                api.refresh = function(...args) {
+                  window.__guideRefreshCount++;
+                  return original.apply(this, args);
+                };
+              }
+            }""")
+            async def no_session(route):
+                await route.fulfill(json={'code': 0, 'data': None})
+            await page.route('**/api/show/meeting-session*', no_session)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('开始会议')
+            await show.click('#guideNext')
+            await show.click('dialog[open] [data-a=yes]')
+            await asyncio.wait_for(show.opening.wait(), 7)
+            show.allow_opening.set()
+            await expect(primary).to_have_text('正在同步本场会议…')
+            await expect(primary).to_be_disabled()
+            await asyncio.sleep(1)
+            await page.evaluate('window.__guideRefreshCount = 0')
+            await asyncio.sleep(1.5)
+            self.assertGreater(await page.evaluate('window.__guideRefreshCount'), 0,
+                               'opening guard did not retry a read-only refresh')
+            await expect(primary).to_have_text('确认当前会议', timeout=7000)
+            await expect(page.locator('#guideStatus')).to_contain_text('未能载入本场环节')
+            await show.click('#guideNext', '确认当前会议')
+            await expect(page.locator('dialog[open]')).to_contain_text('切到当前会议')
+            await show.click('dialog[open] [data-a=yes]')
+            await expect(primary).not_to_have_text('确认当前会议')
+            await self.wait_until(lambda: page.evaluate(
+                "sessionStorage.getItem('kunyu.simple-opening.v1') === null"))
+            self.assertIsNone(await page.evaluate("sessionStorage.getItem('kunyu.simple-opening.v1')"))
+            self.assertEqual(show.writes, [('POST', START, '')])
+            self.assertEqual(show.errors, [])
+        await self.matrix(walk, owner='me', saved=True, fault='start', sizes=[(1366, 768)])
+
     async def test_return_to_local_before_delayed_authorization(self):
         async def late(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
@@ -2437,8 +2597,17 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideNext', '继续')
             await page.wait_for_timeout(250)
             await stage.evaluate('window.__pausedAudio=false')
+            # Fixing the receipt restores the stage proof; it is never consent
+            # to advance the cue without the explicit next-step confirmation.
+            await expect(page.locator('#guideNext')).to_have_text('下一步：季度回顾', timeout=10000)
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            self.assertEqual(show.writes, [('POST', START, '')])
+            await show.click('#guideNext', '下一步：季度回顾')
+            await expect(page.locator('#guideNextDialog')).to_be_visible()
+            await page.locator('#guideNextConfirm').click()
             await expect(page.locator('#guideTitle')).to_have_text('季度回顾', timeout=10000)
             await expect(page.locator('#guideNext')).to_have_text('下一步：总结与闭幕')
+            self.assertEqual(show.writes, [('POST', START, ''), ('POST', ADVANCE, '')])
             await stage.close()
             await page.bring_to_front()
             await page.evaluate('Promise.all([KunyuRehearsal.freshState(),agendaBoard.refresh()])')
@@ -2449,6 +2618,14 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             stage2 = await reopened.value
             await stage2.wait_for_load_state('domcontentloaded')
             await page.bring_to_front()
+            # Restoring the audience receipt must not silently advance the cue;
+            # advancing stays an explicit next-step confirmation.
+            await expect(page.locator('#guideTitle')).to_have_text('季度回顾', timeout=10000)
+            await expect(page.locator('#guideNext')).to_have_text('下一步：总结与闭幕')
+            self.assertEqual(show.writes, [('POST', START, ''), ('POST', ADVANCE, '')])
+            await show.click('#guideNext', '下一步：总结与闭幕')
+            await expect(page.locator('#guideNextDialog')).to_be_visible()
+            await page.locator('#guideNextConfirm').click()
             await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕', timeout=10000)
             await expect(page.locator('#guideNext')).to_have_text('结束会议')
             self.assertEqual(show.writes, [('POST', START, ''), ('POST', ADVANCE, ''), ('POST', ADVANCE, '')])
@@ -2693,3 +2870,179 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
         await self.matrix(live, owner='me', saved=True, live=True, fault='healthy',
                           sizes=[(390, 844), (1366, 768)])
+
+    async def test_begin_audience_pauses_deadline_during_long_opening_prewarm(self):
+        show = Show(owner='me', saved=True, fault='start')
+        release = asyncio.Event()
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+            await show.context.route('**/kunyu/index.html*',
+                lambda route: route.fulfill(content_type='text/html', body=AUDIENCE_STAGE))
+            started = asyncio.Event()
+            async def slow_line(route):
+                body = route.request.post_data_json or {}
+                if body.get('kind') == 'opening' and '开场致辞串词' in body.get('text', ''):
+                    started.set()
+                    await release.wait()
+                await route.fulfill(json={'code': 0, 'data': {'status': 'built'}})
+            await show.context.route('**/kunyu/api/show/fixed-cache/line', slow_line)
+            await page.evaluate("""() => {
+              window.__clockOffset = 0;
+              const perf = performance.now.bind(performance);
+              performance.now = () => perf() + window.__clockOffset;
+              const dateNow = Date.now.bind(Date);
+              Date.now = () => dateNow() + window.__clockOffset;
+              const nativeSetTimeout = window.setTimeout;
+              window.setTimeout = function(fn, ms, ...args) {
+                return nativeSetTimeout.call(this, fn, ms === 14000 ? 2000 : ms, ...args);
+              };
+              window.__advanceClock = ms => { window.__clockOffset += ms; };
+            }""")
+            await expect(page.locator('#guideNext')).to_have_text('开始会议')
+            async with show.context.expect_page() as opened:
+                await show.click('#guideNext', '开始会议')
+            stage = await opened.value
+            await stage.wait_for_load_state('domcontentloaded')
+            await stage.bring_to_front()
+            await asyncio.wait_for(started.wait(), 10)
+            # Start is now inside await openingReady with the intent timer paused.
+            await expect(page.locator('#guideStatus')).to_contain_text('正在准备开场语音', timeout=5000)
+            # A 310-char opening prewarm can exceed the 14s receipt deadline.
+            await page.evaluate('window.__advanceClock(16000)')
+            await page.wait_for_timeout(2200)
+            status = await page.locator('#guideStatus').inner_text()
+            self.assertNotIn('未收到大屏回执', status)
+            self.assertNotIn('本次未开会', status)
+            self.assertEqual(status, '正在准备开场语音…')
+            release.set()
+            await asyncio.wait_for(show.opening.wait(), 10)
+            await page.bring_to_front()
+            show.allow_opening.set()
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=10000)
+            self.assertEqual(show.writes, [('POST', START, '')])
+            self.assertEqual(show.errors, [])
+        finally:
+            release.set(); show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_failed_auto_acquire_backs_off_and_offers_clickable_takeover(self):
+        for status in (403, 500):
+            with self.subTest(status=status):
+                show = Show(owner='', saved=True, fault='healthy', acquire_fault=status)
+                try:
+                    page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+                    primary = page.locator('#guideNext')
+                    await expect(primary).to_have_text('接管播控', timeout=6000)
+                    await expect(primary).to_be_enabled()
+                    await expect(page.locator('#guideStatus')).to_contain_text('接管失败')
+                    first = len(show.acquire_attempts)
+                    self.assertGreaterEqual(first, 1)
+                    await page.wait_for_timeout(4200)
+                    if status == 403:
+                        self.assertEqual(len(show.acquire_attempts), first,
+                                         '401/403 acquire kept hammering the server')
+                    else:
+                        self.assertLessEqual(len(show.acquire_attempts), first + 1,
+                                             'transient acquire failure retried without backoff')
+                    show.acquire_fault = None
+                    await show.click('#guideNext', '接管播控')
+                    await expect(primary).to_have_text('开始会议', timeout=6000)
+                    self.assertTrue(await page.evaluate('KunyuRehearsal.status().writable'))
+                finally:
+                    show.release.set(); show.allow_opening.set()
+                    if hasattr(show, 'context'):
+                        await show.context.close()
+
+    async def test_local_stage_open_prefers_tab_rundown_over_shared_last(self):
+        show = Show(owner='me', saved=True, fault='healthy')
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=ENTRY)
+            show.disconnected = True
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await page.locator('#guideDetailTitle').click()
+            await expect(page.locator('#guideRemote')).to_be_visible()
+            # Another tab switched the shared browser-wide "last rundown".
+            await page.evaluate("localStorage.setItem('kunyu.last-rundown.v1','other-rundown')")
+            async def placeholder(route):
+                await route.fulfill(content_type='text/html; charset=utf-8',
+                                    body='<title>isolated audience</title>')
+            await show.context.route('**/kunyu/index.html*', placeholder)
+            async with page.expect_popup() as opened:
+                await show.click('#guideRemote', '另开投屏窗口')
+            popup = await opened.value
+            await popup.wait_for_url('**/index.html*')
+            self.assertIn('rundown_id=' + RUN, popup.url)
+            self.assertNotIn('other-rundown', popup.url)
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_blocked_stage_popup_does_not_claim_stage_opened(self):
+        show = Show(owner='me', saved=True, fault='healthy')
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=ENTRY)
+            show.disconnected = True
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await page.locator('#guideDetailTitle').click()
+            await expect(page.locator('#guideRemote')).to_be_visible()
+            await page.evaluate('window.open=()=>null')
+            await show.click('#guideRemote', '另开投屏窗口')
+            await expect(page.locator('#guideNext')).to_have_text('在本页打开画面')
+            await expect(page.locator('#guideStatus')).not_to_contain_text('大屏页已打开')
+            await expect(page.locator('#guideScriptNotice')).to_contain_text('允许本站弹窗')
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_safe_screen_during_audience_proof_reports_safe_reason(self):
+        show = Show(owner='me', saved=True, fault='start')
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+            await show.context.route('**/kunyu/index.html*',
+                lambda route: route.fulfill(content_type='text/html', body=AUDIENCE_STAGE))
+            await expect(page.locator('#guideNext')).to_have_text('开始会议')
+            async with show.context.expect_page() as opened:
+                await show.click('#guideNext', '开始会议')
+            stage = await opened.value
+            await stage.wait_for_load_state('domcontentloaded')
+            await stage.bring_to_front()
+            await asyncio.wait_for(show.opening.wait(), 10)
+            show.allow_opening.set()
+            await page.bring_to_front()
+            await expect(page.locator('#guideNext')).to_have_text('下一步：季度回顾', timeout=10000)
+            await stage.close()
+            await page.bring_to_front()
+            await page.evaluate('Promise.all([KunyuRehearsal.freshState(),agendaBoard.refresh()])')
+            await expect(page.locator('#guideNext')).to_have_text('重新打开大屏')
+            safe_trigger = asyncio.Event()
+            original_state = show.state
+            def safe_state():
+                state = original_state()
+                state['program'] = {'scene': 'holding', 'data': {}, 'since': state['revision'], 'prev': []}
+                state['audio']['muted'] = True
+                state['captions']['visible'] = False
+                return state
+            async def reopen_safe(route):
+                show.state = safe_state
+                safe_trigger.set()
+                await route.fulfill(content_type='text/html', body=AUDIENCE_STAGE)
+            await show.context.route('**/kunyu/index.html*', reopen_safe)
+            async with show.context.expect_page() as reopened:
+                await show.click('#guideNext', '重新打开大屏')
+            stage2 = await reopened.value
+            await asyncio.wait_for(safe_trigger.wait(), 8)
+            await expect(page.locator('#guideStatus')).to_contain_text('已切安全画面，未切换环节', timeout=8000)
+            self.assertNotIn('控制权或会议状态已改变', await page.locator('#guideStatus').inner_text())
+            self.assertEqual(show.writes, [('POST', START, '')])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()

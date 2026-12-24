@@ -8,6 +8,8 @@
    /api/show/meeting-session 双写；
 4. 启动时无 sessionStorage 草稿会用 last-rundown 调 GET，且 409 只提示不覆盖。
 """
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -59,6 +61,18 @@ class RehearsalPlanWiringTest(unittest.TestCase):
         self.assertIn("KunyuRehearsalPlan.load(boot", boot)
         self.assertIn("serverRestore:true", boot)
         self.assertIn("kunyu:rehearsal-plan-conflict", boot)
+
+
+@unittest.skipUnless(shutil.which("node"), "the offline rehearsal-plan client suite needs Node")
+class RehearsalPlanClientScriptTest(unittest.TestCase):
+    """rehearsal-plan-client.js 单飞/冲突索引/广播作用域/失败保留（#911）。"""
+
+    def test_rehearsal_plan_client_suite(self):
+        root = Path(__file__).resolve().parents[1]
+        subprocess.run(
+            ["node", "--test", str(root / "tests" / "rehearsal_plan_client.test.cjs")],
+            check=True, cwd=root,
+        )
 
 
 if __name__ == "__main__":

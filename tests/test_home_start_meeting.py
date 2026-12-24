@@ -941,6 +941,194 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
         await ctx.close()
 
+    async def test_other_meeting_end_preserves_unstarted_draft_and_unsynced_lines(self):
+        # #888：另一场 B 结束后，未开过的 A 草稿和未同步台词不能被时间推断清掉。
+        ctx = await self.new_context(1440, 900)
+        ended_at = int(time.time() * 1000) - 5000
+        created = ended_at - 60000
+        draft_a = self.session_id_at(created, 'drafta')
+        plan_a = self.old_plan('未同步台词A')
+        plan_a['cues'][0]['content'] = '未同步台词A'
+        plan_b = self.old_plan('另一场B')
+        self.backend.live = False
+        self.backend.done = True
+        self.backend.started_at = created + 1000
+        self.backend.ended_at = ended_at
+        self.backend.meeting_key = 'meet-other-B'
+        self.backend.instance_id = 'inst-other-B'
+        self.backend.rundown_id = 'rundown-other-B'
+        self.backend.plans['rundown-other-B'] = {
+            'rundown_id': 'rundown-other-B', 'meeting_key': 'meet-other-B',
+            'actor': 'b', 'version': 2, 'plan': plan_b,
+            'updated_at': '2026-12-24T00:00:00Z', 'updated_by': 'b'}
+        self.backend.archives['meet-other-B'] = {
+            'status': 'closed', 'meeting_key': 'meet-other-B',
+            'rundown_id': 'rundown-other-B', 'plan': plan_b}
+        page = await self.open_home(ctx, 1440)
+        await self.seed_last_draft(page, draft_a, plan_a)
+        await page.evaluate("""(id) => {
+          const raw = JSON.parse(sessionStorage.getItem('kunyu.session.workspace.v1.' + id));
+          raw.drafts = [['cue:cue-old', '未同步台词A']];
+          sessionStorage.setItem('kunyu.session.workspace.v1.' + id, JSON.stringify(raw));
+          const mirror = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + id));
+          mirror.drafts = [['cue:cue-old', '未同步台词A']];
+          localStorage.setItem('kunyu.session.mirror.v1.' + id, JSON.stringify(mirror));
+        }""", draft_a)
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        await expect(page.locator('#startResumeBtn')).to_be_visible()
+        await expect(page.locator('#startResumeBtn')).to_contain_text('继续上次编导台')
+        hint = await page.locator('#startResumeHint').inner_text()
+        self.assertIn('未开始的草稿', hint)
+        keys = await page.evaluate("""(id) => ({
+          last: localStorage.getItem('kunyu.session.last.v1'),
+          mirror: localStorage.getItem('kunyu.session.mirror.v1.' + id),
+          workspace: sessionStorage.getItem('kunyu.session.workspace.v1.' + id)
+        })""", draft_a)
+        self.assertEqual(keys['last'], draft_a)
+        self.assertIsNotNone(keys['mirror'])
+        self.assertIsNotNone(keys['workspace'])
+        await page.locator('#startResumeBtn').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' + draft_a in url)
+        await self.wait_console(page)
+        await expect(page.locator('#guideScript')).to_contain_text('未同步台词A')
+        self.assertEqual(self.errors, [])
+        await ctx.close()
+
+    async def test_same_meeting_archive_clears_draft_despite_clock_skew(self):
+        # #888：同一场身份由服务端归档 rundown_id 确认，不依赖创建/结束时间先后。
+        ctx = await self.new_context(1440, 900)
+        now = int(time.time() * 1000)
+        ended_at = now - 120000
+        created = now - 60000  # 晚于 ended_at：时钟偏差下旧时间推断会漏清
+        same_id = self.session_id_at(created, 'skewed')
+        plan = self.old_plan('同场时钟偏差')
+        self.backend.live = False
+        self.backend.done = True
+        self.backend.started_at = ended_at - 60000
+        self.backend.ended_at = ended_at
+        self.backend.meeting_key = 'meet-skewed'
+        self.backend.instance_id = 'inst-skewed'
+        self.backend.rundown_id = same_id
+        self.backend.archives['meet-skewed'] = {
+            'status': 'closed', 'meeting_key': 'meet-skewed',
+            'rundown_id': same_id, 'plan': plan}
+        page = await self.open_home(ctx, 1440)
+        await self.seed_last_draft(page, same_id, plan)
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startResumeBtn')).to_be_hidden()
+        await page.wait_for_function("() => localStorage.getItem('kunyu.session.last.v1') === null")
+        self.assertEqual(await page.evaluate("""(id) => ({
+          last: localStorage.getItem('kunyu.session.last.v1'),
+          mirror: localStorage.getItem('kunyu.session.mirror.v1.' + id),
+          workspace: sessionStorage.getItem('kunyu.session.workspace.v1.' + id)
+        })""", same_id), {'last': None, 'mirror': None, 'workspace': None})
+        self.assertEqual(self.errors, [])
+        await ctx.close()
+
+    async def test_unknown_or_failed_archive_never_guesses_draft_ended(self):
+        # #888：归档 404/不匹配/失败时没有权威同场证据，必须保留未开始草稿。
+        ctx = await self.new_context(1440, 900)
+        ended_at = int(time.time() * 1000) - 5000
+        created = ended_at - 60000
+        draft_a = self.session_id_at(created, 'unknowna')
+        plan = self.old_plan('未知归档保留')
+        self.backend.live = False
+        self.backend.done = True
+        self.backend.started_at = created + 1000
+        self.backend.ended_at = ended_at
+        self.backend.meeting_key = 'meet-no-archive'
+        self.backend.instance_id = 'inst-no-archive'
+        self.backend.rundown_id = 'rundown-other'
+        # 1) 纯 404：当前结束会议没有归档
+        page = await self.open_home(ctx, 1440)
+        await self.seed_last_draft(page, draft_a, plan)
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startResumeBtn')).to_be_visible()
+        self.assertEqual(await page.evaluate("(id) => localStorage.getItem('kunyu.session.last.v1') === id", draft_a), True)
+        # 2) 归档存在但缺少/错配 rundown_id：仍不能当作 A 结束
+        self.backend.archives['meet-no-archive'] = {
+            'status': 'closed', 'meeting_key': 'meet-no-archive', 'plan': plan}
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startResumeBtn')).to_be_visible()
+        self.assertEqual(await page.evaluate("(id) => localStorage.getItem('kunyu.session.last.v1') === id", draft_a), True)
+        # 3) 归档网络失败：同样保留
+        await page.route('**/api/show/meeting-session/*', lambda route: route.abort())
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startResumeBtn')).to_be_visible()
+        self.assertEqual(await page.evaluate("(id) => localStorage.getItem('kunyu.session.last.v1') === id", draft_a), True)
+        self.assertEqual(self.errors, [])
+        await ctx.close()
+
+    async def test_old_stage_url_for_other_draft_does_not_mark_or_clear_it(self):
+        # #888：旧舞台 URL 自称 rundown_id=A，实际会议 B 进行中/已结束；
+        # 只有服务端权威 B 可进 started，B 结束不得清 A。
+        ended_at = int(time.time() * 1000) - 5000
+        created = ended_at - 60000
+        draft_a = self.session_id_at(created, 'stagea')
+        plan_a = self.old_plan('旧舞台A草稿')
+        plan_b = self.old_plan('当前会议B')
+        self.backend.live = True
+        self.backend.done = False
+        self.backend.agenda = self.backend.start_agenda(plan_b)
+        self.backend.current = 0
+        self.backend.started_at = created + 1000
+        self.backend.ended_at = None
+        self.backend.meeting_key = 'meet-live-B'
+        self.backend.instance_id = 'inst-live-B'
+        self.backend.rundown_id = 'rundown-live-B'
+        self.backend.plans['rundown-live-B'] = {
+            'rundown_id': 'rundown-live-B', 'meeting_key': 'meet-live-B',
+            'actor': 'b', 'version': 2, 'plan': plan_b,
+            'updated_at': '2026-12-24T00:00:00Z', 'updated_by': 'b'}
+        # 草稿 A 先存在于本机；A 创建时间早于 B，模拟会被旧逻辑误清。
+        ctx = await self.new_context(1440, 900)
+        page = await ctx.new_page()
+        page.set_default_timeout(12000)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        url = self.base + '/index.html?show_control=1&rundown_id=' + draft_a
+        await page.goto(url, wait_until='domcontentloaded')
+        await page.wait_for_function("""(id) => {
+          const started = JSON.parse(localStorage.getItem('kunyu.session.started.v1') || '[]');
+          return started.includes('rundown-live-B') && !started.includes(id);
+        }""", arg=draft_a)
+        await self.seed_last_draft(page, draft_a, plan_a)
+        # B 结束：关闭状态也从同一 URL 读到，绝不能借 URL 的 A 清 A。
+        self.backend.live = False
+        self.backend.done = True
+        self.backend.ended_at = ended_at
+        self.backend.archives['meet-live-B'] = {
+            'status': 'closed', 'meeting_key': 'meet-live-B',
+            'rundown_id': 'rundown-live-B', 'plan': plan_b}
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("""(id) => {
+          const started = JSON.parse(localStorage.getItem('kunyu.session.started.v1') || '[]');
+          return !started.includes(id);
+        }""", arg=draft_a)
+        # 留出异步归档校验时间，确认 A 仍完整保留。
+        await asyncio.sleep(0.3)
+        keys = await page.evaluate("""(id) => ({
+          last: localStorage.getItem('kunyu.session.last.v1'),
+          mirror: localStorage.getItem('kunyu.session.mirror.v1.' + id),
+          workspace: sessionStorage.getItem('kunyu.session.workspace.v1.' + id)
+        })""", draft_a)
+        self.assertEqual(keys['last'], draft_a)
+        self.assertIsNotNone(keys['mirror'])
+        self.assertIsNotNone(keys['workspace'])
+        self.assertEqual(errors, [])
+        await ctx.close()
+
     async def test_mirror_meeting_key_and_started_marker_hide_stale_drafts(self):
         # 归档仍绑定在 meeting_key 上前提下，即使 session id 不含时间也会被识别为已结束。
         ctx = await self.new_context(390, 844)
