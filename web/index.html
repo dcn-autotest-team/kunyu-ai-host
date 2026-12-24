@@ -7803,6 +7803,15 @@ function rememberSessionTitle(id, title) {
     if (!clean || !window.KunyuMeetingSession?.validId?.(id)) return;
     try { localStorage.setItem('kunyu.rundown-title.v1.' + id, clean); } catch (_) { /* 隐私模式 */ }
 }
+/* #930：升级前保存的旧节目单记录没有服务端 title，但本机仍按 rundown_id 记着会名；
+   列表/选择时按同一个 rundown 键兜底，不能把旧场全显示成「首项」或把会名丢掉。 */
+function localRundownTitle(id) {
+    if (!id) return '';
+    try {
+        return String(localStorage.getItem('kunyu.rundown-title.v1.' + id) || '')
+            .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+    } catch (_) { return ''; }
+}
 async function loadResumeMeeting() {
     const box = document.getElementById('startResumeMeeting');
     const title = document.getElementById('startResumeTitle');
@@ -8008,8 +8017,11 @@ async function loadStartPlans() {
             const name = document.createElement('strong');
             const meta = document.createElement('small');
             const when = shortPlanTime(plan.updated_at);
-            const generic = plan.has_title === true ? false : (!plan.title || plan.title === plan.first_cue);
-            name.textContent = generic ? (when || '未命名节目单') : String(plan.title);
+            const savedTitle = plan.has_title === true ? String(plan.title || '').trim() : '';
+            const localTitle = savedTitle ? '' : localRundownTitle(plan.rundown_id);
+            const title = savedTitle || localTitle || String(plan.title || '').trim();
+            const generic = !title || (!savedTitle && !localTitle && title === plan.first_cue);
+            name.textContent = generic ? (when || '未命名节目单') : title;
             meta.textContent = generic
                 ? String(plan.cue_count) + ' 个环节' + (plan.first_cue ? ' · 首项「' + String(plan.first_cue) + '」' : '')
                 : String(plan.cue_count) + ' 个环节' + (when ? ' · ' + when : '');
@@ -8029,7 +8041,7 @@ async function choosePreparedPlan(rundownId) {
         const payload = await res.json();
         const record = payload?.plan;
         if (!record?.plan) throw new Error('节目单不存在');
-        await beginNewMeeting(record.plan, record.title);
+        await beginNewMeeting(record.plan, record.title || localRundownTitle(rundownId));
     } catch (error) {
         alert('读取节目单失败：' + (error?.message || error));
     }
