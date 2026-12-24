@@ -48,6 +48,7 @@
       );
       if (!id) throw new Error('当前环境不能生成独立运行编号。');
       cues = plan; runId = id; epoch++; phase = 'armed'; index = 0;
+      auto = autoAdvance === true;
       reason = ''; active = null; stopState = 'none'; resumeIndex = null;
       ledger = cues.map(c => ({cueId:c.id, status:'pending', commandId:null}));
       emit(); return true;

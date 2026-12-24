@@ -67,12 +67,21 @@ class HybridASR:
 
     @property
     def connected(self):
-        return bool(self.active and self.active.connected)
+        active = None if self._closed else self.active
+        if (not self._closed and (active is None or active is self.fallback)
+                and self.fallback is not None):
+            self._sync_fallback_state()
+            active = self.active
+        return bool(active and active.connected)
 
     @property
     def effective_backend(self):
         """Backend that is actually serving PCM now (fallback chain can move)."""
-        active = self.active
+        active = None if self._closed else self.active
+        if (not self._closed and active is None
+                and self.fallback is not None):
+            self._sync_fallback_state()
+            active = self.active
         if active is self.fallback and self.fallback is not None:
             return getattr(self.fallback, "backend", None) or self.backend
         return getattr(active, "backend", None) or self.backend
@@ -171,6 +180,7 @@ class HybridASR:
         finally:
             with self._lock:
                 self._switching = False
+            self._sync_fallback_state()
         return True
 
     def _fallback_final(self, text, source=None):
@@ -231,6 +241,56 @@ class HybridASR:
                     pass
             return True
 
+    def _on_fallback_state(self, fallback, connected, backend=None, error=None):
+        with self._lock:
+            if self._closed:
+                return False
+            if self.fallback is not fallback:
+                return False
+            if self._switching:
+                return False
+            if self.active is self.primary:
+                return False
+            if connected:
+                self.active = fallback
+                self.backend = (backend or getattr(fallback, "backend", None)
+                                or "kuntai")
+                self.error = None
+                return True
+            if self.active is fallback or self.active is None:
+                self.active = None
+                self.backend = None
+                self.error = (error or getattr(fallback, "error", None)
+                              or "all ASR backends failed")
+            return False
+
+    def _sync_fallback_state(self):
+        with self._lock:
+            if self._closed or self._switching:
+                return False
+            fallback = self.fallback
+            if fallback is None or self.active is self.primary:
+                return False
+            connected = bool(getattr(fallback, "connected", False))
+            if connected:
+                changed = self.active is not fallback
+                if changed:
+                    self.active = fallback
+                    self.error = None
+                self.backend = (getattr(fallback, "backend", None)
+                                or self.backend or "kuntai")
+                return changed
+            if self.active is fallback:
+                self.active = None
+                self.backend = None
+                self.error = (getattr(fallback, "error", None)
+                              or "all ASR backends failed")
+                return True
+            if self.active is None:
+                self.error = (getattr(fallback, "error", None)
+                              or self.error)
+            return False
+
     def _start_probe(self):
         with self._lock:
             if self._closed:
@@ -252,6 +312,16 @@ class HybridASR:
                 message, source=source.get("backend")),
         )
         source["backend"] = fallback
+        set_listener = getattr(fallback, "set_state_listener", None)
+        if callable(set_listener):
+            try:
+                set_listener(
+                    lambda connected, backend=None, error=None:
+                    self._on_fallback_state(fallback, connected, backend, error)
+                )
+            except Exception:
+                logger.debug("[ASR] fallback state listener registration failed",
+                             exc_info=True)
         try:
             fallback.start()
         except Exception as exc:
@@ -261,12 +331,13 @@ class HybridASR:
                 except Exception:
                     pass
             logger.warning("[ASR] failover chain start failed: %s", exc)
-        connected = bool(getattr(fallback, "connected", False))
         with self._lock:
             closed = self._closed
+            connected = False
             backend_label = None
             if not closed:
                 self.fallback = fallback
+                connected = bool(getattr(fallback, "connected", False))
                 if connected:
                     self.active = fallback
                     self.backend = getattr(fallback, "backend", None) or "kuntai"
@@ -279,6 +350,12 @@ class HybridASR:
         if closed:
             self._close_backend(fallback)
             return
+        if not connected:
+            # The inner chain may recover between start() and this snapshot.
+            self._sync_fallback_state()
+            with self._lock:
+                connected = self.active is fallback
+                backend_label = self.backend
         if connected:
             logger.warning("[ASR] Qwen3 unavailable; failover chain active (%s)",
                            backend_label)
@@ -301,6 +378,7 @@ class HybridASR:
                 return False
             self._switching = True
         candidate = None
+        recovered = False
         try:
             candidate = self._new_primary()
             try:
@@ -334,9 +412,11 @@ class HybridASR:
                     self.backend = "qwen3"
                     self.error = None
                     self._failures = 0
+                    self.fallback = None
             if closed:
                 self._close_backend(candidate)
                 return False
+            recovered = True
             logger.warning("[ASR] Qwen3 recovered; switched back from %s",
                            getattr(old, "backend", None) or "fallback")
             if fallback is not None:
@@ -358,6 +438,8 @@ class HybridASR:
         finally:
             with self._lock:
                 self._switching = False
+            if not recovered:
+                self._sync_fallback_state()
 
     def start(self):
         with self._lock:
@@ -409,6 +491,7 @@ class HybridASR:
         self._start_fallback()
 
     def send_pcm(self, pcm: bytes):
+        self._sync_fallback_state()
         with self._lock:
             active = None if self._closed else self.active
         if active is None:
@@ -418,6 +501,7 @@ class HybridASR:
         self.sent += 1
 
     def finish(self):
+        self._sync_fallback_state()
         with self._lock:
             active = None if self._closed else self.active
         if active is not None:

@@ -2,12 +2,15 @@
 import asyncio
 import json
 import os
+import time
 import unittest
 from unittest.mock import patch
 
 from aiohttp.test_utils import TestServer
 
 from aiohttp import web
+
+import server.home_voice_chat as home_chat
 
 if __package__:
     from . import test_home_voice_relay as relay
@@ -43,6 +46,8 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
         self.ending = b"data: [DONE]\n\n"
         self.json_fallback = False
         self.json_choice = {"message": {"content": "兼容。"}}
+        self.chunk_interval = 0.0
+        self.initial_hold = False
 
         async def model(req):
             self.calls.append(await req.json())
@@ -51,8 +56,18 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
             stream = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
             await stream.prepare(req)
 
+            async def hold_until_released():
+                while not self.hold.is_set():
+                    if not req.transport or req.transport.is_closing():
+                        self.disconnected.set()
+                        return False
+                    await asyncio.sleep(.01)
+                return True
+
             async def send(items):
                 for value in items:
+                    if self.chunk_interval:
+                        await asyncio.sleep(self.chunk_interval)
                     data = json.dumps({"choices": [{"delta": {"content": value}}]}, ensure_ascii=False)
                     raw = ("data: " + data + "\r\n\r\n").encode()
                     # Deliberately separate network chunks inside an SSE event.
@@ -60,13 +75,12 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
                     await stream.write(raw[34:])
 
             try:
+                if self.initial_hold and not await hold_until_released():
+                    return stream
                 await stream.write(b'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\n')
                 await send(self.chunks)
-                while not self.hold.is_set():
-                    if not req.transport or req.transport.is_closing():
-                        self.disconnected.set()
-                        return stream
-                    await asyncio.sleep(.01)
+                if not await hold_until_released():
+                    return stream
                 await send(self.tail)
                 await stream.write(self.ending)
             except asyncio.CancelledError:
@@ -459,3 +473,86 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
                 body = await response.json()
                 self.assertEqual(body["reason"], "incomplete")
                 self.assertNotIn("text", body)
+
+    async def test_slow_continuous_stream_past_30s_completes_incrementally(self):
+        segments = [f"第{i:02d}段内容。" for i in range(1, 35)]
+        self.hold.set()
+        self.chunks, self.tail = segments, []
+        self.chunk_interval = 1.0
+        body = {**relay.MSG, "reply_mode": "continuous"}
+        started = time.monotonic()
+        first_at = None
+        pieces = []
+        async with self.session.post(self.path, headers=self.headers, json=body) as response:
+            while True:
+                name, item = await asyncio.wait_for(event(response), 40)
+                if name == "done":
+                    self.assertEqual(item, {})
+                    break
+                self.assertEqual(name, "sentence")
+                if first_at is None:
+                    first_at = time.monotonic() - started
+                pieces.append(item["text"])
+        elapsed = time.monotonic() - started
+        self.assertGreater(elapsed, 30)
+        self.assertLess(first_at, 5)
+        self.assertEqual("".join(pieces), "".join(segments))
+        self.assertGreater(len(pieces), 1)
+
+    async def test_true_stall_after_delivery_is_incomplete_within_idle_timeout(self):
+        self.chunks, self.tail = ["先看预算。"], []
+        started = time.monotonic()
+        with patch.multiple(home_chat, _MODEL_FIRST_PACKET_TIMEOUT=5.0,
+                            _MODEL_READ_IDLE_TIMEOUT=0.3, _MODEL_STREAM_TOTAL_TIMEOUT=10.0):
+            pieces, outcome, item = await self.collect_turn()
+        self.assertEqual(pieces, ["先看预算。"])
+        self.assertEqual(outcome, "error")
+        self.assertEqual(item["stage"], "incomplete")
+        self.assertLess(time.monotonic() - started, 2.0)
+        await asyncio.wait_for(self.disconnected.wait(), 2)
+
+    async def test_stall_before_first_packet_times_out_and_releases_slot(self):
+        self.initial_hold = True
+        self.chunks, self.tail = ["迟到。"], []
+        started = time.monotonic()
+        with patch.multiple(home_chat, _MODEL_FIRST_PACKET_TIMEOUT=0.3,
+                            _MODEL_READ_IDLE_TIMEOUT=5.0, _MODEL_STREAM_TOTAL_TIMEOUT=10.0):
+            async with await self.turn() as response:
+                name, item = await asyncio.wait_for(event(response), 2)
+                self.assertEqual(name, "error")
+                self.assertNotIn("stage", item)
+                self.assertEqual(await response.read(), b"")
+        self.assertLess(time.monotonic() - started, 2.0)
+        await asyncio.wait_for(self.disconnected.wait(), 2)
+        self.initial_hold = False
+        self.hold.set()
+        self.chunks = ["好了。"]
+        self.assertEqual(await self.collect_turn(), (["好了。"], "done", {}))
+
+    async def test_total_stream_budget_bounds_an_active_stream(self):
+        self.hold.set()
+        self.chunks, self.tail = [f"第{i:02d}段内容。" for i in range(1, 21)], []
+        self.chunk_interval = 0.1
+        started = time.monotonic()
+        with patch.multiple(home_chat, _MODEL_FIRST_PACKET_TIMEOUT=5.0,
+                            _MODEL_READ_IDLE_TIMEOUT=5.0, _MODEL_STREAM_TOTAL_TIMEOUT=1.0):
+            pieces, outcome, item = await self.collect_turn()
+        elapsed = time.monotonic() - started
+        self.assertEqual(outcome, "error")
+        self.assertEqual(item["stage"], "incomplete")
+        self.assertLess(elapsed, 3.0)
+        self.assertTrue(pieces)
+        self.assertLess(len("".join(pieces)), len("".join(self.chunks)))
+        await asyncio.wait_for(self.disconnected.wait(), 2)
+
+    async def test_cancel_mid_stream_releases_upstream_and_slot(self):
+        self.hold.set()
+        self.chunks, self.tail = ["先看预算。"] + [f"第{i:02d}段。" for i in range(2, 20)], []
+        self.chunk_interval = 0.1
+        response = await self.turn()
+        self.assertEqual(await asyncio.wait_for(event(response), 2), ("sentence", {"text": "先看预算。"}))
+        response.close()
+        await asyncio.wait_for(self.disconnected.wait(), 2)
+        self.chunk_interval = 0
+        self.chunks, self.tail = ["继续。"], []
+        self.assertEqual(await self.collect_turn(), (["继续。"], "done", {}))

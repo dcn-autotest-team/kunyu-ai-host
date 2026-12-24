@@ -105,7 +105,8 @@ class StagePresenceWatchdogTest(unittest.IsolatedAsyncioTestCase):
         await self._wait(lambda: self._viewport() == viewport)
 
     async def _viewer(self):
-        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index",
+                                              headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(viewer)
         hello = await viewer.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")

@@ -126,7 +126,7 @@ class AudienceStatusCaptionSyncTest(unittest.IsolatedAsyncioTestCase):
 
     async def open(self, width=1440, height=900):
         await self.page.set_viewport_size({"width": width, "height": height})
-        await self.page.goto(self.base + "/index.html?show_control=0")
+        await self.page.goto(self.base + "/index.html?show_control=1")
         await self.page.wait_for_load_state("domcontentloaded")
         await self.page.evaluate(
             "() => { const s = document.getElementById('bigscreen'); if (s) s.hidden = false; }")
@@ -143,7 +143,8 @@ class AudienceStatusCaptionSyncTest(unittest.IsolatedAsyncioTestCase):
     async def wait_caption_cleared(self):
         cap = self.page.locator("#bigscreenCaption")
         await expect(cap).not_to_have_class("bigscreen-caption show", timeout=2500)
-        self.assertEqual(await self.page.locator("#videoCaption").inner_text(), "")
+        self.assertEqual((await self.page.locator("#videoCaption").inner_text()).strip(), "")
+        self.assertEqual(await self.page.locator("#vcLine").inner_text(), "")
         self.assertEqual(await cap.inner_text(), "")
 
     async def test_live_speaking_shows_live_and_closed_clears_caption_immediately(self):

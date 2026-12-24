@@ -58,7 +58,7 @@
         var url = textOf(value).trim();
         if (!url) return '';
         if (/^(?:https?:|mailto:)/i.test(url)) return url;
-        if (/^\/(?!\/)/.test(url)) return url;
+        if (/^\/(?![/\\])/.test(url)) return url;
         return '';
     }
 
@@ -484,6 +484,7 @@
 
     function collectListItems(tokens, i, level, ordered, start, items, srcLines) {
         var closeType = ordered ? 'ordered_list_close' : 'bullet_list_close';
+        var ordinal = start;
         while (i < tokens.length && tokens[i].type !== closeType) {
             var token = tokens[i];
             if (token.type !== 'list_item_open') { i += 1; continue; }
@@ -499,10 +500,12 @@
                 level: level,
                 ordered: ordered,
                 start: start,
+                ordinal: ordinal,
                 indent: itemIndent,
                 text: '',
                 inline: [],
             };
+            ordinal += 1;
             if (items.length < MAX_LIST_ITEMS) items.push(item);
             i += 1;
 
@@ -874,34 +877,53 @@
         return '';
     }
 
+    function itemOrdinal(item, fallback) {
+        var n = Number(item && item.ordinal);
+        if (!isFinite(n) || n <= 0) n = Number(item && item.start);
+        if (!isFinite(n) || n <= 0) n = Number(fallback);
+        return isFinite(n) && n > 0 ? n : 1;
+    }
+
     function renderList(block) {
         var items = block.items || [];
-        var rootTag = (items[0] && items[0].ordered) ? 'ol' : 'ul';
-        var root = sidebarEl(rootTag, 'ss-list ss-' + rootTag);
-        if (rootTag === 'ol' && items[0] && items[0].start !== 1) {
-            root.start = String(items[0].start);
+        var rootSeed = items[0];
+        for (var s = 0; s < items.length; s += 1) {
+            if ((Number(items[s].level) || 0) === 0) { rootSeed = items[s]; break; }
         }
-        var stack = [{ level: 0, node: root }];
+        var rootTag = (rootSeed && rootSeed.ordered) ? 'ol' : 'ul';
+        var root = sidebarEl(rootTag, 'ss-list ss-' + rootTag);
+        var stack = [{ level: 0, node: root, started: false }];
         items.forEach(function (item) {
             var level = Math.max(0, Math.min(3, Number(item.level) || 0));
             while (stack.length > 1 && level < stack[stack.length - 1].level) stack.pop();
             var top = stack[stack.length - 1];
-            if (level > top.level) {
-                for (var depth = top.level + 1; depth <= level; depth += 1) {
-                    var parentLi = top.node.lastElementChild;
-                    if (!parentLi) break;
-                    var tag = item.ordered ? 'ol' : 'ul';
-                    var sub = sidebarEl(tag, 'ss-list ss-' + tag);
-                    if (tag === 'ol' && item.start !== 1) sub.start = String(item.start);
-                    parentLi.appendChild(sub);
-                    top = { level: depth, node: sub };
-                    stack.push(top);
+            while (top.level < level) {
+                var parentLi = top.node.lastElementChild;
+                var holder;
+                if (parentLi && parentLi.tagName === 'LI') {
+                    holder = parentLi;
+                } else {
+                    // 分页从嵌套子项开头时没有上一页的父 li；用无编号容器占位，
+                    // 保留子列表缩进，同时不占用父 <ol> 的序号。
+                    holder = document.createElement('div');
+                    holder.className = 'ss-continuation';
+                    top.node.appendChild(holder);
                 }
+                var tag = item.ordered ? 'ol' : 'ul';
+                var sub = sidebarEl(tag, 'ss-list ss-' + tag);
+                holder.appendChild(sub);
+                top = { level: top.level + 1, node: sub, started: false };
+                stack.push(top);
             }
+            if (top.node.tagName === 'OL' && !top.started) {
+                var startNumber = itemOrdinal(item, block.start || 1);
+                if (startNumber !== 1) top.node.start = String(startNumber);
+            }
+            top.started = true;
             var li = sidebarEl('li', 'ss-li');
             if (item.inline && item.inline.length) renderInlineTokens(li, item.inline);
             else li.textContent = textOf(item.text);
-            stack[stack.length - 1].node.appendChild(li);
+            top.node.appendChild(li);
         });
         return root;
     }
@@ -1057,6 +1079,29 @@
             if (rows >= maxRows || count >= maxBlocks) flush();
         }
 
+        function blockRowWeight(block) {
+            if (!block) return 1;
+            if (block.type === 'table') return Math.max(1, (block.rows || []).length);
+            if (block.type === 'list') return Math.max(1, (block.items || []).length);
+            if (block.type === 'quote' && block.blocks && block.blocks.length) {
+                var total = 0;
+                block.blocks.forEach(function (child) { total += blockRowWeight(child); });
+                return Math.max(1, total);
+            }
+            return 1;
+        }
+
+        function listChunkStart(chunk, block) {
+            if (!chunk || !chunk.length) return block.start || 1;
+            var firstRoot = null;
+            for (var j = 0; j < chunk.length; j += 1) {
+                if ((Number(chunk[j].level) || 0) === 0) { firstRoot = chunk[j]; break; }
+            }
+            if (block.ordered && firstRoot) return itemOrdinal(firstRoot, block.start || 1);
+            if (chunk[0].ordered) return itemOrdinal(chunk[0], block.start || 1);
+            return block.start || 1;
+        }
+
         (blocks || []).forEach(function (block) {
             if (!block) return;
             if (block.type === 'table') {
@@ -1114,9 +1159,7 @@
                     current.push({
                         type: 'list',
                         ordered: block.ordered,
-                        start: chunk[0] && chunk[0].ordered
-                            ? (chunk[0].start || 1)
-                            : (block.start || 1),
+                        start: listChunkStart(chunk, block),
                         items: chunk,
                     });
                     rows += chunk.length;
@@ -1130,8 +1173,11 @@
                 // 引用里如果还嵌着表格，递归分页后按顺序排放。
                 var nested = paginateBlocks(block.blocks, opts);
                 nested.forEach(function (page) {
+                    var weight = 0;
+                    page.forEach(function (child) { weight += blockRowWeight(child); });
                     pushBlock({type: 'quote', blocks: page,
-                               text: blockPlainText({type: 'quote', blocks: page})}, 1);
+                               text: blockPlainText({type: 'quote', blocks: page})},
+                              Math.max(1, weight));
                 });
                 return;
             }

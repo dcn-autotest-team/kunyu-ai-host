@@ -62,11 +62,43 @@
   // 入口只在确认可用后才允许打开弹窗：未配置的设备显示禁用态，不弹死白框。
   let availability = 'checking', accessProbe = null, entryBusy = false, restoreFocus = false, noticeTimer = 0;
   const notice = document.getElementById('homeVoiceNotice');
+  function stageOutputBlocked() {
+    const body = document.body;
+    if (!body) return false;
+    const scene = body.dataset && body.dataset.showScene;
+    if (scene && scene !== 'avatar_live') return true;
+    if (body.classList?.contains?.('guest-standby-on')
+        || body.classList?.contains?.('show-scene-emergency')
+        || body.classList?.contains?.('stage-page')
+        || body.classList?.contains?.('bigscreen-on')) return true;
+    const blackout = document.getElementById('showBlackout');
+    if (blackout && !blackout.hidden) {
+      const style = typeof window.getComputedStyle === 'function'
+        ? window.getComputedStyle(blackout) : null;
+      if (!style || style.display !== 'none') return true;
+    }
+    return false;
+  }
+  function outputSilentNow() {
+    const audioState = window.__kunyuViewerAudio;
+    if (audioState?.silent === true || audioState?.localMuted === true) return true;
+    try {
+      if (typeof programAudioMuted === 'function' && programAudioMuted()) return true;
+    } catch (_) { /* 无宿主音频函数时只依据事件与 DOM 状态 */ }
+    try {
+      const st = window.ShowAgent?.status?.();
+      if (st?.server_muted === true) return true;
+    } catch (_) { /* ignore */ }
+    return false;
+  }
   function privatePage() {
-    // 入口只看“是不是普通可交互页面”：投放/观众/全屏/大屏态排除；普通首页与舞台控制页都显示。
-    // 2026-12-11 起不再用 show_control / granted / mediaAvailable 作为额外门槛。
-    return !document.fullscreenElement && !viewer && !window.ShowAgent?.isDisplay?.()
-      && !document.body.classList.contains('bigscreen-on') && q.get('program_output') !== '1'
+    // 普通可交互首页才允许私聊；投放/观众/display/主舞台、安全场景、
+    // 待机/应急/黑场/静音状态一律视为输出面，不得开麦或本机外放。
+    const displayModeOn = typeof displayMode !== 'undefined' && !!displayMode;
+    return !document.fullscreenElement && !viewer && !displayModeOn
+      && !window.ShowAgent?.isDisplay?.()
+      && !stageOutputBlocked() && !outputSilentNow()
+      && q.get('program_output') !== '1'
       && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1';
   }
   function eligible() { return !document.hidden && privatePage() && !meetingRunning; }
@@ -1976,10 +2008,19 @@
     refreshMeeting(true);
     sync();
   });
+  window.addEventListener('kunyu-show-meeting-state', event => {
+    const detail = event && event.detail || {};
+    if (typeof detail.running === 'boolean') meetingRunning = detail.running;
+    sync();
+  });
+  window.addEventListener('kunyu-local-output-changed', sync);
+  window.addEventListener('kunyu-output-silent-changed', sync);
   const observer = new MutationObserver(sync);
-  observer.observe(document.body, {attributes:true,attributeFilter:['class']});
+  observer.observe(document.body, {attributes:true,attributeFilter:['class','data-show-scene']});
   const overlay = document.getElementById('meetingPhaseOverlay');
   if (overlay) observer.observe(overlay, {attributes:true,attributeFilter:['hidden']});
+  const blackout = document.getElementById('showBlackout');
+  if (blackout) observer.observe(blackout, {attributes:true,attributeFilter:['hidden','style']});
   syncControls();
   sync();
   pollMeeting();

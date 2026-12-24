@@ -58,6 +58,31 @@ class LlmBudgetIntegrationTest(unittest.TestCase):
         self.assertEqual(data["spoken_chars"], len(spoken))
         self.assertTrue(data["capped"])
 
+    def test_should_speak_guard_drops_late_fragments_and_keeps_segmentation(self):
+        sentence = "第一句完整的话。"
+        text = sentence * 12
+        avatar = _Avatar()
+        with mock.patch.object(llm, "_llm_client", return_value=_FakeClient(text)), \
+                mock.patch.object(llm, "_llm_model", return_value="fake"), \
+                mock.patch.object(llm, "TTS_MIN_FRAGMENT_CHARS", 10), \
+                mock.patch.object(llm, "TTS_MAX_FRAGMENT_CHARS", 20), \
+                mock.patch.object(llm, "thinking_off_extra_body", return_value=None):
+            llm.llm_response("测试", avatar, {"kind": "manual"})
+            full_fragments = list(avatar.spoken)
+            self.assertGreaterEqual(len(full_fragments), 3)
+            avatar.spoken.clear()
+            calls = []
+
+            def guard():
+                calls.append(1)
+                return len(calls) <= 2
+
+            llm.llm_response("测试", avatar, {"kind": "manual"},
+                             should_speak=guard)
+        self.assertEqual(avatar.spoken, full_fragments[:2])
+        self.assertEqual("".join(avatar.spoken), sentence * 4)
+        self.assertEqual(len(calls), len(full_fragments))
+
 
 if __name__ == "__main__":
     unittest.main()

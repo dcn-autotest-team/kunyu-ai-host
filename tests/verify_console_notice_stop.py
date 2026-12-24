@@ -36,8 +36,8 @@ class NoticeStop(unittest.TestCase):
             graphic:{program:{kind:"deck",id:"ppt",page:7}}};
           const reply = data => new Response(JSON.stringify({code:0,data}));
           window.fetch = async (url, opts) => {
-            if (url === "/api/show/state") return reply(live);
-            if (url === "/api/show/command" && JSON.parse(opts.body).action === "lease_acquire") {
+            if (url === "./api/show/state" || url === "/api/show/state") return reply(live);
+            if ((url === "./api/show/command" || url === "/api/show/command") && JSON.parse(opts.body).action === "lease_acquire") {
               live.lease = {id:"mine", actor:JSON.parse(opts.body).actor,expires_at:Date.now()+60000};
               return reply({lease_id:"mine",state:live});
             }
@@ -123,6 +123,19 @@ class NoticeStop(unittest.TestCase):
         self.assertIn("接管", p.inner_text("#stageAudioStatus"))
         self.assertTrue(p.is_disabled("#stageAudioSend"))
 
+    def test_failed_stop_keeps_send_locked_until_the_original_request_ends(self):
+        p = self.p
+        p.click("#stageAudioSend")
+        p.click("#stageAudioStop")
+        self.assertTrue(p.is_disabled("#stageAudioSend"))
+        p.evaluate("requests[1].complete({queued:true})")
+        p.wait_for_function("document.getElementById('stageAudioStatus').textContent.includes('停止未确认')")
+        self.assertTrue(p.is_disabled("#stageAudioSend"),
+                        "failed stop must not unlock a second send while the first is still in flight")
+        p.evaluate("requests[0].complete({started:true})")
+        p.wait_for_function("!document.getElementById('stageAudioSend').disabled")
+        self.assertEqual(p.evaluate("notes"), [])
+
     def test_read_only_stop_is_disabled_and_stale_event_is_ignored(self):
         p = self.p
         p.evaluate("KunyuRehearsal.forgetControl()")
@@ -168,8 +181,8 @@ class NoticeWarm(unittest.TestCase):
             meeting:{running:false},graphic:{program:{kind:"deck",id:"ppt",page:7}}};
           const reply = data => new Response(JSON.stringify({code:0,data}));
           window.fetch = async (url, opts) => {
-            if (url === "/api/show/state") return reply(live);
-            if (url === "/api/show/command" && JSON.parse(opts.body).action === "lease_acquire") {
+            if (url === "./api/show/state" || url === "/api/show/state") return reply(live);
+            if ((url === "./api/show/command" || url === "/api/show/command") && JSON.parse(opts.body).action === "lease_acquire") {
               live.lease = {id:"mine", actor:JSON.parse(opts.body).actor,expires_at:Date.now()+60000};
               return reply({lease_id:"mine",state:live});
             }

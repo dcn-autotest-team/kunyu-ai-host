@@ -12,20 +12,35 @@
     // Explicit homepage sessions and explicit programme links keep their own lease scope.
     const SESSION = (() => { try { return new URLSearchParams(location.search).get('session') || new URLSearchParams(location.search).get('rundown') || new URLSearchParams(location.search).get('rundown_id') || ''; } catch { return ''; } })();
     let lockOwner = '', unlock = null, nextReturnAt = 0, triedLease = '', returnPending = false;
+    let ownTabQueue = Promise.resolve(), ownTabWait = null;
     function readHint() {
         try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
     }
     function dropLock() { if (unlock) unlock(); unlock = null; lockOwner = ''; }
-    async function ownTab(who) {
-        if (!who || !navigator.locks) return false;
-        if (lockOwner === who && unlock) return true;
-        dropLock();
+    function ownTabExclusive(who) {
+        if (lockOwner === who && unlock) return Promise.resolve(true);
         return new Promise(resolve => {
             navigator.locks.request(RETURN_KEY+':'+who, {ifAvailable:true}, lock => {
                 if (!lock) { resolve(false); return; }
-                return new Promise(release => { lockOwner=who; unlock=release; resolve(true); });
+                const previous = unlock;
+                lockOwner = who;
+                unlock = null;
+                if (previous) previous();
+                return new Promise(release => { unlock = release; resolve(true); });
             }).catch(() => resolve(false));
         });
+    }
+    function ownTab(who) {
+        if (!who || !navigator.locks) return Promise.resolve(false);
+        if (lockOwner === who && unlock) return Promise.resolve(true);
+        if (ownTabWait && ownTabWait.who === who) return ownTabWait.promise;
+        const wait = {who, promise: null};
+        wait.promise = ownTabQueue.then(() => ownTabExclusive(who)).finally(() => {
+            if (ownTabWait === wait) ownTabWait = null;
+        });
+        ownTabWait = wait;
+        ownTabQueue = wait.promise.catch(() => {});
+        return wait.promise;
     }
     function forgetHint(hint) {
         if (!hint) return;
@@ -289,7 +304,7 @@
         stateRequest = (async () => {
             const expected = controlVersion;
             try {
-                const payload = await api('/api/show/state');
+                const payload = await api('./api/show/state');
                 // A slow poll cannot undo a confirmed acquire, end or handback.
                 if (expected !== controlVersion) return state;
                 lastError = '';
@@ -314,15 +329,48 @@
     }
 
     async function returningState(snapshot, expected) {
+        if (departed) return snapshot;
         const raw = snapshot?.lease, hint = readHint();
         // A committed return may replace an expired lease before its HTTP reply arrives.
         // The ID is a hint only. For the same run+actor ask the ORIGINAL private
         // proof endpoint; a new manual owner, even with the same label, fails there.
-        if (!hint || !raw || hint.run !== raw.control_run || hint.actor !== raw.actor ||
-                (SESSION && hint.session !== SESSION)) {
+        if (!hint || (SESSION && hint.session !== SESSION)) {
+            const nav = (() => {
+                try { return performance.getEntriesByType?.('navigation')?.[0]?.type || ''; }
+                catch { return ''; }
+            })();
+            if (!hint && !raw && (nav === 'reload' || nav === 'back_forward')
+                    && !returnPending && tick() >= nextReturnAt) {
+                nextReturnAt = tick() + 8000;
+                try {
+                    const reply = await api('./api/show/director-return', {method: 'POST',
+                        headers: {'X-Kunyu-Director-Return': '1'}});
+                    const result = reply.data, lease = result?.state?.lease;
+                    if (expected === controlVersion && lease && result.actor
+                            && lease.id === result.lease_id) {
+                        actor = result.actor;
+                        writeStore((k,v)=>sessionStorage.setItem(k,v), ACTOR_KEY, actor);
+                        rememberLease(lease.id, lease.control_run); rememberHint(lease);
+                        nextReturnAt = 0; returnPending = false;
+                        return result.state;
+                    }
+                } catch (_) { /* no private proof: stay read-only */ }
+            }
             returnPending = false;
             if (hint && (!SESSION || hint.session === SESSION)) forgetHint(hint);
             return snapshot;
+        }
+        if (raw && (hint.run !== raw.control_run || hint.actor !== raw.actor)) {
+            returnPending = false; forgetHint(hint); return snapshot;
+        }
+        if (!raw) {
+            const nav = (() => {
+                try { return performance.getEntriesByType?.('navigation')?.[0]?.type || ''; }
+                catch { return ''; }
+            })();
+            // A released lease may only be reclaimed by the same tab returning
+            // (reload/history), never a brand-new tab after a real close.
+            if (nav !== 'reload' && nav !== 'back_forward') { returnPending = false; return snapshot; }
         }
         // The same profile must not silently produce two writable consoles.
         if (!await ownTab(hint.actor)) {
@@ -330,14 +378,18 @@
             if (savedLease || leaseId) { savedLease=null; rememberLease(''); }
             return snapshot;
         }
-        if (expected !== controlVersion) return snapshot;
-        if (hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
+        if (departed || expected !== controlVersion) {
+            if (departed && lockOwner === hint.actor) dropLock();
+            return snapshot;
+        }
+        if (raw && hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
                 && actor === raw.actor && validLease(raw)) {
             returnPending = false; return snapshot;
         }
         returnPending = true;
-        if (tick() < nextReturnAt && triedLease === raw.id) return snapshot;
-        triedLease = raw.id; nextReturnAt = tick() + 8000;
+        const tried = raw?.id || hint.id;
+        if (tick() < nextReturnAt && triedLease === tried) return snapshot;
+        triedLease = tried; nextReturnAt = tick() + 8000;
         try {
             const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
             const result=reply.data, lease=result?.state?.lease;
@@ -369,11 +421,21 @@
     }
 
     function rememberLease(id, run = '') {
+        if ((id || '') !== leaseId) clearPendingNotice();
         leaseId = id || ''; leaseRun = run; savedLease = null;
         writeStore((k, v) => sessionStorage.setItem(k, v), LEASE_KEY,
             leaseId && run ? JSON.stringify({id:leaseId, actor, run, session:SESSION}) : '');
     }
+    function clearPendingNotice() {
+        const notice = pendingNotice;
+        pendingNotice = null;
+        if (notice?.controller) {
+            try { notice.controller.abort(); } catch (_) { /* already settled */ }
+        }
+    }
+
     function forgetControl(notify = true) {
+        clearPendingNotice();
         if (notify) { returnPending = false; forgetHint(readHint()); }
         controlVersion++; rememberLease('');
         if (notify) publish();
@@ -451,17 +513,24 @@
         if (!state) throw new Error('尚未取到播控状态');
         const expected = controlVersion;
         const id = newCommandId();
-        // The covered TAKE can commit while its visible-frame receipt is still
+        // An on-air/output command can commit while its receipt is still
         // outstanding. Identify that single successor, never any later edit.
-        const after = urgent && pending.covered && pending.lease === leaseId && pending.revision === state.revision
+        const after = urgent && pending && pending.output && pending.lease === leaseId && pending.revision === state.revision
             ? {command_id: pending.id, revision: pending.revision + 1} : null;
         if (!urgent) pending = {id, lease: leaseId, revision: state.revision,
             output: !!options.guard && ['presenter_set','take','graphic_take','graphic_clear','avatar_start'].includes(action),
             covered: action === 'presenter_set' && args.take_preview === true};
         publish();
         try {
-            const bind = ['lease_acquire','lease_takeover'].includes(action) && await ownTab(actor);
-            const payload = await api('/api/show/command', {
+            const bindAction = ['lease_acquire','lease_takeover'].includes(action);
+            const bind = bindAction && await ownTab(actor);
+            if (departed || expected !== controlVersion) {
+                if (bind) dropLock();
+                throw new Error('播控状态已变化，请重新确认');
+            }
+            if (bindAction && navigator.locks && !bind)
+                throw new Error('无法取得本标签页播控锁，请刷新后重试');
+            const payload = await api('./api/show/command', {
                 method: 'POST', headers: {'Content-Type': 'application/json', ...(bind ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
                 body: JSON.stringify({
                     command_id: id,
@@ -597,7 +666,7 @@
     // 资料检索走私用查询，不需要租约；结果只进待播。
     async function materials(question, pack) {
         const query = pack ? '?pack=' + encodeURIComponent(pack) : '';
-        const payload = await api('/api/show/materials' + query, {
+        const payload = await api('./api/show/materials' + query, {
             method: 'POST', timeout: 15000,
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({question}),
@@ -611,7 +680,7 @@
         if (!file) throw new Error('请先选择音频文件');
         const form = new FormData();
         form.append('file', file, file.name || 'audio');
-        const payload = await api('/api/show/audio', {
+        const payload = await api('./api/show/audio', {
             method: 'POST', timeout: 60000, body: form,
             headers: {
                 'X-Show-Actor': actor,
@@ -643,12 +712,19 @@
 
     async function stageAudio(input, {stop = false} = {}) {
         if (!status().writable || !state) throw new Error('请先接管播控');
+        if (!stop && pendingNotice?.lease !== leaseId) clearPendingNotice();
+        if (!stop && pendingNotice) throw new Error('上一条语音提醒还在路上，请等待确认或先停止');
         // A stop during upload/synthesis targets only that request, even when
         // the proxy forwards it first. Idle stop retains the legacy stage scope.
-        const notice = stop ? pendingNotice : {
+        let notice = stop ? pendingNotice : {
             id:'notice:' + newCommandId(), lease:leaseId, controller:new AbortController()
         };
-        if (notice && notice.lease !== leaseId) throw new Error('播控已交接，请核实大屏状态');
+        if (notice && notice.lease !== leaseId) {
+            if (!stop) throw new Error('播控已交接，请核实大屏状态');
+            // A lease handoff must not deadlock the fallback stage-wide stop.
+            clearPendingNotice();
+            notice = null;
+        }
         const headers = {
             'X-Show-Actor': actor,
             'X-Show-Lease': leaseId,
@@ -703,29 +779,60 @@
                 command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
             }).catch(() => {});
         });
-        window.addEventListener('pagehide', () => {
+        window.addEventListener('pagehide', (event) => {
             departed = true;
-            // 误关编导台标签页时交还播控，避免新开标签页只能只读等 5 分钟租约过期。
-            // keepalive 让请求在页面销毁后仍能发出；失败无副作用，仍由服务端 TTL 兜底。
+            // bfcache restores the same page state: keep the lease, hint and lock.
+            if (event?.persisted === true) return;
             try {
                 const st = status(), live = state;
-                if (st.writable && leaseId && live && Number.isSafeInteger(live.revision) && typeof fetch === 'function') {
-                    fetch('/api/show/command', {
-                        method: 'POST', keepalive: true, cache: 'no-store',
-                        headers: {'Content-Type': 'application/json', ...(token ? {'X-Control-Token': token} : {})},
-                        body: JSON.stringify({
-                            command_id: newCommandId(), actor, action: 'lease_release', args: {},
+                const owns = st.writable && leaseId && live && Number.isSafeInteger(live.revision) && typeof fetch === 'function';
+                const hint = readHint();
+                const privateHint = owns && hint && hint.id === leaseId && hint.actor === actor &&
+                    (!SESSION || hint.session === SESSION);
+                if (owns) {
+                    if (meetingRunning()) {
+                        // Live meeting: keep the public lease and ask the private
+                        // proof endpoint on reload; drop the copyable local lease.
+                        if (privateHint) forgetControl(false);
+                    } else if (privateHint && typeof fetch === 'function') {
+                        // Pre-meeting close: release the public lease immediately and
+                        // keep the HttpOnly handback proof for a same-tab reload.
+                        const release = {
+                            command_id: newCommandId(), actor, action: 'lease_release',
+                            args: {unload: true},
                             lease_id: leaseId, expected_revision: live.revision,
-                        }),
-                    }).catch(() => {});
+                        };
+                        forgetControl(false);
+                        fetch('./api/show/director-unload', {
+                            method: 'POST', keepalive: true, cache: 'no-store',
+                            headers: {'Content-Type': 'application/json',
+                                'X-Kunyu-Director-Return': '1',
+                                ...(token ? {'X-Control-Token': token} : {})},
+                            body: JSON.stringify(release),
+                        }).catch(() => {});
+                    } else if (typeof fetch === 'function') {
+                        const release = {
+                            command_id: newCommandId(), actor, action: 'lease_release',
+                            args: {unload: true},
+                            lease_id: leaseId, expected_revision: live.revision,
+                        };
+                        const headers = {'Content-Type': 'application/json',
+                            'X-Kunyu-Director-Return': '1',
+                            ...(token ? {'X-Control-Token': token} : {})};
+                        forgetHint(hint); forgetControl(false);
+                        fetch('./api/show/command', {
+                            method: 'POST', keepalive: true, cache: 'no-store',
+                            headers, body: JSON.stringify(release),
+                        }).catch(() => {});
+                    }
                 }
             } catch (_) { /* pagehide must never throw */ }
             dropLock();
         });
         window.addEventListener('pageshow', () => { departed = false; refresh().catch(() => {}); });
         window.addEventListener('online', () => refresh().catch(() => {}));
-        // Navigation sends no release, acquisition or media command. A closed
-        // controller still expires under the existing server TTL.
+        // Live meetings keep the lease for private continuation; a pre-meeting close
+        // releases immediately, and a closed controller still expires under the server TTL.
         return status();
     }
 
@@ -747,9 +854,9 @@
     window.addEventListener('storage', (event) => {
         if (event.key !== TOKEN_KEY && event.key !== null) return;
         const fresh = readStore((k) => localStorage.getItem(k), TOKEN_KEY);
-        if (!fresh || fresh === token) return;
+        if (fresh === token) return;
         token = fresh;
-        noteAuthGranted();
+        if (token) noteAuthGranted();
         try { document.dispatchEvent(new Event('kunyu:control-token-changed')); } catch (e) { /* ignore */ }
         if (state) refresh().catch(() => {});
     });

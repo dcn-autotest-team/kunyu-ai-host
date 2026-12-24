@@ -64,6 +64,20 @@ test('one-shot can be switched on at an existing manual hold', async () => {
   assert.deepEqual(r.getState().ledger.map(x=>x.status),['completed','completed','completed']);
 });
 
+test('re-arming a reused runner after playThrough restores the configured manual holds', async () => {
+  const {r,sent} = setup();
+  r.arm([cue('a','human','请嘉宾登台。'),cue('b')]); assert.ok(r.start()); await tick();
+  assert.equal(r.getState().phase,'waiting');
+  assert.ok(r.playThrough());
+  for (let i=0;i<20 && r.getState().phase!=='complete';i++) await tick();
+  assert.equal(r.getState().phase,'complete');
+  // A fresh programme must not inherit one-shot from the previous run.
+  r.arm([cue('c','human','请下一位。'),cue('d')]); assert.ok(r.start()); await tick();
+  assert.equal(r.getState().phase,'waiting');
+  assert.equal(r.getState().currentId,'c');
+  assert.deepEqual(sent.map(x=>x.text),['请嘉宾登台。','主持词 b','请下一位。']);
+});
+
 test('takeover aborts synchronously, requests one stop, ignores late completion, never replays the interrupted cue', async () => {
   const speech=deferred(), cancel=deferred();
   const {r,sent,stops}=setup({speak:x=>x.cue.id==='one'?speech.promise:completed(x),stop:()=>cancel.promise});

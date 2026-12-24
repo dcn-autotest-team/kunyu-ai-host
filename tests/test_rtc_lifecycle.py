@@ -58,6 +58,22 @@ class SlowRecordingAvatar(RelayAvatar):
         self.record_release.wait(5)
 
 
+class CleanupTrackingAvatar(RelayAvatar):
+    """取消构建后应被销毁的孤儿头像：记录 flush/quit_event/close_recording。"""
+
+    def __init__(self):
+        super().__init__()
+        self.quit_event = threading.Event()
+        self.flushed = 0
+        self.record_closed = 0
+
+    def flush_talk(self):
+        self.flushed += 1
+
+    def close_recording(self):
+        self.record_closed += 1
+
+
 class FakePeerConnection:
     """只实现 RTCManager 生命周期用到的接口，不建 ICE/DTLS。"""
 
@@ -147,6 +163,60 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         async with _timeout(3):
             while self.sessions.sessions:
                 await asyncio.sleep(0.01)
+
+    async def test_cancelled_build_disposes_orphan_avatar(self):
+        started, release = threading.Event(), threading.Event()
+        avatar = CleanupTrackingAvatar()
+
+        def build(sessionid, params):
+            started.set()
+            release.wait(3)
+            return avatar
+
+        self.sessions.init_builder(build)
+        task = asyncio.create_task(self.sessions.create_session({}, "orphan"))
+        try:
+            self.assertTrue(await asyncio.to_thread(started.wait, 2))
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        finally:
+            release.set()
+        async with _timeout(3):
+            while self.sessions.sessions:
+                await asyncio.sleep(0.01)
+        self.assertEqual(avatar.flushed, 1)
+        self.assertTrue(avatar.quit_event.is_set())
+        self.assertEqual(avatar.record_closed, 1)
+        self.assertFalse(self.sessions.has_session("orphan"))
+
+    async def test_remove_session_on_building_placeholder_prevents_zombie_revival(self):
+        started, release = threading.Event(), threading.Event()
+        avatar = CleanupTrackingAvatar()
+
+        def build(sessionid, params):
+            started.set()
+            release.wait(3)
+            return avatar
+
+        self.sessions.init_builder(build)
+        task = asyncio.create_task(self.sessions.create_session({}, "zombie"))
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+        # close_session 在构建占位（None）期间回收：不能跳过占位，否则构建完成后
+        # create_session 会把已关闭的会话重新写回 sessions，永久占满 max_session。
+        await self.rtc.close_session("zombie")
+        release.set()
+        with self.assertRaises(RuntimeError):
+            await asyncio.wait_for(task, 3)
+        self.assertNotIn("zombie", self.sessions.sessions)
+        self.assertEqual(avatar.flushed, 1)
+        self.assertTrue(avatar.quit_event.is_set())
+        self.assertEqual(avatar.record_closed, 1)
+        # 名额已归还，后续会话可正常建立。
+        self.sessions.init_builder(lambda sid, params: RelayAvatar())
+        await self.sessions.create_session({}, "after-zombie")
+        self.assertTrue(self.sessions.has_session("after-zombie"))
+        await self.rtc.close_session("after-zombie")
 
     async def test_invalid_signaling_and_builder_failure_release_capacity(self):
         response = await self.http.post("/offer", json=[])
@@ -364,6 +434,45 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second.status, 201, await second.text())
         self.assertFalse(self.sessions.has_session("idle-old"))
         self.assertTrue(self.sessions.has_session("new-active"))
+
+    async def test_whep_rejects_when_stage_peer_is_attached_without_meeting(self):
+        """非会议态下 /whep 不得关掉仍挂着舞台 pc 的预览/彩排会话。"""
+        self.sessions.init_builder(lambda sid, params: RelayAvatar())
+        await self.sessions.create_session({}, "stage-preview")
+        peer = FakePeerConnection(state="connected")
+        self.rtc._track_peer("stage-preview", peer, viewer_id="stage-1", role="stage")
+        sdp = await self._make_whep_offer()
+
+        response = await self.http.post("/whep?sessionid=external", data=sdp)
+
+        self.assertEqual(response.status, 409, await response.text())
+        self.assertTrue(self.sessions.has_session("stage-preview"))
+        self.assertIn(peer, self.rtc.pcs_by_session.get("stage-preview", set()))
+        self.assertFalse(self.sessions.has_session("external"))
+
+    async def test_whep_enforces_single_session_under_program_lock(self):
+        """WHEP 的回收旧会话 + 建新会话必须在 _program_lock 内完成，避免并发竞态。"""
+        self.sessions.init_builder(lambda sid, params: RelayAvatar())
+        seen = []
+        original_enforce = self.rtc._enforce_single_active_session
+
+        async def observed_enforce(incoming_sid=None):
+            seen.append(("enforce", self.rtc._program_lock.locked()))
+            return await original_enforce(incoming_sid)
+
+        real_create = self.sessions.create_session
+
+        async def observed_create(params, sessionid=None):
+            seen.append(("create", self.rtc._program_lock.locked()))
+            return await real_create(params, sessionid)
+
+        self.rtc._enforce_single_active_session = observed_enforce
+        self.sessions.create_session = observed_create
+        sdp = await self._make_whep_offer()
+        response = await self.http.post("/whep?sessionid=locked", data=sdp)
+        self.assertEqual(response.status, 201, await response.text())
+        self.assertEqual(seen, [("enforce", True), ("create", True)])
+        await self.rtc.close_session("locked")
 
     async def test_offer_joins_meeting_bound_session_as_viewer(self):
         """会议进行中第二个浏览器页面成为观众，共享同一节目，不再重复渲染。"""

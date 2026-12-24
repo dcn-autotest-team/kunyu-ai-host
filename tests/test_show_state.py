@@ -320,6 +320,264 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(second["duplicate"])
         self.assertEqual(len(deliver.pushed), 1)
 
+    async def test_cancelled_duplicate_waiter_does_not_break_primary(self):
+        lease = await self._acquire()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        class GatedDeliver(FakeDeliver):
+            async def push_state(self, state):
+                entered.set()
+                await release.wait()
+                self.pushed.append(state)
+                return True
+
+        deliver = GatedDeliver()
+        payload = {
+            "command_id": "cancel-waiter-895", "action": "preview_set",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"scene": "qa_card", "data": {"question": "Q"}},
+        }
+        primary = asyncio.create_task(self.state.execute(payload, deliver=deliver))
+        await asyncio.wait_for(entered.wait(), 1)
+        waiter = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        await asyncio.sleep(0.01)
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+        release.set()
+        first = await asyncio.wait_for(primary, 1)
+        self.assertEqual(first["revision"], 1)
+        self.assertFalse(first["duplicate"])
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertEqual(len(deliver.pushed), 1)
+        # 原命令已记住结果：同键重试返回 duplicate=true，且不产生第二次推送。
+        retry = await self.state.execute(dict(payload), deliver=deliver)
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(retry["revision"], 1)
+        self.assertEqual(len(deliver.pushed), 1)
+
+    async def test_cancelled_duplicate_waiter_leaves_other_waiters_intact(self):
+        lease = await self._acquire()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        class GatedDeliver(FakeDeliver):
+            async def push_state(self, state):
+                entered.set()
+                await release.wait()
+                self.pushed.append(state)
+                return True
+
+        deliver = GatedDeliver()
+        payload = {
+            "command_id": "cancel-one-waiter-895", "action": "take",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {},
+        }
+        primary = asyncio.create_task(self.state.execute(payload, deliver=deliver))
+        await asyncio.wait_for(entered.wait(), 1)
+        cancelled = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        survivor = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        await asyncio.sleep(0.01)
+        cancelled.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await cancelled
+        release.set()
+        first, second = await asyncio.wait_for(
+            asyncio.gather(primary, survivor), 1)
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(first["revision"], 1)
+        self.assertEqual(second["revision"], 1)
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertEqual(len(deliver.pushed), 1)
+
+    async def test_duplicate_waiter_cancellation_leaves_primary_error_path(self):
+        lease = await self._acquire()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def failing_executor(action, args):
+            entered.set()
+            await release.wait()
+            raise RuntimeError("effect failed")
+
+        payload = {
+            "command_id": "failing-primary-895", "action": "say_text",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"text": "hello", "type": "echo"},
+        }
+        primary = asyncio.create_task(self.state.execute(
+            payload, deliver=FakeDeliver(), executor=failing_executor))
+        await asyncio.wait_for(entered.wait(), 1)
+        waiter = asyncio.create_task(self.state.execute(
+            dict(payload), deliver=FakeDeliver(), executor=failing_executor))
+        await asyncio.sleep(0.01)
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+        release.set()
+        with self.assertRaises(ShowCommandError) as caught:
+            await asyncio.wait_for(primary, 1)
+        self.assertEqual(caught.exception.status, 503)
+        # 失败结果不入幂等缓存：重试会重新执行而非假装 duplicate。
+        calls = []
+
+        async def ok_executor(action, args):
+            calls.append(action)
+            return {"ok": True}
+
+        retry = await self.state.execute(
+            dict(payload), deliver=FakeDeliver(), executor=ok_executor)
+        self.assertFalse(retry["duplicate"])
+        self.assertEqual(calls, ["say_text"])
+
+    async def test_duplicate_command_id_requires_matching_request_fingerprint(self):
+        lease = await self._acquire()
+        first = await self._cmd("preview_set",
+                                {"scene": "qa_card", "data": {"question": "Q"}},
+                                lease=lease, revision=0, cid="fp-1")
+        self.assertFalse(first["duplicate"])
+        replay = await self._cmd("preview_set",
+                                 {"scene": "qa_card", "data": {"question": "Q"}},
+                                 lease=lease, revision=0, cid="fp-1")
+        self.assertTrue(replay["duplicate"])
+        # 同 command_id 换了 action / actor / lease / internal 都必须拒绝，
+        # 不能跳过租约校验返回原结果（尤其不能泄漏原 lease_id）。
+        await self._cmd("take", lease=lease, revision=1, cid="fp-1",
+                        expect_error=(409, "command_id_reused"))
+        await self._cmd("preview_set",
+                        {"scene": "qa_card", "data": {"question": "Q"}},
+                        lease=lease, revision=1, cid="fp-1", actor="other",
+                        expect_error=(409, "command_id_reused"))
+        await self._cmd("preview_set",
+                        {"scene": "qa_card", "data": {"question": "Q"}},
+                        lease="not-the-lease", revision=1, cid="fp-1",
+                        expect_error=(409, "command_id_reused"))
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute({
+                "command_id": "fp-1", "action": "preview_set", "actor": "director",
+                "lease_id": lease, "expected_revision": 1,
+                "args": {"scene": "qa_card", "data": {"question": "Q"}},
+            }, internal=True)
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (409, "command_id_reused"))
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+
+    async def test_cached_lease_command_id_cannot_be_replayed_as_other_action(self):
+        acquired = await self.state.execute({
+            "command_id": "acq-leak", "action": "lease_acquire",
+            "actor": "director", "args": {},
+        })
+        self.assertTrue(acquired["lease_id"])
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute({
+                "command_id": "acq-leak", "action": "preview_set",
+                "actor": "director", "expected_revision": 0,
+                "args": {"scene": "qa_card", "data": {}},
+            })
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (409, "command_id_reused"))
+        self.assertIsNone(caught.exception.data)
+        self.assertEqual(self.state.snapshot()["revision"], 0)
+
+    async def test_internal_action_command_id_rejected_for_public_callers(self):
+        lease = await self._acquire()
+        first = await self.state.execute({
+            "command_id": "internal-1", "action": "audio_upload", "actor": "director",
+            "lease_id": lease, "expected_revision": 0, "args": {"bytes": 1},
+        }, internal=True, executor=lambda action, args: {"queued": True})
+        self.assertFalse(first["duplicate"])
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute({
+                "command_id": "internal-1", "action": "audio_upload", "actor": "director",
+                "lease_id": lease, "expected_revision": 0, "args": {"bytes": 1},
+            })
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (400, "invalid"))
+
+    async def test_inflight_command_id_mismatch_is_rejected_without_waiting(self):
+        lease = await self._acquire()
+        deliver = FakeDeliver(push_delay=0.15)
+        payload = {
+            "command_id": "inflight-fp", "action": "preview_set",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"scene": "qa_card", "data": {"question": "Q"}},
+        }
+        first = asyncio.create_task(self.state.execute(payload, deliver=deliver))
+        for _ in range(100):
+            if "inflight-fp" in self.state._inflight:
+                break
+            await asyncio.sleep(0.005)
+        self.assertIn("inflight-fp", self.state._inflight)
+        started = asyncio.get_running_loop().time()
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute(dict(payload, action="take"), deliver=deliver)
+        elapsed = asyncio.get_running_loop().time() - started
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (409, "command_id_reused"))
+        self.assertLess(elapsed, 0.1)
+        result = await first
+        self.assertFalse(result["duplicate"])
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+
+    async def test_cancelled_inflight_waiter_does_not_break_original(self):
+        lease = await self._acquire()
+        deliver = FakeDeliver(push_delay=0.15)
+        payload = {
+            "command_id": "inflight-wait", "action": "preview_set",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"scene": "qa_card", "data": {"question": "Q"}},
+        }
+        first = asyncio.create_task(self.state.execute(payload, deliver=deliver))
+        for _ in range(100):
+            if "inflight-wait" in self.state._inflight:
+                break
+            await asyncio.sleep(0.005)
+        waiter = asyncio.create_task(self.state.execute(dict(payload), deliver=deliver))
+        await asyncio.sleep(0.02)
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+        result = await first
+        self.assertFalse(result["duplicate"])
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        replay = await self.state.execute(dict(payload), deliver=deliver)
+        self.assertTrue(replay["duplicate"])
+
+    async def test_say_text_blocked_while_muted_even_cached(self):
+        lease = await self._acquire()
+        calls = []
+
+        def executor(action, args):
+            calls.append(action)
+            return {"queued": True}
+
+        first = await self._cmd("say_text", {"text": "开始播报"}, lease=lease,
+                                revision=0, cid="say-1", executor=executor)
+        self.assertEqual(calls, ["say_text"])
+        self.assertFalse(first["duplicate"])
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=0)
+        await self._cmd("say_text", {"text": "开始播报"}, lease=lease,
+                        revision=1, cid="say-1", executor=executor,
+                        expect_error=(409, "safety_hold"))
+        await self._cmd("say_text", {"text": "静音时的新播报"}, lease=lease,
+                        revision=1, cid="say-2", executor=executor,
+                        expect_error=(409, "safety_hold"))
+        self.assertEqual(calls, ["say_text"])
+
+    async def test_panic_invokes_best_effort_speech_flush(self):
+        lease = await self._acquire()
+        calls = []
+
+        async def executor(action, args):
+            calls.append((action, dict(args)))
+            return {}
+
+        result = await self._cmd("panic", {"title": "技术调整"}, lease=lease,
+                                 revision=0, executor=executor)
+        self.assertEqual(result["state"]["program"]["scene"], "holding")
+        self.assertTrue(result["state"]["audio"]["muted"])
+        self.assertEqual(calls, [("panic", {})])
+
     # ─── Program / Preview / Take / Rollback / Panic ───────────────
     async def test_take_rollback_stack(self):
         lease = await self._acquire()
@@ -520,6 +778,27 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
             await self._cmd("audio_set",{"muted":False,"restore_stage_output":True},lease=lease,revision=2,deliver=d)
         self.assertEqual(err.exception.code,"safety_hold")
         self.assertTrue(self.state.snapshot()["audio"]["muted"])
+
+    async def test_captions_set_rejection_is_atomic(self):
+        lease = await self._acquire()
+        before = self.state.snapshot()
+        await self._cmd("captions_set", {"visible": False, "mode": "bogus"},
+                        lease=lease, revision=0, expect_error=(400, "invalid"))
+        after = self.state.snapshot()
+        self.assertEqual(after["captions"], before["captions"])
+        self.assertEqual(after["revision"], 0)
+        self.assertEqual(self.state.audit_items(limit=1)[0]["status"], "error")
+        # A bad visible value must not leak a valid mode either.
+        await self._cmd("captions_set", {"visible": "yes", "mode": "off"},
+                        lease=lease, revision=0, expect_error=(400, "invalid"))
+        after = self.state.snapshot()
+        self.assertEqual(after["captions"], before["captions"])
+        self.assertEqual(after["revision"], 0)
+        ok = await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
+                             lease=lease, revision=0)
+        self.assertEqual(ok["revision"], 1)
+        self.assertFalse(ok["state"]["captions"]["visible"])
+        self.assertEqual(ok["state"]["captions"]["mode"], "host_only")
 
     async def test_captions_audio_display_and_avatar_commands(self):
         lease = await self._acquire()
