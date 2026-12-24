@@ -1452,8 +1452,11 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
             self.assertEqual(show.writes, [])
             self.assertEqual(show.plan_saves, [])
-            for sel in ('#directorGuide #guideNext', '#guideDetails > summary', '#guideInterrupt'):
+            for sel in ('#directorGuide #guideNext', '#guideDetails > summary'):
                 await expect(page.locator(sel)).to_be_visible()
+            await expect(page.locator('#guideInterrupt')).to_be_hidden()
+            await expect(page.locator('#guideCaptions')).to_be_hidden()
+            await expect(page.locator('#guideStageLink')).to_be_hidden()
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(390, 844), (1440, 900)])
 
@@ -2297,9 +2300,13 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 page = await show.open(self.browser, size, entry=DEFAULT_ENTRY)
                 await expect(page.locator('#guideNext')).to_have_text('开始会议')
                 await expect(page.locator('#guideNext')).to_be_enabled()
-                await expect(page.locator('#guideInterrupt')).to_be_visible()
-                await expect(page.locator('#guideInterrupt')).to_have_text('打断输入')
-                await expect(page.locator('#guideInterrupt')).to_be_enabled()
+                await expect(page.locator('#guideStageLink')).to_be_visible()
+                await expect(page.locator('#guideStageLink')).to_have_text('直播大屏')
+                await expect(page.locator('#guideStageLink')).to_be_enabled()
+                await expect(page.locator('#guideStageLink')).to_be_in_viewport()
+                self.assertGreaterEqual(await page.locator('#guideStageLink').evaluate('b=>b.getBoundingClientRect().height'), 44)
+                await expect(page.locator('#guideInterrupt')).to_be_hidden()
+                await expect(page.locator('#guideCaptions')).to_be_hidden()
                 await expect(page.locator('#guideDetails')).to_have_js_property('open', False)
                 self.assertTrue(await page.locator('#guideAdvanced').evaluate('b=>!!b.closest("details")'))
                 await expect(page.locator('#guideAdvanced')).to_be_hidden()

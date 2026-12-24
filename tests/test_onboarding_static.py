@@ -39,9 +39,9 @@ class OnboardingStaticTest(unittest.TestCase):
 
     def test_three_in_context_steps_and_one_shot_home_handoff(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
-        for selector in ("#guideNext", "#guideDetails > summary", "#guideInterrupt"):
+        for selector in ("#guideNext", "#guideDetails > summary", "#guideStageLink"):
             self.assertIn(selector, js)
-        for title in ("只需要按这个按钮", "更多操作", "打断输入"):
+        for title in ("只需要按这个按钮", "更多操作", "直播大屏"):
             self.assertIn(title, js)
         for token in ("kunyu_onboarding_v2", "kunyu_onboarding_v1", "'下一步'", "'完成'", "'跳过'", "Escape",
                       "kunyu_onboarding_start", "sessionStorage", "console-next.html",

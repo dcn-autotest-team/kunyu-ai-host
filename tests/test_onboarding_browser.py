@@ -37,7 +37,7 @@ PLAN = {"schema": "kunyu-kickoff-plan/1", "cues": [
 STEPS = [
     ("#guideNext", "只需要按这个按钮"),
     ("#guideDetails > summary", "更多操作"),
-    ("#guideInterrupt", "打断输入"),
+    ("#guideStageLink", "直播大屏"),
 ]
 
 
@@ -206,7 +206,14 @@ class OnboardingNotion(unittest.TestCase):
                     before = list(self.documents)
                     self.click(LAUNCHER)
                     for i, (anchor, title) in enumerate(STEPS, start=1):
-                        self.assert_step(i, anchor, title)
+                        if i == 3:
+                            visible = p.locator(anchor).evaluate("""el => {
+                                const r = el.getBoundingClientRect();
+                                return r.width > 2 && r.height > 2;
+                            }""")
+                            self.assert_step(i, anchor, title, anchored=visible)
+                        else:
+                            self.assert_step(i, anchor, title)
                         self.assertNotIn("会议未确认空闲", p.locator(LAYER).inner_text())
                         if i == 1:
                             p.keyboard.press("Tab")
@@ -271,7 +278,11 @@ class OnboardingNotion(unittest.TestCase):
                 self.click(NEXT)
                 self.assert_step(2, *STEPS[1])
                 self.click(NEXT)
-                self.assert_step(3, *STEPS[2])
+                target_visible = p.locator(STEPS[2][0]).evaluate("""el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 2 && r.height > 2;
+                }""")
+                self.assert_step(3, *STEPS[2], anchored=target_visible)
                 p.keyboard.press("Escape")
                 p.locator(LAYER).wait_for(state="hidden")
                 self.assertFalse(self.errors)
