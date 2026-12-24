@@ -2702,6 +2702,7 @@
       if(intent){intent.sent=true;clearTimeout(intent.timer);}
       const report=await KunyuRehearsal.post(api,posted,{timeout:30000});
       if(!matchesOpening(report,posted))throw Error('尚未确认开场。');
+      try{if(rundownId)window.KunyuMeetingSession?.markStarted?.(localStorage,rundownId);}catch(_){/* 隐私模式 */}
       clearTimeout(openingSettleTimer);openingSettleTimer=0;openingSettleSince=0;
       opened=report;if(intent)heldAudience=intent.target;
       if(intent&&audienceIntent!==intent)return;

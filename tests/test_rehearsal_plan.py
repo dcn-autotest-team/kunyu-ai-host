@@ -248,6 +248,91 @@ class RehearsalPlanApiTest(unittest.IsolatedAsyncioTestCase):
         record = json.loads((self.root / "plan-1.json").read_text(encoding="utf-8"))
         self.assertEqual(record["version"], 1)
 
+    # 10. 会名作为可选 record.title 持久化，不能改变 plan 本体（#926）
+    async def test_title_persists_and_lists_meeting_name(self):
+        plain = {"cues": PLAN["cues"]}
+        status, payload, _ = await self.put(self.body(title="年度启动会", plan=plain))
+        self.assertEqual((status, payload["version"]), (200, 1))
+        status, got, _ = await self.get(rundown_id="plan-1")
+        self.assertEqual(got["plan"]["title"], "年度启动会")
+        self.assertEqual(got["plan"]["plan"], plain)
+        status, listed, _ = await self.get(list="1")
+        self.assertEqual(status, 200)
+        entry = listed["plans"][0]
+        self.assertEqual(entry["title"], "年度启动会")
+        self.assertTrue(entry["has_title"])
+        self.assertEqual(entry["first_cue"], "开场")
+        self.assertEqual(entry["cue_count"], 1)
+        # 保留已有标题：后续不带 title 的旧客户端保存不清空它。
+        self.now += 60
+        status, second, _ = await self.put(self.body(version=1, plan=plain))
+        self.assertEqual((status, second["version"]), (200, 2))
+        status, got, _ = await self.get(rundown_id="plan-1")
+        self.assertEqual(got["plan"]["title"], "年度启动会")
+        # 显式改名：标题更新但 plan 字节不变。
+        self.now += 60
+        status, third, _ = await self.put(self.body(version=2, title="季度经营会", plan=plain))
+        self.assertEqual((status, third["version"]), (200, 3))
+        status, listed, _ = await self.get(list="1")
+        self.assertEqual(listed["plans"][0]["title"], "季度经营会")
+        self.assertEqual(listed["plans"][0]["first_cue"], "开场")
+        # 空标题显式清空，摘要回退首项。
+        self.now += 60
+        status, fourth, _ = await self.put(self.body(version=3, title="", plan=plain))
+        self.assertEqual((status, fourth["version"]), (200, 4))
+        status, listed, _ = await self.get(list="1")
+        self.assertEqual(listed["plans"][0]["title"], "开场")
+        self.assertFalse(listed["plans"][0]["has_title"])
+
+    async def test_title_validation_and_idempotency(self):
+        for bad in (123, ["年度启动会"], "x" * 81, "年度\n启动会"):
+            with self.subTest(title=bad):
+                status, payload, _ = await self.put(self.body(rundown_id="bad-title", title=bad))
+                self.assertEqual(status, 400, payload)
+        self.assertFalse(self.root.exists())
+        status, first, _ = await self.put(self.body(title="年度启动会"))
+        self.assertEqual((status, first["version"]), (200, 1))
+        # 同内容同标题重发仍幂等，不写盘、不涨版本。
+        status, again, _ = await self.put(self.body(title="年度启动会"))
+        self.assertEqual((status, again["version"]), (200, 1))
+        self.assertTrue(again["idempotent"])
+        # 同内容但标题不同不能当幂等吞掉，必须 409 让人裁决。
+        status, conflict, _ = await self.put(self.body(title="季度经营会"))
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["current_version"], 1)
+
+    # 11. 重复交接副本只在列表合并；同标题不同内容、不同标题同内容各自保留（#926/#930）
+    async def test_list_collapses_repeated_handoffs_without_crowding_limit(self):
+        same = json.loads(json.dumps(PLAN))
+        same["stage_presenter"] = "a924-glide-b"  # 舞台元数据不参与“同一份节目单”指纹
+        for i in range(25):
+            self.now += 1
+            status, payload, _ = await self.put(self.body(
+                rundown_id=f"dup-{i:02d}", title="年度启动会", plan=same))
+            self.assertEqual(status, 200, payload)
+        self.now += 1
+        different_title = self.body(rundown_id="other-title", title="季度经营会", plan=PLAN)
+        status, _, _ = await self.put(different_title)
+        self.assertEqual(status, 200)
+        self.now += 1
+        different_plan = json.loads(json.dumps(PLAN))
+        different_plan["cues"][0]["title"] = "年度启动会专属开场"
+        status, _, _ = await self.put(self.body(
+            rundown_id="other-content", title="年度启动会", plan=different_plan))
+        self.assertEqual(status, 200)
+        status, listed, _ = await self.get(list="1")
+        self.assertEqual(status, 200)
+        plans = listed["plans"]
+        self.assertEqual(len(plans), 3, plans)
+        self.assertEqual(plans[0]["rundown_id"], "other-content")
+        self.assertEqual(plans[1]["rundown_id"], "other-title")
+        self.assertEqual(plans[2]["rundown_id"], "dup-24")  # 只留最新的重复交接
+        self.assertEqual({p["title"] for p in plans}, {"年度启动会", "季度经营会"})
+        # 直接按更小 limit 查询时也先合并再截断，唯一节目单不会被重复副本挤掉。
+        store = RehearsalPlanStore(self.root)
+        limited = await store.list_recent(2)
+        self.assertEqual([p["rundown_id"] for p in limited], ["other-content", "other-title"])
+
     # 环境变量覆盖存储目录（测试/隔离实例用）
     async def test_env_root_override(self):
         target = Path(self.tmp.name) / "env-root"

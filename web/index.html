@@ -7761,6 +7761,48 @@ function markLiveDraftStarted(state) {
             .catch(() => { if (liveDraftStartedStamp === stamp) liveDraftStartedStamp = ''; });
     } catch (_) { liveDraftStartedStamp = ''; }
 }
+function mainlineDraftTrail() {
+    const api = window.KunyuMeetingSession;
+    if (!api?.validId) return null;
+    let last = '', workspace = null;
+    try { last = localStorage.getItem('kunyu.last-rundown.v1') || ''; } catch (_) { /* 隐私模式 */ }
+    try { workspace = JSON.parse(localStorage.getItem('kunyu.demo.workspace.v1') || 'null'); } catch (_) { workspace = null; }
+    const workspaceId = workspace && typeof workspace === 'object' && api.validId(workspace.rundownId) &&
+        typeof workspace.plan === 'string' && Array.isArray(workspace.drafts) ? String(workspace.rundownId) : '';
+    const id = api.validId(last) ? last : workspaceId;
+    if (!id) return null;
+    return {id, workspace: workspaceId === id ? workspace : null};
+}
+function clearMainlineDraft(id) {
+    if (!id) return;
+    try { if (localStorage.getItem('kunyu.last-rundown.v1') === id) localStorage.removeItem('kunyu.last-rundown.v1'); } catch (_) { /* ignore */ }
+    try {
+        const workspace = JSON.parse(localStorage.getItem('kunyu.demo.workspace.v1') || 'null');
+        if (workspace && workspace.rundownId === id) localStorage.removeItem('kunyu.demo.workspace.v1');
+    } catch (_) { /* ignore */ }
+    try {
+        if (sessionStorage.getItem('kunyu.rehearsal.rundown.v1') === id) sessionStorage.removeItem('kunyu.rehearsal.rundown.v1');
+        if (sessionStorage.getItem('kunyu.meeting-agenda.rundown') === id) sessionStorage.removeItem('kunyu.meeting-agenda.rundown');
+    } catch (_) { /* ignore */ }
+}
+async function readMainlinePlanRecord(id) {
+    if (!id) return null;
+    try {
+        const res = await fetch('/api/show/rehearsal-plan?rundown_id=' + encodeURIComponent(id),
+            {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+        if (!res.ok) return null;
+        const payload = await res.json();
+        const record = payload?.plan;
+        return record && typeof record === 'object' && record.plan && typeof record.plan === 'object' ? record : null;
+    } catch (_) {
+        return null;
+    }
+}
+function rememberSessionTitle(id, title) {
+    const clean = String(title == null ? '' : title).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+    if (!clean || !window.KunyuMeetingSession?.validId?.(id)) return;
+    try { localStorage.setItem('kunyu.rundown-title.v1.' + id, clean); } catch (_) { /* 隐私模式 */ }
+}
 async function loadResumeMeeting() {
     const box = document.getElementById('startResumeMeeting');
     const title = document.getElementById('startResumeTitle');
@@ -7855,27 +7897,66 @@ async function loadResumeMeeting() {
         // 未开局但会前草稿还在：只认最近一次新建、且从未真正开会/结束的 session。
         let last = '';
         try { last = localStorage.getItem('kunyu.session.last.v1') || ''; } catch (_) { /* ignore */ }
-        if (!last || !window.KunyuMeetingSession?.validId?.(last)) return;
         let raw = null;
-        try { raw = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + last) || 'null'); } catch (_) { /* ignore */ }
-        if (!raw || raw.rundownId !== last || typeof raw.plan !== 'string' || !Array.isArray(raw.drafts)) return;
-        const ended = await sessionAlreadyEnded(last, meeting, raw);
+        if (last && window.KunyuMeetingSession?.validId?.(last)) {
+            try { raw = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + last) || 'null'); } catch (_) { /* ignore */ }
+        }
+        if (raw && raw.rundownId === last && typeof raw.plan === 'string' && Array.isArray(raw.drafts)) {
+            const ended = await sessionAlreadyEnded(last, meeting, raw);
+            if (!current()) return;
+            if (ended) {
+                clearEndedSession(last);
+                if (liveNote) liveNote.hidden = true;
+            } else {
+                let draftNote = '恢复会前草稿';
+                try {
+                    const plan = JSON.parse(raw.plan);
+                    if (Array.isArray(plan?.cues) && plan.cues.length) {
+                        draftNote += ' · ' + plan.cues.length + ' 个环节';
+                        if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
+                    }
+                } catch (_) { /* ignore */ }
+                draftNote = draftNote.replace('恢复会前草稿', '未开始的草稿');
+                open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
+                    '继续上次的准备', '继续上次编导台', draftNote);
+                return;
+            }
+        }
+        // 主线 kickoff → 议程 → 编导台交接不会写 session.last；按最近 rundown 找回同一场草稿。
         if (!current()) return;
-        if (ended) {
-            clearEndedSession(last);
+        const trail = mainlineDraftTrail();
+        if (!trail) return;
+        let trailStarted = false;
+        try { trailStarted = !!window.KunyuMeetingSession?.wasStarted?.(homeStores().localStorage, trail.id); } catch (_) { /* 隐私模式 */ }
+        if (trailStarted) {
+            clearMainlineDraft(trail.id);
+            return;
+        }
+        const record = await readMainlinePlanRecord(trail.id);
+        if (!current()) return;
+        const workspace = trail.workspace;
+        if (!record && !workspace) return;
+        const mirror = workspace || {meetingWorkspaceKey: String(record?.meeting_key || '')};
+        const endedMainline = await sessionAlreadyEnded(trail.id, meeting, mirror);
+        if (!current()) return;
+        if (endedMainline) {
+            clearMainlineDraft(trail.id);
             if (liveNote) liveNote.hidden = true;
             return;
         }
-        let draftNote = '恢复会前草稿';
-        try {
-            const plan = JSON.parse(raw.plan);
-            if (Array.isArray(plan?.cues) && plan.cues.length) {
-                draftNote += ' · ' + plan.cues.length + ' 个环节';
-                if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
-            }
-        } catch (_) { /* ignore */ }
-        draftNote = draftNote.replace('恢复会前草稿', '未开始的草稿');
-        open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
+        let plan = null;
+        if (workspace) { try { plan = JSON.parse(workspace.plan); } catch (_) { plan = null; } }
+        if (!plan && record?.plan) plan = record.plan;
+        let storedTitle = '';
+        try { storedTitle = String(localStorage.getItem('kunyu.rundown-title.v1.' + trail.id) || '').trim(); } catch (_) { /* ignore */ }
+        const title = storedTitle || String(record?.title || '').trim();
+        let draftNote = '未开始的草稿';
+        if (title) draftNote += ' · ' + title;
+        if (Array.isArray(plan?.cues) && plan.cues.length) {
+            draftNote += ' · ' + plan.cues.length + ' 个环节';
+            if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
+        }
+        open('./console-next.html?rundown=' + encodeURIComponent(trail.id) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
             '继续上次的准备', '继续上次编导台', draftNote);
     } catch (_) {
         if (!current()) return;
@@ -7927,7 +8008,7 @@ async function loadStartPlans() {
             const name = document.createElement('strong');
             const meta = document.createElement('small');
             const when = shortPlanTime(plan.updated_at);
-            const generic = !plan.title || plan.title === plan.first_cue;
+            const generic = plan.has_title === true ? false : (!plan.title || plan.title === plan.first_cue);
             name.textContent = generic ? (when || '未命名节目单') : String(plan.title);
             meta.textContent = generic
                 ? String(plan.cue_count) + ' 个环节' + (plan.first_cue ? ' · 首项「' + String(plan.first_cue) + '」' : '')
@@ -7948,7 +8029,7 @@ async function choosePreparedPlan(rundownId) {
         const payload = await res.json();
         const record = payload?.plan;
         if (!record?.plan) throw new Error('节目单不存在');
-        await beginNewMeeting(record.plan);
+        await beginNewMeeting(record.plan, record.title);
     } catch (error) {
         alert('读取节目单失败：' + (error?.message || error));
     }
@@ -7987,7 +8068,7 @@ async function closeActiveMeetingForNew(options) {
     if (!opts.deferRetire) window.KunyuMeetingSession?.retireClosedPhase?.(ready.meeting, localStorage);
     return ready;
 }
-async function beginNewMeeting(seedPlan) {
+async function beginNewMeeting(seedPlan, seedTitle) {
     if (startMeetingFlow.busy) return;
     startMeetingFlow.busy = true;
     try {
@@ -8009,6 +8090,7 @@ async function beginNewMeeting(seedPlan) {
             now: ready.serverNow,
         });
         if (started) {
+            if (seedTitle) rememberSessionTitle(started.id, seedTitle);
             window.KunyuMeetingSession?.retireClosedPhase?.(ready.meeting, localStorage);
             if (previousLast && previousLast !== started.id &&
                 await sessionAlreadyEnded(previousLast, ready.meeting, previousMirror)) {
