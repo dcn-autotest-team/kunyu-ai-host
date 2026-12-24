@@ -1167,14 +1167,27 @@
                 headers: {...stateHeaders(), 'X-Kunyu-Stage': stageAudioKey}})]);
             if (fresh.status !== 204) throw Error('本条提醒已失效，未播出');
             checkStageClip(clip);
-            const seeked = new Promise(resolve => clip.el.addEventListener('seeked', resolve, {once: true}));
             clip.el.loop = false;
-            clip.el.currentTime = 0;
-            await Promise.race([clip.cancelled, seeked]);
-            checkStageClip(clip);
-            const playing = new Promise(resolve => clip.el.addEventListener('playing', resolve, {once: true}));
-            clip.el.muted = false;
-            await Promise.race([clip.cancelled, playing]);
+            // 已在 0 点时赋 currentTime=0 不保证派发 seeked；只在确实需要回跳时等它。
+            if (clip.el.currentTime > 0) {
+                const seeked = new Promise(resolve => clip.el.addEventListener('seeked', resolve, {once: true}));
+                clip.el.currentTime = 0;
+                await Promise.race([clip.cancelled, seeked]);
+                checkStageClip(clip);
+            }
+            // stage_audio_prepare 已静音循环 play()；按规范仅改 muted 不会在已播放元素上
+            // 再派发 playing（seek 未停顿时也不会），不能再死等它到 6s deadline。
+            if (clip.el.paused || clip.el.readyState < 3) {
+                const playing = new Promise(resolve => clip.el.addEventListener('playing', resolve, {once: true}));
+                clip.el.muted = false;
+                const started = clip.el.play();
+                const outcomes = [clip.cancelled, playing];
+                if (started && typeof started.then === 'function') outcomes.push(started);
+                await Promise.race(outcomes);
+                checkStageClip(clip);
+            } else {
+                clip.el.muted = false;
+            }
             return confirmStageClip(clip, args);
         } catch (e) {
             if (stageClip === clip) stopStageClip();
@@ -2720,9 +2733,9 @@
     function handlePromote(data) {
         const state = extractState(data);
         if (state) applyState(state, {readOnly: st.viewer, force: true});
-        // display（旧 viewer）永远只读：服务端建议接管时也不抢舞台位，
-        // 只有 operator 页面（非 viewer）才升级为 stage。
-        if (st.viewer) {
+        // URL 显式只读的 display 页永远不抢舞台位；因 4008/4009 临时让位待命
+        // 的舞台页（st.standby）必须接受 promote，否则原舞台离开后永远接不回。
+        if (st.viewer && (isExplicitDisplayPage() || !st.standby)) {
             st.promotePending = false;
             return;
         }
@@ -2811,6 +2824,12 @@
         sendViewerVisibility(ws);
     }
 
+    // 显式观众/大屏入口：role=display|viewer 或 viewer=1，只订阅不抢舞台位。
+    function isExplicitDisplayPage() {
+        const role = String(params.get('role') || '').toLowerCase();
+        return role === 'display' || role === 'viewer' || params.get('viewer') === '1';
+    }
+
     function connect(role) {
         if (st.stopped) return;
         if (st.ws && (st.ws.readyState === WebSocket.CONNECTING || st.ws.readyState === WebSocket.OPEN)) {
@@ -2821,7 +2840,7 @@
             st.retryTimer = null;
         }
 
-        const asViewer = role === 'viewer';
+        const asViewer = role === 'viewer' || (role !== 'stage' && isExplicitDisplayPage());
         let ws;
         try {
             ws = new WebSocket(wsUrl(asViewer ? 'viewer' : 'stage'));
@@ -3087,7 +3106,7 @@
             // 之前在待命/观众屏：切到前台后如果是“等接管”状态就抢舞台位；
             // 完全没有连接时重新注册（服务端会判断后台页是否让位）。
             if (document.hidden || st.stopped) return;
-            if (st.promotePending && st.viewer) {
+            if (st.promotePending && st.standby) {
                 promoteToStage();
                 return;
             }

@@ -4572,8 +4572,9 @@ async function start(resumeOnlySid = '') {
             const videoEl = document.getElementById('video');
             const playing = () => pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl);
             const finish = () => {
-                if (myPc !== pc) return;
+                if (myPc !== pc) return false;
                 if (state === 'disconnected' && sessionid) interruptedSid = sessionid;
+                const resumeSid = state === 'failed' ? (sessionid || storedStageSession() || '') : '';
                 clearSubtitles();
                 updateStatus(false);
                 setSessionId(null);
@@ -4587,12 +4588,15 @@ async function start(resumeOnlySid = '') {
                     resetRecording();
                 }
                 // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
-                scheduleAutoReconnect(state);
+                scheduleAutoReconnect(state, resumeSid);
+                return true;
             };
             const fallbackOrFinish = () => {
                 if (state === 'failed') {
+                    // 低带宽降级同样要释放死 pc、复位连接状态并保留可续接 sid；
+                    // 画布/角标在状态清理后启动，避免被上面的断开提示覆盖。
+                    if (!finish()) return;
                     startFrameFallback();
-                    scheduleAutoReconnect(state);
                     return;
                 }
                 finish();
@@ -4703,6 +4707,7 @@ function stopRecChip() {
 function scheduleAutoReconnect(kind, knownSid = '') {
     if (httpsStageRoute) {
         if (kind === 'stalled') retryStageMedia(connectSeq, pc, true);
+        else if (kind === 'failed') retryStageMedia(connectSeq, pc);
         return;
     }
     const sid = knownSid || sessionid || storedStageSession();
