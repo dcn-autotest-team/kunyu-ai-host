@@ -3594,7 +3594,7 @@ function directorSurfaceHint(s, openingBackground=false, liveVisible=false){
  // liveVisible: the same-origin stage page itself reports a visible
  // viewport; do not let a lagging server snapshot hide that proof.
  if(!['index','index.html'].includes(stage.page)||(!openingBackground&&!liveVisible&&stage.viewport?.visible!==true)||
-    stage.viewport.width<=0||stage.viewport.height<=0||directorReportAge(s)>=6000||
+    !(stage.viewport?.width>0)||!(stage.viewport?.height>0)||directorReportAge(s)>=6000||
     !Number.isSafeInteger(s.revision)||stage.applied_revision!==s.revision)return '大屏待确认';
  return '';
 }
@@ -3771,16 +3771,21 @@ function mountRehearsal(){
      note('播控已交还，未发送','error');
      return false;
    }
-   let lastSayViaStage=false;
+   let lastSayViaStage=false,stageSayGeneration=0;
    async function sayStageAudio(text){
      if(!canSubmitSpeech())return;
+     const generation=++stageSayGeneration;
+     // 独立音轨进入合成/等待舞台 ACK 前就标记，避免期间点停止漏发 stop。
+     lastSayViaStage=true;
      // 独立音轨要先合成 WAV 再由舞台确认开始播放，成功提示会晚几秒。
      note('正在合成舞台播报…','stage');
      try{
        await KunyuRehearsal.stageAudio(text);
-       lastSayViaStage=true;
+       if(generation!==stageSayGeneration)return;
+       if(sendingSpeech?.controller.signal.aborted){lastSayViaStage=false;return}
        note('已通过舞台独立音轨发送播报','stage');
      }catch(err){
+       if(generation!==stageSayGeneration)return;
        lastSayViaStage=false;
        const message=(err&&err.message)||String(err||'');
        // 舞台页根本不在线时，别把内部错误抛给操作员，直接说清先打开舞台页。
@@ -3849,7 +3854,7 @@ function mountRehearsal(){
      sendingSpeech?.controller.abort();
      // 上一句走的是舞台独立音轨：先停它，避免继续念完。
      if(lastSayViaStage){
-       lastSayViaStage=false;
+       lastSayViaStage=false;stageSayGeneration++;
        try{await KunyuRehearsal.stageAudio('',{stop:true});return note('已停止舞台播报','stage')}
        catch(_){/* 已经播完或已换通道，继续走常规打断 */}
      }
