@@ -65,6 +65,7 @@ class ExplicitRundownBrowser(unittest.IsolatedAsyncioTestCase):
         self.seed('A', PLAN_A)
         self.seed('B', PLAN_B)
         self.plan_faults = {}
+        self.plan_delays = {}
         self.plan_requests = []
         self.app = build_app(self.backend)
 
@@ -74,6 +75,9 @@ class ExplicitRundownBrowser(unittest.IsolatedAsyncioTestCase):
                 rid = request.query.get('rundown_id', '')
                 if rid:
                     self.plan_requests.append(rid)
+                    delay = self.plan_delays.get(rid)
+                    if delay:
+                        await asyncio.sleep(delay)
                     action = self.plan_faults.get(rid)
                     if action == '404':
                         return web.json_response({'code': 'not_found', 'message': 'not found'}, status=404)
@@ -163,6 +167,7 @@ class ExplicitRundownBrowser(unittest.IsolatedAsyncioTestCase):
     def reset_backend(self):
         self.backend.__init__()
         self.plan_faults = {}
+        self.plan_delays = {}
         self.plan_requests = []
 
     async def test_explicit_rundown_and_rundown_id_override_old_A_cache(self):
@@ -252,6 +257,81 @@ class ExplicitRundownBrowser(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.errors, [])
             await ctx.close()
 
+    async def test_network_failures_do_not_fallback_to_old_A_and_can_retry(self):
+        for target in ('plan', 'authority'):
+            with self.subTest(target=target):
+                self.reset_backend()
+                self.seed('A', PLAN_A)
+                self.seed('B', PLAN_B)
+                ctx, page = await self.new_page()
+                await page.goto(self.base + '/index.html', wait_until='domcontentloaded')
+                await self.seed_old_cache(page)
+                pattern = ('**/api/show/rehearsal-plan?rundown_id=B*' if target == 'plan'
+                           else '**/api/show/meeting-session*')
+
+                async def abort(route):
+                    await route.abort('failed')
+
+                await page.route(pattern, abort)
+                await self.open(page, '&rundown_id=B')
+                await expect(page.locator('#guideNext')).to_have_text('重新加载节目单')
+                body = await page.locator('#directorGuide').inner_text()
+                self.assertIn('指定节目单未加载', body)
+                self.assertNotIn('会议A开场', body)
+                self.assertNotIn('会议A台词', body)
+                self.assertEqual(self.writes(), [])
+                self.assertEqual(self.backend.start_posts, [])
+                self.assertEqual([c for c in self.commands() if c.get('action') == 'lease_acquire'], [])
+                self.assertEqual(await page.evaluate("localStorage.getItem('kunyu.last-rundown.v1')"), 'A')
+                await page.unroute(pattern, abort)
+                await page.locator('#guideNext').click()
+                await expect(page.locator('#guideTitle')).to_have_text('会议B开场')
+                self.assertEqual(self.writes(), [])
+                self.assertEqual(self.errors, [])
+                await ctx.close()
+
+    async def test_slow_explicit_B_stays_loading_and_live_C_wins_late_response(self):
+        # Slow B load must not flash old A or a ready button while verifying.
+        self.reset_backend()
+        self.seed('A', PLAN_A)
+        self.seed('B', PLAN_B)
+        self.plan_delays['B'] = 1.2
+        ctx, page = await self.new_page()
+        await page.goto(self.base + '/index.html', wait_until='domcontentloaded')
+        await self.seed_old_cache(page)
+        await self.open(page, '&rundown_id=B')
+        await expect(page.locator('#guideTitle')).to_have_text('正在加载指定节目单…')
+        self.assertTrue(await page.locator('#guideNext').is_disabled())
+        body = await page.locator('#directorGuide').inner_text()
+        self.assertNotIn('会议A开场', body)
+        self.assertNotIn('会议A台词', body)
+        await expect(page.locator('#guideTitle')).to_have_text('会议B开场')
+        await expect(page.locator('#guideNext')).to_be_enabled()
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.errors, [])
+        await ctx.close()
+        # Live C authority wins even when the slow explicit-B response arrives later.
+        self.reset_backend()
+        self.seed('A', PLAN_A)
+        self.seed('B', PLAN_B)
+        self.make_live('C')
+        self.plan_delays['B'] = 1.2
+        ctx, page = await self.new_page()
+        await page.goto(self.base + '/index.html', wait_until='domcontentloaded')
+        await self.seed_old_cache(page)
+        await self.open(page, '&rundown_id=B')
+        await expect(page.locator('#guideTitle')).to_have_text('正在加载指定节目单…')
+        await expect(page.locator('#guideTitle')).to_have_text('会议C进行中开场', timeout=5000)
+        await expect(page.locator('#guideNext')).to_have_text('接管当前会议')
+        body = await page.locator('#directorGuide').inner_text()
+        self.assertNotIn('会议B开场', body)
+        self.assertNotIn('会议A开场', body)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.backend.start_posts, [])
+        self.assertEqual([c for c in self.commands() if c.get('action') == 'lease_acquire'], [])
+        self.assertEqual(self.errors, [])
+        await ctx.close()
+
     async def test_invalid_duplicate_and_conflicting_params_are_rejected(self):
         queries = [
             '&rundown_id=bad/id',
@@ -303,43 +383,48 @@ class ExplicitRundownBrowser(unittest.IsolatedAsyncioTestCase):
 
     async def test_cross_session_old_writable_lease_cannot_send_commands(self):
         for width in (1440, 390):
-            with self.subTest(width=width):
-                self.reset_backend()
-                self.seed('A', PLAN_A)
-                self.seed('B', PLAN_B)
-                self.make_live('C')
-                self.hold_lease()
-                ctx, page = await self.new_page(width, 900)
-                await ctx.add_init_script("""(() => {
-                  if (window !== top) return;
-                  sessionStorage.setItem('kunyu_show_actor_v1', 'old-actor');
-                  sessionStorage.setItem('kunyu_console_tab_control_v2', JSON.stringify(
-                    {id: 'old-lease', actor: 'old-actor', run: 'run-old-lease', session: 'C'}));
-                  localStorage.setItem('kunyu.last-rundown.v1', 'A');
-                })()""")
-                # Same-origin navigation lets the client try to restore the old lease.
-                await page.goto(self.base + '/index.html', wait_until='domcontentloaded')
-                await page.evaluate(
-                    "url => location.assign(url)",
-                    self.base + '/console-next.html?rehearsal=1&remote=1&rundown_id=B')
-                await expect(page.locator('#guideTitle')).to_have_text('会议C进行中开场')
-                await expect(page.locator('#guideNext')).to_have_text('接管当前会议')
-                for selector in ('#guideCaptions', '#guideInterrupt', '#guideAdvanced'):
-                    self.assertTrue(await page.locator(selector).is_disabled(), selector)
-                # Attempt clicks the way an operator might; nothing reaches the server.
-                await page.locator('#guideCaptions').dispatch_event('click')
-                await page.locator('#guideInterrupt').dispatch_event('click')
-                await page.locator('#guideAdvanced').dispatch_event('click')
-                await page.wait_for_timeout(400)
-                paths = [(e['method'], e['path']) for e in self.backend.exchanges
-                         if e['method'] == 'POST']
-                self.assertNotIn('/api/host/speak', [p for _, p in paths])
-                self.assertNotIn('/api/host/interrupt', [p for _, p in paths])
-                self.assertEqual([c for c in self.commands() if c.get('action') in
-                                  ('captions_set', 'say_text', 'lease_acquire')], [])
-                self.assertEqual(self.writes(), [])
-                self.assertEqual(self.errors, [])
-                await ctx.close()
+            for query, lease_session in (('&rundown_id=B', 'C'), ('&session=B', 'B')):
+                with self.subTest(width=width, query=query):
+                    self.reset_backend()
+                    self.seed('A', PLAN_A)
+                    self.seed('B', PLAN_B)
+                    self.make_live('C')
+                    self.hold_lease()
+                    ctx, page = await self.new_page(width, 900)
+                    await ctx.add_init_script(f"""(() => {{
+                      if (window !== top) return;
+                      sessionStorage.setItem('kunyu_show_actor_v1', 'old-actor');
+                      sessionStorage.setItem('kunyu_console_tab_control_v2', JSON.stringify(
+                        {{id: 'old-lease', actor: 'old-actor', run: 'run-old-lease', session: {json.dumps(lease_session)}}}));
+                      localStorage.setItem('kunyu.last-rundown.v1', 'A');
+                    }})()""")
+                    # Same-origin navigation lets the client try to restore the old lease.
+                    await page.goto(self.base + '/index.html', wait_until='domcontentloaded')
+                    await page.evaluate(
+                        "url => location.assign(url)",
+                        self.base + '/console-next.html?rehearsal=1&remote=1' + query)
+                    await expect(page.locator('#guideTitle')).to_have_text('会议C进行中开场')
+                    await expect(page.locator('#guideNext')).to_have_text('接管当前会议')
+                    if query == '&session=B':
+                        # The old B lease is actually restored and still writable,
+                        # yet explicit live-conflict must keep show commands disabled.
+                        await page.wait_for_function('KunyuRehearsal.status().writable === true', timeout=4000)
+                    for selector in ('#guideCaptions', '#guideInterrupt', '#guideAdvanced'):
+                        self.assertTrue(await page.locator(selector).is_disabled(), selector)
+                    # Attempt clicks the way an operator might; nothing reaches the server.
+                    await page.locator('#guideCaptions').dispatch_event('click')
+                    await page.locator('#guideInterrupt').dispatch_event('click')
+                    await page.locator('#guideAdvanced').dispatch_event('click')
+                    await page.wait_for_timeout(400)
+                    paths = [(e['method'], e['path']) for e in self.backend.exchanges
+                             if e['method'] == 'POST']
+                    self.assertNotIn('/api/host/speak', [p for _, p in paths])
+                    self.assertNotIn('/api/host/interrupt', [p for _, p in paths])
+                    self.assertEqual([c for c in self.commands() if c.get('action') in
+                                      ('captions_set', 'say_text', 'lease_acquire')], [])
+                    self.assertEqual(self.writes(), [])
+                    self.assertEqual(self.errors, [])
+                    await ctx.close()
 
     async def test_late_live_meeting_overrides_loaded_explicit_B(self):
         self.reset_backend()
