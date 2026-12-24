@@ -284,6 +284,11 @@ class StageBridge:
         # 标签页刷新可接管自己，其他标签页在现役页面关闭前只能待命，避免
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
         self.stage_owner: Optional[str] = None
+        # Director-Session binding: a stage page announces its rundown_id on the
+        # WS query. With an active director lease, only that plan may own the
+        # single stage slot; stale tabs from other sessions are rejected or
+        # evicted instead of competing with the current meeting.
+        self.stage_plan: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
         self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None, rundown)
         self._graphic_probe = None  # (primary socket, exact revision, nonce, future)
@@ -375,13 +380,34 @@ class StageBridge:
         await self._release_media_hold(hold)
 
     async def attach(self, ws: web.WebSocketResponse, page: Optional[str] = None,
-                     owner: Optional[str] = None, visible: Optional[bool] = None) -> Any:
+                     owner: Optional[str] = None, visible: Optional[bool] = None,
+                     plan: Optional[str] = None) -> Any:
         """注册舞台页；返回是否成为主舞台（成功为带密钥快照的 StageAttachment）。"""
         async with self._attach_lock:
-            return await self._attach_locked(ws, page=page, owner=owner, visible=visible)
+            return await self._attach_locked(ws, page=page, owner=owner, visible=visible, plan=plan)
+
+    async def reconcile_stage_plan(self) -> None:
+        """Evict a stage whose plan no longer matches the active director lease."""
+        lease = self.state.active_lease() or {}
+        wanted = str(lease.get("rundown_id") or "").strip()[:128] or None
+        if not wanted:
+            return
+        async with self._attach_lock:
+            ws = self.stage_ws
+            if ws is None or ws.closed or self.stage_plan == wanted:
+                return
+            self._fail_pending("舞台场次已切换")
+            logger.info("[SHOW] stage evicted by director plan=%s (previous plan=%s owner=%s)",
+                        wanted, self.stage_plan or "-", self.stage_owner or "-")
+            try:
+                await ws.close(code=4009, message=b"stage session changed")
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] close stale-plan stage ws failed", exc_info=True)
+            await self._detach_locked(ws, broadcast=True)
 
     async def _attach_locked(self, ws: web.WebSocketResponse, page: Optional[str] = None,
-                             owner: Optional[str] = None, visible: Optional[bool] = None) -> Any:
+                             owner: Optional[str] = None, visible: Optional[bool] = None,
+                             plan: Optional[str] = None) -> Any:
         """注册舞台页；返回是否成为主舞台。
 
         规则（同一时间只有一个可执行舞台）：
@@ -397,6 +423,15 @@ class StageBridge:
         - 没有 owner 的旧客户端：保持原来的“后到先得”行为。
         """
         owner = (owner or "").strip()[:64] or None
+        plan = (str(plan).strip()[:128] or None) if plan is not None else None
+        lease = self.state.active_lease() or {}
+        lease_plan = str(lease.get("rundown_id") or "").strip()[:128] or None
+        if lease_plan and plan != lease_plan:
+            # A stale screen from an older/other session must never own or
+            # steal the stage slot while a director is bound to this plan.
+            self._log_reject("stage rejected owner=%s page=%s plan=%s (director plan=%s)",
+                             owner, page, plan or "-", lease_plan)
+            return False
         old = self.stage_ws
         hold = self._media_hold
         if (hold and owner != hold["owner"] and self.media_viewer is hold["peer"]
@@ -412,6 +447,8 @@ class StageBridge:
             # A viewport describes layout, not ownership or playback. Silence
             # of JS heartbeats alone is likewise inconclusive while the same
             # proven programme is still delivering fresh HTTPS video bytes.
+            lease_stage_change = bool(lease_plan and plan == lease_plan and
+                                      self.stage_plan and self.stage_plan != lease_plan)
             if not owner or owner != old_owner:
                 sid = self.state.presented_stage_sid()
                 peer = self.media_viewer
@@ -423,12 +460,17 @@ class StageBridge:
                 # 无 owner 的旧页拿不到媒体 key，不能用可见性例外挤掉仍在出画的具名页。
                 can_replace_blind = (visible is True and (owner is not None or old_owner is None)
                                      and (self.state.stage_viewport_zero() or self.state.stage_viewport_hidden()))
-                if (sid and not can_replace_blind
+                can_replace_plan = bool(lease_stage_change and visible is True)
+                if (sid and not can_replace_blind and not can_replace_plan
                         and (not stale or (peer is not None and peer.recent_video_for(sid)))):
                     self._log_reject("stage rejected owner=%s page=%s (current programme active)",
                                      owner, page)
                     return False
-            if stale:
+            if lease_stage_change and visible is True:
+                logger.info("[SHOW] stage takeover from stale plan owner=%s page=%s "
+                            "(incumbent owner=%s stage plan=%s director plan=%s)",
+                            owner, page, old_owner, self.stage_plan, plan)
+            elif stale:
                 # 现役页只剩一条 WS、心跳早停了：再留着它，其他页面永远只能
                 # 待命（2026-12-10 大屏机器掉线，WS 半开不关）。接管它。
                 logger.info("[SHOW] stage takeover from stale incumbent owner=%s page=%s "
@@ -481,6 +523,7 @@ class StageBridge:
         self.stage_ws = ws
         self.stage_audio.rotate(online=True)
         self.stage_owner = owner
+        self.stage_plan = plan
         # 换了现役页就换了视口上报来源：旧页的不可呈现计时必须清，否则新页
         # 一上来就继承上一页的超时，会在宽限期外被误判（2026-12-10 生产里
         # 零尺寸页被 4009 后同一页面重连，计时若不清会来回踢）。
@@ -504,6 +547,7 @@ class StageBridge:
             old_hold = self._media_hold
             self.stage_ws = None
             self.stage_owner = None
+            self.stage_plan = None
             self.state.set_stage_online(False)
             self._fail_pending("舞台页已断开")
             if not held and old_peer is not None:
@@ -1617,6 +1661,8 @@ async def show_command_post(request: web.Request) -> web.Response:
     if session:
         await meeting_session.capture_program(session, result)
     response = _no_store({"code": 0, "data": result})
+    if action in ("lease_acquire", "lease_takeover", "lease_renew", "lease_release"):
+        await bridge.reconcile_stage_plan()
     if prior is not None:
         director_resume_routes.observe(request, response, state, prior, payload, result, configured=_env_token)
     return response
@@ -1818,7 +1864,8 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
     visible_param = str(request.query.get("visible") or "").strip().lower()
     visible = True if visible_param in {"1", "true", "yes"} else (
         False if visible_param in {"0", "false", "no"} else None)
-    attached = await bridge.attach(ws, page=page, owner=owner, visible=visible)
+    plan = str(request.query.get("plan") or "").strip()[:128] or None
+    attached = await bridge.attach(ws, page=page, owner=owner, visible=visible, plan=plan)
     if not attached:
         await ws.send_json({"type": "error",
                             "message": "另一个舞台页正在控制；本页进入待命"})

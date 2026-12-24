@@ -2680,12 +2680,15 @@ class ShowState:
                         "租约已被 %s 持有" % current.get("actor"), 409, "lease_held",
                         data={"revision": self._revision, "state": self.snapshot(now),
                               "lease": current})
+                plan = self._lease_plan_arg(args)
                 if current:
                     current["expires_at"] = now + int(ttl * 1000)
                     current["heartbeat_at"] = now
+                    if plan:
+                        current["rundown_id"] = plan
                     self._lease = current
                 else:
-                    self._lease = self._new_lease(actor, now, ttl)
+                    self._lease = self._new_lease(actor, now, ttl, rundown_id=plan)
                 self._updated_at = now
                 extra["lease_id"] = self._lease["id"]
 
@@ -2700,7 +2703,8 @@ class ShowState:
                         "编导租约已变化，请重新确认", 409, "lease_changed",
                         data={"revision": self._revision, "state": self.snapshot(now)})
                 ttl = self._lease_ttl(args.get("ttl_sec"))
-                self._lease = self._new_lease(actor, now, ttl)
+                self._lease = self._new_lease(actor, now, ttl,
+                                              rundown_id=self._lease_plan_arg(args))
                 self._updated_at = now
                 extra["lease_id"] = self._lease["id"]
                 extra["previous_actor"] = current["actor"]
@@ -2711,6 +2715,9 @@ class ShowState:
                 ttl = self._lease_ttl(args.get("ttl_sec"))
                 lease["expires_at"] = now + int(ttl * 1000)
                 lease["heartbeat_at"] = now
+                plan = self._lease_plan_arg(args)
+                if plan:
+                    lease["rundown_id"] = plan
                 self._lease = lease
                 self._updated_at = now
                 extra["lease_id"] = lease["id"]
@@ -3427,13 +3434,27 @@ class ShowState:
         return result
 
     @staticmethod
-    def _new_lease(actor: str, now: int, ttl: float) -> Dict[str, Any]:
-        return {
+    def _lease_plan_arg(args: Any) -> Optional[str]:
+        raw = args.get("rundown_id") if isinstance(args, dict) else None
+        if not isinstance(raw, str):
+            return None
+        value = raw.strip()[:128]
+        if not value or not value.isascii() or any(ch.isspace() for ch in value):
+            return None
+        return value
+
+    @staticmethod
+    def _new_lease(actor: str, now: int, ttl: float,
+                   rundown_id: Optional[str] = None) -> Dict[str, Any]:
+        lease = {
             "id": "lease-" + uuid.uuid4().hex[:16],
             "actor": actor,
             "expires_at": now + int(ttl * 1000),
             "heartbeat_at": now,
         }
+        if rundown_id:
+            lease["rundown_id"] = rundown_id
+        return lease
 
     @staticmethod
     def _lease_ttl(value: Any) -> float:

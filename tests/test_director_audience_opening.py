@@ -563,17 +563,24 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await self.show.click('#guideNext','预览：季度回顾')
         await expect(self.page.locator('#guideTitle')).to_have_text('季度回顾')
         self.assertEqual(calls,['开场致辞串词']);self.assertEqual(self.show.writes,[]);self.assertEqual(len(self.show.context.pages),1)
-    async def test_named_other_plan_not_navigated(self):
+    async def test_named_other_plan_window_not_navigated_and_new_plan_opens(self):
         await self.page.evaluate("""()=>{
           const b=document.createElement('button');b.id='qaOther';b.textContent='测试：他场';
           b.style='position:fixed;top:0;left:0;z-index:999999';document.body.append(b);
           b.onclick=()=>window.open('./index.html?show_control=1&rundown_id=other','kunyu-flow-stage');
         }""")
         async with self.show.context.expect_page() as obj:await self.page.locator('#qaOther').click()
-        p=await obj.value;await p.wait_for_load_state();url=p.url
-        await self.page.bring_to_front();await self.show.click('#guideNext')
-        await expect(self.page.locator('#guideStatus')).to_contain_text('未覆盖')
-        self.assertEqual(p.url,url);self.assertEqual(self.show.writes,[])
+        old=await obj.value;await old.wait_for_load_state();old_url=old.url
+        await self.page.bring_to_front()
+        async with self.show.context.expect_page() as fresh:
+            await self.show.click('#guideNext')
+        p=await fresh.value;await p.wait_for_load_state()
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(old.url,old_url)
+        self.assertNotEqual(p.url,old_url)
+        self.assertIn('show_control=1',p.url)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.show.allow_opening.set()
     async def test_legacy_receiver_can_reopen_without_overwriting(self):
         async def legacy(route):
             await route.fulfill(content_type='text/html', body='<title>旧版大屏（隔离测试）</title>')

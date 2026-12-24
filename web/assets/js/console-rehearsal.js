@@ -644,6 +644,18 @@
         return remaining !== null && remaining <= leaseTtlSec() * 1000 - interval;
     }
 
+    function currentPlan() {
+        try {
+            const plan = window.__kunyuStageTarget?.() ||
+                new URLSearchParams(location.search).get('session') || '';
+            return String(plan).trim().slice(0, 128);
+        } catch (_) { return ''; }
+    }
+    function leaseArgs(extra = {}) {
+        const plan = currentPlan();
+        return plan ? { ...extra, rundown_id: plan } : { ...extra };
+    }
+
     function renewLease(onlyShort = false) {
         // A background director still owns the room while a meeting is
         // running. Never acquire or resume here. Before a meeting starts
@@ -654,12 +666,12 @@
         if (document.hidden && !meetingRunning()) return false;
         if (!renewDue(onlyShort)) return false;
         lastRenewAt = Date.now();
-        command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
+        command('lease_renew', leaseArgs({ttl_sec: leaseTtlSec()})).catch(() => {});
         return true;
     }
 
     function acquire() {
-        return command('lease_acquire', {ttl_sec: leaseTtlSec()});
+        return command('lease_acquire', leaseArgs({ttl_sec: leaseTtlSec()}));
     }
 
     function release() {
@@ -670,7 +682,7 @@
     function takeover() {
         const current = state?.lease?.id;
         if (!current) return acquire();
-        return command('lease_takeover', {expected_lease_id: current, ttl_sec: leaseTtlSec()});
+        return command('lease_takeover', leaseArgs({expected_lease_id: current, ttl_sec: leaseTtlSec()}));
     }
 
     // 节目级设置（形象/音色）不是 ShowState 命令，走各自接口；错误信息原样带回页面。
@@ -815,7 +827,7 @@
             refresh().then(() => {
                 if (document.hidden || !status().writable || pending) return;
                 lastRenewAt = Date.now();
-                command('lease_renew', {ttl_sec: leaseTtlSec()}).catch(() => {});
+                command('lease_renew', leaseArgs({ttl_sec: leaseTtlSec()})).catch(() => {});
             }).catch(() => {});
         });
         window.addEventListener('pagehide', (event) => {

@@ -828,6 +828,48 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bridge.stage_owner, "pg-a")
         self.assertFalse(ws1.closed)
 
+    async def test_stage_plan_bound_to_director_lease(self):
+        # Lease begins without plan, then renews with the console's rundown id.
+        lease = await self._acquire()
+        ws_old = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-old&visible=1&plan=mtg-other",
+            headers=STAGE_WS_HEADERS)
+        self._websockets.append(ws_old)
+        self.assertEqual((await ws_old.receive_json(timeout=2))["type"], "hello")
+        self.assertEqual(self.bridge.stage_owner, "pg-old")
+        rev = self.state.snapshot()["revision"]
+        resp, body = await self._post("lease_renew", {"ttl_sec": 15, "rundown_id": "mtg-current"},
+                                      lease=lease, revision=rev)
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(body["data"]["state"]["lease"].get("rundown_id"), "mtg-current")
+        close = await ws_old.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        await asyncio.sleep(0.05)
+        # The stale plan cannot reconnect while the director is bound to current.
+        stale = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-old&visible=1&plan=mtg-other",
+            headers=STAGE_WS_HEADERS)
+        self._websockets.append(stale)
+        self.assertEqual((await stale.receive_json(timeout=2))["type"], "error")
+        # Current plan takes the stage.
+        ws_new = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-new&visible=1&plan=mtg-current",
+            headers=STAGE_WS_HEADERS)
+        self._websockets.append(ws_new)
+        self.assertEqual((await ws_new.receive_json(timeout=2))["type"], "hello")
+        self.assertEqual(self.bridge.stage_owner, "pg-new")
+        self.assertEqual(self.bridge.stage_plan, "mtg-current")
+        # Taking over for a new session evicts the old-plan screen immediately.
+        resp, body = await self._post("lease_takeover", {
+            "expected_lease_id": lease, "ttl_sec": 15, "rundown_id": "mtg-next"},
+            actor="director-next")
+        self.assertEqual(resp.status, 200, body)
+        close = await ws_new.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        self.assertEqual(self.bridge.stage_plan, None)
+
     async def test_hidden_incumbent_with_live_media_yields_to_visible_page(self):
         ws1 = await self._stage(owner="pg-a")
         await asyncio.sleep(0.05)

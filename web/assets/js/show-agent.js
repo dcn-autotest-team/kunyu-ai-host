@@ -499,6 +499,8 @@
             + '&page=index'
             + '&owner=' + encodeURIComponent(stageOwnerId())
             + '&visible=' + (document.visibilityState === 'hidden' ? '0' : '1');
+        const plan = params.get('rundown_id') || params.get('rundown') || '';
+        if (plan) url += '&plan=' + encodeURIComponent(plan);
         if (token) url += '&token=' + encodeURIComponent(token);
         return url;
     }

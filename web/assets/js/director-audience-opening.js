@@ -3,10 +3,23 @@
   'use strict';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const validView=v=>Number.isFinite(v?.width)&&v.width>0&&Number.isFinite(v?.height)&&v.height>0;
+  function samePlan(win,target,plan){
+    try{return matches(win,target,plan)}catch(_){return false}
+  }
+  function freshName(base,plan){
+    const key=String(plan||'stage').replace(/[^A-Za-z0-9_-]/g,'').slice(-24);
+    return base+'-'+key;
+  }
   function take(href,plan,existing=null,features='',name='kunyu-flow-stage'){
     const target=new URL(href,location.href);
     if(target.origin!==location.origin||!target.pathname.endsWith('/index.html'))throw Error('大屏入口不正确，未开会。');
     let win=existing;
+    if(win && !samePlan(win,target,plan)){
+      // Never navigate a window that belongs to another plan; open a fresh
+      // window for this session instead of dead-ending the operator.
+      win=null;
+      name=freshName(name,plan);
+    }
     if(!win){
       // 同一标签从首页/观众页跳进编导台时，window.name 可能仍是 kunyu-flow-stage；
       // 此时按名字 window.open 会命中当前编导台窗口本身，先把名字让出来再开大屏。
@@ -17,6 +30,16 @@
         win=features?window.open('',name,features):window.open('',name);
       }
       if(win===window)throw Error('大屏窗口名冲突，请刷新编导台后再点一次。');
+      let occupied=false;
+      try{
+        const at=win.location.href;
+        occupied=!!at&&at!=='about:blank'&&!matches(win,target,plan);
+      }catch(_){/* cross-origin cannot be safely reused */}
+      if(occupied){
+        const alt=freshName(name,plan);
+        win=features?window.open('',alt,features):window.open('',alt);
+        if(!win||win.closed)throw Error('浏览器拦住了大屏。允许本站弹窗后再点开始。');
+      }
     }
     if(!win||win.closed)throw Error('浏览器拦住了大屏。允许本站弹窗后再点开始。');
     try{
