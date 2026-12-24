@@ -2974,7 +2974,7 @@ function saveGuideCueScript(cueId,content){
 }
 /* 会议进行中修改当前环节台词：只更新本场节目单（走 meeting-session 版本 CAS），
  * 不重播当前环节；下一次「下一步」使用更新后的台词。 */
-async function saveGuideCueScriptLive(cueId,content){
+async function saveGuideCueScriptLive(cueId,content,guard){
  if(typeof cueId!=='string'||!cueId||typeof content!=='string')
    return {ok:false,message:'台词内容无效。'};
  if(document.body.dataset.guide!=='live'||!window.KunyuRehearsal?.state?.meeting?.running)
@@ -2982,6 +2982,8 @@ async function saveGuideCueScriptLive(cueId,content){
  const api=window.KunyuDirectorMeetingReturn;
  if(typeof api?.edit!=='function'||typeof api.accepted!=='function')
    return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+ const allowed=()=>{try{return typeof guard!=='function'||guard()===true;}catch(_){return false;}};
+ if(!allowed())return {ok:false,message:'会议或环节已变化，未保存。'};
  if(typeof api.prepareSave==='function'){
    let ready=false;
    try{ready=await api.prepareSave();}catch(_){ready=false;}
@@ -2992,6 +2994,7 @@ async function saveGuideCueScriptLive(cueId,content){
      const detail=typeof api.prepareMessage==='function'?String(api.prepareMessage()||''):'';
      return {ok:false,message:detail||'节目单尚未同步，请稍后再试。'};
    }
+   if(!allowed())return {ok:false,message:'会议或环节已变化，未保存。'};
  }
  const index=cues.findIndex(c=>c.id===cueId);
  if(index<0)return {ok:false,message:'当前环节已变化，请重新选择后再保存。'};
@@ -3004,6 +3007,7 @@ async function saveGuideCueScriptLive(cueId,content){
  }
  if(!api?.runBinding?.())
    return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+ if(!allowed())return {ok:false,message:'会议或环节已变化，未保存。'};
  const previous=cues[index];
  api.edit();
  cues[index]=nextCue;
@@ -5451,5 +5455,5 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;existing_stage=20261223"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;merge=20261223&amp;edit_guard=20261223&amp;live_audio_soft=20261223&amp;ai_styles=20261223&amp;ai_empty=20261223&amp;plain_copy=20261223&amp;simple_visual=20261223&amp;line_warm=1&amp;simple_tools=20261223&amp;interrupt_input=20261223&amp;interrupt_choices=20261223&amp;interrupt_ai=20261223&amp;stage_entry=20261224"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;merge=20261223&amp;edit_guard=20261223&amp;live_audio_soft=20261223&amp;ai_styles=20261223&amp;ai_empty=20261223&amp;plain_copy=20261223&amp;simple_visual=20261223&amp;line_warm=1&amp;simple_tools=20261223&amp;interrupt_input=20261223&amp;interrupt_choices=20261223&amp;interrupt_ai=20261223&amp;stage_entry=20261224&amp;opening_guard=20261224&amp;next_guard=20261224"></script>
 </body></html>

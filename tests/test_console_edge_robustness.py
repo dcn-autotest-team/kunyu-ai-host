@@ -505,6 +505,86 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         await expect(page.locator('#guideNextDialog')).to_be_hidden()
         self.assertEqual(errors, [])
 
+    async def test_stale_next_dialog_cannot_save_or_advance_a_new_meeting_with_same_template(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('旧会议改写台词')
+        plan = self.backend.plans['demo-session']['plan']
+        # 另一编导结束本场后以同一模板开新会议；本页仍持原租约且可写，旧弹窗还在。
+        self.backend.meeting_key = 'demo-meeting-b'
+        self.backend.instance_id = 'demo-instance-b'
+        self.backend.plan_version = 2
+        self.backend.agenda = self.backend.start_agenda(plan)
+        self.backend.current = 0
+        self.backend.rev += 1
+        await page.evaluate("""Promise.all([
+          KunyuRehearsal.freshState(),
+          KunyuDirectorMeetingReturn.refresh(true),
+          agendaBoard.refresh(),
+        ])""")
+        # The sync close may already retire the dialog; if it is still open the
+        # old confirmation must still be rejected by identity revalidation.
+        if await page.locator('#guideNextDialog').evaluate('d => d.open'):
+            await page.locator('#guideNextConfirm').click()
+        await page.wait_for_timeout(1200)
+        self.assertEqual(
+            (len(self.faults.saves), len(self.backend.advance_posts), self.backend.current),
+            (0, 0, 0),
+            f"saves={self.faults.saves} advance={self.backend.advance_posts}")
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '季度回顾串词')
+        self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_stale_next_dialog_rechecks_meeting_identity_before_confirm(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('旧会议改写台词')
+        # Meeting identity changes while the dialog is still open and sync has
+        # not retired it yet; the old confirmation must not touch the new meeting.
+        self.backend.instance_id = 'demo-instance-b'
+        self.backend.rev += 1
+        await page.evaluate('KunyuRehearsal.freshState()')
+        self.assertTrue(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        await page.locator('#guideNextConfirm').click()
+        await page.wait_for_timeout(1200)
+        self.assertEqual(
+            (len(self.faults.saves), len(self.backend.advance_posts), self.backend.current),
+            (0, 0, 0),
+            f"saves={self.faults.saves} advance={self.backend.advance_posts}")
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '季度回顾串词')
+        self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        await expect(page.locator('#guideStatus')).to_contain_text('会议或环节已变化')
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_live_next_dialog_closes_when_meeting_ends(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        self.backend.done = True
+        self.backend.live = False
+        await page.evaluate("""Promise.all([
+          KunyuRehearsal.freshState(),
+          agendaBoard.refresh(),
+        ])""")
+        await expect(page.locator('#guideNextDialog')).to_be_hidden()
+        self.assertEqual(await page.locator('dialog[open]').count(), 0)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_live_next_dialog_closes_when_lease_is_lost(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        self.backend.lease = {**self.backend.lease, 'id': 'other-lease', 'actor': 'other-actor'}
+        await page.evaluate("""Promise.all([
+          KunyuRehearsal.freshState(),
+          agendaBoard.refresh(),
+        ])""")
+        await expect(page.locator('#guideNextDialog')).to_be_hidden()
+        self.assertEqual(await page.locator('dialog[open]').count(), 0)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
     async def test_home_start_dialog_races(self):
         ctx = await self.context()
         page = await ctx.new_page()
