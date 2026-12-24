@@ -2,7 +2,7 @@
 
 覆盖用户验收的五点：
 1. 大屏固定深色微光底、视频 100% 铺满视口（不再白底包黑框/上下黑边）；
-2. 字幕条放大到 58vw 起、磨砂玻璃、去掉警示红竖条，说话人改前缀胶囊；
+2. 字幕条收窄为飞书式贴底半透明卡片（随内容收窄、小字号、无胶囊），底栏主标题显示「小泰」；
 3. 退出按钮默认隐形、鼠标移动淡入；底栏只留主标题 + 一行副标题；徽标轻量化；
 4. 茶歇等过渡环节联动编导台同一份 /api/host/status 计时显示倒计时；
 5. 日期/时间空格与等宽数字。
@@ -174,6 +174,8 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
                 capBackdrop: cs.backdropFilter || cs.webkitBackdropFilter,
                 speakerText: speaker ? speaker.textContent : '',
                 speakerRadius: speaker ? getComputedStyle(speaker).borderRadius : '',
+                speakerBg: speaker ? getComputedStyle(speaker).backgroundColor : '',
+                title: big.querySelector('.bigscreen-title')?.textContent || '',
                 badgeState: badge.dataset.state,
                 badgeBg: getComputedStyle(badge).backgroundColor,
                 dotAnim: getComputedStyle(dot).animationName,
@@ -189,14 +191,18 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["emptyBg"], "rgb(5, 5, 6)")
         self.assertEqual(info["videoFit"], "cover")
         self.assertTrue(info["videoFull"])
-        # 2. 字幕条放大、磨砂玻璃、无警示红条、说话人前缀胶囊。
+        # 2. 字幕条随内容收窄、字号收敛到飞书式会议字幕，说话人改轻前缀（无胶囊）。
         self.assertEqual(info["capDisplay"], "grid")
-        self.assertGreaterEqual(info["capWidth"], 1440 * 0.56)
-        self.assertGreaterEqual(info["capFont"], 24)
-        self.assertEqual(info["capBorderLeft"], 0)
-        self.assertIn("blur(18px)", info["capBackdrop"])
+        self.assertGreater(info["capWidth"], 200)
+        self.assertLess(info["capWidth"], 1440 * 0.5)
+        self.assertLessEqual(info["capFont"], 24)
+        self.assertGreaterEqual(info["capFont"], 12)
+        self.assertEqual(info["capBorderLeft"], 1)
+        self.assertIn("blur(12px)", info["capBackdrop"])
         self.assertEqual(info["speakerText"], "小泰")
-        self.assertIn("999px", info["speakerRadius"])
+        self.assertEqual(info["speakerRadius"], "0px")
+        self.assertEqual(info["speakerBg"], "rgba(0, 0, 0, 0)")
+        self.assertEqual(info["title"], "小泰")
         # 3/4/5. 徽标轻量呼吸点、底栏精简、日期空格、茶歇倒计时。
         self.assertEqual(info["badgeState"], "live")
         self.assertEqual(info["dotAnim"], "bigscreen-live-pulse")
@@ -205,6 +211,19 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(info["date"], r"^\d{2}/\d{2} 周[一二三四五六日]$")
         self.assertTrue(info["hasEnglishEyebrow"] is False)
         self.assertIn("茶歇倒计时", info["breakText"])
+        light = await page.evaluate("""() => {
+            localStorage.setItem('kunyu_caption_theme_v1', 'light');
+            applyCaptionSettings();
+            const cap = document.getElementById('bigscreenCaption');
+            return {
+                bg: getComputedStyle(cap).backgroundColor,
+                color: getComputedStyle(cap).color,
+                speaker: getComputedStyle(cap.querySelector('.bc-speaker')).color,
+            };
+        }""")
+        self.assertEqual(light["bg"], "rgba(255, 255, 255, 0.94)")
+        self.assertEqual(light["color"], "rgb(31, 35, 41)")
+        self.assertEqual(light["speaker"], "rgb(100, 106, 115)")
 
     async def test_exit_fades_when_idle_and_returns_on_pointer_move(self):
         page = self.page

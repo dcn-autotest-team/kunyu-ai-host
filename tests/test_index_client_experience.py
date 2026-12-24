@@ -165,8 +165,8 @@ class IndexBigscreenBrandingTest(unittest.TestCase):
         # 2026-12-24：大屏底栏精简为主标题 + 一行副标题，英文眉标不再重复堆叠。
         self.assertNotIn("KUNYU · AI HOST ON KUTAI COMPUTE", block)
         self.assertNotIn("KUNVOICE · AI MEETING HOST", block)
-        # 标题保持主页口径，不动现有文案
-        self.assertIn("鲲语 · AI 会议主持", block)
+        # 2026-12-24：左下角主标题改为主持人名「小泰」。
+        self.assertIn('<div class="bigscreen-title">小泰</div>', block)
 
         for element_id in (
             "bigscreen",

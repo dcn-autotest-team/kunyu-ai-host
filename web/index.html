@@ -1634,49 +1634,44 @@
             position: absolute; z-index: 3; right: clamp(14px, 2.4vw, 40px);
             bottom: clamp(104px, 13vh, 156px);
         }
+        /* 飞书式会议字幕：贴底、随内容收窄、深色半透明底 + 白字，说话人做轻前缀，
+           不铺满 58vw，也不再用大圆角胶囊压在画面上。 */
         .bigscreen-caption {
-            position: absolute; left: 50%; bottom: clamp(118px, 14vh, 176px);
+            position: absolute; left: 50%; bottom: clamp(92px, 11vh, 132px);
             transform: translateX(-50%);
-            width: max-content; min-width: min(58vw, 62em); max-width: min(68vw, 62em);
+            width: fit-content; min-width: 0; max-width: min(62vw, 52em);
             box-sizing: border-box; display: none; white-space: pre-line; z-index: 2;
-            padding: clamp(14px, 1.5vw, 24px) clamp(20px, 2.2vw, 36px);
-            border: 1px solid rgba(255, 255, 255, .16); border-left: 0;
-            border-radius: 22px;
-            background: linear-gradient(180deg, rgba(255, 255, 255, .13) 0%,
-                                        rgba(10, 12, 17, .58) 22%,
-                                        rgba(8, 10, 14, .70) 100%);
-            -webkit-backdrop-filter: blur(18px) saturate(1.22);
-            backdrop-filter: blur(18px) saturate(1.22);
-            box-shadow: 0 1px 0 rgba(255, 255, 255, .24) inset,
-                        0 0 0 1px rgba(0, 0, 0, .18) inset,
-                        0 30px 80px -34px rgba(0, 0, 0, .82);
-            color: #FFFFFF;
-            font-size: clamp(17px, 1.85vw, 40px);
-            line-height: 1.42; align-items: baseline; gap: .6em;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+            padding: clamp(8px, .72vw, 14px) clamp(14px, 1.35vw, 24px);
+            border: 1px solid rgba(255, 255, 255, .12);
+            border-radius: 12px;
+            background: rgba(20, 22, 26, .78);
+            -webkit-backdrop-filter: blur(12px) saturate(1.08);
+            backdrop-filter: blur(12px) saturate(1.08);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+            color: #F2F3F5;
+            font-size: clamp(15px, 1.4vw, 28px);
+            line-height: 1.5; align-items: baseline; gap: .25em;
+            text-shadow: 0 1px 1px rgba(0, 0, 0, .22);
         }
         .bigscreen-caption.show { display: grid; grid-template-columns: auto minmax(0, 1fr); }
         .bc-speaker {
             max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-            display: inline-flex; align-items: center; gap: .38em;
-            align-self: start; margin-top: .16em;
-            padding: .22em .62em .22em .52em;
-            border-radius: 999px;
-            background: rgba(215, 0, 27, .16);
-            border: 1px solid rgba(215, 0, 27, .34);
-            color: #FFE0E3; font-weight: 600; letter-spacing: .04em;
-            font-size: .64em; line-height: 1.5;
+            align-self: baseline; margin-top: 0;
+            padding: 0; border: 0; border-radius: 0; background: none;
+            color: rgba(255, 255, 255, .58); font-weight: 500; letter-spacing: 0;
+            font-size: .86em; line-height: inherit;
         }
-        .bc-speaker::before {
-            content: ""; width: .28em; height: .28em; min-width: 5px; min-height: 5px;
-            border-radius: 50%; background: #D7001B;
-            box-shadow: 0 0 0 .18em rgba(215, 0, 27, .18); flex: none;
+        .bc-speaker::after { content: "："; }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(13px, 1.15vw, 24px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(17px, 1.65vw, 34px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #FFE27A; }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow .bc-speaker { color: rgba(255, 226, 122, .72); }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-light {
+            background: rgba(255, 255, 255, .94); color: #1F2329;
+            border-color: rgba(31, 35, 41, .10); box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+            text-shadow: none;
         }
-        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(14px, 1.5vw, 32px); }
-        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(20px, 2.35vw, 52px); }
-        body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #ffe27a; }
-        body:not(.directed-projection) .bigscreen-caption.caption-theme-light { background: #f8f9fb; color: #101114; border-color: rgba(16, 17, 20, .10); }
-        body:not(.directed-projection) .bigscreen-caption.caption-theme-light .bc-speaker { color: #A00016; background: rgba(215, 0, 27, .10); border-color: rgba(215, 0, 27, .22); }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-light .bc-speaker { color: #646A73; background: none; border: 0; }
         body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit),
         body.directed-projection :is(#captionDrawer,#captionBackdrop) { display: none !important; }
         body.directed-projection #bigscreenSidebar { pointer-events: none; }
@@ -1941,9 +1936,9 @@
             .vc-line { max-width: 96%; }
             .vc-text, .bc-text { white-space: normal; }
             .bigscreen-caption {
-                min-width: 0; max-width: 90vw; bottom: 152px;
-                font-size: clamp(15px, 4.2vw, 22px);
-                padding: 12px 16px; border-radius: 18px;
+                min-width: 0; max-width: 90vw; bottom: 132px;
+                font-size: clamp(14px, 3.6vw, 20px);
+                padding: 8px 14px; border-radius: 10px;
             }
             .bigscreen-break { bottom: 255px; padding: 12px 22px 14px; border-radius: 20px; }
             .bigscreen-break .bb-clock { font-size: clamp(36px, 12vw, 58px); }
@@ -2413,7 +2408,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
             <div class="bigscreen-eyebrow">
                 <span>神州鲲泰 · 智算神州 鲲泰领航</span>
             </div>
-            <div class="bigscreen-title">鲲语 · AI 会议主持</div>
+            <div class="bigscreen-title">小泰</div>
         </div>
         <div class="bigscreen-meta">
             <div class="bigscreen-clock"><span id="bigscreenDate"></span><span id="bigscreenClock">--:--</span></div>
