@@ -173,17 +173,18 @@ class StageEntryBrowser(unittest.TestCase):
                 self.assertTrue(p.locator(".record-stop-mark").is_visible())
 
     def test_bigscreen_standby_follows_theme(self):
+        # 2026-12-24：大屏投影固定深色沉浸底；页面浅色/深色主题都保持同一暗底，避免白底包黑框。
         p = self.page
         p.goto("http://stage.test/index.html?show_control=0")
-        for theme, stage, empty in (("light", "rgb(255, 255, 255)", "rgb(244, 244, 245)"),
-                                    ("dark", "rgb(8, 8, 10)", "rgb(5, 5, 6)")):
+        for theme in ("light", "dark"):
             with self.subTest(theme=theme):
                 p.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
                 p.evaluate("void enterBigScreen()")
                 p.wait_for_function("document.fullscreenElement === document.documentElement")
                 try:
                     self.assertTrue(p.locator("#bigscreenEmpty").is_visible())
-                    for selector, expected in (("#bigscreen", stage), ("#bigscreenEmpty", empty),
+                    for selector, expected in (("#bigscreen", "rgb(8, 8, 10)"),
+                                               ("#bigscreenEmpty", "rgb(5, 5, 6)"),
                                                (".show-blackout", "rgb(0, 0, 0)")):
                         self.assertEqual(p.locator(selector).evaluate("el => getComputedStyle(el).backgroundColor"), expected)
                 finally:

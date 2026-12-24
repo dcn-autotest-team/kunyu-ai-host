@@ -384,6 +384,7 @@
             width: 62%;
             height: 100%;
             margin-right: auto;
+            object-fit: contain;
             object-position: center center;
         }
         /* 大屏两栏：右列同款底衬（海报/视频全宽时被盖住，不会在待机海报上切一刀）。 */
@@ -393,7 +394,7 @@
         }
         html[data-theme="light"] .bigscreen-video-wrap.has-graphic.graphic-side {
             background-image: linear-gradient(90deg, transparent 62%,
-                                              rgba(24, 24, 27, .04) 62%);
+                                              rgba(255, 255, 255, .032) 62%);
         }
         .bigscreen-video-wrap.has-graphic.graphic-over #bigscreenVideo {
             width: 100%;
@@ -406,7 +407,11 @@
             left: calc((100% - 38% - 44px) / 2);
             right: auto;
             transform: translateX(-50%);
-            max-width: min(34em, calc(100% - 38% - 64px));
+            min-width: 0;
+            max-width: min(64vw, calc(100% - 38% - 64px));
+        }
+        .bigscreen-video-wrap.has-graphic.graphic-side .bigscreen-break {
+            left: calc((100% - 38% - 44px) / 2);
         }
         #videoFrame.has-graphic.graphic-full .video-caption,
         .bigscreen-video-wrap.has-graphic.graphic-full .bigscreen-caption {
@@ -415,11 +420,19 @@
         .bigscreen-video-wrap.has-sidebar .bigscreen-caption {
             left: calc((100% - min(34vw, 560px) - 44px) / 2);
             right: auto; transform: translateX(-50%);
-            max-width: min(34em, calc(100% - min(34vw, 560px) - 64px));
+            min-width: 0;
+            max-width: min(64vw, calc(100% - min(34vw, 560px) - 64px));
+        }
+        .bigscreen-video-wrap.has-sidebar .bigscreen-break {
+            left: calc((100% - min(34vw, 560px) - 44px) / 2);
         }
         .bigscreen-video-wrap.has-sidebar.has-wide-table .bigscreen-caption {
             left: calc((100% - min(44vw, 760px) - 44px) / 2);
-            max-width: min(34em, calc(100% - min(44vw, 760px) - 64px));
+            min-width: 0;
+            max-width: min(64vw, calc(100% - min(44vw, 760px) - 64px));
+        }
+        .bigscreen-video-wrap.has-sidebar.has-wide-table .bigscreen-break {
+            left: calc((100% - min(44vw, 760px) - 44px) / 2);
         }
         @media (max-width: 1400px) {
             /* 资料层在 1366/1440 仍是右侧覆盖层（不是整屏 sheet），
@@ -434,14 +447,20 @@
         @media (max-width: 900px) {
             .bigscreen-video-wrap.has-sidebar .bigscreen-caption {
                 left: 50%; right: auto; transform: translateX(-50%);
-                max-width: min(34em, 82%);
+                min-width: 0;
+                max-width: 88vw;
+            }
+            .bigscreen-video-wrap.has-sidebar .bigscreen-break,
+            .bigscreen-video-wrap.has-sidebar.has-wide-table .bigscreen-break,
+            .bigscreen-video-wrap.has-graphic.graphic-side .bigscreen-break {
+                left: 50%;
             }
             /* 小屏资料层是整屏 sheet，不再需要两栏构图。 */
             #videoFrame.has-graphic #video {
                 left: 0; right: 0; width: 100%; height: 100%;
             }
             .bigscreen-video-wrap.has-graphic #bigscreenVideo {
-                width: 100%; margin-right: 0;
+                width: 100%; margin-right: 0; object-fit: cover;
             }
         }
         .card-head {
@@ -1531,30 +1550,59 @@
             .stage-foot { font-size: clamp(12px, .6vw, 20px); }
         }
 
-        /* ── 会议大屏投屏模式 ─────────────────────────────── */
+        /* ── 会议大屏投屏模式（沉浸式全幅画面：深色暗底 + 四角悬浮信息） ── */
         .bigscreen-stage {
             position: fixed; inset: 0; z-index: 1000;
-            background: #08080A; color: #FFFFFF;
+            background-color: #08080A;
+            background-image:
+                radial-gradient(1100px 620px at 50% 0%, rgba(215, 0, 27, .10), transparent 62%),
+                radial-gradient(900px 600px at 88% 108%, rgba(66, 88, 160, .12), transparent 66%),
+                linear-gradient(165deg, #07090D 0%, #050608 56%, #08070A 100%);
+            color: #FFFFFF;
             display: flex; flex-direction: column;
-            padding: clamp(18px, 2.2vw, 34px) clamp(22px, 3vw, 52px);
+            padding: 0;
             overflow: hidden;
+            isolation: isolate;
         }
         .bigscreen-stage[hidden] { display: none !important; }
-        .bigscreen-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+        .bigscreen-top {
+            position: absolute; top: 0; left: 0; right: 0; z-index: 4;
+            display: flex; align-items: center; justify-content: space-between; gap: 16px;
+            padding: clamp(16px, 2vw, 30px) clamp(20px, 2.6vw, 44px) clamp(44px, 6vh, 80px);
+            background: linear-gradient(180deg, rgba(4, 6, 10, .78) 0%, rgba(4, 6, 10, .30) 52%, transparent 100%);
+            pointer-events: none;
+        }
+        .bigscreen-top > * { pointer-events: auto; }
         .bigscreen-top img { height: clamp(24px, 2.4vw, 38px); width: auto; opacity: .95; }
         .bigscreen-live {
             margin-left: auto;
             display: inline-flex; align-items: center; gap: 8px;
-            font-size: 12px; color: #E4E4E7;
-            border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px;
-            padding: 6px 12px; background: rgba(255, 255, 255, .04);
+            font-size: 12px; color: #FFE3E6;
+            border: 1px solid rgba(215, 0, 27, .32); border-radius: 999px;
+            padding: 6px 12px; background: rgba(215, 0, 27, .14);
+            -webkit-backdrop-filter: blur(12px) saturate(1.2);
+            backdrop-filter: blur(12px) saturate(1.2);
+            transition: color .2s ease, background .2s ease, border-color .2s ease;
         }
         .bigscreen-dot { width: 7px; height: 7px; border-radius: 50%; background: #D7001B; box-shadow: 0 0 0 4px rgba(215, 0, 27, .18); }
-        .bigscreen-main { display: flex; flex: 1; min-height: 0; gap: clamp(14px, 1.6vw, 28px); }
-        .bigscreen-video-wrap { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 1.8vw, 24px) 0; }
+        .bigscreen-live[data-state="live"] {
+            color: #FFFFFF; background: rgba(215, 0, 27, .20); border-color: rgba(215, 0, 27, .46);
+        }
+        .bigscreen-live[data-state="live"] .bigscreen-dot {
+            animation: bigscreen-live-pulse 1.9s ease-in-out infinite;
+        }
+        @keyframes bigscreen-live-pulse {
+            0%, 100% { box-shadow: 0 0 0 4px rgba(215, 0, 27, .18), 0 0 10px rgba(215, 0, 27, .45); }
+            50% { box-shadow: 0 0 0 7px rgba(215, 0, 27, .07), 0 0 16px rgba(215, 0, 27, .85); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .bigscreen-live[data-state="live"] .bigscreen-dot { animation: none; }
+        }
+        .bigscreen-main { position: absolute; inset: 0; display: flex; min-height: 0; gap: 0; z-index: 0; }
+        .bigscreen-video-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; overflow: hidden; }
         #bigscreenVideo {
-            width: 100%; height: 100%; object-fit: contain; object-position: center center;
-            background: #000; border-radius: 4px; box-shadow: 0 30px 80px -40px rgba(0, 0, 0, .9);
+            width: 100%; height: 100%; object-fit: cover; object-position: center center;
+            background: #040507; border-radius: 0; box-shadow: none;
             transition: object-position .55s cubic-bezier(.22, .61, .36, 1);
         }
         .bigscreen-video-wrap.has-sidebar #bigscreenVideo { object-position: left center; }
@@ -1562,9 +1610,10 @@
             position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center;
             color: #A1A1AA; font-size: clamp(13px, 1.1vw, 18px); pointer-events: none;
             overflow: hidden;
+            padding-bottom: clamp(112px, 14vh, 170px);
             background:
-                radial-gradient(560px 320px at 50% 42%, rgba(215, 0, 27, .07), transparent 70%),
-                radial-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px) 50% 50% / 18px 18px,
+                radial-gradient(640px 360px at 50% 42%, rgba(215, 0, 27, .08), transparent 70%),
+                radial-gradient(rgba(255, 255, 255, .045) 1px, transparent 1px) 50% 50% / 18px 18px,
                 #050506;
         }
         .bigscreen-empty > .bs-cover-slide {
@@ -1583,29 +1632,51 @@
         }
         .bigscreen-empty .cover-dots {
             position: absolute; z-index: 3; right: clamp(14px, 2.4vw, 40px);
-            bottom: clamp(14px, 2.4vw, 36px);
+            bottom: clamp(104px, 13vh, 156px);
         }
         .bigscreen-caption {
-            position: absolute; left: 50%; bottom: clamp(8px, 1.5vw, 20px);
-            transform: translateX(-50%); max-width: min(34em, 82%);
-            background: rgba(0, 0, 0, .72); border-left: 3px solid #D7001B; border-radius: 4px;
-            padding: 10px 16px; font-size: clamp(13px, 1.1vw, 18px); line-height: 1.5;
-            color: #FFFFFF; display: none; white-space: pre-line; z-index: 2;
-        }
-        .bigscreen-caption {
-            width: max-content; box-sizing: border-box;
-            max-width: min(32em, 90%); bottom: clamp(12px, 7%, 80px);
-            border-left-color: var(--kt-red, #D7001B); color: var(--kt-on-red, #fff);
-            font-size: clamp(11px, 1.15vw, 24px);
-            line-height: 1.38; align-items: baseline; gap: .55em;
+            position: absolute; left: 50%; bottom: clamp(118px, 14vh, 176px);
+            transform: translateX(-50%);
+            width: max-content; min-width: min(58vw, 62em); max-width: min(68vw, 62em);
+            box-sizing: border-box; display: none; white-space: pre-line; z-index: 2;
+            padding: clamp(14px, 1.5vw, 24px) clamp(20px, 2.2vw, 36px);
+            border: 1px solid rgba(255, 255, 255, .16); border-left: 0;
+            border-radius: 22px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, .13) 0%,
+                                        rgba(10, 12, 17, .58) 22%,
+                                        rgba(8, 10, 14, .70) 100%);
+            -webkit-backdrop-filter: blur(18px) saturate(1.22);
+            backdrop-filter: blur(18px) saturate(1.22);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, .24) inset,
+                        0 0 0 1px rgba(0, 0, 0, .18) inset,
+                        0 30px 80px -34px rgba(0, 0, 0, .82);
+            color: #FFFFFF;
+            font-size: clamp(17px, 1.85vw, 40px);
+            line-height: 1.42; align-items: baseline; gap: .6em;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .28);
         }
         .bigscreen-caption.show { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-        .bc-speaker { max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-            font-weight: 500; color: inherit; opacity: .82; font-size: .75em; }
-        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(10px, .95vw, 20px); }
-        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(12px, 1.35vw, 28px); }
+        .bc-speaker {
+            max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+            display: inline-flex; align-items: center; gap: .38em;
+            align-self: start; margin-top: .16em;
+            padding: .22em .62em .22em .52em;
+            border-radius: 999px;
+            background: rgba(215, 0, 27, .16);
+            border: 1px solid rgba(215, 0, 27, .34);
+            color: #FFE0E3; font-weight: 600; letter-spacing: .04em;
+            font-size: .64em; line-height: 1.5;
+        }
+        .bc-speaker::before {
+            content: ""; width: .28em; height: .28em; min-width: 5px; min-height: 5px;
+            border-radius: 50%; background: #D7001B;
+            box-shadow: 0 0 0 .18em rgba(215, 0, 27, .18); flex: none;
+        }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(14px, 1.5vw, 32px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(20px, 2.35vw, 52px); }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #ffe27a; }
-        body:not(.directed-projection) .bigscreen-caption.caption-theme-light { background: #f8f9fb; color: #101114; }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-light { background: #f8f9fb; color: #101114; border-color: rgba(16, 17, 20, .10); }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-light .bc-speaker { color: #A00016; background: rgba(215, 0, 27, .10); border-color: rgba(215, 0, 27, .22); }
         body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit),
         body.directed-projection :is(#captionDrawer,#captionBackdrop) { display: none !important; }
         body.directed-projection #bigscreenSidebar { pointer-events: none; }
@@ -1615,40 +1686,97 @@
             #videoFrame.has-graphic .video-caption,
             .bigscreen-video-wrap.has-graphic .bigscreen-caption { visibility: hidden; }
         }
-        .bigscreen-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-top: 1px solid rgba(255, 255, 255, .10); padding-top: clamp(10px, 1.4vw, 18px); }
-        .bigscreen-eyebrow { margin-bottom: 6px; font-size: 12px; color: #A1A1AA; }
+        .bigscreen-break {
+            position: absolute; left: 50%; bottom: clamp(260px, 32vh, 370px);
+            transform: translateX(-50%); z-index: 3;
+            display: flex; flex-direction: column; align-items: center; gap: 6px;
+            padding: clamp(12px, 1.4vw, 20px) clamp(22px, 2.6vw, 40px) clamp(14px, 1.6vw, 22px);
+            border: 1px solid rgba(255, 255, 255, .18); border-radius: 26px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, .14) 0%,
+                                        rgba(10, 12, 17, .56) 24%,
+                                        rgba(8, 10, 14, .72) 100%);
+            -webkit-backdrop-filter: blur(18px) saturate(1.2);
+            backdrop-filter: blur(18px) saturate(1.2);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, .26) inset,
+                        0 0 0 1px rgba(0, 0, 0, .18) inset,
+                        0 28px 74px -32px rgba(0, 0, 0, .82);
+            color: #FFFFFF; text-align: center; pointer-events: none;
+        }
+        .bigscreen-break[hidden] { display: none !important; }
+        .bb-label {
+            display: inline-flex; align-items: center; gap: 8px;
+            font-size: clamp(12px, 1vw, 16px); font-weight: 600; letter-spacing: .12em;
+            color: rgba(255, 255, 255, .80);
+        }
+        .bb-label i {
+            width: 6px; height: 6px; border-radius: 50%; background: #D7001B;
+            box-shadow: 0 0 0 4px rgba(215, 0, 27, .16); flex: none;
+        }
+        .bb-clock {
+            font-size: clamp(40px, 6vw, 92px); font-weight: 650; line-height: 1;
+            letter-spacing: .02em; font-variant-numeric: tabular-nums;
+            color: #FFFFFF; text-shadow: 0 2px 18px rgba(0, 0, 0, .45);
+        }
+        .bigscreen-break[data-state="warn"] .bb-clock { color: #FFD27A; }
+        .bigscreen-break[data-state="over"] .bb-clock { color: #FF8A99; }
+        .bigscreen-bottom {
+            position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
+            display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+            border-top: 0;
+            padding: clamp(64px, 10vh, 120px) clamp(20px, 2.6vw, 44px) clamp(16px, 2vw, 30px);
+            background: linear-gradient(0deg, rgba(4, 6, 10, .84) 0%, rgba(4, 6, 10, .44) 52%, transparent 100%);
+            pointer-events: none;
+        }
+        .bigscreen-bottom > * { pointer-events: auto; }
+        .bigscreen-eyebrow { margin-bottom: 6px; font-size: 12px; color: rgba(255, 255, 255, .62); letter-spacing: .04em; }
         .bigscreen-eyebrow span { display: block; }
-        .bigscreen-eyebrow span + span { margin-top: 3px; color: #71717A; font-size: 12px; letter-spacing: .06em; }
-        .bigscreen-title { font-size: clamp(20px, 2.6vw, 36px); font-weight: 700; letter-spacing: -.02em; }
+        .bigscreen-eyebrow span + span { margin-top: 3px; color: rgba(255, 255, 255, .42); font-size: 12px; letter-spacing: .06em; }
+        .bigscreen-title { font-size: clamp(20px, 2.6vw, 36px); font-weight: 700; letter-spacing: -.02em; color: #FFFFFF; text-shadow: 0 2px 14px rgba(0, 0, 0, .35); }
         .bigscreen-meta { display: flex; align-items: center; gap: clamp(14px, 2vw, 28px); }
-        .bigscreen-clock { text-align: right; }
-        #bigscreenDate { display: block; font-size: 12px; color: #A1A1AA; }
+        .bigscreen-clock { text-align: right; font-variant-numeric: tabular-nums; }
+        #bigscreenDate { display: block; font-size: 12px; color: rgba(255, 255, 255, .68); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
         #bigscreenClock { font-size: clamp(26px, 3vw, 44px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
-        .bigscreen-exit { border: 1px solid rgba(255, 255, 255, .22); background: transparent; color: #E4E4E7; border-radius: 999px; padding: 8px 14px; font-size: 12px; cursor: pointer; }
-        .bigscreen-exit:hover { border-color: #D7001B; color: #FFFFFF; background: rgba(215, 0, 27, .14); }
-        html[data-theme="light"] .bigscreen-stage {
-            background: var(--kt-surface-solid); color: var(--kt-text-1);
+        .bigscreen-exit {
+            border: 1px solid rgba(255, 255, 255, .22); background: rgba(8, 10, 14, .28);
+            color: #E4E4E7; border-radius: 999px; padding: 8px 14px; font-size: 12px; cursor: pointer;
+            -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+            transition: opacity .22s ease, transform .22s ease, border-color .15s ease, background .15s ease, color .15s ease;
         }
+        .bigscreen-exit:hover { border-color: #D7001B; color: #FFFFFF; background: rgba(215, 0, 27, .18); }
+        #bigscreen .bigscreen-exit { opacity: 0; transform: translateY(4px); }
+        #bigscreen.ui-active .bigscreen-exit,
+        #bigscreen .bigscreen-exit:focus-visible { opacity: 1; transform: none; }
+        @media (prefers-reduced-motion: reduce) {
+            #bigscreen .bigscreen-exit { transition: none; }
+        }
+        /* 大屏投影固定深色，不跟随页面浅色主题（避免白底包黑框）。 */
+        html[data-theme="light"] .bigscreen-stage { background-color: #08080A; color: #FFFFFF; }
         html[data-theme="light"] .bigscreen-empty {
-            color: var(--kt-text-2);
-            background: radial-gradient(rgba(24, 24, 27, .07) 1px, transparent 1px) center / 18px 18px var(--kt-surface-2);
+            color: #A1A1AA;
+            background:
+                radial-gradient(640px 360px at 50% 42%, rgba(215, 0, 27, .08), transparent 70%),
+                radial-gradient(rgba(255, 255, 255, .045) 1px, transparent 1px) 50% 50% / 18px 18px,
+                #050506;
         }
-        html[data-theme="light"] #bigscreenVideo { background: var(--kt-surface-2); box-shadow: none; }
-        html[data-theme="light"] :is(.bigscreen-live, .bigscreen-exit) {
-            color: var(--kt-text-2); border-color: var(--kt-border); background: var(--kt-surface-solid);
-        }
-        html[data-theme="light"] .bigscreen-exit:hover { color: var(--kt-red-ink); border-color: currentColor; }
-        html[data-theme="light"] .bigscreen-bottom { border-color: var(--kt-border); }
-        html[data-theme="light"] :is(.bigscreen-eyebrow, #bigscreenDate) { color: var(--kt-text-3); }
-        /* 全屏沿用原来那张宽版单行标：深色用白标，浅色用由同一张图生成的深色版
-           （只把白字改深、保留红色重音），两张比例相同，不再忽大忽小。 */
+        html[data-theme="light"] #bigscreenVideo { background: #040507; box-shadow: none; }
+        html[data-theme="light"] .bigscreen-bottom { border-color: transparent; }
+        html[data-theme="light"] :is(.bigscreen-eyebrow, #bigscreenDate) { color: rgba(255, 255, 255, .62); }
+        /* 全屏投影固定深色底：始终使用白色宽版单行标。 */
         .bigscreen-top [data-bigscreen-logo="light"] { display: none; }
-        html[data-theme="light"] .bigscreen-top [data-bigscreen-logo="light"] { display: block; }
-        html[data-theme="light"] .bigscreen-top [data-bigscreen-logo="dark"] { display: none; }
+        html[data-theme="light"] .bigscreen-top [data-bigscreen-logo="light"] { display: none; }
+        html[data-theme="light"] .bigscreen-top [data-bigscreen-logo="dark"] { display: block; }
         /* 待机海报自带品牌标识：保留大屏外框的品牌标，只在两层 logo 之间留出
            间距，避免左上角两个 logo 贴在一起；连接画面后恢复原间距。 */
         .bigscreen-stage.is-standby { background: #08080A; color: #FFFFFF; }
         .bigscreen-stage.is-standby .bigscreen-top { margin-bottom: clamp(20px, 2.4vw, 40px); }
+        /* 待机海报自带品牌标识；全幅铺开后外框标用悬浮磨砂胶囊托住，避免与海报自带字标叠字。 */
+        .bigscreen-stage.is-standby .bigscreen-top img {
+            height: clamp(32px, 3vw, 46px); padding: 7px 12px; box-sizing: border-box;
+            border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px;
+            background: rgba(6, 9, 14, .55); object-fit: contain;
+            -webkit-backdrop-filter: blur(14px) saturate(1.2);
+            backdrop-filter: blur(14px) saturate(1.2);
+        }
         body.bigscreen-on { overflow: hidden; }
         body.captions-off :is(#videoCaption, #bigscreenCaption, #programOverlayCaption, #captionAnnounce) { display: none !important; }
         #programOverlayCaption { display: none; position: fixed; z-index: 1899; pointer-events: none; }
@@ -1806,11 +1934,20 @@
         .show-lower-name { font-size: clamp(18px, 2.2vw, 34px); font-weight: 700; line-height: 1.2; }
         .show-lower-title { margin-top: 4px; font-size: clamp(12px, 1.2vw, 18px); color: #D4D4D8; }
         @media (max-width: 640px) {
-            .bigscreen-stage { padding: 16px; }
-            .video-caption, .vc-line, .bigscreen-caption { padding-inline: 8px; }
+            .bigscreen-stage { padding: 0; }
+            .bigscreen-top { padding: 14px 14px 34px; }
+            .bigscreen-top img { height: 22px; }
+            .video-caption, .vc-line { padding-inline: 8px; }
             .vc-line { max-width: 96%; }
             .vc-text, .bc-text { white-space: normal; }
-            .bigscreen-bottom { flex-direction: column; align-items: flex-start; }
+            .bigscreen-caption {
+                min-width: 0; max-width: 90vw; bottom: 152px;
+                font-size: clamp(15px, 4.2vw, 22px);
+                padding: 12px 16px; border-radius: 18px;
+            }
+            .bigscreen-break { bottom: 255px; padding: 12px 22px 14px; border-radius: 20px; }
+            .bigscreen-break .bb-clock { font-size: clamp(36px, 12vw, 58px); }
+            .bigscreen-bottom { flex-direction: column; align-items: flex-start; gap: 10px; padding: 54px 14px 14px; }
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
@@ -2242,6 +2379,10 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
                     <button type="button" class="cover-dot" role="tab" aria-selected="false" aria-label="第 3 张待机画面" data-cover="2"></button>
                 </div>
             </div>
+            <div id="bigscreenBreak" class="bigscreen-break" hidden role="timer" aria-live="off" aria-label="茶歇倒计时">
+                <span class="bb-label"><i aria-hidden="true"></i><span id="bigscreenBreakLabel">茶歇倒计时</span></span>
+                <strong class="bb-clock" id="bigscreenBreakClock">00:00</strong>
+            </div>
             <div id="bigscreenCaption" class="bigscreen-caption"></div>
             <aside class="bigscreen-sidebar" id="bigscreenSidebar" role="region"
                    aria-label="会议资料：大屏正在展示的表格与图表原文" hidden>
@@ -2271,7 +2412,6 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
         <div>
             <div class="bigscreen-eyebrow">
                 <span>神州鲲泰 · 智算神州 鲲泰领航</span>
-                <span>KUNYU · AI HOST ON KUTAI COMPUTE</span>
             </div>
             <div class="bigscreen-title">鲲语 · AI 会议主持</div>
         </div>
@@ -7156,7 +7296,9 @@ function syncBigscreenVideo() {
 function _updateBigscreenClock() {
     const now = new Date();
     const time = now.toTimeString().slice(0, 5);
-    const date = now.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit', weekday: 'short' });
+    const p = n => String(n).padStart(2, '0');
+    const weekday = now.toLocaleDateString('zh-CN', { weekday: 'short' }).replace(/\s+/g, '');
+    const date = p(now.getMonth() + 1) + '/' + p(now.getDate()) + ' ' + weekday;
     const clock = document.getElementById('bigscreenClock');
     const dateEl = document.getElementById('bigscreenDate');
     if (clock) clock.textContent = time;
@@ -7170,6 +7312,25 @@ function renderBigscreenSubtitle() {
     }
 }
 
+// 退出按钮等控制件默认隐形，鼠标移动/触摸/键盘聚焦时短暂淡入，避免投屏常驻杂物。
+let _bigscreenUiTimer = 0;
+function revealBigscreenUi(stage) {
+    const el = stage || document.getElementById('bigscreen');
+    if (!el || el.hidden) return;
+    el.classList.add('ui-active');
+    clearTimeout(_bigscreenUiTimer);
+    _bigscreenUiTimer = setTimeout(() => el.classList.remove('ui-active'), 2600);
+}
+function bindBigscreenUi() {
+    const el = document.getElementById('bigscreen');
+    if (!el || el.__kunyuUiBound) return;
+    el.__kunyuUiBound = true;
+    for (const type of ['pointermove', 'pointerdown', 'touchstart']) {
+        el.addEventListener(type, () => revealBigscreenUi(el), { passive: true });
+    }
+    el.addEventListener('focusin', () => revealBigscreenUi(el));
+}
+
 async function enterBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (!stage) return;
@@ -7178,6 +7339,8 @@ async function enterBigScreen() {
     const intent = ++_bigscreenIntent;
     _nativeBigscreenIntent = 0;
     stage.hidden = false;
+    bindBigscreenUi();
+    revealBigscreenUi(stage);
     document.body.classList.add('bigscreen-on');
     syncDirectedProjection();
     // Projection is a separate playing surface, even if the preview was paused.
@@ -7229,6 +7392,8 @@ function exitBigScreen() {
     leaveNativeBigscreen();
     const stage = document.getElementById('bigscreen');
     if (stage) stage.hidden = true;
+    if (stage) stage.classList.remove('ui-active');
+    clearTimeout(_bigscreenUiTimer);
     document.body.classList.remove('bigscreen-on');
     syncDirectedProjection();
     holdVoiceForPausedPreview(document.getElementById('audio'));
@@ -8586,6 +8751,96 @@ window.addEventListener('pageshow', function (event) {
     window.addEventListener('kunyu-output-silent-changed', syncMeetingPhaseBgmAudio);
     window.addEventListener('pagehide', function () { bgmStop(true); });
     setInterval(poll, 1500);
+    poll();
+})();
+</script>
+<script>
+/* 大屏过渡态倒计时：茶歇等环节联动编导台同一份 /api/host/status 计时事实。
+   只在当前议程项是茶歇/休息且计时有效时显示；不改变任何播控或计时状态。 */
+(function () {
+    'use strict';
+    const box = document.getElementById('bigscreenBreak');
+    const clockEl = document.getElementById('bigscreenBreakClock');
+    const labelEl = document.getElementById('bigscreenBreakLabel');
+    if (!box || !clockEl) return;
+    let remaining = null, at = 0, lastText = '', active = false, failures = 0;
+    function fmt(sec) {
+        const total = Math.max(0, Math.floor(sec));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor(total / 60) % 60;
+        const s = total % 60;
+        const p = n => String(n).padStart(2, '0');
+        return h > 0 ? p(h) + ':' + p(m) + ':' + p(s) : p(m) + ':' + p(s);
+    }
+    function render() {
+        if (!active || remaining === null) {
+            if (!box.hidden) box.hidden = true;
+            return;
+        }
+        const elapsed = Math.max(0, (performance.now() - at) / 1000);
+        const raw = remaining - elapsed;
+        const over = raw < 0;
+        const text = (over ? '超时 ' : '') + fmt(Math.ceil(Math.abs(raw)));
+        if (text !== lastText) {
+            lastText = text;
+            clockEl.textContent = text;
+            box.dataset.state = over ? 'over' : (raw <= 60 ? 'warn' : 'run');
+        }
+        if (box.hidden) box.hidden = false;
+    }
+    function stop() {
+        active = false; remaining = null; lastText = '';
+        box.hidden = true;
+    }
+    function applyHost(payload) {
+        const data = payload && payload.data ? payload.data : payload;
+        const brain = data && (data.brain || (data.host && (data.host.brain || data.host)));
+        if (!brain) { stop(); return; }
+        const state = String(brain.state || '').toLowerCase();
+        const agenda = Array.isArray(brain.agenda) ? brain.agenda : [];
+        const idx = Number(brain.current);
+        const item = Number.isInteger(idx) && idx >= 0 && idx < agenda.length ? agenda[idx] : null;
+        const kind = String((item && (item.type || item.kind)) || '').toLowerCase();
+        const title = String((item && item.title) || '').trim();
+        const isBreak = !!item && (kind === 'break' || /茶歇|休息|午休/.test(title));
+        const rem = brain.item_remaining_sec;
+        if (!isBreak || !['discussing', 'closing'].includes(state) || brain.standby === true
+            || rem === null || rem === undefined || !Number.isFinite(Number(rem))) {
+            stop(); return;
+        }
+        remaining = Number(rem); at = performance.now(); active = true;
+        if (labelEl) {
+            const label = (title && !/倒计时$/.test(title) ? title : '茶歇') + '倒计时';
+            if (labelEl.textContent !== label) labelEl.textContent = label;
+        }
+        render();
+    }
+    let seq = 0, busy = false;
+    async function poll() {
+        if (busy || document.hidden) return;
+        if (window.__kunyuHomeNeutral) { stop(); return; }
+        busy = true; const mine = ++seq;
+        try {
+            const res = await fetch('/api/host/status', {
+                cache: 'no-store', credentials: 'same-origin',
+                signal: AbortSignal.timeout(3000),
+            });
+            if (!res.ok) { if (++failures >= 2) stop(); return; }
+            const body = await res.json();
+            failures = 0;
+            if (mine === seq) applyHost(body);
+        } catch (_) {
+            if (++failures >= 2) stop();
+        } finally { busy = false; }
+    }
+    setInterval(render, 250);
+    setInterval(poll, 2000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+    const big = document.getElementById('bigscreen');
+    if (big && window.MutationObserver) {
+        new MutationObserver(function () { if (!big.hidden) poll(); })
+            .observe(big, { attributes: true, attributeFilter: ['hidden'] });
+    }
     poll();
 })();
 </script>

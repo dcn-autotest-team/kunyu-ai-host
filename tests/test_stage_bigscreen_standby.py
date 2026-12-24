@@ -73,13 +73,14 @@ class BigscreenStandby(unittest.TestCase):
         }''', [width, height, color])
 
     def test_light_standby_is_not_black(self):
+        # 2026-12-24：大屏投影固定深色沉浸底，浅色页面主题下也不出现白底包黑框。
         self.enter('light')
         state = self.state()
         self.assertEqual(state['theme'], 'light')
-        self.assertEqual(state['bg'], 'rgb(255, 255, 255)')
+        self.assertEqual(state['bg'], 'rgb(8, 8, 10)')
         self.assertEqual(state['empty'], 'flex')
         self.assertTrue(state['standby'])
-        self.assertEqual(state['emptyBg'], 'rgb(244, 244, 245)')
+        self.assertEqual(state['emptyBg'], 'rgb(5, 5, 6)')
 
     def test_light_placeholder_frame_keeps_standby_poster(self):
         page = self.enter('light')
@@ -90,7 +91,7 @@ class BigscreenStandby(unittest.TestCase):
         self.assertEqual(state['height'], 2)
         self.assertEqual(state['empty'], 'flex')
         self.assertTrue(state['standby'])
-        self.assertEqual(state['bg'], 'rgb(255, 255, 255)')
+        self.assertEqual(state['bg'], 'rgb(8, 8, 10)')
 
     def test_light_real_frame_leaves_standby(self):
         page = self.enter('light')
@@ -100,7 +101,7 @@ class BigscreenStandby(unittest.TestCase):
         self.assertGreater(state['width'], 2)
         self.assertEqual(state['empty'], 'none')
         self.assertFalse(state['standby'])
-        self.assertEqual(state['bg'], 'rgb(255, 255, 255)')
+        self.assertEqual(state['bg'], 'rgb(8, 8, 10)')
 
     def test_bigscreen_logo_stays_one_wide_mark(self):
         for theme in ('light', 'dark'):
@@ -111,10 +112,8 @@ class BigscreenStandby(unittest.TestCase):
                 logo = page.locator('#bigscreen .bigscreen-top img:visible')
                 expect(logo).to_have_count(1)
                 src = logo.get_attribute('src')
-                if theme == 'light':
-                    self.assertIn('kutai-logo-ink.png', src)
-                else:
-                    self.assertIn('kutai-logo-white.png', src)
+                # 深色投影底始终使用白色宽版单行标，不跟随页面主题切深色字标。
+                self.assertIn('kutai-logo-white.png', src)
                 width = logo.evaluate('el => el.getBoundingClientRect().width')
                 self.assertGreater(width, 200)
 
