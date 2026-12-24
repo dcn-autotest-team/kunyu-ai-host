@@ -229,12 +229,39 @@ def _int_header(request: web.Request, name: str) -> Optional[int]:
         return None
 
 
+class StageAttachment:
+    """Successful ``StageBridge.attach``: truthy plus keys bound to this socket.
+
+    ``show_ws`` must build ``hello`` from this snapshot (captured under the
+    attach lock) instead of re-reading ``bridge.media_key`` / ``stage_audio.key``
+    after ``attach()`` returns; a later concurrent attach rotates them.
+    """
+
+    __slots__ = ("media_key", "stage_audio_key", "ws")
+
+    def __init__(self, media_key: str, stage_audio_key: str, ws: Any) -> None:
+        self.media_key = media_key
+        self.stage_audio_key = stage_audio_key
+        self.ws = ws
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __iter__(self):
+        yield self.media_key
+        yield self.stage_audio_key
+
+
 class StageBridge:
     """舞台 WS 注册表 + 命令 ack 等待 + 监看音频转发。"""
 
     def __init__(self, state: ShowState) -> None:
         self.state = state
         self.stage_ws: Optional[web.WebSocketResponse] = None
+        # Serializes attach/detach state transitions: attach awaits old.close()
+        # and media viewer closes, during which another connection must not
+        # observe the old snapshot and overwrite the primary stage.
+        self._attach_lock = asyncio.Lock()
         self.media_key = ""
         self.opening_ack = None
         self.background_opening_ack = None
@@ -336,7 +363,13 @@ class StageBridge:
         await self._release_media_hold(hold)
 
     async def attach(self, ws: web.WebSocketResponse, page: Optional[str] = None,
-                     owner: Optional[str] = None, visible: Optional[bool] = None) -> bool:
+                     owner: Optional[str] = None, visible: Optional[bool] = None) -> Any:
+        """注册舞台页；返回是否成为主舞台（成功为带密钥快照的 StageAttachment）。"""
+        async with self._attach_lock:
+            return await self._attach_locked(ws, page=page, owner=owner, visible=visible)
+
+    async def _attach_locked(self, ws: web.WebSocketResponse, page: Optional[str] = None,
+                             owner: Optional[str] = None, visible: Optional[bool] = None) -> Any:
         """注册舞台页；返回是否成为主舞台。
 
         规则（同一时间只有一个可执行舞台）：
@@ -441,10 +474,15 @@ class StageBridge:
         # 零尺寸页被 4009 后同一页面重连，计时若不清会来回踢）。
         self._unpresentable_since = None
         self.state.set_stage_online(True, page=page)
-        return True
+        return StageAttachment(self.media_key, self.stage_audio.key, ws)
 
     async def detach(self, ws: web.WebSocketResponse, *,
                      broadcast: bool = True) -> None:
+        async with self._attach_lock:
+            await self._detach_locked(ws, broadcast=broadcast)
+
+    async def _detach_locked(self, ws: web.WebSocketResponse, *,
+                             broadcast: bool = True) -> None:
         if self.stage_ws is ws:
             self._unpresentable_since = None
             self.stage_audio.rotate()
@@ -1714,16 +1752,19 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
     visible_param = str(request.query.get("visible") or "").strip().lower()
     visible = True if visible_param in {"1", "true", "yes"} else (
         False if visible_param in {"0", "false", "no"} else None)
-    if not await bridge.attach(ws, page=page, owner=owner, visible=visible):
+    attached = await bridge.attach(ws, page=page, owner=owner, visible=visible)
+    if not attached:
         await ws.send_json({"type": "error",
                             "message": "另一个舞台页正在控制；本页进入待命"})
         await ws.close(code=4008, message=b"stage busy")
         return ws
-    hello = {"state": state.snapshot(), "stage_audio_key": bridge.stage_audio.key}
+    # Keys are snapshotted inside attach under the lock: a later concurrent
+    # attach may rotate bridge.media_key/stage_audio.key before this hello is sent.
+    hello = {"state": state.snapshot(), "stage_audio_key": attached.stage_audio_key}
     if owner and request.app.get("rtc_manager") is not None:
         from server.stage_media import enabled
         if enabled():
-            hello["media_key"] = bridge.media_key
+            hello["media_key"] = attached.media_key
     bridge.note_blackout_snapshot(hello["state"])
     await ws.send_json({"type": "hello", "data": hello})
     logger.info("[SHOW] stage websocket connected from %s page=%s owner=%s",
@@ -1741,23 +1782,26 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 continue
             kind = str(payload.get("type") or "").strip()
             data = payload.get("data")
-            if kind == "hello":
+            if kind == "hello" and ws is bridge.stage_ws:
                 await bridge._return_media(ws, data.pop("return_media", None) if isinstance(data, dict) else None)
-                state.update_stage_hello(data if isinstance(data, dict) else {},
-                                         page=page)
-                # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
-                # 计时（进宽限期或恢复可呈现时清零），比 5s 轮询更跟手。
-                bridge.note_stage_status(ws)
+                # _return_media may await a failing media hold; re-check identity
+                # after the await so a just-replaced socket cannot mutate state.
+                if ws is bridge.stage_ws:
+                    state.update_stage_hello(data if isinstance(data, dict) else {},
+                                             page=page)
+                    # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
+                    # 计时（进宽限期或恢复可呈现时清零），比 5s 轮询更跟手。
+                    bridge.note_stage_status(ws)
             elif kind == "status" and ws is bridge.stage_ws:
                 state.update_stage_status(data if isinstance(data, dict) else {})
                 bridge.note_opening_ack(ws, data)
                 bridge.note_stage_status(ws)
                 await bridge.reconcile_blackout(ws)
-            elif kind == "caption":
+            elif kind == "caption" and ws is bridge.stage_ws:
                 state.add_caption(data if isinstance(data, dict) else {})
-            elif kind == "frame":
+            elif kind == "frame" and ws is bridge.stage_ws:
                 state.set_frame(data if isinstance(data, dict) else {})
-            elif kind == "audio":
+            elif kind == "audio" and ws is bridge.stage_ws:
                 await bridge.broadcast_audio(data)
             elif kind == "output_applied":
                 bridge.confirm_output(ws, payload.get("revision"))
@@ -1865,29 +1909,42 @@ def _stage_hold_marker(state, bridge, sid):
 
 
 
+def _deck_live_reasons(state, deck_id):
+    """Memory-only deck references (#301); runs on the event loop, never disk.
+
+    Live graphic (on air / preview / rollback copy) is ShowState memory. Disk
+    checks (saved rundown SQLite) stay in the deck worker thread.
+    """
+    out = []
+    graphic = state.snapshot().get("graphic") or {}
+    for key, label in (("program", "已上屏"), ("preview", "待播"),
+                       ("previous_deck", "可回切的上一份")):
+        item = graphic.get(key)
+        if (isinstance(item, dict) and item.get("kind") == "deck"
+                and item.get("id") == deck_id):
+            out.append(label)
+    return out
+
+
+def _deck_plan_reasons(deck_id):
+    """Disk-only deck reference (#301): current meeting's saved rundown binds it."""
+    live = meeting_session.live_context()
+    if not live:
+        return []
+    from server.rundown_advance import deck_in_plan
+    _brain, path, key = live
+    return ["本场节目单"] if deck_in_plan(path, key, deck_id) else []
+
+
 def _deck_in_use(state):
     """deck_id -> why the library must not delete it right now (#301).
 
-    Live graphic (on air / preview / rollback copy) plus the current meeting's
-    saved rundown. The deck library runs this in a worker thread before deleting;
-    an exception here is reported as 503 so a destructive delete never guesses.
+    Combined helper kept for direct callers/tests; production DELETE samples
+    ``_deck_live_reasons`` on the event loop and runs ``_deck_plan_reasons``
+    in the worker thread via ``setup_deck_routes``.
     """
     def reasons(deck_id):
-        out = []
-        graphic = state.snapshot().get("graphic") or {}
-        for key, label in (("program", "已上屏"), ("preview", "待播"),
-                           ("previous_deck", "可回切的上一份")):
-            item = graphic.get(key)
-            if (isinstance(item, dict) and item.get("kind") == "deck"
-                    and item.get("id") == deck_id):
-                out.append(label)
-        live = meeting_session.live_context()
-        if live:
-            from server.rundown_advance import deck_in_plan
-            _brain, path, key = live
-            if deck_in_plan(path, key, deck_id):
-                out.append("本场节目单")
-        return out
+        return _deck_live_reasons(state, deck_id) + _deck_plan_reasons(deck_id)
     return reasons
 
 
@@ -1977,7 +2034,9 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.on_startup.append(_start_stage_watch)
     app.on_cleanup.append(_stop_stage_watch)
     from server.deck_routes import setup_deck_routes
-    setup_deck_routes(app, _authorized, deck_in_use=_deck_in_use(state))
+    setup_deck_routes(app, _authorized,
+                      deck_in_use=_deck_plan_reasons,
+                      deck_live_in_use=lambda deck_id: _deck_live_reasons(state, deck_id))
     from server.rundown_advance import setup as setup_rundown_advance
     setup_rundown_advance(app)
     meeting_session.setup(app, authorized=_authorized, configured=_env_token, show_state=get_show_state)

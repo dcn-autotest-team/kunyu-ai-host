@@ -994,12 +994,13 @@ class ShowState:
 
     # ─── 审计 ────────────────────────────────────────────────────────
     def _audit(self, record: Dict[str, Any]) -> None:
-        item = {
-            "ts": int(self._clock()),
-            "revision": self._revision,
-            **record,
-        }
-        self._audit_mem.append(item)
+        with self._lock:
+            item = {
+                "ts": int(self._clock()),
+                "revision": self._revision,
+                **record,
+            }
+            self._audit_mem.append(item)
         path = self._audit_path
         if path is None:
             return
@@ -1131,19 +1132,21 @@ class ShowState:
 
     # ─── 快照 / 预检 ──────────────────────────────────────────────────
     def stage_online(self, now_ms: Optional[int] = None) -> bool:
-        if not self._stage_connected or self._stage_last_seen_ms is None:
-            return False
-        now = int(now_ms if now_ms is not None else self._clock())
-        return (now - self._stage_last_seen_ms) <= int(STAGE_STALE_SEC * 1000)
+        with self._lock:
+            if not self._stage_connected or self._stage_last_seen_ms is None:
+                return False
+            now = int(now_ms if now_ms is not None else self._clock())
+            return (now - self._stage_last_seen_ms) <= int(STAGE_STALE_SEC * 1000)
 
     def stage_heartbeat(self) -> tuple[bool, Optional[float]]:
         """供兼容读接口轻量取样：按预检的毫秒判据判断，展示秒数才四舍五入。"""
-        now = int(self._clock())
-        seen = self._stage_last_seen_ms
-        if (not self._stage_connected or self._stage_page not in ("index", "index.html")
-                or seen is None or now < seen):
-            return False, None
-        return self.stage_online(now), round((now - seen) / 1000.0, 2)
+        with self._lock:
+            now = int(self._clock())
+            seen = self._stage_last_seen_ms
+            if (not self._stage_connected or self._stage_page not in ("index", "index.html")
+                    or seen is None or now < seen):
+                return False, None
+            return self.stage_online(now), round((now - seen) / 1000.0, 2)
 
     def stage_heartbeat_stale(self, now_ms: Optional[int] = None) -> bool:
         """现役舞台页是否已停止心跳（页面冻结/机器掉线但 WS 还没断）。
@@ -1152,12 +1155,13 @@ class ShowState:
         是否允许新页面接管：心跳停超过 STAGE_STALE_SEC 的僵尸舞台页不能
         永久占着唯一舞台位（2026-12-10 大屏机器掉线后所有页面只能待命）。
         """
-        if not self._stage_connected:
-            return False
-        if self._stage_last_seen_ms is None:
-            return True
-        now = int(now_ms if now_ms is not None else self._clock())
-        return (now - self._stage_last_seen_ms) > int(STAGE_STALE_SEC * 1000)
+        with self._lock:
+            if not self._stage_connected:
+                return False
+            if self._stage_last_seen_ms is None:
+                return True
+            now = int(now_ms if now_ms is not None else self._clock())
+            return (now - self._stage_last_seen_ms) > int(STAGE_STALE_SEC * 1000)
 
     def stage_viewport_zero(self) -> bool:
         """现役舞台页上报的视口宽度是否为 0（没有真实窗口的页面）。
@@ -1167,13 +1171,14 @@ class ShowState:
         （2026-12-10 生产实测：incumbent viewport=0×0，104k 条 4008 拒绝）。
         只认显式 width<=0，缺字段的老客户端不受影响。
         """
-        viewport = self._stage_viewport
-        if not isinstance(viewport, dict) or "width" not in viewport:
-            return False
-        try:
-            return int(viewport.get("width")) <= 0
-        except (TypeError, ValueError):
-            return False
+        with self._lock:
+            viewport = self._stage_viewport
+            if not isinstance(viewport, dict) or "width" not in viewport:
+                return False
+            try:
+                return int(viewport.get("width")) <= 0
+            except (TypeError, ValueError):
+                return False
 
     def stage_viewport_hidden(self) -> bool:
         """现役舞台页是否明确上报自己在后台/最小化（viewport.visible=false）。
@@ -1183,48 +1188,55 @@ class ShowState:
         （2026-12-10 实测：incumbent visible=false，四个新页反复重试）。
         只认显式 false，缺字段的老客户端不受影响。
         """
-        viewport = self._stage_viewport
-        if not isinstance(viewport, dict):
-            return False
-        return viewport.get("visible") is False
+        with self._lock:
+            viewport = self._stage_viewport
+            if not isinstance(viewport, dict):
+                return False
+            return viewport.get("visible") is False
 
     def active_lease(self, now_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
-        now = int(now_ms if now_ms is not None else self._clock())
-        lease = self._lease
-        if not lease:
-            return None
-        if int(lease.get("expires_at") or 0) <= now:
-            return None
-        return copy.deepcopy(lease)
+        with self._lock:
+            now = int(now_ms if now_ms is not None else self._clock())
+            lease = self._lease
+            if not lease:
+                return None
+            if int(lease.get("expires_at") or 0) <= now:
+                return None
+            return copy.deepcopy(lease)
 
     @property
     def avatar_intent_revision(self) -> int:
         """Revision of the last explicit media command, never a heartbeat or scene cut."""
-        return self._avatar_intent_revision
+        with self._lock:
+            return self._avatar_intent_revision
 
     def held_stage_intent(self, sid: str) -> Optional[int]:
         """An exact prior presentation, not a credential or a way to start media."""
-        if (self._avatar["desired"] == "connected" and sid and
-                self._stage_presented_intent == (self._avatar_intent_revision, sid) and
-                self.stage_session_id() in (None, sid)):
-            return self._avatar_intent_revision
-        return None
+        with self._lock:
+            if (self._avatar["desired"] == "connected" and sid and
+                    self._stage_presented_intent == (self._avatar_intent_revision, sid) and
+                    self.stage_session_id() in (None, sid)):
+                return self._avatar_intent_revision
+            return None
 
     def presented_stage_sid(self) -> Optional[str]:
         """Prior real picture from this primary and the still-current media intent."""
-        proof = self._stage_presented_intent
-        return proof[1] if proof and self.held_stage_intent(proof[1]) else None
+        with self._lock:
+            proof = self._stage_presented_intent
+            return proof[1] if proof and self.held_stage_intent(proof[1]) else None
 
     def stage_session_id(self) -> Optional[str]:
-        return _clean_sessionid(self._avatar.get("sessionid"))
+        with self._lock:
+            return _clean_sessionid(self._avatar.get("sessionid"))
 
     def set_monitor_active(self, active: bool, now_ms: Optional[int] = None) -> bool:
-        changed = bool(active) != bool(self._monitor_active)
-        self._monitor_active = bool(active)
-        if changed:
-            self._monitor_seq += 1
-            self._updated_at = int(now_ms if now_ms is not None else self._clock())
-        return changed
+        with self._lock:
+            changed = bool(active) != bool(self._monitor_active)
+            self._monitor_active = bool(active)
+            if changed:
+                self._monitor_seq += 1
+                self._updated_at = int(now_ms if now_ms is not None else self._clock())
+            return changed
 
     def _frame_info(self, now: int) -> Dict[str, Any]:
         if self._frame_bytes is None:
@@ -1362,21 +1374,22 @@ class ShowState:
         # No host module is loaded on a standalone rehearsal installation. A
         # newly started host can belong to the current pre-show, but an ended
         # or replaced active host cannot inherit that show's operator consent.
-        runner = getattr(sys.modules.get("host.runner"), "runner", None)
-        brain = getattr(runner, "brain", None)
-        live = (id(brain), getattr(runner, "started_at", None)) if getattr(
-            brain, "state", None) in ("discussing", "closing") else None
-        if self._control_live_run is not None and live != self._control_live_run:
-            self._control_run = uuid.uuid4().hex
-            self._control_boundary_seen = True
-            if self._display.pop("presenter", None) is not None:
-                self._display.pop("voice", None)
-                self._display.pop("voice_theme", None)
-                self._presenter_boundary_dirty = True  # official meeting watcher must also fan out this revision
-                self._presenter_owner = None
-                self._bump(int(self._clock()))
-        self._control_live_run = live
-        return self._control_run
+        with self._lock:
+            runner = getattr(sys.modules.get("host.runner"), "runner", None)
+            brain = getattr(runner, "brain", None)
+            live = (id(brain), getattr(runner, "started_at", None)) if getattr(
+                brain, "state", None) in ("discussing", "closing") else None
+            if self._control_live_run is not None and live != self._control_live_run:
+                self._control_run = uuid.uuid4().hex
+                self._control_boundary_seen = True
+                if self._display.pop("presenter", None) is not None:
+                    self._display.pop("voice", None)
+                    self._display.pop("voice_theme", None)
+                    self._presenter_boundary_dirty = True  # official meeting watcher must also fan out this revision
+                    self._presenter_owner = None
+                    self._bump(int(self._clock()))
+            self._control_live_run = live
+            return self._control_run
 
     def snapshot(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
@@ -1455,114 +1468,117 @@ class ShowState:
     def set_stage_online(self, online: bool, page: Optional[str] = None,
                          now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else self._clock())
-        self._stage_connected = bool(online)
-        self._stage_output_local_muted = None
-        # 控制面在线/离线都不再相信上一段呈现证据：hold 必须由当前这次
-        # 舞台上报重新证明（hold marker 本身也要求 bridge online）。
-        self._stage_presented_intent = None
-        if self._program["scene"] == "blackout":
-            self._stage_applied_revision = None
-        self._avatar["video"]["presented"] = False
-        if online:
-            self._stage_last_seen_ms = now
-            # 新连接未声明页面时不能沿用上一屏身份；断开本身仍保留最后的上报。
-            self._stage_page = _text(page, 80) if page else None
-        # 注意：控制面断开（热回滚）不等于媒体已停。conn/sessionid/viewport
-        # 原样保留，媒体可能还在跑；页面重连后会重新 hello 声明，届时再以
-        # 新 hello 为准覆盖。舞台页真正离线由 bridge.online() 拦住 hold。
-        self._updated_at = now
+        with self._lock:
+            self._stage_connected = bool(online)
+            self._stage_output_local_muted = None
+            # 控制面在线/离线都不再相信上一段呈现证据：hold 必须由当前这次
+            # 舞台上报重新证明（hold marker 本身也要求 bridge online）。
+            self._stage_presented_intent = None
+            if self._program["scene"] == "blackout":
+                self._stage_applied_revision = None
+            self._avatar["video"]["presented"] = False
+            if online:
+                self._stage_last_seen_ms = now
+                # 新连接未声明页面时不能沿用上一屏身份；断开本身仍保留最后的上报。
+                self._stage_page = _text(page, 80) if page else None
+            # 注意：控制面断开（热回滚）不等于媒体已停。conn/sessionid/viewport
+            # 原样保留，媒体可能还在跑；页面重连后会重新 hello 声明，届时再以
+            # 新 hello 为准覆盖。舞台页真正离线由 bridge.online() 拦住 hold。
+            self._updated_at = now
 
     def update_stage_hello(self, data: Any, page: Optional[str] = None,
                            now_ms: Optional[int] = None) -> None:
         if not isinstance(data, dict):
             return
         now = int(now_ms if now_ms is not None else self._clock())
-        self._stage_connected = True
-        if page:
-            self._stage_page = _text(page, 80)
-        if data.get("page"):
-            self._stage_page = _text(data.get("page"), 80)
-        if "sessionid" in data:
-            self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
-        conn = _text(data.get("conn"), 40)
-        if conn:
-            self._avatar["conn"] = conn
-        # hello 是“我是哪个舞台会话”的完整声明：不带 viewport 就按未知处理，
-        # 不能沿用上一个页面的视口（否则新页面会被误判成无头/后台页）。
-        self._stage_output_local_muted = None
-        self._stage_viewport = None
-        viewport = data.get("viewport")
-        if isinstance(viewport, dict):
-            self._stage_viewport = _clean(viewport)
-        self._stage_last_seen_ms = now
-        self._updated_at = now
+        with self._lock:
+            self._stage_connected = True
+            if page:
+                self._stage_page = _text(page, 80)
+            if data.get("page"):
+                self._stage_page = _text(data.get("page"), 80)
+            if "sessionid" in data:
+                self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
+            conn = _text(data.get("conn"), 40)
+            if conn:
+                self._avatar["conn"] = conn
+            # hello 是“我是哪个舞台会话”的完整声明：不带 viewport 就按未知处理，
+            # 不能沿用上一个页面的视口（否则新页面会被误判成无头/后台页）。
+            self._stage_output_local_muted = None
+            self._stage_viewport = None
+            viewport = data.get("viewport")
+            if isinstance(viewport, dict):
+                self._stage_viewport = _clean(viewport)
+            self._stage_last_seen_ms = now
+            self._updated_at = now
 
     def update_stage_status(self, data: Any, now_ms: Optional[int] = None) -> None:
         if not isinstance(data, dict):
             return
         now = int(now_ms if now_ms is not None else self._clock())
-        self._stage_connected = True
-        if data.get("page"):
-            self._stage_page = _text(data.get("page"), 80)
-        if "sessionid" in data:
-            self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
-        conn = _text(data.get("conn"), 40)
-        if conn:
-            self._avatar["conn"] = conn
-        # 每 2s 的 status 也带 viewport；只在 hello 里更新会让“舞台页切到后台”
-        # 这条状态一直停在最后一次 hello（编导台看到黑帧却不出暂停提示）。
-        viewport = data.get("viewport")
-        if isinstance(viewport, dict):
-            self._stage_viewport = _clean(viewport)
-        local_muted = data.get("output_local_muted")
-        self._stage_output_local_muted = local_muted if isinstance(local_muted, bool) else None
-        for key in ("speaking", "recording"):
-            val = _as_bool(data.get(key))
-            if val is not None:
-                self._avatar[key] = val
-        video = data.get("video")
-        target = self._avatar["video"]
-        target["presented"] = (isinstance(video, dict) and video.get("presented") is True
-                               and conn == "connected")
-        if target["presented"]:
-            # presented_age_ms 表示“最近一次 presented=true 距今”：舞台每 2s
-            # status 都会重报 ACK，所以每次 true 都刷新；回落时保留最后一次
-            # true 的时间（仅内存，不进 snapshot）。
-            self._presented_ts_ms = now
-        if isinstance(video, dict):
-            width = _as_int(video.get("width"))
-            height = _as_int(video.get("height"))
-            if (target["presented"] and (width or 0) > 2 and (height or 0) > 2 and
-                    self._avatar_intent_revision and self._avatar["desired"] == "connected" and
-                    _clean_sessionid(data.get("sessionid"))):
-                self._stage_presented_intent = (self._avatar_intent_revision, self.stage_session_id())
-            frames = _as_int(video.get("frames", video.get("decoded_frames")))
-            dropped = _as_int(video.get("dropped", video.get("dropped_frames")))
-            frame_age = _as_int(video.get("last_frame_age_ms"))
-            if width is not None:
-                target["width"] = max(0, min(width, 8192))
-            if height is not None:
-                target["height"] = max(0, min(height, 8192))
-            if frames is not None:
-                target["frames"] = max(0, frames)
-            if dropped is not None:
-                target["dropped"] = max(0, dropped)
-            if frame_age is not None:
-                target["last_frame_age_ms"] = max(0, min(frame_age, 600000))
-            stalled = _as_bool(video.get("stalled"))
-            if stalled is not None:
-                self._avatar["stalled"] = stalled
-        applied = _as_int(data.get("applied_revision"))
-        if applied is not None:
-            self._stage_applied_revision = max(0, applied)
-        elif self._program["scene"] == "blackout" and "applied_revision" in data and data["applied_revision"] is None:
-            # 普通首页退出大屏时，黑场版本没变，但前一份上屏证据已失效。
-            self._stage_applied_revision = None
-        meeting = data.get("meeting")
-        if isinstance(meeting, dict):
-            self.update_meeting(meeting, now_ms=now)
-        self._stage_last_seen_ms = now
-        self._updated_at = now
+        with self._lock:
+            self._stage_connected = True
+            if data.get("page"):
+                self._stage_page = _text(data.get("page"), 80)
+            if "sessionid" in data:
+                self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
+            conn = _text(data.get("conn"), 40)
+            if conn:
+                self._avatar["conn"] = conn
+            # 每 2s 的 status 也带 viewport；只在 hello 里更新会让“舞台页切到后台”
+            # 这条状态一直停在最后一次 hello（编导台看到黑帧却不出暂停提示）。
+            viewport = data.get("viewport")
+            if isinstance(viewport, dict):
+                self._stage_viewport = _clean(viewport)
+            local_muted = data.get("output_local_muted")
+            self._stage_output_local_muted = local_muted if isinstance(local_muted, bool) else None
+            for key in ("speaking", "recording"):
+                val = _as_bool(data.get(key))
+                if val is not None:
+                    self._avatar[key] = val
+            video = data.get("video")
+            target = self._avatar["video"]
+            target["presented"] = (isinstance(video, dict) and video.get("presented") is True
+                                   and conn == "connected")
+            if target["presented"]:
+                # presented_age_ms 表示“最近一次 presented=true 距今”：舞台每 2s
+                # status 都会重报 ACK，所以每次 true 都刷新；回落时保留最后一次
+                # true 的时间（仅内存，不进 snapshot）。
+                self._presented_ts_ms = now
+            if isinstance(video, dict):
+                width = _as_int(video.get("width"))
+                height = _as_int(video.get("height"))
+                if (target["presented"] and (width or 0) > 2 and (height or 0) > 2 and
+                        self._avatar_intent_revision and self._avatar["desired"] == "connected" and
+                        _clean_sessionid(data.get("sessionid"))):
+                    self._stage_presented_intent = (self._avatar_intent_revision, self.stage_session_id())
+                frames = _as_int(video.get("frames", video.get("decoded_frames")))
+                dropped = _as_int(video.get("dropped", video.get("dropped_frames")))
+                frame_age = _as_int(video.get("last_frame_age_ms"))
+                if width is not None:
+                    target["width"] = max(0, min(width, 8192))
+                if height is not None:
+                    target["height"] = max(0, min(height, 8192))
+                if frames is not None:
+                    target["frames"] = max(0, frames)
+                if dropped is not None:
+                    target["dropped"] = max(0, dropped)
+                if frame_age is not None:
+                    target["last_frame_age_ms"] = max(0, min(frame_age, 600000))
+                stalled = _as_bool(video.get("stalled"))
+                if stalled is not None:
+                    self._avatar["stalled"] = stalled
+            applied = _as_int(data.get("applied_revision"))
+            if applied is not None:
+                self._stage_applied_revision = max(0, applied)
+            elif self._program["scene"] == "blackout" and "applied_revision" in data and data["applied_revision"] is None:
+                # 普通首页退出大屏时，黑场版本没变，但前一份上屏证据已失效。
+                self._stage_applied_revision = None
+            meeting = data.get("meeting")
+            if isinstance(meeting, dict):
+                self.update_meeting(meeting, now_ms=now)
+            self._stage_last_seen_ms = now
+            self._updated_at = now
 
     # 一场会议已结束/被取消的终态：live 字幕随该边界退役。
     _MEETING_CLOSED_STATES = frozenset({"closed", "ended", "failed", "cancelled"})
@@ -1797,7 +1813,8 @@ class ShowState:
 
     def recent_captions(self, limit: int = 40) -> List[Dict[str, Any]]:
         limit = max(1, min(int(limit), MAX_CAPTIONS))
-        return copy.deepcopy(self._recent_captions[-limit:])
+        with self._lock:
+            return copy.deepcopy(self._recent_captions[-limit:])
 
     def set_frame(self, data: Any, now_ms: Optional[int] = None) -> bool:
         if not isinstance(data, dict):
@@ -1823,51 +1840,57 @@ class ShowState:
             ts = now
         elif ts < 10 ** 12:  # 秒级时间戳统一成毫秒
             ts = int(ts * 1000)
-        self._frame_bytes = blob
-        self._frame_ts_ms = ts
-        self._frame_size = (width, height)
-        self._frame_seq += 1
+        with self._lock:
+            self._frame_bytes = blob
+            self._frame_ts_ms = ts
+            self._frame_size = (width, height)
+            self._frame_seq += 1
         return True
 
     def frame(self) -> tuple:
-        return self._frame_bytes, self._frame_ts_ms, self._frame_size
+        with self._lock:
+            return self._frame_bytes, self._frame_ts_ms, self._frame_size
 
     # ─── 状态变更辅助 ────────────────────────────────────────────────
     @property
     def last_non_page_revision(self) -> int:
         """Local admission fence: never serialize or treat timestamps as identity."""
-        return self._last_non_page_revision
+        with self._lock:
+            return self._last_non_page_revision
 
     def _bump(self, now: int, *, bound_page: bool = False) -> int:
-        self._revision += 1
-        if not bound_page:
-            self._last_non_page_revision = self._revision
-        self._updated_at = now
-        return self._revision
+        with self._lock:
+            self._revision += 1
+            if not bound_page:
+                self._last_non_page_revision = self._revision
+            self._updated_at = now
+            return self._revision
 
     def _push_prev(self) -> None:
-        scene = self._program.get("scene") or "avatar_live"
-        data = self._program.get("data") or {}
-        if _safety_program_state(scene, data):
-            # 安全控制历史（panic holding / blackout / emergency_line）不进普通回切栈；
-            # 否则恢复直播后的“回切画面”会把直播暂停页重新推上屏。
-            return
-        prev = self._program.get("prev")
-        if not isinstance(prev, list):
-            prev = []
-            self._program["prev"] = prev
-        prev.append({
-            "scene": scene,
-            "data": copy.deepcopy(data),
-            "since": int(self._program.get("since") or self._now()),
-        })
-        if len(prev) > MAX_PREV:
-            del prev[:len(prev) - MAX_PREV]
+        with self._lock:
+            scene = self._program.get("scene") or "avatar_live"
+            data = self._program.get("data") or {}
+            if _safety_program_state(scene, data):
+                # 安全控制历史（panic holding / blackout / emergency_line）不进普通回切栈；
+                # 否则恢复直播后的“回切画面”会把直播暂停页重新推上屏。
+                return
+            prev = self._program.get("prev")
+            if not isinstance(prev, list):
+                prev = []
+                self._program["prev"] = prev
+            prev.append({
+                "scene": scene,
+                "data": copy.deepcopy(data),
+                "since": int(self._program.get("since") or self._now()),
+            })
+            if len(prev) > MAX_PREV:
+                del prev[:len(prev) - MAX_PREV]
 
     def _set_program(self, scene: str, data: Dict[str, Any], now: int) -> None:
-        self._program["scene"] = scene
-        self._program["data"] = data
-        self._program["since"] = now
+        with self._lock:
+            self._program["scene"] = scene
+            self._program["data"] = data
+            self._program["since"] = now
 
     def _safe_scene_data(self, scene: str, data: Any) -> Dict[str, Any]:
         if data is None:
@@ -1994,19 +2017,21 @@ class ShowState:
         return graphic
 
     def _graphic_meeting(self) -> Dict[str, Any]:
-        return {key: self._meeting.get(key)
-                for key in ("instance_id", "event_id", "started_at", "running")}
+        with self._lock:
+            return {key: self._meeting.get(key)
+                    for key in ("instance_id", "event_id", "started_at", "running")}
 
     def _confirmed_program_binding(self) -> Dict[str, str]:
-        scene = self._program.get("scene")
-        graphic = self._graphic.get("program")
-        if (isinstance(graphic, dict) and graphic.get("kind") == "deck"
-                and scene in DECK_SCENES):
-            return _rundown_binding(graphic)
-        if scene in ("avatar_live", "lower_third"):
-            data = self._program.get("data")
-            return _rundown_binding(data) if isinstance(data, dict) else {}
-        return {}
+        with self._lock:
+            scene = self._program.get("scene")
+            graphic = self._graphic.get("program")
+            if (isinstance(graphic, dict) and graphic.get("kind") == "deck"
+                    and scene in DECK_SCENES):
+                return _rundown_binding(graphic)
+            if scene in ("avatar_live", "lower_third"):
+                data = self._program.get("data")
+                return _rundown_binding(data) if isinstance(data, dict) else {}
+            return {}
 
     def _validate_graphic_guard(self, args: Dict[str, Any], action: str,
                                 graphic: Optional[Dict[str, Any]] = None) -> None:
@@ -2069,16 +2094,18 @@ class ShowState:
     # ─── 命令执行 ────────────────────────────────────────────────────
     def _remember(self, command_id: str, result: Dict[str, Any],
                   fingerprint: tuple) -> None:
-        self._results[command_id] = copy.deepcopy(result)
-        self._result_fingerprints[command_id] = fingerprint
-        while len(self._results) > MAX_RESULTS:
-            evicted, _ = self._results.popitem(last=False)
-            self._result_fingerprints.pop(evicted, None)
+        with self._lock:
+            self._results[command_id] = copy.deepcopy(result)
+            self._result_fingerprints[command_id] = fingerprint
+            while len(self._results) > MAX_RESULTS:
+                evicted, _ = self._results.popitem(last=False)
+                self._result_fingerprints.pop(evicted, None)
 
     def _duplicate_result(self, command_id: str) -> Dict[str, Any]:
-        stored = copy.deepcopy(self._results[command_id])
-        stored["duplicate"] = True
-        return stored
+        with self._lock:
+            stored = copy.deepcopy(self._results[command_id])
+            stored["duplicate"] = True
+            return stored
 
     async def execute(self, payload: Dict[str, Any], *,
                       deliver: Any = None,
@@ -2113,33 +2140,48 @@ class ShowState:
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=error))
             raise error
-        if action == "say_text" and self._audio["muted"]:
+        with self._lock:
+            muted = bool(self._audio["muted"])
+        if action == "say_text" and muted:
             error = ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=error))
             raise error
 
-        if command_id in self._results:
-            if self._result_fingerprints.get(command_id) != fingerprint:
-                error = ShowCommandError("command_id 已用于其它请求",
-                                         409, "command_id_reused")
-                self._audit(self._audit_record(payload, action, actor, command_id,
-                                               "error", error=error))
-                raise error
-            result = self._duplicate_result(command_id)
+        duplicate_error = None
+        inflight_error = None
+        duplicate_result = None
+        inflight = None
+        with self._lock:
+            if command_id in self._results:
+                if self._result_fingerprints.get(command_id) != fingerprint:
+                    duplicate_error = ShowCommandError("command_id 已用于其它请求",
+                                                       409, "command_id_reused")
+                else:
+                    duplicate_result = self._duplicate_result(command_id)
+            else:
+                inflight = self._inflight.get(command_id)
+                if (inflight is not None
+                        and self._inflight_fingerprints.get(command_id) != fingerprint):
+                    inflight_error = ShowCommandError("command_id 已用于其它请求",
+                                                      409, "command_id_reused")
+                    inflight = None
+        if duplicate_error is not None:
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=duplicate_error))
+            raise duplicate_error
+        if inflight_error is not None:
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=inflight_error))
+            raise inflight_error
+        if duplicate_result is not None:
+            result = duplicate_result
             if action == "presenter_set":
                 result = self._current_presenter_replay(result)
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "ok", duplicate=True, result=result))
             return result
-        inflight = self._inflight.get(command_id)
         if inflight is not None:
-            if self._inflight_fingerprints.get(command_id) != fingerprint:
-                error = ShowCommandError("command_id 已用于其它请求",
-                                         409, "command_id_reused")
-                self._audit(self._audit_record(payload, action, actor, command_id,
-                                               "error", error=error))
-                raise error
             # Cancelling a waiter must not cancel the shared in-flight result;
             # shield it so the primary set_result cannot raise InvalidStateError.
             result = await asyncio.shield(inflight)
@@ -2153,8 +2195,9 @@ class ShowState:
 
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
-        self._inflight[command_id] = fut
-        self._inflight_fingerprints[command_id] = fingerprint
+        with self._lock:
+            self._inflight[command_id] = fut
+            self._inflight_fingerprints[command_id] = fingerprint
         try:
             result = await self._execute_new(payload, command_id, action, actor,
                                              deliver, executor, now, internal,
@@ -2169,9 +2212,11 @@ class ShowState:
                 fut.add_done_callback(self._consume_future)
             raise
         finally:
-            self._inflight.pop(command_id, None)
-            self._inflight_fingerprints.pop(command_id, None)
-            self._pending_output_cuts.pop(command_id, None)
+            with self._lock:
+                if self._inflight.get(command_id) is fut:
+                    self._inflight.pop(command_id, None)
+                    self._inflight_fingerprints.pop(command_id, None)
+                self._pending_output_cuts.pop(command_id, None)
 
     @staticmethod
     def _consume_future(fut: asyncio.Future) -> None:
@@ -2200,27 +2245,28 @@ class ShowState:
             for key in ("text", "question", "note"):
                 if isinstance(cleaned_args.get(key), str):
                     cleaned_args[key] = cleaned_args[key][:1000]
-        item: Dict[str, Any] = {
-            "command_id": command_id,
-            "actor": actor,
-            "action": action or "(空)",
-            "args": cleaned_args,
-            "lease_id": _text(payload.get("lease_id"), 128) or None,
-            "status": status,
-            "duplicate": bool(duplicate),
-        }
-        if result is not None:
-            ack = result.get("ack") if isinstance(result.get("ack"), dict) else {}
-            item.update({
-                "revision": result.get("revision", self._revision),
-                "degraded": bool(result.get("degraded")),
-                "ack": copy.deepcopy(ack),
-            })
-            if action == "lease_takeover" and "previous_actor" in result:
-                item["previous_actor"] = result["previous_actor"]
-        if error is not None:
-            item.update({"code": error.code, "message": error.message,
-                         "revision": self._revision})
+        with self._lock:
+            item: Dict[str, Any] = {
+                "command_id": command_id,
+                "actor": actor,
+                "action": action or "(空)",
+                "args": cleaned_args,
+                "lease_id": _text(payload.get("lease_id"), 128) or None,
+                "status": status,
+                "duplicate": bool(duplicate),
+            }
+            if result is not None:
+                ack = result.get("ack") if isinstance(result.get("ack"), dict) else {}
+                item.update({
+                    "revision": result.get("revision", self._revision),
+                    "degraded": bool(result.get("degraded")),
+                    "ack": copy.deepcopy(ack),
+                })
+                if action == "lease_takeover" and "previous_actor" in result:
+                    item["previous_actor"] = result["previous_actor"]
+            if error is not None:
+                item.update({"code": error.code, "message": error.message,
+                             "revision": self._revision})
         return item
 
     async def _execute_new(self, payload: Dict[str, Any], command_id: str,
@@ -2243,33 +2289,34 @@ class ShowState:
     def _safety_after_allowed(self, after: Dict[str, Any], expected: int,
                               actor: str, lease_id: str, deliver: Any) -> bool:
         """Only the same in-flight output command in this lease/meeting may be preempted."""
-        if self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver):
+        with self._lock:
+            if self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver):
+                return True
+            command_id = after.get("command_id")
+            if not isinstance(command_id, str):
+                return False
+            pending = self._pending_output_cuts.get(command_id)
+            if not pending or pending.get("action") not in PENDING_CUT_ACTIONS:
+                return False
+            future = self._inflight.get(command_id)
+            if future is None or future.done() or future.cancelled():
+                return False
+            if pending.get("deliver") is not deliver:
+                return False
+            if pending.get("actor") != actor or pending.get("lease_id") != lease_id:
+                return False
+            if pending.get("meeting") != self._host_meeting_stamp():
+                return False
+            # Calling _control_run_stamp may rotate/bump on a live-host boundary;
+            # compare revision again after it so a stale crossing cannot rebase.
+            if pending.get("control_run") != self._control_run_stamp():
+                return False
+            if not (pending.get("expected") == expected
+                    and pending.get("revision") == after.get("revision") == self._revision
+                    and self._revision == expected + 1):
+                return False
+            pending["preempted"] = True
             return True
-        command_id = after.get("command_id")
-        if not isinstance(command_id, str):
-            return False
-        pending = self._pending_output_cuts.get(command_id)
-        if not pending or pending.get("action") not in PENDING_CUT_ACTIONS:
-            return False
-        future = self._inflight.get(command_id)
-        if future is None or future.done() or future.cancelled():
-            return False
-        if pending.get("deliver") is not deliver:
-            return False
-        if pending.get("actor") != actor or pending.get("lease_id") != lease_id:
-            return False
-        if pending.get("meeting") != self._host_meeting_stamp():
-            return False
-        # Calling _control_run_stamp may rotate/bump on a live-host boundary;
-        # compare revision again after it so a stale crossing cannot rebase.
-        if pending.get("control_run") != self._control_run_stamp():
-            return False
-        if not (pending.get("expected") == expected
-                and pending.get("revision") == after.get("revision") == self._revision
-                and self._revision == expected + 1):
-            return False
-        pending["preempted"] = True
-        return True
 
     async def _run_command(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
@@ -2288,40 +2335,46 @@ class ShowState:
 
         lease_id = _text(payload.get("lease_id"), 128)
         is_lease_action = action in LEASE_ACTIONS
-        if action in ("lease_renew", "lease_release"):
-            lease = self.active_lease(now)
-            if not lease or not lease_id or lease_id != lease.get("id"):
-                raise ShowCommandError("需要有效的编导租约：请先 lease_acquire",
-                                       403, "lease_required",
-                                       data={"revision": self._revision,
-                                             "state": self.snapshot(now)})
-        if not is_lease_action:
-            expected = payload.get("expected_revision")
-            if expected is None:
-                raise ShowCommandError("expected_revision is required", 400, "invalid")
-            if isinstance(expected, bool) or not isinstance(expected, int):
-                raise ShowCommandError("expected_revision must be an integer",
-                                       400, "invalid")
-            lease = self.active_lease(now)
-            if not lease or not lease_id or lease_id != lease.get("id"):
-                raise ShowCommandError("需要有效的编导租约：请先 lease_acquire",
-                                       403, "lease_required",
-                                       data={"revision": self._revision,
-                                             "state": self.snapshot(now)})
-            # A safety gesture can arrive after its own output command committed
-            # but before its receipt returned. No other operation can name a
-            # second revision, and only that same command can be superseded.
-            cut = action == "panic" and not args or action == "program_set" and args == {"scene": "blackout"}
-            after = payload.get("safety_after")
-            if (cut and expected + 1 == self._revision and isinstance(after, dict)
-                    and type(after.get("revision")) is int and after["revision"] == self._revision
-                    and self._safety_after_allowed(after, expected, actor, lease_id, deliver)):
-                expected = after["revision"]
-            if expected != self._revision:
-                raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
-                                       409, "conflict",
-                                       data={"revision": self._revision,
-                                             "state": self.snapshot(now)})
+        expected = None
+
+        # All synchronous reads/writes are serialized with worker-thread
+        # snapshots (e.g. deck deletion's reference check). Never await while
+        # holding this RLock; prepare/effects/delivery happen below.
+        with self._lock:
+            if action in ("lease_renew", "lease_release"):
+                lease = self.active_lease(now)
+                if not lease or not lease_id or lease_id != lease.get("id"):
+                    raise ShowCommandError("需要有效的编导租约：请先 lease_acquire",
+                                           403, "lease_required",
+                                           data={"revision": self._revision,
+                                                 "state": self.snapshot(now)})
+            if not is_lease_action:
+                expected = payload.get("expected_revision")
+                if expected is None:
+                    raise ShowCommandError("expected_revision is required", 400, "invalid")
+                if isinstance(expected, bool) or not isinstance(expected, int):
+                    raise ShowCommandError("expected_revision must be an integer",
+                                           400, "invalid")
+                lease = self.active_lease(now)
+                if not lease or not lease_id or lease_id != lease.get("id"):
+                    raise ShowCommandError("需要有效的编导租约：请先 lease_acquire",
+                                           403, "lease_required",
+                                           data={"revision": self._revision,
+                                                 "state": self.snapshot(now)})
+                # A safety gesture can arrive after its own output command committed
+                # but before its receipt returned. No other operation can name a
+                # second revision, and only that same command can be superseded.
+                cut = action == "panic" and not args or action == "program_set" and args == {"scene": "blackout"}
+                after = payload.get("safety_after")
+                if (cut and expected + 1 == self._revision and isinstance(after, dict)
+                        and type(after.get("revision")) is int and after["revision"] == self._revision
+                        and self._safety_after_allowed(after, expected, actor, lease_id, deliver)):
+                    expected = after["revision"]
+                if expected != self._revision:
+                    raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
+                                           409, "conflict",
+                                           data={"revision": self._revision,
+                                                 "state": self.snapshot(now)})
 
         if prepare is not None:
             # Runs only for a new command that passed idempotency, lease and
@@ -2333,405 +2386,423 @@ class ShowState:
         mutated = False
         effect_result: Optional[Dict[str, Any]] = None
         extra: Dict[str, Any] = {}
+        effect_request = None
+        presenter_request = None
+        revoke_lane_before_effect = False
 
-        if action == "lease_acquire":
-            ttl = self._lease_ttl(args.get("ttl_sec"))
-            current = self.active_lease(now)
-            requested = lease_id or _text(args.get("lease_id"), 128)
-            if current and (not requested or requested != current.get("id")):
-                raise ShowCommandError(
-                    "租约已被 %s 持有" % current.get("actor"), 409, "lease_held",
-                    data={"revision": self._revision, "state": self.snapshot(now),
-                          "lease": current})
-            if current:
-                current["expires_at"] = now + int(ttl * 1000)
-                current["heartbeat_at"] = now
-                self._lease = current
-            else:
+        with self._lock:
+            if action == "lease_acquire":
+                ttl = self._lease_ttl(args.get("ttl_sec"))
+                current = self.active_lease(now)
+                requested = lease_id or _text(args.get("lease_id"), 128)
+                if current and (not requested or requested != current.get("id")):
+                    raise ShowCommandError(
+                        "租约已被 %s 持有" % current.get("actor"), 409, "lease_held",
+                        data={"revision": self._revision, "state": self.snapshot(now),
+                              "lease": current})
+                if current:
+                    current["expires_at"] = now + int(ttl * 1000)
+                    current["heartbeat_at"] = now
+                    self._lease = current
+                else:
+                    self._lease = self._new_lease(actor, now, ttl)
+                self._updated_at = now
+                extra["lease_id"] = self._lease["id"]
+
+            elif action == "lease_takeover":
+                expected_id = args.get("expected_lease_id")
+                if not isinstance(expected_id, str) or not expected_id.strip():
+                    raise ShowCommandError("expected_lease_id is required", 400, "invalid")
+                # 读取与替换之间不让出事件循环，确保确认针对当前有效租约。
+                current = self.active_lease(now)
+                if not current or expected_id != current["id"]:
+                    raise ShowCommandError(
+                        "编导租约已变化，请重新确认", 409, "lease_changed",
+                        data={"revision": self._revision, "state": self.snapshot(now)})
+                ttl = self._lease_ttl(args.get("ttl_sec"))
                 self._lease = self._new_lease(actor, now, ttl)
-            self._updated_at = now
-            extra["lease_id"] = self._lease["id"]
+                self._updated_at = now
+                extra["lease_id"] = self._lease["id"]
+                extra["previous_actor"] = current["actor"]
 
-        elif action == "lease_takeover":
-            expected_id = args.get("expected_lease_id")
-            if not isinstance(expected_id, str) or not expected_id.strip():
-                raise ShowCommandError("expected_lease_id is required", 400, "invalid")
-            # 读取与替换之间不让出事件循环，确保确认针对当前有效租约。
-            current = self.active_lease(now)
-            if not current or expected_id != current["id"]:
-                raise ShowCommandError(
-                    "编导租约已变化，请重新确认", 409, "lease_changed",
-                    data={"revision": self._revision, "state": self.snapshot(now)})
-            ttl = self._lease_ttl(args.get("ttl_sec"))
-            self._lease = self._new_lease(actor, now, ttl)
-            self._updated_at = now
-            extra["lease_id"] = self._lease["id"]
-            extra["previous_actor"] = current["actor"]
+            elif action == "lease_renew":
+                lease = self.active_lease(now)
+                # 上方校验已保证租约有效且 lease_id 匹配。
+                ttl = self._lease_ttl(args.get("ttl_sec"))
+                lease["expires_at"] = now + int(ttl * 1000)
+                lease["heartbeat_at"] = now
+                self._lease = lease
+                self._updated_at = now
+                extra["lease_id"] = lease["id"]
 
-        elif action == "lease_renew":
-            lease = self.active_lease(now)
-            # 上方校验已保证租约有效且 lease_id 匹配。
-            ttl = self._lease_ttl(args.get("ttl_sec"))
-            lease["expires_at"] = now + int(ttl * 1000)
-            lease["heartbeat_at"] = now
-            self._lease = lease
-            self._updated_at = now
-            extra["lease_id"] = lease["id"]
+            elif action == "lease_release":
+                lease = self.active_lease(now)
+                self._lease = None
+                self._updated_at = now
+                extra["lease_id"] = lease.get("id") if lease else lease_id or None
 
-        elif action == "lease_release":
-            lease = self.active_lease(now)
-            self._lease = None
-            self._updated_at = now
-            extra["lease_id"] = lease.get("id") if lease else lease_id or None
-
-        elif action == "preview_set":
-            scene, data = self._scene_args(args)
-            self._preview = {"scene": scene, "data": data}
-            # Sending a programme scene to Preview supersedes a staged full-screen deck,
-            # never the deck already on the stage.
-            if (_rundown_binding(data) and (self._graphic.get("preview") or {}).get("kind") == "deck"
-                    and (self._graphic["preview"].get("layout") or "") == "full"):
-                self._graphic["preview"] = None
-            if (args.get("compose_deck_preview") is True and scene not in DECK_SCENES
-                    and (self._graphic.get("preview") or {}).get("kind") == "deck"):
-                # The operator explicitly queued a new incompatible scene AFTER
-                # the deck. Drop only the draft graphic, not the live document.
-                self._graphic["preview"] = None
-            self._bump(now)
-            mutated = True
-
-        elif action == "rundown_take":
-            # Only the meeting-bound route can derive this composite from its saved plan.
-            # Never flash an intermediate scene or disturb another private Preview.
-            if self._program["scene"] not in DECK_SCENES or self._audio["muted"]:
-                raise ShowCommandError("请先解除暂停或静音，再推进环节。", 409, "safety_hold")
-            scene, data = self._scene_args(args)
-            if scene not in DECK_SCENES or not _rundown_binding(data):
-                raise ShowCommandError("环节画面未绑定节目单。", 400, "invalid")
-            graphic = None
-            if args.get("graphic") is not None:
-                graphic = self._graphic_args(args, now)
-                if (graphic["kind"] != "deck" or graphic["layout"] != "full" or
-                        _rundown_binding(graphic) != _rundown_binding(data)):
-                    raise ShowCommandError("演示文稿未绑定当前环节。", 400, "invalid")
-                graphic["taken_at"] = now
-            self._push_prev()
-            self._set_program(scene, data, now)
-            host_voice = _text(args.get("voice"), 64)
-            if host_voice and HOST_VOICE_RE.fullmatch(host_voice):
-                self._display["voice"] = host_voice
-                theme = _text(args.get("voice_theme"), 12)
-                self._display["voice_theme"] = (
-                    theme if theme in ("male", "female") else cue_voice.voice_theme(host_voice))
-            old = self._graphic.get("program")
-            if graphic and old and old.get("kind") == "deck" and old["id"] != graphic["id"]:
-                self._graphic["previous_deck"] = copy.deepcopy(old)
-            else:
-                self._graphic.pop("previous_deck", None)
-            self._graphic["program"] = graphic
-            self._bump(now)
-            mutated = True
-
-        elif action == "take":
-            preview = copy.deepcopy(self._preview)
-            self._push_prev()
-            self._set_program(preview.get("scene") or "avatar_live",
-                              copy.deepcopy(preview.get("data") or {}), now)
-            # A title card or bound avatar cue may explicitly replace the current deck.
-            preview_data = preview.get("data") or {}
-            takes_full_scene = (preview.get("scene") == "lower_third"
-                                and preview_data.get("note") == "kunyu:title-card") or (
-                                    preview.get("scene") == "avatar_live" and _rundown_binding(preview_data))
-            if (args.get("replace_deck") is True and takes_full_scene
-                    and (self._graphic.get("program") or {}).get("kind") == "deck"):
-                deck = self._graphic["program"]
-                staged = self._graphic.get("preview") or {}
-                if (staged.get("id") == deck.get("id")
-                        and (staged.get("page") == deck.get("page")
-                             or int(staged.get("since") or 0) <= int(deck.get("taken_at") or 0))):
+            elif action == "preview_set":
+                scene, data = self._scene_args(args)
+                self._preview = {"scene": scene, "data": data}
+                # Sending a programme scene to Preview supersedes a staged full-screen deck,
+                # never the deck already on the stage.
+                if (_rundown_binding(data) and (self._graphic.get("preview") or {}).get("kind") == "deck"
+                        and (self._graphic["preview"].get("layout") or "") == "full"):
                     self._graphic["preview"] = None
-                self._graphic["program"] = None
-                self._graphic.pop("previous_deck", None)
-            self._bump(now)
-            mutated = True
-
-        elif action == "program_set":
-            scene, data = self._scene_args(args)
-            confirm = _as_bool(args.get("confirm"))
-            if confirm is None:
-                confirm = _as_bool(payload.get("confirm"))
-            if scene not in SAFE_PROGRAM_SCENES and confirm is not True:
-                raise ShowCommandError(
-                    "切到 %s 需要 confirm=true 二次确认" % scene,
-                    400, "confirm_required")
-            self._push_prev()
-            self._set_program(scene, data, now)
-            self._bump(now)
-            mutated = True
-
-        elif action == "rollback":
-            prev = self._program.get("prev")
-            if not isinstance(prev, list):
-                prev = []
-            index = len(prev) - 1
-            while index >= 0:
-                entry = prev[index]
-                if (isinstance(entry, dict)
-                        and not _safety_program_state(entry.get("scene") or "avatar_live",
-                                                      entry.get("data"))):
-                    break
-                index -= 1
-            if index < 0:
-                raise ShowCommandError("没有可回退的普通画面", 400, "invalid")
-            entry = prev[index]
-            del prev[index:]
-            self._set_program(entry.get("scene") or "avatar_live",
-                              copy.deepcopy(entry.get("data") or {}), now)
-            self._bump(now)
-            mutated = True
-
-        elif action == "panic":
-            title = _text(args.get("title"), 200) or "直播暂停"
-            text = _text(args.get("text"), 2000) or "现场信号调整中，请稍候。"
-            self._push_prev()
-            self._set_program("holding", {"title": title, "text": text}, now)
-            self._audio["muted"] = True
-            self._captions["visible"] = False
-            # 安全画面是最高优先级：图形层也必须下屏，不能压在“直播暂停”上。
-            self._graphic.pop("previous_deck", None)
-            self._graphic["program"] = None
-            self._bump(now)
-            mutated = True
-
-        elif action == "recover":
-            self._push_prev()
-            self._set_program("avatar_live", {}, now)
-            self._audio["muted"] = False
-            self._captions["visible"] = True
-            if self._captions["mode"] == "off":
-                self._captions["mode"] = "all"
-            self._bump(now)
-            mutated = True
-
-        elif action == "captions_set":
-            visible_present = "visible" in args
-            mode_present = "mode" in args
-            if not visible_present and not mode_present:
-                raise ShowCommandError("captions_set 需要 visible 或 mode", 400, "invalid")
-            # Validate every field before writing either: a rejected command
-            # must leave the whole snapshot and revision untouched.
-            visible = None
-            if visible_present:
-                visible = _as_bool(args.get("visible"))
-                if visible is None:
-                    raise ShowCommandError("visible 必须是布尔值", 400, "invalid")
-            mode = None
-            if mode_present:
-                mode = _text(args.get("mode"), 20)
-                if mode not in CAPTION_MODES:
-                    raise ShowCommandError("mode 必须是 all/host_only/off",
-                                           400, "invalid")
-            if visible_present:
-                self._captions["visible"] = visible
-            if mode_present:
-                self._captions["mode"] = mode
-            self._bump(now)
-            mutated = True
-
-        elif action == "audio_set":
-            muted = _as_bool(args.get("muted"))
-            if muted is None:
-                raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
-            if (args.get("restore_stage_output") is True and not muted and self._audio["muted"]
-                    and self._program["scene"] == "holding" and not self._program.get("data", {}).get("cover_id")
-                    and not self._captions["visible"]):
-                raise ShowCommandError("安全静音中，请先退出安全画面", 409, "safety_hold")
-            self._audio["muted"] = muted
-            self._bump(now)
-            mutated = True
-
-        elif action == "presenter_set":
-            presenter = args.get("presenter")
-            if presenter not in ("native", "a924-glide-b") or args.get("confirm") is not True:
-                raise ShowCommandError("请确认所选主持形象", 400, "invalid")
-            if args.get("take_preview") is True:
-                # Never unmask the previous presenter between TAKE and a mode switch.
-                source = self._covered_host_source()
-                if (not source or not callable(getattr(deliver, "push_confirmed_output", None))
-                        or args.get("sessionid") != source[0] or args.get("control_run") != self._control_run_stamp()
-                        or args.get("meeting_instance") != self.meeting_instance_id()
-                        or presenter == self._display.get("presenter", "a924-glide-b")):
-                    raise ShowCommandError("待机画面、待播或连接已变化，请核对", 409, "scene_conflict")
-                return await self._confirm_presenter(presenter, lease_id, expected, deliver, source, command_id, actor)
-            if (self._program["scene"] not in ("avatar_live", "lower_third")
-                    or self._program.get("data", {}).get("note") == "kunyu:title-card"
-                    or (self._graphic.get("program") or {}).get("kind") == "deck"
-                    or (self._graphic.get("program") or {}).get("layout") == "full"):
-                raise ShowCommandError("请先切回主持画面", 409, "scene_conflict")
-            if not self._deliver_online(deliver):
-                raise ShowCommandError("主舞台尚未连接", 409, "stage_offline")
-            return await self._confirm_presenter(presenter, lease_id, expected, deliver)
-
-        elif action == "display_set":
-            bigscreen = _as_bool(args.get("bigscreen"))
-            if bigscreen is None:
-                raise ShowCommandError("bigscreen 必须是布尔值", 400, "invalid")
-            self._display["bigscreen"] = bigscreen
-            self._bump(now)
-            mutated = True
-
-        elif action == "graphic_preview":
-            if self._guarded_material(args):
-                # Meeting changes need not bump revision. Compare on receipt, after
-                # the normal lease + revision checks, before writing any preview.
-                current = {key: self._meeting.get(key)
-                           for key in ("instance_id", "event_id", "started_at", "running")}
-                if args["expected_material_meeting"] != current:
-                    raise ShowCommandError("会议已变化，请重新检索本场资料", 409, "conflict")
-            graphic = self._graphic_args(args, now)
-            self._validate_graphic_guard(args, "graphic_preview", graphic)
-            self._graphic["preview"] = graphic
-            if (args.get("compose_deck_preview") is True and graphic["kind"] == "deck"
-                    and self._preview["scene"] not in DECK_SCENES
-                    and self._program["scene"] in DECK_SCENES):
-                # Rollback deliberately leaves scene preview untouched. When a
-                # director now stages a deck, use the compatible live scene as
-                # its preview base; do not re-TAKE yesterday's holding slide.
-                self._preview = self._restore_preview(self._program)
-            self._bump(now)
-            mutated = True
-
-        elif action == "graphic_take":
-            preview = self._graphic.get("preview")
-            if not isinstance(preview, dict):
-                raise ShowCommandError("预览没有屏幕资料，先应用预览",
-                                       400, "invalid")
-            self._validate_graphic_guard(args, "graphic_take", preview)
-            if preview.get("temporary_cue") is True:
-                binding = _rundown_binding(preview)
-                if not binding or binding != self._confirmed_program_binding():
-                    raise ShowCommandError("播出环节已变化，请重新选择或关联环节",
-                                           409, "conflict")
-            if preview.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
-                raise ShowCommandError("先恢复正常播出场景，再上屏 PPT", 409, "unsafe_scene")
-            old = self._graphic.get("program")
-            if old and old.get("kind") == "deck" and preview["id"] != old["id"]:
-                self._graphic["previous_deck"] = copy.deepcopy(old)
-            program = copy.deepcopy(preview)
-            program["taken_at"] = now
-            program["since"] = now
-            self._graphic["program"] = program
-            self._bump(now)
-            mutated = True
-
-        elif action == "deck_back":
-            old, current = self._graphic.get("previous_deck"), self._graphic.get("program")
-            if (not old or not current or current.get("kind") != "deck"
-                    or self._program["scene"] not in DECK_SCENES):
-                raise ShowCommandError("当前不能回切文稿", 409, "invalid")
-            self._graphic["previous_deck"], self._graphic["program"] = current, old
-            self._bump(now)
-            mutated = True
-
-        elif action == "graphic_clear":
-            target = _text(args.get("target"), 20).lower() or "program"
-            if target not in ("program", "preview", "all"):
-                raise ShowCommandError("target 必须是 program/preview/all",
-                                       400, "invalid")
-            if target in ("program", "all"):
-                self._graphic.pop("previous_deck", None)
-                self._graphic["program"] = None
-            if target in ("preview", "all"):
-                self._graphic["preview"] = None
-            self._bump(now)
-            mutated = True
-
-        elif action == "graphic_page":
-            target = _text(args.get("target"), 20).lower() or "program"
-            if target not in ("program", "preview"):
-                raise ShowCommandError("target 必须是 program/preview",
-                                       400, "invalid")
-            graphic = self._graphic.get(target)
-            if not isinstance(graphic, dict):
-                raise ShowCommandError("当前没有可翻页的资料", 400, "invalid")
-            if target == "program" and graphic.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
-                raise ShowCommandError("当前场景不可翻页", 409, "unsafe_scene")
-            page = _as_int(args.get("page"))
-            if page is None:
-                raise ShowCommandError("page 必须是整数", 400, "invalid")
-            pages = max(1, _as_int(graphic.get("pages")) or 1)
-            page = max(1, min(page, pages))
-            if graphic.get("page") != page:
-                graphic["page"] = page
-                self._bump(now, bound_page=bool(
-                    target == "program" and graphic.get("kind") == "deck"
-                    and graphic.get("layout") == "full" and _rundown_binding(graphic)))
+                if (args.get("compose_deck_preview") is True and scene not in DECK_SCENES
+                        and (self._graphic.get("preview") or {}).get("kind") == "deck"):
+                    # The operator explicitly queued a new incompatible scene AFTER
+                    # the deck. Drop only the draft graphic, not the live document.
+                    self._graphic["preview"] = None
+                self._bump(now)
                 mutated = True
 
-        elif action == "avatar_start":
-            self._avatar["desired"] = "connected"
-            self._avatar_intent_revision = self._bump(now)
-            mutated = True
+            elif action == "rundown_take":
+                # Only the meeting-bound route can derive this composite from its saved plan.
+                # Never flash an intermediate scene or disturb another private Preview.
+                if self._program["scene"] not in DECK_SCENES or self._audio["muted"]:
+                    raise ShowCommandError("请先解除暂停或静音，再推进环节。", 409, "safety_hold")
+                scene, data = self._scene_args(args)
+                if scene not in DECK_SCENES or not _rundown_binding(data):
+                    raise ShowCommandError("环节画面未绑定节目单。", 400, "invalid")
+                graphic = None
+                if args.get("graphic") is not None:
+                    graphic = self._graphic_args(args, now)
+                    if (graphic["kind"] != "deck" or graphic["layout"] != "full" or
+                            _rundown_binding(graphic) != _rundown_binding(data)):
+                        raise ShowCommandError("演示文稿未绑定当前环节。", 400, "invalid")
+                    graphic["taken_at"] = now
+                self._push_prev()
+                self._set_program(scene, data, now)
+                host_voice = _text(args.get("voice"), 64)
+                if host_voice and HOST_VOICE_RE.fullmatch(host_voice):
+                    self._display["voice"] = host_voice
+                    theme = _text(args.get("voice_theme"), 12)
+                    self._display["voice_theme"] = (
+                        theme if theme in ("male", "female") else cue_voice.voice_theme(host_voice))
+                old = self._graphic.get("program")
+                if graphic and old and old.get("kind") == "deck" and old["id"] != graphic["id"]:
+                    self._graphic["previous_deck"] = copy.deepcopy(old)
+                else:
+                    self._graphic.pop("previous_deck", None)
+                self._graphic["program"] = graphic
+                self._bump(now)
+                mutated = True
 
-        elif action == "avatar_stop":
-            self._avatar["desired"] = "disconnected"
-            self._avatar_intent_revision = self._bump(now)
-            mutated = True
+            elif action == "take":
+                preview = copy.deepcopy(self._preview)
+                self._push_prev()
+                self._set_program(preview.get("scene") or "avatar_live",
+                                  copy.deepcopy(preview.get("data") or {}), now)
+                # A title card or bound avatar cue may explicitly replace the current deck.
+                preview_data = preview.get("data") or {}
+                takes_full_scene = (preview.get("scene") == "lower_third"
+                                    and preview_data.get("note") == "kunyu:title-card") or (
+                                        preview.get("scene") == "avatar_live" and _rundown_binding(preview_data))
+                if (args.get("replace_deck") is True and takes_full_scene
+                        and (self._graphic.get("program") or {}).get("kind") == "deck"):
+                    deck = self._graphic["program"]
+                    staged = self._graphic.get("preview") or {}
+                    if (staged.get("id") == deck.get("id")
+                            and (staged.get("page") == deck.get("page")
+                                 or int(staged.get("since") or 0) <= int(deck.get("taken_at") or 0))):
+                        self._graphic["preview"] = None
+                    self._graphic["program"] = None
+                    self._graphic.pop("previous_deck", None)
+                self._bump(now)
+                mutated = True
 
-        elif action == "avatar_reconnect":
-            self._avatar["desired"] = "connected"
-            self._avatar_intent_revision = self._bump(now)
-            mutated = True
+            elif action == "program_set":
+                scene, data = self._scene_args(args)
+                confirm = _as_bool(args.get("confirm"))
+                if confirm is None:
+                    confirm = _as_bool(payload.get("confirm"))
+                if scene not in SAFE_PROGRAM_SCENES and confirm is not True:
+                    raise ShowCommandError(
+                        "切到 %s 需要 confirm=true 二次确认" % scene,
+                        400, "confirm_required")
+                self._push_prev()
+                self._set_program(scene, data, now)
+                self._bump(now)
+                mutated = True
 
-        elif action in ("record_start", "record_stop"):
-            # 此处受理命令，不把期望值冒充实际录制状态；确认后由 ACK/舞台上报写入。
-            self._bump(now)
-            mutated = True
+            elif action == "rollback":
+                prev = self._program.get("prev")
+                if not isinstance(prev, list):
+                    prev = []
+                index = len(prev) - 1
+                while index >= 0:
+                    entry = prev[index]
+                    if (isinstance(entry, dict)
+                            and not _safety_program_state(entry.get("scene") or "avatar_live",
+                                                          entry.get("data"))):
+                        break
+                    index -= 1
+                if index < 0:
+                    raise ShowCommandError("没有可回退的普通画面", 400, "invalid")
+                entry = prev[index]
+                del prev[index:]
+                self._set_program(entry.get("scene") or "avatar_live",
+                                  copy.deepcopy(entry.get("data") or {}), now)
+                self._bump(now)
+                mutated = True
 
-        elif action == "captions_clear":
-            self._clear_live_captions_locked()
-            self._bump(now)
-            mutated = True
+            elif action == "panic":
+                title = _text(args.get("title"), 200) or "直播暂停"
+                text = _text(args.get("text"), 2000) or "现场信号调整中，请稍候。"
+                self._push_prev()
+                self._set_program("holding", {"title": title, "text": text}, now)
+                self._audio["muted"] = True
+                self._captions["visible"] = False
+                # 安全画面是最高优先级：图形层也必须下屏，不能压在“直播暂停”上。
+                self._graphic.pop("previous_deck", None)
+                self._graphic["program"] = None
+                self._bump(now)
+                mutated = True
 
-        elif action == "say_text":
-            if self._audio["muted"]:
-                raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
-            raw_text = args.get("text")
-            text = _text(raw_text, MAX_TEXT + 1)
-            if not text:
-                raise ShowCommandError("text is required", 400, "invalid")
-            if isinstance(raw_text, str) and len(raw_text) > MAX_TEXT:
-                raise ShowCommandError("text exceeds %d characters" % MAX_TEXT,
-                                       400, "invalid")
-            kind = _text(args.get("type"), 20).lower() or "echo"
-            if kind not in ("echo", "chat"):
-                raise ShowCommandError("type must be echo or chat", 400, "invalid")
-            interrupt = _as_bool(args.get("interrupt")) if "interrupt" in args else False
-            if interrupt is None:
-                raise ShowCommandError("interrupt 必须是布尔值", 400, "invalid")
-            if interrupt:
+            elif action == "recover":
+                self._push_prev()
+                self._set_program("avatar_live", {}, now)
+                self._audio["muted"] = False
+                self._captions["visible"] = True
+                if self._captions["mode"] == "off":
+                    self._captions["mode"] = "all"
+                self._bump(now)
+                mutated = True
+
+            elif action == "captions_set":
+                visible_present = "visible" in args
+                mode_present = "mode" in args
+                if not visible_present and not mode_present:
+                    raise ShowCommandError("captions_set 需要 visible 或 mode", 400, "invalid")
+                # Validate every field before writing either: a rejected command
+                # must leave the whole snapshot and revision untouched.
+                visible = None
+                if visible_present:
+                    visible = _as_bool(args.get("visible"))
+                    if visible is None:
+                        raise ShowCommandError("visible 必须是布尔值", 400, "invalid")
+                mode = None
+                if mode_present:
+                    mode = _text(args.get("mode"), 20)
+                    if mode not in CAPTION_MODES:
+                        raise ShowCommandError("mode 必须是 all/host_only/off",
+                                               400, "invalid")
+                if visible_present:
+                    self._captions["visible"] = visible
+                if mode_present:
+                    self._captions["mode"] = mode
+                self._bump(now)
+                mutated = True
+
+            elif action == "audio_set":
+                muted = _as_bool(args.get("muted"))
+                if muted is None:
+                    raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
+                if (args.get("restore_stage_output") is True and not muted and self._audio["muted"]
+                        and self._program["scene"] == "holding" and not self._program.get("data", {}).get("cover_id")
+                        and not self._captions["visible"]):
+                    raise ShowCommandError("安全静音中，请先退出安全画面", 409, "safety_hold")
+                self._audio["muted"] = muted
+                self._bump(now)
+                mutated = True
+
+            elif action == "presenter_set":
+                presenter = args.get("presenter")
+                if presenter not in ("native", "a924-glide-b") or args.get("confirm") is not True:
+                    raise ShowCommandError("请确认所选主持形象", 400, "invalid")
+                if args.get("take_preview") is True:
+                    # Never unmask the previous presenter between TAKE and a mode switch.
+                    source = self._covered_host_source()
+                    if (not source or not callable(getattr(deliver, "push_confirmed_output", None))
+                            or args.get("sessionid") != source[0] or args.get("control_run") != self._control_run_stamp()
+                            or args.get("meeting_instance") != self.meeting_instance_id()
+                            or presenter == self._display.get("presenter", "a924-glide-b")):
+                        raise ShowCommandError("待机画面、待播或连接已变化，请核对", 409, "scene_conflict")
+                    presenter_request = (presenter, source, True)
+                else:
+                    if (self._program["scene"] not in ("avatar_live", "lower_third")
+                            or self._program.get("data", {}).get("note") == "kunyu:title-card"
+                            or (self._graphic.get("program") or {}).get("kind") == "deck"
+                            or (self._graphic.get("program") or {}).get("layout") == "full"):
+                        raise ShowCommandError("请先切回主持画面", 409, "scene_conflict")
+                    if not self._deliver_online(deliver):
+                        raise ShowCommandError("主舞台尚未连接", 409, "stage_offline")
+                    presenter_request = (presenter, None, False)
+
+            elif action == "display_set":
+                bigscreen = _as_bool(args.get("bigscreen"))
+                if bigscreen is None:
+                    raise ShowCommandError("bigscreen 必须是布尔值", 400, "invalid")
+                self._display["bigscreen"] = bigscreen
+                self._bump(now)
+                mutated = True
+
+            elif action == "graphic_preview":
+                if self._guarded_material(args):
+                    # Meeting changes need not bump revision. Compare on receipt, after
+                    # the normal lease + revision checks, before writing any preview.
+                    current = {key: self._meeting.get(key)
+                               for key in ("instance_id", "event_id", "started_at", "running")}
+                    if args["expected_material_meeting"] != current:
+                        raise ShowCommandError("会议已变化，请重新检索本场资料", 409, "conflict")
+                graphic = self._graphic_args(args, now)
+                self._validate_graphic_guard(args, "graphic_preview", graphic)
+                self._graphic["preview"] = graphic
+                if (args.get("compose_deck_preview") is True and graphic["kind"] == "deck"
+                        and self._preview["scene"] not in DECK_SCENES
+                        and self._program["scene"] in DECK_SCENES):
+                    # Rollback deliberately leaves scene preview untouched. When a
+                    # director now stages a deck, use the compatible live scene as
+                    # its preview base; do not re-TAKE yesterday's holding slide.
+                    self._preview = self._restore_preview(self._program)
+                self._bump(now)
+                mutated = True
+
+            elif action == "graphic_take":
+                preview = self._graphic.get("preview")
+                if not isinstance(preview, dict):
+                    raise ShowCommandError("预览没有屏幕资料，先应用预览",
+                                           400, "invalid")
+                self._validate_graphic_guard(args, "graphic_take", preview)
+                if preview.get("temporary_cue") is True:
+                    binding = _rundown_binding(preview)
+                    if not binding or binding != self._confirmed_program_binding():
+                        raise ShowCommandError("播出环节已变化，请重新选择或关联环节",
+                                               409, "conflict")
+                if preview.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
+                    raise ShowCommandError("先恢复正常播出场景，再上屏 PPT", 409, "unsafe_scene")
+                old = self._graphic.get("program")
+                if old and old.get("kind") == "deck" and preview["id"] != old["id"]:
+                    self._graphic["previous_deck"] = copy.deepcopy(old)
+                program = copy.deepcopy(preview)
+                program["taken_at"] = now
+                program["since"] = now
+                self._graphic["program"] = program
+                self._bump(now)
+                mutated = True
+
+            elif action == "deck_back":
+                old, current = self._graphic.get("previous_deck"), self._graphic.get("program")
+                if (not old or not current or current.get("kind") != "deck"
+                        or self._program["scene"] not in DECK_SCENES):
+                    raise ShowCommandError("当前不能回切文稿", 409, "invalid")
+                self._graphic["previous_deck"], self._graphic["program"] = current, old
+                self._bump(now)
+                mutated = True
+
+            elif action == "graphic_clear":
+                target = _text(args.get("target"), 20).lower() or "program"
+                if target not in ("program", "preview", "all"):
+                    raise ShowCommandError("target 必须是 program/preview/all",
+                                           400, "invalid")
+                if target in ("program", "all"):
+                    self._graphic.pop("previous_deck", None)
+                    self._graphic["program"] = None
+                if target in ("preview", "all"):
+                    self._graphic["preview"] = None
+                self._bump(now)
+                mutated = True
+
+            elif action == "graphic_page":
+                target = _text(args.get("target"), 20).lower() or "program"
+                if target not in ("program", "preview"):
+                    raise ShowCommandError("target 必须是 program/preview",
+                                           400, "invalid")
+                graphic = self._graphic.get(target)
+                if not isinstance(graphic, dict):
+                    raise ShowCommandError("当前没有可翻页的资料", 400, "invalid")
+                if target == "program" and graphic.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
+                    raise ShowCommandError("当前场景不可翻页", 409, "unsafe_scene")
+                page = _as_int(args.get("page"))
+                if page is None:
+                    raise ShowCommandError("page 必须是整数", 400, "invalid")
+                pages = max(1, _as_int(graphic.get("pages")) or 1)
+                page = max(1, min(page, pages))
+                if graphic.get("page") != page:
+                    graphic["page"] = page
+                    self._bump(now, bound_page=bool(
+                        target == "program" and graphic.get("kind") == "deck"
+                        and graphic.get("layout") == "full" and _rundown_binding(graphic)))
+                    mutated = True
+
+            elif action == "avatar_start":
+                self._avatar["desired"] = "connected"
+                self._avatar_intent_revision = self._bump(now)
+                mutated = True
+
+            elif action == "avatar_stop":
+                self._avatar["desired"] = "disconnected"
+                self._avatar_intent_revision = self._bump(now)
+                mutated = True
+
+            elif action == "avatar_reconnect":
+                self._avatar["desired"] = "connected"
+                self._avatar_intent_revision = self._bump(now)
+                mutated = True
+
+            elif action in ("record_start", "record_stop"):
+                # 此处受理命令，不把期望值冒充实际录制状态；确认后由 ACK/舞台上报写入。
+                self._bump(now)
+                mutated = True
+
+            elif action == "captions_clear":
+                self._clear_live_captions_locked()
+                self._bump(now)
+                mutated = True
+
+            elif action == "say_text":
+                if self._audio["muted"]:
+                    raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+                raw_text = args.get("text")
+                text = _text(raw_text, MAX_TEXT + 1)
+                if not text:
+                    raise ShowCommandError("text is required", 400, "invalid")
+                if isinstance(raw_text, str) and len(raw_text) > MAX_TEXT:
+                    raise ShowCommandError("text exceeds %d characters" % MAX_TEXT,
+                                           400, "invalid")
+                kind = _text(args.get("type"), 20).lower() or "echo"
+                if kind not in ("echo", "chat"):
+                    raise ShowCommandError("type must be echo or chat", 400, "invalid")
+                interrupt = _as_bool(args.get("interrupt")) if "interrupt" in args else False
+                if interrupt is None:
+                    raise ShowCommandError("interrupt 必须是布尔值", 400, "invalid")
+                if interrupt:
+                    self._cue_epoch += 1
+                effect_request = (action, {"text": text, "type": kind,
+                                           "interrupt": bool(interrupt)})
+
+            elif action == "interrupt":
                 self._cue_epoch += 1
-            effect_result = await self._invoke_effect(executor, action,
-                                                     {"text": text, "type": kind,
-                                                      "interrupt": bool(interrupt)})
+                revoke_lane_before_effect = True
+                effect_request = (action, {})
 
-        elif action == "interrupt":
-            self._cue_epoch += 1
-            lane = getattr(deliver, "stage_audio", None)
-            if lane is not None:
-                lane.revoke()
-            effect_result = await self._invoke_effect(executor, action, {})
+            elif action == "audio_upload":
+                effect_request = (action, args)
 
-        elif action == "audio_upload":
-            effect_result = await self._invoke_effect(executor, action, args)
+        # ── async effects never hold the state RLock ────────────────
+        if presenter_request is not None:
+            presenter, source, covered = presenter_request
+            if covered:
+                return await self._confirm_presenter(presenter, lease_id, expected, deliver,
+                                                     source, command_id, actor)
+            return await self._confirm_presenter(presenter, lease_id, expected, deliver)
+
+        lane = getattr(deliver, "stage_audio", None)
+        if revoke_lane_before_effect and lane is not None:
+            lane.revoke()
+        if effect_request is not None:
+            effect_action, effect_args = effect_request
+            effect_result = await self._invoke_effect(executor, effect_action, effect_args)
 
         # Invalidate reminders before yielding; cancelling survives unmute/reconnect.
-        lane = getattr(deliver, "stage_audio", None)
-        if (action in ("lease_release", "lease_takeover", "panic")
-                or (action == "audio_set" and self._audio["muted"])):
-            self._cue_epoch += 1
-            if lane is not None:
-                lane.revoke()
+        with self._lock:
+            invalidate_lane = (action in ("lease_release", "lease_takeover", "panic")
+                               or (action == "audio_set" and self._audio["muted"]))
+            if invalidate_lane:
+                self._cue_epoch += 1
+        if invalidate_lane and lane is not None:
+            lane.revoke()
         if action == "panic" and executor is not None:
             # Safety must not depend on the avatar helper: best effort only.
             try:
@@ -2753,16 +2824,17 @@ class ShowState:
         degraded = False
         if (mutated and action in PENDING_CUT_ACTIONS
                 and snapshot["revision"] == expected + 1):
-            self._pending_output_cuts[command_id] = {
-                "action": action,
-                "actor": actor,
-                "lease_id": lease_id,
-                "expected": expected,
-                "revision": snapshot["revision"],
-                "meeting": self._host_meeting_stamp(),
-                "control_run": self._control_run_stamp(),
-                "deliver": deliver,
-            }
+            with self._lock:
+                self._pending_output_cuts[command_id] = {
+                    "action": action,
+                    "actor": actor,
+                    "lease_id": lease_id,
+                    "expected": expected,
+                    "revision": snapshot["revision"],
+                    "meeting": self._host_meeting_stamp(),
+                    "control_run": self._control_run_stamp(),
+                    "deliver": deliver,
+                }
         if mutated:
             action_is_stage = action in STAGE_ACTIONS
             # The bridge also fans out state to read-only audience screens;
@@ -2784,13 +2856,17 @@ class ShowState:
                     degraded = True
             elif action_is_stage:
                 if online:
-                    if action == "audio_set" and self._audio["muted"] != snapshot["audio"]["muted"]:
+                    with self._lock:
+                        audio_superseded = (action == "audio_set"
+                                            and self._audio["muted"] != snapshot["audio"]["muted"])
+                        avatar_superseded = (action in ("avatar_start", "avatar_reconnect", "avatar_stop")
+                                             and self._avatar_intent_revision != snapshot["revision"])
+                    if audio_superseded:
                         # A newer audio decision (e.g. PANIC) won during push_state.
                         # Never send its opposite or wait for its ACK.
                         ack = {"stage_online": True, "delivered": False, "acked": False,
                                "effect_ms": None, "error": "音频指令已被更新的状态取代"}
-                    elif (action in ("avatar_start", "avatar_reconnect", "avatar_stop")
-                          and self._avatar_intent_revision != snapshot["revision"]):
+                    elif avatar_superseded:
                         # An old close must never reach a stage that has since restarted.
                         ack = {"stage_online": True, "delivered": False, "acked": False,
                                "effect_ms": None, "error": "数字人连接指令已被更新的状态取代"}
@@ -2814,14 +2890,18 @@ class ShowState:
                     stage_result = ack.get("result")
                     if isinstance(stage_result, dict) and stage_result:
                         extra["stage_result"] = stage_result
-                        if (action == "audio_set" and not degraded and snapshot["revision"] == self._revision
-                                and isinstance(stage_result.get("local_muted"), bool)):
-                            self._stage_output_local_muted = stage_result["local_muted"]
-                            snapshot = self.snapshot(now)
-                        if (action in ("record_start", "record_stop") and not degraded
-                                and snapshot["revision"] == self._revision
-                                and stage_result.get("recording") is (action == "record_start")):
-                            self._avatar["recording"] = stage_result["recording"]
+                        refreshed = False
+                        with self._lock:
+                            if (action == "audio_set" and not degraded and snapshot["revision"] == self._revision
+                                    and isinstance(stage_result.get("local_muted"), bool)):
+                                self._stage_output_local_muted = stage_result["local_muted"]
+                                refreshed = True
+                            if (action in ("record_start", "record_stop") and not degraded
+                                    and snapshot["revision"] == self._revision
+                                    and stage_result.get("recording") is (action == "record_start")):
+                                self._avatar["recording"] = stage_result["recording"]
+                                refreshed = True
+                        if refreshed:
                             snapshot = self.snapshot(now)
                 else:
                     ack_meta = {"stage_online": False, "delivered": False,
@@ -2854,8 +2934,10 @@ class ShowState:
                 if key not in _RESERVED_RESULT_KEYS:
                     extra[key] = value
 
-        pending_cut = self._pending_output_cuts.get(command_id)
-        if pending_cut and pending_cut.get("preempted"):
+        with self._lock:
+            pending_cut = self._pending_output_cuts.get(command_id)
+            preempted = bool(pending_cut and pending_cut.get("preempted"))
+        if preempted:
             # A safety gesture superseded this output receipt; never let a late
             # TAKE/clear receipt report success or publish its stale snapshot.
             degraded = True
@@ -2885,57 +2967,65 @@ class ShowState:
 
     def _current_presenter_replay(self, result):
         # Idempotency must not re-publish a cached programme snapshot from a different live decision.
-        state = self.snapshot()
-        old_lease, lease = result["state"].get("lease") or {}, self.active_lease() or {}
-        changed = (result["revision"] != state["revision"] or result["state"]["display"] != state["display"]
-                   or old_lease.get("id") != lease.get("id"))
-        result.update(state=state, revision=state["revision"])
-        if changed:
-            result["degraded"] = True
-            result["ack"] = dict(result["ack"], acked=False, error="主持形象或会议状态已经变化")
-            result.pop("stage_result", None)
-        return result
+        with self._lock:
+            state = self.snapshot()
+            old_lease, lease = result["state"].get("lease") or {}, self.active_lease() or {}
+            changed = (result["revision"] != state["revision"] or result["state"]["display"] != state["display"]
+                       or old_lease.get("id") != lease.get("id"))
+            result.update(state=state, revision=state["revision"])
+            if changed:
+                result["degraded"] = True
+                result["ack"] = dict(result["ack"], acked=False, error="主持形象或会议状态已经变化")
+                result.pop("stage_result", None)
+            return result
 
     def _covered_host_source(self):
         """An explicit brand cover and a decoded, still hidden primary feed. Never PANIC or slides."""
-        avatar, video, vp = self._avatar, self._avatar["video"], self._stage_viewport or {}
-        sid = self.stage_session_id()
-        if (self._program["scene"] != "holding" or not self._program["data"].get("cover_id")
-                or self._audio["muted"] or self._meeting.get("running") or self._graphic.get("program")
-                or self._graphic.get("preview") or self._preview["scene"] != "avatar_live" or self._preview.get("data")
-                or not self.stage_heartbeat()[0] or self._stage_applied_revision != self._revision
-                or vp.get("visible") is not True or (_as_int(vp.get("width")) or 0) <= 0 or (_as_int(vp.get("height")) or 0) <= 0
-                or not sid or avatar["desired"] != "connected" or avatar["conn"] != "connected" or avatar["stalled"]
-                or video["width"] <= 2 or video["height"] <= 2 or not video["frames"]):
-            return None
-        return sid, self._host_meeting_stamp()
+        with self._lock:
+            avatar, video, vp = self._avatar, self._avatar["video"], self._stage_viewport or {}
+            sid = self.stage_session_id()
+            if (self._program["scene"] != "holding" or not self._program["data"].get("cover_id")
+                    or self._audio["muted"] or self._meeting.get("running") or self._graphic.get("program")
+                    or self._graphic.get("preview") or self._preview["scene"] != "avatar_live" or self._preview.get("data")
+                    or not self.stage_heartbeat()[0] or self._stage_applied_revision != self._revision
+                    or vp.get("visible") is not True or (_as_int(vp.get("width")) or 0) <= 0 or (_as_int(vp.get("height")) or 0) <= 0
+                    or not sid or avatar["desired"] != "connected" or avatar["conn"] != "connected" or avatar["stalled"]
+                    or video["width"] <= 2 or video["height"] <= 2 or not video["frames"]):
+                return None
+            return sid, self._host_meeting_stamp()
 
     def _host_meeting_stamp(self):
-        return tuple(self._meeting.get(k) for k in (
-            "instance_id", "event_id", "program_session_id", "state", "running", "started_at", "ended_at"))
+        with self._lock:
+            return tuple(self._meeting.get(k) for k in (
+                "instance_id", "event_id", "program_session_id", "state", "running", "started_at", "ended_at"))
 
     async def _confirm_presenter(self, presenter, lease_id, revision, deliver, covered=None,
                                  command_id=None, actor=None):
         """Try only on the primary; commit exclusively after its matching visible-surface receipt."""
-        run = self._control_run_stamp()
-        self._presenter_attempt += 1
-        attempt = self._presenter_attempt
-        ws = getattr(deliver, "stage_ws", None)
-        previous = self._display.get("presenter")
-        prior_owner = self._presenter_owner
+        with self._lock:
+            run = self._control_run_stamp()
+            self._presenter_attempt += 1
+            attempt = self._presenter_attempt
+            ws = getattr(deliver, "stage_ws", None)
+            previous = self._display.get("presenter")
+            prior_owner = self._presenter_owner
         accepted = committed = False
         ack = {}
         persisted = True
 
         def entitled(latest=True):
-            lease = self.active_lease()
-            return ((not latest or self._presenter_attempt == attempt) and self._control_run_stamp() == run
-                    and lease and lease["id"] == lease_id and self._deliver_online(deliver)
-                    and getattr(deliver, "stage_ws", None) is ws)
+            with self._lock:
+                lease = self.active_lease()
+                return ((not latest or self._presenter_attempt == attempt)
+                        and self._control_run_stamp() == run
+                        and bool(lease and lease["id"] == lease_id)
+                        and self._deliver_online(deliver)
+                        and getattr(deliver, "stage_ws", None) is ws)
 
         def can_trial():
-            return (entitled() and self._revision == revision
-                    and (not covered or (ws is not None and self._covered_host_source() == covered)))
+            with self._lock:
+                return (entitled() and self._revision == revision
+                        and (not covered or (ws is not None and self._covered_host_source() == covered)))
 
         try:
             # Synchronize the actual revision first. No proposed pixels enter the public snapshot.
@@ -2946,65 +3036,84 @@ class ShowState:
                 ack = await self._deliver_command(deliver, "presenter_set", trial, revision)
             receipt = ack.get("result")
             if (ack.get("acked") and ack.get("delivered") and not ack.get("error")
-                    and isinstance(receipt, dict) and receipt.get("presenter") == presenter and can_trial()
+                    and isinstance(receipt, dict) and receipt.get("presenter") == presenter
+                    and can_trial()
                     and receipt.get("prepared" if covered else "applied") is True):
-                if covered:
-                    self._push_prev()
-                    self._set_program("avatar_live", {}, int(self._clock()))
-                self._display["presenter"] = presenter
-                self._presenter_owner = attempt
-                self._bump(int(self._clock()))
-                committed = True
-                # The confirmed choice survives a page reconnection, not a server restart or a meeting change.
-                persisted = self.save_state()
-                if covered:
-                    # Prepared under the cover is not visible. Publish the two fields together;
-                    # only a fresh primary surface receipt may turn this into a green result.
-                    def same_commit():
-                        return (entitled() and self._revision == revision + 1 and self._presenter_owner == attempt
-                                and self.stage_session_id() == covered[0] and self._host_meeting_stamp() == covered[1]
-                                and self._program["scene"] == "avatar_live" and self._display.get("presenter") == presenter
-                                and not self._graphic.get("program") and not self._audio["muted"])
+                with self._lock:
+                    if (can_trial() and receipt.get("presenter") == presenter
+                            and receipt.get("prepared" if covered else "applied") is True):
+                        if covered:
+                            self._push_prev()
+                            self._set_program("avatar_live", {}, int(self._clock()))
+                        self._display["presenter"] = presenter
+                        self._presenter_owner = attempt
+                        self._bump(int(self._clock()))
+                        committed = True
+                if committed:
+                    # The confirmed choice survives a page reconnection, not a server restart or a meeting change.
+                    persisted = self.save_state()
+                    if covered:
+                        # Prepared under the cover is not visible. Publish the two fields together;
+                        # only a fresh primary surface receipt may turn this into a green result.
+                        def same_commit():
+                            with self._lock:
+                                return (entitled() and self._revision == revision + 1
+                                        and self._presenter_owner == attempt
+                                        and self.stage_session_id() == covered[0]
+                                        and self._host_meeting_stamp() == covered[1]
+                                        and self._program["scene"] == "avatar_live"
+                                        and self._display.get("presenter") == presenter
+                                        and not self._graphic.get("program")
+                                        and not self._audio["muted"])
 
-                    # Process-local, not a credential, snapshot or replay token.
-                    # The lease check precedes this predicate. A different surface,
-                    # receipt, command, meeting or owner can never match.
-                    deadline = time.monotonic() + 2.0
-                    def named_cut(after, sender, lease, bridge):
-                        waiting = getattr(deliver, "awaiting_presenter_output", None)
-                        return (bridge is deliver and sender == actor and lease == lease_id
-                                and after.get("command_id") == command_id and command_id in self._inflight
-                                and time.monotonic() < deadline and callable(waiting) and waiting(revision + 1)
-                                and same_commit())
+                        # Process-local, not a credential, snapshot or replay token.
+                        # The lease check precedes this predicate. A different surface,
+                        # receipt, command, meeting or owner can never match.
+                        deadline = time.monotonic() + 2.0
+                        def named_cut(after, sender, lease, bridge):
+                            waiting = getattr(deliver, "awaiting_presenter_output", None)
+                            with self._lock:
+                                return (bridge is deliver and sender == actor and lease == lease_id
+                                        and after.get("command_id") == command_id
+                                        and command_id in self._inflight
+                                        and time.monotonic() < deadline and callable(waiting)
+                                        and waiting(revision + 1) and same_commit())
 
-                    self._pending_host_cut = named_cut
-                    try:
-                        ack = await deliver.push_confirmed_output(dict(self.snapshot(), confirm_presenter=True))
-                    finally:
-                        if self._pending_host_cut is named_cut:
-                            self._pending_host_cut = None
-                    accepted = bool(ack.get("delivered") and ack.get("acked") and not ack.get("error")
-                                    and same_commit())
-                else:
-                    pushed = await self._deliver_push(deliver, self.snapshot())
-                    accepted = bool(pushed and entitled(latest=False) and self._presenter_owner == attempt)
+                        self._pending_host_cut = named_cut
+                        try:
+                            ack = await deliver.push_confirmed_output(dict(self.snapshot(), confirm_presenter=True))
+                        finally:
+                            if self._pending_host_cut is named_cut:
+                                self._pending_host_cut = None
+                        accepted = bool(ack.get("delivered") and ack.get("acked") and not ack.get("error")
+                                        and same_commit())
+                    else:
+                        pushed = await self._deliver_push(deliver, self.snapshot())
+                        accepted = bool(pushed and entitled(latest=False))
+                        if accepted:
+                            with self._lock:
+                                accepted = self._presenter_owner == attempt
         finally:
             if not accepted:
                 # Undo only this assignment, never a later confirmed presenter or other programme fields.
                 # After the atomic TAKE an absent output receipt is inconclusive, not authority
                 # to cut away from an already visible presenter or replay an old scene.
-                own_commit = (not covered and committed and self._presenter_owner == attempt
-                              and self._control_run_stamp() == run)
-                if own_commit:
-                    if previous is None:
-                        self._display.pop("presenter", None)
-                    else:
-                        self._display["presenter"] = previous
-                    self._presenter_owner = prior_owner
-                # A fresh revision retires a provisional primary frame or late command; a concurrent
-                # graphic/meeting change already carries its own fence. Never overwrite that revision.
-                if own_commit or (self._presenter_attempt == attempt and self._revision == revision):
-                    self._bump(int(self._clock()))
+                with self._lock:
+                    own_commit = (not covered and committed and self._presenter_owner == attempt
+                                  and self._control_run_stamp() == run)
+                    if own_commit:
+                        if previous is None:
+                            self._display.pop("presenter", None)
+                        else:
+                            self._display["presenter"] = previous
+                        self._presenter_owner = prior_owner
+                    # A fresh revision retires a provisional primary frame or late command; a concurrent
+                    # graphic/meeting change already carries its own fence. Never overwrite that revision.
+                    need_bump = (own_commit or (self._presenter_attempt == attempt
+                                                and self._revision == revision))
+                    if need_bump:
+                        self._bump(int(self._clock()))
+                if need_bump:
                     persisted = self.save_state()
                     await self._deliver_push(deliver, self.snapshot())
         snapshot = self.snapshot()

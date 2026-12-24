@@ -101,7 +101,7 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
         await self.pick();old=self.n
         await self.pick(name='native')
         payload=dict(action='presenter_set',args=dict(presenter='a924-glide-b',confirm=True),
-                     command_id=str(old),lease_id=self.lease,expected_revision=0)
+                     command_id=str(old),actor='a',lease_id=self.lease,expected_revision=0)
         r=await self.s.execute(payload,deliver=Lane())
         self.assertTrue(r['duplicate']);self.assertTrue(r['degraded'])
         self.assertEqual(self.presenter(r['state']),'native');self.assertNotIn('stage_result',r)
@@ -160,7 +160,7 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
                          [("holding","a924-glide-b"),("avatar_live","native")])
         self.assertEqual(result["revision"],before["revision"]+1)
         replay=await self.s.execute(dict(action="presenter_set",args=args,command_id=str(self.n),
-            lease_id=self.lease,expected_revision=before["revision"]),deliver=lane)
+            actor='a',lease_id=self.lease,expected_revision=before["revision"]),deliver=lane)
         self.assertTrue(replay["duplicate"])
         self.assertEqual(len(lane.snapshots),2)
         await self.cmd("rollback",{})

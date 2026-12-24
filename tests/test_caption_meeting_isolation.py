@@ -249,7 +249,8 @@ class CaptionViewerHelloIsolationTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
 
     async def _viewer_hello(self):
-        ws = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        ws = await self.client.ws_connect(
+            "/api/show/ws?role=viewer&page=index", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
