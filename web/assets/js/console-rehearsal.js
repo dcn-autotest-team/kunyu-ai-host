@@ -451,9 +451,9 @@
         if (!state) throw new Error('尚未取到播控状态');
         const expected = controlVersion;
         const id = newCommandId();
-        // The covered TAKE can commit while its visible-frame receipt is still
+        // An on-air/output command can commit while its receipt is still
         // outstanding. Identify that single successor, never any later edit.
-        const after = urgent && pending.covered && pending.lease === leaseId && pending.revision === state.revision
+        const after = urgent && pending && pending.output && pending.lease === leaseId && pending.revision === state.revision
             ? {command_id: pending.id, revision: pending.revision + 1} : null;
         if (!urgent) pending = {id, lease: leaseId, revision: state.revision,
             output: !!options.guard && ['presenter_set','take','graphic_take','graphic_clear','avatar_start'].includes(action),

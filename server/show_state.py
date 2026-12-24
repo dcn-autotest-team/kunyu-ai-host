@@ -149,6 +149,8 @@ PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
 })
 MUTATING_ACTIONS = PUBLIC_ACTIONS - LEASE_ACTIONS - EFFECT_ACTIONS
 ALLOWED_ACTIONS = PUBLIC_ACTIONS | INTERNAL_ACTIONS
+# 已提交但回执未返回的播控指令：允许同租约、同场次的直接后继急停覆盖。
+PENDING_CUT_ACTIONS = frozenset({"take", "graphic_take", "graphic_clear", "avatar_start"})
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RUNDOWN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -776,6 +778,7 @@ class ShowState:
         # Confirmed projection is process/session scoped. Proposals are private to one primary.
         self._presenter_attempt = 0
         self._pending_host_cut = None  # Only during an atomic TAKE's primary-output wait.
+        self._pending_output_cuts: Dict[str, Dict[str, Any]] = {}
         self._presenter_owner = None
         self._presenter_boundary_dirty = False
         self._display: Dict[str, Any] = {"bigscreen": False}
@@ -2168,6 +2171,7 @@ class ShowState:
         finally:
             self._inflight.pop(command_id, None)
             self._inflight_fingerprints.pop(command_id, None)
+            self._pending_output_cuts.pop(command_id, None)
 
     @staticmethod
     def _consume_future(fut: asyncio.Future) -> None:
@@ -2236,6 +2240,37 @@ class ShowState:
                                        "ok", result=result))
         return result
 
+    def _safety_after_allowed(self, after: Dict[str, Any], expected: int,
+                              actor: str, lease_id: str, deliver: Any) -> bool:
+        """Only the same in-flight output command in this lease/meeting may be preempted."""
+        if self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver):
+            return True
+        command_id = after.get("command_id")
+        if not isinstance(command_id, str):
+            return False
+        pending = self._pending_output_cuts.get(command_id)
+        if not pending or pending.get("action") not in PENDING_CUT_ACTIONS:
+            return False
+        future = self._inflight.get(command_id)
+        if future is None or future.done() or future.cancelled():
+            return False
+        if pending.get("deliver") is not deliver:
+            return False
+        if pending.get("actor") != actor or pending.get("lease_id") != lease_id:
+            return False
+        if pending.get("meeting") != self._host_meeting_stamp():
+            return False
+        # Calling _control_run_stamp may rotate/bump on a live-host boundary;
+        # compare revision again after it so a stale crossing cannot rebase.
+        if pending.get("control_run") != self._control_run_stamp():
+            return False
+        if not (pending.get("expected") == expected
+                and pending.get("revision") == after.get("revision") == self._revision
+                and self._revision == expected + 1):
+            return False
+        pending["preempted"] = True
+        return True
+
     async def _run_command(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
@@ -2273,13 +2308,14 @@ class ShowState:
                                        403, "lease_required",
                                        data={"revision": self._revision,
                                              "state": self.snapshot(now)})
-            # A safety gesture can arrive after its own TAKE committed but before
-            # its primary receipt. No other operation can name a second revision.
+            # A safety gesture can arrive after its own output command committed
+            # but before its receipt returned. No other operation can name a
+            # second revision, and only that same command can be superseded.
             cut = action == "panic" and not args or action == "program_set" and args == {"scene": "blackout"}
             after = payload.get("safety_after")
             if (cut and expected + 1 == self._revision and isinstance(after, dict)
                     and type(after.get("revision")) is int and after["revision"] == self._revision
-                    and self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver)):
+                    and self._safety_after_allowed(after, expected, actor, lease_id, deliver)):
                 expected = after["revision"]
             if expected != self._revision:
                 raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
@@ -2715,6 +2751,18 @@ class ShowState:
         snapshot = self.snapshot(now)
         online = self._deliver_online(deliver)
         degraded = False
+        if (mutated and action in PENDING_CUT_ACTIONS
+                and snapshot["revision"] == expected + 1):
+            self._pending_output_cuts[command_id] = {
+                "action": action,
+                "actor": actor,
+                "lease_id": lease_id,
+                "expected": expected,
+                "revision": snapshot["revision"],
+                "meeting": self._host_meeting_stamp(),
+                "control_run": self._control_run_stamp(),
+                "deliver": deliver,
+            }
         if mutated:
             action_is_stage = action in STAGE_ACTIONS
             # The bridge also fans out state to read-only audience screens;
@@ -2805,6 +2853,21 @@ class ShowState:
             for key, value in effect_result.items():
                 if key not in _RESERVED_RESULT_KEYS:
                     extra[key] = value
+
+        pending_cut = self._pending_output_cuts.get(command_id)
+        if pending_cut and pending_cut.get("preempted"):
+            # A safety gesture superseded this output receipt; never let a late
+            # TAKE/clear receipt report success or publish its stale snapshot.
+            degraded = True
+            ack_meta = {
+                "stage_online": bool(ack_meta.get("stage_online", online)),
+                "delivered": False,
+                "acked": False,
+                "effect_ms": ack_meta.get("effect_ms"),
+                "error": "已被安全操作取代",
+            }
+            extra.pop("stage_result", None)
+            snapshot = self.snapshot(now)
 
         result: Dict[str, Any] = {
             "revision": snapshot["revision"],
