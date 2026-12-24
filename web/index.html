@@ -2677,6 +2677,11 @@ function programAudioMuted() {
     return st ? !!(st.server_muted !== undefined ? st.server_muted : st.muted) : legacyProgramMuted;
 }
 
+function viewerAudioSilent(serverMuted = programAudioMuted()) {
+    // display 大屏只做画面订阅，永不制造第二路声音。
+    return displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+}
+
 function applyViewerAudio(legacyMuted) {
     if (typeof legacyMuted === 'boolean') legacyProgramMuted = legacyMuted;
     const audio = document.getElementById('audio');
@@ -2691,9 +2696,10 @@ function applyViewerAudio(legacyMuted) {
         localMuted: pageAudioMuted,
     };
     const serverMuted = programAudioMuted();
-    // display 大屏只做画面订阅，永不制造第二路声音。
-    const silent = displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+    const silent = viewerAudioSilent(serverMuted);
     audio.muted = silent;
+    // 低带宽降级音频也必须服从同一静音判据（节目静音/本页静音/只读屏）。
+    syncLowAudioOutput(silent);
     // RTC may already have muted the element: native volumechange would not
     // fire when the operator explicitly mutes the whole page in that state.
     if (previousLocalMute !== pageAudioMuted) window.dispatchEvent(new Event('kunyu-local-output-changed'));
@@ -3317,17 +3323,50 @@ function frameFallbackBadge() {
     }
     return el;
 }
-let _lowAudio = {active: false, connected: false, ws: null, ctx: null, meta: null, retry: 0,
-    packets: 0, lastPacketAt: 0, retryTimer: null, nextAt: 0, nodes: []};
+let _lowAudio = {active: false, connected: false, ws: null, ctx: null, gain: null, gainCtx: null,
+    meta: null, retry: 0, packets: 0, lastPacketAt: 0, retryTimer: null, nextAt: 0, nodes: [], silent: false};
+function clearLowAudioQueue() {
+    for (const node of _lowAudio.nodes) { try { node.stop(); } catch (_) {} }
+    _lowAudio.nodes = [];
+    _lowAudio.nextAt = 0;
+}
+function disconnectLowAudioSocket() {
+    clearTimeout(_lowAudio.retryTimer); _lowAudio.retryTimer = null;
+    const ws = _lowAudio.ws;
+    _lowAudio.ws = null;
+    _lowAudio.connected = false;
+    if (ws) { try { ws.close(); } catch (_) {} }
+}
+function setLowAudioGain(silent) {
+    if (!_lowAudio.gain) return;
+    const audio = document.getElementById('audio');
+    const volume = audio ? Number(audio.volume) : 1;
+    const value = silent ? 0 : (Number.isFinite(volume) ? volume : 1);
+    try { _lowAudio.gain.gain.value = value; } catch (_) {}
+}
+// display 只读屏 / 节目静音 / 本页静音 / 非声音归属页：降级音频必须无输出，
+// 并停止已排队的节点与订阅；解除静音后只从新包恢复，不补播静音期间的旧包。
+function syncLowAudioOutput(silent) {
+    const wasSilent = _lowAudio.silent;
+    _lowAudio.silent = !!silent;
+    setLowAudioGain(!!silent);
+    if (silent) {
+        if (_lowAudio.nodes.length || _lowAudio.nextAt) clearLowAudioQueue();
+        if (_lowAudio.ws || _lowAudio.retryTimer) disconnectLowAudioSocket();
+        return;
+    }
+    if (wasSilent && _lowAudio.active && !displayMode) connectLowAudio();
+}
 function startLowAudio() {
-    if (_lowAudio.active) return;
+    if (displayMode || _lowAudio.active) return;
     _lowAudio.active = true;
     _lowAudio.packets = _lowAudio.lastPacketAt = 0;
     _lowAudio.retry = 0;
-    connectLowAudio();
+    _lowAudio.silent = viewerAudioSilent();
+    if (!_lowAudio.silent) connectLowAudio();
 }
 function connectLowAudio() {
-    if (!_lowAudio.active || _lowAudio.ws) return;
+    if (!_lowAudio.active || _lowAudio.ws || displayMode || viewerAudioSilent()) return;
     let ws = null;
     try {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -3335,8 +3374,13 @@ function connectLowAudio() {
     } catch (_) { scheduleLowAudioReconnect(); return; }
     ws.binaryType = 'arraybuffer';
     _lowAudio.ws = ws;
-    ws.onopen = () => { _lowAudio.retry = 0; _lowAudio.connected = true; };
+    ws.onopen = () => {
+        if (_lowAudio.ws !== ws) return;
+        _lowAudio.retry = 0;
+        _lowAudio.connected = true;
+    };
     ws.onmessage = event => {
+        if (_lowAudio.ws !== ws) return;
         if (typeof event.data === 'string') {
             try {
                 const meta = JSON.parse(event.data);
@@ -3350,7 +3394,8 @@ function connectLowAudio() {
             return;
         }
         const handle = data => {
-            if (!data || !_lowAudio.active) return;
+            if (!data || !_lowAudio.active || _lowAudio.ws !== ws) return;
+            if (displayMode || viewerAudioSilent()) { syncLowAudioOutput(true); return; }
             _lowAudio.packets += 1;
             _lowAudio.lastPacketAt = Date.now();
             playLowAudio(data);
@@ -3359,19 +3404,32 @@ function connectLowAudio() {
         else if (event.data && event.data.arrayBuffer) event.data.arrayBuffer().then(handle).catch(() => {});
     };
     ws.onclose = () => {
+        if (_lowAudio.ws !== ws) return;
         _lowAudio.ws = null;
         _lowAudio.connected = false;
-        if (_lowAudio.active) scheduleLowAudioReconnect();
+        if (_lowAudio.active && !displayMode && !viewerAudioSilent()) scheduleLowAudioReconnect();
     };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
 }
 function scheduleLowAudioReconnect() {
-    if (!_lowAudio.active || _lowAudio.retryTimer) return;
+    if (!_lowAudio.active || _lowAudio.retryTimer || displayMode || viewerAudioSilent()) return;
     const delay = Math.min(8000, 1000 * Math.pow(2, _lowAudio.retry++));
     _lowAudio.retryTimer = setTimeout(() => {
         _lowAudio.retryTimer = null;
         connectLowAudio();
     }, delay);
+}
+function ensureLowAudioGain(ctx) {
+    if (_lowAudio.gain && _lowAudio.gainCtx === ctx) return _lowAudio.gain;
+    let gain = null;
+    try {
+        gain = ctx.createGain();
+        gain.connect(ctx.destination);
+    } catch (_) { gain = null; }
+    _lowAudio.gain = gain;
+    _lowAudio.gainCtx = gain ? ctx : null;
+    setLowAudioGain(viewerAudioSilent());
+    return gain;
 }
 function ensureLowAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -3379,25 +3437,22 @@ function ensureLowAudioContext() {
     const rate = _lowAudio.meta.sampleRate;
     if (_lowAudio.ctx && _lowAudio.ctx.sampleRate === rate) {
         const ctx = _lowAudio.ctx;
-        try {
-            const resumed = ctx.resume?.();
-            if (ctx.state !== 'running') {
-                showAudioHint();
-                if (resumed && typeof resumed.then === 'function') resumed.then(() => { if (ctx.state === 'running') hideAudioHint(); }).catch(() => {});
-            }
-        } catch (_) { showAudioHint(); }
+        ensureLowAudioGain(ctx);
         return ctx;
     }
     if (_lowAudio.ctx) { try { _lowAudio.ctx.close(); } catch (_) {} }
+    _lowAudio.gain = null;
+    _lowAudio.gainCtx = null;
     try { _lowAudio.ctx = new Ctx({sampleRate: rate}); }
     catch (_) { _lowAudio.ctx = new Ctx(); }
     const ctx = _lowAudio.ctx;
+    ensureLowAudioGain(ctx);
     try {
         const resumed = ctx.resume?.();
         if (ctx.state !== 'running') {
             showAudioHint();
             if (resumed && typeof resumed.then === 'function') {
-                resumed.then(() => { if (ctx.state === 'running') hideAudioHint(); }).catch(() => {});
+                resumed.then(() => { if (ctx === _lowAudio.ctx && ctx.state === 'running') hideAudioHint(); }).catch(() => {});
             }
         }
     } catch (_) { showAudioHint(); }
@@ -3405,10 +3460,26 @@ function ensureLowAudioContext() {
     return ctx;
 }
 function playLowAudio(data) {
+    if (displayMode || viewerAudioSilent()) {
+        syncLowAudioOutput(true);
+        return;
+    }
+    if (!data || typeof data.byteLength !== 'number' || data.byteLength < 2) return;
     const ctx = ensureLowAudioContext();
-    if (!ctx || !data) return;
-    const channels = _lowAudio.meta.channels;
-    const pcm = new Int16Array(data);
+    if (!ctx) return;
+    if (ctx.state !== 'running') { clearLowAudioQueue(); return; }
+    const channels = Math.max(1, Number(_lowAudio.meta.channels) || 1);
+    const samples = Math.floor(data.byteLength / 2);
+    if (!samples) return;
+    let pcm = null;
+    try {
+        if (data instanceof ArrayBuffer) pcm = new Int16Array(data, 0, samples);
+        else if (ArrayBuffer.isView(data)) {
+            const raw = data.buffer.slice(data.byteOffset, data.byteOffset + samples * 2);
+            pcm = new Int16Array(raw);
+        }
+    } catch (_) { return; }
+    if (!pcm) return;
     const frames = Math.floor(pcm.length / channels);
     if (!frames) return;
     const buf = ctx.createBuffer(channels, frames, ctx.sampleRate);
@@ -3416,15 +3487,13 @@ function playLowAudio(data) {
         const out = buf.getChannelData(c);
         for (let i = 0; i < frames; i++) out[i] = pcm[i * channels + c] / 32768;
     }
-    if (_lowAudio.nextAt > ctx.currentTime + 0.30) {
-        for (const node of _lowAudio.nodes) { try { node.stop(); } catch (_) {} }
-        _lowAudio.nodes = [];
-        _lowAudio.nextAt = ctx.currentTime + 0.04;
-    }
+    if (_lowAudio.nextAt > ctx.currentTime + 0.30) clearLowAudioQueue();
     if (_lowAudio.nextAt < ctx.currentTime + 0.03) _lowAudio.nextAt = ctx.currentTime + 0.04;
+    const gain = ensureLowAudioGain(ctx);
+    if (!gain) return;
     const node = ctx.createBufferSource();
     node.buffer = buf;
-    node.connect(ctx.destination);
+    node.connect(gain);
     node.onended = () => { _lowAudio.nodes = _lowAudio.nodes.filter(n => n !== node); };
     _lowAudio.nodes.push(node);
     node.start(_lowAudio.nextAt);
@@ -3432,14 +3501,12 @@ function playLowAudio(data) {
 }
 function stopLowAudio() {
     _lowAudio.active = false;
-    _lowAudio.connected = false;
-    clearTimeout(_lowAudio.retryTimer); _lowAudio.retryTimer = null;
-    if (_lowAudio.ws) { try { _lowAudio.ws.close(); } catch (_) {} }
-    _lowAudio.ws = null;
-    for (const node of _lowAudio.nodes) { try { node.stop(); } catch (_) {} }
-    _lowAudio.nodes = [];
+    _lowAudio.silent = false;
+    disconnectLowAudioSocket();
+    clearLowAudioQueue();
     if (_lowAudio.ctx) { try { _lowAudio.ctx.close(); } catch (_) {} }
-    _lowAudio.ctx = null; _lowAudio.meta = null; _lowAudio.nextAt = 0;
+    _lowAudio.ctx = null; _lowAudio.gain = null; _lowAudio.gainCtx = null;
+    _lowAudio.meta = null; _lowAudio.nextAt = 0;
 }
 window.addEventListener('pagehide', stopLowAudio);
 
@@ -4944,6 +5011,9 @@ async function beginDisplayMedia() {
     displayPc = myPc;
     displayInstance = instance;
     displayMode = true;
+    // 只读屏禁声：切入 display 时停掉此前可能已启动的低带宽音频/画面兜底，
+    // 之后 beginOpening 的 8s 定时器即使再起 fallback 也不会订阅音频。
+    stopFrameFallback();
     applyViewerAudio();   // display 屏从一开始就静音，不等音轨到达
     updateStatus('connecting');
     beginOpening(true);  // 只读屏等待真实首帧时仍展示待机画面。
