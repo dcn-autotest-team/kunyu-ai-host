@@ -30,14 +30,14 @@
   </style>
   <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
   <script defer src="assets/js/title-card.js?v=20261213-1"></script>
-  <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script>
+  <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1&amp;validation=20261224"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
   <script defer src="assets/js/rehearsal-host.js?v=20261216-tai-silver"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress&amp;merge=20261223"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
   <script defer src="assets/js/rehearsal-plan-client.js?v=20261218-title-write-fallback&amp;pair=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261218-title-fallback&amp;title-write=1&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1&amp;merge=20261223"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261218-title-fallback&amp;title-write=1&amp;title_cards=1&amp;presenter=1&amp;host_pair=1&amp;desk_focus=1&amp;mobile_save=1&amp;merge=20261223&amp;validation=20261224"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -201,8 +201,8 @@
       <section class="script card" aria-labelledby="script-title" hidden>
         <div class="section-head"><div><h2 id="script-title">编辑环节</h2></div><span class="tag">不会上屏</span></div>
         <p class="hint">时长填 0 将跳过本环节。</p>
-        <form id="edit-form">
-          <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
+        <form id="edit-form" novalidate>
+          <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" max="180" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
           <div class="form-row topic-row"><label for="edit-topic">本环节要做什么<input id="edit-topic" disabled name="topic" type="text"></label><label for="edit-kind">环节类型<select id="edit-kind" disabled name="kind"><option value="fixed">数字人主持</option><option value="human">真人环节</option><option value="break">茶歇或过渡</option><option value="qa">受控问答</option><option value="buffer">机动时间</option></select></label></div>
           <div id="edit-qa-fields" class="form-row topic-row" hidden><label for="edit-question">正式问题<input id="edit-question" disabled type="text" name="question"></label><label for="edit-backup-question">备用问题<input id="edit-backup-question" disabled type="text" name="backupQuestion"></label></div>
           <label for="edit-content">本环节台词<textarea id="edit-content" disabled name="content" rows="3"></textarea></label>

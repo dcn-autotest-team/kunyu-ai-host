@@ -43,6 +43,8 @@
 
   const kinds = new Set(['fixed', 'human', 'break', 'qa', 'buffer']);
   const limits = Object.freeze({title:120, owner:80, topic:500, content:4000, backup:4000, question:500, backupQuestion:500});
+  const labels = Object.freeze({title:'环节名称', owner:'负责人', topic:'本环节要做什么', content:'本环节台词',
+    backup:'备用串词', question:'正式问题', backupQuestion:'备用问题'});
   const optional = new Set(['topic', 'question', 'backupQuestion']);
   const titleStyles = Object.freeze({'':'经典白',spotlight:'聚光黑',summit:'峰会红'});
   function titleStyleLabel(style) {
@@ -74,12 +76,14 @@
       throw new TypeError('节目编号须为不超过 48 位的字母、数字、连字符或下划线，并由字母或数字开头。');
     if (!own(cue,'kind') || !kinds.has(cue.kind)) throw new TypeError('未知的环节类型。');
     if (!own(cue,'minutes') || !Number.isSafeInteger(cue.minutes) || cue.minutes < 0 || cue.minutes > 180)
-      throw new TypeError('时长须为 0–180 的整数，0 表示跳过。');
+      throw new TypeError('时长需在 0–180 分钟之间（整数）。');
     const clean = {id:cue.id,kind:cue.kind,minutes:cue.minutes};
     for (const [key,max] of Object.entries(limits)) {
       const value = own(cue,key) ? cue[key] : optional.has(key) ? '' : undefined;
-      if (typeof value !== 'string' || value.length > max ||
-          (key === 'title' && !value.trim())) throw new TypeError('节目文字类型或长度不合要求：' + key + '，最多 ' + max + ' 字符。');
+      if (key === 'title' && (value == null || (typeof value === 'string' && !value.trim())))
+        throw new TypeError('环节名称不能为空（不能只有空格）。');
+      if (typeof value !== 'string') throw new TypeError(labels[key] + '需为文字。');
+      if (value.length > max) throw new TypeError(labels[key] + '不能超过 ' + max + ' 字符。');
       clean[key] = value;
     }
     if (own(cue,'deck') && cue.deck !== null) clean.deck = cleanDeck(cue.deck);
@@ -235,7 +239,7 @@
         } else {
           if (index === -1) return reject(state, '没有找到要调整的环节。');
           if (type === 'remove') {
-            if (cues.length === 1) return reject(state, '请至少保留一个可编辑的环节。');
+            if (cues.length === 1) return reject(state, '节目单至少保留 1 个环节。');
             cues.splice(index,1); message = '已删除环节。';
           } else {
             const delta = action.direction;
