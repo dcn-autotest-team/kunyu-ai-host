@@ -557,6 +557,7 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
     attempts = 0
     deadline = None
     waiting_for = None
+    waiting_slot = None
     while True:
         wait_busy = False
         won = False
@@ -585,6 +586,8 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                             # old build and give its physical worker a brief
                             # chance to exit; never overlap two builds.
                             active["cancel"].set_supersede()
+                            active["superseded_for_newer"] = True
+                            waiting_slot = active
                             waiting_for = active["cancel"]
                         if deadline is None:
                             deadline = time.monotonic() + _SUPERSEDE_WAIT_SEC
@@ -592,8 +595,11 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
                             wait_busy = True
                         else:
                             if active["cancel"] is waiting_for:
+                                if waiting_slot is not None:
+                                    waiting_slot["superseded_for_newer"] = False
                                 active["cancel"].clear_supersede()
                                 waiting_for = None
+                                waiting_slot = None
                             return {"status": "skipped", "reason": "busy"}
                     else:
                         return {"status": "skipped", "reason": "busy"}
@@ -604,8 +610,11 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
         if wait_busy:
             if cancel_event.is_set():
                 if waiting_for is not None:
+                    if waiting_slot is not None:
+                        waiting_slot["superseded_for_newer"] = False
                     waiting_for.clear_supersede()
                     waiting_for = None
+                    waiting_slot = None
                 return {"status": "skipped", "reason": "superseded"}
             time.sleep(0.02)
             continue
@@ -624,6 +633,7 @@ def build_async(store, text: str, kind: str, avatar_id: str, voice: str,
         if (joined.get("status") == "skipped"
                 and joined.get("reason") == "superseded"
                 and not cancel_event.is_set()
+                and not joined_slot.get("superseded_for_newer")
                 and attempts < 5):
             attempts += 1
             continue

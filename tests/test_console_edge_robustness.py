@@ -48,6 +48,7 @@ class Faults:
         self.ai_gate = False
         self.save_gate = False
         self.interrupt_gate = False
+        self.state_mutator = None
         self._events = {}
 
     def gate(self, name):
@@ -60,6 +61,18 @@ def install_faults(app, backend, faults):
     @web.middleware
     async def middleware(request, handler):
         path = request.path
+        if path == '/api/show/state' and request.method == 'GET' and faults.state_mutator:
+            response = await handler(request)
+            body = getattr(response, 'body', b'') or b''
+            if isinstance(body, (bytes, bytearray)):
+                body = bytes(body).decode('utf-8')
+            data = json.loads(body)
+            payload = data.get('data') if isinstance(data, dict) else None
+            if isinstance(payload, dict):
+                faults.state_mutator(payload)
+            headers = {k: v for k, v in response.headers.items()
+                       if k.lower() in ('cache-control', 'x-kunyu-server-time-ms')}
+            return web.json_response(data, headers=headers)
         if path == '/api/show/meeting-session' and request.method == 'PUT':
             body = await request.json()
             faults.saves.append(body)
@@ -222,6 +235,68 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '保存中取消的台词')
         self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
         self.assertEqual(errors, [])
+
+    async def test_confirm_wait_for_slow_prewarm_is_bounded(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.prewarm_gate = '季度回顾'
+        started, release = self.faults.gate('prewarm')
+        await self.open_next_dialog(page)
+        await asyncio.wait_for(started.wait(), 8)
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        await page.locator('#guideNextConfirm').click()
+        await self.wait_until(lambda: len(self.backend.advance_posts) == 1, timeout=7)
+        elapsed = loop.time() - t0
+        self.assertGreaterEqual(elapsed, 2.5, 'confirm returned before the 3s budget')
+        self.assertLess(elapsed, 6.0, 'confirm waited for the slow prewarm')
+        self.assertEqual(self.backend.current, 1)
+        await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
+        release.set()
+        self.faults.prewarm_gate = ''
+        await page.wait_for_timeout(150)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_prewarm_identity_change_aborts_and_reissues_same_text(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.prewarm_gate = '季度回顾'
+        started, release = self.faults.gate('prewarm')
+        await page.evaluate("""() => {
+          window.__prewarmCalls = [];
+          const original = window.fetch;
+          window.fetch = function(input, init) {
+            const url = typeof input === 'string' ? input : (input && (input.url || input.href)) || '';
+            if (url.includes('fixed-cache/line')) {
+              const record = {body: init && init.body, aborted: false};
+              try {
+                init && init.signal && init.signal.addEventListener(
+                  'abort', () => { record.aborted = true; });
+              } catch (_) {}
+              window.__prewarmCalls.push(record);
+            }
+            return original.apply(this, arguments);
+          };
+        }""")
+        await self.open_next_dialog(page)
+        await asyncio.wait_for(started.wait(), 8)
+        # 当前实际形象/音色切换到另一套身份；同一文本必须重新请求，不能复用旧 Promise。
+        def next_host(payload):
+            payload['display'].update(presenter='tpl_alt_host', voice='zh_alt_voice')
+        self.faults.state_mutator = next_host
+        await page.evaluate('KunyuRehearsal.freshState()')
+        self.faults.prewarm_gate = ''
+        before = self.faults.prewarm_texts.count('季度回顾串词')
+        await page.locator('#guideNextConfirm').click()
+        await self.wait_until(lambda: len(self.backend.advance_posts) == 1, timeout=7)
+        self.assertEqual(self.faults.prewarm_texts.count('季度回顾串词'), before + 1)
+        calls = await page.evaluate('window.__prewarmCalls')
+        same = [c for c in calls if '季度回顾串词' in str(c.get('body') or '')]
+        self.assertEqual(len(same), 2, same)
+        self.assertTrue(same[0]['aborted'], 'stale identity prewarm was not aborted')
+        release.set()
+        await page.wait_for_timeout(150)
+        self.assertEqual(errors, [])
+        await ctx.close()
 
     async def test_ai_edit_offline_and_prewarm_cache_prune(self):
         ctx, page, errors = await self.open_live()
@@ -630,6 +705,75 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             await page.wait_for_timeout(400)
             self.assertEqual(await page.locator(
                 '#guideInterruptAiCandidates [data-interrupt-ai-candidate]').count(), 0)
+            self.assertEqual(self.faults.speaks, [])
+
+            # 第一段 interrupt 在途时切安全静音：第二次核对发现安全态，不发 speak。
+            self.faults.speaks.clear()
+            self.faults.interrupts.clear()
+            await self.set_stage_speaking(page, True)
+            await expect(trigger).to_be_enabled(timeout=6000)
+            self.faults.interrupt_gate = True
+            started, release = self.faults.gate('interrupt')
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await confirm.click()
+            await asyncio.wait_for(started.wait(), 8)
+
+            def safe_state(payload):
+                payload['program'].update(scene='holding', data={})
+                payload['audio']['muted'] = True
+                payload['captions']['visible'] = False
+
+            self.faults.state_mutator = safe_state
+            release.set()
+            self.faults.interrupt_gate = False
+            await expect(dialog).to_be_hidden(timeout=6000)
+            await page.wait_for_timeout(300)
+            self.assertEqual(len(self.faults.interrupts), 1)
+            self.assertEqual(self.faults.speaks, [])
+            self.faults.state_mutator = None
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(trigger).to_be_enabled(timeout=6000)
+
+            # 第一段 interrupt 在途时会话结束：第二次核对发现会议已结束，不发 speak。
+            self.faults.speaks.clear()
+            self.faults.interrupts.clear()
+            self.faults.interrupt_gate = True
+            started, release = self.faults.gate('interrupt')
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await confirm.click()
+            await asyncio.wait_for(started.wait(), 8)
+
+            def ended_state(payload):
+                payload['meeting'].update(running=False, state='closed')
+
+            self.faults.state_mutator = ended_state
+            release.set()
+            self.faults.interrupt_gate = False
+            await expect(dialog).to_be_hidden(timeout=6000)
+            await page.wait_for_timeout(300)
+            self.assertEqual(len(self.faults.interrupts), 1)
+            self.assertEqual(self.faults.speaks, [])
+            self.faults.state_mutator = None
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(trigger).to_be_enabled(timeout=6000)
+
+            # 第一段 interrupt 在途时失去租约：第二次核对不可写，不发 speak。
+            self.faults.speaks.clear()
+            self.faults.interrupts.clear()
+            self.faults.interrupt_gate = True
+            started, release = self.faults.gate('interrupt')
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await confirm.click()
+            await asyncio.wait_for(started.wait(), 8)
+            await page.evaluate('KunyuRehearsal.release()')
+            release.set()
+            self.faults.interrupt_gate = False
+            await expect(dialog).to_be_hidden(timeout=6000)
+            await page.wait_for_timeout(300)
+            self.assertEqual(len(self.faults.interrupts), 1)
             self.assertEqual(self.faults.speaks, [])
             self.assertEqual(errors, [])
             await ctx.close()

@@ -230,6 +230,55 @@ class BuildBudgetTest(unittest.TestCase):
         self.assertEqual(calls, ["同句"])
         self.assertEqual([r["status"] for r in results], ["built", "built"])
 
+    def test_newer_edit_supersedes_joined_callers_without_rebuilding_old_text(self):
+        started = threading.Event()
+        calls = []
+        lock = threading.Lock()
+
+        def fake_audio(text, *args, **kwargs):
+            with lock:
+                calls.append(text)
+            if text == "旧稿":
+                started.set()
+                token = kwargs.get("cancel_event")
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    if token is not None and token.is_set():
+                        raise build.BuildCancelled("superseded")
+                    time.sleep(0.005)
+                raise AssertionError("old build was not superseded")
+            return self.audio
+
+        results = []
+
+        def joined_worker():
+            results.append(self._build("旧稿"))
+
+        with mock.patch.object(build, "_audio_from_tts", side_effect=fake_audio):
+            owner = threading.Thread(target=lambda: results.append(
+                self._build("旧稿")))
+            owner.start()
+            self.assertTrue(started.wait(2))
+            joined = threading.Thread(target=joined_worker)
+            joined.start()
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                with build._BUILD_LOCKS_GUARD:
+                    active = build._BUILD_ACTIVE
+                    waiters = len(active["cancel"]._waiters) if active else 0
+                if waiters >= 2:
+                    break
+                time.sleep(0.01)
+            self.assertGreaterEqual(waiters, 2)
+            newer = self._build("新稿", interactive=True)
+            owner.join(3)
+            joined.join(3)
+        self.assertEqual(newer["status"], "built")
+        self.assertEqual(calls, ["旧稿", "新稿"])
+        self.assertEqual(
+            [(r.get("status"), r.get("reason")) for r in results],
+            [("skipped", "superseded"), ("skipped", "superseded")])
+
     def test_cancelled_slow_worker_blocks_new_draft_until_exit(self):
         gate = threading.Event()
         started = threading.Event()
@@ -401,6 +450,65 @@ class PipelineCancelCleanupTest(unittest.TestCase):
         self.assertIsInstance(result.get("error"), fp.PipelineCancelled)
         self.assertFalse(os.path.exists(workdir),
                          "workdir removed while worker still writing")
+
+    def test_split_render_workers_exit_before_cleanup(self):
+        import avatars.fixed_cache_pipeline as fp
+
+        started, release = threading.Event(), threading.Event()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        workdir = str(Path(tmp.name) / "work")
+        os.makedirs(workdir)
+        cancel = threading.Event()
+        result = {}
+
+        class Resp:
+            status_code = 200
+            content = b"mp4"
+            text = ""
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_post(url, **kwargs):
+            if url.endswith("/render"):
+                started.set()
+                release.wait(3)
+            return Resp()
+
+        def fake_stream(text, *args, **kwargs):
+            return np.zeros(fp.SAMPLE_RATE, dtype=np.float32)
+
+        def run():
+            try:
+                fp.synth_and_render_split(
+                    "第一句测试台词。第二句测试台词。",
+                    tts_server="http://tts.invalid", voice="v1",
+                    language="Chinese", task_type="Base", initial_frames=12,
+                    render_url="http://render.invalid", workers=2,
+                    cancel_event=cancel)
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+
+        with mock.patch.object(fp.tempfile, "mkdtemp", return_value=workdir), \
+                mock.patch.object(fp, "split_sentences",
+                                  return_value=["第一句测试台词。", "第二句测试台词。"]), \
+                mock.patch.object(fp, "render_urls", return_value=["http://render.invalid"]), \
+                mock.patch.object(fp, "stream_tts_16k", side_effect=fake_stream), \
+                mock.patch.object(fp, "concat_chunks", return_value=1), \
+                mock.patch("requests.post", side_effect=fake_post):
+            t = threading.Thread(target=run)
+            t.start()
+            self.assertTrue(started.wait(2))
+            cancel.set()
+            time.sleep(0.1)
+            self.assertTrue(t.is_alive(), "cancel returned before split render workers exited")
+            self.assertTrue(os.path.isdir(workdir))
+            release.set()
+            t.join(3)
+        self.assertFalse(t.is_alive())
+        self.assertIsInstance(result.get("error"), fp.PipelineCancelled)
+        self.assertFalse(os.path.exists(workdir),
+                         "workdir removed while split worker still writing")
 
 
 class LineRouteCancelTest(unittest.IsolatedAsyncioTestCase):
