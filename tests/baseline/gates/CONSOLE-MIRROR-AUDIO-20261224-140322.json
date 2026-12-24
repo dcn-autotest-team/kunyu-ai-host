@@ -1,0 +1,75 @@
+{
+  "schema": "kunyu.console_mirror_gate.v1",
+  "run": "CONSOLE-MIRROR-AUDIO-20261224-140322",
+  "status": "PASS",
+  "created_at": "2026-12-24T14:03:57.111617+00:00",
+  "baseline": "tests/baseline/20261224_console_mirror/perf.json",
+  "checks": [
+    {
+      "id": "functional_regressions",
+      "status": "PASS",
+      "detail": "[#408] 测试库隔离：MEETING_DB=/tmp/kunyu-test-db-1jb3kkeo/meetings.db（本次运行独立临时目录）；HOST_METRICS_DB=/tmp/kunyu-test-db-1jb3kkeo/metrics.db（本次运行独立临时目录）；KUNYU_DATA_ROOT=/tmp/kunyu-test-db-1jb3kkeo/data（本次运行独立临时目录）；[#439] 测试产物隔离：KUNYU_TEST_ARTIFACT_ROOT=/tmp/kunyu-test-db-1jb3kkeo/artifacts（本次运行独立临时目录）；HOST_TRACE_DIR=/tmp/kunyu-test-db-1jb3kkeo/artifacts/traces；EVENT_PACK_DIR=/tmp/kunyu-test-db-1jb3kkeo/artifacts/events\n..........Executing <Task pending name='Task-2433' coro=<IsolatedAsyncioTestCase._asyncioLoopRunner() running at /usr/lib/python3.10/unittest/async_case.py:101> created at /usr/lib/python3.10/unittest/async_case.py:117> took 0.380 seconds\n.....\n----------------------------------------------------------------------\nRan 15 tests in 14.949s\n\nOK\n"
+    },
+    {
+      "id": "functional_baseline",
+      "status": "PASS",
+      "detail": "matrix=16"
+    },
+    {
+      "id": "protocol_invariants",
+      "status": "PASS",
+      "detail": "viewer-only, no stage slot, display offer, teardown ok"
+    },
+    {
+      "id": "perf_ready_ms",
+      "status": "PASS",
+      "detail": "measured=181.75 max=969.55 center=169.55"
+    },
+    {
+      "id": "perf_heap_delta_mb",
+      "status": "PASS",
+      "detail": "measured=2.72 max=22.717 center=2.717"
+    },
+    {
+      "id": "perf_nodes_delta",
+      "status": "PASS",
+      "detail": "measured=481.0 max=1681.0 center=481.0"
+    },
+    {
+      "id": "perf_task_delta_ms_per_s",
+      "status": "PASS",
+      "detail": "measured=12.2 max=128.228 center=8.228"
+    },
+    {
+      "id": "perf_long_tasks_delta",
+      "status": "PASS",
+      "detail": "measured=0.0 max=5.0 center=0.0"
+    },
+    {
+      "id": "perf_requests_delta",
+      "status": "PASS",
+      "detail": "measured=43.0 max=64.5 center=43.0"
+    },
+    {
+      "id": "perf_cycle_heap_mb",
+      "status": "PASS",
+      "detail": "measured=6.619 max=26.628 center=6.628"
+    }
+  ],
+  "metrics": {
+    "ready_ms": 181.75,
+    "heap_delta_mb": 2.72,
+    "nodes_delta": 481.0,
+    "task_delta_ms_per_s": 12.2,
+    "long_tasks_delta": 0.0,
+    "requests_delta": 43.0,
+    "cycle_heap_mb": 6.619,
+    "a_heap_mb": 1.235,
+    "b_heap_mb": 3.955,
+    "a_task_ms_per_s": 0.676,
+    "b_task_ms_per_s": 12.876,
+    "a_nodes": 6.0,
+    "b_nodes": 487.0
+  },
+  "failures": []
+}
