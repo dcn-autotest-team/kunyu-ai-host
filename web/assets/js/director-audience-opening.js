@@ -6,7 +6,18 @@
   function take(href,plan,existing=null,features=''){
     const target=new URL(href,location.href);
     if(target.origin!==location.origin||!target.pathname.endsWith('/index.html'))throw Error('大屏入口不正确，未开会。');
-    const win=existing||(features?window.open('','kunyu-flow-stage',features):window.open('','kunyu-flow-stage'));
+    let win=existing;
+    if(!win){
+      // 同一标签从首页/观众页跳进编导台时，window.name 可能仍是 kunyu-flow-stage；
+      // 此时按名字 window.open 会命中当前编导台窗口本身，先把名字让出来再开大屏。
+      if(window.name==='kunyu-flow-stage'){try{window.name=''}catch(_){}}
+      win=features?window.open('','kunyu-flow-stage',features):window.open('','kunyu-flow-stage');
+      if(win===window){
+        try{window.name=''}catch(_){}
+        win=features?window.open('','kunyu-flow-stage',features):window.open('','kunyu-flow-stage');
+      }
+      if(win===window)throw Error('大屏窗口名冲突，请刷新编导台后再点一次。');
+    }
     if(!win||win.closed)throw Error('浏览器拦住了大屏。允许本站弹窗后再点开始。');
     try{
       if(win.location.href==='about:blank'&&win.opener===window&&!win.document.body?.childElementCount){

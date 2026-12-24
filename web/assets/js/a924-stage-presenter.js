@@ -8,7 +8,7 @@
   const artURL=new URL('../a924-kuntai.jpg?v=20261216-tai-silver',src);
   const stillURL=new URL('../a924-stage-poster.webp?v=20261216-tai-silver',src);
   let ctx,canvas,video,art,poster,lastState=null,spoken=null,frame=0,last=0,preparing=false;
-  let assetsSettled=0,assetsExpected=0;
+  let assetsSettled=0,assetsExpected=0,posterReady=false;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
   let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
   let assets=null,animatable=null;
@@ -36,15 +36,16 @@
         assets[key]=img;
       }
     }
+    if(!poster){
+      poster=new Image();
+      poster.onload=()=>{posterReady=true;force=true;request()};
+      poster.onerror=()=>{posterReady=false};
+      poster.src=stillURL.href;
+    }
     if(art)return;
     art=new Image();
     art.onload=()=>{assetsSettled++;force=true;request()};
-    art.onerror=()=>{
-      assetsSettled++;
-      poster=new Image();
-      poster.onload=()=>{force=true;request()};
-      poster.src=stillURL.href;
-    };
+    art.onerror=()=>{assetsSettled++;force=true;request()};
     art.src=artURL.href;
   }
   function selected(){return lastState?.display?.presenter===id}
@@ -282,12 +283,23 @@
       const width=canvas.width,height=canvas.height;
       const opts={width,height,rms:level,bands,reducedMotion:reduce.matches,voice,theme,time:now/1000,assets};
       // 等背景图与主题配件全部解码后再首绘，避免先显示半成品再换最终小泰。
+      // 等待期间用不透明小泰海报/底色盖住底层视频：否则首次进入大屏时会先露出
+      // 服务端渲染的真人女主播模板，几十到几百毫秒后才被小泰覆盖。
       const waiting=assetsExpected>0&&assetsSettled<assetsExpected;
-      const ready=!waiting&&geometry.draw(ctx,art,opts);
-      const fallback=!waiting&&!ready&&geometry.poster(ctx,poster,width,height,{voice,theme});
+      let ready=false,fallback=false,cover=false;
+      if(waiting){
+        cover=true;
+        ctx.fillStyle=theme==='male'?'#050302':'#04060c';
+        ctx.fillRect(0,0,width,height);
+        if(posterReady&&poster){try{geometry.poster(ctx,poster,width,height,{voice,theme})}catch(_){}}
+      }else{
+        ready=geometry.draw(ctx,art,opts);
+        fallback=!ready&&posterReady&&!!poster&&geometry.poster(ctx,poster,width,height,{voice,theme});
+      }
       animatable=ready;
       painted=ready||fallback;
-      canvas.style.visibility=painted?'visible':'hidden';
+      const visibleNow=painted||cover;
+      canvas.style.visibility=visibleNow?'visible':'hidden';
       canvas.toggleAttribute('data-tai',painted);
       canvas.toggleAttribute('data-still-fallback',fallback);
       if(canvas.dataset.theme!==theme)canvas.dataset.theme=theme;

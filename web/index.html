@@ -889,10 +889,10 @@
         .video-caption.caption-size-large { --vc-font: clamp(12.5px, 1.08vw, 15.5px); }
         .vc-line {
             max-width: min(88%, 30em); padding: 7px 16px 8px; border-radius: 6px;
-            background: rgba(8, 9, 12, .72); color: #F5F6F7;
+            background: rgba(8, 9, 12, .86); color: #FFFFFF;
             text-align: center; font-size: var(--vc-font); line-height: 1.6;
             letter-spacing: .01em; word-break: break-word; white-space: pre-line;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
         }
         .vc-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .5em; }
         /* 逻辑两行在窄屏或大字号下可能变成三行以上。贴底显示已播的最后两行，
@@ -904,12 +904,12 @@
         .vc-text { max-height: 3.2em; max-height: 2lh; }
         .bc-text { max-height: 2.76em; max-height: 2lh; }
         .vc-speaker, .bc-speaker { align-self: start; margin-top: .2em; }
-        .vc-speaker { max-width: 5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8em; font-weight: 500; color: rgba(255, 255, 255, .60); }
-        .vc-partial { max-width: 82%; color: rgba(255, 255, 255, .48); font-size: clamp(12px, 1vw, 14px); line-height: 1.5; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+        .vc-speaker { max-width: 5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8em; font-weight: 600; color: rgba(255, 255, 255, .90); }
+        .vc-partial { max-width: 82%; color: rgba(255, 255, 255, .82); font-size: clamp(12px, 1vw, 14px); line-height: 1.5; text-shadow: 0 1px 2px rgba(0, 0, 0, .45); }
         .video-caption.caption-theme-yellow .vc-line { color: #FFE27A; }
-        .video-caption.caption-theme-yellow .vc-speaker { color: rgba(255, 226, 122, .62); }
-        .video-caption.caption-theme-light .vc-line { background: rgba(248, 249, 251, .94); color: #101114; border: 1px solid rgba(16, 17, 20, .12); text-shadow: none; }
-        .video-caption.caption-theme-light .vc-speaker { color: rgba(16, 17, 20, .55); }
+        .video-caption.caption-theme-yellow .vc-speaker { color: #FFE9A6; }
+        .video-caption.caption-theme-light .vc-line { background: rgba(255, 255, 255, .97); color: #111317; border: 1px solid rgba(16, 17, 20, .14); text-shadow: none; }
+        .video-caption.caption-theme-light .vc-speaker { color: #3F444D; }
         .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
         .rec-toast {
             position: absolute; top: 14px; left: 50%; z-index: 4;
@@ -1722,36 +1722,36 @@
             width: fit-content; min-width: 0; max-width: min(62vw, 52em);
             box-sizing: border-box; display: none; white-space: pre-line; z-index: 2;
             padding: clamp(8px, .72vw, 14px) clamp(14px, 1.35vw, 24px);
-            border: 1px solid rgba(255, 255, 255, .12);
+            border: 1px solid rgba(255, 255, 255, .18);
             border-radius: 12px;
-            background: rgba(20, 22, 26, .78);
+            background: rgba(10, 11, 14, .88);
             -webkit-backdrop-filter: blur(12px) saturate(1.08);
             backdrop-filter: blur(12px) saturate(1.08);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
-            color: #F2F3F5;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, .34);
+            color: #FFFFFF;
             font-size: clamp(15px, 1.4vw, 28px);
             line-height: 1.5; align-items: baseline; gap: .25em;
-            text-shadow: 0 1px 1px rgba(0, 0, 0, .22);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .40);
         }
         .bigscreen-caption.show { display: grid; grid-template-columns: auto minmax(0, 1fr); }
         .bc-speaker {
             max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
             align-self: baseline; margin-top: 0;
             padding: 0; border: 0; border-radius: 0; background: none;
-            color: rgba(255, 255, 255, .58); font-weight: 500; letter-spacing: 0;
+            color: rgba(255, 255, 255, .90); font-weight: 600; letter-spacing: 0;
             font-size: .86em; line-height: inherit;
         }
         .bc-speaker::after { content: "："; }
         body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(13px, 1.15vw, 24px); }
         body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(17px, 1.65vw, 34px); }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #FFE27A; }
-        body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow .bc-speaker { color: rgba(255, 226, 122, .72); }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow .bc-speaker { color: #FFE9A6; }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-light {
-            background: rgba(255, 255, 255, .94); color: #1F2329;
-            border-color: rgba(31, 35, 41, .10); box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+            background: rgba(255, 255, 255, .97); color: #111317;
+            border-color: rgba(31, 35, 41, .12); box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
             text-shadow: none;
         }
-        body:not(.directed-projection) .bigscreen-caption.caption-theme-light .bc-speaker { color: #646A73; background: none; border: 0; }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-light .bc-speaker { color: #3F444D; background: none; border: 0; }
         body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit,.bigscreen-minutes),
         body.directed-projection :is(#captionDrawer,#captionBackdrop) { display: none !important; }
         body.directed-projection #bigscreenSidebar { pointer-events: none; }
@@ -8302,7 +8302,7 @@ window.kunyuDirectorMonitor = (function () {
 
 </script>
 
-<script src="assets/js/a924-stage-presenter.js?v=20261219-programme-receipt&amp;first_paint=20261223&amp;voice_theme=20261222&amp;asset_theme=20261222&amp;motion_fx=20261222&amp;pro=20261222&amp;v10=20261222&amp;bigscreen_fix=20261222&amp;reconnect_cover=20261224"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261219-programme-receipt&amp;first_paint=20261223&amp;voice_theme=20261222&amp;asset_theme=20261222&amp;motion_fx=20261222&amp;pro=20261222&amp;v10=20261222&amp;bigscreen_fix=20261222&amp;reconnect_cover=20261224&amp;cover_first=20261224"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);

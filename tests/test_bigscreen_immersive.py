@@ -234,9 +234,9 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
                 speaker: getComputedStyle(cap.querySelector('.bc-speaker')).color,
             };
         }""")
-        self.assertEqual(light["bg"], "rgba(255, 255, 255, 0.94)")
-        self.assertEqual(light["color"], "rgb(31, 35, 41)")
-        self.assertEqual(light["speaker"], "rgb(100, 106, 115)")
+        self.assertEqual(light["bg"], "rgba(255, 255, 255, 0.97)")
+        self.assertEqual(light["color"], "rgb(17, 19, 23)")
+        self.assertEqual(light["speaker"], "rgb(63, 68, 77)")
 
     async def test_exit_fades_when_idle_and_returns_on_pointer_move(self):
         page = self.page
