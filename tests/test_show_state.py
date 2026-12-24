@@ -1141,6 +1141,22 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         await self._cmd("graphic_take", lease=lease, revision=4,
                         expect_error=(400, "invalid"))
 
+    async def test_graphic_text_limit_counts_unicode_code_points(self):
+        """#915: 后端 6000 上限按 Python 码点计数，emoji 不按 UTF-16 双倍计算。"""
+        lease = await self._acquire()
+        emoji = "😀" * 6000
+        preview = await self._cmd("graphic_preview", {"text": emoji},
+                                  lease=lease, revision=0)
+        self.assertEqual(preview["state"]["graphic"]["preview"]["text"], emoji)
+        self.assertEqual(len(preview["state"]["graphic"]["preview"]["text"]), 6000)
+        await self._cmd("graphic_preview", {"text": "😀" * 6001}, lease=lease,
+                        revision=1, expect_error=(400, "invalid"))
+        mixed = "中😀" * 3000
+        ok = await self._cmd("graphic_preview", {"text": mixed}, lease=lease, revision=1)
+        self.assertEqual(ok["state"]["graphic"]["preview"]["text"], mixed)
+        await self._cmd("graphic_preview", {"text": mixed + "x"}, lease=lease,
+                        revision=2, expect_error=(400, "invalid"))
+
     async def test_graphic_validation_limits_and_panic_clears(self):
         lease = await self._acquire()
         await self._cmd("graphic_preview", {"text": ""}, lease=lease, revision=0,
