@@ -308,6 +308,9 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .material-text{display:grid;gap:8px;margin:4px 0 16px;padding:14px var(--inset);border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .material-text strong{font-size:14px}.material-text textarea{min-height:96px;background:var(--tile);border:1px solid var(--line);border-radius:6px;padding:8px}
 .material-text .actions{margin:0}.material-text small{color:var(--soft)}
+.material-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#materialCount{font:12px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#materialCount[data-over=true],#materialLimitHint{color:var(--live)}
 .doc-optional-hint{display:block;margin:-6px 0 14px;color:var(--soft);font-size:12px}
 .mode-badge a{color:var(--kt-red-ink);text-decoration:underline;padding:2px 4px}
 .mode-badge[data-tone=down] .rb-dot{background:var(--soft)}
@@ -1524,9 +1527,41 @@ if(tab==='materials'){
    const liveGraphic=()=>KunyuRehearsal.state?.graphic||{},stamp=item=>JSON.stringify(item);
    const initial=liveGraphic().preview;
    const box=el('div','');box.className='material-text text-card';
-   const area=el('textarea','');area.maxLength=2000;
+   const area=el('textarea','');
+   const MATERIAL_MAX_TEXT=6000;
+   const materialCount=el('small','');materialCount.id='materialCount';
+   const materialLimitHint=el('small','');materialLimitHint.id='materialLimitHint';
+   materialLimitHint.setAttribute('role','status');materialLimitHint.hidden=true;
+   function materialLength(value){return Array.from(value||'').length}
+   function materialClamp(value){
+     const chars=Array.from(value||'');
+     return chars.length>MATERIAL_MAX_TEXT?{value:chars.slice(0,MATERIAL_MAX_TEXT).join(''),trimmed:true}:{value:chars.join(''),trimmed:false};
+   }
+   function showMaterialLimit(text){
+     materialLimitHint.textContent=text||'';
+     materialLimitHint.hidden=!text;
+   }
+   function enforceMaterialLimit(){
+     const clamped=materialClamp(area.value);
+     if(!clamped.trimmed)return false;
+     const start=area.selectionStart,end=area.selectionEnd;
+     area.value=clamped.value;
+     if(Number.isInteger(start)&&Number.isInteger(end)){
+       try{area.setSelectionRange(Math.min(start,clamped.value.length),Math.min(end,clamped.value.length))}catch(_){}
+     }
+     return true;
+   }
+   function renderMaterialCount(){
+     const len=materialLength(area.value);
+     materialCount.textContent=len+' / '+MATERIAL_MAX_TEXT;
+     materialCount.dataset.over=String(len>MATERIAL_MAX_TEXT);
+   }
    area.value=initial?.kind==='material'?initial.text:lastSpeech||'本次会议将回顾年度重点项目。';
    area.setAttribute('aria-label','屏幕资料文字');
+   if(enforceMaterialLimit())showMaterialLimit('资料超过 '+MATERIAL_MAX_TEXT+' 字，已保留前 '+MATERIAL_MAX_TEXT+' 字');
+   renderMaterialCount();
+   const materialHead=el('div','');materialHead.className='material-head';
+   materialHead.append(el('strong','屏幕资料（文字）'),materialCount);
    const row=el('div','');row.className='actions';
    const preview=button('送入资料预览'),take=button('资料上屏'),clear=button('撤下资料');
    const status=el('small','');row.append(preview,take,clear);
@@ -1536,7 +1571,7 @@ if(tab==='materials'){
    prevPage.type=nextPage.type='button';prevPage.id='materialPrev';nextPage.id='materialNext';
    prevPage.setAttribute('aria-label','资料上一页');nextPage.setAttribute('aria-label','资料下一页');
    pager.append(prevPage,pageLabel,nextPage);
-   box.append(el('strong','屏幕资料（文字）'),area,row,pager,status);
+   box.append(materialHead,area,materialLimitHint,row,pager,status);
    root.append(box,optional,library);
    // A receipt approves one preview, not any later graphic with the same title.
    // A typed edit (even Undo) invalidates that approval until previewed again.
@@ -1620,11 +1655,20 @@ if(tab==='materials'){
        await stageText(chosen);
      }finally{checkingHit=false;if(box.isConnected)refreshGraphicGate()}
    };
-   area.addEventListener('input',()=>{
+   function materialEdited(event){
      editVersion++;
      if(liveGraphic().preview?.kind==='material')approved=null;
+     if(event&&event.isComposing){
+       showMaterialLimit(materialLength(area.value)>MATERIAL_MAX_TEXT?'资料最多 '+MATERIAL_MAX_TEXT+' 字，完成输入后将保留前 '+MATERIAL_MAX_TEXT+' 字':'');
+     }else{
+       const trimmed=enforceMaterialLimit();
+       showMaterialLimit(trimmed?'资料超过 '+MATERIAL_MAX_TEXT+' 字，已保留前 '+MATERIAL_MAX_TEXT+' 字':'');
+     }
+     renderMaterialCount();
      refreshGraphicGate();
-   });
+   }
+   area.addEventListener('input',materialEdited);
+   area.addEventListener('compositionend',materialEdited);
    preview.onclick=()=>stageText();
    function liveAction(kind,remove){
      const slot=remove?'program':'preview',visible=shown[slot];
