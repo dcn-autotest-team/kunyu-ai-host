@@ -12,7 +12,7 @@
     <script src="/assets/theme.js?v=20261222-home-entry"></script>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <!-- 2026-12-11 用户要求：大屏页不再挂会议主线流程条；仍占窗口名，供编导台/纪要页「打开或聚焦舞台页」复用已有标签页。 -->
-    <script>try{if(window.self!==window.top&&new URLSearchParams(location.search).get('director_screen')==='1')document.documentElement.classList.add('director-screen');else window.name='kunyu-flow-stage'}catch(_){}</script>
+    <script>try{var q0=new URLSearchParams(location.search);if(window.self!==window.top&&(q0.get('director_screen')==='1'||q0.get('director_monitor')==='1')){if(q0.get('director_screen')==='1')document.documentElement.classList.add('director-screen')}else window.name='kunyu-flow-stage'}catch(_){}</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
@@ -2046,7 +2046,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
-<script>try{var sp=new URLSearchParams(location.search);var standaloneStage=sp.get('show_control')==='0';if(standaloneStage)document.body.classList.add('standalone-stage');var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud&&!standaloneStage)document.body.classList.add('audience-page');}}catch(_){}</script>
+<script>try{var sp=new URLSearchParams(location.search);var standaloneStage=sp.get('show_control')==='0';if(standaloneStage)document.body.classList.add('standalone-stage');var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud&&!standaloneStage)document.body.classList.add('audience-page');}var dm=sp.get('director_monitor')==='1'&&(String(sp.get('role')||'').toLowerCase()==='viewer'||String(sp.get('role')||'').toLowerCase()==='display'||sp.get('viewer')==='1');window.KUNYU_DIRECTOR_MONITOR=dm;}catch(_){}</script>
 <div class="topline"></div>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -2657,8 +2657,8 @@ function restoreAudienceStandby() {
         const el = document.getElementById(id);
         if (el?.srcObject) el.srcObject = null;
     }
-    // 待机画面不留上一场的字幕与发言人。
-    if (typeof clearSubtitles === 'function') clearSubtitles();
+    // 待机画面不留上一场的字幕与发言人；编导台监视器的字幕由 ShowState 投影，不受媒体重试影响。
+    if (!window.KUNYU_DIRECTOR_MONITOR && typeof clearSubtitles === 'function') clearSubtitles();
     document.body.classList.add('audience-standby');
     showStageStandby();
     syncBigscreenVideo();
@@ -5535,7 +5535,7 @@ function spokenText(text) {
 // 导播隐藏只影响本机画面。恢复时仍在播的段落可继续显示；已结束的
 // 末句不应在历史停留期内重新冒上大屏。草稿/历史及音量均不触碰。
 new MutationObserver(changes => {
-    if (!document.body.classList.contains('captions-off') && !_activeCue && _subBuf
+    if (!window.KUNYU_DIRECTOR_MONITOR && !document.body.classList.contains('captions-off') && !_activeCue && _subBuf
         && changes.some(x => (x.oldValue || '').split(/\s+/).includes('captions-off'))) {
         _subBuf = '';
         _subVisible = 0;
@@ -7388,10 +7388,11 @@ async function enterBigScreen() {
     if (_subBuf) {
         finishSubtitleReveal();
         renderBigscreenSubtitle();
-    } else {
+    } else if (!window.KUNYU_DIRECTOR_MONITOR) {
         const cap = document.getElementById('bigscreenCaption');
         if (cap) { cap.textContent = ''; cap.classList.remove('show'); }
     }
+    if (window.KUNYU_DIRECTOR_MONITOR) return;
     try {
         // Program overlays (blackout / emergency / Q&A / lower third) are siblings
         // of #bigscreen. Fullscreen the document so the browser can paint them.
@@ -8006,6 +8007,54 @@ initCaptionUi();
         entry.hidden = !internal;
     });
 })();
+// 编导台直播预览的只读监视器：由 ShowAgent 的 viewer 状态驱动，不写播控、
+// 不抢舞台位。字幕/画面都来自同一份 ShowState，嵌入式 iframe 只负责显示。
+window.kunyuDirectorMonitor = (function () {
+    const enabled = !!window.KUNYU_DIRECTOR_MONITOR;
+    let ready = false, capKey = '', capTimer = null;
+    function post(type, detail) {
+        if (!enabled) return;
+        try {
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage(Object.assign({ source: 'kunyu-monitor', type: type }, detail || {}), location.origin);
+            }
+        } catch (_) { /* parent unavailable */ }
+    }
+    function clearProjectedCaption() {
+        clearTimeout(capTimer); capTimer = null; capKey = '';
+        try { clearSubtitles(); } catch (_) { /* ignore */ }
+    }
+    function applyProjectedCaption(caps) {
+        const visible = !!caps && caps.visible !== false && String(caps.mode || 'all') !== 'off';
+        if (!visible) {
+            if (capKey || capTimer) clearProjectedCaption();
+            return;
+        }
+        const recent = Array.isArray(caps.recent) ? caps.recent : [];
+        const last = recent.length ? recent[recent.length - 1] : null;
+        const text = last && String(last.text || '').trim();
+        if (!text) return;
+        const key = [last.t, last.speaker || '', text].join('|');
+        if (key === capKey) return;
+        capKey = key;
+        try { showSubtitleCue(text, String(last.speaker || '')); } catch (_) { /* ignore */ }
+        clearTimeout(capTimer);
+        capTimer = setTimeout(function () {
+            capKey = ''; capTimer = null;
+            try { clearSubtitles(); } catch (_) { /* ignore */ }
+        }, 3500);
+    }
+    window.addEventListener('pagehide', function () { post('closed'); });
+    return {
+        enabled: enabled,
+        onState: function (state, opts) {
+            if (!enabled) return;
+            if (!ready && opts && opts.accepted === true) { ready = true; post('ready'); }
+            try { applyProjectedCaption(state && state.captions); } catch (_) { /* ignore */ }
+        },
+        error: function (message) { post('error', { message: String(message || '') }); },
+    };
+})();
 // 舞台页 URL 带了 control_token 时，把令牌带到编导台入口，免得再手动粘贴
 (function syncConsoleLinks() {
     const q = new URLSearchParams(location.search);
@@ -8096,7 +8145,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222';
+    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222&director_monitor=20261224';
     if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
     if (forced === '1') {
         load(show);

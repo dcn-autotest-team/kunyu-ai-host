@@ -828,6 +828,7 @@ class ShowState:
         self._stage_page: Optional[str] = None
         self._stage_output_local_muted: Optional[bool] = None
         self._stage_viewport: Optional[Dict[str, Any]] = None
+        self._stage_bigscreen: Optional[bool] = None
         self._stage_applied_revision: Optional[int] = None
 
         # 预检矛盾诊断（E2E-23，只读观测）：最近一次 presented=true 的时间，
@@ -1462,6 +1463,7 @@ class ShowState:
                     "applied_revision": self._stage_applied_revision,
                     "viewport": copy.deepcopy(self._stage_viewport),
                     "output_local_muted": self._stage_output_local_muted if online and not stale else None,
+                    "bigscreen": self._stage_bigscreen if online and not stale else None,
                     "mode": "none",
                 },
                 "lease": lease_view,
@@ -1515,6 +1517,8 @@ class ShowState:
                 self._stage_page = _text(page, 80)
             if data.get("page"):
                 self._stage_page = _text(data.get("page"), 80)
+            # 新舞台页尚未上报大屏状态前不沿用上一页的布局选择。
+            self._stage_bigscreen = None
             if "sessionid" in data:
                 self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
             conn = _text(data.get("conn"), 40)
@@ -1550,6 +1554,9 @@ class ShowState:
                 self._stage_viewport = _clean(viewport)
             local_muted = data.get("output_local_muted")
             self._stage_output_local_muted = local_muted if isinstance(local_muted, bool) else None
+            bigscreen = data.get("bigscreen")
+            if isinstance(bigscreen, bool):
+                self._stage_bigscreen = bigscreen
             for key in ("speaking", "recording"):
                 val = _as_bool(data.get(key))
                 if val is not None:

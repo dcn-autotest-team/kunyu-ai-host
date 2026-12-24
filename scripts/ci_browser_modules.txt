@@ -21,3 +21,6 @@ tests.verify_home_voice_opening
 tests.test_home_voice_stream
 tests.verify_home_voice_intent
 tests.test_min_font_523
+tests.test_console_live_mirror
+tests.test_stage_monitor_mode
+tests.test_console_mirror_proxy

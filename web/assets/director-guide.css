@@ -149,8 +149,11 @@ body[data-guide="live"] #directorGuide .dg-main:not(:has(#guideSurface:not([hidd
 #guideSurface{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;
   width:100%;aspect-ratio:16/9;border:1px solid var(--kt-border-2);border-radius:var(--dg-radius);
   background:#111318;color:#B4B9C2;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
-#guideSurface :is(img,#guideCard,#agendaProgrammeStage){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#guideSurface :is(img,#guideCard,#agendaProgrammeStage,#guideLive){position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #guideSurface #agendaProgrammeStage{pointer-events:none}
+#guideSurface #guideLive{z-index:0;border:0;background:#000;pointer-events:none;display:block}
+#guideSurface #guideLive[hidden]{display:none}
+#guideSurface:has(#guideLive)::after{display:none}
 #guideSurface[data-relation="pending"]{border-style:dashed}
 #guideSurface #guideSurfaceTag{position:absolute;z-index:1;bottom:8px;left:8px;padding:2px 8px;border-radius:999px;
   font-size:var(--kt-fs-meta);line-height:1.5;background:rgba(10,11,14,.72);color:#F2F3F5}
