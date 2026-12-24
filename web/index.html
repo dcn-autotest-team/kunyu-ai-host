@@ -4453,6 +4453,10 @@ async function start(resumeOnlySid = '') {
     // 非 operator 页面（ShowAgent 判定为 display）只订阅当前节目：
     // 绝不用 operator 的 /offer 建会话/续接路径，避免和舞台位抢媒体。
     if (isDisplayPage()) return startDisplayMedia();
+    // 观众/待命页晋升主舞台后必须释放旧 display peer 并复位 displayMode，
+    // 否则两路 RTCPeerConnection 会争用同一组 #video/#audio，且 displayMode
+    // 残留会永久锁住本页静音与导播输出。
+    closeDisplayPeer();
     clearFirstFrameTicket();
     httpsStageRoute = null;
     if (!start._auto) {
@@ -4851,7 +4855,10 @@ let displayRetryTimer = null;
 let displayRetryTries = 0;
 let displayStarting = false;
 let displayAnswer = null;
+let displayDisconnectTimer = null;
+let displayDisconnectResume = null;
 const DISPLAY_RETRY_MS = [3000, 6000, 12000, 24000, 30000];
+const DISPLAY_DISCONNECT_GRACE_MS = 1500;
 
 function isDisplayPage() {
     try {
@@ -4895,7 +4902,20 @@ async function resolveDisplayInstance(signal) {
     } catch (e) { return ''; }
 }
 
+function clearDisplayDisconnectWatch() {
+    if (displayDisconnectTimer) {
+        clearTimeout(displayDisconnectTimer);
+        displayDisconnectTimer = null;
+    }
+    if (displayDisconnectResume) {
+        const resume = displayDisconnectResume;
+        displayDisconnectResume = null;
+        try { resume.video?.removeEventListener('playing', resume.listener); } catch (_) {}
+    }
+}
+
 function closeDisplayPeer() {
+    clearDisplayDisconnectWatch();
     displayGen += 1;
     clearTimeout(displayRetryTimer);
     displayRetryTimer = null;
@@ -4927,6 +4947,86 @@ function stopDisplayMedia(reason, retry) {
     if (retry && active && !pc) updateStatus(false);
     if (retry) scheduleDisplayRetry();
     else updateStatus(false);
+}
+
+// display peer 的 disconnected 只是可恢复抖动：画面仍持续推进时不收画面；
+// 真正冻帧后才释放订阅并退避重连。终端态 failed/closed 不走这段宽限。
+function watchDisplayDisconnected(peer, generation, state) {
+    clearDisplayDisconnectWatch();
+    const videoEl = document.getElementById('video');
+    const activeVideo = () => (typeof activeStageVideo === 'function'
+        ? activeStageVideo() : videoEl) || videoEl;
+    const release = () => {
+        if (peer !== displayPc || generation !== displayGen) return;
+        clearDisplayDisconnectWatch();
+        startFrameFallback();
+        stopDisplayMedia('pc-' + state, true);
+    };
+    const waitForResume = (video) => {
+        if (displayDisconnectResume) return;
+        const listener = () => {
+            if (displayDisconnectResume && displayDisconnectResume.listener === listener) {
+                displayDisconnectResume = null;
+            }
+            arm();
+        };
+        displayDisconnectResume = {video, listener};
+        video.addEventListener('playing', listener, {once: true});
+    };
+    const arm = () => {
+        if (peer !== displayPc || generation !== displayGen
+                || peer.connectionState !== 'disconnected') return;
+        const video = activeVideo();
+        if (!video) { release(); return; }
+        if (pictureInPictureActive(videoEl) || pictureInPictureActive(video)) {
+            setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+            return;
+        }
+        if (video.paused) {
+            // 本页内联预览暂停不是“发送端停止出帧”，不能据此拆掉订阅；
+            // 等预览恢复播放后再判断画面是否继续推进。
+            setStatusCopy('画面已暂停', '连接恢复中，画面不会中断');
+            waitForResume(video);
+            return;
+        }
+        if (!videoPlaybackLikely(video)) { release(); return; }
+        setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+        let lastVideo = video;
+        let lastTime = Number(video.currentTime || 0);
+        const check = () => {
+            displayDisconnectTimer = null;
+            if (peer !== displayPc || generation !== displayGen
+                    || peer.connectionState !== 'disconnected') return;
+            const current = activeVideo();
+            if (!current) { release(); return; }
+            if (pictureInPictureActive(videoEl) || pictureInPictureActive(current)) {
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                displayDisconnectTimer = setTimeout(check, DISPLAY_DISCONNECT_GRACE_MS);
+                return;
+            }
+            if (current.paused) {
+                setStatusCopy('画面已暂停', '连接恢复中，画面不会中断');
+                waitForResume(current);
+                return;
+            }
+            const now = Number(current.currentTime || 0);
+            if (current !== lastVideo) {
+                lastVideo = current;
+                lastTime = now;
+                displayDisconnectTimer = setTimeout(check, DISPLAY_DISCONNECT_GRACE_MS);
+                return;
+            }
+            if (videoPlaybackLikely(current) && now > lastTime + 0.001) {
+                lastTime = now;
+                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
+                displayDisconnectTimer = setTimeout(check, DISPLAY_DISCONNECT_GRACE_MS);
+                return;
+            }
+            release();
+        };
+        displayDisconnectTimer = setTimeout(check, DISPLAY_DISCONNECT_GRACE_MS);
+    };
+    arm();
 }
 
 function watchDisplayFirstFrame(peer, generation, stream) {
@@ -5045,22 +5145,23 @@ async function beginDisplayMedia() {
         if (myPc !== displayPc) return;
         const state = myPc.connectionState;
         if (state === 'connected') {
+            clearDisplayDisconnectWatch();
             clearTimeout(_frameFallback.startTimer); _frameFallback.startTimer = null;
             stopFrameFallback();
             updateStatus('connected');
             renderStageMediaState();
             return;
         }
-        if (state === 'failed' || state === 'closed' || state === 'disconnected') {
-            // 主画面仍在画中画/持续出帧时，PC 状态抖动不能把画面收掉。
-            const videoEl = document.getElementById('video');
-            if (pictureInPictureActive(videoEl) || videoPlaybackLikely(videoEl)) {
-                setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
-                return;
-            }
-            // 3/6/12/24→30s 退避重新订阅；会议已结束则不再重试（watcher 也会拦）。
+        if (state === 'failed' || state === 'closed') {
+            // 末帧滞留只说明 <video> 还停在旧画面上，不代表连接可恢复；
+            // 终端态必须立即释放订阅并退避重订阅。
+            clearDisplayDisconnectWatch();
             startFrameFallback();
             stopDisplayMedia('pc-' + state, true);
+            return;
+        }
+        if (state === 'disconnected') {
+            watchDisplayDisconnected(myPc, generation, state);
         }
     });
     try {
@@ -5119,7 +5220,8 @@ function displayWatchTick() {
         }
         return;
     }
-    if (!pc && !manualDisconnect && !document.hidden && !displayMeetingClosed()) startDisplayMedia();
+    if (!pc && !displayRetryTimer && !manualDisconnect && !document.hidden
+            && !displayMeetingClosed()) startDisplayMedia();
 }
 window.addEventListener('kunyu-stage-media-standby', function () {
     // 让位不关掉正在播的媒体；只有空闲屏才回到待机画面。
