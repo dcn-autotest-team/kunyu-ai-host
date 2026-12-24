@@ -55,6 +55,7 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 #planDesk[data-compact] .line{min-height:48px;padding-block:6px}
 
 .copy-field{margin:12px 0}.copy-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.copy-head label{margin:0}.copy-head button{display:inline-grid;place-items:center;background:transparent;color:var(--soft);border:0;padding:5px;min-width:30px;min-height:30px}.copy-head button:hover,.copy-head button:focus-visible{background:var(--tile);color:var(--kt-red-ink)}.copy-head svg{width:17px;height:17px}.copy-head button[aria-busy=true] svg{animation:ai-breathe .8s ease-in-out infinite alternate}.copy-error{font-size:12px;color:var(--kt-red-ink)}.copy-error:empty{display:none}@keyframes ai-breathe{to{opacity:.35}}@media(prefers-reduced-motion:reduce){.copy-head button[aria-busy=true] svg{animation:none}}
+.copy-label{display:inline-flex;align-items:baseline;gap:8px;min-width:0}.speech-count{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}.speech-count[data-over=true]{color:var(--live)}
 .avatar-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;max-height:240px;overflow:auto;padding:8px 0}.avatar-options button{display:grid;justify-items:start;text-align:left;align-content:start;font-size:13px;padding:5px}.avatar-options button[aria-pressed=true]{border-color:var(--kt-red)}.avatar-options img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:3px}.avatar-options small{font-size:12px}.avatar-options p{grid-column:1/-1}.pic.guest:not(.avatar):not(.black){background:#f6f5f2;color:#242424;align-items:flex-start;justify-content:center;padding:6%;gap:4px}.pic.guest::after{content:'嘉宾介绍';order:-2;color:#9d1225;font:600 12px/1.5 system-ui;border-left:3px solid #d7001b;padding-left:8px}.pic.guest b{order:-1;font-size:clamp(18px,2vw,31px)}.pic.guest span{display:block;font:14px/1.4 system-ui;letter-spacing:0;color:#505050;overflow-wrap:anywhere}.pic.guest.with-photo{padding-right:36%}.guest-photo{position:absolute;right:6%;top:50%;transform:translateY(-50%);width:25%;aspect-ratio:3/4;object-fit:cover;border-radius:4px}.guest-thumb{width:44px;height:52px;object-fit:cover;border-radius:4px}.pic.standby:not(.avatar):not(.black){background-color:#101113;background-position:center;background-repeat:no-repeat;background-size:contain}.pic.standby :is(b,span),.pic.standby:before,.pic.guest:before{display:none}.source-tools{padding:10px 0}.source-tools input:not([type=file]){width:100%;background:var(--tile);border:1px solid var(--line);border-radius:4px;padding:8px}.source-tools .actions{margin-top:8px}.source-strip{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.source-strip-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}.source-strip-head strong{font-size:13px;font-weight:650;color:var(--soft)}.source-strip-head small{font-size:12px;color:var(--soft)}.source-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.source-chip{display:grid;gap:1px;justify-items:start;align-content:center;text-align:left;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--tile);line-height:1.3}.source-chip strong,.source-chip small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.source-chip strong{font-size:13px;font-weight:650}.source-chip small{font-size:12px;color:var(--soft)}.source-chip[aria-pressed=true]{border-color:var(--kt-red)}.source-chip[aria-pressed=true]:hover{border-color:var(--kt-red)}@media(max-width:560px){.source-chips{grid-template-columns:1fr}}.cover-sample{display:block;width:100%;max-height:180px;object-fit:contain;background:var(--tile)}.source-tools button[aria-pressed=true]{border-color:var(--kt-red)}.cover-library{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;margin:6px 0 12px}.cover-library button{padding:3px;text-align:left;position:relative}
 .cover-library button[aria-pressed=true]{border-color:var(--kt-red)}
 .cover-library button[aria-pressed=true]::after{content:'✓';position:absolute;top:7px;right:7px;width:19px;height:19px;border-radius:50%;background:var(--kt-red);color:#fff;font:700 12px/19px system-ui;text-align:center}.cover-library img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;background:var(--tile)}.cover-library small{padding:2px 4px}
@@ -741,7 +742,7 @@ compactView.addEventListener('change',foldDesktop);
 </div>
 <div id="visual" role="group" aria-label="环节画面"><details id="cuePictureSettings" open><summary>画面设置<span id="cueKindLabel"></span></summary><label data-editor="visual">画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>AI 改写</span></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div>
 <div class="kt-title-edit" hidden><label>标题卡模板<select id="cueTitleStyle"></select></label><div class="kt-title-card" aria-hidden="true"><b></b></div></div>
-</details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="2" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
+</details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><span class="copy-label"><label for="speech" data-editor="voice">播报台词</label><span id="speechCount" class="speech-count">0 / 4000</span></span><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" rows="2" placeholder="在这里写主持人要说的话…" aria-describedby="speechCount speechError"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <dialog id="directorConsent" aria-labelledby="directorConsentTitle" aria-describedby="directorConsentHint">
 <h2 id="directorConsentTitle">接管播控？</h2>
@@ -1388,6 +1389,36 @@ window.KunyuTitleCard?.setup($('cueTitleStyle'));
 function cueKind(c){return c.deck?'deck':c.kind==='fixed'?'avatar':'card'}
 // 只在正式台收到有效运行单后锁定物料。仅有 rundown 编号的空记录不是定稿。
 let acceptedCues=null;
+const SPEECH_MAX=4000;
+function speechLength(value){return Array.from(value||'').length}
+function speechClamp(value){
+ const chars=Array.from(value||'');
+ return chars.length>SPEECH_MAX?{value:chars.slice(0,SPEECH_MAX).join(''),trimmed:true}:{value:chars.join(''),trimmed:false};
+}
+function syncSpeechLimit(enforce=false){
+ const speech=$('speech'),count=$('speechCount'),error=$('speechError');
+ if(!speech)return false;
+ let over=0;
+ if(enforce){
+   const before=speechLength(speech.value),clamped=speechClamp(speech.value);
+   if(clamped.trimmed){
+     over=before-SPEECH_MAX;
+     const start=speech.selectionStart,end=speech.selectionEnd;
+     speech.value=clamped.value;
+     if(Number.isInteger(start)&&Number.isInteger(end)){
+       try{speech.setSelectionRange(Math.min(start,clamped.value.length),Math.min(end,clamped.value.length))}catch(_){}
+     }
+   }
+ }
+ const len=speechLength(speech.value);
+ if(count){count.textContent=len+' / '+SPEECH_MAX;count.dataset.over=String(len>SPEECH_MAX||over>0)}
+ if(error){
+   if(len>SPEECH_MAX)error.textContent='播报台词最多 '+SPEECH_MAX+' 字，当前 '+len+' 字，请删减后再使用。';
+   else if(over>0)error.textContent='播报台词最多 '+SPEECH_MAX+' 字，超出部分未保留。';
+   else if(/^播报台词最多/.test(error.textContent||''))error.textContent='';
+ }
+ return over>0;
+}
 function showCueMaterial(cue,editing,pending){
  const mode=cue?(editing?'draft':'locked'):'',locked=mode==='locked';
  $('edit').dataset.cueMode=mode;
@@ -1422,7 +1453,7 @@ function edit(name,kind,key=name,script,action=''){
    {copy:extracts[name]||name,speech:script??(extracts[name]||'接下来进入'+name+'环节。'),kind,titleStyle:cue?.titleStyle||''};
  const local=drafts.get(key),pending=local&&Object.keys(base).some(k=>(local[k]??base[k])!==base[k]);
  const d=formal&&!editing?base:{...base,...local};
- $('title').textContent=name;$('copy').value=d.copy;$('speech').value=d.speech;
+ $('title').textContent=name;$('copy').value=d.copy;$('speech').value=d.speech;syncSpeechLimit(false);
  $('kind').value=cue?.deck&&!editing?'deck':d.kind;
  if($('cueTitleStyle'))$('cueTitleStyle').value=d.titleStyle;
  draftAvatar=d.avatar||null;
@@ -2971,7 +3002,7 @@ function saveGuideCueScript(cueId,content){
    if(draft.speech!==undefined||'speech' in draft)draft.speech=content;
    drafts.set(draftKey,draft);
  }
- if(taskKey===draftKey&&side==='edit'&&$('edit').dataset.cueMode!=='locked')$('speech').value=content;
+ if(taskKey===draftKey&&side==='edit'&&$('edit').dataset.cueMode!=='locked'){$('speech').value=content;syncSpeechLimit(false)}
  if(!rundownId){
    rundownId=newRundownId();
    acceptedCues=cues;rundownProblem='';
@@ -3044,7 +3075,15 @@ function persistEditor(){
    if($('edit').dataset.cueMode)cacheDesk();else persist();
  }catch{note('浏览器未保存草稿，请勿关闭页面。','error')}
 }
-for(const id of ['copy','speech','kind','cueTitleStyle'])$(id)?.addEventListener('input',persistEditor);
+for(const id of ['copy','kind','cueTitleStyle'])$(id)?.addEventListener('input',persistEditor);
+const speechEditor=$('speech');
+if(speechEditor){
+ speechEditor.addEventListener('input',event=>{
+   if(event?.isComposing){syncSpeechLimit(false);persistEditor();return}
+   syncSpeechLimit(true);persistEditor();
+ });
+ speechEditor.addEventListener('compositionend',()=>{syncSpeechLimit(true);persistEditor()});
+}
 async function reviewDeskEdits(text){
  const next=core.importPlan(text), merged=new Map(), version=deskVersion;
  const original=cues, id=rundownId, meeting=meetingWorkspaceKey;
@@ -3840,6 +3879,7 @@ function mountRehearsal(){
    say.onclick=async()=>{
      if(!KunyuRehearsal.status().writable)return note('请先接管播控','error');
      const text=$('speech').value.trim();
+     if(Array.from(text).length>4000)return note('播报台词最多 4000 字，请删减后再播报','error');
      if(!text)return note($('edit').dataset.cueMode==='locked'?'点「'+$('cueModify').textContent+'」填写台词':'先写口播草稿','error');
      if(sendingSpeech||say.disabled)return;
      sendingSpeech={controller:new AbortController(),lease:KunyuRehearsal.status().leaseId};

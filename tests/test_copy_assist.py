@@ -107,7 +107,29 @@ class CopyAssistTest(unittest.IsolatedAsyncioTestCase):
     async def test_speech_field_uses_its_own_limit(self):
         resp = await self.post(self.body(field="speech", mode="generate"))
         self.assertEqual(resp.status, 200)
-        self.assertIn("上限400字", self.model.requests[0]["messages"][0]["content"])
+        self.assertIn("上限4000字", self.model.requests[0]["messages"][0]["content"])
+        # 短打断输入仍可显式收窄到 400 字，不把长台词的空头承诺带给打断候选。
+        resp = await self.post(self.body(field="speech", mode="generate", limit=400))
+        self.assertEqual(resp.status, 200)
+        self.assertIn("上限400字", self.model.requests[1]["messages"][0]["content"])
+        resp = await self.post(self.body(field="speech", mode="generate", limit=4001))
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(len(self.model.requests), 2)
+
+    async def test_long_speech_uses_the_4000_character_contract(self):
+        """#914: 播报台词与节目单一致按 4000 字（Unicode 码点）接收，4001 字拒绝。"""
+        for text in ("讲" * 4000, "😀" * 4000):
+            with self.subTest(kind=text[:1], cp=len(text)):
+                self.model.requests.clear()
+                resp = await self.post(self.body(field="speech", mode="polish", text=text))
+                self.assertEqual(resp.status, 200, await resp.text())
+                sent = self.model.requests[0]
+                self.assertIn("上限4000字", sent["messages"][0]["content"])
+                self.assertEqual(json.loads(sent["messages"][1]["content"])["text"], text)
+        for text in ("讲" * 4001, "😀" * 4001):
+            with self.subTest(kind=text[:1], cp=len(text)):
+                resp = await self.post(self.body(field="speech", mode="polish", text=text))
+                self.assertEqual(resp.status, 400, await resp.text())
 
     async def test_upstream_failure_keeps_the_draft_untouched(self):
         for status in (500, 200):

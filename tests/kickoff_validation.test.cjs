@@ -39,6 +39,15 @@ test('#917 超长与非文字字段使用中文字段名，不出现内部 key',
   rejects(() => core.importPlan(plan([{...base(), topic: 12}])), '本环节要做什么需为文字。');
 });
 
+test('#914 台词 4000 字按 Unicode 码点计数，中文/emoji 边界一致', () => {
+  for (const ch of ['讲', '😀']) {
+    const exact = core.importPlan(plan([{...base(), content: ch.repeat(4000)}]));
+    assert.equal(exact[0].content, ch.repeat(4000));
+    assert.throws(() => core.updateCue(base(), {content: ch.repeat(4001)}),
+      (error) => error instanceof TypeError && error.message === '本环节台词不能超过 4000 字符。');
+  }
+});
+
 test('#917 非法时长与页面提示一致（0 与 180 边界仍合法）', () => {
   const message = '时长需在 0–180 分钟之间（整数）。';
   for (const minutes of [-1, 181, 1.5, '5', NaN, Infinity]) {

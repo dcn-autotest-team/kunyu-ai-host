@@ -49,12 +49,17 @@ def setup_copy_assist(app, authorized):
         if denied is not None:
             return denied
         if (request.content_type != "application/json" or request.content_length is None
-                or request.content_length > 12000):
-            return reply(400, message="需要小于 12 KB 的文案请求。")
+                or request.content_length > 64000):
+            return reply(400, message="需要小于 64 KB 的文案请求。")
         try:
             data = await request.json()
             field, mode = data["field"], data["mode"]
-            limit = {"copy": 160, "speech": 400}[field]
+            limit = {"copy": 160, "speech": 4000}[field]
+            override = data.get("limit")
+            if override is not None:
+                if type(override) is not int or not 1 <= override <= limit:
+                    raise ValueError
+                limit = override
             action = {"polish": "润色原稿，不改变其事实和原意", "generate": "按环节和要求重新拟稿"}[mode]
             for key, size in (("text",4000), ("cue",160), ("brief",300)):
                 if not isinstance(data[key], str) or len(data[key]) > size:

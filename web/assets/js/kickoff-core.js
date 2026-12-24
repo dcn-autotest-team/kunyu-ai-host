@@ -83,7 +83,8 @@
       if (key === 'title' && (value == null || (typeof value === 'string' && !value.trim())))
         throw new TypeError('环节名称不能为空（不能只有空格）。');
       if (typeof value !== 'string') throw new TypeError(labels[key] + '需为文字。');
-      if (value.length > max) throw new TypeError(labels[key] + '不能超过 ' + max + ' 字符。');
+      // Count Unicode code points so emoji/增补字符与中文一样按 1 个字计，且与后端 Python len 对齐。
+      if ([...value].length > max) throw new TypeError(labels[key] + '不能超过 ' + max + ' 字符。');
       clean[key] = value;
     }
     if (own(cue,'deck') && cue.deck !== null) clean.deck = cleanDeck(cue.deck);

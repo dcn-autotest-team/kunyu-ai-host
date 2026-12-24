@@ -43,7 +43,7 @@
     '<dialog id="guideNextDialog" class="guide-next-dialog" aria-labelledby="guideNextTitle">'+
       '<h2 id="guideNextTitle">下一步</h2>'+
       '<p class="guide-next-hint">确认后将立即切换观众画面并播报；可先修改本环节台词。</p>'+
-      '<textarea id="guideNextInput" rows="5" maxlength="4000" aria-label="下一环节台词"></textarea>'+
+      '<textarea id="guideNextInput" rows="5" aria-label="下一环节台词"></textarea>'+
       '<div class="guide-next-ai"><span class="guide-next-ai-label">AI 改写</span>'+
       '<div id="guideNextAiStyles" role="group" aria-label="改写方式"></div></div>'+
       '<p id="guideNextAiStatus" class="guide-next-ai-status" role="status"></p>'+
@@ -910,7 +910,7 @@
       try{const tokenHint=localStorage.getItem('kunyu_control_token_v1');if(tokenHint)headers['X-Control-Token']=tokenHint;}catch(_){}
       const resp=await fetch(new URL('api/programme/copy-assist',location.href),{method:'POST',
         credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:ctrl.signal,
-        body:JSON.stringify({field:'speech',mode:'generate',cue:cueTitle.slice(0,160),text:'',brief})});
+        body:JSON.stringify({field:'speech',mode:'generate',cue:cueTitle.slice(0,160),text:'',brief,limit:400})});
       if(interruptAiController!==ctrl||token!==interruptAiToken||!interruptDialog?.open)return;
       if(!interruptContextValid(expected)){closeInterrupt();return;}
       if(resp.status!==200){
@@ -2727,6 +2727,35 @@
   // A read-only refresh may turn into a stage write while the button is
   // held. Bind a pointer/keyboard gesture to the action and its actual cue.
   let pointerPress=null,keyPress=null,nextPrewarmTimer=0,nextPrepToken=0;
+  const NEXT_TEXT_MAX=4000;
+  function nextTextLength(value){return Array.from(value||'').length}
+  function nextTextClamp(value){
+    const chars=Array.from(value||'');
+    return chars.length>NEXT_TEXT_MAX?{value:chars.slice(0,NEXT_TEXT_MAX).join(''),trimmed:true}:{value:chars.join(''),trimmed:false};
+  }
+  function syncNextLimit(enforce=false){
+    const input=$('guideNextInput'),status=$('guideNextStatus');
+    if(!input)return false;
+    let over=0;
+    if(enforce){
+      const before=nextTextLength(input.value),clamped=nextTextClamp(input.value);
+      if(clamped.trimmed){
+        over=before-NEXT_TEXT_MAX;
+        const start=input.selectionStart,end=input.selectionEnd;
+        input.value=clamped.value;
+        if(Number.isInteger(start)&&Number.isInteger(end)){
+          try{input.setSelectionRange(Math.min(start,clamped.value.length),Math.min(end,clamped.value.length))}catch(_){}
+        }
+      }
+    }
+    const len=nextTextLength(input.value);
+    if(status){
+      const msg=len>NEXT_TEXT_MAX?'下一环节台词最多 '+NEXT_TEXT_MAX+' 字，当前 '+len+' 字，请删减后再确认。':
+        over>0?'下一环节台词最多 '+NEXT_TEXT_MAX+' 字，超出部分未保留。':'';
+      if(msg||/^下一环节台词最多/.test(status.textContent||''))status.textContent=msg;
+    }
+    return over>0;
+  }
   function scheduleNextPrewarm(delay){
     clearTimeout(nextPrewarmTimer);nextPrewarmTimer=0;
     abortPrewarm('advance');
@@ -2750,8 +2779,13 @@
     if(nextAiController)nextAiController.abort();
     nextAiController=null;
     $('guideNextInput').value=String(next.content||'');
-    $('guideNextInput').oninput=()=>scheduleNextPrewarm(500);
+    $('guideNextInput').oninput=event=>{
+      if(event?.isComposing){scheduleNextPrewarm(500);return}
+      syncNextLimit(true);scheduleNextPrewarm(500);
+    };
+    $('guideNextInput').oncompositionend=()=>{syncNextLimit(true);scheduleNextPrewarm(500)};
     $('guideNextStatus').textContent='';
+    syncNextLimit(false);
     if($('guideNextAiStatus'))$('guideNextAiStatus').textContent='';
     setNextAiDisabled(false);
     $('guideNextConfirm').disabled=false;
@@ -2811,7 +2845,7 @@
       if(nextAiController!==ctrl||nextConfirmBusy)return;
       phase='validate';
       const txt=typeof data?.text==='string'&&data.text.trim();
-      if(!txt||txt.length>400)throw Error(String(data?.message||'').trim()||'改写结果为空或过长，请重试。');
+      if(!txt||[...txt].length>4000)throw Error(String(data?.message||'').trim()||'改写结果为空或过长，请重试。');
       if(textarea.value!==requestValue){
         status.textContent='台词已修改，未覆盖你的输入；可再次点击改写。';
       }else{

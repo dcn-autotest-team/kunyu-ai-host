@@ -5,6 +5,7 @@
     function mount({root, field, context}) {
         if (!root || !field || typeof context !== 'function') throw Error('缺少台词编辑区域');
         if (root.__kunyuInlineAi) return root.__kunyuInlineAi;
+        field.dataset.aiInline = '1';
         root.classList.add('inline-ai');
         root.innerHTML = `
             <div data-ai-choices>
@@ -34,7 +35,7 @@
         const panel = el('panel'), question = el('question'), result = el('result');
         const suggestion = el('suggestion'), status = el('status');
         const choices = el('choices'), progress = el('progress'), saved = el('saved');
-        const max = () => field.maxLength > 0 ? Math.min(field.maxLength, 400) : 400;
+        const max = () => field.maxLength > 0 ? field.maxLength : 4000;
         const getScope = () => {
             const cue = context();
             return cue && typeof cue.key === 'string' && cue.key && typeof cue.title === 'string'
@@ -136,7 +137,7 @@
                 }
                 const data = await resp.json();
                 const txt = typeof data?.text === 'string' && Object.keys(data).length === 1 && data.text.trim();
-                if (!txt || txt.length > limit) throw Error('草稿为空或过长，请重试。');
+                if (!txt || [...txt].length > limit) throw Error('草稿为空或过长，请重试。');
                 if (type === 'qa' && !/(?:问|提问|问题)\s*[:：]\s*\S[\s\S]*?(?:答|回答|答案)\s*[:：]\s*\S/.test(txt)) {
                     throw Error('未生成完整问答，请重试。');
                 }
@@ -176,7 +177,7 @@
         // Native maxlength silently drops the end of a paste. Limit adoption, not local editing.
         function validateSuggestion() {
             const text = suggestion.value, limit = max();
-            const message = text.length > limit ? '请缩短到 ' + limit + ' 个字符以内再采用。' :
+            const message = [...text].length > limit ? '请缩短到 ' + limit + ' 个字符以内再采用。' :
                 text.trim() ? '' : '请先填写台词。';
             if (status.textContent !== message) status.textContent = message;
             suggestion.setAttribute('aria-invalid', String(!!message));
@@ -221,6 +222,7 @@
             root.removeEventListener('keydown', keydown);
             field.removeEventListener('input', reset);
             document.removeEventListener('draft-context-change', reset);
+            delete field.dataset.aiInline;
             root.replaceChildren();
             delete root.__kunyuInlineAi;
         }};

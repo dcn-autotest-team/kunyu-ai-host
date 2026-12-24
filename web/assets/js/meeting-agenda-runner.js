@@ -34,7 +34,7 @@
         if (!c || typeof c.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(c.id) ||
             ids.has(c.id) || !types.includes(c.kind) || !Number.isInteger(c.minutes) ||
             c.minutes < 0 || c.minutes > 180 || typeof c.title !== 'string' || !c.title.trim() ||
-            c.title.length > 120 || typeof c.content !== 'string' || c.content.length > 4000) {
+            [...c.title].length > 120 || typeof c.content !== 'string' || [...c.content].length > 4000) {
           throw new TypeError('议程编号、类型、时长或串词无效。');
         }
         ids.add(c.id);
