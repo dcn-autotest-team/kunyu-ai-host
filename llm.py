@@ -178,7 +178,7 @@ def _speech_budget_stream(deltas, max_chars, state):
     state["capped"] = capped
 
 
-def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
+def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={},should_speak=None):
     try:
         opt = avatar_session.opt
         start = time.perf_counter()
@@ -221,13 +221,21 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
                     yield msg
 
         budget = {}
+        spoken_actual = 0
+        cancelled = False
         for fragment in _speech_budget_stream(
                 _text_deltas(), MAX_CHAT_SPEECH_CHARS, budget):
             logger.info(fragment)
+            # A panic/interrupt bumps the show cue epoch; late chunks from this
+            # in-flight stream must never enter the avatar queue (even after recover).
+            if should_speak is not None and not should_speak():
+                cancelled = True
+                continue
             avatar_session.put_msg_txt(fragment, datainfo)
+            spoken_actual += len(fragment)
         end = time.perf_counter()
         full = str(budget.get("full") or "")
-        spoken = int(budget.get("spoken_chars") or 0)
+        spoken = spoken_actual if cancelled else int(budget.get("spoken_chars") or 0)
         capped = bool(budget.get("capped"))
         if capped:
             logger.warning(
@@ -238,8 +246,9 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
             # 后面在侧栏（console/舞台资料层），而不是以为播报坏了。
             notice = "全文较长，我先念到这里，完整内容在侧栏里。"
             try:
-                avatar_session.put_msg_txt(notice, datainfo)
-                spoken += len(notice)  # spoken_chars 记“实际念出的字数”
+                if not cancelled and (should_speak is None or should_speak()):
+                    avatar_session.put_msg_txt(notice, datainfo)
+                    spoken += len(notice)  # spoken_chars 记“实际念出的字数”
             except Exception:
                 logger.warning("[LLM] capped notice not spoken (session gone)")
         if full:

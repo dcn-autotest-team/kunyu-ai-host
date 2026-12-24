@@ -25,7 +25,10 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import hashlib
 import hmac
+import inspect
 import json
 import os
 import re
@@ -1159,15 +1162,40 @@ def _stage_avatar(request: web.Request) -> tuple:
     return sessionid, avatar
 
 
+def _llm_accepts_guard(llm: Any) -> bool:
+    try:
+        params = inspect.signature(llm).parameters
+    except (TypeError, ValueError):
+        return False
+    if "should_speak" in params:
+        return True
+    return any(param.kind is inspect.Parameter.VAR_KEYWORD
+               for param in params.values())
+
+
 def _make_effect_executor(request: web.Request):
     app = request.app
 
     def executor(action: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        if action == "panic":
+            # Best effort: the safety state is already committed before this runs.
+            try:
+                sessionid, avatar = _stage_avatar(request)
+                flush = getattr(avatar, "flush_talk", None)
+                if callable(flush):
+                    flush()
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] panic flush_talk skipped", exc_info=True)
+                return {}
+            return {"sessionid": sessionid, "type": "panic"}
         if action == "interrupt":
             sessionid, avatar = _stage_avatar(request)
             avatar.flush_talk()
             return {"sessionid": sessionid, "type": "interrupt"}
         if action == "say_text":
+            state = get_show_state(app)
+            if state._audio.get("muted"):
+                raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
             sessionid, avatar = _stage_avatar(request)
             text = str(args.get("text") or "").strip()
             kind = str(args.get("type") or "echo").strip().lower()
@@ -1175,7 +1203,7 @@ def _make_effect_executor(request: web.Request):
                 avatar.flush_talk()
             datainfo: Dict[str, Any] = {"kind": "manual"}
             try:
-                presenter = str(((get_show_state(app).snapshot().get("display") or {})
+                presenter = str(((state.snapshot().get("display") or {})
                                  .get("presenter") or "")).strip()
                 if presenter:
                     datainfo["_stage_presenter"] = presenter
@@ -1194,9 +1222,17 @@ def _make_effect_executor(request: web.Request):
                 llm = app.get("llm_response")
                 if llm is None:
                     raise ShowCommandError("LLM 未初始化", 503, "unavailable")
-                asyncio.get_running_loop().run_in_executor(
-                    None, llm, text, avatar, datainfo
-                )
+                epoch = state._cue_epoch
+
+                def should_speak() -> bool:
+                    return (state._cue_epoch == epoch
+                            and not state._audio.get("muted"))
+
+                runner = functools.partial(llm, text, avatar, datainfo)
+                if _llm_accepts_guard(llm):
+                    runner = functools.partial(
+                        llm, text, avatar, datainfo, should_speak=should_speak)
+                asyncio.get_running_loop().run_in_executor(None, runner)
             return {"sessionid": sessionid, "type": kind, "queued": True}
         raise ShowCommandError("不支持的服务端动作：%s" % action, 400, "invalid")
 
@@ -1554,13 +1590,19 @@ async def show_audio_post(request: web.Request) -> web.Response:
             await asyncio.to_thread(_put_audio_file_serialized, avatar, raw, datainfo)
             return {"sessionid": sessionid, "queued": True, "bytes": len(raw)}
 
+        filename = getattr(field, "filename", "") or ""
+        digest = hashlib.sha256()
+        digest.update(filename.encode("utf-8", "replace"))
+        digest.update(b"\0")
+        digest.update(raw)
         result = await state.execute({
             "command_id": command_id,
             "expected_revision": revision,
             "actor": actor,
             "lease_id": lease_id,
             "action": "audio_upload",
-            "args": {"bytes": len(raw), "filename": getattr(field, "filename", "") or ""},
+            "args": {"bytes": len(raw), "filename": filename},
+            "request_digest": digest.hexdigest(),
         }, deliver=bridge, executor=executor, internal=True)
         return _no_store({"code": 0, "data": result})
     except ShowCommandError as exc:

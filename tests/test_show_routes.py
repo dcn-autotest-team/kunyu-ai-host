@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import warnings
@@ -1104,6 +1105,95 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIs(calls[0][2].get("_display_partial"), True)
         self.assertEqual(stage_avatar.spoken, [])
 
+    async def test_panic_flushes_say_text_and_blocks_muted_replays_over_http(self):
+        stage_avatar = self.add_avatar("sid-stage")
+        other_avatar = self.add_avatar("sid-other")
+        await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        resp, body = await self._post("say_text", {
+            "text": "急停前的播报", "type": "echo",
+        }, lease=lease, revision=0, cid="say-before-panic")
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(len(stage_avatar.spoken), 1)
+        self.assertEqual(stage_avatar.flushed, 0)
+
+        resp, panic = await self._post("panic", {"title": "技术调整"},
+                                       lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, panic)
+        self.assertTrue(panic["data"]["state"]["audio"]["muted"])
+        self.assertEqual(stage_avatar.flushed, 1)
+        self.assertEqual(other_avatar.flushed, 0)
+
+        # 静音后新播报和同 command_id 的缓存回放都必须被安全门禁拦下。
+        resp, body = await self._post("say_text", {"text": "静音后的新播报"},
+                                      lease=lease, revision=1, cid="say-while-muted")
+        self.assertEqual(resp.status, 409, body)
+        self.assertEqual(body["code"], "safety_hold")
+        resp, body = await self._post("say_text", {
+            "text": "急停前的播报", "type": "echo",
+        }, lease=lease, revision=0, cid="say-before-panic")
+        self.assertEqual(resp.status, 409, body)
+        self.assertEqual(body["code"], "safety_hold")
+        self.assertEqual(len(stage_avatar.spoken), 1)
+        self.assertEqual(stage_avatar.flushed, 1)
+
+        resp, recover = await self._post("recover", lease=lease, revision=1)
+        self.assertEqual(resp.status, 200, recover)
+        self.assertFalse(recover["data"]["state"]["audio"]["muted"])
+        resp, body = await self._post("say_text", {"text": "恢复后的播报"},
+                                      lease=lease, revision=2)
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(len(stage_avatar.spoken), 2)
+        self.assertEqual(other_avatar.spoken, [])
+
+    async def test_say_text_chat_guard_drops_late_reply_after_panic_and_recover(self):
+        stage_avatar = self.add_avatar("sid-stage")
+        await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        entered, release, done = threading.Event(), threading.Event(), threading.Event()
+        guards = []
+
+        def streaming_llm(text, avatar, datainfo, should_speak=None):
+            guards.append(should_speak)
+            entered.set()
+            release.wait(2)
+            try:
+                if should_speak is None or should_speak():
+                    avatar.put_msg_txt("迟到的旧回答片段", datainfo)
+            finally:
+                done.set()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", web.NotAppKeyWarning)
+            self.app["llm_response"] = streaming_llm
+        resp, body = await self._post("say_text", {
+            "text": "介绍一下鲲语", "type": "chat",
+        }, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        for _ in range(100):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        self.assertTrue(entered.is_set())
+        self.assertTrue(guards and callable(guards[0]))
+        self.assertTrue(guards[0]())
+
+        resp, panic = await self._post("panic", {"title": "技术调整"},
+                                       lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, panic)
+        self.assertFalse(guards[0]())
+        resp, recover = await self._post("recover", lease=lease, revision=1)
+        self.assertEqual(resp.status, 200, recover)
+        # 恢复静音不能复活旧回合：旧 LLM 仍按抓到的 cue epoch 丢弃迟到片段。
+        self.assertFalse(guards[0]())
+        release.set()
+        for _ in range(100):
+            if done.is_set():
+                break
+            await asyncio.sleep(0.01)
+        self.assertTrue(done.is_set())
+        self.assertEqual(stage_avatar.spoken, [])
+
     # ─── 音频上传 ─────────────────────────────────────────────────
     async def test_audio_upload_with_headers(self):
         avatar = self.add_avatar("sid-stage")
@@ -1142,6 +1232,37 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                      "X-Show-Revision": "0"},
         )
         self.assertEqual(resp.status, 403)
+
+    async def test_audio_upload_reused_command_id_checks_content(self):
+        avatar = self.add_avatar("sid-stage")
+        await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        first = b"RIFFfake-wave-data"
+        second = b"RIFFfake-wave-XXXX"
+        self.assertEqual(len(first), len(second))
+        headers = {"X-Show-Actor": "director", "X-Show-Lease": lease,
+                   "X-Show-Revision": "0", "X-Show-Command-Id": "audio-content-1"}
+
+        def upload(raw):
+            form = FormData()
+            form.add_field("file", raw, filename="clip.wav",
+                           content_type="application/octet-stream")
+            return self.client.post("/api/show/audio", data=form, headers=headers)
+
+        resp = await upload(first)
+        body = await resp.json()
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(len(avatar.audio), 1)
+        resp = await upload(first)
+        body = await resp.json()
+        self.assertEqual(resp.status, 200, body)
+        self.assertTrue(body["data"]["duplicate"])
+        self.assertEqual(len(avatar.audio), 1)
+        resp = await upload(second)
+        body = await resp.json()
+        self.assertEqual(resp.status, 409, body)
+        self.assertEqual(body["code"], "command_id_reused")
+        self.assertEqual(len(avatar.audio), 1)
 
     # ─── 进程重启持久化 ───────────────────────────────────────────
     async def test_state_persists_across_app_restart(self):

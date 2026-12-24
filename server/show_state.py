@@ -729,7 +729,9 @@ class ShowState:
         self.stage_mode_provider: Optional[Callable[[Dict[str, Any]], str]] = None
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._result_fingerprints: Dict[str, tuple] = {}
         self._inflight: Dict[str, asyncio.Future] = {}
+        self._inflight_fingerprints: Dict[str, tuple] = {}
         self._audit_mem: Deque[Dict[str, Any]] = deque(maxlen=MAX_AUDIT_MEM)
 
         self._init_defaults()
@@ -1934,10 +1936,13 @@ class ShowState:
         return int(self._clock())
 
     # ─── 命令执行 ────────────────────────────────────────────────────
-    def _remember(self, command_id: str, result: Dict[str, Any]) -> None:
+    def _remember(self, command_id: str, result: Dict[str, Any],
+                  fingerprint: tuple) -> None:
         self._results[command_id] = copy.deepcopy(result)
+        self._result_fingerprints[command_id] = fingerprint
         while len(self._results) > MAX_RESULTS:
-            self._results.popitem(last=False)
+            evicted, _ = self._results.popitem(last=False)
+            self._result_fingerprints.pop(evicted, None)
 
     def _duplicate_result(self, command_id: str) -> Dict[str, Any]:
         stored = copy.deepcopy(self._results[command_id])
@@ -1967,8 +1972,28 @@ class ShowState:
                                    400, "invalid")
         action = _text(payload.get("action"), 40)
         actor = _text(payload.get("actor"), 80) or "anonymous"
+        lease_id = _text(payload.get("lease_id"), 128)
+        request_digest = _text(payload.get("request_digest"), 128)
+        fingerprint = (action, actor, lease_id, bool(internal), request_digest)
+
+        if action in INTERNAL_ACTIONS and not internal:
+            error = ShowCommandError("不支持的动作：%s" % action, 400, "invalid")
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=error))
+            raise error
+        if action == "say_text" and self._audio["muted"]:
+            error = ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=error))
+            raise error
 
         if command_id in self._results:
+            if self._result_fingerprints.get(command_id) != fingerprint:
+                error = ShowCommandError("command_id 已用于其它请求",
+                                         409, "command_id_reused")
+                self._audit(self._audit_record(payload, action, actor, command_id,
+                                               "error", error=error))
+                raise error
             result = self._duplicate_result(command_id)
             if action == "presenter_set":
                 result = self._current_presenter_replay(result)
@@ -1977,9 +2002,14 @@ class ShowState:
             return result
         inflight = self._inflight.get(command_id)
         if inflight is not None:
-            # Shield the shared future: a duplicate waiter that is cancelled
-            # (client disconnect/timeout) must not cancel the primary command's
-            # result future or make its final set_result raise InvalidStateError.
+            if self._inflight_fingerprints.get(command_id) != fingerprint:
+                error = ShowCommandError("command_id 已用于其它请求",
+                                         409, "command_id_reused")
+                self._audit(self._audit_record(payload, action, actor, command_id,
+                                               "error", error=error))
+                raise error
+            # Cancelling a waiter must not cancel the shared in-flight result;
+            # shield it so the primary set_result cannot raise InvalidStateError.
             result = await asyncio.shield(inflight)
             result = copy.deepcopy(result)
             result["duplicate"] = True
@@ -1992,10 +2022,11 @@ class ShowState:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
         self._inflight[command_id] = fut
+        self._inflight_fingerprints[command_id] = fingerprint
         try:
             result = await self._execute_new(payload, command_id, action, actor,
                                              deliver, executor, now, internal)
-            self._remember(command_id, result)
+            self._remember(command_id, result, fingerprint)
             if not fut.done():
                 fut.set_result(result)
             return result
@@ -2006,6 +2037,7 @@ class ShowState:
             raise
         finally:
             self._inflight.pop(command_id, None)
+            self._inflight_fingerprints.pop(command_id, None)
 
     @staticmethod
     def _consume_future(fut: asyncio.Future) -> None:
@@ -2486,6 +2518,8 @@ class ShowState:
             mutated = True
 
         elif action == "say_text":
+            if self._audio["muted"]:
+                raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
             raw_text = args.get("text")
             text = _text(raw_text, MAX_TEXT + 1)
             if not text:
@@ -2522,6 +2556,12 @@ class ShowState:
             self._cue_epoch += 1
             if lane is not None:
                 lane.revoke()
+        if action == "panic" and executor is not None:
+            # Safety must not depend on the avatar helper: best effort only.
+            try:
+                await self._invoke_effect(executor, "panic", {})
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] panic speech flush failed", exc_info=True)
 
         if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
             await lane.sync_lease()
