@@ -545,7 +545,8 @@ class StaticContract(unittest.TestCase):
     def test_mainline_resume_and_saved_plan_title_wiring(self):
         # kickoff/agenda 主线交接后的草稿用 last-rundown 找回；已保存节目单展示服务端会名。
         for needle in ('mainlineDraftTrail', 'readMainlinePlanRecord', "'/api/show/rehearsal-plan?rundown_id='",
-                       'has_title === true', 'beginNewMeeting(record.plan, record.title)'):
+                       'has_title === true', 'localRundownTitle',
+                       'beginNewMeeting(record.plan, record.title || localRundownTitle(rundownId))'):
             self.assertIn(needle, self.index, needle)
         self.assertIn('markStarted', (WEB / 'assets/js/director-guide.js').read_text(encoding='utf-8'))
         plan_client = (WEB / 'assets/js/rehearsal-plan-client.js').read_text(encoding='utf-8')
@@ -1365,6 +1366,48 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await home2.evaluate("(sid) => localStorage.getItem('kunyu.rundown-title.v1.' + sid)", new_sid),
                          '年度启动会')
         self.assertEqual(errors, [])
+
+    async def test_legacy_saved_plan_uses_local_title_and_carries_on_choose(self):
+        # #930：升级前的旧节目单记录没有服务端 title；同浏览器本机仍留着该 rundown 的会名键时，
+        # 列表应显示会名而不是退回「首项」，选择后新场次也要带出会名；服务端显式 title 仍优先。
+        legacy = self.backend.seed_plan('legacy-local-930', '正式开场')
+        legacy['updated_at'] = '2026-12-24T02:00:00Z'
+        unnamed = self.backend.seed_plan('legacy-unnamed-930', '旧场首项')
+        unnamed['updated_at'] = '2026-12-24T01:00:00Z'
+        named = self.backend.seed_plan('server-title-930', '正式开场')
+        named['title'] = '服务端会名'
+        named['updated_at'] = '2026-12-24T03:00:00Z'
+        ctx = await self.new_context(1440, 900)
+        page = await self.open_home(ctx, 1440)
+        await page.evaluate("""() => {
+          localStorage.setItem('kunyu.rundown-title.v1.legacy-local-930', '旧场恢复会名');
+          localStorage.setItem('kunyu.rundown-title.v1.server-title-930', '本机旧名');
+        }""")
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        rows = page.locator('#startPlanList .start-plan-row')
+        await expect(rows).to_have_count(4)  # old-a + 3 seeded
+        await expect(rows.filter(has_text='旧场恢复会名')).to_have_count(1)
+        await expect(rows.filter(has_text='服务端会名')).to_have_count(1)
+        await expect(rows.filter(has_text='本机旧名')).to_have_count(0)
+        # 既无服务端 title 也无本机会名键时仍退回「首项」兜底。
+        await expect(rows.filter(has_text='首项「旧场首项」')).to_have_count(1)
+        local_row = rows.filter(has_text='旧场恢复会名')
+        local_meta = await local_row.locator('small').inner_text()
+        self.assertIn('1 个环节', local_meta)
+        self.assertNotIn('首项', local_meta)
+        await local_row.click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(page)
+        sid = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
+        self.assertTrue(sid.startswith('mtg-'))
+        self.assertEqual(await page.evaluate(
+            "(sid) => localStorage.getItem('kunyu.rundown-title.v1.' + sid)", sid), '旧场恢复会名')
+        self.assertEqual(await page.evaluate(
+            "(sid) => window.KunyuRehearsalPlan?.titleFor?.(sid) || ''", sid), '旧场恢复会名')
+        self.assertEqual(self.errors, [])
 
     async def test_prepared_plan_selection_loads_selected_plan_not_default(self):
         record = self.backend.seed_plan('prep-1', '季度经营会', version=3)
