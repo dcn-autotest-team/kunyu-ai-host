@@ -6,7 +6,7 @@
 - 无 Origin + 恰好一条 ``X-Kunyu-Stage: 1`` → 101；
 - 无 Origin + 其它值/重复/逗号拼接/空串 → 4403；
 - Origin 存在时 Origin 优先：evil/null + 声明头 → 4403；
-- 正常同源 Origin → 101（不回归）；viewer 角色不参与该判据。
+- 正常同源 Origin → 101（不回归）；#900 起 viewer/display 同样参与该判据。
 
 只构造 aiohttp mocked request / 本机 TestServer；不连 8010/8001/8002/18830/18010。
 """
@@ -155,9 +155,13 @@ class StageWsHandshakeTest(unittest.IsolatedAsyncioTestCase):
         origin = str(self.client.make_url("/")).rstrip("/")
         await self._assert_hello(await self._connect(headers={"Origin": origin}))
 
-    async def test_viewer_role_is_unchanged(self):
-        await self._assert_hello(await self._connect(role="viewer"))
-        await self._assert_hello(await self._connect(role="display"))
+    async def test_viewer_and_display_also_require_origin_guard(self):
+        # #900：同源准入不再只保护 role=stage；观众/display 同样须同源或显式声明。
+        for role in ("viewer", "display"):
+            with self.subTest(role=role):
+                await self._assert_closed(await self._connect(role=role))
+                await self._assert_hello(await self._connect(
+                    role=role, headers={"X-Kunyu-Stage": "1"}))
 
 
 if __name__ == "__main__":

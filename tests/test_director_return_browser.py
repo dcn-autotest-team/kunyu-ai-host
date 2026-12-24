@@ -2,6 +2,7 @@
 Substitutes a running host identity, not REST/SQLite/lease/cookie/browser state.
 No GPU, physical auditorium or internet access is required.
 """
+import asyncio
 import os
 import sys
 import tempfile
@@ -386,3 +387,69 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await page.evaluate("KunyuRehearsal.status().writable"))
         self.assertEqual(self.state.snapshot()['lease']['id'],other_id)
         self.assertEqual([act for _,act in self.events if act],['lease_acquire','lease_takeover'])
+
+    async def test_meeting_reload_continues_same_lease_with_private_proof_and_requires_it(self):
+        page=await self.open()
+        await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        original=self.state.snapshot()['lease']
+        async with page.expect_response("**/api/show/director-return") as first:
+            await page.reload()
+        self.assertEqual((await first.value).status,200)
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        self.assertEqual(self.state.snapshot()['lease']['id'],original['id'])
+        self.assertEqual([v[1] for v in self.events if v[0].endswith('/command')],['lease_acquire'])
+        # Removing the private HttpOnly proof must not mint local authority from the hint.
+        await self.ctx.clear_cookies()
+        async with page.expect_response("**/api/show/director-return") as denied:
+            await page.reload()
+        self.assertEqual((await denied.value).status,403)
+        self.assertFalse(await page.evaluate("KunyuRehearsal.status().writable"))
+        self.assertEqual(self.state.snapshot()['lease']['id'],original['id'])
+        self.assertEqual([v[1] for v in self.events if v[0].endswith('/command')],['lease_acquire'])
+
+    async def test_pre_meeting_pagehide_releases_after_clearing_local_state(self):
+        page=await self.open()
+        await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        self.assertFalse(self.state.snapshot()['meeting']['running'])
+        await page.evaluate("localStorage.removeItem('kunyu_director_return_hint_v1:/console-next.html')")
+        await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}))")
+        stored=await page.evaluate("""() => ({
+            lease: sessionStorage.getItem('kunyu_console_tab_control_v2'),
+            hint: localStorage.getItem('kunyu_director_return_hint_v1:/console-next.html'),
+        })""")
+        self.assertEqual(stored,{'lease':'','hint':None})
+        for _ in range(80):
+            if self.state.active_lease() is None: break
+            await asyncio.sleep(0.05)
+        self.assertIsNone(self.state.active_lease())
+        self.assertEqual([a for p,a in self.events if p.endswith('/command')],
+                         ['lease_acquire','lease_release'])
+
+    async def test_pagehide_while_waiting_for_tab_lock_does_not_create_orphan_lease(self):
+        page=await self.ctx.new_page()
+        await page.add_init_script("""(() => {
+            if (!navigator.locks) return;
+            const realRequest=navigator.locks.request.bind(navigator.locks);
+            window.__lockRequests=[];
+            navigator.locks.request=function(name,opts,callback){
+                const record={name,started:false};
+                window.__lockRequests.push(record);
+                return new Promise((resolve,reject)=>{
+                    record.start=()=>{
+                        record.started=true;
+                        realRequest(name,opts,lock=>callback(lock)).then(resolve,reject);
+                    };
+                });
+            };
+        })();""")
+        await page.goto(self.url)
+        await expect(page.locator("#directorConsentAllow")).to_be_visible(timeout=5000)
+        await page.locator("#directorConsentAllow").click()
+        await page.wait_for_function("window.__lockRequests && window.__lockRequests.length === 1")
+        await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}))")
+        await page.evaluate("window.__lockRequests[0].start()")
+        await page.wait_for_timeout(300)
+        self.assertIsNone(self.state.active_lease())
+        self.assertEqual([(p,a) for p,a in self.events if p.endswith('/command')],[])

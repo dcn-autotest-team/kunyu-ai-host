@@ -307,12 +307,15 @@ def _deck_view(root, deck):
     return entry
 
 
-def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
+def setup_deck_routes(app, authorized, root=None, deck_in_use=None,
+                      deck_live_in_use=None):
     """deck_in_use(deck_id) -> list of human-readable reasons the deck is live.
 
     Injected by the show routes so deleting a deck that is on air, waiting to
     go on air, or bound to the current rundown is refused instead of leaving a
     dangling reference (#301). None keeps the library standalone.
+    ``deck_live_in_use`` is evaluated on the event loop (in-memory ShowState
+    sample); ``deck_in_use`` stays in ``_disk`` worker-thread I/O (SQLite).
     """
     root = ROOT if root is None else root
     lock = asyncio.Lock()
@@ -417,9 +420,13 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
             return web.json_response(
                 {"code":"not_found","message":"找不到这份演示文稿，可能已被删除。"},status=404)
         reasons = []
-        if deck_in_use is not None:
+        if deck_live_in_use is not None or deck_in_use is not None:
             try:
-                reasons = [str(item)[:80] for item in (await _disk(deck_in_use, deck) or ())][:5]
+                if deck_live_in_use is not None:
+                    reasons.extend(str(item)[:80] for item in (deck_live_in_use(deck) or ()))
+                if deck_in_use is not None:
+                    reasons.extend(str(item)[:80] for item in (await _disk(deck_in_use, deck) or ()))
+                reasons = reasons[:5]
             except Exception:  # noqa: BLE001 - fail closed: never delete blind
                 logger.exception("[DECK] phase=delete reason=reference_check_failed deck=%s", deck)
                 return web.json_response(

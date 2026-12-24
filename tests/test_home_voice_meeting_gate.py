@@ -29,10 +29,24 @@ def _markup() -> str:
     css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat\.css(?:\?[^"]*)?">', html)[0]
     js = re.search(r'<script src="assets/js/home-voice-chat\.js(?:\?[^"]*)?" defer></script>', html)[0]
     return f"""<!doctype html><html><head>{css}</head><body>
+<script>
+try {{
+  var sp = new URLSearchParams(location.search);
+  var standalone = sp.get('show_control') === '0';
+  if (standalone) document.body.classList.add('standalone-stage');
+  var aud = sp.has('rundown_id') || sp.has('viewer') || sp.get('role') || sp.has('director_screen') || sp.has('session');
+  if (sp.has('show_control') || aud) {{
+    document.body.classList.add('stage-page');
+    if (aud && !standalone) document.body.classList.add('audience-page');
+  }}
+}} catch (_) {{}}
+</script>
 <nav>{entry}</nav>{dialog}
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
   <div class="meeting-phase-card"></div>
-</div>{js}</body></html>"""
+</div>
+<div id="guestStandby" hidden></div>
+<div id="showBlackout" hidden></div>{js}</body></html>"""
 
 
 class HomeVoiceMeetingMarker(unittest.TestCase):
@@ -54,6 +68,7 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
         self.release_access = asyncio.Event()
         self.release_access.set()
         self.paths = []
+        self.asr_sockets = []
         self.html = _markup()
 
         async def index(request):
@@ -70,11 +85,20 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
             await self.release_access.wait()
             return web.json_response({"available": True})
 
+        async def asr_socket(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            self.asr_sockets.append(ws)
+            async for _msg in ws:
+                pass
+            return ws
+
         app = web.Application()
         for prefix in ("/kunyu", ""):
             app.router.add_get(prefix + "/index.html", index)
             app.router.add_get(prefix + "/api/host/status", host_status)
             app.router.add_get(prefix + "/api/home-chat/access", access)
+            app.router.add_get(prefix + "/api/asr", asr_socket)
             app.router.add_static(prefix + "/assets", ROOT / "web/assets")
         self.server = TestServer(app)
         await self.server.start_server()
@@ -95,6 +119,7 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
         self.page.on("request", lambda r: self.paths.append(r.url))
         self.entry = self.page.locator("#homeVoiceStart")
         self.dialog = self.page.locator("#homeVoiceChat")
+        self.status = self.page.get_by_role("status")
         SHOTS.mkdir(parents=True, exist_ok=True)
 
     async def asyncTearDown(self):
@@ -248,6 +273,122 @@ class HomeVoiceMeetingGate(unittest.IsolatedAsyncioTestCase):
         await self.wait_hidden(timeout=2000)
         self.assertTrue(await self.page.evaluate("testMic.getTracks().every(t=>t.readyState==='ended')"))
         self.assertEqual(sockets, [])
+
+
+    def _install_fake_voice_audio(self):
+        return self.page.add_init_script("""(() => {
+          const NativeAC = window.AudioContext;
+          window.__NativeAC = NativeAC;
+          window.__voiceCtxs = [];
+          window.AudioContext = class {
+            constructor() {
+              this.state = 'running'; this.currentTime = 0; this.destination = {};
+              window.__voiceCtxs.push(this);
+            }
+            resume() { this.state = 'running'; return Promise.resolve(); }
+            close() { this.state = 'closed'; return Promise.resolve(); }
+            createMediaStreamSource() { return {connect() { return this; }, disconnect() {}}; }
+            createGain() { return {gain:{value:0}, connect(dest) { return dest; }, disconnect() {}}; }
+            get audioWorklet() { return {addModule() { return Promise.resolve(); }}; }
+          };
+          window.AudioWorkletNode = class {
+            constructor() { this.port = {onmessage:null, postMessage() {}, close() {}}; }
+            connect(dest) { return dest; }
+            disconnect() {}
+          };
+        })();""")
+
+    async def _open_active_session(self):
+        await self.page.evaluate("""() => {
+          window.__tracks = [];
+          window.__micCtxs = [];
+          navigator.mediaDevices.getUserMedia = async () => {
+            const ctx = new window.__NativeAC();
+            window.__micCtxs.push(ctx);
+            const dest = ctx.createMediaStreamDestination();
+            const osc = ctx.createOscillator();
+            osc.frequency.value = 440;
+            osc.connect(dest); osc.start();
+            window.__micOsc = osc;
+            window.__tracks = dest.stream.getTracks();
+            return dest.stream;
+          };
+        }""")
+        await self.entry.click()
+        await self.status.filter(has_text="正在听").wait_for(timeout=6000)
+        self.assertTrue(await self.page.evaluate(
+            "window.__tracks.length > 0 && window.__tracks.every(t => t.readyState === 'live')"))
+        self.assertTrue(await self.page.evaluate(
+            "window.__voiceCtxs.length === 1 && window.__voiceCtxs[0].state === 'running'"))
+
+    async def _assert_private_chat_closed(self):
+        await self.page.wait_for_function(
+            "window.__tracks.length > 0 && window.__tracks.every(t => t.readyState === 'ended')",
+            timeout=2500)
+        self.assertFalse(await self.dialog.is_visible())
+        self.assertTrue(await self.page.evaluate(
+            "window.__voiceCtxs.length > 0 && window.__voiceCtxs.every(c => c.state === 'closed')"),
+            "私聊 AudioContext 必须关闭")
+        self.assertFalse(await self.entry.is_visible())
+
+    async def test_stage_control_page_hides_private_entry_and_granted_does_not_reopen(self):
+        await self.go("?show_control=1")
+        await self.page.wait_for_timeout(250)
+        self.assertTrue(await self.entry.is_hidden())
+        self.assertEqual(self.status_hits, 0)
+        self.assertEqual(sum("api/home-chat/access" in url for url in self.paths), 0)
+        await self.page.evaluate("dispatchEvent(new Event('kunyu-stage-media-granted'))")
+        await self.page.wait_for_timeout(150)
+        self.assertTrue(await self.entry.is_hidden())
+        await self.page.evaluate("document.getElementById('homeVoiceStart').click()")
+        await self.page.wait_for_timeout(200)
+        self.assertFalse(await self.dialog.is_visible())
+        self.assertEqual(await self.page.evaluate("window.captureCalls"), 0)
+
+    async def test_stage_scenes_standby_and_blackout_close_active_session(self):
+        await self._install_fake_voice_audio()
+        cases = [
+            ("blackout overlay", "document.getElementById('showBlackout').hidden = false"),
+            ("holding standby", "document.body.classList.add('guest-standby-on')"),
+            ("emergency line", "document.body.classList.add('show-scene-emergency')"),
+            ("non-live show scene", "document.body.dataset.showScene = 'blackout'"),
+            ("qa card scene", "document.body.dataset.showScene = 'qa_card'"),
+        ]
+        for name, mutate in cases:
+            with self.subTest(case=name):
+                await self.go()
+                await self._open_active_session()
+                await self.page.evaluate(mutate)
+                await self._assert_private_chat_closed()
+
+    async def test_mute_and_meeting_state_close_active_session_immediately(self):
+        await self._install_fake_voice_audio()
+        cases = [
+            ("program mute", """() => {
+              window.__kunyuViewerAudio = {owner:true, override:false,
+                localMuted:false, silent:true};
+              dispatchEvent(new Event('kunyu-output-silent-changed'));
+            }"""),
+            ("local page mute", """() => {
+              window.__kunyuViewerAudio = {owner:true, override:false,
+                localMuted:true, silent:true};
+              dispatchEvent(new Event('kunyu-local-output-changed'));
+            }"""),
+            ("server mute status", """() => {
+              window.ShowAgent = {status: () => ({server_muted:true})};
+              dispatchEvent(new Event('kunyu-output-silent-changed'));
+            }"""),
+            ("meeting running", """() => {
+              dispatchEvent(new CustomEvent('kunyu-show-meeting-state',
+                {detail:{running:true, state:'discussing'}}));
+            }"""),
+        ]
+        for name, mutate in cases:
+            with self.subTest(case=name):
+                await self.go()
+                await self._open_active_session()
+                await self.page.evaluate(mutate)
+                await self._assert_private_chat_closed()
 
 
 if __name__ == "__main__":

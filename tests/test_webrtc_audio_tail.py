@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import unittest
 
 import numpy as np
@@ -90,3 +91,42 @@ class WebRTCAudioTailTest(unittest.IsolatedAsyncioTestCase):
         self.track.stop()
         with self.assertRaises(MediaStreamError):
             await self.track.recv()
+
+    async def test_notify_runs_outside_queue_lock(self):
+        lock_free = []
+        holder = []
+
+        class NotifyPlayer(Player):
+            def notify(self, event):
+                acquired = holder[0]._queue_lock.acquire(blocking=False)
+                lock_free.append(acquired)
+                if acquired:
+                    holder[0]._queue_lock.release()
+                super().notify(event)
+
+        track = PlayerStreamTrack(NotifyPlayer(), "audio")
+        holder.append(track)
+        self.addCleanup(track.stop)
+        track.enqueue(packet(7), {"status": "start"})
+        await asyncio.wait_for(track.recv(), 1)
+        self.assertEqual(lock_free, [True])
+
+    async def test_stop_drains_queue_under_queue_lock(self):
+        track = PlayerStreamTrack(Player(), "audio")
+        track.enqueue(packet(1))
+        self.assertTrue(track._queue_lock.acquire())
+        stopped = threading.Event()
+
+        def run_stop():
+            track.stop()
+            stopped.set()
+
+        thread = threading.Thread(target=run_stop)
+        thread.start()
+        try:
+            await asyncio.sleep(0.05)
+            self.assertFalse(stopped.is_set())
+        finally:
+            track._queue_lock.release()
+        await asyncio.to_thread(thread.join, 2)
+        self.assertTrue(stopped.is_set())

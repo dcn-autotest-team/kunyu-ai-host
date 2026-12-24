@@ -125,7 +125,8 @@ class PlayerStreamTrack(MediaStreamTrack):
         return self._timestamp, time_base
 
     async def recv(self) -> Union[Frame, Packet]:
-        player = self._player
+        with self._queue_lock:
+            player = self._player
         if player is None or self.readyState != "live":
             raise MediaStreamError
         player._start(self)
@@ -160,6 +161,7 @@ class PlayerStreamTrack(MediaStreamTrack):
                 self.stop()
                 raise MediaStreamError
             # 打断可能发生在等待时间戳期间，不能再发旧帧或旧字幕。
+            notify_player = None
             with self._queue_lock:
                 if generation != self._queue_generation:
                     continue
@@ -170,7 +172,11 @@ class PlayerStreamTrack(MediaStreamTrack):
                     self._drain_packets = (AUDIO_DRAIN_PACKETS if eventpoint
                                            and eventpoint.get("status") == "end" else 0)
                 if eventpoint and self._player is not None:
-                    self._player.notify(eventpoint)
+                    notify_player = self._player
+            # 外部 notify 回调可能重入 enqueue/flush，必须在释放队列锁之后调用；
+            # 使用锁内读取到的稳定 player 引用，避免 stop() 清空 _player 的 TOCTOU。
+            if notify_player is not None and self.readyState == "live":
+                notify_player.notify(eventpoint)
             if (self.kind == 'audio' and eventpoint
                     and eventpoint.get("status") == "start"
                     and eventpoint.get("_trace_id")):
@@ -205,15 +211,16 @@ class PlayerStreamTrack(MediaStreamTrack):
     def stop(self):
         super().stop()
         self._clear_duck()
-        # Drain & delete remaining frames
-        while True:
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                break
-        if self._player is not None:
-            self._player._stop(self)
-            self._player = None
+        # Drain & delete remaining frames（与 enqueue/flush_pending 共用队列锁）
+        with self._queue_lock:
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except queue.Empty:
+                    break
+            player, self._player = self._player, None
+        if player is not None:
+            player._stop(self)
 
     # ── 停顿探针输出侧 duck ──────────────────────────────────
     def duck(self, ms):

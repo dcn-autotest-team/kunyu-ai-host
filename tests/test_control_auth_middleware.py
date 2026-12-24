@@ -9,8 +9,11 @@
 """
 import os
 import re
+import shutil
+import subprocess
 import unittest
 from html.parser import HTMLParser
+from pathlib import Path
 from unittest import mock
 
 from aiohttp import web
@@ -147,6 +150,18 @@ class ControlTokenPageLoadTest(unittest.TestCase):
                 for path in paths[:index]:
                     self.assertIn(path.removeprefix("./").removeprefix("/"), self.REQUEST_FREE,
                                   f"{name} 中 {path} 在 control-token.js 之前加载")
+
+
+@unittest.skipUnless(shutil.which("node"), "the offline control-token suite needs Node")
+class ControlTokenScriptTest(unittest.TestCase):
+    """control-token.js 的 URL 脱敏/轮换/401 清理/前缀/Request+URL 处理（#911）。"""
+
+    def test_control_token_client_suite(self):
+        root = Path(__file__).resolve().parents[1]
+        subprocess.run(
+            ["node", "--test", str(root / "tests" / "control_token.test.cjs")],
+            check=True, cwd=root,
+        )
 
 
 if __name__ == "__main__":

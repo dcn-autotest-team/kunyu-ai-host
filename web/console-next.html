@@ -770,7 +770,7 @@ compactView.addEventListener('change',foldDesktop);
 <script src="assets/js/title-card.js?v=20261213-1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224&amp;handback=20261224"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -2818,7 +2818,7 @@ async function syncCompact(item=compactPlanFor()){
    await client.saveChecked(item.id,JSON.parse(item.plan),{version:v,host:server?.host,presenter:server?.presenter});
    if(compactPlanFor()===item){compactStatus(item,'synced');paintRundown();}
  }catch(err){
-   if(compactPlanFor()===item){const detail=client?.conflict?.();
+   if(compactPlanFor()===item){const detail=client?.conflict?.(item.id);
      if(err.status===409&&detail?.rundownId===item.id)item.detail=detail;
      compactStatus(item,err.status===409?'conflict':'error');}
  }finally{item.flight=false;}
@@ -2974,7 +2974,7 @@ function saveGuideCueScript(cueId,content){
 }
 /* 会议进行中修改当前环节台词：只更新本场节目单（走 meeting-session 版本 CAS），
  * 不重播当前环节；下一次「下一步」使用更新后的台词。 */
-async function saveGuideCueScriptLive(cueId,content){
+async function saveGuideCueScriptLive(cueId,content,guard){
  if(typeof cueId!=='string'||!cueId||typeof content!=='string')
    return {ok:false,message:'台词内容无效。'};
  if(document.body.dataset.guide!=='live'||!window.KunyuRehearsal?.state?.meeting?.running)
@@ -2982,10 +2982,19 @@ async function saveGuideCueScriptLive(cueId,content){
  const api=window.KunyuDirectorMeetingReturn;
  if(typeof api?.edit!=='function'||typeof api.accepted!=='function')
    return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+ const allowed=()=>{try{return typeof guard!=='function'||guard()===true;}catch(_){return false;}};
+ if(!allowed())return {ok:false,message:'会议或环节已变化，未保存。'};
  if(typeof api.prepareSave==='function'){
    let ready=false;
    try{ready=await api.prepareSave();}catch(_){ready=false;}
-   if(!ready)return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+   // 未确认但服务器仍停在同一写目标时可显式重试；冲突/已变化必须保留草稿并走导出或放弃。
+   if(!ready&&typeof api.retryable==='function'&&api.retryable())
+     ready=typeof api.retryPrepared==='function'&&api.retryPrepared()===true;
+   if(!ready){
+     const detail=typeof api.prepareMessage==='function'?String(api.prepareMessage()||''):'';
+     return {ok:false,message:detail||'节目单尚未同步，请稍后再试。'};
+   }
+   if(!allowed())return {ok:false,message:'会议或环节已变化，未保存。'};
  }
  const index=cues.findIndex(c=>c.id===cueId);
  if(index<0)return {ok:false,message:'当前环节已变化，请重新选择后再保存。'};
@@ -2998,6 +3007,7 @@ async function saveGuideCueScriptLive(cueId,content){
  }
  if(!api?.runBinding?.())
    return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+ if(!allowed())return {ok:false,message:'会议或环节已变化，未保存。'};
  const previous=cues[index];
  api.edit();
  cues[index]=nextCue;
@@ -3594,7 +3604,7 @@ function directorSurfaceHint(s, openingBackground=false, liveVisible=false){
  // liveVisible: the same-origin stage page itself reports a visible
  // viewport; do not let a lagging server snapshot hide that proof.
  if(!['index','index.html'].includes(stage.page)||(!openingBackground&&!liveVisible&&stage.viewport?.visible!==true)||
-    stage.viewport.width<=0||stage.viewport.height<=0||directorReportAge(s)>=6000||
+    !(stage.viewport?.width>0)||!(stage.viewport?.height>0)||directorReportAge(s)>=6000||
     !Number.isSafeInteger(s.revision)||stage.applied_revision!==s.revision)return '大屏待确认';
  return '';
 }
@@ -3771,16 +3781,21 @@ function mountRehearsal(){
      note('播控已交还，未发送','error');
      return false;
    }
-   let lastSayViaStage=false;
+   let lastSayViaStage=false,stageSayGeneration=0;
    async function sayStageAudio(text){
      if(!canSubmitSpeech())return;
+     const generation=++stageSayGeneration;
+     // 独立音轨进入合成/等待舞台 ACK 前就标记，避免期间点停止漏发 stop。
+     lastSayViaStage=true;
      // 独立音轨要先合成 WAV 再由舞台确认开始播放，成功提示会晚几秒。
      note('正在合成舞台播报…','stage');
      try{
        await KunyuRehearsal.stageAudio(text);
-       lastSayViaStage=true;
+       if(generation!==stageSayGeneration)return;
+       if(sendingSpeech?.controller.signal.aborted){lastSayViaStage=false;return}
        note('已通过舞台独立音轨发送播报','stage');
      }catch(err){
+       if(generation!==stageSayGeneration)return;
        lastSayViaStage=false;
        const message=(err&&err.message)||String(err||'');
        // 舞台页根本不在线时，别把内部错误抛给操作员，直接说清先打开舞台页。
@@ -3849,7 +3864,7 @@ function mountRehearsal(){
      sendingSpeech?.controller.abort();
      // 上一句走的是舞台独立音轨：先停它，避免继续念完。
      if(lastSayViaStage){
-       lastSayViaStage=false;
+       lastSayViaStage=false;stageSayGeneration++;
        try{await KunyuRehearsal.stageAudio('',{stop:true});return note('已停止舞台播报','stage')}
        catch(_){/* 已经播完或已换通道，继续走常规打断 */}
      }
@@ -5440,5 +5455,5 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261221-lowband&amp;background_cue=1&amp;hidden_lease=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;existing_stage=20261223"></script>
-<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;merge=20261223&amp;edit_guard=20261223&amp;live_audio_soft=20261223&amp;ai_styles=20261223&amp;ai_empty=20261223&amp;plain_copy=20261223&amp;simple_visual=20261223&amp;line_warm=1&amp;simple_tools=20261223&amp;interrupt_input=20261223&amp;interrupt_choices=20261223&amp;interrupt_ai=20261223&amp;stage_entry=20261224"></script>
+<script src="assets/js/director-guide.js?audience_open=1&amp;live_avatar=20261222&amp;caption_toggle=20261222&amp;v=20261217-listen-input-desk-layout-art-press-align-device&amp;mobile_save=1&amp;opening_press=1&amp;opening_wait=2&amp;device_retry=1&amp;live_voice=1&amp;review_feedback=1&amp;local_trial=1&amp;receiver_caption=1&amp;audio_resume=1&amp;receiver_proof=5&amp;entry_type_scale=1&amp;entry_takeover=1&amp;full_nav=1&amp;lowband=1&amp;simple_desk=20261221&amp;lowband_copy=20261221&amp;foolproof=20261221&amp;background_cue=1&amp;notion=20261222&amp;stage_focus=20261222&amp;premeeting_proof=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;merge=20261223&amp;edit_guard=20261223&amp;live_audio_soft=20261223&amp;ai_styles=20261223&amp;ai_empty=20261223&amp;plain_copy=20261223&amp;simple_visual=20261223&amp;line_warm=1&amp;simple_tools=20261223&amp;interrupt_input=20261223&amp;interrupt_choices=20261223&amp;interrupt_ai=20261223&amp;stage_entry=20261224&amp;opening_guard=20261224&amp;next_guard=20261224"></script>
 </body></html>

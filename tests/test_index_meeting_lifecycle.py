@@ -191,7 +191,20 @@ class IndexMeetingLifecycleBrowserTest(unittest.IsolatedAsyncioTestCase):
         from aiohttp import web
 
         SHOTS.mkdir(parents=True, exist_ok=True)
-        self.bgm_bytes = BGM_FILE.read_bytes() if BGM_FILE.is_file() else b""
+        if BGM_FILE.is_file():
+            self.bgm_bytes = BGM_FILE.read_bytes()
+            self.bgm_content_type = "audio/mpeg"
+        else:
+            # 仓库本体不含 mp3 占位资产；隔离夹具用 0.5s 静音 WAV，
+            # 让浏览器真实加载成功，而不是 404 后触发 bgmFail 掩盖场景。
+            import io
+            import wave
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wav:
+                wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(8000)
+                wav.writeframes(b"\x00\x00" * 4000)
+            self.bgm_bytes = buf.getvalue()
+            self.bgm_content_type = "audio/wav"
         self.state = _state()
         self.bgm_available = False
         self.app = web.Application()
@@ -248,7 +261,7 @@ class IndexMeetingLifecycleBrowserTest(unittest.IsolatedAsyncioTestCase):
         from aiohttp import web
         if not self.bgm_available or not self.bgm_bytes:
             return web.Response(status=404, text="bgm not configured")
-        return web.Response(body=self.bgm_bytes, content_type="audio/mpeg",
+        return web.Response(body=self.bgm_bytes, content_type=self.bgm_content_type,
                             headers={"Cache-Control": "no-store", "Accept-Ranges": "bytes"})
 
     async def _static(self, request):
@@ -497,6 +510,113 @@ class IndexMeetingLifecycleBrowserTest(unittest.IsolatedAsyncioTestCase):
         }""")
         self.assertEqual(audio["error"], 0, audio)
         self.assertTrue(audio["src"].endswith("/api/public/bgm"), audio)
+        self.assertEqual(self.errors, [])
+
+
+    async def test_bgm_never_plays_on_display_or_projection_pages(self):
+        """#901：display/观众/投放页不得播放会前 BGM，即使状态为 starting。"""
+        await self.context.add_init_script("""
+            (() => {
+                const native = HTMLMediaElement.prototype.play;
+                window.__issue901PlayCalls = 0;
+                HTMLMediaElement.prototype.play = function () {
+                    if (this && this.id === 'meetingPhaseBgmAudio') {
+                        window.__issue901PlayCalls += 1;
+                        return Promise.resolve();
+                    }
+                    return native.apply(this, arguments);
+                };
+            })();
+        """)
+        self.bgm_available = True
+        self.state = _state(state="starting", phase="starting", title="静音安全",
+                            instance_id="meet_901_display",
+                            starts_at=int(time.time() * 1000) + 60_000)
+        for query in ("?role=display&show_control=0", "?program_output=1&show_control=0"):
+            with self.subTest(query=query):
+                await self.page.goto(self.base + "/index.html" + query)
+                await self.page.wait_for_load_state("domcontentloaded")
+                await self.page.wait_for_timeout(1900)
+                self.assertEqual(await self.page.evaluate("window.__issue901PlayCalls"), 0,
+                                 "display/投放页不应尝试播放会前 BGM")
+                bgm = await self.page.evaluate("""() => {
+                    const a = document.getElementById('meetingPhaseBgmAudio');
+                    return {paused: a.paused, muted: a.muted};
+                }""")
+                self.assertTrue(bgm["paused"], bgm)
+
+    async def test_bgm_stops_on_program_mute_or_owner_loss_and_resumes_when_clear(self):
+        """#901：节目静音/非音频归属页必须立即停 BGM；恢复后允许重新播放。"""
+        await self.context.add_init_script("""
+            (() => {
+                const native = HTMLMediaElement.prototype.play;
+                window.__a3bPlayCalls = 0;
+                HTMLMediaElement.prototype.play = function () {
+                    if (this && this.id === 'meetingPhaseBgmAudio') {
+                        window.__a3bPlayCalls += 1;
+                        return Promise.resolve();
+                    }
+                    return native.apply(this, arguments);
+                };
+            })();
+        """)
+        self.bgm_available = True
+        self.state = _state(state="starting", phase="starting", title="BGM 安全",
+                            instance_id="meet_901_bgm",
+                            starts_at=int(time.time() * 1000) + 60_000)
+        await self.open()
+        await self._wait_overlay(True)
+        await expect(self.page.locator("#meetingPhaseBgmNote")).to_be_visible()
+        # 受控/观众舞台由 ShowAgent 作为静音事实源；用可变 server_muted 驱动节目静音。
+        await self.page.wait_for_function(
+            "window.ShowAgent && typeof ShowAgent.status === 'function'")
+        await self.page.evaluate(
+            """() => {
+                const original = window.ShowAgent.status.bind(window.ShowAgent);
+                window.__testServerMuted = false;
+                window.ShowAgent.status = () => Object.assign(
+                    {}, original(), {server_muted: window.__testServerMuted});
+            }"""
+        )
+        initial_play = await self.page.evaluate("window.__a3bPlayCalls")
+
+        await self.page.evaluate(
+            "window.__testServerMuted = true; applyViewerAudio(true)")
+        await expect(self.page.locator("#meetingPhaseBgm")).to_be_hidden()
+        bgm = await self.page.evaluate("""() => {
+            const a = document.getElementById('meetingPhaseBgmAudio');
+            return {paused: a.paused, muted: a.muted};
+        }""")
+        self.assertTrue(bgm["paused"], bgm)
+        self.assertTrue(bgm["muted"], bgm)
+        await self.page.wait_for_timeout(1800)
+        self.assertEqual(await self.page.evaluate("window.__a3bPlayCalls"), initial_play,
+                         "节目静音期间轮询不能重新播放 BGM")
+
+        await self.page.evaluate(
+            "window.__testServerMuted = false; applyViewerAudio(false)")
+        await expect(self.page.locator("#meetingPhaseBgmNote")).to_be_visible(timeout=4000)
+
+        await self.page.evaluate("applyViewerState({audio_owner: false})")
+        await expect(self.page.locator("#meetingPhaseBgm")).to_be_hidden()
+        bgm = await self.page.evaluate("""() => {
+            const a = document.getElementById('meetingPhaseBgmAudio');
+            return {paused: a.paused, muted: a.muted};
+        }""")
+        self.assertTrue(bgm["paused"], bgm)
+        self.assertTrue(bgm["muted"], bgm)
+
+        # 用户明确本页静音：同样停止 BGM，并由本地输出事件同步。
+        await self.page.evaluate("applyViewerState({audio_owner: true})")
+        await expect(self.page.locator("#meetingPhaseBgmNote")).to_be_visible(timeout=4000)
+        await self.page.evaluate("pageAudioMuted = true; applyViewerAudio()")
+        await expect(self.page.locator("#meetingPhaseBgm")).to_be_hidden()
+        bgm = await self.page.evaluate("""() => {
+            const a = document.getElementById('meetingPhaseBgmAudio');
+            return {paused: a.paused, muted: a.muted};
+        }""")
+        self.assertTrue(bgm["paused"], bgm)
+        self.assertTrue(bgm["muted"], bgm)
         self.assertEqual(self.errors, [])
 
 

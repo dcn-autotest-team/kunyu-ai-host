@@ -18,6 +18,9 @@ if str(REPO_ROOT) not in sys.path:
 from server.control_routes import CONTROL_HUB, setup_control_routes
 from server.session_manager import session_manager
 
+# #900：无 Origin 的脚本/测试客户端须显式声明身份。
+WS_HEADERS = {"X-Kunyu-Stage": "1"}
+
 
 class FakeAvatar:
     def __init__(self, opt=None):
@@ -59,7 +62,8 @@ class ControlRoutesTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
 
     async def _stage(self, sessionid="sid-test", conn="connected", **extra):
-        ws = await self.client.ws_connect("/api/control/ws?role=stage")
+        ws = await self.client.ws_connect("/api/control/ws?role=stage",
+                                          headers=WS_HEADERS)
         hello = await ws.receive_json()
         self.assertEqual(hello["type"], "hello")
         payload = {
@@ -135,7 +139,8 @@ class ControlRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_duplicate_idle_stage_is_rejected(self):
         ws1 = await self._stage(sessionid="sid-live")
-        ws2 = await self.client.ws_connect("/api/control/ws?role=stage")
+        ws2 = await self.client.ws_connect("/api/control/ws?role=stage",
+                                           headers=WS_HEADERS)
         hello = await ws2.receive_json()
         self.assertEqual(hello["type"], "hello")
         await ws2.send_json({"type": "hello", "data": {

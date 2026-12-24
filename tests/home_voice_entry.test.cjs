@@ -21,17 +21,20 @@ function elem(extra = {}) {
   }, extra);
 }
 
-function fixture(search, fetch) {
+function fixture(search, fetch, extra = {}) {
   const entry = elem(), dialog = elem(), status = elem(), log = elem();
   const retry = elem({hidden:true, disabled:true}), stop = elem({disabled:true});
   const interrupt = elem({hidden:true}), nextTurn = elem({hidden:true}), close = elem();
   const notice = elem({hidden:true});
   const doc = elem(), body = elem(), home = elem();
-  body.classList = {contains:()=>false};
+  const bodyClasses = new Set(extra.bodyClasses || []);
+  body.classList = {contains:name => bodyClasses.has(name)};
+  body.dataset = extra.dataset || {};
   Object.assign(doc, {hidden:false, body});
   entry.parentElement = home;
   doc.getElementById = key => ({
     homeVoiceStart:entry, homeVoiceChat:dialog, homeVoiceNotice:notice,
+    showBlackout: extra.showBlackout || null,
   })[key];
   dialog.querySelector = key => ({
     '[role=status]':status, '[role=log]':log, '[data-retry]':retry,
@@ -43,7 +46,7 @@ function fixture(search, fetch) {
     mic++; throw Object.assign(Error('unexpected mic'), {name:'NotAllowedError'});
   }}};
   const window = elem();
-  Object.assign(window, {isSecureContext:true, AudioWorkletNode:class {}});
+  Object.assign(window, {isSecureContext:true, AudioWorkletNode:class {}}, extra.window || {});
   const location = new URL('https://example.test/kunyu/index.html' + search);
   const later = (fn, ms) => {const timer = setTimeout(fn, ms); timer.unref?.(); return timer;};
   vm.runInNewContext(script, {
@@ -73,16 +76,46 @@ test('audience and program projection never request the mic or probe access', ()
   }
 });
 
-test('plain homepage and stage-control page probe once and keep the enabled entry', async () => {
-  for (const search of ['', '?show_control=1']) {
+test('plain homepage probes once; stage output page hides private entry', async () => {
+  let calls = 0;
+  const home = fixture('', () => {calls++; return ok();});
+  assert.equal(home.entry.hidden, false);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal(home.entry.hidden, false);
+  assert.equal(home.entry.disabled, false);
+  assert.equal(home.entry.textContent, '和 AI 对话');
+
+  // #901 安全契约变更：带 show_control 的独立舞台输出页（body.stage-page）不再提供私聊入口。
+  let stageCalls = 0;
+  const stage = fixture('?show_control=1', () => {stageCalls++; return ok();},
+    {bodyClasses:['stage-page']});
+  assert.equal(stage.entry.hidden, true);
+  stage.entry.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(stageCalls, 0);
+  assert.equal(stage.dialog.open, false);
+  assert.equal(stage.mic(), 0);
+});
+
+test('stage safety state hides private entry and blocks mic', async () => {
+  const cases = [
+    ['guest-standby-on', {bodyClasses:['guest-standby-on']}],
+    ['emergency', {bodyClasses:['show-scene-emergency']}],
+    ['non-live show scene', {dataset:{showScene:'blackout'}}],
+    ['blackout overlay', {showBlackout:elem({hidden:false})}],
+    ['server mute', {window:{ShowAgent:{status:() => ({server_muted:true})}}}],
+    ['local page mute', {window:{__kunyuViewerAudio:{localMuted:true}}}],
+  ];
+  for (const [name, extra] of cases) {
     let calls = 0;
-    const f = fixture(search, () => {calls++; return ok();});
-    assert.equal(f.entry.hidden, false);
+    const f = fixture('', () => {calls++; return ok();}, extra);
+    assert.equal(f.entry.hidden, true, name);
+    f.entry.dispatchEvent(new Event('click'));
     await flush();
-    assert.equal(calls, 1);
-    assert.equal(f.entry.hidden, false);
-    assert.equal(f.entry.disabled, false);
-    assert.equal(f.entry.textContent, '和 AI 对话');
+    assert.equal(calls, 0, name);
+    assert.equal(f.mic(), 0, name);
+    assert.equal(f.dialog.open, false, name);
   }
 });
 

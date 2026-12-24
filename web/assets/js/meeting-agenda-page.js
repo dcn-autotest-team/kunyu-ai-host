@@ -972,17 +972,17 @@
         }
     });
 
-    async function fetchShowState() {
+    async function fetchShowState(signal) {
         try {
-            const res = await fetch('/api/show/state', { cache: 'no-store' });
+            const res = await fetch('/api/show/state', { cache: 'no-store', ...(signal ? { signal } : {}) });
             if (!res.ok) return null;
             const json = await res.json();
             return (json && json.data) || null;
         } catch (_) { return null; }
     }
-    async function fetchHostStatus() {
+    async function fetchHostStatus(signal) {
         try {
-            const res = await fetch('/api/host/status', { cache: 'no-store' });
+            const res = await fetch('/api/host/status', { cache: 'no-store', ...(signal ? { signal } : {}) });
             if (!res.ok) return null;
             const json = await res.json();
             return (json && json.data) || null;
@@ -1006,13 +1006,15 @@
         const preview = text.length > 36 ? text.slice(0, 36) + '…' : text;
         status.textContent = (channel === 'host' ? '按会议主持通道播报：' : '通过舞台播报：') + preview;
         if (channel === 'host') {
-            const readHost = () => fetchHostStatus().then(data => data && data.brain ? data.brain.speaking : null);
+            const readHost = waitSignal => fetchHostStatus(waitSignal)
+                .then(data => data && data.brain ? data.brain.speaking : null);
             await window.KunyuMeetingAgendaLive.waitIdle(readHost, signal);
             await live.post('/api/host/speak', { text, kind: 'manual', interrupt: false });
             await window.KunyuMeetingAgendaLive.waitSpeaking(readHost, signal,
                 { tailTimeoutMs: liveTailMs(text) });
         } else {
-            const readShow = () => fetchShowState().then(data => data && data.avatar ? data.avatar.speaking : null);
+            const readShow = waitSignal => fetchShowState(waitSignal)
+                .then(data => data && data.avatar ? data.avatar.speaking : null);
             await window.KunyuMeetingAgendaLive.waitIdle(readShow, signal);
             await live.command('say_text', { text, type: 'echo', interrupt: false });
             await window.KunyuMeetingAgendaLive.waitSpeaking(readShow, signal,

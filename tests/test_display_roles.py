@@ -140,7 +140,8 @@ class ShowSocketRoles(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     async def test_display_role_is_read_only_viewer_without_media_key(self):
-        ws = await self.client.ws_connect("/api/show/ws?role=display&page=index")
+        ws = await self.client.ws_connect("/api/show/ws?role=display&page=index",
+                                          headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -162,7 +163,8 @@ class ShowSocketRoles(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.bridge.online())
 
     async def test_viewer_alias_still_works(self):
-        ws = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        ws = await self.client.ws_connect("/api/show/ws?role=viewer&page=index",
+                                          headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertTrue(hello["data"].get("viewer"))
