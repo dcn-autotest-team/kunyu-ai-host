@@ -186,8 +186,12 @@
     }
     function showEntry() {
         if (launcher) {
+            var compact = isConsole();
             launcher.hidden = false;
-            launcher.textContent = '新手引导';
+            launcher.textContent = compact ? '?' : '新手引导';
+            launcher.title = compact ? '新手引导' : '';
+            launcher.setAttribute('aria-label', '新手引导');
+            if (launcher.classList) launcher.classList.toggle('kon-launcher-console', compact);
         }
     }
     function showStep(i) {

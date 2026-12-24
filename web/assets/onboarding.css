@@ -131,7 +131,18 @@
     line-height: 1.35;
     white-space: nowrap;
 }
+#directorGuide .kon-launcher.kon-launcher-console {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    border-radius: 50%;
+    border-color: var(--kt-border, rgba(255, 255, 255, .16));
+    background: var(--kt-surface-2, rgba(255, 255, 255, .06));
+    color: var(--kt-text-2, #A1A1AA);
+    font-weight: 650;
+}
 #directorGuide .kon-launcher:hover { border-color: transparent; color: var(--kt-text-1, #E8E9EC); }
+#directorGuide .kon-launcher.kon-launcher-console:hover { border-color: var(--kt-border, rgba(255, 255, 255, .16)); color: var(--kt-text-1, #E8E9EC); }
 .site-header .kon-launcher:hover { border-color: #D7001B; color: var(--kt-text-1, #E8E9EC); }
 @media (max-width: 560px) {
     .kon-card:not(.kon-anchored) {

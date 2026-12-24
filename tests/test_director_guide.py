@@ -72,6 +72,7 @@ class Show:
         self.plan_version=2
         self.plan_saves=[]
         self.plan_saved=asyncio.Event()
+        self.host_timing={}
 
     def state(self):
         active = self.live and not self.done
@@ -231,7 +232,8 @@ class Show:
             host = dict(running=meeting['running'], started_at=1010 if self.live else None,
                         brain=dict(state=meeting['state'], current=self.index, agenda=ACTIVE, speaking=self.speaking,
                                    meeting_key=meeting['meeting_key'],
-                                   minutes_path='/test/qa-minutes.md' if self.done else ''))
+                                   minutes_path='/test/qa-minutes.md' if self.done else '',
+                                   **(self.host_timing if self.live else {})))
             data = {'api/show/state': state, 'api/show/meeting-session': session if self.live else None,
                     'api/host/status': host, 'api/avatar': {'avatars': []}, 'api/show/decks': {'decks': []},
                     'api/host/voices': {'voices':['zh_meet_f01'],'default':'zh_meet_f01'},
@@ -747,7 +749,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_desktop_keeps_next_to_card_and_mobile_keeps_thumb_action(self):
         async def check(show, page):
-            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_have_text('演练中')
             await expect(page.locator('#guideStage')).to_be_hidden()
             await expect(page.locator('#directorGuide .primary:visible')).to_have_count(1)
             primary = page.locator('#guideNext')
@@ -819,7 +821,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.context.route('**/kunyu/index.html?show_control=1&director_screen=1',screen)
             await show.context.route('**/kunyu/api/show/command',command)
             await page.evaluate('KunyuRehearsal.freshState()')
-            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_have_text('演练中')
             await expect(page.locator('#localStage')).to_have_count(0)
             await show.click('#guideDetailTitle')
             await show.click('#guideFinish')
@@ -1148,7 +1150,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
     async def test_local_rehearsal_from_shared_entry(self):
         async def walk(show, page):
-            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_contain_text('演练中')
             await expect(page.locator('#guideTitle')).to_have_text('正式开场')
             await expect(page.locator('#guideFollowing')).to_contain_text('领导致辞')
             await expect(page.locator('#rbStageOpen:visible,#rbAcquire:visible,#take:visible,dialog[open]')).to_have_count(0)
@@ -1345,7 +1347,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         async def ready(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
             await expect(page.locator('#guideFollowing')).to_contain_text('季度回顾')
-            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_have_text('演练中')
             await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：季度回顾')
             await expect(page.locator('#guideTitle')).to_have_text('季度回顾')
@@ -1366,7 +1368,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             # A delayed stage must not spend the old permission during local rehearsal.
             await show.click('#guideDetails summary')
             await show.click('#guideRehearse', '返回本机彩排')
-            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_contain_text('演练中')
             show.stage_online = True
             await page.evaluate("KunyuRehearsal.freshState()")
             await page.evaluate("KunyuRehearsal.freshState()")
@@ -1376,7 +1378,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
     async def test_saved_plan_starts_in_local_rehearsal_without_host_link(self):
         async def output(show, page):
             await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
-            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_have_text('演练中')
             await expect(page.locator('#guideNext')).to_have_text('试听本段台词')
             await show.click('#guideDetails summary')
             await show.click('#guideFinish', '结束彩排')
@@ -1384,7 +1386,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideNext')).to_have_text('开始会议')
             await expect(page.locator('a[href*="host.html"]:visible')).to_have_count(0)
             await expect(page.locator('#guideAudio')).to_be_hidden()
-            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面 · 待切换')
             await expect(page.locator('#guideSurfaceTag')).to_be_visible()
             await expect(page.locator('#guideSurface')).to_be_visible()
             await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
@@ -1407,7 +1409,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideScript')).to_have_text('开场致辞串词')
             await expect(page.locator('#guideScript')).to_be_visible()
             await expect(page.locator('#guideSurface')).to_be_visible()
-            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面 · 待切换')
             await expect(page.locator('#guideSurfaceTag')).to_be_visible()
             width = page.viewport_size['width']
             await expect(page.locator('#guideArt')).to_be_visible()
@@ -1572,7 +1574,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             else:
                 await page.mouse.dblclick(x, y, delay=20)
             await expect(page.locator('#guideTitle')).to_have_text('总结与闭幕')
-            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_have_text('演练中')
             await expect(page.locator('#guidePosition')).to_contain_text('第 03／03 项')
             await expect(primary).to_have_text('结束彩排，准备开会')
             await expect(primary).to_be_enabled()
@@ -1980,7 +1982,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             primary=page.locator('#guideNext')
             await show.click('#guideSkip','跳过试听')
             await expect(primary).to_have_text('预览：季度回顾')
-            await expect(page.locator('#guideMode')).to_have_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_have_text('演练中')
             await show.click('#guideNext', '预览：季度回顾')
             await show.click('#guideSkip','跳过试听')
             await show.click('#guideNext', '预览：总结与闭幕')
@@ -2274,19 +2276,19 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideNext')).to_have_text('开始会议')
             await show.click('#guideDetails summary')
             await show.click('#guideRehearse', '返回本机彩排')
-            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_contain_text('演练中')
             show.stage_online = True
             show.release.set()
             await page.evaluate('KunyuRehearsal.freshState()')
             await page.evaluate("KunyuRehearsal.freshState()")
             await page.evaluate("KunyuRehearsal.freshState()")
-            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_contain_text('演练中')
             self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_acquire')])
         await self.matrix(late, owner=None, saved=True, fault='late')
 
     async def test_existing_lease_cannot_take_from_local_shortcut(self):
         async def shortcut(show, page):
-            await expect(page.locator('#guideMode')).to_contain_text('本机彩排')
+            await expect(page.locator('#guideMode')).to_contain_text('演练中')
             await expect(page.locator('#take')).to_be_enabled()  # a real pending preview, not a disabled no-op
             await page.keyboard.press('Alt+t')
             await page.keyboard.press('Alt+b')
@@ -2457,7 +2459,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             try:
                 page = await show.open(self.browser, size)
                 heading = (await page.locator('#guideMode').text_content()).strip()
-                self.assertEqual(heading, '本机彩排')
+                self.assertEqual(heading, '演练中')
                 await expect(page.locator('#guideDetails')).to_have_js_property('open', False)
                 await show.click('#guideDetailTitle')
                 # #742：竖栏只放得下 4 个字，完整说法留在 aria-label，仍点名返回的那张卡。
@@ -2496,7 +2498,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             for row in rail:
                 self.assertEqual((row['w'], row['h']), (62, 50), row)
                 self.assertEqual((row['font'], row['lines'], row['svg']), ('12px', 1, True), row)
-            self.assertEqual(await page.locator('#guideAdvanced').get_attribute('aria-label'), '返回本机彩排')
+            self.assertEqual(await page.locator('#guideAdvanced').get_attribute('aria-label'), '返回演练中')
             self.assertEqual(show.writes, [])
         finally:
             show.release.set(); show.allow_opening.set()
@@ -2766,7 +2768,7 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await show.click('#guideDetails summary')
             await show.click('#guideFinish', '结束彩排')
             await expect(page.locator('#guideMode')).to_have_text('开会准备')
-            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('计划画面 · 待切换')
             await expect(page.locator('#guideDeckPage')).to_have_text('3 / 4')
             await show.click('#guideDeckNext')
             await expect(page.locator('#guideDeckPage')).to_have_text('4 / 4')

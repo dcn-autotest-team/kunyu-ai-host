@@ -339,6 +339,7 @@
       try {
         const res = await fetch('./api/host/status', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
         if (!res.ok) throw new Error('HTTP ' + res.status);
+        const serverMs = Number(res.headers?.get?.('x-kunyu-server-time-ms'));
         const json = await res.json();
         if (!json?.data || (json.code && json.code!==0)) throw Error('会议状态无效');
         const data = json.data;
@@ -347,6 +348,7 @@
         const valid=Array.isArray(agenda)&&Number.isSafeInteger(active)&&active>=0&&active<agenda.length;
         const id = row => typeof row?.id==='string' ? row.id : '';
         const file=String(brain?.minutes_path||'').split(/[\\/]/).pop();
+        const num=(value,positive=false)=>{const n=Number(value);return Number.isFinite(n)&&(!positive||n>0)?n:null;};
         if(snap.key!==(brain?.meeting_key||'') || snap.from!==(valid?id(agenda[active]):''))problem='';
         snap = {
           ok: true,
@@ -357,7 +359,13 @@
           minutes:/^[^\x00-\x1F\x7F]+\.md$/i.test(file) ? file : '',
           muted:brain?.muted===true,speaking:brain?.speaking===true,
           busy:brain?.speaking?'主持正在播报，播完后再推进。':brain?.muted?'主持已静音，请先确认声音设置。':'',
-          from:valid?id(agenda[active]):'', to:valid?id(agenda[active+1]):''
+          from:valid?id(agenda[active]):'', to:valid?id(agenda[active+1]):'',
+          timing: brain ? {
+            startedAt:num(brain.started_at,true), itemStartedAt:num(brain.item_started_at,true),
+            itemElapsedSec:num(brain.item_elapsed_sec), itemRemainingSec:Number.isInteger(brain.item_remaining_sec)?brain.item_remaining_sec:null,
+            serverMs:Number.isFinite(serverMs)&&serverMs>0?serverMs:null,
+            cueId:valid?id(agenda[active]):'', at:performance.now()
+          } : null
         };
         if(pendingFollow){
           const f=pendingFollow;
@@ -567,6 +575,7 @@
             return selectedId()===cue.id;
           } : null,
           minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:snap.ok&&snap.speaking,hostMuted:snap.ok&&snap.muted,notice:problem,
+          timing:snap.ok&&snap.live?snap.timing:null,
           run:afterFinish=>{
             if(action==='finish')finishHere(finish,afterFinish);
             else if(action&& !advance.hidden&&!advance.disabled)advance.click();

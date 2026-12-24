@@ -480,7 +480,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await self.page.route('**/kunyu/api/tts/preview',preview)
         await self.show.click('#guideDetailTitle')
         await self.show.click('#guideRehearse','返回本机彩排')
-        await expect(self.page.locator('#guideMode')).to_have_text('本机彩排')
+        await expect(self.page.locator('#guideMode')).to_have_text('演练中')
         await self.show.click('#guideNext','试听本段台词')
         await expect(self.page.locator('#guideVoiceState')).to_have_text('本机已播完')
         await self.show.click('#guideNext','预览：季度回顾')
