@@ -170,18 +170,24 @@
         }
         liveState.textContent = text;
         liveBar.dataset.tone = tone;
-        liveConnect.hidden = !!(enabled && st && st.writable);
-        liveConnect.textContent = enabled ? '接管播控' : '接管播控';
-        liveConnect.disabled = liveChanging || !!(requested && !enabled);
-        liveRelease.disabled = liveChanging;
-        liveRelease.hidden = !(enabled && st && st.writable);
+        const writable = !!(enabled && st && st.writable);
+        const blocked = !!(requested && !enabled);
+        liveConnect.hidden = writable;
+        liveConnect.textContent = '接管播控';
+        liveConnect.disabled = liveChanging || blocked || writable;
+        liveConnect.title = blocked ? '本机未开放播控，请从本机或带 remote=1 打开。' : '';
+        liveRelease.hidden = !writable;
+        liveRelease.disabled = liveChanging || !writable;
         const sig = [enabled, !!(st && st.writable), !!(st && st.stageOnline)].join('|');
         syncPresenter();
         if (sig !== liveSig) { liveSig = sig; desk?.refresh?.(); syncLiveFrame(); }
     }
 
     async function connectLive() {
-        if (!live || liveChanging) return;
+        if (!live || liveChanging) {
+            if (liveChanging) status.textContent = '正在处理播控操作，请稍候。';
+            return;
+        }
         if (!live.enabled) {
             const phase = desk?.getState?.().phase;
             if (['running', 'waiting', 'taken-over'].includes(phase)) {
@@ -192,7 +198,11 @@
             location.assign(liveTarget());
             return;
         }
-        if (liveWritable()) return;
+        if (liveWritable()) {
+            status.textContent = '本页已接管播控，无需重复接管。';
+            refreshLiveBar();
+            return;
+        }
         const lease = live.state?.lease?.id;
         if (!await ask('接管本场播控？', '现场播报将由本页发出，编导台将变为只读。', '接管播控')) return;
         // Polling continues behind a modal. Never take control from a different holder.
@@ -201,6 +211,7 @@
             return;
         }
         liveChanging = liveConnect.disabled = true;
+        status.textContent = '正在接管播控…';
         try {
             await live.takeover();
             status.textContent = '已接管播控。';
@@ -213,7 +224,15 @@
     }
 
     async function releaseLive() {
-        if (!live || liveChanging || !liveWritable()) return;
+        if (!live || liveChanging) {
+            if (liveChanging) status.textContent = '正在处理播控操作，请稍候。';
+            return;
+        }
+        if (!liveWritable()) {
+            status.textContent = '当前未接管播控，无需交还。';
+            refreshLiveBar();
+            return;
+        }
         const phase = desk?.getState?.().phase;
         if (['running', 'waiting', 'taken-over'].includes(phase)) {
             status.textContent = '先结束本轮正式主持，再交还播控。';
@@ -227,6 +246,7 @@
             return;
         }
         liveChanging = liveRelease.disabled = true;
+        status.textContent = '正在交还播控…';
         try {
             await live.release();
             status.textContent = '已交还播控。';
