@@ -117,6 +117,36 @@ class StaticContract(unittest.TestCase):
         # 前端上限与后端 MAX_GRAPHIC_TEXT 保持同一口径。
         state = (REPO_ROOT / "server/show_state.py").read_text(encoding="utf-8")
         self.assertRegex(state, r"(?m)^MAX_GRAPHIC_TEXT\s*=\s*6000\s*$")
+    def test_speech_text_limit_uses_code_points_and_4000_contract(self):
+        """#914: 播报台词与节目单/后端 4000 字对齐，移除 UTF-16 maxlength，计数/截断按码点。"""
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        tag = re.search(r'<textarea id="speech"[^>]*>', html)
+        self.assertIsNotNone(tag)
+        self.assertNotIn("maxlength", tag.group(0))
+        for marker in ('id="speechCount"', "const SPEECH_MAX=4000;",
+                       "function speechLength(value){return Array.from(",
+                       "function speechClamp(value)", "function syncSpeechLimit(enforce=false)",
+                       "syncSpeechLimit(true);persistEditor();", "播报台词最多 4000 字"):
+            self.assertIn(marker, html)
+        core = (WEB / "assets/js/kickoff-core.js").read_text(encoding="utf-8")
+        self.assertIn("[...value].length > max", core)
+        director = (REPO_ROOT / "host/minutes/director.py").read_text(encoding="utf-8")
+        self.assertNotIn("utf-16-le", director)
+        self.assertIn("len(value) > limit", director)
+        assist = (REPO_ROOT / "server/copy_assist.py").read_text(encoding="utf-8")
+        self.assertIn('{"copy": 160, "speech": 4000}', assist)
+        inline_ai = (WEB / "assets/js/director-inline-ai.js").read_text(encoding="utf-8")
+        self.assertNotIn("Math.min(field.maxLength, 400)", inline_ai)
+        self.assertIn("[...txt].length > limit", inline_ai)
+        guide = (WEB / "assets/js/director-guide.js").read_text(encoding="utf-8")
+        self.assertIn("[...txt].length>4000", guide)
+        self.assertIn("const NEXT_TEXT_MAX=4000;", guide)
+        self.assertNotIn('id="guideNextInput" rows="5" maxlength', guide)
+        agenda_desk = (WEB / "assets/js/meeting-agenda-desk.js").read_text(encoding="utf-8")
+        self.assertIn('<textarea data-v="content" rows="4"></textarea>', agenda_desk)
+        kickoff_app = (WEB / "assets/js/kickoff-app.js").read_text(encoding="utf-8")
+        self.assertIn("const fieldLimits = {title:120", kickoff_app)
+        self.assertIn("if (k !== 'content' && k !== 'backup')", kickoff_app)
 
     def test_speak_fallback_requires_live_meeting_not_asr_running(self):
         html = (WEB / "console-next.html").read_text(encoding="utf-8")

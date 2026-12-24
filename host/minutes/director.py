@@ -47,7 +47,8 @@ def clean_plan(plan):
         qa += cue['kind'] == 'qa'
         for key, limit in TEXT.items():
             value = cue.get(key, '' if key in ('topic','question','backupQuestion') else None)
-            if (not isinstance(value, str) or len(value.encode('utf-16-le')) > 2*limit or
+            # Unicode code points, matching kickoff-core's [...value].length and the 4000 字 contract.
+            if (not isinstance(value, str) or len(value) > limit or
                     (key == 'title' and not value.strip())):
                 raise ValueError
         # The classic title card is the original wire format (no extra key).

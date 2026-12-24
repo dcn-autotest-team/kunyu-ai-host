@@ -55,7 +55,7 @@
       <div class="ma-pair"><label>类型<select data-v="kind"></select></label><label>时长（分钟）<input data-v="minutes" type="number" min="0" max="180" step="1" required></label></div>
       <div class="kt-title-edit" hidden><label>标题卡模板<select data-v="titleStyle"></select></label><div class="kt-title-card" aria-hidden="true"><b></b></div></div>
       <label>负责人<input data-v="owner" maxlength="80"></label>
-      <label>主持串词<textarea data-v="content" rows="4" maxlength="4000"></textarea></label>
+      <label>主持串词<textarea data-v="content" rows="4"></textarea></label>
       <small>文稿请在编导台「编辑节目单」添加。</small><div class="ma-actions"><button type="button" class="ma-primary" data-a="save">保存环节</button></div>
       <details><summary>整场节目单</summary>
       <div class="ma-pair"><label>模板<select data-v="preset"></select></label><button type="button" data-a="template">使用模板</button></div>

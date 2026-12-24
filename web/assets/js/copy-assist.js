@@ -1,6 +1,7 @@
 (() => {
     for (const button of document.querySelectorAll('[data-ai]')) {
         const field = document.getElementById(button.dataset.ai);
+        if (!field || field.dataset.aiInline === '1') continue;
         const undo = document.querySelector('[data-undo="' + field.id + '"]');
         const error = document.getElementById(field.id + 'Error');
         const label = button.querySelector('span'), originalLabel = label?.textContent;
@@ -69,7 +70,8 @@
                 if (request !== ticket || key !== taskKey || field.value !== before) return;
                 if (ticket.signal.aborted) throw Error();
                 const text = typeof data?.text === 'string' && Object.keys(data).length === 1 && data.text.trim();
-                if (!text || text.length > field.maxLength) {
+                const limit = field.maxLength > 0 ? field.maxLength : 4000;
+                if (!text || [...text].length > limit) {
                     error.textContent = message;
                     return;
                 }

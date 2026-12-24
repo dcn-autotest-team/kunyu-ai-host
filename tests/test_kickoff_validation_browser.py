@@ -194,3 +194,22 @@ class KickoffValidation(unittest.TestCase):
         expect(p.locator('#cue-delete')).to_be_disabled()
         expect(p.locator('#cue-delete')).to_have_attribute('title', REMOVE_ONE)
         self.assertEqual(p.evaluate('document.documentElement.scrollWidth'), 390)
+
+    def test_content_limit_4000_code_points_without_silent_truncation(self):
+        """#914: 编排页台词与节目单一致 4000 码点；emoji 不双倍计数，超限保留并明确报错。"""
+        p = self.open_edit()
+        content = p.locator('#edit-content')
+        save = p.locator('#edit-form button[type=submit]')
+        notice = p.locator('#notice')
+        self.assertEqual(content.evaluate('e=>e.maxLength'), -1)
+        for text in ('讲' * 4000, '😀' * 4000, '😀中' * 2000):
+            content.fill(text)
+            self.assertEqual(content.input_value(), text)
+            save.click()
+            expect(notice).to_have_text('已保存修改，节目单和时间已更新。')
+        for text in ('讲' * 4001, '😀' * 4001):
+            content.fill(text)
+            self.assertEqual(content.input_value(), text)
+            save.click()
+            expect(notice).to_have_text('本环节台词不能超过 4000 字符。')
+            self.assertEqual(content.input_value(), text)

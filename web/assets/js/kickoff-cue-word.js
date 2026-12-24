@@ -4,6 +4,7 @@
   window.KunyuCueWord = function mount({get, script, notify}) {
     const pick=get('cue-word-pick'), file=get('cue-word-file'), panel=get('cue-word-review');
     const copy=get('cue-word-copy'), count=get('cue-word-count'), apply=get('cue-word-apply'), cancel=get('cue-word-cancel');
+    const limit=()=>script.maxLength>0?script.maxLength:4000;
     const jobs=new Map(), drafts=new Map(), notes=new Map();
     let selected=null;
     function paint() {
@@ -13,8 +14,9 @@
       if(review && copy.value!==drafts.get(selected))copy.value=drafts.get(selected);
       get('cue-word-note').textContent=busy?'正在本机读取…':notes.get(selected)||'';
       if(review){
-        count.textContent=copy.value.length>script.maxLength ? '台词超过 '+script.maxLength+' 字，请选留本环节内容。':'';
-        apply.disabled=!copy.value.trim() || copy.value.length>script.maxLength;
+        const max=limit();
+        count.textContent=[...copy.value].length>max ? '台词超过 '+max+' 字，请选留本环节内容。':'';
+        apply.disabled=!copy.value.trim() || [...copy.value].length>max;
         apply.textContent=script.value.trim()?'替换本环节台词':'采用为本环节台词';
       } else copy.value='';
     }

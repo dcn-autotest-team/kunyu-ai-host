@@ -148,6 +148,20 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(big.status,413)
         self.assertEqual((await self.get())['version'],1)
 
+    async def test_content_limit_uses_unicode_code_points(self):
+        """#914: 4000 字台词按 Unicode 码点校验，emoji 不被 UTF-16 双倍计长，4001 仍拒绝。"""
+        cue = PLAN['cues'][0]
+        version = 0
+        for text in ('讲' * 4000, '😀' * 4000):
+            plan = dict(PLAN, cues=[dict(cue, content=text)])
+            self.assertEqual((await self.put(expected_version=version, plan=plan)).status, 200)
+            version += 1
+            self.assertEqual((await self.get())['plan']['cues'][0]['content'], text)
+            over = dict(PLAN, cues=[dict(cue, content=text[0] * 4001)])
+            self.assertEqual((await self.put(expected_version=version, plan=over)).status, 400)
+            self.assertEqual((await self.get())['version'], version)
+        self.assertEqual((await self.get())['plan']['cues'][0]['content'], '😀' * 4000)
+
     async def test_old_page_response_cannot_overwrite_new_or_resurrect_end(self):
         base=dict(program={'scene':'avatar_live','data':{'credential':'private'}},graphic={'program':
             {'kind':'deck','id':DECK,'page':4,'layout':'full','cue_id':'c1','rundown_id':'rA','source':'private'}})

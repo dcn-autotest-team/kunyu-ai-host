@@ -2424,6 +2424,34 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
 
         await self.matrix(check, owner='me', live=True, saved=True, sizes=[(1366, 768)])
 
+    async def test_live_next_input_and_ai_use_4000_code_point_limit(self):
+        """#914: 下一步弹窗台词与 AI 改写同样按 4000 码点，不再停在 400 字。"""
+        async def check(show, page):
+            reply = {'text': '改' * 4001}
+            await page.route('**/kunyu/api/programme/copy-assist',
+                             lambda route: route.fulfill(json=reply))
+            await show.click('#guideNext')
+            ta = page.locator('#guideNextInput')
+            await expect(ta).to_have_value('季度回顾串词')
+            self.assertIsNone(await ta.get_attribute('maxlength'))
+            await ta.fill('😀' * 4001)
+            await expect(ta).to_have_value('😀' * 4000)
+            await expect(page.locator('#guideNextStatus')).to_contain_text('最多 4000')
+            await ta.fill('字' * 4000)
+            await expect(ta).to_have_value('字' * 4000)
+            await expect(page.locator('#guideNextStatus')).to_have_text('')
+            await show.click('[data-next-ai="talk"]')
+            await expect(page.locator('#guideNextAiStatus')).to_contain_text('过长')
+            await expect(ta).to_have_value('字' * 4000)
+            reply['text'] = '改' * 1000
+            await show.click('[data-next-ai="talk"]')
+            await expect(ta).to_have_value('改' * 1000)
+            await expect(page.locator('#guideNextAiStatus')).to_contain_text('已生成改写')
+            await page.locator('#guideNextCancel').click()
+            self.assertEqual(show.writes, [])
+
+        await self.matrix(check, owner='me', live=True, saved=True, sizes=[(1366, 768)])
+
     async def test_live_ack_double_click_finish_and_minutes(self):
         async def live(show, page):
             advance = finish = '#guideNext'

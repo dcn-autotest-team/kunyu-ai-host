@@ -132,8 +132,11 @@
     cards?.setup(inputs.titleStyle);
     const identity = el('desk-plan-identity');
     const save = form.querySelector('button[type="submit"]'), edits = new Map(), nodes = new Map();
-    for (const [k, max] of Object.entries({title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000}))
-      inputs[k].maxLength = max;
+    const fieldLimits = {title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000};
+    // Long speech fields use the shared 4000-code-point validation instead of native
+    // UTF-16 maxlength, so emoji are not double-counted and over-limit edits stay visible.
+    for (const [k, max] of Object.entries(fieldLimits))
+      if (k !== 'content' && k !== 'backup') inputs[k].maxLength = max;
     const deskPrograms = globalThis.KunyuKickoffDeskPrograms?.(core) || core.templates;
     for (const template of deskPrograms) {
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
@@ -143,7 +146,7 @@
     const minutesRequired = '时长需在 0–180 分钟之间（整数）。';
     function titleProblem() {
       const value = inputs.title.value;
-      return !value.trim() ? titleRequired : value.length > inputs.title.maxLength ? titleTooLong : '';
+      return !value.trim() ? titleRequired : [...value].length > fieldLimits.title ? titleTooLong : '';
     }
     function syncTitleValidity() {
       inputs.title.setCustomValidity(titleProblem());
@@ -425,7 +428,8 @@
           if(!Object.hasOwn(row,'titleStyle'))row.titleStyle='';
           if(!Object.hasOwn(core.titleStyles,row.titleStyle))throw Error();
           if(!ids.has(id) || restored.has(id) || !Object.hasOwn(kinds,row.kind) ||
-              !fields.every(k=>typeof row[k]==='string' && row[k].length<=(inputs[k].maxLength>0?inputs[k].maxLength:32)))throw Error();
+              !fields.every(k=>typeof row[k]==='string' && [...row[k]].length<=
+                (fieldLimits[k] ?? (inputs[k].maxLength>0?inputs[k].maxLength:32))))throw Error();
           restored.set(id,Object.fromEntries(fields.map(k=>[k,row[k]])));
         }
         filePlan=cached.filePlan!==false; // Older local drafts carry no reliable origin.

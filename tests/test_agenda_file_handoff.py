@@ -205,3 +205,21 @@ class AgendaFileHandoff(unittest.TestCase):
         p.wait_for_url('**/console-next.html**',timeout=10000)
         expect(p.locator('#list [data-rundown-cue]')).to_have_count(12)
         self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu.console.agenda')"))
+
+    def test_agenda_editor_content_limit_4000_code_points(self):
+        """#914: 议程编辑器与节目单一致 4000 码点，超限保留原文并明确提示。"""
+        p = self.p
+        p.goto(self.url+'meeting-agenda.html')
+        p.get_by_role('button', name='编辑节目单').click()
+        dialog = p.get_by_role('dialog', name='编排会议议程')
+        content = dialog.get_by_label('主持串词')
+        save = dialog.get_by_role('button', name='保存环节')
+        self.assertIsNone(content.get_attribute('maxlength'))
+        content.fill('😀' * 4000)
+        self.assertEqual(content.input_value(), '😀' * 4000)
+        save.click()
+        expect(dialog.locator('[data-v=editorNote]')).to_have_text('本环节已更新。')
+        content.fill('字' * 4001)
+        self.assertEqual(content.input_value(), '字' * 4001)
+        save.click()
+        expect(dialog.locator('[data-v=editorNote]')).to_have_text('本环节台词不能超过 4000 字符。')
