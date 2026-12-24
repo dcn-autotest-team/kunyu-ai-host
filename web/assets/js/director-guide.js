@@ -1777,9 +1777,10 @@
     try{
       const url=new URL(link.href,location.href);
       url.searchParams.set('show_control','1');
-      // This tab's rundown wins over the browser-wide last-opened hint.
-      const plan=rundownId||window.KunyuRehearsalPlan?.lastRundown?.();
+      // This tab's explicit/current rundown wins over the browser-wide last-opened hint.
+      const plan=window.__kunyuStageTarget?.()||rundownId||window.KunyuRehearsalPlan?.lastRundown?.()||'';
       if(plan)url.searchParams.set('rundown_id',plan);
+      else{url.searchParams.delete('rundown_id');url.searchParams.delete('rundown')}
       link.href=url.href;
       if(event)event.preventDefault();
       // Anchor navigation (target=kunyu-flow-stage rel=noopener) reloaded the

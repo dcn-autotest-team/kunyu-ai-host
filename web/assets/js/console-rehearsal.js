@@ -304,7 +304,7 @@
         stateRequest = (async () => {
             const expected = controlVersion;
             try {
-                const payload = await api('/api/show/state');
+                const payload = await api('./api/show/state');
                 // A slow poll cannot undo a confirmed acquire, end or handback.
                 if (expected !== controlVersion) return state;
                 lastError = '';
@@ -421,11 +421,21 @@
     }
 
     function rememberLease(id, run = '') {
+        if ((id || '') !== leaseId) clearPendingNotice();
         leaseId = id || ''; leaseRun = run; savedLease = null;
         writeStore((k, v) => sessionStorage.setItem(k, v), LEASE_KEY,
             leaseId && run ? JSON.stringify({id:leaseId, actor, run, session:SESSION}) : '');
     }
+    function clearPendingNotice() {
+        const notice = pendingNotice;
+        pendingNotice = null;
+        if (notice?.controller) {
+            try { notice.controller.abort(); } catch (_) { /* already settled */ }
+        }
+    }
+
     function forgetControl(notify = true) {
+        clearPendingNotice();
         if (notify) { returnPending = false; forgetHint(readHint()); }
         controlVersion++; rememberLease('');
         if (notify) publish();
@@ -520,7 +530,7 @@
             }
             if (bindAction && navigator.locks && !bind)
                 throw new Error('无法取得本标签页播控锁，请刷新后重试');
-            const payload = await api('/api/show/command', {
+            const payload = await api('./api/show/command', {
                 method: 'POST', headers: {'Content-Type': 'application/json', ...(bind ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
                 body: JSON.stringify({
                     command_id: id,
@@ -656,7 +666,7 @@
     // 资料检索走私用查询，不需要租约；结果只进待播。
     async function materials(question, pack) {
         const query = pack ? '?pack=' + encodeURIComponent(pack) : '';
-        const payload = await api('/api/show/materials' + query, {
+        const payload = await api('./api/show/materials' + query, {
             method: 'POST', timeout: 15000,
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({question}),
@@ -670,7 +680,7 @@
         if (!file) throw new Error('请先选择音频文件');
         const form = new FormData();
         form.append('file', file, file.name || 'audio');
-        const payload = await api('/api/show/audio', {
+        const payload = await api('./api/show/audio', {
             method: 'POST', timeout: 60000, body: form,
             headers: {
                 'X-Show-Actor': actor,
@@ -702,12 +712,19 @@
 
     async function stageAudio(input, {stop = false} = {}) {
         if (!status().writable || !state) throw new Error('请先接管播控');
+        if (!stop && pendingNotice?.lease !== leaseId) clearPendingNotice();
+        if (!stop && pendingNotice) throw new Error('上一条语音提醒还在路上，请等待确认或先停止');
         // A stop during upload/synthesis targets only that request, even when
         // the proxy forwards it first. Idle stop retains the legacy stage scope.
-        const notice = stop ? pendingNotice : {
+        let notice = stop ? pendingNotice : {
             id:'notice:' + newCommandId(), lease:leaseId, controller:new AbortController()
         };
-        if (notice && notice.lease !== leaseId) throw new Error('播控已交接，请核实大屏状态');
+        if (notice && notice.lease !== leaseId) {
+            if (!stop) throw new Error('播控已交接，请核实大屏状态');
+            // A lease handoff must not deadlock the fallback stage-wide stop.
+            clearPendingNotice();
+            notice = null;
+        }
         const headers = {
             'X-Show-Actor': actor,
             'X-Show-Lease': leaseId,
@@ -825,9 +842,9 @@
     window.addEventListener('storage', (event) => {
         if (event.key !== TOKEN_KEY && event.key !== null) return;
         const fresh = readStore((k) => localStorage.getItem(k), TOKEN_KEY);
-        if (!fresh || fresh === token) return;
+        if (fresh === token) return;
         token = fresh;
-        noteAuthGranted();
+        if (token) noteAuthGranted();
         try { document.dispatchEvent(new Event('kunyu:control-token-changed')); } catch (e) { /* ignore */ }
         if (state) refresh().catch(() => {});
     });

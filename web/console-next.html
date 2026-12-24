@@ -908,6 +908,7 @@ window.__kunyuEffectiveTarget=()=>{
  if(explicitState.phase==='live-conflict')return explicitState.liveId||explicitState.requestedId||'';
  return explicitState.requestedId||'';
 };
+window.__kunyuStageTarget=()=>window.__kunyuEffectiveTarget?.()||rundownId||'';
 window.__kunyuExplicitBlocked=()=>explicitState.active&&['loading','error'].includes(explicitState.phase);
 window.KunyuExplicitPlan={
  state:()=>explicitState,
@@ -1026,7 +1027,7 @@ document.addEventListener('draft-context-change',()=>{
 async function loadActiveAvatar(){
  const epoch=avatarEpoch;
  try{
-   const res=await fetch('/api/avatar');if(!res.ok)return;
+   const res=await fetch('./api/avatar');if(!res.ok)return;
    const data=await res.json(),list=data?.data?.avatars;
    if(!Array.isArray(list))return;
    const active=list.find(a=>a.in_use&&a.avatar_id)||list.find(a=>a.renderable&&a.avatar_id);
@@ -1248,7 +1249,7 @@ async function pollProgramFrame(){
  frameBusy=true;
  try{
    let token='';try{token=localStorage.getItem('kunyu_control_token_v1')||''}catch{}
-   const res=await fetch('/api/show/frame?ts='+Date.now(),{cache:'no-store',
+   const res=await fetch('./api/show/frame?ts='+Date.now(),{cache:'no-store',
      headers:token?{'X-Control-Token':token}:{},signal:AbortSignal.timeout(1500)});
    const ts=Number(res.headers.get('X-Frame-Ts')||0);
    const fw=Number(res.headers.get('X-Frame-Width')||0),fh=Number(res.headers.get('X-Frame-Height')||0);
@@ -1354,7 +1355,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
  }
  if(o.kind!=='guest'||!o.photo)img?.remove();
  n.setAttribute('aria-label',wings?label:o.text);
- n.style.backgroundImage=wings?'url("assets/a924-stage-poster.webp?v=20261216-tai-silver")':(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
+ n.style.backgroundImage=wings?'url("assets/a924-stage-poster.webp?v=20261216-tai-silver")':(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("./api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("./api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("./api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
 }
 paintDeckMonitor();
  const deckReady=rehearsalOn()&&deckTakeReady();
@@ -1805,11 +1806,11 @@ function mountHostVoice(panel,refreshApply){
  options(Object.keys(voiceSamples),{},'','');
  select.onchange=()=>{stop();sync()};
  const ready=(async()=>{try{
-   const r=await fetch('/api/host/voices');if(!r.ok)throw Error();
+   const r=await fetch('./api/host/voices');if(!r.ok)throw Error();
    const result=await r.json(),data=result.data;if(!Array.isArray(data?.voices))throw Error();
    let current='';
    try{
-     const pr=await fetch('/api/programme');if(pr.ok){const pj=await pr.json();const pd=pj?.data||pj||{};current=pd.voice||''}
+     const pr=await fetch('./api/programme');if(pr.ok){const pj=await pr.json();const pd=pj?.data||pj||{};current=pd.voice||''}
    }catch(_){}
    if(group.isConnected)options(data.voices,data.display_names||{},data.default,current);
    return data;
@@ -1991,10 +1992,10 @@ function selectSource(kind){
    actions.append(toggle);body.append(label,title,meta,actions);face.append(thumb,body);
    toggle.disabled=true;
    const portrait=(box,a)=>{box.replaceChildren();if(a.thumb){
-     const img=el('img','');img.alt='';img.src='/api/avatar/'+encodeURIComponent(a.id)+'/thumbnail';box.append(img);
+     const img=el('img','');img.alt='';img.src='./api/avatar/'+encodeURIComponent(a.id)+'/thumbnail';box.append(img);
    }else box.append(el('span','暂无预览图'))};
    (async()=>{try{
-     const epoch=avatarEpoch,res=await fetch('/api/avatar',{cache:'no-store'});if(!res.ok)throw Error();
+     const epoch=avatarEpoch,res=await fetch('./api/avatar',{cache:'no-store'});if(!res.ok)throw Error();
      const data=await res.json();if(data.code!==0||!Array.isArray(data.data?.avatars))throw Error();
      if(ticket!==uploadTicket||!tools.isConnected)return;
      const choices=data.data.avatars.filter(a=>a.status==='completed'&&a.avatar_id).map(a=>{
@@ -2188,7 +2189,7 @@ async function loadAudit(meta,body){
  async function pull(){
    if(!body.isConnected){clearInterval(auditTimer);auditTimer=null;return}
    try{
-     const response=await fetch('/api/show/audit?limit=20',{cache:'no-store'});
+     const response=await fetch('./api/show/audit?limit=20',{cache:'no-store'});
      if(!response.ok)throw Error('HTTP '+response.status);
      const items=(await response.json()).data?.items||[];
      if(!body.isConnected)return;
@@ -2227,8 +2228,8 @@ const BASELINE_AVATAR='tpl_meeting_room_man',BASELINE_VOICE='zh_meet_m01';
 async function loadBaseline(meta,text,restoreBtn){
  try{
    const [avatars,programme]=await Promise.all([
-     fetch('/api/avatar',{cache:'no-store'}).then(r=>r.json()),
-     fetch('/api/programme',{cache:'no-store'}).then(r=>r.json())]);
+     fetch('./api/avatar',{cache:'no-store'}).then(r=>r.json()),
+     fetch('./api/programme',{cache:'no-store'}).then(r=>r.json())]);
    const list=(avatars.data&&avatars.data.avatars)||[];
    const current=list.find(a=>a.renderable===true)||{};
    const voice=(programme.data&&programme.data.voice)||'';
@@ -2239,17 +2240,25 @@ async function loadBaseline(meta,text,restoreBtn){
    restoreBtn.disabled=!KunyuRehearsal.status().writable;
  }catch(err){meta.textContent='不可用';text.textContent='读取形象/音色失败：'+err.message}
 }
+let restoringBaseline=false;
 async function restoreBaseline(meta,text,btn){
+ if(restoringBaseline)return;
+ if(!KunyuRehearsal.status().writable){
+   if(btn)btn.disabled=true;
+   return note('请先接管播控','error');
+ }
+ restoringBaseline=true;
+ if(btn)btn.disabled=true;
  try{
-   const st=await (await fetch('/api/host/status',{cache:'no-store'})).json();
+   const st=await (await fetch('./api/host/status',{cache:'no-store'})).json();
    if(st&&st.data&&meetingIsLive(st.data))return note('会议进行中不能切形象，先结束会议','error');
-   await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:BASELINE_AVATAR});
-   await KunyuRehearsal.post('/api/programme',{voice:BASELINE_VOICE});
+   await KunyuRehearsal.post('./api/avatar/activate',{avatar_id:BASELINE_AVATAR});
+   await KunyuRehearsal.post('./api/programme',{voice:BASELINE_VOICE});
    // 调完立刻自检：形象=当前已加载、音色=m01、渲染无报错、帧率 30。
    const [avatars,programme,status]=await Promise.all([
-     fetch('/api/avatar',{cache:'no-store'}).then(r=>r.json()),
-     fetch('/api/programme',{cache:'no-store'}).then(r=>r.json()),
-     fetch('/api/host/status',{cache:'no-store'}).then(r=>r.json()).catch(()=>({}))]);
+     fetch('./api/avatar',{cache:'no-store'}).then(r=>r.json()),
+     fetch('./api/programme',{cache:'no-store'}).then(r=>r.json()),
+     fetch('./api/host/status',{cache:'no-store'}).then(r=>r.json()).catch(()=>({}))]);
    const cur=((avatars.data&&avatars.data.avatars)||[]).find(a=>a.renderable===true)||{};
    const voice=(programme.data&&programme.data.voice)||'';
    const problems=[];
@@ -2261,6 +2270,7 @@ async function restoreBaseline(meta,text,btn){
    note('调音完成：T16 + m01，渲染无报错；语速无需调整（同句 m01/yanglan 均 5.04s）','stage');
    loadBaseline(meta,text,btn);
  }catch(err){note('调音失败：'+err.message,'error')}
+ finally{restoringBaseline=false;if(btn)btn.disabled=!KunyuRehearsal.status().writable}
 }
 const CHECK_MARK=ok=>ok?'✓':'✕';
 function preflightActionNode(action,retry){
@@ -2379,7 +2389,7 @@ async function loadMinutes(meta,body){
  async function pull(){
    if(!body.isConnected){clearInterval(minutesTimer);minutesTimer=null;return}
    try{
-     const response=await fetch('/api/host/minutes/list',{cache:'no-store'});
+     const response=await fetch('./api/host/minutes/list',{cache:'no-store'});
      if(!response.ok)throw Error('HTTP '+response.status);
      const items=(await response.json()).data?.items||[];
      if(!body.isConnected)return;
@@ -2459,7 +2469,7 @@ async function loadMeetingState(meta,body,card){
  async function pull(){
    if(!body.isConnected){clearInterval(meetingTimer);meetingTimer=null;return}
    try{
-     const response=await fetch('/api/host/status',{cache:'no-store'});
+     const response=await fetch('./api/host/status',{cache:'no-store'});
      if(!response.ok)throw Error('HTTP '+response.status);
      const data=(await response.json()).data||{};
      const inst=await liveMeetingInstance();
@@ -2558,7 +2568,7 @@ async function pollServerMetrics(){
  if(document.hidden||$('diagView').hidden||metricsBusy)return;
  metricsBusy=true;
  try{
-   const response=await fetch('/api/admin/metrics',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+   const response=await fetch('./api/admin/metrics',{cache:'no-store',signal:AbortSignal.timeout(8000)});
    if(!response.ok)throw Error();
    const result=await response.json();drawServerMetrics(result.code===0?result.data:null);
  }catch{drawServerMetrics(null)}finally{metricsBusy=false}
@@ -3055,7 +3065,10 @@ async function reviewDeskEdits(text){
  }
  return merged;
 }
-function receivePlan(text,{merged,selected,restore=false,accepted=true,identity='',serverRestore=false,mint=false,localOnly=false}={}){
+function receivePlan(text,{merged,selected,restore=false,accepted=true,identity='',serverRestore=false,mint=false,localOnly=false,editorHandoff=false}={}){
+ if(!serverRestore&&!editorHandoff&&window.KunyuRehearsal?.state&&
+    (meetingWorkspaceKey||window.KunyuRehearsal.state.meeting?.running))
+   throw Error('会议进行中不能替换节目单');
  const next=core.importPlan(text),oldPlan=core.exportPlan(cues),nextPlan=core.exportPlan(next);
  const keepIdentity=validRundownId(identity)?identity:(merged||oldPlan===nextPlan)?rundownId:'';
  rundownId=accepted?(keepIdentity||newRundownId()):'';
@@ -3102,7 +3115,7 @@ window.addEventListener('message',async e=>{
    const merged=e.data.replacedPlan===false?await reviewDeskEdits(e.data.plan):null;
    if(!dialog.open||e.source!==frame.contentWindow)return;
    const base=compactBaseline;
-   const snapshot=receivePlan(e.data.plan,{merged,selected:e.data.selected,mint:!rundownId&&e.data.filePlan===false,localOnly:!!base});
+   const snapshot=receivePlan(e.data.plan,{merged,selected:e.data.selected,mint:!rundownId&&e.data.filePlan===false,localOnly:!!base,editorHandoff:true});
    if(base){
      compactDraft={id:snapshot.rundownId,plan:snapshot.plan,base:base.base,version:base.id===snapshot.rundownId?base.version:0,status:'pending'};
      // If storage is blocked, hold the editor until server confirmation.
@@ -3744,7 +3757,7 @@ function mountRehearsal(){
    // 但只有会议真的在开（meetingIsLive）才走该通道，否则说清该先做什么。
    async function meetingStatus(signal){
      try{
-       const r=await fetch('/api/host/status',{cache:'no-store',signal});
+       const r=await fetch('./api/host/status',{cache:'no-store',signal});
        if(!r.ok)return null;
        return (await r.json()).data||null;
      }catch{return null}
@@ -3806,7 +3819,7 @@ function mountRehearsal(){
    async function sayFallback(text){
      if(!canSubmitSpeech())return;
      try{
-       await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:false});
+       await KunyuRehearsal.post('./api/host/speak',{text,kind:'manual',interrupt:false});
        if(!sendingSpeech.controller.signal.aborted)note('已通过会议主持通道发送播报','stage');
      }catch(err){note('播报未生效：'+hostErrorText(err),'error')}
    }
@@ -3871,7 +3884,7 @@ function mountRehearsal(){
      const meeting=await meetingStatus();
      if(!KunyuRehearsal.status().writable)return note('播控已交还，未打断','error');
      if(meetingIsLive(meeting)){
-       try{await KunyuRehearsal.post('/api/host/interrupt',{});note('已打断当前播报','stage')}
+       try{await KunyuRehearsal.post('./api/host/interrupt',{});note('已打断当前播报','stage')}
        catch(e){note('打断未生效：'+hostErrorText(e),'error')}
        return;
      }
@@ -3881,7 +3894,7 @@ function mountRehearsal(){
      }catch(err){
        if(err.code==='unavailable'||/舞台页|会话/.test(err.message||'')){
          if(meetingIsLive(await meetingStatus())){
-           try{await KunyuRehearsal.post('/api/host/interrupt',{});note('已通过会议主持通道打断','stage')}
+           try{await KunyuRehearsal.post('./api/host/interrupt',{});note('已通过会议主持通道打断','stage')}
            catch(e2){note('打断未生效：'+hostErrorText(e2),'error')}
            return;
          }
@@ -3901,11 +3914,11 @@ function mountRehearsal(){
      try{await KunyuRehearsal.uploadAudio(file);note('音频已排队：'+file.name,'stage')}
      catch(err){
        try{
-         const st=await (await fetch('/api/host/status',{cache:'no-store'})).json();
+         const st=await (await fetch('./api/host/status',{cache:'no-store'})).json();
          const sessionid=st?.data?.sessionid;
          if(!sessionid)throw Error('会议未运行');
          const form=new FormData();form.append('sessionid',sessionid);form.append('file',file,file.name);
-         const r=await fetch('/humanaudio',{method:'POST',body:form});
+         const r=await fetch('./humanaudio',{method:'POST',body:form});
          const payload=await r.json().catch(()=>({}));
          if(!r.ok||payload.code!==0)throw Error(payload.message||('HTTP '+r.status));
          note('音频已通过会议会话排队：'+file.name,'stage');
@@ -3919,7 +3932,7 @@ function mountRehearsal(){
    }
  }
  const noticeDialog=$('stageAudioDialog'),noticeOpen=$('stageAudioNotice'),noticeStatus=$('stageAudioStatus');
- let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='',noticePrep=null;
+ let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeSendOp=0,noticeGateText='',noticePrep=null;
  let noticeWarm=null,noticeWarmDone=false,noticeWarmKey='',noticeWarmToken=0,noticeWarmController=null;
  const NOTICE_PRESET_TEXT='还剩两分钟，请留意时间。',NOTICE_PREPARING='正在准备语音，尚未播出';
  const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeFileName=$('stageAudioFileName'),
@@ -4066,7 +4079,7 @@ function mountRehearsal(){
    }
    const presetText=typeof value==='string'&&value===NOTICE_PRESET_TEXT;
    if(!presetText&&noticeWarmController)stopNoticeWarm();
-   const op=++noticeGeneration;noticeBusy=true;
+   const op=++noticeGeneration;noticeSendOp=op;noticeBusy=true;
    setNoticeStatus(value instanceof File?'正在发送音频，等待大屏确认…':'正在准备播音，等待大屏确认…','warn');
    renderNotice();
    const slow=setTimeout(()=>{
@@ -4089,20 +4102,22 @@ function mountRehearsal(){
      }
    }finally{
      clearTimeout(slow);
-     if(op===noticeGeneration){noticePrep=null;noticeBusy=false;renderNotice()}
+     if(noticeSendOp===op){noticeSendOp=0;noticeBusy=false}
+     if(op===noticeGeneration)noticePrep=null;
+     renderNotice();
    }
  };
  noticeStop.onclick=async()=>{
    if(noticeStopping)return;
    const why=noticeBlock(true);
    if(why)return setNoticeStatus(why,'warn');
-   const op=++noticeGeneration;noticePrep=null;noticeBusy=false;noticeStopping=true;
+   const op=++noticeGeneration;noticePrep=null;noticeStopping=true;
    if(noticeWarmController)stopNoticeWarm();
    setNoticeStatus('正在停止…','warn');renderNotice();
    try{
      const data=await KunyuRehearsal.stageAudio(null,{stop:true});
      if(data?.stopped!==true)throw Error('未收到停止确认');
-     if(op===noticeGeneration)reportNotice('已停止语音提醒');
+     if(op===noticeGeneration){noticeSendOp=0;noticeBusy=false;reportNotice('已停止语音提醒')}
    }catch(e){
      if(op===noticeGeneration)setNoticeStatus('停止未确认：'+stageAudioErrorText(e?.message||e),'error');
    }finally{if(op===noticeGeneration){noticeStopping=false;renderNotice()}}
@@ -4315,7 +4330,7 @@ function mountRehearsal(){
      if(!valid(KunyuRehearsal.state)||!KunyuRehearsal.status().writable||KunyuRehearsal.state.revision!==before.revision)
        throw Error('待播或播控已变化，请核对后重试');
      if(changing||chosenVoice){
-       const result=await KunyuRehearsal.post('/api/avatar/activate',
+       const result=await KunyuRehearsal.post('./api/avatar/activate',
          {avatar_id:target.id,force:false,...(chosenVoice?{voice:chosenVoice.id}:{})});
        if(result?.avatar_id!==target.id||(chosenVoice&&result?.voice!==chosenVoice.id))throw Error('未收到形象和音色的确认');
        avatarEpoch++;activeAvatar={...target};
@@ -4422,7 +4437,7 @@ function mountRehearsal(){
      JSON.stringify(expected);
    if(!matches())return warnTake('节目、资料或播控已变化，请核对当前播出。');
    try{
-     const receipt=await KunyuRehearsal.post('/api/show/verify-graphic-output',
+     const receipt=await KunyuRehearsal.post('./api/show/verify-graphic-output',
        {...expected,actor:KunyuRehearsal.openingActor()}, {timeout:4000});
      if(attempt.safetyTurn!==safetyTurn)return;
      if(!matches()||!KunyuRehearsal.status().writable||rehearsalSafe())
@@ -4762,8 +4777,9 @@ async function entryTakeover(){
    try{
      const target=new URL(link.href,location.href);
      target.searchParams.set('show_control','1');
-     const plan=window.KunyuRehearsalPlan?.lastRundown?.();
+     const plan=window.__kunyuStageTarget?.()||window.KunyuRehearsalPlan?.lastRundown?.()||'';
      if(plan)target.searchParams.set('rundown_id',plan);
+     else{target.searchParams.delete('rundown_id');target.searchParams.delete('rundown')}
      link.href=target.href;
    }catch(_){/* keep the explicit href */}
    link.click();
@@ -4835,6 +4851,7 @@ async function entryTakeover(){
  document.addEventListener('kunyu:meeting-session-ready',paintStatus);
  $('rbReconnect').onclick=requestAvatarReconnect;
  function paintStatus(){
+   try{window.__kunyuSyncTemplateLocks?.()}catch(_){}
    const st=KunyuRehearsal.status(),program=KunyuRehearsal.state?.program;
    const other=!st.writable&&st.lease&&st.lease.id!==st.leaseId;
    try{window.__kunyuNoticeSync&&window.__kunyuNoticeSync()}catch(_){}
@@ -5177,9 +5194,13 @@ async function entryTakeover(){
     return payload.data || payload;
   };
   const sumMinutes = agenda => agenda.reduce((total, item) => total + (Number(item.minutes) || 0), 0);
+  let saveTemplateBusy = false, applyTemplateBusy = false;
+  const templateLocked = () => !!(meetingWorkspaceKey || window.KunyuRehearsal?.state?.meeting?.running);
+  const copyButton = el('copyLastMeeting');
 
   async function saveTemplate(again) {
     if (!again) cancelRetry();
+    if (saveTemplateBusy) return;
     const name = el('templateName')?.value ?? '';
     if (!name.trim()) {
       status('请先填写模板名称。', 'error');
@@ -5198,6 +5219,7 @@ async function entryTakeover(){
       minutes: Number.isInteger(cue.minutes) && cue.minutes > 0 ? cue.minutes : null,
       goal: String(cue.topic || '')
     }));
+    saveTemplateBusy = true;
     try {
       const rows = await fetchTemplateRows();
       const same = rows.find(row => row.name.trim() === name.trim()) || null;
@@ -5222,6 +5244,8 @@ async function entryTakeover(){
     } catch (error) {
       if (transient(error)) return afterTransient('未保存模板。', again, () => saveTemplate(true));
       status('未保存模板：' + plain(error), 'error');
+    } finally {
+      saveTemplateBusy = false;
     }
   }
   /* #730：同名覆盖或改名前先看已有模板；读不到列表时宁可不保存，也不能悄悄压第二份。 */
@@ -5237,6 +5261,18 @@ async function entryTakeover(){
   const templates = window.KunyuAgendaTemplates;
   const pick = el('templatePick'), useButton = el('applyTemplate'), deleteButton = el('deleteTemplate');
   let templateChoices = [];
+  function paintTemplateLocks() {
+    const locked = templateLocked();
+    if (useButton) {
+      useButton.disabled = locked || !templateChoices.length;
+      useButton.title = locked ? '会议进行中不能替换节目单' : '';
+    }
+    if (copyButton) {
+      copyButton.disabled = locked;
+      copyButton.title = locked ? '会议进行中不能替换节目单' : '';
+    }
+  }
+  window.__kunyuSyncTemplateLocks = paintTemplateLocks;
   function paintTemplateOptions(records, placeholder) {
     if (!pick) return;
     templateChoices = records;
@@ -5248,6 +5284,7 @@ async function entryTakeover(){
     if (useButton) useButton.disabled = !records.length;
     if (deleteButton) deleteButton.disabled = !records.length;
     if (records.length) pick.value = records.some(record => record.id === keep) ? keep : records[0].id;
+    paintTemplateLocks();
   }
   async function refreshTemplates(select, again) {
     if (!pick || !templates) return;
@@ -5265,9 +5302,17 @@ async function entryTakeover(){
   }
   async function applyTemplate(again) {
     if (!again) cancelRetry();
+    if (templateLocked()) {
+      status('会议进行中不能替换节目单。', 'error');
+      paintTemplateLocks();
+      return;
+    }
+    if (applyTemplateBusy) return;
+    applyTemplateBusy = true;
     const id = pick?.value || '';
     if (!templates?.validId(id)) {
       status('请先选择一份我的模板。', 'error');
+      applyTemplateBusy = false;
       return;
     }
     const label = pick.selectedOptions[0]?.textContent || '所选模板';
@@ -5290,12 +5335,19 @@ async function entryTakeover(){
         }
         return;
       }
+      if (templateLocked()) {
+        status('会议进行中不能替换节目单。', 'error');
+        paintTemplateLocks();
+        return;
+      }
       receivePlan(core.exportPlan(copied), {accepted: true});
       paintRundown();
       status('已载入模板「' + (record.name || label) + '」：' + copied.length + ' 环节；播出未变。', 'ok');
     } catch (error) {
       if (transient(error)) return afterTransient('未载入模板。', again, () => applyTemplate(true));
       status('未载入模板：' + plain(error) + '；原节目单未更改。', 'error');
+    } finally {
+      applyTemplateBusy = false;
     }
   }
   /* #730：模板库也要能删；先确认，再走删除接口，失败保留原列表并给出原因。 */
@@ -5397,6 +5449,11 @@ async function entryTakeover(){
   let copyLastBusy = false;
   async function copyLastMeeting(again) {
     if (!again) cancelRetry();
+    if (templateLocked()) {
+      status('会议进行中不能替换节目单。', 'error');
+      paintTemplateLocks();
+      return;
+    }
     if (copyLastBusy) return;
     copyLastBusy = true;
     const loading = '正在读取上一场节目单…';
@@ -5434,6 +5491,11 @@ async function entryTakeover(){
         (title ? '' : '本机未记录源会议名称。') + saved +
           '只复制 ' + copied.length + ' 个环节的标题、时长和要点，替换当前节目单，不带上一场的待办与结论。',
         '沿用')) return;
+      if (templateLocked()) {
+        status('会议进行中不能替换节目单。', 'error');
+        paintTemplateLocks();
+        return;
+      }
       receivePlan(core.exportPlan(copied), {accepted: true});
       paintRundown();
       const sourceLabel = title ? '「' + title + '」' : '上一场节目单（本机未记录会名）';
@@ -5450,6 +5512,7 @@ async function entryTakeover(){
   el('saveTemplate')?.addEventListener('click', () => saveTemplate());
   el('applyTemplate')?.addEventListener('click', () => applyTemplate());
   el('copyLastMeeting')?.addEventListener('click', () => copyLastMeeting());
+  paintTemplateLocks();
   refreshTemplates();
 })();
 </script>

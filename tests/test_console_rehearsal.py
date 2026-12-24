@@ -1109,7 +1109,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.open_console()
         await self.take_lease()
         await self.page.evaluate("""() => {
-            history.replaceState(null,'','/kunyu/console-next.html?rehearsal=1');
+            // Phase-relative ./api requests follow the page path; the fixture serves at root.
+            history.replaceState(null,'','/console-next.html?rehearsal=1');
             window.__opened=[]; window.__reloadedStage=false;
             window.open=(url,name)=>{
                 window.__opened.push([url,name]);

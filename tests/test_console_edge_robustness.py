@@ -391,7 +391,7 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         await expect(page.locator('#guideNextDialog')).to_be_visible()
         await page.locator('#guideNextConfirm').click()
         await expect(page.locator('dialog[open]')).to_have_count(0, timeout=3000)
-        await expect(page.locator('#guideStatus')).to_contain_text('环节已变化，请核对后再操作。')
+        await expect(page.locator('#guideStatus')).to_contain_text('会议或环节已变化，未保存也未播报。')
         self.assertEqual(self.backend.end_posts, [])
         self.assertEqual(self.backend.current, len(self.backend.agenda) - 1)
         self.assertEqual(errors, [])
