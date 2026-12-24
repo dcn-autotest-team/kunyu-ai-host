@@ -46,7 +46,7 @@
         const items = catalog.avatars.filter(a => a?.status === 'completed' && /^(tpl_[A-Za-z0-9_]+|wave_stage_man)$/.test(a.avatar_id));
         const modes = catalog.procedural_presenters || [];
         if (modes.some(a => a?.kind === 'procedural-stage' && a.id === WINGS))
-          items.unshift({avatar_id:WINGS,name:'T・AI · 小泰'});
+          items.unshift({avatar_id:WINGS,name:'T·AI·小泰'});
         if (!items.length || !Array.isArray(voices.voices) || !voices.voices.length) throw Error();
         for (const a of items) face.add(new Option(a.name || a.avatar_id, a.avatar_id));
         const wings = (client.presenterFor(id) || WINGS) === WINGS;

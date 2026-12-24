@@ -52,7 +52,7 @@ class Monitor(unittest.TestCase):
                     self.shot(f'{width}-{theme}')
                     self.assertEqual(self.caption.inner_text(),'小泰：下面进入业务重点分享。')
                     self.assertEqual(self.page.locator('.pic.avatar > :is(b,span):visible').count(),0)
-                    self.assertEqual(self.page.locator('.screens .bar .monitor-source:visible').all_inner_texts(),['T・AI · 小泰','T・AI · 小泰 · 预览'])
+                    self.assertEqual(self.page.locator('.screens .bar .monitor-source:visible').all_inner_texts(),['T·AI·小泰','T·AI·小泰 · 预览'])
                     self.check_layout()
                     self.state['captions']['visible']=False
                     self.refresh()

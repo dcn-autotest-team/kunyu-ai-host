@@ -686,7 +686,10 @@ class InlineAgenda(unittest.TestCase):
             for selector in ("#say","#standby","[data-ai-action=polish]","[data-ai-action=qa]",".cue-audio-more summary",
                              "#cuePictureSettings summary","[data-v=hostlink]","[data-cue=demo-0]"):
                 box=page.locator(selector).bounding_box()
-                self.assertGreaterEqual(min(box['height'],box['width']),44,(selector,box))
+                # 桌面档环节行紧凑为 36px（2026-12-24），窄屏仍保留 44px 触控高度；横向始终 ≥44。
+                minimum = 36 if selector == "[data-cue=demo-0]" and width >= 881 else 44
+                self.assertGreaterEqual(box['height'], minimum, (selector,box))
+                self.assertGreaterEqual(box['width'], 44, (selector,box))
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width)
         self.assertEqual(page.locator("[data-ai-action=polish]").inner_text(),"润色台词")
         ai=page.locator("[data-ai-action=qa]")

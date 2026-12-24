@@ -358,14 +358,14 @@
   function align(){
     const v=currentVideo();
     if(!selected()||!hostScene()){watchSource(null);detach();return}
-    // 默认主持人 T・AI · 小泰（a924-glide-b）始终以主题画面覆盖直播视频；
+    // 默认主持人 T·AI·小泰（a924-glide-b）始终以主题画面覆盖直播视频；
     // 仅当切到 native 形象或安全场景时才露出原始视频（2026-12-22 老板裁决）。
     watchSource(v);
     if(!measured(v)){detach();return}
     const b=v.getBoundingClientRect(),parent=v.parentElement.getBoundingClientRect();
     if(video!==v||!canvas){
       detach();video=v;canvas=document.createElement('canvas');canvas.className='a924-programme-plane';
-      canvas.setAttribute('aria-label','T・AI · 小泰，鲲泰双翼主持');canvas.setAttribute('role','img');
+      canvas.setAttribute('aria-label','T·AI·小泰，鲲泰双翼主持');canvas.setAttribute('role','img');
       Object.assign(canvas.style,{position:'absolute',visibility:'hidden',pointerEvents:'none',display:'block',borderRadius:getComputedStyle(v).borderRadius,zIndex:'1'});
       v.insertAdjacentElement('afterend',canvas);ctx=canvas.getContext('2d',{alpha:false});
       if(!ctx){detach();return}

@@ -200,7 +200,7 @@ class StaticContract(unittest.TestCase):
     def test_phase_clock_and_page_turn_scripts_are_current(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
         # PR58 的会议进度条脚本必须挂回，否则 #directorPhaseClock 永远不更新。
-        self.assertIn('<script src="assets/js/director-phase-clock.js?v=1"></script>',html)
+        self.assertIn('<script src="assets/js/director-phase-clock.js?v=20261224-tone"></script>',html)
         self.assertIn('id="directorPhaseClock"',html)
         # 页面已调用 plannedProgramPage/turnProgramPage，旧缓存脚本会 TypeError。
         self.assertIn('/assets/js/console-rehearsal.js?v=20261211-lease-clock',html)
@@ -574,8 +574,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 5) 再点一次恢复直播，不留下本地假象。
         await self.page.locator("#panic").click()
         # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
-        await self.wait_text("#programSource", "T・AI · 小泰")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T・AI · 小泰")
+        await self.wait_text("#programSource", "T·AI·小泰")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T·AI·小泰")
         recovered = await self.state()
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
@@ -738,8 +738,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 5) 再点一次恢复，证明上面没留下本地假象。
         await self.page.locator("#panic").click()
         # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
-        await self.wait_text("#programSource", "T・AI · 小泰")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T・AI · 小泰")
+        await self.wait_text("#programSource", "T·AI·小泰")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T·AI·小泰")
         recovered = await self.state()
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
@@ -789,7 +789,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await btn.inner_text(), "恢复直播")
         self.assertNotIn("is-holding", await btn.get_attribute("class") or "")
         await self.page.mouse.up()
-        await self.wait_text("#programSource", "T・AI · 小泰")
+        await self.wait_text("#programSource", "T·AI·小泰")
         await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
                               not s["audio"]["muted"], "recover")
         await asyncio.sleep(0.25)
@@ -828,7 +828,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recover", actions)
 
         await self.page.keyboard.press("Space")
-        await self.wait_text("#programSource", "T・AI · 小泰")
+        await self.wait_text("#programSource", "T·AI·小泰")
         await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
                               not s["audio"]["muted"], "recover")
         await asyncio.sleep(0.25)
@@ -882,7 +882,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
             box = await btn.bounding_box()
             await page.touchscreen.tap(box["x"] + box["width"] / 2,
                                        box["y"] + box["height"] / 2)
-            await self.wait_text("#programSource", "T・AI · 小泰")
+            await self.wait_text("#programSource", "T·AI·小泰")
             await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
                                   not s["audio"]["muted"], "recover")
             await asyncio.sleep(0.25)

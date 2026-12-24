@@ -56,6 +56,13 @@
         const fields = ['mode','current','next','time'].map(k => panel.querySelector('[data-phase-' + k + ']'));
         let live = false, plan = {}, snap = null, at = 0;
         const now = () => win.performance.now();
+        // 现场提醒：不足 1 分钟橙色闪烁，到点/超时红色闪烁；只改样式不改变计时文案。
+        function timeTone(value) {
+            if (!value) return '';
+            if (/^已超时|^已到计划时间/.test(value)) return 'over';
+            const m = /^计划剩余 (\d+):(\d+)$/.exec(value);
+            return m && (Number(m[1]) * 60 + Number(m[2])) < 60 ? 'warn' : '';
+        }
         function render() {
             if (doc.hidden) return;
             const values = view(live,plan,snap,now()-at);
@@ -63,6 +70,9 @@
                 if (fields[i].textContent !== v) fields[i].textContent = v;
                 if (fields[i].hidden !== !v) fields[i].hidden = !v;
             });
+            const tone = timeTone(values[3]);
+            if (tone) fields[3].dataset.tone = tone;
+            else fields[3].removeAttribute('data-tone');
         }
         const timer = win.setInterval(render,1000);
         const clear = () => { snap = null; render(); };

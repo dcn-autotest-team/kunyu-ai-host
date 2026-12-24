@@ -374,7 +374,7 @@
 
     function renderProgramme() {
         if (!programme.loaded) return;
-        const avatar = programme.wings ? {name:'T・AI · 小泰', image:'assets/a924-stage-poster.webp?v=20261216-tai-silver'} : programme.avatar;
+        const avatar = programme.wings ? {name:'T·AI·小泰', image:'assets/a924-stage-poster.webp?v=20261216-tai-silver'} : programme.avatar;
         avatarName.textContent = avatar && avatar.name ? avatar.name : '节目未启用形象';
         const name = document.querySelector('#agendaProgrammeCaption .agenda-caption-name');
         if (name) name.textContent = '小泰';
