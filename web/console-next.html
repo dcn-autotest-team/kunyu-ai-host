@@ -2985,7 +2985,13 @@ async function saveGuideCueScriptLive(cueId,content){
  if(typeof api.prepareSave==='function'){
    let ready=false;
    try{ready=await api.prepareSave();}catch(_){ready=false;}
-   if(!ready)return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+   // 未确认但服务器仍停在同一写目标时可显式重试；冲突/已变化必须保留草稿并走导出或放弃。
+   if(!ready&&typeof api.retryable==='function'&&api.retryable())
+     ready=typeof api.retryPrepared==='function'&&api.retryPrepared()===true;
+   if(!ready){
+     const detail=typeof api.prepareMessage==='function'?String(api.prepareMessage()||''):'';
+     return {ok:false,message:detail||'节目单尚未同步，请稍后再试。'};
+   }
  }
  const index=cues.findIndex(c=>c.id===cueId);
  if(index<0)return {ok:false,message:'当前环节已变化，请重新选择后再保存。'};
