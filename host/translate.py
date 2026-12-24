@@ -257,6 +257,22 @@ def _display(result: Dict[str, Any], raw: str) -> Dict[str, Any]:
     return result
 
 
+class _Flight:
+    """One in-flight upstream request and its same-generation result.
+
+    Waiters must read ``result`` from the flight they joined instead of
+    re-reading the cache after waking: a later retry may already have cached
+    a newer generation while an older failed flight's waiter is still waking.
+    """
+
+    __slots__ = ("event", "generation", "result")
+
+    def __init__(self, generation: int) -> None:
+        self.event = threading.Event()
+        self.generation = generation
+        self.result: Optional[Dict[str, Any]] = None
+
+
 class Translator:
     """Thread-safe translation service with cache, cap, timeout and breaker."""
 
@@ -303,7 +319,8 @@ class Translator:
 
         self._lock = threading.RLock()
         self._cache: "OrderedDict[str, Dict]" = OrderedDict()
-        self._inflight: Dict[str, threading.Event] = {}
+        self._cache_generation = 0
+        self._inflight: Dict[str, _Flight] = {}
         self._hits = 0
         self._misses = 0
         self._requests = 0
@@ -348,28 +365,31 @@ class Translator:
                 result["cached"] = True
                 result["elapsed_ms"] = 0.0
                 return _display(result, raw)
-            waiter = self._inflight.get(key)
-            if waiter is None:
+            flight = self._inflight.get(key)
+            if flight is not None and flight.generation != self._cache_generation:
+                flight = None
+            if flight is None:
                 self._misses += 1
-                waiter = threading.Event()
-                self._inflight[key] = waiter
+                flight = _Flight(self._cache_generation)
+                self._inflight[key] = flight
                 leader = True
             else:
                 leader = False
 
         if not leader:
-            waiter.wait(self.timeout + 1.0)
-            with self._lock:
-                shared = self._cache.get(key)
-                if shared is not None:
-                    result = dict(shared)
-                    result["cached"] = True
-                    result["elapsed_ms"] = 0.0
-                    return _display(result, raw)
+            flight.event.wait(self.timeout + 1.0)
+            shared = flight.result
+            if shared is not None:
+                result = dict(shared)
+                result["cached"] = not bool(
+                    result.get("translation_unavailable"))
+                result["elapsed_ms"] = 0.0
+                return _display(result, raw)
             return _display(_unavailable(original, target, "busy", meeting_id=meeting,
                                          vocab_version=version, terms=matches), raw)
 
         started = self._clock()
+        flight_generation = flight.generation
         try:
             result = self._run(original, target, meeting, matches, context, version)
         except Exception as exc:  # containment: an API call must never 500
@@ -383,11 +403,15 @@ class Translator:
             # Failures (timeout/busy/circuit_open/meeting_cap) are transient:
             # caching them would pin the same line to the failure until LRU
             # eviction, so retry must still reach _run().
-            if not result.get("translation_unavailable"):
+            if (not result.get("translation_unavailable")
+                    and flight_generation == self._cache_generation):
                 self._cache[key] = dict(result)
                 while len(self._cache) > self.cache_size:
                     self._cache.popitem(last=False)
-            self._inflight.pop(key, None).set()
+            flight.result = dict(result)
+            if self._inflight.get(key) is flight:
+                self._inflight.pop(key, None)
+            flight.event.set()
         return _display(result, raw)
 
     def peek_cached(self, text, lang, *, meeting_id: Optional[str] = None):
@@ -414,16 +438,53 @@ class Translator:
         except Exception:
             return None
 
+    def peek_cached_batch(self, texts, lang, *, meeting_id: Optional[str] = None):
+        """Snapshot a whole batch from cache under one lock, or return None.
+
+        Every unit is read through ``peek_cached`` (kept as the compatibility
+        seam for tests and engine wrappers) while the engine lock is held, so
+        the batch reflects one vocabulary generation and never mixes entries
+        from different generations.
+        """
+        try:
+            items = list(texts)
+        except Exception:
+            return None
+        if not items:
+            return []
+        try:
+            with self._lock:
+                results = []
+                versions = set()
+                for text in items:
+                    hit = self.peek_cached(text, lang, meeting_id=meeting_id)
+                    if (not isinstance(hit, dict)
+                            or hit.get("translation_unavailable")
+                            or not str(hit.get("translation") or "").strip()):
+                        return None
+                    version = hit.get("vocab_version")
+                    if version:
+                        versions.add(str(version))
+                    results.append(hit)
+                if len(versions) > 1:
+                    return None
+                return results
+        except Exception:
+            return None
+
     def clear_cache(self) -> int:
         with self._lock:
             dropped = len(self._cache)
             self._cache.clear()
+            self._cache_generation += 1
             return dropped
 
     def reset(self) -> None:
         """Test/ops hook: forget cache, breaker, counters and meeting caps."""
         with self._lock:
             self._cache.clear()
+            self._cache_generation += 1
+            flights = list(self._inflight.values())
             self._inflight.clear()
             self._hits = 0
             self._misses = 0
@@ -434,6 +495,8 @@ class Translator:
             self._last_error = ""
             self._capped_total = 0
             self._meetings.clear()
+        for flight in flights:
+            flight.event.set()
 
     def circuit_status(self) -> Dict[str, Any]:
         with self._lock:

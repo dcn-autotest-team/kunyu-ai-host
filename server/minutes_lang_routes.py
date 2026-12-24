@@ -181,16 +181,21 @@ def _split_units(markdown: str):
     return units, paragraph
 
 
+def _prepare_result(result):
+    """Hide glossary non-compliance from exports (cached and fresh alike)."""
+    if result.get("terms") and result.get("terms_enforced") is False:
+        return {**result, "translation": "", "translation_unavailable": True,
+                "reason": "term_not_enforced"}
+    return result
+
+
 def _translate_one(engine, unit, lang, meeting_id):
     try:
         result = engine.translate(
             unit.body, lang, meeting_id=meeting_id or None,
             context=list(unit.context), final=True)
         # 引擎严格重试仍未命中指定译法时，不把不合规译文交给导出。
-        if result.get("terms") and result.get("terms_enforced") is False:
-            return {**result, "translation": "", "translation_unavailable": True,
-                    "reason": "term_not_enforced"}
-        return result
+        return _prepare_result(result)
     except Exception as exc:  # containment: a minutes GET must never 500
         return {"original": unit.body, "translation": "", "lang": lang,
                 "translation_unavailable": True, "cached": False,
@@ -241,15 +246,12 @@ def _allowed_units(markdown):
     return units, allowed, paragraphs
 
 
-async def _translate_markdown(markdown, lang, meeting_id, engine):
-    """Return the translation report; never raises for model failures."""
-    units, allowed, paragraphs = _allowed_units(markdown)
-    started = time.perf_counter()
-    results = []
-    if allowed and lang in _TRANSLATE_LANGS:
-        loop = asyncio.get_running_loop()
-        future = _JOB_POOL.submit(_run_batch, engine, allowed, lang, meeting_id)
-        results = await asyncio.wrap_future(future)
+def _report_from_results(markdown, units, allowed, paragraphs, results, lang,
+                         meeting_id, started=None):
+    """Build the minutes translation report and log failures (shared path)."""
+    if started is None:
+        started = time.perf_counter()
+    results = [_prepare_result(result) for result in results]
     md, translated = _apply(markdown, allowed, results, lang) if results else (markdown, 0)
     cached = sum(1 for result in results if result.get("cached"))
     failures = len(results) - translated
@@ -270,6 +272,19 @@ async def _translate_markdown(markdown, lang, meeting_id, engine):
         "paragraphs": paragraphs,
         "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
     }
+
+
+async def _translate_markdown(markdown, lang, meeting_id, engine):
+    """Return the translation report; never raises for model failures."""
+    units, allowed, paragraphs = _allowed_units(markdown)
+    started = time.perf_counter()
+    results = []
+    if allowed and lang in _TRANSLATE_LANGS:
+        loop = asyncio.get_running_loop()
+        future = _JOB_POOL.submit(_run_batch, engine, allowed, lang, meeting_id)
+        results = await asyncio.wrap_future(future)
+    return _report_from_results(
+        markdown, units, allowed, paragraphs, results, lang, meeting_id, started)
 
 
 # ─── HTTP ────────────────────────────────────────────────────────────

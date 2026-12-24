@@ -35,10 +35,16 @@
   发 ``Retry-After`` 头；
 * **失败请求不计入**：400/404/403/410/503 与 token 无效/过期都在 200 之前
   返回，不会进计数器；
-* **缓存命中不耗配额**：一次请求的全部翻译单元都命中 ``host/translate.py``
-  的缓存（``attempted>0 且 cached>=attempted``）→ 只累加进程内
-  ``cache_hits_total`` 并写日志，不计入分钟/小时配额；``lang=zh`` 或没有可
-  翻译单元同样不计数；
+* **缓存命中不耗配额**：先按整批读取缓存快照；一次请求的全部翻译单元都
+  命中 ``host/translate.py`` 的缓存（``attempted>0 且 cached>=attempted``）→
+  直接用快照生成正文，只累加进程内 ``cache_hits_total`` 并写日志，不占
+  分钟/小时配额；``lang=zh`` 或没有可翻译单元同样不计数；
+* **先预占再翻译**：其它可能调用 LLM 的请求在排队/翻译之前原子预占一次
+  配额，超限立即 429（不触 LLM、不占窗口）；翻译全命中缓存、无翻译单元、
+  排队取消或提交任务失败会退还预占；
+* **单公开任务槽**：跨 key 同一时间只允许一个公开翻译任务进入共享单线程
+  ``_JOB_POOL``（其它请求在槽上等待，不向池内排队），并设整体超时；
+  超时/断连后槽要等物理任务真正结束才释放；
 * 只有「200 且至少一个单元真正走了翻译（cache miss，含失败降级）」的请求
   才消耗一次配额；
 * 计数**不落盘**、纯进程内（``OrderedDict`` + ``deque``，键数上限
@@ -53,6 +59,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import threading
@@ -72,6 +79,10 @@ PER_MINUTE = 10
 PER_HOUR = 100
 WINDOW_MINUTE_SEC = 60
 WINDOW_HOUR_SEC = 3600
+
+# 公开翻译任务整体超时（排队等待 + 实际翻译共用）；单个公开任务由
+# ``JOB_SLOT`` 串行化，避免匿名请求把引擎/单线程任务池排满。
+PUBLIC_TRANSLATE_TIMEOUT_SEC = 30.0
 
 # 进程内计数器键数上限（每条分享链接一场会议一个键）；超出按最久未用淘汰。
 MAX_KEYS = 4096
@@ -159,13 +170,13 @@ class RateLimiter:
             return
         with self._lock:
             bucket = self._events.get(key)
-            if bucket:
-                try:
-                    bucket.remove(stamp)
-                except ValueError:
-                    if bucket:
-                        bucket.pop()
-            self.misses_total = max(0, self.misses_total - 1)
+            if not bucket:
+                return
+            for index, value in enumerate(bucket):
+                if value == stamp:
+                    del bucket[index]
+                    self.misses_total = max(0, self.misses_total - 1)
+                    break
 
     def consume(self, key) -> int:
         """记一次翻译请求；允许返回 0，超限返回 ``retry_after_seconds``。
@@ -197,10 +208,15 @@ class RateLimiter:
 
 
 LIMITER = web.AppKey("public_minutes_lang_limiter", RateLimiter)
+JOB_SLOT = web.AppKey("public_minutes_lang_job_slot", asyncio.Semaphore)
 
 
 def _limiter(request) -> RateLimiter:
     return request.app[LIMITER]
+
+
+def _job_slot(request) -> asyncio.Semaphore:
+    return request.app[JOB_SLOT]
 
 
 def _rate_limited(retry_after: int) -> web.Response:
@@ -265,31 +281,105 @@ def _lang_payload(payload: dict, report: dict, lang: str) -> web.Response:
         headers=LANG_HEADERS)
 
 
-def _all_units_cached(engine, markdown, lang, meeting_id):
-    """True/False when the engine can answer from cache only; None if unknown.
-
-    ``None`` keeps injectable test engines / custom translators on the legacy
-    post-translation accounting path.
-    """
-    peek = getattr(engine, "peek_cached", None)
-    if not callable(peek):
+def _normalize_cached_hit(unit, hit):
+    if not isinstance(hit, dict) or hit.get("translation_unavailable"):
         return None
+    if not str(hit.get("translation") or "").strip():
+        return None
+    result = dict(hit)
+    result.setdefault("original", unit.body)
+    result["cached"] = True
+    result["elapsed_ms"] = 0.0
+    return result
+
+
+def _cached_batch_snapshot(engine, markdown, lang, meeting_id):
+    """Return ``(status, results)`` for a whole-batch cache-only snapshot.
+
+    ``status=True`` carries the list of cached results for every allowed unit,
+    so callers can render the response without ever invoking ``translate``.
+    ``status=False`` means at least one unit must reach the LLM; ``status=None``
+    means the engine offers no cache peek.  All non-empty results must come
+    from one vocabulary generation (no mixed old/new glossary).
+    """
+    batch_peek = getattr(engine, "peek_cached_batch", None)
+    peek = getattr(engine, "peek_cached", None)
+    if not callable(batch_peek) and not callable(peek):
+        return None, None
     try:
         _units, allowed, _paragraphs = minutes_lang_routes._allowed_units(markdown)
     except Exception:
-        return None
+        return None, None
     if not allowed:
-        return True
+        return True, []
+    if callable(batch_peek):
+        try:
+            hits = batch_peek(
+                [unit.body for unit in allowed], lang,
+                meeting_id=meeting_id or None)
+        except Exception:
+            if not callable(peek):
+                return None, None
+        else:
+            if not isinstance(hits, (list, tuple)) or len(hits) != len(allowed):
+                return False, None
+            results = []
+            for unit, hit in zip(allowed, hits):
+                item = _normalize_cached_hit(unit, hit)
+                if item is None:
+                    return False, None
+                results.append(item)
+            return True, results
+    results = []
+    versions = set()
     for unit in allowed:
         try:
             hit = peek(unit.body, lang, meeting_id=meeting_id or None)
         except Exception:
-            return None
-        if not isinstance(hit, dict) or hit.get("translation_unavailable"):
-            return False
-        if not str(hit.get("translation") or "").strip():
-            return False
-    return True
+            return None, None
+        item = _normalize_cached_hit(unit, hit)
+        if item is None:
+            return False, None
+        version = item.get("vocab_version")
+        if version:
+            versions.add(str(version))
+        results.append(item)
+    if len(versions) > 1:
+        return False, None
+    return True, results
+
+
+def _all_units_cached(engine, markdown, lang, meeting_id):
+    """True/False when the engine can answer from cache only; None if unknown."""
+    status, _results = _cached_batch_snapshot(engine, markdown, lang, meeting_id)
+    return status
+
+
+def _fallback_report(markdown, started_at):
+    """Original text with ``translation_unavailable=true`` (timeout/submit)."""
+    try:
+        units, allowed, paragraphs = minutes_lang_routes._allowed_units(markdown)
+    except Exception:
+        units, allowed, paragraphs = [], [], 0
+    return {
+        "md": markdown,
+        "translated": 0,
+        "total": len(units),
+        "attempted": len(allowed),
+        "truncated": len(allowed) < len(units),
+        "translation_unavailable": bool(units),
+        "cached": 0,
+        "paragraphs": paragraphs,
+        "elapsed_ms": round((time.perf_counter() - started_at) * 1000.0, 1),
+    }
+
+
+def _release_slot_threadsafe(loop, slot):
+    """Release the public job slot only after the physical future finished."""
+    try:
+        loop.call_soon_threadsafe(slot.release)
+    except RuntimeError:
+        pass
 
 
 @web.middleware
@@ -327,46 +417,172 @@ async def public_minutes_lang_middleware(request, handler):
     limiter = _limiter(request)
     token = request.match_info.get("token", "")
     limit_key = "%s\x00%s" % (token, meeting_id)
+    markdown = data["markdown"]
     if lang == "zh":
-        report = _zero_report(data["markdown"])
+        report = _zero_report(markdown)
         return _lang_payload(payload, report, lang)
 
-    # Production Translator supports a cache-only peek: when every unit is
-    # already cached we can skip quota entirely (cache hits are free), and
-    # when any unit would call the LLM we must reserve quota BEFORE translating.
-    probe = _all_units_cached(engine, data["markdown"], lang, meeting_id or None)
-    reservation = None
-    if probe is False:
-        retry, reservation = limiter.reserve(limit_key)
-        if retry > 0:
+    units, allowed, paragraphs = minutes_lang_routes._allowed_units(markdown)
+    if not allowed:
+        report = await minutes_lang_routes._translate_markdown(
+            markdown, lang, meeting_id or None, engine)
+        return _lang_payload(payload, report, lang)
+
+    # Whole-batch snapshot first: a pure cache hit is free and never touches
+    # the LLM, and the snapshot results are served directly even if the cache
+    # is cleared a moment later.
+    _snapshot, cached_results = _cached_batch_snapshot(
+        engine, markdown, lang, meeting_id or None)
+    if cached_results is not None:
+        report = minutes_lang_routes._report_from_results(
+            markdown, units, allowed, paragraphs, cached_results, lang,
+            meeting_id or None, time.perf_counter())
+        limiter.note_cache_hit()
+        logger.info(
+            "[PUBLIC-MINUTES-LANG] cache hit meeting=%s lang=%s units=%s total=%s",
+            meeting_id or "-", lang, len(cached_results),
+            limiter.cache_hits_total)
+        return _lang_payload(payload, report, lang)
+
+    # Any request that might call the LLM must reserve quota BEFORE queueing
+    # or translating; over-limit requests return 429 without touching either.
+    retry, reservation = limiter.reserve(limit_key)
+    if retry > 0:
+        logger.warning(
+            "[PUBLIC-MINUTES-LANG] 429 meeting=%s lang=%s retry_after=%ss (before translate)",
+            meeting_id or "-", lang, retry)
+        return _rate_limited(retry)
+
+    settled = False
+
+    def refund_reservation():
+        nonlocal settled
+        if not settled:
+            settled = True
+            limiter.refund(limit_key, reservation)
+
+    def keep_reservation():
+        nonlocal settled
+        settled = True
+
+    slot = _job_slot(request)
+    loop = asyncio.get_running_loop()
+    started_at = time.perf_counter()
+    deadline = time.monotonic() + PUBLIC_TRANSLATE_TIMEOUT_SEC
+    acquired = False
+    submitted = False
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise asyncio.TimeoutError()
+        await asyncio.wait_for(slot.acquire(), timeout=remaining)
+        acquired = True
+        # While this request waited for the slot, an earlier job may have
+        # filled the cache; serve that pure hit without submitting a job.
+        _snapshot, cached_now = _cached_batch_snapshot(
+            engine, markdown, lang, meeting_id or None)
+        if cached_now is not None:
+            slot.release()
+            acquired = False
+            refund_reservation()
+            report = minutes_lang_routes._report_from_results(
+                markdown, units, allowed, paragraphs, cached_now, lang,
+                meeting_id or None, started_at)
+            limiter.note_cache_hit()
+            logger.info(
+                "[PUBLIC-MINUTES-LANG] cache hit meeting=%s lang=%s units=%s total=%s",
+                meeting_id or "-", lang, len(cached_now),
+                limiter.cache_hits_total)
+            return _lang_payload(payload, report, lang)
+        try:
+            future = minutes_lang_routes._JOB_POOL.submit(
+                minutes_lang_routes._run_batch, engine, allowed, lang,
+                meeting_id or None)
+        except Exception:
+            slot.release()
+            acquired = False
+            refund_reservation()
             logger.warning(
-                "[PUBLIC-MINUTES-LANG] 429 meeting=%s lang=%s retry_after=%ss (before translate)",
-                meeting_id or "-", lang, retry)
-            return _rate_limited(retry)
-    report = await minutes_lang_routes._translate_markdown(
-        data["markdown"], lang, meeting_id or None, engine)
+                "[PUBLIC-MINUTES-LANG] submit failed meeting=%s lang=%s",
+                meeting_id or "-", lang, exc_info=True)
+            return _lang_payload(
+                payload, _fallback_report(markdown, started_at), lang)
+        acquired = False
+        submitted = True
+        future.add_done_callback(
+            lambda _future: _release_slot_threadsafe(loop, slot))
+        wrapped = asyncio.wrap_future(future, loop=loop)
+        remaining = deadline - time.monotonic()
+        try:
+            if remaining <= 0:
+                raise asyncio.TimeoutError()
+            results = await asyncio.wait_for(
+                asyncio.shield(wrapped), timeout=remaining)
+        except asyncio.TimeoutError:
+            if future.cancel():
+                refund_reservation()
+            else:
+                keep_reservation()
+            logger.warning(
+                "[PUBLIC-MINUTES-LANG] translation timeout meeting=%s lang=%s",
+                meeting_id or "-", lang)
+            return _lang_payload(
+                payload, _fallback_report(markdown, started_at), lang)
+        except asyncio.CancelledError:
+            if future.cancel():
+                refund_reservation()
+            else:
+                keep_reservation()
+            raise
+        except Exception:
+            logger.exception(
+                "[PUBLIC-MINUTES-LANG] translation job failed meeting=%s lang=%s",
+                meeting_id or "-", lang)
+            keep_reservation()
+            return _lang_payload(
+                payload, _fallback_report(markdown, started_at), lang)
+    except asyncio.TimeoutError:
+        if acquired:
+            slot.release()
+        refund_reservation()
+        logger.warning(
+            "[PUBLIC-MINUTES-LANG] queue timeout meeting=%s lang=%s",
+            meeting_id or "-", lang)
+        return _lang_payload(
+            payload, _fallback_report(markdown, started_at), lang)
+    except asyncio.CancelledError:
+        if acquired:
+            slot.release()
+        if not submitted:
+            refund_reservation()
+        else:
+            keep_reservation()
+        raise
+    except Exception:
+        if acquired:
+            slot.release()
+        if not submitted:
+            refund_reservation()
+        else:
+            keep_reservation()
+        raise
+
+    report = minutes_lang_routes._report_from_results(
+        markdown, units, allowed, paragraphs, results, lang,
+        meeting_id or None, started_at)
     attempted = int(report.get("attempted") or 0)
     cached = int(report.get("cached") or 0)
     if attempted and cached >= attempted:
-        # 全部命中缓存：零上游翻译成本，不计入分钟/小时配额。
-        if reservation is not None:
-            limiter.refund(limit_key, reservation)
+        # 全部命中缓存（例如等待任务槽期间被前一个请求填满）：零上游成本，退还配额。
+        refund_reservation()
         limiter.note_cache_hit()
         logger.info(
             "[PUBLIC-MINUTES-LANG] cache hit meeting=%s lang=%s units=%s total=%s",
             meeting_id or "-", lang, attempted, limiter.cache_hits_total)
     elif attempted:
-        if probe is None:
-            # Unknown/injected engines without peek keep the old post-check
-            # contract; the production Translator always takes the paths above.
-            retry = limiter.consume(limit_key)
-            if retry > 0:
-                logger.warning(
-                    "[PUBLIC-MINUTES-LANG] 429 meeting=%s lang=%s retry_after=%ss",
-                    meeting_id or "-", lang, retry)
-                return _rate_limited(retry)
-    elif reservation is not None:
-        limiter.refund(limit_key, reservation)
+        keep_reservation()
+    else:
+        refund_reservation()
     return _lang_payload(payload, report, lang)
 
 
@@ -377,6 +593,7 @@ def setup_public_minutes_lang_routes(app, engine=None, limiter=None):
     默认引擎（懒创建）与本模块的默认单进程计数器。
     """
     app[LIMITER] = limiter if limiter is not None else RateLimiter()
+    app[JOB_SLOT] = asyncio.Semaphore(1)
     if engine is not None:
         app[minutes_lang_routes.ENGINE] = engine
     app.middlewares.append(public_minutes_lang_middleware)
