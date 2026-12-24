@@ -83,6 +83,18 @@ class MinutesReviewTest(unittest.TestCase):
         self.assertEqual(got["md-transcript-time"], ["12:02:01", "12:02:01"])
         self.assertEqual(got["md-transcript-text"], ["我不是小林。", "我来补充。"])
 
+    def test_long_token_and_url_are_rendered_verbatim_for_css_wrapping(self):
+        # #916：换行交给 CSS，渲染器不得截断/改写长串（复制与搜索仍拿全文）。
+        token = "A" * 600
+        url = "https://example.com/" + "a" * 300
+        md = f"## 结论（decision）\n- 超长无空格文本 {token}\n- 参考链接 {url}\n- 正常结论"
+        got = self.render(md, ["md-summary-text", "md-list-text"])
+        summary = got["md-summary-text"][0]
+        self.assertIn(token, summary)
+        self.assertIn(url, summary)
+        self.assertEqual(summary.count(token), 1)
+        self.assertTrue(any("正常结论" in row for row in got["md-list-text"]))
+
 
 if __name__ == "__main__":
     unittest.main()

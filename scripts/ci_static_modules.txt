@@ -57,6 +57,7 @@ tests.test_show_materials_relevance
 tests.test_archive_meeting_id
 tests.test_kb_provider_names
 tests.test_minutes_doc_ref
+tests.test_minutes_long_text_wrap
 tests.test_minutes_owner
 tests.test_db_path_isolation
 tests.test_relay_share_whitelist
