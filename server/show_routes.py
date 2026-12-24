@@ -843,6 +843,35 @@ class StageBridge:
             await self.broadcast_state(payload)
         return delivered
 
+    async def sync_stage_state(self, state: Optional[Dict[str, Any]] = None) -> bool:
+        """Publish a state snapshot without arming a receipt.
+
+        Lease acquire/takeover/renew/release do not bump the programme revision,
+        but the stage page must still learn the current lease id, plan and
+        expiry (for background receipts and stage voice reminders). This is a
+        plain state update, never an output confirmation request.
+        """
+        payload = state if state is not None else self.state.snapshot()
+        delivered = False
+        lease = self.state.active_lease() or {}
+        lease_plan = str(lease.get("rundown_id") or "").strip()[:128] or None
+        if lease_plan and self.stage_plan != lease_plan:
+            # Do not hand the new lease to a screen from the previous plan;
+            # evict it first (the generic route reconciliation is idempotent).
+            await self.reconcile_stage_plan()
+            return False
+        ws = self.stage_ws
+        if self.online() and ws is not None:
+            try:
+                await ws.send_json({"type": "state", "data": payload})
+                delivered = True
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("[SHOW] sync stage state failed: %s", exc)
+                await self._drop_broken_stage(ws, "sync_stage_state")
+        if self.viewers:
+            await self.broadcast_state(payload)
+        return delivered
+
     async def push_confirmed_rundown(self, state):
         # Only the internal meeting transition accepts a background receipt.
         return await self.push_confirmed_output(state, rundown=True)
@@ -864,7 +893,15 @@ class StageBridge:
                 try:
                     confirmed = await asyncio.wait_for(future, ACK_TIMEOUT_SEC)
                 except asyncio.TimeoutError:
-                    pass
+                    if rundown:
+                        snap = self.state.snapshot()
+                        stage = snap.get("stage") or {}
+                        logger.warning(
+                            "[SHOW] rundown receipt timeout revision=%s online=%s stale=%s "
+                            "hidden=%s applied=%s local_muted=%s audio_muted=%s",
+                            revision, stage.get("online"), stage.get("stale"),
+                            self.state.stage_viewport_hidden(), stage.get("applied_revision"),
+                            stage.get("output_local_muted"), (snap.get("audio") or {}).get("muted"))
             return {"stage_online": self.online(), "delivered": bool(pushed), "acked": bool(confirmed),
                     **({"background": True} if confirmed == "background" else {}),
                     "effect_ms": int((time.monotonic() - started) * 1000) if pushed else None,
@@ -888,10 +925,7 @@ class StageBridge:
             return
         snap = self.state.snapshot()
         if background:
-            stage = snap["stage"]
-            if (not receipt[3] or not self.state.stage_viewport_hidden()
-                    or not stage["online"] or stage["stale"] or stage["applied_revision"] != revision
-                    or stage["output_local_muted"] is not False or snap["audio"]["muted"]):
+            if not receipt[3] or not self.state.stage_background_ack_ready():
                 return
         if snap["revision"] == revision:
             receipt[1].set_result("background" if background else True)

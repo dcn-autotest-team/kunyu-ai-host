@@ -29,15 +29,15 @@ class HiddenLiveMediaProof(unittest.TestCase):
         cls.browser.close()
         cls._pw.stop()
 
-    def read(self, *, running=True, paused=False, frames=144):
-        return self.page.evaluate("""async ({running,paused,frames}) => {
+    def read(self, *, running=True, paused=False, frames=144, frozen_clock=False):
+        return self.page.evaluate("""async ({running,paused,frames,frozen_clock}) => {
           const href='https://example.test/index.html?show_control=1&rundown_id=plan-1';
           const targetUrl=new URL(href);
           const t0=performance.now();
           const audioTrack={readyState:'live',enabled:true,muted:false};
           const videoTrack={readyState:'live',enabled:true};
           const audio={paused,ended:false,muted:false,volume:1,readyState:4,
-            get currentTime(){return 10+(paused?0:(performance.now()-t0)/1000)},
+            get currentTime(){return frozen_clock?10:10+(paused?0:(performance.now()-t0)/1000)},
             srcObject:{getAudioTracks:()=>[audioTrack]}};
           const video={paused:false,ended:false,readyState:4,videoWidth:1920,videoHeight:1080,
             srcObject:{getVideoTracks:()=>[videoTrack]}};
@@ -58,11 +58,18 @@ class HiddenLiveMediaProof(unittest.TestCase):
           await new Promise(r=>setTimeout(r,220));
           const second=KunyuAudienceOpening.read(target,state);
           return {first,second};
-        }""", {"running": running, "paused": paused, "frames": frames})
+        }""", {"running": running, "paused": paused, "frames": frames, "frozen_clock": frozen_clock})
 
     def test_hidden_live_meeting_accepts_audio_clock_when_frames_frozen(self):
         result = self.read(running=True)
-        self.assertFalse(result["first"].get("ok"))
+        self.assertTrue(result["first"].get("ok"), result)
+        self.assertTrue(result["second"].get("ok"), result)
+        self.assertTrue(result["second"].get("background"))
+        self.assertEqual(result["second"].get("receiver"), "")
+
+    def test_hidden_live_meeting_accepts_frozen_audio_clock_and_network_dependent_timers(self):
+        result = self.read(running=True, frozen_clock=True)
+        self.assertTrue(result["first"].get("ok"), result)
         self.assertTrue(result["second"].get("ok"), result)
         self.assertTrue(result["second"].get("background"))
         self.assertEqual(result["second"].get("receiver"), "")

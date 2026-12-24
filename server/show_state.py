@@ -1222,6 +1222,21 @@ class ShowState:
                 return False
             return viewport.get("visible") is False
 
+    def stage_background_ack_ready(self) -> bool:
+        """A live background-receipt target: connected, hidden, unmuted.
+
+        Do not gate this on recent heartbeat age: a real minimized/background
+        browser throttles timers, so the stage can correctly acknowledge a
+        state frame over its still-open WebSocket while its periodic status
+        timer looks stale. Deliberate mute or a visible viewport still refuses.
+        """
+        with self._lock:
+            viewport = self._stage_viewport
+            return (bool(self._stage_connected)
+                    and isinstance(viewport, dict) and viewport.get("visible") is False
+                    and self._stage_output_local_muted is False
+                    and not self._audio["muted"])
+
     def active_lease(self, now_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
         with self._lock:
             now = int(now_ms if now_ms is not None else self._clock())
@@ -3127,7 +3142,7 @@ class ShowState:
                 "extra": copy.deepcopy(extra),
                 "persisted": persisted,
             })
-        if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
+        if lane is not None and action in LEASE_ACTIONS and lane.ws is not None:
             await lane.sync_lease()
         degraded = False
         if (mutated and action in PENDING_CUT_ACTIONS
@@ -3226,11 +3241,15 @@ class ShowState:
                             "acked": False, "effect_ms": None, "error": None}
                 degraded = True
         else:
-            # 黑场接管/交还不改节目版本，但会改变普通首页是否需要显示黑场。
-            # 及时下发同版状态，不依赖语音提醒的连接，也不能冒充一次上屏回执。
-            if (online and snapshot["program"]["scene"] == "blackout"
-                    and action in ("lease_acquire", "lease_takeover", "lease_release")):
-                await self._deliver_push(deliver, snapshot)
+            # 租约取得/接管/续租/交还不改节目版本，但舞台页必须立即拿到新的
+            # lease id、场次和过期时间（后台回执与语音提醒都依赖它），黑场接管
+            # 也要同版下发到普通首页。这是普通状态同步，不能冒充上屏回执。
+            if online and action in LEASE_ACTIONS:
+                sync_state = getattr(deliver, "sync_stage_state", None)
+                if callable(sync_state):
+                    await sync_state(snapshot)
+                else:
+                    await self._deliver_push(deliver, snapshot)
             # 租约/服务端动作不因舞台离线而 degraded。
             ack_meta = {"stage_online": online, "delivered": False,
                         "acked": False, "effect_ms": None, "error": None}

@@ -559,6 +559,10 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.state._clock = lambda: now
         primary = await self._stage(sessionid=None, conn="idle", owner="active")
         lease = await self._acquire(ttl=300)
+        # Acquiring the lease publishes the new lease id to the connected stage.
+        sync = await primary.receive_json(timeout=2)
+        self.assertEqual(sync["type"], "state")
+        self.assertEqual(sync["data"]["revision"], 0)
         resp, body = await self._post("program_set", {"scene": "blackout"}, lease=lease, revision=0)
         self.assertEqual(resp.status, 200, body)
         pushed = await primary.receive_json(timeout=2)
@@ -610,10 +614,10 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(body["data"]["degraded"])
         self.assertEqual(body["data"]["state"]["avatar"]["desired"], "connected")
         self.assertEqual(self.state.snapshot()["avatar"]["desired"], "connected")
-        # 舞台收到的第一条消息是全量 state（command 之前）
-        self.assertTrue(pushed)
-        self.assertEqual(pushed[0]["revision"], 1)
-        self.assertEqual(pushed[0]["program"]["scene"], "avatar_live")
+        # 舞台在 command 之前收到全量 state（先有租约同步，再有本次 revision）。
+        rev1 = [item for item in pushed if item["revision"] == 1]
+        self.assertTrue(rev1)
+        self.assertEqual(rev1[0]["program"]["scene"], "avatar_live")
         await ws.send_json({"type": "status", "data": {
             "sessionid": "sid-stage", "conn": "connected", "recording": False,
         }})

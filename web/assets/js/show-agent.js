@@ -257,6 +257,7 @@
     // 防止浏览器在后台把 rVFC 回调取消。
     document.addEventListener('visibilitychange', function () {
         if (st.viewer) sendViewerVisibility(st.ws);
+        else if (st.accepted) statusNow();
         if (document.hidden) return;
         try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
         syncBigscreenClock(true);
@@ -990,17 +991,23 @@
         }
         if (readConnState() !== 'connected' || !state.avatar?.sessionid || state.avatar.sessionid !== readSessionId())
             return false;
-        // A minimized Chrome tab can stop decoding/compositing frames while the
-        // RTC link, live video track, video element and audio clock all remain
-        // healthy; do not dead-end background meeting cues on frozen counters.
+        // A hidden/minimized browser tab throttles timers and compositor work,
+        // can freeze decoder frame counters, and an idle audio track's element
+        // clock may stop advancing. For a live meeting the durable facts are:
+        // this handler applied the committed revision, the lease is current,
+        // the bound RTC session is live, and the actual stage elements have
+        // attached, unpaused, unmuted audio/video. Paused or muted media still
+        // never acknowledges.
         const video = activeVideo();
-        const mediaLive = state.avatar?.desired === 'connected' && state.avatar?.conn === 'connected' &&
-            !state.avatar?.stalled && !!video && !video.paused && !video.ended &&
-            video.readyState >= 2 && video.videoWidth > 2 && video.videoHeight > 2 &&
+        const audio = observeStageAudio();
+        const videoLive = !!video && !video.paused && !video.ended &&
+            Number(video.readyState) >= 2 && Number(video.videoWidth) > 2 && Number(video.videoHeight) > 2 &&
             !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && track.enabled);
+        const audioLive = audio.ready && !audio.localMuted && !audio.viewer?.avatarOwnerMuted &&
+            !(audio.viewer?.owner === false && !audio.viewer?.override);
         const picture = !!deck || st.programScene === 'lower_third' ||
-            !!window.stageOpeningBackgroundVideo?.() || mediaLive;
-        return backgroundAudioAge(observeStageAudio(), state.revision) !== null && picture;
+            !!window.stageOpeningBackgroundVideo?.() || videoLive;
+        return audioLive && picture;
     }
 
     function reportOutput(ws, state, verify = null, rundown = false) {

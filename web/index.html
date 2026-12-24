@@ -3416,8 +3416,14 @@ async function syncAppliedVoice(sid, signal, seq = connectSeq) {
         const payload = await res.json();
         const sessions = (payload && payload.code === 0 && payload.data && payload.data.sessions) || [];
         const mine = sessions.find(item => item && item.sessionid === sid);
-        if (seq === connectSeq && !(signal && signal.aborted) && mine && mine.REF_FILE !== undefined)
-            appliedVoice = String(mine.REF_FILE || '');
+        if (seq === connectSeq && !(signal && signal.aborted) && mine && mine.REF_FILE !== undefined) {
+            const voice = String(mine.REF_FILE || '').trim();
+            // /api/admin/sessions masks this value with '***'. A masked value is
+            // NOT the session's voice: treating it as one made every refresh of
+            // a mid-meeting stage page believe programmeVoice had changed and
+            // rebuild/rebind the avatar session (dropping the live media link).
+            if (voice && !/^\*+$/.test(voice)) appliedVoice = voice;
+        }
     } catch (e) { /* 会话信息不可用时保留旧值 */ }
 }
 
@@ -4444,8 +4450,11 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         // 节目音色设置为空表示“用服务端默认/当前音色”，不是一次变更。
         // 旧逻辑把空串与会话实际音色的差异当成换声，每次重连都 new_session；
         // 服务端据此关闭旧节目、重建渲染会话（生产上就是 15s 一换 / 画面断）。
+        // Only rebuild when the actual session voice was known and differs.
+        // Unknown/masked values resume the live programme instead of churning
+        // the session mid-meeting; the server still reports the applied voice.
         const applyVoice = !resumeOnlySid && !!resumeSid && !!programmeVoice
-            && programmeVoice !== (appliedVoice || '');
+            && !!appliedVoice && !/^\*+$/.test(appliedVoice) && programmeVoice !== appliedVoice;
         if (applyVoice) {
             body.new_session = true;
             console.info('[index] programme voice changed: rebuilding session %s -> %s',
@@ -8380,7 +8389,7 @@ window.kunyuDirectorMonitor = (function () {
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222&director_monitor=20261224&idle_audio=20261224&hidden_media=20261225&stage_plan=20261225';
+    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222&director_monitor=20261224&idle_audio=20261224&hidden_media=20261225b&stage_plan=20261225';
     if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
     if (forced === '1') {
         load(show);

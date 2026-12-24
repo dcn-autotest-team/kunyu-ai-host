@@ -373,7 +373,7 @@ function loadAgent(overrides = {}) {
         clearBlockingOverlaysLocal, handleCommand, statusPayload, emitCaption, trackSubtitle,
         installCaptionObserverFallback, installCaptionHook, confirmStageClip, stopStageClip,
         stageAudioCommand, hookBigscreenToggle, syncHomeProgramSurface, syncBlackoutSurface,
-        reportOutput, stopLoops, startLoops,
+        reportOutput, backgroundCueReady, stopLoops, startLoops,
         setStageClip: value => { stageClip = value; },
         getStageClip: () => stageClip,
         getStageClipCaption: () => stageClipCaption,
@@ -685,6 +685,57 @@ test('#909-9 bigscreen enter, exit and fullscreenchange reconcile home program s
     overlay.style.display = 'flex';
     env.dom.document._fire('fullscreenchange', {});
     assert.equal(overlay.style.display, 'none', 'fullscreenchange reconciles');
+});
+
+// ─── live hidden background receipt: no timer/clock dependency ─
+test('live hidden rundown ACK uses applied state + live media without frame/audio clock progress', () => {
+    const env = loadAgent();
+    const audioTrack = {readyState: 'live', enabled: true, muted: true};
+    const videoTrack = {readyState: 'live', enabled: true, muted: false};
+    env.dom.audio.paused = false;
+    env.dom.audio.muted = false;
+    env.dom.audio.volume = 1;
+    env.dom.audio.readyState = 4;
+    env.dom.audio.currentTime = 10; // frozen: hidden tab/idle track must not block
+    env.dom.audio.srcObject = {getAudioTracks: () => [audioTrack]};
+    env.dom.video.paused = false;
+    env.dom.video.readyState = 4;
+    env.dom.video.videoWidth = 1280;
+    env.dom.video.videoHeight = 720;
+    env.dom.video.srcObject = {getVideoTracks: () => [videoTrack]};
+    env.sandbox.document.hidden = true;
+    env.sandbox.document.visibilityState = 'hidden';
+    env.sandbox.connState = 'connected';
+    env.sandbox.sessionid = 'sid-1';
+    env.sandbox.drivingState = 'live';
+    env.sandbox.__kunyuViewerAudio = {avatarOwnerMuted: false, owner: true, override: false, localMuted: false};
+    const state = snapshot({
+        revision: 8,
+        program: {scene: 'avatar_live', data: {rundown_id: 'run-1', cue_id: 'cue-2'}},
+        graphic: {preview: null, program: null},
+        meeting: {running: true, instance_id: 'inst-1'},
+        avatar: {desired: 'connected', conn: 'connected', sessionid: 'sid-1', stalled: false},
+        lease: {id: 'lease-1', control_run: 'run-1', expires_at: env.clock.now() + 60000},
+        stage: {online: true, applied_revision: 8, viewport: {visible: false}},
+        audio: {muted: false},
+    });
+    const ws = fakeControlWs(env);
+    ws.readyState = env.sandbox.WebSocket.OPEN;
+    env.agent.st.ws = ws;
+    env.agent.st.accepted = true;
+    env.agent.st.programScene = 'avatar_live';
+    env.agent.st.lastAppliedRevision = 8;
+    env.agent.st.state = state;
+    env.agent.setStageAudioLease(state.lease);
+    assert.equal(env.agent.backgroundCueReady(state), true, 'live hidden media with frozen clock is ready');
+    env.agent.reportOutput(ws, state, null, true);
+    const ack = ws.sent.find(m => m.type === 'rundown_applied' && m.revision === 8);
+    assert.ok(ack, 'rundown_applied is sent without waiting for a throttled timer');
+    env.dom.audio.paused = true;
+    assert.equal(env.agent.backgroundCueReady(state), false, 'paused audio must not acknowledge');
+    env.dom.audio.paused = false;
+    env.agent.setStageAudioLease({id: 'lease-old', control_run: 'run-1', expires_at: env.clock.now() + 60000});
+    assert.equal(env.agent.backgroundCueReady(state), false, 'stale lease must not acknowledge');
 });
 
 // ─── #909-10 Esc clear applied_revision ────────────────────────

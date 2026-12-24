@@ -1646,6 +1646,7 @@
     }catch(err){scriptNotice(err?.message||'浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
     const win=target.win;
     stageWindow=win;
+    if(rundownId&&target.plan===rundownId)heldAudience=target;
     if(phase==='idle'&&authority().writable)void prewarmLine('opening',playable()[0]?.content);
     recovery='';pending='';resetOpeningProbe();sync();
     try{win.focus?.();}catch(_){}
@@ -2332,6 +2333,10 @@
       return false;
     }
     stageWindow=target.win;
+    // The operator just opened/focused the stage window; make that exact
+    // window the proof target instead of keeping a closed/stale heldAudience
+    // that would turn the next "下一步" into another repair-only click.
+    if(rundownId&&target.plan===rundownId)heldAudience=target;
     try{target.win.focus?.();}catch(_){}
     clearTimeout(stageOpenTimer);
     stageOpenUntil=performance.now()+10000;

@@ -225,17 +225,19 @@
           if(mark.verified&&then-mark.verifiedAt<=5000&&frames>mark.frames0)backgroundProgress=true;
         }
       }else target.preMeeting=null;
-      // A minimized/background Chrome tab can suspend decoding: totalVideoFrames
-      // and receiver counters stop while the RTC connection, live tracks, video
-      // element and audio clock are all healthy. During a live meeting, prove the
-      // media link + audible clock instead of demanding hidden compositor frames;
-      // the picture resumes when the window returns to the foreground.
+      // A hidden/minimized browser tab throttles timers/compositing and can
+      // freeze decoder counters or an idle audio element's clock. During a live
+      // meeting, audio element readiness + a bound live RTC/media element are
+      // the durable proof; the picture resumes when the window returns to the
+      // foreground. Paused, muted or disconnected media still refuses above.
       const liveMedia=s.meeting?.running===true&&r.conn==='connected'&&
         r.video?.paused!==true&&Number(r.video?.ready_state)>=2&&
-        avatar.desired==='connected'&&avatar.conn==='connected'&&avatar.stalled!==true&&
+        Number(r.video?.width)>2&&Number(r.video?.height)>2&&
+        avatar.desired==='connected'&&avatar.conn==='connected'&&
         !!r.sessionid&&r.sessionid===avatar.sessionid&&
         !!picture?.srcObject?.getVideoTracks?.().some(t=>t.readyState==='live'&&t.enabled);
-      if(background&&!backgroundOK&&!backgroundProgress&&!(liveMedia&&audioProgress)){
+      const liveBackground=background&&liveMedia;
+      if(background&&!backgroundOK&&!backgroundProgress&&!liveBackground){
         const key=(r.sessionid||'')+'|'+(b?.receiver||'');
         if(target.waitingBackgroundKey!==key){
           target.waitingBackgroundKey=key;target.waitingBackgroundAt=then;
@@ -250,6 +252,7 @@
       if(!background&&!foregroundOK)return reject('尚未收到大屏的新画面，请检查播放。');
       target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
       if(!background)target.preMeeting=null;
+      if(liveBackground)return {ok:true,clock:c,doc,receiver:'',background,foreground:false,webrtc:true};
       if(!audioLive){target.clock=null;return {reason:'正在等待大屏声音恢复…',background,foreground:!background};}
       return audioProgress?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:'',background,foreground:!background,webrtc:true}:
         {reason:'正在等待大屏播放…',background,foreground:!background};
