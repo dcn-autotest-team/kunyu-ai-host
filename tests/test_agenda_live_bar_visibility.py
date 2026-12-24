@@ -1,12 +1,12 @@
-"""#925/#929: 议程页播控条按钮的 hidden 可见性、状态显隐与点击反馈。
+"""#927/#925: 议程页只做编辑/交接，播控条与接管播控入口已移除。
 
 覆盖：
-- 桌面（1440×900）与窄屏（390×844）下，未接播控时「交还播控」「更换主持人或音色」
-  必须真正隐藏（hidden + display:none + 0×0 + 不可聚焦），而不是被桌面 media rule 的
-  display:inline-flex 覆盖成可见死按钮；
-- 接管后「接管播控」消失、「交还播控」出现；取消/确认交还后状态与按钮同步；
-- 只有可编辑的本场节目单才挂载「更换主持人或音色」；彩排/正式播控态不显示；
-- 可见按钮可达（键盘可聚焦）、弹出确认框；隐藏/禁用按钮不产生任何静默命令。
+- 1440×900 与 390×844 下，`meeting-agenda.html`（含 `?rehearsal=1&remote=1`）不再渲染
+  agendaLive / agendaAudio 等播控或彩排控件，也不出现「接管播控 / 交还播控 /
+  开始正式主持 / 开始预览 / 一次播完」按钮；
+- 页面不发送 `/api/show/command`，不占用 Show Control 租约；
+- 可编辑的本场节目单才显示「更换主持人或音色」，无本场 rundown 时真正隐藏
+  （hidden + display:none + 0×0 + 不可聚焦），保留 #925 的 hidden 回归。
 """
 import json
 import threading
@@ -41,8 +41,7 @@ RECORD = {
 
 PROBE = r"""() => {
   const out = {};
-  for (const id of ['agendaLive', 'agendaLiveState', 'agendaLiveConnect',
-                    'agendaLiveRelease', 'agendaHostEdit']) {
+  for (const id of ['agendaHostEdit', 'agendaStatus']) {
     const e = document.getElementById(id);
     if (!e) { out[id] = null; continue; }
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
@@ -66,13 +65,20 @@ PROBE = r"""() => {
   return out;
 }"""
 
+REMOVED = (
+    '#agendaLive', '#agendaLiveState', '#agendaLiveConnect', '#agendaLiveRelease',
+    '#agendaLiveFrame', '#agendaAudio', '#agendaVoiceAudition', '#agendaAudioStatus',
+    '[data-a="start"]', '[data-a="auto"]', '[data-a="live"]', '[data-a="takeover"]',
+    '[data-a="continue"]', '[data-a="stopped"]', '[data-a="resume"]', '[data-a="finish"]',
+)
+
 
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
 
-class AgendaLiveBarVisibility(unittest.TestCase):
+class AgendaEditOnlyPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=WEB))
@@ -103,7 +109,7 @@ class AgendaLiveBarVisibility(unittest.TestCase):
             "meeting": {"running": False},
             "audio": {"muted": False},
         }
-        env = {"state": state, "actions": [], "dialogs": []}
+        env = {"state": state, "actions": [], "dialogs": [], "writes": []}
 
         def programme(route):
             route.fulfill(json={"code": 0, "data": {"voice": "v1", "default_voice": "v1"}})
@@ -141,25 +147,16 @@ class AgendaLiveBarVisibility(unittest.TestCase):
                                   "control_run": "run1",
                                   "expires_at": 9_000_000_000_000_000}
                 state["revision"] += 1
-                route.fulfill(json={"code": 0, "data": {
-                    "lease_id": "L1", "state": json.loads(json.dumps(state))}})
-                return
-            if action == "lease_release":
-                state["lease"] = None
-                state["revision"] += 1
-                route.fulfill(json={"code": 0, "data": {
-                    "state": json.loads(json.dumps(state))}})
-                return
             route.fulfill(json={"code": 0, "data": {"state": json.loads(json.dumps(state))}})
 
         def plan_route(route):
             if route.request.method == "GET":
                 route.fulfill(json={"plan": RECORD, "version": 1})
                 return
-            body = json.loads(route.request.post_data or '{}')
-            record = dict(RECORD, version=2, **body)
-            route.fulfill(json={"plan": record, "version": 2})
+            route.fulfill(json={"plan": RECORD, "version": 2})
 
+        p.on('request', lambda req: env["writes"].append((req.method, req.url))
+             if req.method not in ('GET', 'HEAD') else None)
         p.route('**/api/programme', programme)
         p.route('**/api/avatar', avatars)
         p.route('**/api/avatar/*/stage', lambda r: r.fulfill(status=404, body='no image'))
@@ -168,7 +165,7 @@ class AgendaLiveBarVisibility(unittest.TestCase):
         p.route('**/api/host/status', host_status)
         p.route('**/api/show/command', show_command)
         p.route('**/api/show/frame*', lambda r: r.fulfill(status=404, body='no frame'))
-        p.route('**/api/agenda/video', lambda r: r.fulfill(status=409, body='rehearsal only'))
+        p.route('**/api/agenda/video', lambda r: r.fulfill(status=409, body='edit only'))
         if with_plan:
             p.route('**/api/show/rehearsal-plan*', plan_route)
         else:
@@ -198,89 +195,55 @@ class AgendaLiveBarVisibility(unittest.TestCase):
         self.assertEqual(info[eid]['text'], text, info[eid])
         expect(p.locator('#' + eid)).to_be_visible()
 
-    def test_not_connected_hides_release_and_host_edit_at_desktop_and_mobile(self):
+    def test_live_bar_and_dead_controls_are_gone_without_takeover(self):
         for width, height in ((1440, 900), (390, 844)):
-            with self.subTest(viewport=(width, height)):
-                p, env = self._make_page(width, height)
-                p.goto(self.url + 'meeting-agenda.html')
-                expect(p.locator('#agendaLiveState')).to_have_text('未接播控')
-                info = p.evaluate(PROBE)
-                self.assertFalse(info['agendaLive']['hidden'])
-                self._assert_visible_button(p, info, 'agendaLiveConnect', '接管播控')
-                self.assertFalse(info['agendaLiveConnect']['disabled'])
-                self._assert_hidden_button(p, info, 'agendaLiveRelease')
-                self.assertTrue(info['agendaLiveRelease']['disabled'])
-                self._assert_hidden_button(p, info, 'agendaHostEdit')
-
-                # Hidden/disabled controls must not fire commands or open a dialog.
-                p.evaluate("""() => {
-                    document.getElementById('agendaLiveRelease').click();
-                    document.getElementById('agendaHostEdit').click();
-                }""")
-                p.wait_for_timeout(350)
-                self.assertEqual(env['actions'], [])
-                self.assertEqual(env['dialogs'], [])
-                self.assertEqual(p.locator('dialog[open]').count(), 0)
-                self.assertEqual(p.locator('#agendaLiveState').inner_text(), '未接播控')
-
-    def test_takeover_and_release_visibility_desktop_and_mobile(self):
-        for width, height in ((1440, 900), (390, 844)):
-            with self.subTest(viewport=(width, height)):
-                p, env = self._make_page(width, height)
-                p.goto(self.url + 'meeting-agenda.html?rehearsal=1&remote=1')
-                expect(p.locator('#agendaLiveState')).to_contain_text('未接管播控')
-                info = p.evaluate(PROBE)
-                self._assert_visible_button(p, info, 'agendaLiveConnect', '接管播控')
-                self.assertFalse(info['agendaLiveConnect']['disabled'])
-                self._assert_hidden_button(p, info, 'agendaLiveRelease')
-                self._assert_hidden_button(p, info, 'agendaHostEdit')
-
-                p.locator('#agendaLiveConnect').click()
-                box = p.get_by_role('dialog', name='接管本场播控？')
-                expect(box).to_be_visible()
-                box.get_by_role('button', name='接管播控', exact=True).click()
-                expect(p.locator('#agendaLiveState')).to_contain_text('已接管')
-                expect(p.locator('#agendaLiveConnect')).to_be_hidden()
-                expect(p.locator('#agendaLiveRelease')).to_be_visible()
-                info = p.evaluate(PROBE)
-                self._assert_hidden_button(p, info, 'agendaLiveConnect')
-                self.assertTrue(info['agendaLiveConnect']['disabled'])
-                self._assert_visible_button(p, info, 'agendaLiveRelease', '交还播控')
-                self.assertFalse(info['agendaLiveRelease']['disabled'])
-                self._assert_hidden_button(p, info, 'agendaHostEdit')
-                self.assertEqual(env['actions'], ['lease_acquire'])
-
-                # Clicking the now-hidden connect must not produce another command/dialog.
-                p.evaluate("() => document.getElementById('agendaLiveConnect').click()")
-                p.wait_for_timeout(300)
-                self.assertEqual(env['actions'], ['lease_acquire'])
-                self.assertEqual(p.locator('dialog[open]').count(), 0)
-
-                # Cancel release: focus returns to the trigger, lease stays held.
-                p.locator('#agendaLiveRelease').click()
-                release_box = p.get_by_role('dialog', name='交还播控？')
-                expect(release_box).to_be_visible()
-                release_box.get_by_role('button', name='取消').click()
-                expect(release_box).to_be_hidden()
-                expect(p.locator('#agendaLiveRelease')).to_be_focused()
-                self.assertEqual(env['actions'], ['lease_acquire'])
-                expect(p.locator('#agendaLiveState')).to_contain_text('已接管')
-
-                # Confirm release: connect returns, release disappears again.
-                p.locator('#agendaLiveRelease').click()
-                release_box = p.get_by_role('dialog', name='交还播控？')
-                release_box.get_by_role('button', name='交还播控').click()
-                expect(p.locator('#agendaLiveState')).to_contain_text('未接管播控')
-                expect(p.locator('#agendaLiveConnect')).to_be_visible()
-                expect(p.locator('#agendaLiveRelease')).to_be_hidden()
-                info = p.evaluate(PROBE)
-                self._assert_visible_button(p, info, 'agendaLiveConnect', '接管播控')
-                self.assertFalse(info['agendaLiveConnect']['disabled'])
-                self._assert_hidden_button(p, info, 'agendaLiveRelease')
-                self.assertEqual(env['actions'], ['lease_acquire', 'lease_release'])
+            for query in ('', '?rehearsal=1&remote=1'):
+                with self.subTest(viewport=(width, height), query=query):
+                    p, env = self._make_page(width, height)
+                    p.goto(self.url + 'meeting-agenda.html' + query)
+                    expect(p.locator('#meetingAgendaDesk [data-v=summary]')).to_contain_text('12 个环节')
+                    p.wait_for_timeout(300)
+                    for selector in REMOVED:
+                        expect(p.locator(selector)).to_have_count(0)
+                    info = p.evaluate(PROBE)
+                    self.assertIsNotNone(info['agendaHostEdit'])
+                    self.assertIsNotNone(info['agendaStatus'])
+                    self.assertFalse(info['agendaStatus']['hidden'])
+                    self.assertGreater(info['agendaStatus']['w'], 0)
+                    self.assertTrue(info['agendaStatus']['text'])
+                    self.assertTrue(
+                        '交给正式编导台' in info['agendaStatus']['text']
+                        or '尚未交接' in info['agendaStatus']['text'], info['agendaStatus'])
+                    labels = p.evaluate("""() => [...document.querySelectorAll('button')]
+                      .filter(b => {
+                        const r = b.getBoundingClientRect(), c = getComputedStyle(b);
+                        return r.width > 0 && r.height > 0 && c.display !== 'none' && c.visibility !== 'hidden';
+                      }).map(b => (b.innerText || '').trim())""")
+                    for gone in ('接管播控', '交还播控', '开始正式主持', '开始预览',
+                                 '一次播完（不逐项确认）', '试听音色'):
+                        self.assertNotIn(gone, labels)
+                    self.assertNotIn('彩排', p.evaluate('document.body.innerText'))
+                    # 即使 URL 带 rehearsal/remote，也不能占用租约或发送舞台指令。
+                    self.assertEqual(env['actions'], [])
+                    self.assertIsNone(env['state']['lease'])
+                    self.assertEqual([w for w in env['writes']
+                                      if '/api/show/command' in w[1]], [])
 
     def test_host_edit_only_visible_for_editable_rundown_and_opens_dialog(self):
-        # 可编辑的本场节目单：挂载并可用（桌面与窄屏均可见，键盘可聚焦）。
+        # 无本场 rundown：按钮必须真正隐藏（1440 与 390 一致，保留 #925 回归）。
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(view='no-plan', viewport=(width, height)):
+                p, env = self._make_page(width, height)
+                p.goto(self.url + 'meeting-agenda.html')
+                expect(p.locator('#meetingAgendaDesk [data-v=summary]')).to_contain_text('12 个环节')
+                info = p.evaluate(PROBE)
+                self._assert_hidden_button(p, info, 'agendaHostEdit')
+                p.evaluate("() => document.getElementById('agendaHostEdit').click()")
+                p.wait_for_timeout(200)
+                self.assertEqual(p.locator('#planHostChoice').count(), 0)
+                self.assertEqual(env['actions'], [])
+
+        # 可编辑的本场节目单：桌面与窄屏都可见、可聚焦，点击打开本场主持人弹窗。
         p, env = self._make_page(1440, 900, with_plan=True)
         p.goto(self.url + 'meeting-agenda.html')
         expect(p.locator('#meetingAgendaDesk [data-v=summary]')).to_contain_text('2 个环节')
@@ -304,16 +267,15 @@ class AgendaLiveBarVisibility(unittest.TestCase):
         expect(p.locator('#agendaHostEdit')).to_be_focused()
         self.assertEqual(env['actions'], [])
 
-        # 同一份 rundown 在正式播控（rehearsal=1&remote=1）下不可更换本场主持人。
+        # ?rehearsal=1&remote=1 不再是独立播控模式：仍按可编辑本场节目单展示同一入口。
         live_page, live_env = self._make_page(1440, 900, with_plan=True)
         live_page.goto(self.url + 'meeting-agenda.html?rehearsal=1&remote=1')
         expect(live_page.locator('#meetingAgendaDesk [data-v=summary]')).to_contain_text('2 个环节')
-        live_info = live_page.evaluate(PROBE)
-        self._assert_hidden_button(live_page, live_info, 'agendaHostEdit')
-        expect(live_page.locator('#agendaHostEdit')).to_be_hidden()
-        live_page.evaluate("() => document.getElementById('agendaHostEdit').click()")
-        live_page.wait_for_timeout(300)
-        self.assertEqual(live_page.locator('#planHostChoice').count(), 0)
+        expect(live_page.locator('#agendaHostEdit')).to_be_visible()
+        live_page.locator('#agendaHostEdit').click()
+        expect(live_page.locator('#planHostChoice')).to_be_visible()
+        live_page.keyboard.press('Escape')
+        expect(live_page.locator('#planHostChoice')).to_have_count(0)
         self.assertEqual(live_env['actions'], [])
 
 

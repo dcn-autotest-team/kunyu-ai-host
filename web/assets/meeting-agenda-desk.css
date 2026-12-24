@@ -94,4 +94,4 @@ html[data-theme="light"] .meeting-agenda .ma-listbox{box-shadow:0 1px 2px rgba(2
     .meeting-agenda [data-v=list] button { min-height: 44px; }
 }
 
-.ma-actions [hidden], .agenda-audio[hidden] { display: none !important; }
+.ma-actions [hidden] { display: none !important; }

@@ -71,7 +71,8 @@ class MeetingFlow(unittest.TestCase):
 
     def test_next_labels_match_the_line(self):
         page = self.open('kickoff.html')
-        expect(page.locator('.kt-flow-next')).to_contain_text('带去议程彩排')
+        expect(page.locator('.kt-flow-next')).to_contain_text('去编辑议程')
+        expect(page.locator('[data-step-key="agenda"] .kt-flow-label')).to_have_text('编辑议程')
         page = self.open('meeting-agenda.html')
         expect(page.locator('.kt-flow-next')).to_contain_text('交给正式编导台')
 
@@ -87,8 +88,72 @@ class MeetingFlow(unittest.TestCase):
         expect(page.locator('nav[data-meeting-flow] .kt-flow-next')).to_contain_text('交给正式编导台')
         expect(page.locator('nav[data-meeting-flow] .kt-flow-step[data-step-key="agenda"]')).to_have_attribute(
             'aria-current', 'step')
+        page.locator('nav[data-meeting-flow] .kt-flow-details').click()
         expect(page.locator('nav[data-meeting-flow] .kt-flow-step[data-step-key="kickoff"] .kt-flow-chip')).to_have_text(
             '已编排')
+        expect(page.locator('nav[data-meeting-flow] .kt-flow-step[data-step-key="agenda"] .kt-flow-chip')).to_have_text(
+            '待交接')
+
+    def test_agenda_step_handoff_state_persists_and_edit_resets(self):
+        page = self.open('kickoff.html')
+        page.locator('.kt-flow-next').click()
+        page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
+        page.wait_for_url(lambda url: 'meeting-agenda.html' in url and '#handoff' in url, timeout=10000)
+        expect(page.locator('[data-v=summary]')).to_contain_text('12 个环节')
+        nav = page.locator('nav[data-meeting-flow]')
+        nav.locator('.kt-flow-details').click()
+        expect(nav.locator('[data-step-key="agenda"] .kt-flow-chip')).to_have_text('待交接')
+        expect(nav.locator('[data-step-key="kickoff"] .kt-flow-chip')).to_have_text('已编排')
+
+        # 「交给正式编导台」后，第②步变为“已交接”，并在刷新/回到其他带流程条的页面时保持。
+        nav.locator('.kt-flow-next').click()
+        page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
+        page.wait_for_url(lambda url: 'console-next.html' in url, timeout=10000)
+        page.goto(self.url + 'minutes.html')
+        nav = page.locator('nav[data-meeting-flow]')
+        nav.locator('.kt-flow-details').click()
+        expect(nav.locator('[data-step-key="agenda"] .kt-flow-chip')).to_have_text('已交接')
+        expect(nav.locator('[data-step-key="kickoff"] .kt-flow-chip')).to_have_text('已编排')
+        page.reload()
+        nav = page.locator('nav[data-meeting-flow]')
+        nav.locator('.kt-flow-details').click()
+        expect(nav.locator('[data-step-key="agenda"] .kt-flow-chip')).to_have_text('已交接')
+
+        page.goto(self.url + 'meeting-agenda.html?from=console')
+        expect(page.locator('[data-v=summary]')).to_contain_text('12 个环节')
+        nav = page.locator('nav[data-meeting-flow]')
+        nav.locator('.kt-flow-details').click()
+        expect(nav.locator('[data-step-key="agenda"] .kt-flow-chip')).to_have_text('已交接')
+
+        # 交接后又在议程页改了节目单：旧的交接单不能继续冒充“已交接”。
+        page.locator('[data-a=editor]').click()
+        editor = page.locator('.ma-editor')
+        expect(editor).to_be_visible()
+        editor.locator('[data-v=name]').fill('正式开场（已改）')
+        editor.locator('[data-a=save]').click()
+        editor.locator('[data-a=close]').click()
+        expect(editor).to_be_hidden()
+        expect(nav.locator('[data-step-key="agenda"] .kt-flow-chip')).to_have_text('待交接')
+        self.assertIsNone(page.evaluate("localStorage.getItem('kunyu.meeting-flow.handoff.v1')"))
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('kunyu.meeting-flow.rehearsed.v1')"))
+
+    def test_agenda_page_has_no_takeover_or_rehearsal_controls(self):
+        page = self.open('meeting-agenda.html?rehearsal=1&remote=1')
+        expect(page.locator('[data-v=summary]')).to_contain_text('12 个环节')
+        for selector in ('#agendaLive', '#agendaLiveConnect', '#agendaLiveRelease',
+                         '#agendaLiveState', '#agendaLiveFrame', '#agendaAudio',
+                         '#agendaVoiceAudition', '#agendaAudioStatus',
+                         '[data-a=start]', '[data-a=auto]', '[data-a=live]',
+                         '[data-a=takeover]', '[data-a=continue]', '[data-a=stopped]',
+                         '[data-a=resume]', '[data-a=finish]'):
+            expect(page.locator(selector)).to_have_count(0)
+        labels = page.evaluate("""() => [...document.querySelectorAll('button')]
+          .filter(b => { const r = b.getBoundingClientRect(), c = getComputedStyle(b);
+            return r.width > 0 && r.height > 0 && c.display !== 'none' && c.visibility !== 'hidden'; })
+          .map(b => (b.innerText || '').trim())""")
+        for gone in ('接管播控', '交还播控', '开始正式主持', '开始预览', '一次播完（不逐项确认）'):
+            self.assertNotIn(gone, labels)
+        self.assertNotIn('彩排', page.evaluate('document.body.innerText'))
 
     def test_kickoff_direct_handoff_still_available(self):
         page = self.open('kickoff.html')

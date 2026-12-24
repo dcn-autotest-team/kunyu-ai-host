@@ -70,7 +70,7 @@
         /* 首页顶栏与发言记录抽屉 */
         .brand, #homeVoiceStart, .cd-close,
         /* 会议议程页 */
-        .agenda-page-top a, .agenda-live-btn, #agendaVoiceAudition,
+        .agenda-page-top a, .agenda-action-btn,
         /* 编导台 / 演播室工具条 */
         .quiet, .desk-open, #saveTemplate, #copyLastMeeting,
         .plain, .kt-flow-next, .skip, .source,
@@ -89,7 +89,7 @@
         .btn, .hist-btn, .hist-kind, .hist-back,
         .kon-launcher, .nav-trigger, .kt-tab, .tab,
         .brand, #homeVoiceStart, .cd-close,
-        .agenda-page-top a, .agenda-live-btn, #agendaVoiceAudition,
+        .agenda-page-top a, .agenda-action-btn,
         .quiet, .desk-open, #saveTemplate, #copyLastMeeting,
         .plain, .kt-flow-next, .skip, .source,
         .signal-toggle, .strip-play, .concept-btn,

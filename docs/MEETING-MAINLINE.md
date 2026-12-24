@@ -4,8 +4,8 @@
 
 | 步骤 | 页面 | 做什么 | 下一步 |
 |---|---|---|---|
-| ① 编排节目单 | `kickoff.html` | 模板、时长、串词、受控问答、播控演练 | 「带去议程彩排 →」写入运行单并跳到第②步 |
-| ② 议程彩排 | `meeting-agenda.html` | 按议程逐项走台，确认串词、音色与节奏；可接管正式播控直接真实播报，或只彩排后交接 | 「交给正式编导台 →」载入运行单，不自动开播；该页只有流程条这一个交接入口（2026-12-11 去重，页头不再放同名按钮） |
+| ① 编排节目单 | `kickoff.html` | 模板、时长、串词、受控问答、播控演练 | 「去编辑议程 →」写入运行单并跳到第②步 |
+| ② 编辑议程 | `meeting-agenda.html` | 编辑议程与串词，核对主持形象/音色；本页不接管播控、不播报 | 「交给正式编导台 →」载入运行单，不自动开播；该页只有流程条这一个交接入口（2026-12-11 去重，页头不再放同名按钮） |
 | ③ 接管播控 | `console.html` → `console-next.html?rehearsal=1&remote=1` | 接管 Show Control、上屏、播报、推进/结束 | 本页右侧「打开/聚焦舞台页」新标签打开 `index.html`（流程条已摘除），编导台保持接管 |
 | ④ 开会（大屏） | `index.html` | 观众大屏：数字人画面、字幕、投屏；点品牌进入大屏模式 | 舞台页右上角「会议纪要」入口（大屏模式在底部信息栏）新标签打开纪要页（本页不挂流程条） |
 | ⑤ 纪要 | `minutes.html` | 阅读、复制、导出本次纪要 | — |
@@ -22,44 +22,41 @@
 - ③ 播控、④ 大屏同时只能有一页，回退到这两步时按窗口名（`kunyu-flow-console` / `kunyu-flow-stage`）找回已经开着的标签页并聚焦，不再重开一页把正在播的画面顶掉。
 - 状态 chip 来自只读接口，刷新间隔 10 秒，页面切到后台暂停：
   - ① 已编排：本地存在交接单或存档。
-  - ② 已彩排 / 已交接 / 待彩排：独立议程页完成一轮彩排，或已从议程页交接。
+  - ② 待交接 / 已交接：有节目单、尚未从议程页交给正式编导台时显示“待交接”；完成交接且节目单未再修改时显示“已交接”；交接后再编辑议程会回到“待交接”。
   - ③ 接管中 / 在线 / 未连接：`/api/show/state` 的租约与舞台连接。
   - ④ 进行中 / 上场已结束 / 未开会：`/api/show/state` 的 `meeting.running` 或 `/api/host/status` 的 `running`。
   - ⑤ 有纪要 / 待生成：`last_minutes_path`。
-- 接口不可达时 chip 静默隐藏，流程条仍显示；不影响隔离彩排。
+- 接口不可达时 chip 静默隐藏，流程条仍显示；不影响议程编辑与交接。
 - 编导台 `console-next.html` 自 2026-12-11 起不挂流程条；顶部会议进度 `#directorPhaseClock` 改由本页每 10 秒自取 `api/host/status`，切后台暂停。
 - 大屏 `index.html` 自 2026-12-11 起不挂流程条（用户要求去掉）；页面只在 `<head>` 用一行脚本占窗口名 `kunyu-flow-stage`，编导台「打开/聚焦舞台页」与纪要页「上一步」仍能找回已开的标签页，不再重开一页。
 - 内嵌模式不重复显示：`meeting-agenda.html?embedded=1`、`kickoff.html?desk=1` 不挂流程条。
-- 同一事实只出现一次：议程页的「交给正式编导台」只由流程条「下一步」承载（`#agendaHandoff` 页头按钮已于 2026-12-11 删除）；播控模式只由播控条一行说明，`#agendaScope` 说明横幅已删除；节目来源只在形象卡 `#agendaProgrammeSource` 出现一次。
+- 同一事实只出现一次：议程页的「交给正式编导台」只由流程条「下一步」承载（`#agendaHandoff` 页头按钮已于 2026-12-11 删除）；议程页不显示播控条；节目来源只在形象卡 `#agendaProgrammeSource` 出现一次。
 
-## ② 页的正式播控（可选）
+## ② 页的编辑与交接（不接管播控）
 
-默认仍是隔离彩排；只有显式带 `?rehearsal=1&remote=1`（或本机 localhost）才启用真实写入。启用后页头出现「正式播控」状态条：
+第②步只做议程与串词编辑、主持形象/音色核对和交接：页面不再显示「接管播控 / 交还播控 / 开始预览 / 一次播完 / 开始正式主持」入口，也不持有 Show Control 租约。
 
-- 「接正式播控」= 接管 Show Control 租约，编导台自动变只读；租约单持有，不会两个页面同时写。
-- 「开始正式主持」只有在**已接管 + 大屏在线**时出现；按环节真实播报，播完自动进入下一项，非 `fixed` 环节停在「本环节结束，继续」。
-- 播报通道：会议在开（brain `discussing/closing`）走 `/api/host/speak`（台词进纪要）；否则数字人可见时走 `say_text`（保口型）；数字人被整屏资料/待机/黑场盖住时拒绝自动播报，避免无法确认播完。
-- 完成判据只看服务端「同一句」`speaking` 从 true 到 false；不按字数或时长估算。
-- 接入播控后节目形象位显示舞台实时帧（`/api/show/frame`），没有新帧时保留上一帧。
-- 未带参数时状态条只给「启用正式播控」入口，点击会带参数重载本页（运行单从 `last-handoff` 恢复）。
+- 「交给正式编导台 →」（流程条下一步）写入 `kunyu.console.agenda` 与 `kunyu.meeting-agenda.last-handoff`，载入 `console.html?agenda=loaded#meetingAgenda`；只载入运行单，不自动开播。
+- 需要上屏、播报、推进/结束时到第③步编导台接管播控；`?rehearsal=1&remote=1` 不再在议程页启用播控或租约。
+- 本页保留「编辑节目单」（环节/串词/时长/模板/导入导出）与「更换主持人或音色」（可编辑的本场节目单）；修改只写节目单，不上屏、不向会场出声。
 
 ## 交接键
 
 | 键 | 写入方 | 读取方 | 用途 |
 |---|---|---|---|
-| `kunyu.meeting-agenda.incoming` | kickoff「带去议程彩排」 | `meeting-agenda.html#handoff` | 一次性运行单 |
+| `kunyu.meeting-agenda.incoming` | kickoff「去编辑议程」 | `meeting-agenda.html#handoff` | 一次性运行单 |
 | `kunyu.meeting-agenda.last-handoff` | 议程页 | 本标签页刷新恢复 | 运行单副本 |
 | `kunyu.console.agenda` | 议程页 / kickoff 直达 | `console.html` 启动 | 载入运行单 |
-| `kunyu.meeting-flow.plan.v1` | 两个交接按钮 | 流程条 | `{source, at}`，显示“已编排/待彩排” |
-| `kunyu.meeting-flow.rehearsed.v1` | 议程页完成一轮彩排 | 流程条 | 显示“已彩排” |
+| `kunyu.meeting-flow.plan.v1` | 两个交接按钮 | 流程条 | `{source, at}`，显示“已编排” |
+| `kunyu.meeting-flow.handoff.v1` | 议程页「交给正式编导台」 | 流程条 | `{source, at, plan}`，与当前议程一致时显示“已交接”，否则“待交接” |
 
 ## 直达捷径
 
-`kickoff.html` 仍保留「交给正式编导台 →」直接载入编导台，供现场赶时间使用。流程条会如实显示第②步“待彩排”，不会假装已经彩排。
+`kickoff.html` 仍保留「仅载入编导台」直接载入编导台，供现场赶时间使用。流程条会如实显示第②步“待交接”，不会假装已经交接。
 
 ## 边界
 
-- ①② 默认是隔离彩排：不接正式舞台、不外发声音；只读取节目设置与只读状态。② 仅在显式启用正式播控并接管租约后才写真实节目，接管时编导台自动只读。
+- ①② 只编辑/交接：不接正式舞台、不外发声音、不持有 Show Control 租约；播控从第③步编导台开始。
 - 流程条不持有租约、不发送 `/api/show/command`，不写会议状态。
 - `index.html` 不挂流程条：观众大屏只有数字人画面、字幕与投屏；主线导航在普通首页的页头菜单，从编导台打开的舞台页用右上角「会议纪要」入口（大屏模式在底部信息栏）。
 - `host.html` 只作为主持控制页，不挂流程条；`minutes.html` 只增加流程条，不改纪要逻辑。
@@ -67,8 +64,7 @@
 ## 验证
 
 ```bash
-python3 -m unittest tests.test_meeting_flow -v   # 含上一步/回退恢复运行单
-python3 -m unittest tests.test_agenda_file_handoff tests.test_agenda_programme_sync tests.test_agenda_live_control tests.test_theme_static -v
+python3 -m unittest tests.test_meeting_flow tests.test_agenda_live_bar_visibility tests.test_agenda_file_handoff tests.test_docs_mainline_links -v
 node --test tests/test_meeting_agenda_runner.js tests/test_meeting_agenda_live.js
 ```
 
