@@ -386,6 +386,12 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_trace_id = None
         self._af_turn_id = None
         self._af_video_marked = False
+        # audio-only 缓存/兜底 20ms 帧直接交给 pacer 排程（2026-12-24）：
+        # 与视频渲染循环解耦，避免视频帧开销叠进音频 20ms 槽。
+        self._direct_audio_lock = Lock()
+        self._direct_audio_clock = None
+        self._direct_audio_steps = 0
+        self._direct_audio_gen = None
         # 近期分片「渲染墙钟 / 音频秒」指数平均；None = 还没有实测样本。
         self._render_supply_ratio = None
         if AUDIO_FIRST:
@@ -1048,6 +1054,7 @@ class RemoteMuseAvatar(BaseAvatar):
     def _render_audio_first_loop(self, quit_event):
         """Audio is pushed by the pacer; this loop drains paced video + marks."""
         _trace_next = time.perf_counter() + 1.0
+        deadline = None
         while not quit_event.is_set():
             if AV_TRACE and time.perf_counter() >= _trace_next:
                 _trace_next += 1.0
@@ -1074,7 +1081,7 @@ class RemoteMuseAvatar(BaseAvatar):
                 continue
             kind, payload, eventpoint, generation = item
             if kind == "audio":
-                # Cache player and any fallback chunk still use this path.
+                # Cache video clips and non-direct fallback chunks still use this path.
                 while self._current(generation):
                     with self._playback_lock:
                         if not self._current(generation):
@@ -1084,7 +1091,12 @@ class RemoteMuseAvatar(BaseAvatar):
                             self.record_audio_data(payload)
                             break
                     quit_event.wait(0.01)
-                quit_event.wait(0.02)
+                now = time.monotonic()
+                frame_sec = np.asarray(payload).size / self.sample_rate
+                if deadline is None or now - deadline >= frame_sec:
+                    deadline = now
+                deadline += frame_sec
+                quit_event.wait(max(0.0, deadline - now))
             elif kind == "video":
                 with self._playback_lock:
                     if self._current(generation):
@@ -1199,6 +1211,8 @@ class RemoteMuseAvatar(BaseAvatar):
             try:
                 samples, meta, generation, is_start, is_end, start_step, clock_evt = \
                     self._af_audio_queue.get(timeout=0.02)
+                meta = dict(meta)
+                direct_audio = bool(meta.pop("_af_direct_audio", False))
             except queue.Empty:
                 # 源音频欠载，且音轨里也没有余量时才计入“真实停顿”。
                 # 只看 target 是否过期会被正常 lookahead 误伤。
@@ -1233,10 +1247,14 @@ class RemoteMuseAvatar(BaseAvatar):
                 self._af_resync_drops = 0
                 # 首片已经 render 完成（或音频兜底）才会走到这里；decode lead
                 # 覆盖 MP4 解码/首帧入队。音频首帧不早于 t0，视频首帧也在 t0。
-                reserve = startup_reserve_sec(
-                    AUDIO_FIRST_STARTUP_RESERVE, AUDIO_FIRST_DECODE_LEAD,
-                    AUDIO_FIRST_LONG_DECODE_LEAD, meta,
-                    AUDIO_FIRST_LONG_KINDS, AUDIO_FIRST_LONG_MIN_CHARS)
+                # audio-only 缓存/兜底帧没有待渲染视频，不需要首帧保留。
+                if direct_audio:
+                    reserve = 0.0
+                else:
+                    reserve = startup_reserve_sec(
+                        AUDIO_FIRST_STARTUP_RESERVE, AUDIO_FIRST_DECODE_LEAD,
+                        AUDIO_FIRST_LONG_DECODE_LEAD, meta,
+                        AUDIO_FIRST_LONG_KINDS, AUDIO_FIRST_LONG_MIN_CHARS)
                 self._af_start_reserve = reserve
                 previous = self._af_playing_clock
                 self._af_t0 = max(time.perf_counter() + reserve,
@@ -1874,6 +1892,40 @@ class RemoteMuseAvatar(BaseAvatar):
         except Exception:
             logger.exception("[RemoteM150] mp4 decode failed")
             return False
+
+    def enqueue_audio_only_pcm(self, pcm, meta, generation):
+        """接收一帧 audio-only 20ms PCM（int16）；返回 False 表示已过期。
+
+        audio-first 下送入专用 pacer 按墙钟排程并预缓冲；关闭时保持旧队列。
+        """
+        if not self._current(generation):
+            return False
+        meta = dict(meta or {})
+        if not AUDIO_FIRST:
+            return self._queue_put(
+                self._frame_queue, ("audio", pcm, meta, generation), generation)
+        status = meta.pop("status", "")
+        is_start = status == "start"
+        is_end = status == "end"
+        samples = np.asarray(pcm, dtype=np.float32).reshape(-1) / 32768.0
+        if not samples.size:
+            return True
+        with self._direct_audio_lock:
+            if (is_start or self._direct_audio_clock is None
+                    or self._direct_audio_gen != generation):
+                self._direct_audio_clock = _SpeechClock()
+                self._direct_audio_steps = 0
+                self._direct_audio_gen = generation
+            clock = self._direct_audio_clock
+            steps = self._direct_audio_steps
+            meta["_af_direct_audio"] = True
+            self._af_audio_queue.put((
+                samples, meta, generation, is_start, is_end, steps, clock))
+            self._direct_audio_steps = steps + int(
+                -(-samples.size // self.chunk))
+            if is_end:
+                self._direct_audio_clock = None
+        return True
 
     def _feed_audio_only(self, samples, meta, is_end, generation=None, is_start=True):
         if generation is None:

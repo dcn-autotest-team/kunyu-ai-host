@@ -338,6 +338,7 @@ class CachedClipPlayer:
         steps = clip_steps(audio)
         padded = np.zeros(steps * CHUNK, dtype=np.float32)
         padded[:audio.size] = audio
+        enqueue_direct = getattr(avatar, "enqueue_audio_only_pcm", None)
         for step in range(steps):
             if not avatar._current(generation) or (
                     not fifo and not self._still_current(avatar, generation, seq)):
@@ -352,15 +353,23 @@ class CachedClipPlayer:
                 else:
                     ep["status"] = "end"
             pcm = (np.clip(seg, -1.0, 1.0) * 32767.0).astype(np.int16)
-            if not avatar._queue_put(
+            if callable(enqueue_direct):
+                if not enqueue_direct(pcm, ep, generation):
+                    return
+            elif not avatar._queue_put(
                     avatar._frame_queue, ("audio", pcm, ep, generation),
                     generation):
                 return
         if steps == 1:
-            if not avatar._queue_put(
+            ep = dict(meta, status="end")
+            if callable(enqueue_direct):
+                if not enqueue_direct(
+                        np.zeros(CHUNK, dtype=np.int16), ep, generation):
+                    return
+            elif not avatar._queue_put(
                     avatar._frame_queue,
                     ("audio", np.zeros(CHUNK, dtype=np.int16),
-                     dict(meta, status="end"), generation), generation):
+                     ep, generation), generation):
                 return
         avatar._queue_put(avatar._frame_queue,
                           ("sentence_end", None, None, generation),

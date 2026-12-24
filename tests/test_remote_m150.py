@@ -544,6 +544,74 @@ class AudioOnlyVideoContinuityTest(unittest.TestCase):
         self.assertIs(av._record_last_frame, frame)
 
 
+class AudioOnlyPacerPacingTest(unittest.TestCase):
+    """Cache/fallback audio-only PCM must use the pacer, not the render loop.
+
+    Regression (2026-12-24): CachedClipPlayer._run_audio_only pushed 20ms PCM
+    into _frame_queue; the audio-first loop then did ``wait(0.02)`` per frame in
+    the same thread as video/stall-frame work. Every extra millisecond added to
+    the 20ms slot, so WebRTC packets arrived late and skipped timestamps
+    (production: 3.68s clip consumed over 4.99s; choppy "一顿一顿" audio).
+    """
+
+    class _SlowVideoOutput(FakeOutput):
+        def push_video_frame(self, frame):
+            time.sleep(0.012)  # emulate 1080p VideoFrame/frame-tap work
+            return super().push_video_frame(frame)
+
+        def queue_depths(self):
+            return (0, len(self.video) % 3)
+
+    def test_audio_only_clip_paced_by_dedicated_pacer_despite_slow_video(self):
+        from avatars.fixed_cache_player import CachedClipPlayer
+
+        av = _make()
+        av.output = self._SlowVideoOutput()
+        av._idle_frame = np.zeros((8, 8, 3), dtype=np.uint8)
+        stop = threading.Event()
+        av._render_quit = stop
+        av._active_generation = 0
+        player = CachedClipPlayer.__new__(CachedClipPlayer)
+        audio = (np.sin(np.arange(16000) * 0.05) * 0.2).astype(np.float32)
+        meta = {"text": "长台词", "_display_text": "长台词", "kind": "advance",
+                "_remote_speech_id": 1}
+        with patch.object(rmod, "AUDIO_FIRST", True):
+            pacer = threading.Thread(target=av._af_pacer_loop, daemon=True)
+            loop = threading.Thread(
+                target=av._render_audio_first_loop, args=(stop,), daemon=True)
+            pacer.start()
+            loop.start()
+            feeder = threading.Thread(
+                target=player._run_audio_only,
+                args=(av, audio, meta, 0, 1, True), daemon=True)
+            feeder.start()
+            deadline = time.perf_counter() + 4.0
+            while time.perf_counter() < deadline:
+                statuses = [ep.get("status") for _, ep, _ in av.output.audio
+                            if ep.get("status")]
+                if statuses.count("start") == 1 and statuses.count("end") == 1:
+                    break
+                time.sleep(0.01)
+            stop.set()
+            pacer.join(1)
+            loop.join(1)
+            feeder.join(1)
+        frames = [(ep, at) for _, ep, at in av.output.audio]
+        self.assertEqual(len(frames), 50)
+        self.assertEqual(
+            [ep.get("status") for ep, _ in frames if ep.get("status")],
+            ["start", "end"])
+        times = [at for _, at in frames]
+        span = times[-1] - times[0]
+        # 1.0s audio with 0.25s pacer lookahead: ~50ms prefill + 0.74s tail.
+        # Old loop path took >1.0s (render-loop sleep + slow video work).
+        self.assertLess(span, 0.90, f"audio-only line paced too slowly: {span:.3f}s")
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        self.assertLess(max(gaps[15:]), 0.05,
+                        f"audio-only cadence gaps: {max(gaps[15:]):.3f}s")
+
+
+
 class FirstChunkRetryTest(unittest.TestCase):
     def _drain(self, av):
         items = []
