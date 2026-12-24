@@ -43,6 +43,38 @@ class BrainRulesTest(unittest.TestCase):
         self.assertIsNone(ADDRESS.match("小泰山的历史"))
         self.assertIsNone(HANDOFF.fullmatch("交给小泰山"))
 
+    def test_kunyu_homophone_wake_words_reach_answer_branch(self):
+        from host.brain import ADDRESS, HOST_NAMES
+        from utils.presenter_identity import KUNYU_WAKE_ALIASES
+
+        class InlineWorker:
+            def submit(self, fn):
+                fn()
+
+        for alias in ("困宇", "困雨", "困语", "昆雨", "坤雨", "坤语", "鲲雨",
+                      "昆宇", "会雨", "慧宇", "鲲语", "小泰"):
+            with self.subTest(alias=alias):
+                self.assertIn(alias, HOST_NAMES)
+                utterance = alias + "，请问联调验收定在什么时候？"
+                self.assertIsNotNone(ADDRESS.match(utterance))
+                brain = self._brain()
+                brain.speak = lambda text, kind="host", **kwargs: brain.spoken.append((kind, text))
+                brain._make_answer = lambda question: ("联调验收定在周三下午三点。", [])
+                with patch("host.brain.ANSWER_WORKER", InlineWorker()):
+                    brain.on_final(utterance)
+                self.assertEqual(brain.spoken, [("answer", "联调验收定在周三下午三点。")])
+
+        for alias in ("困宇", "困雨", "困语", "昆雨", "坤雨", "坤语", "鲲雨"):
+            self.assertIn(alias, KUNYU_WAKE_ALIASES)
+
+        # Homophone aliases must stay whole-token wake words: ordinary speech
+        # containing 困/雨/昆/宇 (or a longer word) must not wake the host.
+        for utterance in ("我有点困了，雨也下得挺大。", "困雨伞放在门口。",
+                          "困宇公司还没回复。", "昆玉河边的风很大。",
+                          "小泰山的历史"):
+            with self.subTest(utterance=utterance):
+                self.assertIsNone(ADDRESS.match(utterance))
+
     def test_plain_speech_does_not_reset_prompt_count(self):
         brain = self._brain()
         brain.prompt_count = 2

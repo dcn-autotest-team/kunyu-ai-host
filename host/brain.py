@@ -21,7 +21,8 @@ from urllib3.exceptions import InsecureRequestWarning
 
 from host import llm_pool
 from host.closing_lines import closing_line
-from utils.presenter_identity import PRESENTER_ALIASES, PRESENTER_NAME
+from utils.presenter_identity import (KUNYU_WAKE_ALIASES, PRESENTER_ALIASES,
+                                      PRESENTER_NAME, WAKE_WORD_FOLLOWERS)
 from host import vocab
 from utils.logger import logger
 from utils import trace
@@ -89,12 +90,12 @@ DEFAULT_AGENDA = [
     {"title": "收尾", "minutes": 2},
 ]
 
-HOST_NAMES = (*PRESENTER_ALIASES, "昆宇", "坤宇", "鲲宇", "昆语", "会雨", "慧语", "汇语",
-              "惠宇", "慧宇", "小鲲", "小克", "小氪", "小客", "小柯", "晓克", "主持人")
+HOST_NAMES = (*PRESENTER_ALIASES, *KUNYU_WAKE_ALIASES,
+              "小鲲", "小克", "小氪", "小客", "小柯", "晓克", "主持人")
 
 # 口令按独立分句识别；讨论中提到“下一项”或“散会”仍属于会议内容。
 ADDRESS = re.compile(r"^(?:好[的]?|那么|那个)?[，,、 ]*(?:" + "|".join(HOST_NAMES) +
-                     r")(?=[，,、：: ]|你|请|现在|今天|还剩|帮|能不能|怎么|介绍|总结|为什么|目前|麻烦|$)")
+                     r")(?=[，,、：: ]|" + "|".join(WAKE_WORD_FOLLOWERS) + r"|$)")
 COMMAND_PREFIX = r"(?:(?:好[的]?|然后|那么|那|我们|咱们|请你|请|现在|就)[、，, ]*)*"
 ADVANCE_COMMAND = re.compile(COMMAND_PREFIX + r"(?:进入|转到|切到|开始)?(?:下一项|下一个议题)(?:吧|了)?")
 CLOSE_COMMAND = re.compile(COMMAND_PREFIX + r"(?:散会|结束会议|今天就到这里)(?:吧|了)?")

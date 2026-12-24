@@ -8,6 +8,7 @@ switch backends with HOST_ASR_BACKEND.
 import io
 import os
 import queue
+import re
 import threading
 import time
 import wave
@@ -17,6 +18,7 @@ import requests
 
 from host import vocab
 from utils.logger import logger
+from utils.presenter_identity import KUNYU_WAKE_ALIASES, WAKE_WORD_FOLLOWERS
 
 ASR_URL = os.getenv("HOST_ASR_URL", "http://127.0.0.1:18800").rstrip("/")
 SAMPLE_RATE = 16000
@@ -47,15 +49,22 @@ def _smart_turn_enabled() -> bool:
     return value not in _SMART_TURN_OFF
 
 
-# SenseVoice frequently writes the host name as a kun-yu homophone. Keep the
-# transcript readable and make the brain's wake-word match deterministic.
-_NAME_FIXES = ("昆宇", "坤宇", "鲲宇", "昆语", "会雨", "慧语", "汇语", "惠宇", "慧宇")
+# SenseVoice / Qwen3-ASR frequently write the host name as a kun-yu homophone.
+# Keep the transcript readable and make the brain's wake-word match deterministic.
+_NAME_FIXES = KUNYU_WAKE_ALIASES
+# Whole-token replacement only: never turn a longer word (e.g. 困雨伞) into the
+# host name. A wake-word follower (e.g. 困雨请问) still normalizes, matching the
+# follower set used by host/brain.py ADDRESS.
+_NAME_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(map(re.escape, _NAME_FIXES)) + r")"
+    r"(?=$|[^\w]|" + "|".join(map(re.escape, WAKE_WORD_FOLLOWERS)) + r")"
+)
 
 
 def _fix_name(text: str) -> str:
-    for wrong in _NAME_FIXES:
-        text = text.replace(wrong, "鲲语")
-    return text
+    if not text:
+        return text
+    return _NAME_RE.sub("鲲语", text)
 
 
 def _norm_with_map(text: str):
