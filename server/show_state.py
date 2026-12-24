@@ -10,7 +10,8 @@
 - 默认 ``meeting_host/show/state.json``，环境变量 ``SHOW_STATE_PATH`` 覆盖；
   传 ``state_path=""`` 可关闭（供快速单元测试）。
 - 每次成功改变控制面的命令后原子写入（同目录临时文件 + fsync + os.replace）；
-  重启恢复 revision/program/prev 栈/preview/audio/captions/display/avatar.desired。
+  重启恢复 revision/program/prev 栈/preview/audio/captions 显示模式/display/avatar.desired；
+  live 最近字幕（captions.recent）属于具体会议场次，不跨进程恢复。
 - 租约**不**持久化：进程重启后必须重新 lease_acquire。
 - 幂等结果目前只在内存中保留（最多 MAX_RESULTS 条）。重启后同一
   command_id 会被当作新命令执行一次，这是已知边界，不影响 revision/节目恢复。
@@ -49,6 +50,8 @@ MAX_LEASE_TTL_SEC = 300.0
 MAX_PREV = 20
 MAX_CAPTIONS = 80
 MAX_RECENT_CAPTIONS = 40
+# 跨场屏障后仍用于拒绝上一场迟到译文/重发的有限墓碑。
+MAX_RETIRED_CAPTIONS = 160
 MAX_RESULTS = 512
 MAX_AUDIT_MEM = 500
 MAX_FRAME_BYTES = 512 * 1024
@@ -146,6 +149,8 @@ PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
 })
 MUTATING_ACTIONS = PUBLIC_ACTIONS - LEASE_ACTIONS - EFFECT_ACTIONS
 ALLOWED_ACTIONS = PUBLIC_ACTIONS | INTERNAL_ACTIONS
+# 已提交但回执未返回的播控指令：允许同租约、同场次的直接后继急停覆盖。
+PENDING_CUT_ACTIONS = frozenset({"take", "graphic_take", "graphic_clear", "avatar_start"})
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RUNDOWN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -576,6 +581,16 @@ def _text(value: Any, limit: int = 2000) -> str:
     return str(value).strip()[:limit]
 
 
+_SHARE_URL_RE = re.compile(r"^(?:https?://|/(?![/\\]))", re.IGNORECASE)
+
+
+def _safe_share_url(value: Any) -> Optional[str]:
+    text = _text(value, 1000)
+    if not text:
+        return None
+    return text if _SHARE_URL_RE.match(text) else None
+
+
 def _as_bool(value: Any) -> Optional[bool]:
     if isinstance(value, bool):
         return value
@@ -729,7 +744,9 @@ class ShowState:
         self.stage_mode_provider: Optional[Callable[[Dict[str, Any]], str]] = None
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._result_fingerprints: Dict[str, tuple] = {}
         self._inflight: Dict[str, asyncio.Future] = {}
+        self._inflight_fingerprints: Dict[str, tuple] = {}
         self._audit_mem: Deque[Dict[str, Any]] = deque(maxlen=MAX_AUDIT_MEM)
 
         self._init_defaults()
@@ -754,10 +771,14 @@ class ShowState:
         self._preview: Dict[str, Any] = {"scene": "avatar_live", "data": {}}
         self._captions: Dict[str, Any] = {"visible": True, "mode": "all"}
         self._recent_captions: List[Dict[str, Any]] = []
+        # live 字幕归属的场次作用域（instance:…/program:…）；仅内存。
+        self._caption_scope: Optional[str] = None
+        self._retired_captions: Deque[Dict[str, Any]] = deque(maxlen=MAX_RETIRED_CAPTIONS)
         self._audio: Dict[str, Any] = {"muted": False}
         # Confirmed projection is process/session scoped. Proposals are private to one primary.
         self._presenter_attempt = 0
         self._pending_host_cut = None  # Only during an atomic TAKE's primary-output wait.
+        self._pending_output_cuts: Dict[str, Dict[str, Any]] = {}
         self._presenter_owner = None
         self._presenter_boundary_dirty = False
         self._display: Dict[str, Any] = {"bigscreen": False}
@@ -876,12 +897,10 @@ class ShowState:
                 mode = str(caps.get("mode") or "")
                 if mode in CAPTION_MODES:
                     self._captions["mode"] = mode
-                recent = caps.get("recent")
-                if isinstance(recent, list):
-                    self._recent_captions = [
-                        dict(item) for item in recent[-MAX_CAPTIONS:]
-                        if isinstance(item, dict) and item.get("text")
-                    ]
+                # 字幕 recent 只属于产生它的那一场 live 会话；进程重启后
+                # 没有可信场次凭据，不能把 state.json 里的上一场字幕重新
+                # 当成当前快照发给舞台/新观众。历史发言以纪要/归档为准。
+                self._recent_captions = []
 
             audio = raw.get("audio")
             if isinstance(audio, dict):
@@ -1561,11 +1580,61 @@ class ShowState:
             self._stage_last_seen_ms = now
             self._updated_at = now
 
+    # 一场会议已结束/被取消的终态：live 字幕随该边界退役。
+    _MEETING_CLOSED_STATES = frozenset({"closed", "ended", "failed", "cancelled"})
+    _MEETING_LIVE_STATES = frozenset({"starting", "live", "discussing", "closing"})
+
+    @staticmethod
+    def _caption_scope_for(instance_id: Any, program_session_id: Any) -> Optional[str]:
+        instance = _text(instance_id, 300)
+        if instance:
+            return "instance:" + instance
+        program = _text(program_session_id, 300)
+        if program:
+            return "program:" + program
+        return None
+
+    def _clear_live_captions_locked(self) -> bool:
+        """只收 ShowState 的 live 最近字幕；不动审计、纪要或归档。
+
+        清掉的条目只留有限内存墓碑，用来拒绝上一场迟到的译文/同时间戳
+        重发；墓碑不进入 snapshot，也不落盘。调用方需持有 self._lock。
+        """
+        if not self._recent_captions:
+            return False
+        for item in self._recent_captions[-MAX_RECENT_CAPTIONS:]:
+            self._retired_captions.append(copy.deepcopy(item))
+        self._recent_captions.clear()
+        return True
+
     def update_meeting(self, data: Any, now_ms: Optional[int] = None) -> None:
         if not isinstance(data, dict):
             return
         now = int(now_ms if now_ms is not None else self._clock())
+        captions_changed = False
         with self._lock:
+            incoming_instance = (_text(data.get("instance_id"), 300)
+                                 if "instance_id" in data else "")
+            incoming_state = (_text(data.get("state"), 300)
+                              if "state" in data else "")
+            incoming_running = _as_bool(data.get("running")) if "running" in data else None
+            current_instance = _text(self._meeting.get("instance_id"), 300)
+            current_state = _text(self._meeting.get("state"), 300)
+            current_live = (self._meeting.get("running") is True
+                            or current_state in self._MEETING_LIVE_STATES)
+            terminal_in = (incoming_state in self._MEETING_CLOSED_STATES
+                           or (incoming_running is False and "state" not in data
+                               and self._meeting.get("running") is True))
+            incoming_started = (_as_int(data.get("started_at"))
+                                if "started_at" in data else None)
+            current_started = _as_int(self._meeting.get("started_at"))
+            older_started = bool(incoming_started is not None and current_started is not None
+                                 and incoming_started < current_started)
+            # 迟到的旧会议收盘/心跳不能覆盖当前已开始的会议，更不能清掉它的字幕。
+            if (incoming_instance and current_instance
+                    and incoming_instance != current_instance
+                    and current_live and (terminal_in or older_started)):
+                return
             for key in ("running", "state", "phase", "item_title", "remaining_sec",
                         "instance_id", "event_id", "program_session_id",
                         "started_at", "starts_at", "ended_at", "title", "share_url"):
@@ -1578,15 +1647,32 @@ class ShowState:
                 elif key in ("remaining_sec", "started_at", "starts_at", "ended_at"):
                     self._meeting[key] = _as_int(data.get(key))
                 elif key == "share_url":
-                    self._meeting[key] = _text(data.get(key), 1000) or None
+                    self._meeting[key] = _safe_share_url(data.get(key))
                 else:
                     self._meeting[key] = _text(data.get(key), 300) or None
+            old_scope = self._caption_scope
+            new_scope = self._caption_scope_for(self._meeting.get("instance_id"),
+                                                self._meeting.get("program_session_id"))
+            state_now = _text(self._meeting.get("state"), 300)
+            if state_now in self._MEETING_CLOSED_STATES:
+                if self._clear_live_captions_locked():
+                    captions_changed = True
+                self._caption_scope = None
+            elif new_scope and new_scope != old_scope:
+                # 新的会议实例/节目场次：上一场 live recent 不跨场。
+                if self._clear_live_captions_locked():
+                    captions_changed = True
+                self._caption_scope = new_scope
             self._updated_at = now
+        if captions_changed:
+            self.save_state()
 
-    def reset_after_meeting(self, now_ms: Optional[int] = None) -> bool:
+    def reset_after_meeting(self, now_ms: Optional[int] = None, *,
+                            meeting_instance: Optional[str] = None) -> bool:
         """会议收尾后把节目与图形层退回待机，上一场内容不跨场留存。
 
-        名牌（lower_third）/现场问答卡和屏幕资料都是本场会议的内容。留在
+        名牌（lower_third）/现场问答卡、屏幕资料和 live 最近字幕都是本场会议
+        的内容（字幕只清 ShowState 快照，不动审计/纪要/归档）。留在
         ShowState 里的话，舞台页刷新、换场或新观众加入都会从同一份 state
         恢复它们：2026-12-10 现场在会议收尾后刷新大屏，仍看到上一场的
         “联调验收…”资料和“正式开场”名牌。安全画面（holding/emergency_line/
@@ -1594,15 +1680,23 @@ class ShowState:
         也不清，避免误删下一场已准备好的待播内容。
         """
         now = int(now_ms if now_ms is not None else self._clock())
+        expected_instance = _text(meeting_instance, 300) if meeting_instance is not None else ""
         with self._lock:
+            # 旧场 watcher 的迟到清场不能作用到已开始的下一场。
+            current_instance = _text(self._meeting.get("instance_id"), 300)
+            if expected_instance and current_instance and expected_instance != current_instance:
+                return False
             initial_revision = self._revision
             self._control_run_stamp()
             pending_fanout = self._presenter_boundary_dirty
             self._presenter_boundary_dirty = False
             changed = False
+            if self._clear_live_captions_locked():
+                changed = True
+                self._caption_scope = None
             if not self._control_boundary_seen:
                 self._control_run = uuid.uuid4().hex
-                changed = self._display.pop("presenter", None) is not None
+                changed = (self._display.pop("presenter", None) is not None) or changed
                 self._presenter_owner = None
             # If a prior status/read observed the transition, the old choice is already gone.
             # A confirmed choice made inside the new meeting must survive the delayed old watcher.
@@ -1638,12 +1732,13 @@ class ShowState:
         text = _text(data.get("text"), 1200)
         if not text:
             return False
-        stamp = _as_int(data.get("t"))
-        if stamp is None:
-            stamp = int(now_ms if now_ms is not None else self._clock())
+        raw_stamp = _as_int(data.get("t"))
+        stamp = raw_stamp if raw_stamp is not None else int(
+            now_ms if now_ms is not None else self._clock())
+        speaker = caption_speaker(_text(data.get("speaker"), 40))
         item = {
             "t": stamp,
-            "speaker": caption_speaker(_text(data.get("speaker"), 40)),
+            "speaker": speaker,
             "text": text,
             "final": bool(data.get("final", True)),
         }
@@ -1665,20 +1760,56 @@ class ShowState:
                  "translation": _text(row.get("translation"), 64) or ""}
                 for row in terms[:16] if isinstance(row, dict)
             ]
+        explicit_instance = (_text(data.get("meeting_instance"), 300)
+                             or _text(data.get("instance_id"), 300))
+        explicit_program = _text(data.get("program_session_id"), 300)
+        is_translation_patch = bool(
+            "translation" in extra or "lang" in extra
+            or "translation_unavailable" in data)
         with self._lock:
-            last = self._recent_captions[-1] if self._recent_captions else None
-            if (last and last.get("text") == item["text"]
-                    and last.get("speaker") == item["speaker"]
-                    and abs(int(last.get("t") or 0) - stamp) < 5000):
-                last["t"] = stamp
-                last["final"] = item["final"]
-                last.update(extra)
-            else:
+            # 明确携带旧场实例/场次归属的迟到字幕直接拒绝；不带归属的旧 JS
+            # 仍按当前场接收（无凭据时无法反推归属，是已知上游边界）。
+            if explicit_instance or explicit_program:
+                current_instance = _text(self._meeting.get("instance_id"), 300)
+                current_program = _text(self._meeting.get("program_session_id"), 300)
+                scope_instance = ""
+                if self._caption_scope and self._caption_scope.startswith("instance:"):
+                    scope_instance = self._caption_scope.split(":", 1)[1]
+                if explicit_instance and not (
+                        (current_instance and explicit_instance == current_instance)
+                        or (not current_instance and explicit_instance == scope_instance)):
+                    return False
+                if explicit_program and not (
+                        (current_program and explicit_program == current_program)
+                        or (not current_program and explicit_program == scope_instance)):
+                    return False
+            # 先找当前场已有基础句（译文/降级补丁可能与它合并，而不是追加）。
+            match = None
+            for prior in reversed(self._recent_captions):
+                if (prior.get("text") == item["text"]
+                        and prior.get("speaker") == item["speaker"]
+                        and abs(int(prior.get("t") or 0) - stamp) < 5000):
+                    match = prior
+                    break
+            if match is None:
+                # 场上刚清掉的字幕只留墓碑：拒绝上一场同一时间戳的重发和
+                # 迟到译文，避免它们借当前场重新进入 recent。
+                for retired in reversed(self._retired_captions):
+                    if (retired.get("text") == item["text"]
+                            and retired.get("speaker") == item["speaker"]
+                            and (is_translation_patch
+                                 or (raw_stamp is not None
+                                     and abs(int(retired.get("t") or 0) - stamp) < 1000))):
+                        return False
                 item.update(extra)
                 self._recent_captions.append(item)
                 if len(self._recent_captions) > MAX_CAPTIONS:
                     del self._recent_captions[:len(self._recent_captions) - MAX_CAPTIONS]
-        return True
+                return True
+            match["t"] = stamp
+            match["final"] = item["final"]
+            match.update(extra)
+            return True
 
     def recent_captions(self, limit: int = 40) -> List[Dict[str, Any]]:
         limit = max(1, min(int(limit), MAX_CAPTIONS))
@@ -1961,11 +2092,14 @@ class ShowState:
         return int(self._clock())
 
     # ─── 命令执行 ────────────────────────────────────────────────────
-    def _remember(self, command_id: str, result: Dict[str, Any]) -> None:
+    def _remember(self, command_id: str, result: Dict[str, Any],
+                  fingerprint: tuple) -> None:
         with self._lock:
             self._results[command_id] = copy.deepcopy(result)
+            self._result_fingerprints[command_id] = fingerprint
             while len(self._results) > MAX_RESULTS:
-                self._results.popitem(last=False)
+                evicted, _ = self._results.popitem(last=False)
+                self._result_fingerprints.pop(evicted, None)
 
     def _duplicate_result(self, command_id: str) -> Dict[str, Any]:
         with self._lock:
@@ -1977,7 +2111,8 @@ class ShowState:
                       deliver: Any = None,
                       executor: Optional[Callable[[str, Dict[str, Any]], Any]] = None,
                       now_ms: Optional[int] = None,
-                      internal: bool = False) -> Dict[str, Any]:
+                      internal: bool = False,
+                      prepare: Optional[Callable[[Dict[str, Any], str], Any]] = None) -> Dict[str, Any]:
         """执行一条控制面命令；返回契约中的 data 对象。
 
         - duplicate / 并发同 command_id：直接返回首次结果（duplicate=true）；
@@ -1996,14 +2131,49 @@ class ShowState:
                                    400, "invalid")
         action = _text(payload.get("action"), 40)
         actor = _text(payload.get("actor"), 80) or "anonymous"
+        lease_id = _text(payload.get("lease_id"), 128)
+        request_digest = _text(payload.get("request_digest"), 128)
+        fingerprint = (action, actor, lease_id, bool(internal), request_digest)
 
+        if action in INTERNAL_ACTIONS and not internal:
+            error = ShowCommandError("不支持的动作：%s" % action, 400, "invalid")
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=error))
+            raise error
+        with self._lock:
+            muted = bool(self._audio["muted"])
+        if action == "say_text" and muted:
+            error = ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=error))
+            raise error
+
+        duplicate_error = None
+        inflight_error = None
+        duplicate_result = None
+        inflight = None
         with self._lock:
             if command_id in self._results:
-                duplicate_result = self._duplicate_result(command_id)
-                inflight = None
+                if self._result_fingerprints.get(command_id) != fingerprint:
+                    duplicate_error = ShowCommandError("command_id 已用于其它请求",
+                                                       409, "command_id_reused")
+                else:
+                    duplicate_result = self._duplicate_result(command_id)
             else:
-                duplicate_result = None
                 inflight = self._inflight.get(command_id)
+                if (inflight is not None
+                        and self._inflight_fingerprints.get(command_id) != fingerprint):
+                    inflight_error = ShowCommandError("command_id 已用于其它请求",
+                                                      409, "command_id_reused")
+                    inflight = None
+        if duplicate_error is not None:
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=duplicate_error))
+            raise duplicate_error
+        if inflight_error is not None:
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=inflight_error))
+            raise inflight_error
         if duplicate_result is not None:
             result = duplicate_result
             if action == "presenter_set":
@@ -2012,7 +2182,9 @@ class ShowState:
                                            "ok", duplicate=True, result=result))
             return result
         if inflight is not None:
-            result = await inflight
+            # Cancelling a waiter must not cancel the shared in-flight result;
+            # shield it so the primary set_result cannot raise InvalidStateError.
+            result = await asyncio.shield(inflight)
             result = copy.deepcopy(result)
             result["duplicate"] = True
             if action == "presenter_set":
@@ -2025,11 +2197,14 @@ class ShowState:
         fut: asyncio.Future = loop.create_future()
         with self._lock:
             self._inflight[command_id] = fut
+            self._inflight_fingerprints[command_id] = fingerprint
         try:
             result = await self._execute_new(payload, command_id, action, actor,
-                                             deliver, executor, now, internal)
-            self._remember(command_id, result)
-            fut.set_result(result)
+                                             deliver, executor, now, internal,
+                                             prepare)
+            self._remember(command_id, result, fingerprint)
+            if not fut.done():
+                fut.set_result(result)
             return result
         except BaseException as exc:
             if not fut.done():
@@ -2040,6 +2215,8 @@ class ShowState:
             with self._lock:
                 if self._inflight.get(command_id) is fut:
                     self._inflight.pop(command_id, None)
+                    self._inflight_fingerprints.pop(command_id, None)
+                self._pending_output_cuts.pop(command_id, None)
 
     @staticmethod
     def _consume_future(fut: asyncio.Future) -> None:
@@ -2095,10 +2272,12 @@ class ShowState:
     async def _execute_new(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
-                           internal: bool) -> Dict[str, Any]:
+                           internal: bool,
+                           prepare: Optional[Callable] = None) -> Dict[str, Any]:
         try:
             result = await self._run_command(payload, command_id, action, actor,
-                                             deliver, executor, now, internal)
+                                             deliver, executor, now, internal,
+                                             prepare)
         except ShowCommandError as exc:
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=exc))
@@ -2107,10 +2286,43 @@ class ShowState:
                                        "ok", result=result))
         return result
 
+    def _safety_after_allowed(self, after: Dict[str, Any], expected: int,
+                              actor: str, lease_id: str, deliver: Any) -> bool:
+        """Only the same in-flight output command in this lease/meeting may be preempted."""
+        with self._lock:
+            if self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver):
+                return True
+            command_id = after.get("command_id")
+            if not isinstance(command_id, str):
+                return False
+            pending = self._pending_output_cuts.get(command_id)
+            if not pending or pending.get("action") not in PENDING_CUT_ACTIONS:
+                return False
+            future = self._inflight.get(command_id)
+            if future is None or future.done() or future.cancelled():
+                return False
+            if pending.get("deliver") is not deliver:
+                return False
+            if pending.get("actor") != actor or pending.get("lease_id") != lease_id:
+                return False
+            if pending.get("meeting") != self._host_meeting_stamp():
+                return False
+            # Calling _control_run_stamp may rotate/bump on a live-host boundary;
+            # compare revision again after it so a stale crossing cannot rebase.
+            if pending.get("control_run") != self._control_run_stamp():
+                return False
+            if not (pending.get("expected") == expected
+                    and pending.get("revision") == after.get("revision") == self._revision
+                    and self._revision == expected + 1):
+                return False
+            pending["preempted"] = True
+            return True
+
     async def _run_command(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
-                           internal: bool) -> Dict[str, Any]:
+                           internal: bool,
+                           prepare: Optional[Callable] = None) -> Dict[str, Any]:
         if not action:
             raise ShowCommandError("action is required", 400, "invalid")
         if action not in ALLOWED_ACTIONS or (action in INTERNAL_ACTIONS and not internal):
@@ -2124,16 +2336,10 @@ class ShowState:
         lease_id = _text(payload.get("lease_id"), 128)
         is_lease_action = action in LEASE_ACTIONS
         expected = None
-        mutated = False
-        effect_result: Optional[Dict[str, Any]] = None
-        extra: Dict[str, Any] = {}
-        effect_request = None
-        presenter_request = None
-        revoke_lane_before_effect = False
 
         # All synchronous reads/writes are serialized with worker-thread
         # snapshots (e.g. deck deletion's reference check). Never await while
-        # holding this RLock; async effects and delivery happen below.
+        # holding this RLock; prepare/effects/delivery happen below.
         with self._lock:
             if action in ("lease_renew", "lease_release"):
                 lease = self.active_lease(now)
@@ -2155,13 +2361,14 @@ class ShowState:
                                            403, "lease_required",
                                            data={"revision": self._revision,
                                                  "state": self.snapshot(now)})
-                # A safety gesture can arrive after its own TAKE committed but before
-                # its primary receipt. No other operation can name a second revision.
+                # A safety gesture can arrive after its own output command committed
+                # but before its receipt returned. No other operation can name a
+                # second revision, and only that same command can be superseded.
                 cut = action == "panic" and not args or action == "program_set" and args == {"scene": "blackout"}
                 after = payload.get("safety_after")
                 if (cut and expected + 1 == self._revision and isinstance(after, dict)
                         and type(after.get("revision")) is int and after["revision"] == self._revision
-                        and self._pending_host_cut and self._pending_host_cut(after, actor, lease_id, deliver)):
+                        and self._safety_after_allowed(after, expected, actor, lease_id, deliver)):
                     expected = after["revision"]
                 if expected != self._revision:
                     raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
@@ -2169,6 +2376,21 @@ class ShowState:
                                            data={"revision": self._revision,
                                                  "state": self.snapshot(now)})
 
+        if prepare is not None:
+            # Runs only for a new command that passed idempotency, lease and
+            # revision checks (e.g. resolve deck metadata before preview).
+            prepared = prepare(payload, action)
+            if asyncio.iscoroutine(prepared) or isinstance(prepared, asyncio.Future):
+                await prepared
+
+        mutated = False
+        effect_result: Optional[Dict[str, Any]] = None
+        extra: Dict[str, Any] = {}
+        effect_request = None
+        presenter_request = None
+        revoke_lane_before_effect = False
+
+        with self._lock:
             if action == "lease_acquire":
                 ttl = self._lease_ttl(args.get("ttl_sec"))
                 current = self.active_lease(now)
@@ -2353,16 +2575,22 @@ class ShowState:
                 mode_present = "mode" in args
                 if not visible_present and not mode_present:
                     raise ShowCommandError("captions_set 需要 visible 或 mode", 400, "invalid")
+                # Validate every field before writing either: a rejected command
+                # must leave the whole snapshot and revision untouched.
+                visible = None
                 if visible_present:
                     visible = _as_bool(args.get("visible"))
                     if visible is None:
                         raise ShowCommandError("visible 必须是布尔值", 400, "invalid")
-                    self._captions["visible"] = visible
+                mode = None
                 if mode_present:
                     mode = _text(args.get("mode"), 20)
                     if mode not in CAPTION_MODES:
                         raise ShowCommandError("mode 必须是 all/host_only/off",
                                                400, "invalid")
+                if visible_present:
+                    self._captions["visible"] = visible
+                if mode_present:
                     self._captions["mode"] = mode
                 self._bump(now)
                 mutated = True
@@ -2519,11 +2747,13 @@ class ShowState:
                 mutated = True
 
             elif action == "captions_clear":
-                self._recent_captions.clear()
+                self._clear_live_captions_locked()
                 self._bump(now)
                 mutated = True
 
             elif action == "say_text":
+                if self._audio["muted"]:
+                    raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
                 raw_text = args.get("text")
                 text = _text(raw_text, MAX_TEXT + 1)
                 if not text:
@@ -2573,6 +2803,12 @@ class ShowState:
                 self._cue_epoch += 1
         if invalidate_lane and lane is not None:
             lane.revoke()
+        if action == "panic" and executor is not None:
+            # Safety must not depend on the avatar helper: best effort only.
+            try:
+                await self._invoke_effect(executor, "panic", {})
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] panic speech flush failed", exc_info=True)
 
         if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
             await lane.sync_lease()
@@ -2586,6 +2822,19 @@ class ShowState:
         snapshot = self.snapshot(now)
         online = self._deliver_online(deliver)
         degraded = False
+        if (mutated and action in PENDING_CUT_ACTIONS
+                and snapshot["revision"] == expected + 1):
+            with self._lock:
+                self._pending_output_cuts[command_id] = {
+                    "action": action,
+                    "actor": actor,
+                    "lease_id": lease_id,
+                    "expected": expected,
+                    "revision": snapshot["revision"],
+                    "meeting": self._host_meeting_stamp(),
+                    "control_run": self._control_run_stamp(),
+                    "deliver": deliver,
+                }
         if mutated:
             action_is_stage = action in STAGE_ACTIONS
             # The bridge also fans out state to read-only audience screens;
@@ -2684,6 +2933,23 @@ class ShowState:
             for key, value in effect_result.items():
                 if key not in _RESERVED_RESULT_KEYS:
                     extra[key] = value
+
+        with self._lock:
+            pending_cut = self._pending_output_cuts.get(command_id)
+            preempted = bool(pending_cut and pending_cut.get("preempted"))
+        if preempted:
+            # A safety gesture superseded this output receipt; never let a late
+            # TAKE/clear receipt report success or publish its stale snapshot.
+            degraded = True
+            ack_meta = {
+                "stage_online": bool(ack_meta.get("stage_online", online)),
+                "delivered": False,
+                "acked": False,
+                "effect_ms": ack_meta.get("effect_ms"),
+                "error": "已被安全操作取代",
+            }
+            extra.pop("stage_result", None)
+            snapshot = self.snapshot(now)
 
         result: Dict[str, Any] = {
             "revision": snapshot["revision"],

@@ -47,6 +47,8 @@ class Faults:
         self.prewarm_gate = ''
         self.ai_gate = False
         self.save_gate = False
+        self.save_mode = ''
+        self.save_rival = '服务器另一编导版本'
         self.interrupt_gate = False
         self.state_mutator = None
         self._events = {}
@@ -88,9 +90,23 @@ def install_faults(app, backend, faults):
                     or body.get('rundown_id') != backend.rundown_id
                     or body.get('expected_version') != backend.plan_version):
                 return web.json_response({'code': 'meeting_changed', 'message': '版本已变更'}, status=409)
+            if faults.save_mode == 'conflict':
+                rival = json.loads(json.dumps(backend.plans[backend.rundown_id]['plan']))
+                rival['cues'][1]['content'] = faults.save_rival
+                backend.plan_version += 1
+                backend.plans[backend.rundown_id]['plan'] = rival
+                backend.plans[backend.rundown_id]['version'] = backend.plan_version
+                faults.save_mode = ''
+                return web.json_response({'code': 'changed', 'message': '会议或节目单已变更，请刷新后再保存。'}, status=409)
+            if faults.save_mode == 'timeout':
+                faults.save_mode = ''
+                return web.json_response({'code': 'unavailable', 'message': '保存服务暂不可用'}, status=504)
             backend.plan_version += 1
             backend.plans[backend.rundown_id]['plan'] = body['plan']
             backend.plans[backend.rundown_id]['version'] = backend.plan_version
+            if faults.save_mode == 'commit_then_timeout':
+                faults.save_mode = ''
+                return web.json_response({'code': 'gateway_timeout', 'message': '保存响应丢失'}, status=504)
             return web.json_response({'code': 0, 'data': {
                 'status': 'live', 'meeting_key': backend.meeting_key, 'version': backend.plan_version,
                 'rundown_id': backend.rundown_id, 'plan': body['plan'],
@@ -235,6 +251,109 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '保存中取消的台词')
         self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
         self.assertEqual(errors, [])
+
+    async def test_prepare_save_preserves_conflict_draft_and_offers_recovery(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.save_mode = 'conflict'
+        result = await page.evaluate('''async () => {
+          const api = window.KunyuDirectorMeetingReturn;
+          api.edit();
+          cues[1].content = '本页冲突定稿';
+          const saved = await api.accepted();
+          const ready = await api.prepareSave();
+          return {
+            saved, ready,
+            local: cues[1].content,
+            status: document.getElementById('meetingPlanStatus').textContent,
+            discardVisible: !!document.getElementById('discardMeetingPlan')?.getClientRects().length,
+            exportVisible: !!document.getElementById('exportMeetingPlanDraft')?.getClientRects().length,
+          };
+        }''')
+        self.assertFalse(result['saved'])
+        self.assertFalse(result['ready'], 'conflicting draft must not be silently discarded')
+        self.assertEqual(result['local'], '本页冲突定稿')
+        self.assertTrue(result['discardVisible'])
+        self.assertTrue(result['exportVisible'])
+        self.assertIn('核对', result['status'])
+        await expect(page.locator('#list')).to_contain_text('本页冲突定稿', timeout=2500)
+        await expect(page.locator('#list')).not_to_contain_text('服务器另一编导版本')
+        await expect(page.locator('#saveMeetingPlan')).to_be_disabled()
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '服务器另一编导版本')
+        async with page.expect_download() as pending:
+            await page.locator('#exportMeetingPlanDraft').click()
+        download = await pending.value
+        self.assertEqual(download.suggested_filename, '本机节目单草稿.json')
+        await page.locator('#discardMeetingPlan').click()
+        await expect(page.locator('dialog[open]')).to_contain_text('放弃本地修改')
+        await page.locator('dialog[open] [data-a=yes]').click()
+        await expect(page.locator('#list')).to_contain_text('服务器另一编导版本', timeout=6000)
+        self.assertEqual(await page.evaluate("cues[1].content"), '服务器另一编导版本')
+        await expect(page.locator('#discardMeetingPlan')).to_be_hidden()
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_prepare_save_keeps_unconfirmed_draft_and_confirms_exact_lost_ack(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.save_mode = 'timeout'
+        result = await page.evaluate('''async () => {
+          const api = window.KunyuDirectorMeetingReturn;
+          api.edit();
+          cues[1].content = '未确认本地定稿';
+          const saved = await api.accepted();
+          const ready = await api.prepareSave();
+          return {
+            saved, ready, local: cues[1].content,
+            discardVisible: !!document.getElementById('discardMeetingPlan')?.getClientRects().length,
+          };
+        }''')
+        self.assertFalse(result['saved'])
+        self.assertFalse(result['ready'])
+        self.assertEqual(result['local'], '未确认本地定稿')
+        self.assertTrue(result['discardVisible'])
+        self.assertEqual(self.backend.plan_version, 2)
+        await expect(page.locator('#list')).to_contain_text('未确认本地定稿', timeout=2500)
+        # A lost acknowledgement that did land must be reconciled without a second PUT.
+        await page.reload()
+        await expect(page.locator('#directorGuide')).to_be_visible()
+        await page.evaluate('''async () => {
+          if (!window.KunyuDirectorMeetingReturn?.initialSettled)
+            await new Promise(done => document.addEventListener('kunyu:meeting-session-ready', done, {once:true}));
+          await window.KunyuDirectorMeetingReturn.refresh();
+          if (!KunyuRehearsal.status().writable) await KunyuRehearsal.acquire();
+        }''')
+        await page.wait_for_function('KunyuRehearsal.status().writable === true')
+        self.faults.save_mode = 'commit_then_timeout'
+        reconciled = await page.evaluate('''async () => {
+          const api = window.KunyuDirectorMeetingReturn;
+          api.edit();
+          cues[1].content = '响应丢失但已落库';
+          const saved = await api.accepted();
+          const ready = await api.prepareSave();
+          return {saved, ready, local: cues[1].content};
+        }''')
+        self.assertFalse(reconciled['saved'])
+        self.assertTrue(reconciled['ready'])
+        self.assertEqual(reconciled['local'], '响应丢失但已落库')
+        self.assertEqual(self.backend.plan_version, 3)
+        self.assertEqual(sum(1 for body in self.faults.saves if body['plan']['cues'][1]['content'] == '响应丢失但已落库'), 1)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_confirm_next_prep_does_not_end_meeting_after_progress_moves_to_last(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        self.backend.current = len(self.backend.agenda) - 1
+        self.backend.rev += 1
+        await page.evaluate("edit('总结与闭幕','fixed','cue:cue-3','总结与闭幕串词')")
+        await page.evaluate('agendaBoard.refresh()')
+        await expect(page.locator('#guideNextDialog')).to_be_visible()
+        await page.locator('#guideNextConfirm').click()
+        await expect(page.locator('dialog[open]')).to_have_count(0, timeout=3000)
+        await expect(page.locator('#guideStatus')).to_contain_text('环节已变化，请核对后再操作。')
+        self.assertEqual(self.backend.end_posts, [])
+        self.assertEqual(self.backend.current, len(self.backend.agenda) - 1)
+        self.assertEqual(errors, [])
+        await ctx.close()
 
     async def test_confirm_wait_for_slow_prewarm_is_bounded(self):
         ctx, page, errors = await self.open_live()

@@ -185,7 +185,8 @@ class OldStageSocketTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_replaced_stage_socket_audio_is_not_broadcast(self):
         ws = await self._connect_stage()
-        monitor = await self.client.ws_connect("/api/show/monitor")
+        monitor = await self.client.ws_connect(
+            "/api/show/monitor", headers=STAGE_WS_HEADERS)
         self._websockets.append(monitor)
         real_stage_ws = self._replace_primary()
         try:

@@ -25,6 +25,22 @@ SRC_SR = 24000   # Qwen TTS 只支持 24kHz 输出
 DST_SR = 16000   # 项目标准采样率
 
 
+class _PendingReply:
+    """一次 append_text/commit 的独立等待状态（绑定连接代次与回复 ID）。"""
+
+    def __init__(self, connection_gen, reply_seq):
+        self.event = threading.Event()
+        self.connection_gen = connection_gen
+        self.reply_seq = reply_seq
+        self.response_id = None
+        self.status = None   # done / error / closed / timeout
+
+    def fail(self, status):
+        if self.status is None:
+            self.status = status
+            self.event.set()
+
+
 @register("tts", "qwentts")
 class QwenTTS(BaseTTS):
     """
@@ -58,62 +74,201 @@ class QwenTTS(BaseTTS):
 
         # ---------- 内部状态 ----------
         self._remainder = np.array([], dtype=np.float32)  # 上次重采样后不足一 chunk 的 16kHz 样本
-        self._response_event = threading.Event()
         self._first_chunk = True          # 当前合成的一句话里的第一个音频包
         self._current_text = ''
         self._current_textevent = {}
 
-        # ---------- 回调类 ----------
+        # 连接代次 + 单句等待隔离：旧连接 on_close / 旧 response.done 不能唤醒新等待。
+        self._lock = threading.RLock()
+        self._connection_gen = 0
+        self._connection_closed = False
+        self._reply_seq = 0
+        self._pending_reply = None
+        self._seen_response_ids = set()
+        self._completed_response_ids = set()
+        self._tts_client = None
+        self._callback = None
+        self.response_timeout = float(getattr(opt, 'qwen_tts_timeout', 60.0))
+
+        # ---------- 建立唯一连接 ----------
+        self._connect(self.voice)
+
+    # ========================== 连接生命周期 ==========================
+
+    def _make_callback(self, connection_gen):
         tts_ref = self
 
         class _Callback(QwenTtsRealtimeCallback):
             def on_open(self) -> None:
-                logger.info("QwenTTS WebSocket 连接已建立")
+                if tts_ref._is_current_connection(connection_gen):
+                    logger.info("QwenTTS WebSocket 连接已建立")
 
             def on_close(self, close_status_code, close_msg) -> None:
-                logger.info(f"QwenTTS WebSocket 关闭: code={close_status_code}, msg={close_msg}")
-                tts_ref._response_event.set()
+                tts_ref._handle_connection_closed(
+                    connection_gen, close_status_code, close_msg)
 
             def on_event(self, response: dict) -> None:
                 try:
-                    event_type = response.get('type', '')
-
-                    if event_type == 'session.created':
-                        logger.info(f"QwenTTS session: {response.get('session', {}).get('id', '')}")
-
-                    elif event_type == 'response.audio.delta':
-                        audio_b64 = response.get('delta', '')
-                        if audio_b64:
-                            pcm_data = base64.b64decode(audio_b64)
-                            tts_ref._on_audio_data(pcm_data)
-
-                    elif event_type == 'response.done':
-                        logger.info("QwenTTS response done")
-                        tts_ref._flush_remainder()
-                        tts_ref._response_event.set()
-
-                    elif event_type == 'error':
-                        logger.error(f"QwenTTS 错误: {response}")
-                        tts_ref._response_event.set()
-
+                    tts_ref._handle_event(connection_gen, response)
                 except Exception as e:
                     logger.exception(f"QwenTTS 回调处理异常: {e}")
 
-        # ---------- 建立唯一连接 ----------
-        self._callback = _Callback()
-        self._tts_client = QwenTtsRealtime(
+        return _Callback()
+
+    def _is_current_connection(self, connection_gen):
+        with self._lock:
+            return connection_gen == self._connection_gen
+
+    def _connect(self, voice):
+        """建立新连接代次；旧连接回调在代次递增后全部失效。"""
+        with self._lock:
+            old_client = self._tts_client
+            self._connection_gen += 1
+            connection_gen = self._connection_gen
+            self._tts_client = None
+            self._connection_closed = False
+
+        if old_client is not None:
+            try:
+                old_client.close()
+            except Exception:
+                logger.exception("QwenTTS 关闭旧连接失败")
+
+        callback = self._make_callback(connection_gen)
+        client = QwenTtsRealtime(
             model=self.model,
-            callback=self._callback,
+            callback=callback,
             url=self.ws_url,
         )
-        self._tts_client.connect()
-        self._tts_client.update_session(
-            voice=self.voice,
-            response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS 只支持 24kHz 输出
-            sample_rate=16000,
-            mode='commit',
-        )
-        logger.info(f"QwenTTS 初始化完成: model={self.model}, voice={self.voice}")
+        try:
+            client.connect()
+            client.update_session(
+                voice=voice,
+                response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS 只支持 24kHz 输出
+                sample_rate=16000,
+                mode='commit',
+            )
+        except Exception:
+            try:
+                client.close()
+            except Exception:
+                pass
+            raise
+
+        with self._lock:
+            stale = connection_gen != self._connection_gen
+            if not stale:
+                self._tts_client = client
+                self._callback = callback
+                self.voice = voice
+        if stale:
+            try:
+                client.close()
+            except Exception:
+                pass
+            return
+        logger.info(f"QwenTTS 初始化完成: model={self.model}, voice={voice}")
+
+    def _handle_connection_closed(self, connection_gen, close_status_code, close_msg):
+        with self._lock:
+            if connection_gen != self._connection_gen:
+                logger.info(
+                    f"QwenTTS 忽略旧连接关闭: gen={connection_gen}, "
+                    f"current={self._connection_gen}, code={close_status_code}")
+                return
+            logger.info(f"QwenTTS WebSocket 关闭: code={close_status_code}, msg={close_msg}")
+            self._connection_closed = True
+            pending = self._pending_reply
+            if pending is not None and pending.connection_gen == connection_gen:
+                pending.fail('closed')
+
+    @staticmethod
+    def _extract_response_id(response: dict):
+        response_id = response.get('response_id')
+        if response_id:
+            return response_id
+        nested = response.get('response')
+        if isinstance(nested, dict):
+            return nested.get('id') or nested.get('response_id')
+        return None
+
+    def _claim_event_locked(self, pending, response_id):
+        """判断事件是否属于当前等待的回复；必要时绑定首个回复 ID。"""
+        if pending is None or pending.status is not None:
+            return False
+        if pending.connection_gen != self._connection_gen:
+            return False
+        if response_id:
+            if pending.response_id is None:
+                if (response_id in self._seen_response_ids
+                        or response_id in self._completed_response_ids):
+                    return False
+                pending.response_id = response_id
+                self._seen_response_ids.add(response_id)
+            elif response_id != pending.response_id:
+                return False
+        return True
+
+    def _handle_event(self, connection_gen, response: dict):
+        event_type = response.get('type', '')
+        response_id = self._extract_response_id(response)
+        action = None
+        with self._lock:
+            if connection_gen != self._connection_gen:
+                logger.debug(
+                    f"QwenTTS 忽略旧连接事件: gen={connection_gen}, "
+                    f"current={self._connection_gen}, type={event_type}")
+                return
+            pending = self._pending_reply
+
+            if event_type == 'session.created':
+                logger.info(f"QwenTTS session: {response.get('session', {}).get('id', '')}")
+                return
+
+            if event_type == 'response.created':
+                if response_id:
+                    self._seen_response_ids.add(response_id)
+                    if (pending is not None and pending.status is None
+                            and pending.response_id is None):
+                        pending.response_id = response_id
+                return
+
+            if event_type == 'response.audio.delta':
+                if not self._claim_event_locked(pending, response_id):
+                    return
+                audio_b64 = response.get('delta', '')
+                if audio_b64:
+                    action = ('audio', base64.b64decode(audio_b64))
+
+            elif event_type == 'response.done':
+                if not self._claim_event_locked(pending, response_id):
+                    return
+                if response_id:
+                    self._seen_response_ids.add(response_id)
+                    self._completed_response_ids.add(response_id)
+                logger.info("QwenTTS response done")
+                pending.status = 'done'
+                action = ('done', pending)
+
+            elif event_type == 'error':
+                logger.error(f"QwenTTS 错误: {response}")
+                if pending is not None:
+                    if (response_id and pending.response_id
+                            and response_id != pending.response_id):
+                        return
+                    pending.fail('error')
+                return
+
+        if action is None:
+            return
+        if action[0] == 'audio':
+            self._on_audio_data(action[1])
+        else:
+            pending = action[1]
+            self._flush_remainder()
+            with self._lock:
+                if pending.status == 'done':
+                    pending.event.set()
 
     # ========================== 核心方法 ==========================
 
@@ -121,39 +276,60 @@ class QwenTTS(BaseTTS):
         text, textevent = msg
         t_start = time.perf_counter()
 
-        ref_file = textevent.get('tts', {}).get('ref_file',self.voice)
-
-        # 重置状态
-        self._remainder = np.array([], dtype=np.float32)
-        self._first_chunk = True
-        self._current_text = text
-        self._current_textevent = textevent
-        self._response_event.clear()
+        ref_file = textevent.get('tts', {}).get('ref_file', self.voice)
+        pending = None
 
         try:
-            #logger.info(f"QwenTTS 发送文本: {text[:80]}...")
-            if ref_file != self.voice:
-                logger.info(f'ref_file:{ref_file},self.voice:{self.voice}')
-                self.voice=ref_file
-                self._tts_client.close()
-                self._tts_client.connect()
-                self._tts_client.update_session(
-                    voice=self.voice,
-                    response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS 只支持 24kHz 输出
-                    sample_rate=16000,
-                    mode='commit',
-                )
-            self._tts_client.append_text(text)
-            self._tts_client.commit()
+            with self._lock:
+                need_connect = (ref_file != self.voice
+                                or self._tts_client is None
+                                or self._connection_closed)
+            if need_connect:
+                if ref_file != self.voice:
+                    logger.info(f'ref_file:{ref_file},self.voice:{self.voice}')
+                self._connect(ref_file)
 
-            # 等待 response.done（音频在回调中流式处理）
-            self._response_event.wait(timeout=60)
+            # 重置状态，并为这一句创建独立等待对象（必须在新连接建立之后）
+            with self._lock:
+                self._remainder = np.array([], dtype=np.float32)
+                self._first_chunk = True
+                self._current_text = text
+                self._current_textevent = textevent
+                self._reply_seq += 1
+                pending = _PendingReply(self._connection_gen, self._reply_seq)
+                self._pending_reply = pending
+                client = self._tts_client
+
+            if client is None:
+                raise ConnectionError("QwenTTS 连接未建立")
+
+            client.append_text(text)
+            client.commit()
+
+            # 等待当前连接的当前回复 response.done（音频在回调中流式处理）
+            completed = pending.event.wait(timeout=self.response_timeout)
+            with self._lock:
+                status = pending.status
+                if self._pending_reply is pending:
+                    self._pending_reply = None
+
+            if not completed or status != 'done':
+                logger.warning(
+                    f"QwenTTS 合成未完成: status={status or 'timeout'}, "
+                    f"timeout={self.response_timeout}s")
+                return False
 
             t_end = time.perf_counter()
             logger.info(f"QwenTTS 合成完成，耗时: {t_end - t_start:.2f}s")
+            return True
 
         except Exception as e:
+            if pending is not None:
+                with self._lock:
+                    if self._pending_reply is pending:
+                        self._pending_reply = None
             logger.exception(f"QwenTTS txt_to_audio 异常: {e}")
+            return False
 
     # ========================== 流式音频处理（回调中调用）==========================
 
@@ -215,5 +391,18 @@ class QwenTTS(BaseTTS):
         self.parent.put_audio_frame(np.zeros(self.chunk, np.float32), eventpoint)
 
     def stop_tts(self):
-        self._tts_client.close()
+        with self._lock:
+            self._connection_gen += 1
+            client = self._tts_client
+            self._tts_client = None
+            self._connection_closed = True
+            pending = self._pending_reply
+            self._pending_reply = None
+            if pending is not None:
+                pending.fail('closed')
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                logger.exception("QwenTTS close 异常")
         logger.info("QwenTTS 已关闭")

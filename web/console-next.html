@@ -770,7 +770,7 @@ compactView.addEventListener('change',foldDesktop);
 <script src="assets/js/title-card.js?v=20261213-1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224&amp;handback=20261224"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -2985,7 +2985,13 @@ async function saveGuideCueScriptLive(cueId,content){
  if(typeof api.prepareSave==='function'){
    let ready=false;
    try{ready=await api.prepareSave();}catch(_){ready=false;}
-   if(!ready)return {ok:false,message:'节目单尚未同步，请稍后再试。'};
+   // 未确认但服务器仍停在同一写目标时可显式重试；冲突/已变化必须保留草稿并走导出或放弃。
+   if(!ready&&typeof api.retryable==='function'&&api.retryable())
+     ready=typeof api.retryPrepared==='function'&&api.retryPrepared()===true;
+   if(!ready){
+     const detail=typeof api.prepareMessage==='function'?String(api.prepareMessage()||''):'';
+     return {ok:false,message:detail||'节目单尚未同步，请稍后再试。'};
+   }
  }
  const index=cues.findIndex(c=>c.id===cueId);
  if(index<0)return {ok:false,message:'当前环节已变化，请重新选择后再保存。'};
@@ -3594,7 +3600,7 @@ function directorSurfaceHint(s, openingBackground=false, liveVisible=false){
  // liveVisible: the same-origin stage page itself reports a visible
  // viewport; do not let a lagging server snapshot hide that proof.
  if(!['index','index.html'].includes(stage.page)||(!openingBackground&&!liveVisible&&stage.viewport?.visible!==true)||
-    stage.viewport.width<=0||stage.viewport.height<=0||directorReportAge(s)>=6000||
+    !(stage.viewport?.width>0)||!(stage.viewport?.height>0)||directorReportAge(s)>=6000||
     !Number.isSafeInteger(s.revision)||stage.applied_revision!==s.revision)return '大屏待确认';
  return '';
 }
@@ -3771,16 +3777,21 @@ function mountRehearsal(){
      note('播控已交还，未发送','error');
      return false;
    }
-   let lastSayViaStage=false;
+   let lastSayViaStage=false,stageSayGeneration=0;
    async function sayStageAudio(text){
      if(!canSubmitSpeech())return;
+     const generation=++stageSayGeneration;
+     // 独立音轨进入合成/等待舞台 ACK 前就标记，避免期间点停止漏发 stop。
+     lastSayViaStage=true;
      // 独立音轨要先合成 WAV 再由舞台确认开始播放，成功提示会晚几秒。
      note('正在合成舞台播报…','stage');
      try{
        await KunyuRehearsal.stageAudio(text);
-       lastSayViaStage=true;
+       if(generation!==stageSayGeneration)return;
+       if(sendingSpeech?.controller.signal.aborted){lastSayViaStage=false;return}
        note('已通过舞台独立音轨发送播报','stage');
      }catch(err){
+       if(generation!==stageSayGeneration)return;
        lastSayViaStage=false;
        const message=(err&&err.message)||String(err||'');
        // 舞台页根本不在线时，别把内部错误抛给操作员，直接说清先打开舞台页。
@@ -3849,7 +3860,7 @@ function mountRehearsal(){
      sendingSpeech?.controller.abort();
      // 上一句走的是舞台独立音轨：先停它，避免继续念完。
      if(lastSayViaStage){
-       lastSayViaStage=false;
+       lastSayViaStage=false;stageSayGeneration++;
        try{await KunyuRehearsal.stageAudio('',{stop:true});return note('已停止舞台播报','stage')}
        catch(_){/* 已经播完或已换通道，继续走常规打断 */}
      }

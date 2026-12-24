@@ -2309,8 +2309,7 @@
       const view=agendaBoard?.guideView?.();
       closeNextPrep();
       if(view?.action==='advance'&&view.next?.id===next.id){view.run?.();}
-      else if(view?.action==='finish'){view.run?.();}
-      else{recovery='台词已保存，请再点一次下一步。';sync();}
+      else{recovery='环节已变化，请核对后再操作。';sync();}
     }catch(err){
       if(!stale()&&status)status.textContent=err?.message||'未能播报，请重试。';
     }finally{

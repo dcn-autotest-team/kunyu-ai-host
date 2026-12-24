@@ -22,6 +22,7 @@
 
     const st = {
         ws: null,
+        retryTimer: null,
         retry: 0,
         stopped: false,
         replaced: false,
@@ -183,15 +184,32 @@
         }
     }
 
+    function clearRetry() {
+        if (st.retryTimer) {
+            clearTimeout(st.retryTimer);
+            st.retryTimer = null;
+        }
+    }
+
+    function scheduleConnect(delay) {
+        clearRetry();
+        st.retryTimer = setTimeout(function () {
+            st.retryTimer = null;
+            connect();
+        }, delay);
+    }
+
     function scheduleReconnect() {
         if (st.stopped || st.replaced) return;
         const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(st.retry, 4)));
         st.retry += 1;
-        setTimeout(connect, delay);
+        scheduleConnect(delay);
     }
 
     function connect() {
         if (st.stopped || st.replaced) return;
+        clearRetry();
+        if (st.ws && st.ws.readyState <= WebSocket.OPEN) return;
         let ws;
         try {
             ws = new WebSocket(wsUrl());
@@ -202,6 +220,7 @@
         st.ws = ws;
 
         ws.onopen = function () {
+            if (st.ws !== ws) return;
             st.retry = 0;
             send({type: 'hello', data: stageStatus()});
             send({type: 'status', data: stageStatus()});
@@ -209,6 +228,7 @@
         };
 
         ws.onmessage = function (event) {
+            if (st.ws !== ws) return;
             let msg;
             try { msg = JSON.parse(event.data); } catch (e) { return; }
             if (!msg || typeof msg !== 'object') return;
@@ -227,7 +247,8 @@
         };
 
         ws.onclose = function (event) {
-            if (st.ws === ws) st.ws = null;
+            if (st.ws !== ws) return;
+            st.ws = null;
             stopLoops();
             if (event && event.code === 4009) {
                 st.replaced = true;
@@ -242,7 +263,7 @@
             if (event && event.code === 4008) {
                 // 另一个舞台页正在投屏：保持低频重试，等它关闭/离线后再接管。
                 notice('另一个舞台页正在投屏；本页会在它离线后自动接管');
-                setTimeout(connect, 5000);
+                scheduleConnect(5000);
                 return;
             }
             scheduleReconnect();
@@ -253,10 +274,12 @@
 
     function closeControl() {
         st.stopped = true;
+        clearRetry();
         stopLoops();
-        if (st.ws) {
-            try { st.ws.close(); } catch (e) { /* ignore */ }
-            st.ws = null;
+        const ws = st.ws;
+        st.ws = null;
+        if (ws) {
+            try { ws.close(); } catch (e) { /* ignore */ }
         }
     }
 
@@ -339,6 +362,11 @@
         return CAPTION_LANG_DEFAULT;
     }
 
+    function captionMeetingScope() {
+        const instance = String(window.ShowAgent?.meetingInstance?.() || '').trim();
+        return instance ? {meeting_instance: instance} : {};
+    }
+
     function patchCaptionTranslation(base) {
         const text = String((base && base.text) || '').trim();
         if (!text) return;
@@ -346,6 +374,9 @@
         const seq = ++captionTrSeq;
         const post = function (fields) {
             if (seq !== captionTrSeq) return;   // 新定稿已出：旧句译文不再回写
+            const scope = {};
+            if (base.meeting_instance) scope.meeting_instance = base.meeting_instance;
+            if (base.program_session_id) scope.program_session_id = base.program_session_id;
             send({
                 type: 'caption',
                 data: Object.assign({
@@ -354,7 +385,7 @@
                     t: base.t,
                     final: true,
                     lang: lang,
-                }, fields),
+                }, scope, fields),
             });
         };
         if (typeof fetch !== 'function' || text.length > 1200) {
@@ -410,7 +441,9 @@
         if (!force && text === st.lastCaptionText && Date.now() - st.lastCaptionAt < 5000) return;
         st.lastCaptionText = text;
         st.lastCaptionAt = Date.now();
-        const payload = {speaker: window.KunyuCaption?.speakerName?.(item.speaker) || item.speaker || '小泰', text: text, t: Date.now(), final: true};
+        const payload = Object.assign(
+            {speaker: window.KunyuCaption?.speakerName?.(item.speaker) || item.speaker || '小泰', text: text, t: Date.now(), final: true},
+            captionMeetingScope());
         send({type: 'caption', data: payload});
         patchCaptionTranslation(payload);
     }

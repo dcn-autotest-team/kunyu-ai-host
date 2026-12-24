@@ -25,14 +25,17 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import hashlib
 import hmac
+import inspect
 import json
 import os
 import re
 import secrets
 import time
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from urllib.parse import urlsplit
 
 from aiohttp import web
@@ -145,7 +148,7 @@ def _forwarded_origin_matches(origin: str, forwarded_host: str) -> bool:
 
 
 def _same_origin(request: web.Request) -> bool:
-    """舞台角色的来源判据：浏览器带 Origin，脚本客户端须显式声明身份。
+    """WS 通道的来源判据：浏览器带 Origin，脚本客户端须显式声明身份。
 
     无令牌的内网演示部署（#177 尚未切换默认鉴权）不能靠 token 区分匿名连接，
     但浏览器跨站脚本一定会带 Origin，这条挡掉"任意网页借访客浏览器点亮舞台"。
@@ -159,6 +162,9 @@ def _same_origin(request: web.Request) -> bool:
     是中继的公网地址。中继只在 WS 握手写入自己的 ``X-Forwarded-Host``（来源
     是它配置的公网 origin）；这里只在 peer 是回环、且该头格式合法时改用它，
     其余情况退回「Origin netloc == request.host」原判据（#358）。
+
+    #900：所有 WS 通道（舞台/观众/监看/音频/帧流/旧控制通道）在无令牌部署下
+    统一复用这一判据，不能只保护 role=stage。
     """
     origin = (request.headers.get("Origin") or "").strip()
     if not origin:
@@ -173,6 +179,26 @@ def _same_origin(request: web.Request) -> bool:
         return (urlsplit(origin).netloc or "").lower() == request.host.lower()
     except ValueError:
         return False
+
+
+_ORIGIN_REQUIRED_MESSAGE = "same-origin Origin or X-Kunyu-Stage: 1 required"
+_STAGE_ORIGIN_REQUIRED_MESSAGE = (
+    "stage role requires a same-origin Origin or X-Kunyu-Stage: 1")
+
+
+def _origin_required(request: web.Request) -> bool:
+    """无令牌部署下 WS 连接必须通过来源准入；配置令牌后由凭据判定（#900）。"""
+    return not _env_token() and not _same_origin(request)
+
+
+async def _reject_origin(
+        request: web.Request,
+        message: str = _ORIGIN_REQUIRED_MESSAGE) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    await ws.send_json({"type": "error", "message": message})
+    await ws.close(code=4403, message=b"origin rejected")
+    return ws
 
 
 def _no_store(payload: Dict[str, Any], status: int = 200) -> web.Response:
@@ -450,11 +476,13 @@ class StageBridge:
         self.state.set_stage_online(True, page=page)
         return StageAttachment(self.media_key, self.stage_audio.key, ws)
 
-    async def detach(self, ws: web.WebSocketResponse) -> None:
+    async def detach(self, ws: web.WebSocketResponse, *,
+                     broadcast: bool = True) -> None:
         async with self._attach_lock:
-            await self._detach_locked(ws)
+            await self._detach_locked(ws, broadcast=broadcast)
 
-    async def _detach_locked(self, ws: web.WebSocketResponse) -> None:
+    async def _detach_locked(self, ws: web.WebSocketResponse, *,
+                             broadcast: bool = True) -> None:
         if self.stage_ws is ws:
             self._unpresentable_since = None
             self.stage_audio.rotate()
@@ -476,7 +504,19 @@ class StageBridge:
             # 给刷新/重连留几秒；仍没有舞台页就让观众屏之一上位（只读广播不断）。
             if self.viewers:
                 self._schedule_promote()
-            await self.broadcast_state()
+            if broadcast:
+                await self.broadcast_state()
+
+    async def _drop_broken_stage(self, ws: web.WebSocketResponse, reason: str) -> None:
+        """写失败后清掉坏连接的舞台位，再关闭它，避免控制面/传输层分裂。"""
+        await self.detach(ws, broadcast=False)
+        close = getattr(ws, "close", None)
+        if callable(close):
+            try:
+                await close(code=1011, message=b"stage send failed")
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] close broken stage ws failed (%s)", reason,
+                             exc_info=True)
 
     # ─── 观众屏（只读广播）──────────────────────────────────────────
     async def add_viewer(self, ws: web.WebSocketResponse,
@@ -738,8 +778,7 @@ class StageBridge:
                 delivered = True
             except Exception as exc:  # noqa: BLE001
                 logger.debug("[SHOW] push state failed: %s", exc)
-                self.state.set_stage_online(False)
-                self._fail_pending("舞台页发送失败")
+                await self._drop_broken_stage(ws, "push_state")
         # 舞台页不在线时观众屏照样要收到状态（例如 PANIC/黑场必须所有屏幕一致）。
         if self.viewers:
             await self.broadcast_state(payload)
@@ -831,7 +870,8 @@ class StageBridge:
     async def send_command(self, action: str, args: Dict[str, Any],
                            revision: int,
                            timeout: float = ACK_TIMEOUT_SEC) -> Dict[str, Any]:
-        if not self.online() or self.stage_ws is None:
+        ws = self.stage_ws
+        if not self.online() or ws is None:
             return {"stage_online": False, "delivered": False, "acked": False,
                     "effect_ms": None, "error": None}
         command_id = "cmd-" + uuid.uuid4().hex[:16]
@@ -840,13 +880,13 @@ class StageBridge:
         started = time.monotonic()
         self.pending[command_id] = {"future": fut, "start": started}
         try:
-            await self.stage_ws.send_json({
+            await ws.send_json({
                 "type": "command", "id": command_id, "action": action,
                 "args": args, "revision": revision,
             })
         except Exception as exc:  # noqa: BLE001
             self.pending.pop(command_id, None)
-            self.state.set_stage_online(False)
+            await self._drop_broken_stage(ws, "send_command")
             return {"stage_online": False, "delivered": False, "acked": False,
                     "effect_ms": None, "error": str(exc)[:300]}
         try:
@@ -969,6 +1009,39 @@ SHOW_STAGE_WATCH = web.AppKey("show_stage_watch", asyncio.Task)
 MEETING_WATCH_SEC = 2.0
 
 
+def _brain_meeting_scope(brain) -> tuple:
+    """会议身份 ``(instance_id, program_session_id)``；缺字段为 None。
+
+    同一会议的节目会话可以复用/重绑，但会议实例 id（brain.meeting_id）不会
+    随换场改变，所以优先用它识别被结束的那一场。
+    """
+    if brain is None:
+        return None, None
+    instance_id = getattr(brain, "meeting_id", None)
+    session_id = getattr(brain, "sessionid", None)
+    instance_id = instance_id.strip() if isinstance(instance_id, str) else None
+    session_id = session_id.strip() if isinstance(session_id, str) else None
+    return instance_id or None, session_id or None
+
+
+def _same_meeting_instance(left, right) -> bool:
+    """两个 brain 是否属于同一场会议；复用节目会话不算同一场。"""
+    if not left or not right:
+        return False
+    left_instance, left_session = left
+    right_instance, right_session = right
+    if left_instance or right_instance:
+        return bool(left_instance and right_instance and left_instance == right_instance)
+    return bool(left_session and right_session and left_session == right_session)
+
+
+def _watch_live_brain(host_runner, live_states):
+    brain = getattr(host_runner, "brain", None)
+    if brain is not None and getattr(brain, "state", None) in (live_states or ()):
+        return brain
+    return None
+
+
 class MeetingEndWatcher:
     """把“主持会议结束 / 换场”转成一次舞台内容复位。
 
@@ -985,26 +1058,107 @@ class MeetingEndWatcher:
         self._brain = None
         self._live = False
 
-    def observe(self, brain) -> bool:
-        """返回是否刚检测到一场会议结束（调用方据此清理一次）。"""
-        if brain is not self._brain:
-            ended = self._brain is not None and self._live
-            self._brain = brain
-            self._live = bool(brain is not None
-                              and getattr(brain, "state", None) in self._live_states)
-            return ended
+    def observe(self, brain):
+        """返回刚结束那场的身份 ``(instance_id, session_id)``，未结束返回 None。"""
         live = bool(brain is not None
                     and getattr(brain, "state", None) in self._live_states)
+        if brain is not self._brain:
+            previous = self._brain
+            ended = previous is not None and self._live
+            self._brain = brain
+            self._live = live
+            return _brain_meeting_scope(previous) if ended else None
         ended = self._live and not live
         self._live = live
-        return ended
+        return _brain_meeting_scope(brain) if ended else None
 
 
-async def _clear_meeting_show(state: ShowState, bridge: StageBridge) -> bool:
+def _ended_meeting_record(registry, ended_scope, current_live):
+    """只按被结束那场的身份找档案；绝不拿当前活跃会议当兜底。"""
+    instance_id, session_id = ended_scope or (None, None)
+    if instance_id:
+        record = registry.get(instance_id)
+        if record is not None:
+            return record
+    if not session_id:
+        if instance_id:
+            return None
+        # 旧 brain 完全没有身份字段时才保留原行为，且当前不能有别的活跃场。
+        return registry.active() if current_live is None else None
+    live_id = getattr(current_live, "meeting_id", None) if current_live is not None else None
+    matches = []
+    for record in registry.list(limit=1000):
+        if live_id and record.get("instance_id") == live_id:
+            continue
+        if (record.get("instance_id") == session_id
+                or record.get("program_session_id") == session_id):
+            matches.append(record)
+    if not matches:
+        return None
+    active = [r for r in matches if r.get("state") in ("live", "closing")]
+    pool = active or matches
+    pool.sort(key=lambda r: (int(r.get("started_at") or 0), r.get("instance_id") or ""))
+    return pool[0]
+
+
+async def _settle_ended_meeting(app: web.Application, state: ShowState,
+                                bridge: StageBridge, *,
+                                ended_scope, host_runner, live_states) -> None:
+    """收尾刚结束的一场：只处理观察到的原身份，异步边界后重新核对作用域。"""
+    current = _watch_live_brain(host_runner, live_states)
+    if current is not None and _same_meeting_instance(
+            ended_scope, _brain_meeting_scope(current)):
+        # 同一会议实例恢复/接管到新 brain：会议仍在进行，保留现场与媒体授权。
+        return
+
+    closed_record = None
+    registry = app.get("meeting_registry")
+    if registry is not None:
+        record = _ended_meeting_record(registry, ended_scope, current)
+        if record is not None and record.get("state") in ("live", "closing"):
+            record = registry.close(record["instance_id"])
+            closed_record = record
+            logger.info("[MEETING] watcher archived ended instance=%s",
+                        record.get("instance_id"))
+
+    # 新一场 B 已在运行：只归档旧场，不撤 B 的音频/字幕/画面，也不发迟到的旧关闭快照。
+    if _watch_live_brain(host_runner, live_states) is not None:
+        return
+
+    if closed_record is not None:
+        from server.meeting_routes import _publish_meeting  # noqa: PLC0415
+        await _publish_meeting(app, closed_record, running=False, state="closed")
+
+    # _publish_meeting 会等广播；期间可能已经换到下一场 B。
+    if _watch_live_brain(host_runner, live_states) is not None:
+        return
+
+    bridge.stage_audio.revoke()
+
+    def still_current() -> bool:
+        return _watch_live_brain(host_runner, live_states) is None
+
+    ended_instance = (ended_scope or (None, None))[0]
+    await _clear_meeting_show(
+        state, bridge, still_current=still_current,
+        meeting_instance=str(ended_instance) if ended_instance else None)
+
+
+async def _clear_meeting_show(state: ShowState, bridge: StageBridge, *,
+                             still_current: Optional[Callable[[], bool]] = None,
+                             meeting_instance: Optional[str] = None) -> bool:
+    def allowed() -> bool:
+        return still_current is None or bool(still_current())
+
+    if not allowed():
+        return False
     hold = getattr(bridge, "_media_hold", None)
     if hold is not None:
         await bridge._release_media_hold(hold, intentional=True)
-    if not state.reset_after_meeting():
+    # 释放旧媒体等异步步骤期间可能已换到新场；不能再清掉新场的名牌/资料。
+    if not allowed():
+        return False
+    if not state.reset_after_meeting(meeting_instance=meeting_instance):
         return False
     logger.info("[SHOW] meeting ended: cleared stage material / name card")
     await bridge.push_state()
@@ -1039,6 +1193,7 @@ async def _meeting_watch_loop(app: web.Application) -> None:
                 host_runner = None
                 continue
             import_failed_logged = False
+        previous_brain = getattr(watcher, "_brain", None)
         try:
             ended = watcher.observe(host_runner.brain)
         except Exception:  # noqa: BLE001
@@ -1053,18 +1208,12 @@ async def _meeting_watch_loop(app: web.Application) -> None:
         try:
             # 自然散会（语音/主持人自己收尾）也必须把会议实例置 closed；
             # 节目会话保留给舞台页 idle/预览，不在这里 close。
-            registry = app.get("meeting_registry")
-            if registry is not None:
-                brain = host_runner.brain
-                sid = getattr(brain, "sessionid", None)
-                record = (registry.find_by_program_session(str(sid)) if sid else None) \
-                    or registry.active()
-                if record is not None and record.get("state") in ("live", "closing"):
-                    record = registry.close(record["instance_id"])
-                    from server.meeting_routes import _publish_meeting  # noqa: PLC0415
-                    await _publish_meeting(app, record, running=False, state="closed")
-            bridge.stage_audio.revoke()
-            await _clear_meeting_show(state, bridge)
+            await _settle_ended_meeting(
+                app, state, bridge,
+                ended_scope=ended,
+                host_runner=host_runner,
+                live_states=live_states,
+            )
         except Exception:  # noqa: BLE001
             logger.exception("[SHOW] clearing stage after meeting failed")
 
@@ -1092,15 +1241,40 @@ def _stage_avatar(request: web.Request) -> tuple:
     return sessionid, avatar
 
 
+def _llm_accepts_guard(llm: Any) -> bool:
+    try:
+        params = inspect.signature(llm).parameters
+    except (TypeError, ValueError):
+        return False
+    if "should_speak" in params:
+        return True
+    return any(param.kind is inspect.Parameter.VAR_KEYWORD
+               for param in params.values())
+
+
 def _make_effect_executor(request: web.Request):
     app = request.app
 
     def executor(action: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        if action == "panic":
+            # Best effort: the safety state is already committed before this runs.
+            try:
+                sessionid, avatar = _stage_avatar(request)
+                flush = getattr(avatar, "flush_talk", None)
+                if callable(flush):
+                    flush()
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] panic flush_talk skipped", exc_info=True)
+                return {}
+            return {"sessionid": sessionid, "type": "panic"}
         if action == "interrupt":
             sessionid, avatar = _stage_avatar(request)
             avatar.flush_talk()
             return {"sessionid": sessionid, "type": "interrupt"}
         if action == "say_text":
+            state = get_show_state(app)
+            if state._audio.get("muted"):
+                raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
             sessionid, avatar = _stage_avatar(request)
             text = str(args.get("text") or "").strip()
             kind = str(args.get("type") or "echo").strip().lower()
@@ -1108,7 +1282,7 @@ def _make_effect_executor(request: web.Request):
                 avatar.flush_talk()
             datainfo: Dict[str, Any] = {"kind": "manual"}
             try:
-                presenter = str(((get_show_state(app).snapshot().get("display") or {})
+                presenter = str(((state.snapshot().get("display") or {})
                                  .get("presenter") or "")).strip()
                 if presenter:
                     datainfo["_stage_presenter"] = presenter
@@ -1127,9 +1301,17 @@ def _make_effect_executor(request: web.Request):
                 llm = app.get("llm_response")
                 if llm is None:
                     raise ShowCommandError("LLM 未初始化", 503, "unavailable")
-                asyncio.get_running_loop().run_in_executor(
-                    None, llm, text, avatar, datainfo
-                )
+                epoch = state._cue_epoch
+
+                def should_speak() -> bool:
+                    return (state._cue_epoch == epoch
+                            and not state._audio.get("muted"))
+
+                runner = functools.partial(llm, text, avatar, datainfo)
+                if _llm_accepts_guard(llm):
+                    runner = functools.partial(
+                        llm, text, avatar, datainfo, should_speak=should_speak)
+                asyncio.get_running_loop().run_in_executor(None, runner)
             return {"sessionid": sessionid, "type": kind, "queued": True}
         raise ShowCommandError("不支持的服务端动作：%s" % action, 400, "invalid")
 
@@ -1358,6 +1540,40 @@ async def show_materials(request: web.Request) -> web.Response:
     return _no_store({"code": 0, "data": data})
 
 
+_DECK_MISSING_MESSAGE = "找不到演示文稿，请重新添加。"
+
+
+def _read_deck_pages(deck_id: str) -> int:
+    from server.deck_routes import ROOT
+    meta_path = ROOT / deck_id / "meta.json"
+    if not meta_path.is_file():
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid") from None
+    pages = meta.get("pages") if isinstance(meta, dict) else None
+    if isinstance(pages, bool) or not isinstance(pages, int) or pages < 1:
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid")
+    return pages
+
+
+async def _prepare_deck_preview(payload: Dict[str, Any], action: str) -> None:
+    if action != "graphic_preview":
+        return
+    args = payload.get("args")
+    if not isinstance(args, dict):
+        return
+    graphic = args.get("graphic", args)
+    if not isinstance(graphic, dict) or graphic.get("kind") != "deck":
+        return
+    key = graphic.get("id")
+    from server.deck_routes import DECK_ID
+    if not isinstance(key, str) or not DECK_ID.fullmatch(key):
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid")
+    graphic["pages"] = await asyncio.to_thread(_read_deck_pages, key)
+
+
 async def show_command_post(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
@@ -1369,15 +1585,6 @@ async def show_command_post(request: web.Request) -> web.Response:
         return _no_store({"code": "invalid", "message": "invalid JSON"}, 400)
     if not isinstance(payload, dict):
         return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
-    args = payload.get("args")
-    if payload.get("action") == "graphic_preview" and isinstance(args, dict):
-        graphic = args.get("graphic", args)
-        if isinstance(graphic, dict) and graphic.get("kind") == "deck":
-            from server.deck_routes import ROOT, DECK_ID
-            key = graphic.get("id")
-            if not isinstance(key, str) or not DECK_ID.fullmatch(key) or not (ROOT/key/"meta.json").is_file():
-                return _no_store({"message":"找不到演示文稿，请重新添加。"}, 400)
-            graphic["pages"] = json.loads((ROOT/key/"meta.json").read_text())["pages"]
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     action = payload.get("action")
@@ -1386,7 +1593,8 @@ async def show_command_post(request: web.Request) -> web.Response:
              if action in ("lease_acquire", "lease_release", "lease_takeover") else None)
     try:
         result = await state.execute(payload, deliver=bridge,
-                                     executor=_make_effect_executor(request))
+                                     executor=_make_effect_executor(request),
+                                     prepare=_prepare_deck_preview)
     except ShowCommandError as exc:
         return _error_response(exc)
     except Exception as exc:  # noqa: BLE001
@@ -1487,13 +1695,19 @@ async def show_audio_post(request: web.Request) -> web.Response:
             await asyncio.to_thread(_put_audio_file_serialized, avatar, raw, datainfo)
             return {"sessionid": sessionid, "queued": True, "bytes": len(raw)}
 
+        filename = getattr(field, "filename", "") or ""
+        digest = hashlib.sha256()
+        digest.update(filename.encode("utf-8", "replace"))
+        digest.update(b"\0")
+        digest.update(raw)
         result = await state.execute({
             "command_id": command_id,
             "expected_revision": revision,
             "actor": actor,
             "lease_id": lease_id,
             "action": "audio_upload",
-            "args": {"bytes": len(raw), "filename": getattr(field, "filename", "") or ""},
+            "args": {"bytes": len(raw), "filename": filename},
+            "request_digest": digest.hexdigest(),
         }, deliver=bridge, executor=executor, internal=True)
         return _no_store({"code": 0, "data": result})
     except ShowCommandError as exc:
@@ -1522,14 +1736,8 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
         return ws
-    if role == "stage" and not _env_token() and not _same_origin(request):
-        ws = web.WebSocketResponse(heartbeat=20)
-        await ws.prepare(request)
-        await ws.send_json({"type": "error",
-                            "message": "stage role requires a same-origin Origin"
-                                       " or X-Kunyu-Stage: 1"})
-        await ws.close(code=4403, message=b"origin rejected")
-        return ws
+    if role == "stage" and _origin_required(request):
+        return await _reject_origin(request, _STAGE_ORIGIN_REQUIRED_MESSAGE)
 
     if role == "viewer":
         return await show_viewer_ws(request, display=display)
@@ -1620,7 +1828,10 @@ async def show_viewer_ws(request: web.Request, *, display: bool = False) -> web.
     多屏（大屏 + 监视器/副屏）都显示名牌、资料、字幕与安全画面；编导台的
     命令执行、监视画面和输出开关仍然只认唯一的舞台页。role=display 是
     role=viewer 的别名，hello 里额外标记 display=True；媒体走 RTC /offer。
+    无令牌部署下同样要求同源/显式声明（#900）。
     """
+    if _origin_required(request):
+        return await _reject_origin(request)
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20)
@@ -1660,6 +1871,8 @@ async def show_monitor(request: web.Request) -> web.WebSocketResponse:
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
         return ws
+    if _origin_required(request):
+        return await _reject_origin(request)
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)

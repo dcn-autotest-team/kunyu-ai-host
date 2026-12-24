@@ -29,11 +29,12 @@ from utils.logger import logger
 
 class RecoveryProbe:
     def __init__(self, name: str, attempt: Callable[[], bool], interval: float,
-                 logger_=logger):
+                 logger_=logger, *, continue_if: Callable[[], bool] | None = None):
         self.name = name
         self._attempt = attempt
         self.interval = max(0.0, float(interval))
         self._log = logger_
+        self._continue_if = continue_if
         self._stop = threading.Event()
         self._thread = None
         self._lock = threading.RLock()
@@ -136,6 +137,17 @@ class RecoveryProbe:
             if result is None:
                 return
             if result:
+                keep_running = False
+                if self._continue_if is not None:
+                    try:
+                        keep_running = bool(self._continue_if())
+                    except Exception:  # noqa: BLE001
+                        self._log.debug(
+                            "[ASR] recovery probe continue check failed",
+                            exc_info=True,
+                        )
+                if keep_running:
+                    continue
                 self._log.info("[ASR] recovery probe for %s succeeded; stopping",
                                self.name)
                 return
