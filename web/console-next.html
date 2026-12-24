@@ -4600,21 +4600,44 @@ async function entryTakeover(){
  // 不要给监视器/输出条加按下事件或长按定时器。
  // 长按 0.9 秒才动作，和正式编导台一致，避免误触静音；恢复是安全方向，点一下即可。
  const panicBtn=$('panic');
- let panicTimer=null,panicFired=false;
- function panicStart(){
-   if(panicBtn.disabled||panicTimer)return;
+ let panicTimer=null,panicGesture='',panicClickSuppress=false,panicSuppressTimer=null,panicRecoverBusy=false;
+ function suppressPanicClick(){
+   panicClickSuppress=true;
+   clearTimeout(panicSuppressTimer);
+   panicSuppressTimer=setTimeout(()=>{panicSuppressTimer=null;panicClickSuppress=false;},350);
+ }
+ function panicRecover(){
+   if(!rehearsalSafe()||panicRecoverBusy)return;
+   panicRecoverBusy=true;
+   Promise.resolve(write('recover',{},'直播已恢复')).finally(()=>{panicRecoverBusy=false;});
+ }
+ function panicStart(event){
+   if(panicBtn.disabled||panicTimer||panicGesture==='fired')return;
+   if(event&&event.button)return;
+   panicClickSuppress=false;clearTimeout(panicSuppressTimer);panicSuppressTimer=null;
+   // 安全态单击/触摸是恢复方向，不能改文案或启动长按（否则布局变化会吞掉 click）。
+   if(rehearsalSafe()){panicGesture='recover';return;}
+   panicGesture='press';
    panicBtn.classList.add('is-holding');
    panicBtn.textContent='按住以安全静音…';
    panicTimer=setTimeout(()=>{
-     panicTimer=null;panicFired=true;panicBtn.classList.remove('is-holding');
+     panicTimer=null;panicGesture='fired';panicBtn.classList.remove('is-holding');
      write('panic',{},'已切安全画面并静音');
    },900);
 }
-function panicCancel(){if(!panicTimer)return;clearTimeout(panicTimer);panicTimer=null;panicBtn.classList.remove('is-holding');paintPanicLabel();}
- // 长按结束时浏览器还会补一个 click，先消费掉，避免立刻又恢复。
+ function panicCancel(event){
+   if(panicTimer){clearTimeout(panicTimer);panicTimer=null;panicBtn.classList.remove('is-holding');paintPanicLabel();}
+   const type=event?.type||'',gesture=panicGesture;
+   if(['pointerup','pointerleave','pointercancel','keyup','blur'].includes(type))panicGesture='';
+   // 长按静音松手只消费补发的 click，绝不恢复；安全态起手的有效松手直接恢复一次。
+   if(gesture==='recover'&&type==='pointerup'){suppressPanicClick();panicRecover();return;}
+   if(gesture==='fired'&&(type==='pointerup'||type==='keyup'))suppressPanicClick();
+ }
+ // 长按结束浏览器补发的 click 只吞掉一次；下一次真实点击一定恢复（若未补发 click，由上面的 pointerup 兜底）。
  panicBtn.onclick=()=>{
-   if(panicFired){panicFired=false;return}
-   if(rehearsalSafe())write('recover',{},'直播已恢复');
+   if(panicGesture==='fired')return;
+   if(panicClickSuppress){panicClickSuppress=false;clearTimeout(panicSuppressTimer);panicSuppressTimer=null;return;}
+   panicRecover();
  };
  panicBtn.onpointerdown=panicStart;
  for(const type of ['pointerup','pointerleave','pointercancel'])panicBtn.addEventListener(type,panicCancel);

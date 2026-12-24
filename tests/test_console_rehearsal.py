@@ -526,8 +526,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 5) 再点一次恢复直播，不留下本地假象。
         await self.page.locator("#panic").click()
         # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
-        await self.wait_text("#programSource", "鲲泰双翼")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T・AI · 小泰")
         recovered = await self.state()
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
@@ -605,12 +605,194 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 5) 再点一次恢复，证明上面没留下本地假象。
         await self.page.locator("#panic").click()
         # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
-        await self.wait_text("#programSource", "鲲泰双翼")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T・AI · 小泰")
         recovered = await self.state()
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
+        self.assertEqual(self.errors, [])
+
+    async def test_panic_recovery_after_long_press_sends_single_recover(self):
+        """#873：长按安全静音松手不恢复；下一次真实点击恢复且只发一次 recover。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await asyncio.sleep(0.6)
+        actions = []
+
+        def record_command(request):
+            if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                return
+            try:
+                actions.append(json.loads(request.post_data or "{}").get("action"))
+            except ValueError:
+                pass
+
+        self.page.on("request", record_command)
+        before = await self.state()
+        self.assertEqual(before["program"]["scene"], "avatar_live")
+        self.assertFalse(before["audio"]["muted"])
+
+        # 长按 1.1s 进入安全画面；松手后浏览器可能补发点击，但绝不能误恢复。
+        await self.page.locator("#panic").hover()
+        await self.page.mouse.down()
+        await asyncio.sleep(1.1)
+        await self.page.mouse.up()
+        await self.wait_text("#program", "直播暂停")
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await asyncio.sleep(0.25)
+        safe = await self.state()
+        self.assertEqual(safe["program"]["scene"], "holding")
+        self.assertTrue(safe["audio"]["muted"])
+        self.assertNotIn("recover", actions)
+
+        # 安全态按下不改文案、不进入长按态；松手一次就恢复，且只发一次 recover。
+        btn = self.page.locator("#panic")
+        self.assertEqual(await btn.inner_text(), "恢复直播")
+        await btn.hover()
+        await self.page.mouse.down()
+        self.assertEqual(await btn.inner_text(), "恢复直播")
+        self.assertNotIn("is-holding", await btn.get_attribute("class") or "")
+        await self.page.mouse.up()
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                              not s["audio"]["muted"], "recover")
+        await asyncio.sleep(0.25)
+        self.assertEqual(actions.count("recover"), 1)
+        self.assertEqual(self.errors, [])
+
+    async def test_panic_recovery_keyboard_after_long_press_sends_single_recover(self):
+        """#873：键盘长按静音松手不恢复；安全态短按一次恢复且只发一次 recover。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await asyncio.sleep(0.6)
+        actions = []
+
+        def record_command(request):
+            if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                return
+            try:
+                actions.append(json.loads(request.post_data or "{}").get("action"))
+            except ValueError:
+                pass
+
+        self.page.on("request", record_command)
+        btn = self.page.locator("#panic")
+        await btn.focus()
+        await self.page.keyboard.down("Space")
+        await asyncio.sleep(0.2)
+        self.assertIn("is-holding", await btn.get_attribute("class") or "")
+        await asyncio.sleep(0.9)
+        await self.page.keyboard.up("Space")
+        await self.wait_text("#program", "直播暂停")
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await asyncio.sleep(0.25)
+        self.assertEqual((await self.state())["program"]["scene"], "holding")
+        self.assertNotIn("recover", actions)
+
+        await self.page.keyboard.press("Space")
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                              not s["audio"]["muted"], "recover")
+        await asyncio.sleep(0.25)
+        self.assertEqual(actions.count("recover"), 1)
+        self.assertEqual(self.errors, [])
+
+    async def test_panic_recovery_touch_long_press_and_tap_sends_single_recover(self):
+        """#873：390px 触屏长按安全静音后轻触一次恢复，松手不误恢复、只发一次 recover。"""
+        await self.start_stage()
+        context = await self.browser.new_context(viewport={"width": 390, "height": 844},
+                                                 has_touch=True)
+        self.addAsyncCleanup(context.close)
+        page = await context.new_page()
+        page.set_default_timeout(8000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        old_page = self.page
+        self.page = page
+        try:
+            await self.open_console()
+            await self.take_lease()
+            await asyncio.sleep(0.6)
+            actions = []
+
+            def record_command(request):
+                if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                    return
+                try:
+                    actions.append(json.loads(request.post_data or "{}").get("action"))
+                except ValueError:
+                    pass
+
+            page.on("request", record_command)
+            cdp = await context.new_cdp_session(page)
+            btn = page.locator("#panic")
+            await btn.scroll_into_view_if_needed()
+            box = await btn.bounding_box()
+            x = box["x"] + box["width"] / 2
+            y = box["y"] + box["height"] / 2
+            await cdp.send("Input.dispatchTouchEvent", {
+                "type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            await asyncio.sleep(1.1)
+            await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            await self.wait_text("#program", "直播暂停")
+            await self.wait_push(lambda p: p["program"]["scene"] == "holding" and
+                                 p["audio"]["muted"], "panic")
+            await asyncio.sleep(0.25)
+            self.assertEqual((await self.state())["program"]["scene"], "holding")
+            self.assertNotIn("recover", actions)
+
+            box = await btn.bounding_box()
+            await page.touchscreen.tap(box["x"] + box["width"] / 2,
+                                       box["y"] + box["height"] / 2)
+            await self.wait_text("#programSource", "T・AI · 小泰")
+            await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                                  not s["audio"]["muted"], "recover")
+            await asyncio.sleep(0.25)
+            self.assertEqual(actions.count("recover"), 1)
+            self.assertEqual(errors, [])
+        finally:
+            self.page = old_page
+
+    async def test_panic_recovery_pointer_up_without_click_sends_single_recover(self):
+        """#873：安全态起手的下一次手势即便浏览器没补 click，也只发一次 recover。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await asyncio.sleep(0.6)
+        actions = []
+
+        def record_command(request):
+            if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                return
+            try:
+                actions.append(json.loads(request.post_data or "{}").get("action"))
+            except ValueError:
+                pass
+
+        self.page.on("request", record_command)
+        await self.page.locator("#panic").hover()
+        await self.page.mouse.down()
+        await asyncio.sleep(1.1)
+        await self.page.mouse.up()
+        await self.wait_text("#program", "直播暂停")
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await asyncio.sleep(0.25)
+        self.assertNotIn("recover", actions)
+
+        # 只派发按下/松手、不产生 click：松手兜底必须恢复一次。
+        btn = self.page.locator("#panic")
+        await btn.dispatch_event("pointerdown", {"button": 0})
+        await btn.dispatch_event("pointerup", {"button": 0})
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                              not s["audio"]["muted"], "recover")
+        await asyncio.sleep(0.25)
+        self.assertEqual(actions.count("recover"), 1)
         self.assertEqual(self.errors, [])
 
     async def test_reload_resyncs_from_server_and_keeps_lease(self):
