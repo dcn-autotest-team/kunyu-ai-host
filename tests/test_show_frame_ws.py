@@ -30,6 +30,9 @@ from server import frame_source, frame_ws
 from server.frame_source import StageFrameSource
 from server.show_routes import setup_show_routes
 
+# #900：无 Origin 的脚本/测试客户端须显式声明身份。
+WS_HEADERS = {"X-Kunyu-Stage": "1"}
+
 
 def _jpeg(ts) -> bytes:
     return b"\xff\xd8\xff\xe0" + str(ts).encode()
@@ -82,7 +85,8 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.frame = (blob or _jpeg(ts), int(ts), tuple(size), source)
 
     async def _first(self, query=""):
-        ws = await self.client.ws_connect(frame_ws.PATH + query)
+        ws = await self.client.ws_connect(frame_ws.PATH + query,
+                                          headers=WS_HEADERS)
         hello = await ws.receive_json()
         text = await ws.receive()
         self.assertEqual(text.type, WSMsgType.TEXT)
@@ -104,7 +108,8 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
         for query, expect in (("?fps=0", 1.0), ("?fps=-7", 1.0),
                               ("?fps=99", 30.0), ("?fps=abc", 30.0),
                               ("", 30.0)):
-            ws = await self.client.ws_connect(frame_ws.PATH + query)
+            ws = await self.client.ws_connect(frame_ws.PATH + query,
+                                              headers=WS_HEADERS)
             hello = await ws.receive_json()
             self.assertEqual(hello["fps"], expect, query)
             await ws.close()
@@ -163,7 +168,8 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
         self._set(399)
         thread.start()
         try:
-            ws = await self.client.ws_connect(frame_ws.PATH)
+            ws = await self.client.ws_connect(frame_ws.PATH,
+                                              headers=WS_HEADERS)
             await ws.receive_json()
             loop = asyncio.get_running_loop()
             pairs, pending, end = [], None, loop.time() + 0.7
@@ -190,7 +196,7 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_disconnect_releases_slot_and_encode_rate(self):
         self._set(300)
-        ws = await self.client.ws_connect(frame_ws.PATH)
+        ws = await self.client.ws_connect(frame_ws.PATH, headers=WS_HEADERS)
         await ws.receive_json()
         await ws.receive()
         self.assertEqual(self.server.connections, 1)
@@ -207,7 +213,7 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
         await ws2.close()
 
     async def test_no_frame_source_reports_and_closes(self):
-        ws = await self.client.ws_connect(frame_ws.PATH)
+        ws = await self.client.ws_connect(frame_ws.PATH, headers=WS_HEADERS)
         text = await ws.receive()
         self.assertEqual(text.type, WSMsgType.TEXT)
         self.assertEqual(json.loads(text.data), {"error": "no_frame_source"})
@@ -225,10 +231,10 @@ class FrameWsProtocolTest(unittest.IsolatedAsyncioTestCase):
     async def test_concurrency_limit_returns_503(self):
         self.server.max_clients = 1
         self._set(500)
-        ws = await self.client.ws_connect(frame_ws.PATH)
+        ws = await self.client.ws_connect(frame_ws.PATH, headers=WS_HEADERS)
         await ws.receive_json()
         with self.assertRaises(WSServerHandshakeError) as caught:
-            await self.client.ws_connect(frame_ws.PATH)
+            await self.client.ws_connect(frame_ws.PATH, headers=WS_HEADERS)
         self.assertEqual(caught.exception.status, 503)
         self.assertEqual(self.server.rejected_busy, 1)
         await ws.close()
@@ -299,7 +305,7 @@ class FrameSourceSemanticsTest(unittest.IsolatedAsyncioTestCase):
         path.write_bytes(_jpeg_blob((360, 640)))
 
     async def _hello(self):
-        ws = await self.client.ws_connect(frame_ws.PATH)
+        ws = await self.client.ws_connect(frame_ws.PATH, headers=WS_HEADERS)
         return ws, await ws.receive_json()
 
     async def test_none_source_http_404_ws_4404_and_mode_none(self):

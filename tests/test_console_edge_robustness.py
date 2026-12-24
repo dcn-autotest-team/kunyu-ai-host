@@ -47,6 +47,9 @@ class Faults:
         self.prewarm_gate = ''
         self.ai_gate = False
         self.save_gate = False
+        self.save_mode = ''
+        self.save_rival = '服务器另一编导版本'
+        self.save_status = 0
         self.interrupt_gate = False
         self.state_mutator = None
         self._events = {}
@@ -76,6 +79,9 @@ def install_faults(app, backend, faults):
         if path == '/api/show/meeting-session' and request.method == 'PUT':
             body = await request.json()
             faults.saves.append(body)
+            if faults.save_status:
+                return web.json_response({'code':'save_failed','message':'节目单保存失败，请重试。'},
+                                         status=faults.save_status)
             if faults.save_gate:
                 started, release = faults._events['save']
                 started.set()
@@ -88,9 +94,23 @@ def install_faults(app, backend, faults):
                     or body.get('rundown_id') != backend.rundown_id
                     or body.get('expected_version') != backend.plan_version):
                 return web.json_response({'code': 'meeting_changed', 'message': '版本已变更'}, status=409)
+            if faults.save_mode == 'conflict':
+                rival = json.loads(json.dumps(backend.plans[backend.rundown_id]['plan']))
+                rival['cues'][1]['content'] = faults.save_rival
+                backend.plan_version += 1
+                backend.plans[backend.rundown_id]['plan'] = rival
+                backend.plans[backend.rundown_id]['version'] = backend.plan_version
+                faults.save_mode = ''
+                return web.json_response({'code': 'changed', 'message': '会议或节目单已变更，请刷新后再保存。'}, status=409)
+            if faults.save_mode == 'timeout':
+                faults.save_mode = ''
+                return web.json_response({'code': 'unavailable', 'message': '保存服务暂不可用'}, status=504)
             backend.plan_version += 1
             backend.plans[backend.rundown_id]['plan'] = body['plan']
             backend.plans[backend.rundown_id]['version'] = backend.plan_version
+            if faults.save_mode == 'commit_then_timeout':
+                faults.save_mode = ''
+                return web.json_response({'code': 'gateway_timeout', 'message': '保存响应丢失'}, status=504)
             return web.json_response({'code': 0, 'data': {
                 'status': 'live', 'meeting_key': backend.meeting_key, 'version': backend.plan_version,
                 'rundown_id': backend.rundown_id, 'plan': body['plan'],
@@ -125,6 +145,21 @@ def install_faults(app, backend, faults):
             return web.json_response({'code': 0, 'data': {}}, headers={'Cache-Control': 'no-store'})
         return await handler(request)
     app.middlewares.insert(0, middleware)
+
+
+PREWARM_ABORT_PROBE = """() => {
+  window.__prewarmCalls = [];
+  const original = window.fetch;
+  window.fetch = function(input, init) {
+    const url = typeof input === 'string' ? input : (input && (input.url || input.href)) || '';
+    if (url.includes('fixed-cache/line')) {
+      const record = {body: init && init.body, aborted: false};
+      try { init && init.signal && init.signal.addEventListener('abort', () => { record.aborted = true; }); } catch (_) {}
+      window.__prewarmCalls.push(record);
+    }
+    return original.apply(this, arguments);
+  };
+}"""
 
 
 @unittest.skipIf(async_playwright is None, 'Playwright is required')
@@ -184,6 +219,29 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         await expect(primary).to_contain_text('下一步：季度回顾', timeout=12000)
         return ctx, page, errors
 
+    async def open_before_start(self, width=1440, height=900):
+        ctx = await self.context(width, height)
+        page = await ctx.new_page()
+        page.set_default_timeout(12000)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        await page.goto(self.base + '/console-next.html?rehearsal=1&remote=1&output=local&session=demo-session',
+                        wait_until='domcontentloaded')
+        await expect(page.locator('#directorGuide')).to_be_visible()
+        primary = page.locator('#guideNext')
+        await expect(primary).to_have_text('在本页打开画面', timeout=12000)
+        await primary.click()
+        await expect(page.locator('#localStage')).to_be_visible()
+        await expect(primary).to_have_text('连接主持人画面', timeout=12000)
+        await primary.click()
+        await expect(primary).to_have_text('试听本机声音', timeout=12000)
+        skip = page.locator('#guideOpeningSkip')
+        await expect(skip).to_be_visible()
+        await skip.click()
+        await expect(primary).to_have_text('开始会议', timeout=12000)
+        await expect(primary).to_be_enabled()
+        return ctx, page, errors
+
     async def wait_until(self, check, timeout=6):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
@@ -235,6 +293,109 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '保存中取消的台词')
         self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
         self.assertEqual(errors, [])
+
+    async def test_prepare_save_preserves_conflict_draft_and_offers_recovery(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.save_mode = 'conflict'
+        result = await page.evaluate('''async () => {
+          const api = window.KunyuDirectorMeetingReturn;
+          api.edit();
+          cues[1].content = '本页冲突定稿';
+          const saved = await api.accepted();
+          const ready = await api.prepareSave();
+          return {
+            saved, ready,
+            local: cues[1].content,
+            status: document.getElementById('meetingPlanStatus').textContent,
+            discardVisible: !!document.getElementById('discardMeetingPlan')?.getClientRects().length,
+            exportVisible: !!document.getElementById('exportMeetingPlanDraft')?.getClientRects().length,
+          };
+        }''')
+        self.assertFalse(result['saved'])
+        self.assertFalse(result['ready'], 'conflicting draft must not be silently discarded')
+        self.assertEqual(result['local'], '本页冲突定稿')
+        self.assertTrue(result['discardVisible'])
+        self.assertTrue(result['exportVisible'])
+        self.assertIn('核对', result['status'])
+        await expect(page.locator('#list')).to_contain_text('本页冲突定稿', timeout=2500)
+        await expect(page.locator('#list')).not_to_contain_text('服务器另一编导版本')
+        await expect(page.locator('#saveMeetingPlan')).to_be_disabled()
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '服务器另一编导版本')
+        async with page.expect_download() as pending:
+            await page.locator('#exportMeetingPlanDraft').click()
+        download = await pending.value
+        self.assertEqual(download.suggested_filename, '本机节目单草稿.json')
+        await page.locator('#discardMeetingPlan').click()
+        await expect(page.locator('dialog[open]')).to_contain_text('放弃本地修改')
+        await page.locator('dialog[open] [data-a=yes]').click()
+        await expect(page.locator('#list')).to_contain_text('服务器另一编导版本', timeout=6000)
+        self.assertEqual(await page.evaluate("cues[1].content"), '服务器另一编导版本')
+        await expect(page.locator('#discardMeetingPlan')).to_be_hidden()
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_prepare_save_keeps_unconfirmed_draft_and_confirms_exact_lost_ack(self):
+        ctx, page, errors = await self.open_live()
+        self.faults.save_mode = 'timeout'
+        result = await page.evaluate('''async () => {
+          const api = window.KunyuDirectorMeetingReturn;
+          api.edit();
+          cues[1].content = '未确认本地定稿';
+          const saved = await api.accepted();
+          const ready = await api.prepareSave();
+          return {
+            saved, ready, local: cues[1].content,
+            discardVisible: !!document.getElementById('discardMeetingPlan')?.getClientRects().length,
+          };
+        }''')
+        self.assertFalse(result['saved'])
+        self.assertFalse(result['ready'])
+        self.assertEqual(result['local'], '未确认本地定稿')
+        self.assertTrue(result['discardVisible'])
+        self.assertEqual(self.backend.plan_version, 2)
+        await expect(page.locator('#list')).to_contain_text('未确认本地定稿', timeout=2500)
+        # A lost acknowledgement that did land must be reconciled without a second PUT.
+        await page.reload()
+        await expect(page.locator('#directorGuide')).to_be_visible()
+        await page.evaluate('''async () => {
+          if (!window.KunyuDirectorMeetingReturn?.initialSettled)
+            await new Promise(done => document.addEventListener('kunyu:meeting-session-ready', done, {once:true}));
+          await window.KunyuDirectorMeetingReturn.refresh();
+          if (!KunyuRehearsal.status().writable) await KunyuRehearsal.acquire();
+        }''')
+        await page.wait_for_function('KunyuRehearsal.status().writable === true')
+        self.faults.save_mode = 'commit_then_timeout'
+        reconciled = await page.evaluate('''async () => {
+          const api = window.KunyuDirectorMeetingReturn;
+          api.edit();
+          cues[1].content = '响应丢失但已落库';
+          const saved = await api.accepted();
+          const ready = await api.prepareSave();
+          return {saved, ready, local: cues[1].content};
+        }''')
+        self.assertFalse(reconciled['saved'])
+        self.assertTrue(reconciled['ready'])
+        self.assertEqual(reconciled['local'], '响应丢失但已落库')
+        self.assertEqual(self.backend.plan_version, 3)
+        self.assertEqual(sum(1 for body in self.faults.saves if body['plan']['cues'][1]['content'] == '响应丢失但已落库'), 1)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_confirm_next_prep_does_not_end_meeting_after_progress_moves_to_last(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        self.backend.current = len(self.backend.agenda) - 1
+        self.backend.rev += 1
+        await page.evaluate("edit('总结与闭幕','fixed','cue:cue-3','总结与闭幕串词')")
+        await page.evaluate('agendaBoard.refresh()')
+        await expect(page.locator('#guideNextDialog')).to_be_visible()
+        await page.locator('#guideNextConfirm').click()
+        await expect(page.locator('dialog[open]')).to_have_count(0, timeout=3000)
+        await expect(page.locator('#guideStatus')).to_contain_text('会议或环节已变化，未保存也未播报。')
+        self.assertEqual(self.backend.end_posts, [])
+        self.assertEqual(self.backend.current, len(self.backend.agenda) - 1)
+        self.assertEqual(errors, [])
+        await ctx.close()
 
     async def test_confirm_wait_for_slow_prewarm_is_bounded(self):
         ctx, page, errors = await self.open_live()
@@ -343,6 +504,86 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         await page.locator('#guideNextCancel').click()
         await expect(page.locator('#guideNextDialog')).to_be_hidden()
         self.assertEqual(errors, [])
+
+    async def test_stale_next_dialog_cannot_save_or_advance_a_new_meeting_with_same_template(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('旧会议改写台词')
+        plan = self.backend.plans['demo-session']['plan']
+        # 另一编导结束本场后以同一模板开新会议；本页仍持原租约且可写，旧弹窗还在。
+        self.backend.meeting_key = 'demo-meeting-b'
+        self.backend.instance_id = 'demo-instance-b'
+        self.backend.plan_version = 2
+        self.backend.agenda = self.backend.start_agenda(plan)
+        self.backend.current = 0
+        self.backend.rev += 1
+        await page.evaluate("""Promise.all([
+          KunyuRehearsal.freshState(),
+          KunyuDirectorMeetingReturn.refresh(true),
+          agendaBoard.refresh(),
+        ])""")
+        # The sync close may already retire the dialog; if it is still open the
+        # old confirmation must still be rejected by identity revalidation.
+        if await page.locator('#guideNextDialog').evaluate('d => d.open'):
+            await page.locator('#guideNextConfirm').click()
+        await page.wait_for_timeout(1200)
+        self.assertEqual(
+            (len(self.faults.saves), len(self.backend.advance_posts), self.backend.current),
+            (0, 0, 0),
+            f"saves={self.faults.saves} advance={self.backend.advance_posts}")
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '季度回顾串词')
+        self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_stale_next_dialog_rechecks_meeting_identity_before_confirm(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('旧会议改写台词')
+        # Meeting identity changes while the dialog is still open and sync has
+        # not retired it yet; the old confirmation must not touch the new meeting.
+        self.backend.instance_id = 'demo-instance-b'
+        self.backend.rev += 1
+        await page.evaluate('KunyuRehearsal.freshState()')
+        self.assertTrue(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        await page.locator('#guideNextConfirm').click()
+        await page.wait_for_timeout(1200)
+        self.assertEqual(
+            (len(self.faults.saves), len(self.backend.advance_posts), self.backend.current),
+            (0, 0, 0),
+            f"saves={self.faults.saves} advance={self.backend.advance_posts}")
+        self.assertEqual(self.backend.plans['demo-session']['plan']['cues'][1]['content'], '季度回顾串词')
+        self.assertFalse(await page.locator('#guideNextDialog').evaluate('d => d.open'))
+        await expect(page.locator('#guideStatus')).to_contain_text('会议或环节已变化')
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_live_next_dialog_closes_when_meeting_ends(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        self.backend.done = True
+        self.backend.live = False
+        await page.evaluate("""Promise.all([
+          KunyuRehearsal.freshState(),
+          agendaBoard.refresh(),
+        ])""")
+        await expect(page.locator('#guideNextDialog')).to_be_hidden()
+        self.assertEqual(await page.locator('dialog[open]').count(), 0)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_live_next_dialog_closes_when_lease_is_lost(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        self.backend.lease = {**self.backend.lease, 'id': 'other-lease', 'actor': 'other-actor'}
+        await page.evaluate("""Promise.all([
+          KunyuRehearsal.freshState(),
+          agendaBoard.refresh(),
+        ])""")
+        await expect(page.locator('#guideNextDialog')).to_be_hidden()
+        self.assertEqual(await page.locator('dialog[open]').count(), 0)
+        self.assertEqual(errors, [])
+        await ctx.close()
 
     async def test_home_start_dialog_races(self):
         ctx = await self.context()
@@ -777,6 +1018,118 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.faults.speaks, [])
             self.assertEqual(errors, [])
             await ctx.close()
+
+    async def test_ai_rewrite_blocked_while_confirm_saving(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('用户编辑的台词')
+        self.faults.save_gate = True
+        started, release = self.faults.gate('save')
+        try:
+            await page.locator('#guideNextConfirm').click()
+            await asyncio.wait_for(started.wait(), 8)
+            ai_buttons = page.locator('#guideNextAiStyles button')
+            self.assertEqual(await ai_buttons.count(), 8)
+            for index in range(8):
+                self.assertTrue(await ai_buttons.nth(index).is_disabled(),
+                                'AI rewrite button %d stayed enabled while saving' % index)
+            await ai_buttons.first.evaluate(
+                "b => b.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+            await page.wait_for_timeout(300)
+            self.assertEqual(self.faults.copy_requests, [],
+                             'AI rewrite ran concurrently with the save request')
+            self.assertTrue(await page.locator('#guideNextConfirm').is_disabled(),
+                            'AI rewrite re-enabled confirm while saving')
+        finally:
+            release.set()
+            self.faults.save_gate = False
+        await expect(page.locator('#guideNext')).to_contain_text('下一步：总结与闭幕', timeout=12000)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_escape_reopen_during_interrupt_keeps_busy_without_second_speak(self):
+        ctx, page, errors = await self.open_live()
+        await self.set_stage_speaking(page, True)
+        trigger = page.locator('#guideInterrupt')
+        dialog = page.locator('#guideInterruptDialog')
+        confirm = page.locator('#guideInterruptConfirm')
+        direct = page.locator('#guideInterruptDirect')
+        self.faults.interrupt_gate = True
+        started, release = self.faults.gate('interrupt')
+        try:
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await confirm.click()
+            await asyncio.wait_for(started.wait(), 8)
+            await page.keyboard.press('Escape')
+            await expect(dialog).to_be_hidden()
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            self.assertTrue(await confirm.is_disabled(),
+                            'reopening the interrupt dialog unlocked a concurrent submit')
+            self.assertTrue(await direct.is_disabled(),
+                            'reopening the interrupt dialog unlocked direct interrupt')
+        finally:
+            release.set()
+            self.faults.interrupt_gate = False
+        await page.wait_for_timeout(500)
+        self.assertEqual(len(self.faults.interrupts), 1)
+        self.assertEqual(self.faults.speaks, [])
+        await expect(confirm).to_be_enabled(timeout=4000)
+        self.assertTrue(await dialog.evaluate('d => d.open'))
+        await page.locator('#guideInterruptCancel').click()
+        await expect(dialog).to_be_hidden()
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_cancelled_start_aborts_opening_prewarm(self):
+        ctx, page, errors = await self.open_before_start()
+        await page.evaluate(PREWARM_ABORT_PROBE)
+        self.faults.prewarm_gate = '开场致辞串词'
+        started, release = self.faults.gate('prewarm')
+        try:
+            await page.locator('#guideNext').click()
+            await expect(page.locator('dialog[open]')).to_contain_text('开始会议：')
+            await asyncio.wait_for(started.wait(), 8)
+            await page.locator('dialog[open] [data-a=no]').click()
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await page.wait_for_timeout(400)
+            calls = await page.evaluate('window.__prewarmCalls')
+            opening = [c for c in calls if '开场致辞串词' in str(c.get('body') or '')]
+            self.assertTrue(opening, 'opening prewarm was never requested')
+            self.assertTrue(opening[-1]['aborted'],
+                            'cancelling the start dialog left the opening prewarm running')
+            self.assertEqual(self.backend.start_posts, [])
+        finally:
+            release.set()
+            self.faults.prewarm_gate = ''
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_failed_cue_save_aborts_advance_prewarm(self):
+        ctx, page, errors = await self.open_live()
+        await page.evaluate(PREWARM_ABORT_PROBE)
+        self.faults.prewarm_gate = '季度回顾改稿'
+        started, release = self.faults.gate('prewarm')
+        try:
+            await self.open_next_dialog(page)
+            await page.locator('#guideNextInput').fill('季度回顾改稿')
+            await asyncio.wait_for(started.wait(), 8)
+            self.faults.save_status = 409
+            await page.locator('#guideNextConfirm').click()
+            await expect(page.locator('#guideNextStatus')).to_contain_text('保存未确认')
+            await page.wait_for_timeout(400)
+            calls = await page.evaluate('window.__prewarmCalls')
+            advance = [c for c in calls if '季度回顾改稿' in str(c.get('body') or '')]
+            self.assertTrue(advance and advance[-1]['aborted'],
+                            'failed cue save left the advance prewarm running')
+            self.assertEqual(self.backend.advance_posts, [])
+        finally:
+            release.set()
+            self.faults.prewarm_gate = ''
+            self.faults.save_status = 0
+        self.assertEqual(errors, [])
+        await ctx.close()
 
     async def test_caption_large_is_larger_and_inside_frame(self):
         self.backend.live = True

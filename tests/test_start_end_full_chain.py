@@ -244,7 +244,7 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
         starts_at = body["starts_at"]
 
         # 观众屏：starting 层标题/开始时间/倒计时/BGM；流程条状态同步。
-        await self.page.goto(self.base + "/index.html?show_control=0",
+        await self.page.goto(self.base + "/index.html?show_control=1",
                              wait_until="domcontentloaded")
         await expect(self.page.locator("#meetingPhaseOverlay")).to_be_visible()
         await expect(self.page.locator("#meetingPhaseKicker")).to_have_text("会议即将开始")

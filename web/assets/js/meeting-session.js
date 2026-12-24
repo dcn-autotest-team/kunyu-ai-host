@@ -27,7 +27,9 @@
   ]);
   const LEGACY_LOCAL_KEYS = Object.freeze(['kunyu.demo.workspace.v1']);
   const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  const MEETING_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
   const validId = value => typeof value === 'string' && ID_RE.test(value);
+  const validMeetingKey = value => typeof value === 'string' && MEETING_KEY_RE.test(value);
   const PHASE_RETIRED_KEY = 'kunyu.session.phase-retired.v1';
   const SESSION_TIME_RE = /^mtg-([0-9a-z]+)-[0-9a-z]+$/;
 
@@ -112,11 +114,20 @@
     return ended > 0 ? ended : started;
   }
 
-  // 新建 session 的 id 带创建时刻：创建不晚于会议结束，即已开过/已结束的场次。
-  function sessionEndedBy(id, meeting) {
-    const created = sessionCreatedAt(id);
-    const ended = meetingEndedAt(meeting);
-    return created > 0 && ended > 0 && created <= ended;
+  // 只有服务端同场归档才能证明 session 已结束：归档 status=closed 且
+  // rundown_id 精确等于该 session，meeting_key 也必须与请求键一致（若带）。
+  // 时间先后会被跨场、复用的时钟或其它会议污染，不再作为删除草稿的依据。
+  function archiveEndsSession(id, key, record) {
+    if (!validId(id) || !validMeetingKey(key) || !record || typeof record !== 'object') return false;
+    if (String(record.status || '').toLowerCase() !== 'closed') return false;
+    if (String(record.rundown_id || '') !== id) return false;
+    const recordKey = String(record.meeting_key || '');
+    return !recordKey || recordKey === key;
+  }
+  function sessionEndedBy(id, meeting, archive, key) {
+    if (!(meetingEndedAt(meeting) > 0)) return false;
+    const archiveKey = validMeetingKey(key) ? key : String(archive?.meeting_key || '');
+    return archiveEndsSession(id, archiveKey, archive);
   }
 
   // 会议实际开过后记下 session id：即使 ShowState 之后回落成 idle，也不能再当
@@ -248,9 +259,9 @@
   return Object.freeze({
     WORKSPACE_PREFIX, MIRROR_PREFIX, LAST_KEY, STARTED_KEY, REHEARSAL_LAST_KEY,
     LEGACY_SESSION_KEYS, LEGACY_LOCAL_KEYS, PHASE_RETIRED_KEY,
-    validId, newId, freshPlan, adoptPlan, workspaceKey, mirrorKey, blankSnapshot,
+    validId, validMeetingKey, newId, freshPlan, adoptPlan, workspaceKey, mirrorKey, blankSnapshot,
     readWorkspace, writeWorkspace, clearLegacySession, startNew,
     sessionCreatedAt, phaseKey, retireClosedPhase,
-    meetingEndedAt, sessionEndedBy, startedIds, markStarted, wasStarted, clearSession,
+    meetingEndedAt, archiveEndsSession, sessionEndedBy, startedIds, markStarted, wasStarted, clearSession,
   });
 }));

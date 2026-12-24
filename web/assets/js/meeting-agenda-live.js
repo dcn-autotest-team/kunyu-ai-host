@@ -30,33 +30,43 @@
     const graphic = st.graphic && st.graphic.program;
     const scene = (st.program && st.program.scene) || '';
     const covered = (!!graphic && graphic.layout === 'full') ||
-      (!!scene && AVATAR_SCENES.indexOf(scene) < 0);
-    if (!avatar.sessionid || avatar.desired !== 'connected' || covered) return 'none';
+      AVATAR_SCENES.indexOf(scene) < 0;
+    if (!avatar.sessionid || avatar.desired !== 'connected' ||
+        avatar.conn !== 'connected' || covered) return 'none';
     return 'say_text';
   }
 
   function waitUntil(read, signal, accept, timeoutMs, intervalMs) {
     return new Promise((resolve, reject) => {
-      let done = false, timer = 0;
+      let done = false, pollTimer = 0, deadlineTimer = 0;
+      const ctrl = new AbortController();
+      const cleanup = () => {
+        clearTimeout(pollTimer); pollTimer = 0;
+        clearTimeout(deadlineTimer); deadlineTimer = 0;
+        if (signal) signal.removeEventListener('abort', abort);
+      };
       const finish = (error, value) => {
         if (done) return;
         done = true;
-        if (timer) clearTimeout(timer);
-        if (signal) signal.removeEventListener('abort', abort);
+        cleanup();
+        try { ctrl.abort(); } catch (_) {}
         if (error) reject(error); else resolve(value);
       };
       const abort = () => finish(new Error('正式主持已停止。'));
       if (signal && signal.aborted) { abort(); return; }
       if (signal) signal.addEventListener('abort', abort, { once: true });
-      const deadline = Date.now() + Math.max(1, timeoutMs);
+      const limit = Math.max(1, timeoutMs);
+      const deadline = performance.now() + limit;
+      const timedOut = () => finish(new Error('等待播报回执超时。'));
+      deadlineTimer = setTimeout(timedOut, limit);
       const tick = async () => {
         if (done) return;
         let value = null;
-        try { value = await read(); } catch (_) { value = null; }
+        try { value = await read(ctrl.signal); } catch (_) { value = null; }
         if (done) return;
         if (accept(value)) { finish(null, value); return; }
-        if (Date.now() >= deadline) { finish(new Error('等待播报回执超时。')); return; }
-        timer = setTimeout(tick, Math.max(1, intervalMs));
+        if (performance.now() >= deadline) { timedOut(); return; }
+        pollTimer = setTimeout(tick, Math.max(1, intervalMs));
       };
       tick();
     });

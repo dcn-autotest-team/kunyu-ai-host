@@ -138,6 +138,9 @@ class FrameStreamServer:
             await ws.send_json({"type": "error", "message": "invalid control token"})
             await ws.close(code=4401, message=b"unauthorized")
             return ws
+        from server.show_routes import _origin_required, _reject_origin
+        if _origin_required(request):
+            return await _reject_origin(request)
         if self.connections >= self.max_clients:
             self.rejected_busy += 1
             return web.Response(status=503, text="frame stream busy",

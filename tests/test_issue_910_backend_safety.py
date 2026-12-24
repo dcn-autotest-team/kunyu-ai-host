@@ -89,7 +89,8 @@ class ControlWsGuardTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
 
     async def _stage(self):
-        ws = await self.client.ws_connect("/api/control/ws?role=stage")
+        ws = await self.client.ws_connect("/api/control/ws?role=stage",
+                                          headers={"X-Kunyu-Stage": "1"})
         hello = await ws.receive_json()
         self.assertEqual(hello["type"], "hello")
         await ws.send_json({"type": "hello", "data": {
@@ -102,7 +103,8 @@ class ControlWsGuardTest(unittest.IsolatedAsyncioTestCase):
     async def test_unregistered_socket_cannot_mutate_stage_or_resolve_ack(self):
         primary = await self._stage()
         hub: StageHub = self.app[CONTROL_HUB]
-        standby = await self.client.ws_connect("/api/control/ws?role=stage")
+        standby = await self.client.ws_connect("/api/control/ws?role=stage",
+                                               headers={"X-Kunyu-Stage": "1"})
         hello = await standby.receive_json()
         self.assertEqual(hello["type"], "hello")
         # No hello = not the registered stage, but the post-hello branches must

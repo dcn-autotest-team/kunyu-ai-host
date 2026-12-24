@@ -34,6 +34,16 @@ _VOICE_PROMPT = (
     "用有标点的短句，说完整再收尾。用户说继续时接着讲，不重复。你不能控制会议。"
 )
 
+# Upstream model timeouts (seconds). A slow but continuous stream may outlive
+# the old 30s total without being interrupted; only real silence or the overall
+# budget stops it. Keep every value bounded because a stream holds one of the
+# two model slots.
+_MODEL_CONNECT_TIMEOUT = 5.0
+_MODEL_FIRST_PACKET_TIMEOUT = 30.0
+_MODEL_READ_IDLE_TIMEOUT = 20.0
+_MODEL_STREAM_TOTAL_TIMEOUT = 120.0
+_MODEL_JSON_TIMEOUT = 30.0
+
 
 class _IncompleteReply(ValueError):
     """The provider or reply budget cut the answer short, not a normal stop."""
@@ -72,7 +82,7 @@ async def _json_answer(res):
     return text
 
 
-async def _model_deltas(res, *, byte_limit=512 * 1024):
+async def _model_deltas(res, *, byte_limit=512 * 1024, first_timeout=None, idle_timeout=None):
     """OpenAI-compatible streaming chat; never read reasoning/tool deltas aloud."""
     if res.content_type == "application/json":  # provider ignored stream=True
         text, reason = await _json_choice(res)
@@ -83,7 +93,18 @@ async def _model_deltas(res, *, byte_limit=512 * 1024):
     if res.content_type != "text/event-stream":
         raise ValueError
     total = 0
-    async for raw in res.content:
+    lines = res.content.__aiter__()
+    timeout = first_timeout
+    while True:
+        try:
+            if timeout is None:
+                raw = await anext(lines)
+            else:
+                raw = await asyncio.wait_for(anext(lines), timeout)
+        except StopAsyncIteration:
+            break
+        if idle_timeout is not None:
+            timeout = idle_timeout
         total += len(raw)
         if total > byte_limit or len(raw) > 65536:
             raise ValueError
@@ -165,12 +186,15 @@ def _piece_end(text, sent, count, early_question, limit_chars, continuous):
     return end.end() if end else None
 
 
-async def _sentences(res, *, early_question=False, limit_chars=_REPLY_LIMIT, continuous=False):
+async def _sentences(res, *, early_question=False, limit_chars=_REPLY_LIMIT, continuous=False,
+                     first_timeout=None, idle_timeout=None):
     """Prefer natural sentences, bounding long follow-ups as well as the opener."""
     pending, hidden, count, sent = "", False, 0, 0
     interrupted = None
     # SSE repeats the provider's envelope for each token.
-    deltas = _model_deltas(res, byte_limit=1024 * 1024 if limit_chars > _REPLY_LIMIT else 512 * 1024)
+    deltas = _model_deltas(
+        res, byte_limit=1024 * 1024 if limit_chars > _REPLY_LIMIT else 512 * 1024,
+        first_timeout=first_timeout, idle_timeout=idle_timeout)
     while True:
         try:
             delta = await anext(deltas)
@@ -793,6 +817,7 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
             await opening
 
     async def generate():
+        started = time.monotonic()
         async with client.post(url, json={**payload, "stream": True}, allow_redirects=False,
                                headers=headers) as res:
             if res.status != 200:
@@ -802,7 +827,10 @@ async def _stream_turn(request, client, url, headers, payload, *, audio=False, g
             messages = payload["messages"]
             early = (res.content_type == "text/event-stream" and len(messages) == 2
                      and bool(_EXPLICIT_QUESTION.search(messages[-1]["content"])))
-            pieces = _sentences(res, early_question=early, continuous=continuous, limit_chars=limit_chars)
+            first = max(0.001, _MODEL_FIRST_PACKET_TIMEOUT - (time.monotonic() - started))
+            pieces = _sentences(res, early_question=early, continuous=continuous,
+                                limit_chars=limit_chars, first_timeout=first,
+                                idle_timeout=_MODEL_READ_IDLE_TIMEOUT)
             if audio:
                 try:
                     await send_opening(pieces)
@@ -997,8 +1025,8 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
         try:
             body = await request.json()
             msgs = body["messages"]
-            continuous = (body.get("reply_mode") == "continuous" and
-                          request.headers.get("Accept", "").strip().lower() == "text/event-stream")
+            streaming = request.headers.get("Accept", "").strip().lower() == "text/event-stream"
+            continuous = body.get("reply_mode") == "continuous" and streaming
             if not isinstance(msgs, list) or len(msgs) not in (1, 3, 5, 7):
                 raise ValueError
             clean = []
@@ -1046,11 +1074,15 @@ def setup_home_voice_chat(app, authorized, configured_token, *, playback_gate=No
         playback.start_turn(playback_key)
         recent.append((now, client_ip))
         try:
-            async with slot, aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30),
+            timeout = aiohttp.ClientTimeout(
+                total=_MODEL_STREAM_TOTAL_TIMEOUT if streaming else _MODEL_JSON_TIMEOUT,
+                sock_connect=_MODEL_CONNECT_TIMEOUT,
+                sock_read=(_MODEL_FIRST_PACKET_TIMEOUT if streaming else _MODEL_JSON_TIMEOUT))
+            async with slot, aiohttp.ClientSession(timeout=timeout,
                                                    cookie_jar=aiohttp.DummyCookieJar()) as client:
                 url = base + "/chat/completions"
                 headers = {"Authorization": "Bearer " + key} if key else {}
-                if request.headers.get("Accept", "").strip().lower() == "text/event-stream":
+                if streaming:
                     return await _stream_turn(request, client, url, headers, payload,
                                               audio=body.get("opening_audio") == "wav-v1",
                                               continuous=continuous, limit_chars=_LONG_LIMIT if long_reply else _REPLY_LIMIT,

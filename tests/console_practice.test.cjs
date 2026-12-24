@@ -29,7 +29,7 @@ function mount(legacyMarkup = false) {
   return {$,c,commands,win,body,focus:()=>active};
 }
 const shift = () => ({key:'Enter',shiftKey:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}});
-const lesson = require('../web/assets/console-rehearsal.js');
+const lesson = require('../web/assets/console-practice.js');
 test('editing, applying, requesting and receiving are distinct; the output waits for its receipt', () => {
   const s=lesson.create();
   s.selected='lower_third';

@@ -5,7 +5,7 @@ from tests.test_console_stage_safety import WEB
 
 URL = "http://console.test/console-rehearsal.html"
 ASSETS = {
-    "/console-rehearsal.html", "/assets/console-rehearsal.js", "/assets/console-rehearsal.css",
+    "/console-rehearsal.html", "/assets/console-practice.js", "/assets/console-rehearsal.css",
     "/assets/console.css", "/assets/a36_action_ref.jpg", "/assets/kutai-logo-white.png",
     "/assets/kutai-logo.png",
     "/assets/console-rehearsal/hero.webp",

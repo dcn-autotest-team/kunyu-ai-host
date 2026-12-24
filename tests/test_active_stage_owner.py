@@ -222,7 +222,8 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                     bridge = app[SHOW_STAGE]
                     incumbent = bridge.stage_ws
                     await wait_for_presented()
-                    standby = await client.ws_connect("/api/show/ws?role=viewer")
+                    standby = await client.ws_connect("/api/show/ws?role=viewer",
+                                                      headers={"X-Kunyu-Stage": "1"})
                     try:
                         await standby.receive_json(timeout=3)
                         # WMs do not all report hidden/0 on native exit. Reproduce

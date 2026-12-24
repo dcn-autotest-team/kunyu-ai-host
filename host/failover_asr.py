@@ -55,8 +55,11 @@ class FailoverASR:
             _env_float("HOST_ASR_RECOVER_SECONDS", 30.0)
             if recover_seconds is None else float(recover_seconds)
         )
-        self._probe = RecoveryProbe("150-sensevoice", self._recover_primary,
-                                    self._recover_seconds)
+        self._state_listener = None
+        self._probe = RecoveryProbe(
+            "150-sensevoice", self._recover_chain, self._recover_seconds,
+            continue_if=self._should_continue_probe,
+        )
 
     def _close_backend(self, backend):
         if backend is None:
@@ -65,6 +68,32 @@ class FailoverASR:
             backend.close()
         except Exception:
             pass
+
+    def set_state_listener(self, listener):
+        """Register ``listener(connected, backend, error)`` for state changes."""
+        with self._lock:
+            self._state_listener = listener
+
+    def _emit_state(self, force=False):
+        with self._lock:
+            if self._closed and not force:
+                return
+            listener = self._state_listener
+            connected = bool(self.active and self.active.connected)
+            backend = getattr(self.active, "backend", None) or self.backend
+            error = self.error
+        if listener is None:
+            return
+        try:
+            listener(connected, backend, error)
+        except Exception:
+            logger.debug("[ASR] failover state listener failed", exc_info=True)
+
+    def _should_continue_probe(self) -> bool:
+        with self._lock:
+            if self._closed:
+                return False
+            return self.active is not self.primary
 
     @property
     def connected(self):
@@ -234,12 +263,14 @@ class FailoverASR:
         if connected:
             logger.warning("[ASR] switched to SenseTime cloud ASR")
             self._start_probe()
+            self._emit_state()
             return
         self.error = getattr(secondary, "error", None) or "SenseTime ASR unavailable"
         logger.warning("[ASR] SenseTime unavailable (%s); fallback to local funasr", self.error)
         self._close_backend(secondary)
         if self._closed:
             return
+        self._emit_state()
         self._start_tertiary()
 
     def _start_tertiary(self):
@@ -276,9 +307,11 @@ class FailoverASR:
         if connected:
             logger.warning("[ASR] switched to local funasr ASR")
             self._start_probe()
+            self._emit_state()
             return
         logger.error("[ASR] all ASR backends failed: %s", self.error)
         self._start_probe()
+        self._emit_state()
         self._notify_outer_error(self.error)
 
     def _primary_error(self, message, source=None):
@@ -301,6 +334,7 @@ class FailoverASR:
             self.active = None
             self.backend = None
             logger.warning("[ASR] 150 ASR failed: %s; switching to SenseTime", message)
+        self._emit_state()
         try:
             self._close_backend(primary)
             if not self._closed:
@@ -335,6 +369,7 @@ class FailoverASR:
             self.active = None
             self.backend = None
             logger.warning("[ASR] SenseTime ASR failed: %s; switching to local funasr", message)
+        self._emit_state()
         try:
             self._close_backend(secondary)
             if not self._closed:
@@ -391,6 +426,7 @@ class FailoverASR:
             if self._switching:
                 return False
             self._switching = True
+        recovered = False
         try:
             candidate = self._new_primary()
             try:
@@ -427,6 +463,7 @@ class FailoverASR:
             if closed:
                 self._close_backend(candidate)
                 return False
+            recovered = True
             logger.warning("[ASR] 150 sensevoice recovered; switched back from %s",
                            getattr(old, "backend", None) or "degraded")
             to_close = []
@@ -437,10 +474,157 @@ class FailoverASR:
             if not self._closed:
                 for backend in to_close:
                     self._close_backend(backend)
+            self._emit_state()
             return True
         finally:
             with self._lock:
                 self._switching = False
+            if not recovered:
+                self._emit_state()
+
+    def _recover_secondary(self) -> bool:
+        """Retry the cloud backup when the whole chain has no active backend."""
+        with self._lock:
+            if self._closed:
+                return False
+            if self.active is self.secondary:
+                return True
+            if self.active is not None or self._switching:
+                return False
+            self._switching = True
+        recovered = False
+        try:
+            candidate = self._new_secondary()
+            try:
+                candidate.start()
+            except Exception as exc:
+                if not getattr(candidate, "error", None):
+                    try:
+                        candidate.error = str(exc)
+                    except Exception:
+                        pass
+                logger.info("[ASR] SenseTime recovery probe failed: %s", exc)
+            if self._closed:
+                self._close_backend(candidate)
+                return False
+            if not bool(getattr(candidate, "connected", False)):
+                logger.info("[ASR] SenseTime recovery probe: still unavailable (%s)",
+                            getattr(candidate, "error", None))
+                self._close_backend(candidate)
+                return False
+            with self._lock:
+                if self._closed:
+                    closed = True
+                    old = None
+                else:
+                    closed = False
+                    old = self.active
+                    self.secondary = candidate
+                    self.active = candidate
+                    self.backend = "sensetime"
+                    self.error = None
+            if closed:
+                self._close_backend(candidate)
+                return False
+            recovered = True
+            logger.warning("[ASR] SenseTime backup recovered; switched back from %s",
+                           getattr(old, "backend", None) or "degraded")
+            if old is not None and old is not candidate and not self._closed:
+                self._close_backend(old)
+            self._emit_state()
+            return True
+        finally:
+            with self._lock:
+                self._switching = False
+            if not recovered:
+                self._emit_state()
+
+    def _recover_tertiary(self) -> bool:
+        """Retry local funasr when the whole chain has no active backend."""
+        with self._lock:
+            if self._closed:
+                return False
+            if self.active is self.tertiary:
+                return True
+            if self.active is not None or self._switching:
+                return False
+            self._switching = True
+        recovered = False
+        try:
+            candidate = self._new_tertiary()
+            try:
+                candidate.start()
+            except Exception as exc:
+                if not getattr(candidate, "error", None):
+                    try:
+                        candidate.error = str(exc)
+                    except Exception:
+                        pass
+                logger.info("[ASR] local funasr recovery probe failed: %s", exc)
+            if self._closed:
+                self._close_backend(candidate)
+                return False
+            if not bool(getattr(candidate, "connected", False)):
+                logger.info("[ASR] local funasr recovery probe: still unavailable (%s)",
+                            getattr(candidate, "error", None))
+                self._close_backend(candidate)
+                return False
+            with self._lock:
+                if self._closed:
+                    closed = True
+                    old = None
+                else:
+                    closed = False
+                    old = self.active
+                    self.tertiary = candidate
+                    self.active = candidate
+                    self.backend = "local"
+                    self.error = None
+            if closed:
+                self._close_backend(candidate)
+                return False
+            recovered = True
+            logger.warning("[ASR] local funasr recovered; serving again")
+            if old is not None and old is not candidate and not self._closed:
+                self._close_backend(old)
+            self._emit_state()
+            return True
+        finally:
+            with self._lock:
+                self._switching = False
+            if not recovered:
+                self._emit_state()
+
+    def _recover_chain(self) -> bool:
+        """Probe in preference order; recover a lower backup when all are down."""
+        with self._lock:
+            if self._closed:
+                return False
+            if self.active is self.primary:
+                return True
+            if self._switching:
+                return False
+        try:
+            if self._recover_primary():
+                return True
+        except Exception:
+            logger.debug("[ASR] primary recovery step failed", exc_info=True)
+        with self._lock:
+            if self._closed or self._switching or self.active is not None:
+                return False
+        try:
+            if self._recover_secondary():
+                return True
+        except Exception:
+            logger.debug("[ASR] secondary recovery step failed", exc_info=True)
+        with self._lock:
+            if self._closed or self._switching or self.active is not None:
+                return False
+        try:
+            return self._recover_tertiary()
+        except Exception:
+            logger.debug("[ASR] tertiary recovery step failed", exc_info=True)
+            return False
 
     def stop_recovery(self):
         """Called by the outer wrapper when a higher-priority backend recovered."""
@@ -449,7 +633,7 @@ class FailoverASR:
     def send_pcm(self, pcm: bytes):
         with self._lock:
             active = None if self._closed else self.active
-        if active is None:
+        if active is None or not bool(getattr(active, "connected", False)):
             self.dropped += 1
             return
         active.send_pcm(pcm)
@@ -474,3 +658,4 @@ class FailoverASR:
             if backend is not None and id(backend) not in seen:
                 seen.add(id(backend))
                 self._close_backend(backend)
+        self._emit_state(force=True)
