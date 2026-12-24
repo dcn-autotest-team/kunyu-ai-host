@@ -118,6 +118,42 @@ ADAPTIVE_SLOW_RATE = max(0.0, float(
 # 在基础预缓冲之上再加这段 lead；0 = 关（旧行为）。
 RENDER_LEAD_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_RENDER_LEAD_SEC", "0") or 0))
+# 渲染前瞻自适应（2026-12-24）：lead 只在渲染真的吃紧时才需要。远端 /render
+# 实测 ≈ 0.36s + 0.47×音频秒（1.2s 片 0.92s、2.4s 片 1.48s，两个实例同速），
+# 即 live 链路常见的 1.2s 小片供给率 ~0.73x、2.4s 大片 ~0.62x：片越小越吃紧。
+# ratio = 渲染墙钟秒 / 音频秒（1.0 = 刚好实时），由 avatar 的近期分片实测给：
+#   ratio <= FREE(0.62) → 不加 lead（首声不再白等 0.8s）
+#   ratio >= FULL(0.75) → 完整 lead（2026-12-08 现场实测值）
+#   两者之间线性；没有样本（None）时保守给完整 lead，等价旧行为。
+# OMNI_TTS_RENDER_LEAD_ADAPTIVE=0 可关掉自适应、回到恒定 lead。
+RENDER_LEAD_ADAPTIVE = os.getenv(
+    "OMNI_TTS_RENDER_LEAD_ADAPTIVE", "1").strip().lower() not in (
+        "", "0", "false", "off", "no")
+RENDER_LEAD_FREE_RATIO = max(0.0, float(
+    os.getenv("OMNI_TTS_RENDER_LEAD_FREE_RATIO", "0.62") or 0.62))
+RENDER_LEAD_FULL_RATIO = max(RENDER_LEAD_FREE_RATIO, float(
+    os.getenv("OMNI_TTS_RENDER_LEAD_FULL_RATIO", "0.75") or 0.75))
+
+
+def effective_render_lead(lead_sec: float, ratio: float | None) -> float:
+    """按实测渲染供给比缩放渲染前瞻（秒）。
+
+    ratio 为 None / 非正 = 还没有分片样本，保守返回完整 lead。
+    """
+    lead = max(0.0, float(lead_sec or 0.0))
+    if lead <= 0.0:
+        return 0.0
+    if ratio is None:
+        return lead
+    ratio = float(ratio)
+    if ratio <= 0.0:
+        return lead
+    if ratio <= RENDER_LEAD_FREE_RATIO:
+        return 0.0
+    if ratio >= RENDER_LEAD_FULL_RATIO:
+        return lead
+    span = RENDER_LEAD_FULL_RATIO - RENDER_LEAD_FREE_RATIO
+    return lead * ((ratio - RENDER_LEAD_FREE_RATIO) / span)
 # 慢供给降级：首声前实测供给低于实时且预计会欠载时，不继续硬播，转既有
 # 兜底链（Kuntai/SenseTime/Edge，换音色仍受 voice_switch gate 约束）。
 SLOW_FALLBACK_ENABLED = os.getenv(
@@ -916,7 +952,18 @@ class OmniTTS(BaseTTS):
         # + 剩余文本量抬高（上限 ADAPTIVE_PREBUFFER_MAX_SEC），快供给时不变。
         base_prebuffer = effective_prebuffer
         if prebuffer_samples and RENDER_LEAD_SEC > 0:
-            base_prebuffer = effective_prebuffer + RENDER_LEAD_SEC
+            supply_ratio = None
+            if RENDER_LEAD_ADAPTIVE:
+                getter = getattr(self.parent, "render_supply_ratio", None)
+                if callable(getter):
+                    try:
+                        supply_ratio = getter()
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("render_supply_ratio failed: %s", exc)
+                        supply_ratio = None
+            lead = effective_render_lead(RENDER_LEAD_SEC, supply_ratio)
+            if lead > 0:
+                base_prebuffer = effective_prebuffer + lead
         if prebuffer_samples:
             base_prebuffer += long_stream_prebuffer_extra(text)
         target_samples = (int(base_prebuffer * 16000)

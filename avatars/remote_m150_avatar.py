@@ -159,6 +159,11 @@ AUDIO_FIRST_LONG_MIN_CHARS = max(
 # 0 = 严格到 due 才入队（旧行为，queue_depth 常年 1）。
 VIDEO_QUEUE_LEAD = max(
     0.0, float(os.getenv("REMOTE_RENDER_VIDEO_QUEUE_LEAD", "0.066")))
+# 渲染供给比（渲染墙钟秒 / 音频秒）的近期指数平均，只供 TTS 自适应渲染前瞻读，
+# 不参与本文件的调度决策（2026-12-24）。
+RENDER_SUPPLY_EMA_ALPHA = min(1.0, max(0.05, float(
+    os.getenv("REMOTE_RENDER_SUPPLY_EMA_ALPHA", "0.4") or 0.4)))
+RENDER_SUPPLY_RATIO_MAX = 2.0
 # 音频优先模式下，视频帧晚到多少还能显示。默认 1 帧（40ms@25fps）会在
 # 分片起点/解码抖动时丢帧，看起来像“跳帧”；放宽到 2 帧（80ms@25）只增加
 # 最多 80ms 视频滞后，不改变音频时钟，明显更不容易出现跳帧。
@@ -381,6 +386,8 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_trace_id = None
         self._af_turn_id = None
         self._af_video_marked = False
+        # 近期分片「渲染墙钟 / 音频秒」指数平均；None = 还没有实测样本。
+        self._render_supply_ratio = None
         if AUDIO_FIRST:
             logger.info("[RemoteM150] audio-first on lookahead=%.2fs video=%s max_chunk=%.1fs "
                         "raw_q=%d source_q=%d trace=%s",
@@ -693,6 +700,23 @@ class RemoteMuseAvatar(BaseAvatar):
             self.put_audio_frame(np.zeros(self.chunk, dtype=np.float32),
                                  {"status": "end", "_remote_tts_generation": generation,
                                   "_remote_source_token": token})
+
+    def render_supply_ratio(self):
+        """近期分片「渲染墙钟秒 / 音频秒」的指数平均；None = 无实测样本。
+
+        1.0 表示渲染刚好跟实时等速。TTS 侧据此决定要不要加渲染前瞻
+        （见 tts/omnitts.effective_render_lead），这里只负责如实上报。
+        """
+        return self._render_supply_ratio
+
+    def _note_render_supply(self, audio_sec: float, render_sec: float) -> None:
+        if audio_sec <= 0 or render_sec <= 0:
+            return
+        ratio = min(RENDER_SUPPLY_RATIO_MAX, render_sec / audio_sec)
+        prev = self._render_supply_ratio
+        self._render_supply_ratio = ratio if prev is None else (
+            prev * (1.0 - RENDER_SUPPLY_EMA_ALPHA)
+            + ratio * RENDER_SUPPLY_EMA_ALPHA)
 
     def render_status(self):
         """渲染健康度快照：audio-only 降级标志与最近一次错误，供 runner.status() 上报。"""
@@ -1754,9 +1778,12 @@ class RemoteMuseAvatar(BaseAvatar):
             finally:
                 self._release_render(key)
         render_elapsed = result.pop("_elapsed", time.perf_counter() - started)
+        chunk_audio_sec = samples.size / self.sample_rate
+        if not result.get("err"):
+            self._note_render_supply(chunk_audio_sec, render_elapsed)
         logger.info("[RemoteM150] chunk audio=%.2fs render=%.2fs start=%s end=%s "
                     "start_frame=%d ctx=%dms prefetched=%s",
-                    samples.size / self.sample_rate, render_elapsed,
+                    chunk_audio_sec, render_elapsed,
                     is_start, is_end, start_frame,
                     (context_prefix.size * 1000 // self.sample_rate)
                     if context_prefix is not None and context_prefix.size else 0,
