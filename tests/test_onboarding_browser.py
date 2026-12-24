@@ -39,6 +39,11 @@ STEPS = [
     ("#guideDetails > summary", "更多操作"),
     ("#guideStageLink", "直播大屏"),
 ]
+HOME_STEPS = [
+    ("#homeStartMeetingTop", "开始会议"),
+    ("#manageTrigger", "更多操作"),
+    (".site-header .brand", "直播大屏"),
+]
 
 
 @unittest.skipUnless(sync_playwright, "requires Playwright")
@@ -373,7 +378,7 @@ class OnboardingNotion(unittest.TestCase):
                 self.assertFalse(self.errors)
                 p.context.close()
 
-    def test_home_launcher_hands_off_to_console_tour_once(self):
+    def test_home_launcher_runs_home_tour_in_place(self):
         for width in (1440, 390):
             for prefix in ("", "/kunyu"):
                 with self.subTest(width=width, prefix=prefix):
@@ -392,20 +397,32 @@ class OnboardingNotion(unittest.TestCase):
                     self.assertGreaterEqual(box["left"], 0)
                     self.assertLessEqual(box["right"], box["vw"] + 1)
                     self.assertLessEqual(box["overflow"], 1, box)
-                    # 已完成的老用户也照常从首页进入编导台重看，不被状态拦截。
+                    # 已完成的老用户也可在首页重看，不被状态拦截，也不跳编导台。
                     p.evaluate("localStorage.setItem('kunyu_onboarding_v2', JSON.stringify({done: true, prompted: true}))")
+                    before = list(self.documents)
                     self.click(LAUNCHER)
-                    p.wait_for_url(self.entry + CONSOLE)
-                    p.locator("#directorGuide #guideNext").wait_for()
-                    self.assert_step(1, *STEPS[0])
+                    for i, (anchor, title) in enumerate(HOME_STEPS, start=1):
+                        if i == 1:
+                            actual = ".home-start-btn" if width < 600 else "#homeStartMeetingTop"
+                        else:
+                            actual = anchor
+                        self.assert_step(i, actual, title)
+                        self.assertNotIn("会议未确认空闲", p.locator(LAYER).inner_text())
+                        self.click(NEXT)
+                    p.locator(LAYER).wait_for(state="hidden")
+                    self.assertEqual(p.url, self.entry + "index.html")
+                    self.assertEqual(self.documents, before)
+                    self.assertTrue(p.evaluate("JSON.parse(localStorage.kunyu_onboarding_v2).done"))
                     self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu_onboarding_start')"))
-                    self.assertNotIn("会议未确认空闲", p.locator(LAYER).inner_text())
                     # 刷新不再自动重开；手动入口仍可用。
                     p.reload()
-                    p.locator("#directorGuide #guideNext").wait_for()
                     p.locator(LAUNCHER).wait_for()
                     p.wait_for_timeout(350)
                     self.assertEqual(p.locator(LAYER).count(), 0)
+                    self.click(LAUNCHER)
+                    self.assert_step(1, ".home-start-btn" if width < 600 else "#homeStartMeetingTop", "开始会议")
+                    p.keyboard.press("Escape")
+                    p.locator(LAYER).wait_for(state="hidden")
                     self.assertFalse(self.errors)
                     p.context.close()
 

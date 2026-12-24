@@ -25,7 +25,7 @@ class OnboardingStaticTest(unittest.TestCase):
         for page in ("kickoff.html", "meeting-agenda.html", "host.html", "minutes.html"):
             self.assertNotIn("'%s'" % page, js.split("var KON_PAGES", 1)[1].split("]", 1)[0])
         self.assertIn("loadOnboarding", js)
-        self.assertIn("/assets/js/onboarding.js?v=20261222-home-entry", js)
+        self.assertIn("/assets/js/onboarding.js?v=20261224-home-tour", js)
         self.assertIn("/assets/onboarding.css?v=20261222-light-theme", js)
         self.assertIn("script.onerror = function () {", js)
         self.assertIn("script.onload = function ()", js)
@@ -37,23 +37,36 @@ class OnboardingStaticTest(unittest.TestCase):
                 self.assertNotIn("onboarding.js", html)
                 self.assertNotIn("onboarding.css", html)
 
-    def test_three_in_context_steps_and_one_shot_home_handoff(self):
+    def test_console_and_home_steps_are_in_context(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
+        console_steps = js.split("var CONSOLE_STEPS = [", 1)[1].split("];", 1)[0]
         for selector in ("#guideNext", "#guideDetails > summary", "#guideStageLink"):
-            self.assertIn(selector, js)
+            self.assertIn(selector, console_steps)
         for title in ("只需要按这个按钮", "更多操作", "直播大屏"):
-            self.assertIn(title, js)
+            self.assertIn(title, console_steps)
+        home_steps = js.split("var HOME_STEPS = [", 1)[1].split("];", 1)[0]
+        for selector in ("#homeStartMeetingTop", ".home-start-btn", "#homeStartMeeting", "#coverExperience",
+                         "#manageTrigger", ".site-header .brand"):
+            self.assertIn(selector, home_steps)
+        for title in ("开始会议", "更多操作", "直播大屏"):
+            self.assertIn(title, home_steps)
         for token in ("kunyu_onboarding_v2", "kunyu_onboarding_v1", "'下一步'", "'完成'", "'跳过'", "Escape",
-                      "kunyu_onboarding_start", "sessionStorage", "console-next.html",
-                      "new URL('console-next.html', location.href)", "?rehearsal=1&remote=1"):
+                      "currentSteps", "resolveTarget", "launcher.addEventListener('click', start);"):
             self.assertIn(token, js)
+        self.assertNotIn("openFromHome", js)
+        self.assertNotIn("kunyu_onboarding_start", js)
+        self.assertNotIn("sessionStorage", js)
+        self.assertNotIn("location.assign", js)
         for forbidden in ("kunyu_onboarding_active", "takeHandoff", "leaveFor", "fromHome",
                           "会议未确认空闲", "当前页不适用", "播出状态未确认", "大屏未确认", "正在播出"):
             self.assertNotIn(forbidden, js)
-        console_branch = js.split("if (isConsole()) {", 1)[1].split("return;", 1)[0]
-        self.assertIn("if (takeStartRequest()) start();", console_branch)
         index_branch = js.split("if (pageName() !== 'index.html') return;", 1)[1]
         self.assertNotIn("takeStartRequest", index_branch)
+        self.assertIn("if (!isOpen) return;", js)
+        # 首页首访轻提示指向主页三步，不再指路编导台。
+        self.assertIn("第一次使用？先看主页新手引导", js)
+        self.assertNotIn("想在开会前先熟悉编导台", js)
+        self.assertNotIn("进入编导台后，点右上角", js)
 
     def test_stage_page_exits_before_launcher_and_prompt(self):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
@@ -88,11 +101,10 @@ class OnboardingStaticTest(unittest.TestCase):
         js = (ROOT / "web/assets/js/onboarding.js").read_text(encoding="utf-8")
         self.assertIn("if (!(isConsole() || isHome()) || window.self !== window.top) return;", js)
         self.assertIn("placeLauncher", js)
-        self.assertIn("function openFromHome()", js)
-        start = js.split("function openFromHome() {", 1)[1].split("function takeStartRequest", 1)[0]
-        for token in ("sessionStorage.setItem(HANDOFF_KEY, '1')", "new URL('console-next.html', location.href)",
-                      "url.search = '?rehearsal=1&remote=1'", "location.assign(url.href)"):
-            self.assertIn(token, start)
+        self.assertIn("launcher.addEventListener('click', start);", js)
+        self.assertIn("function start() {", js)
+        start = js.split("function start() {", 1)[1].split("}", 1)[0]
+        self.assertIn("showStep(0)", start)
         self.assertNotIn("canAutoStart", start)
         self.assertNotIn("autoSafe", start)
         css = (ROOT / "web/assets/onboarding.css").read_text(encoding="utf-8")

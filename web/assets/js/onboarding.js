@@ -1,20 +1,28 @@
-/* 新手引导：编导台（console-next）简洁编导台内的 3 步就地提示（#235）。
+/* 新手引导：首页与编导台（console-next）各自的 3 步就地提示（#235）。
  * 入口由 theme.js 在 onboarding.js 成功加载后挂到首页与编导台；本文件失败时页面无入口。
- * 首页点击入口只做一次性跳转：记录 sessionStorage 标记后进入 console-next 并自动开始 3 步引导；
- * 首页首访轻提示保留原有安全门禁。引导只在 console-next 页内高亮真实控件，不写业务状态、不阻塞播控。
+ * 规则一致：只高亮当前页真实控件，不写业务状态、不阻塞播控；首页首访轻提示保留安全门禁。
+ * 首页不再跳转编导台：教程就地讲主页（开始会议 / 管理工作台 / 大屏模式），编导台仍讲自己的三步。
  */
 (function () {
     'use strict';
     var KEY = 'kunyu_onboarding_v2';
     var LEGACY_KEY = 'kunyu_onboarding_v1';
-    var HANDOFF_KEY = 'kunyu_onboarding_start';
-    var STEPS = [
+    var CONSOLE_STEPS = [
         {sel: '#guideNext', title: '只需要按这个按钮',
          body: '开始会议和「下一步」都在这里，按它的提示点就行。'},
         {sel: '#guideDetails > summary', title: '更多操作',
          body: '需要改节目单或打开完整编导台时，才展开这里。'},
         {sel: '#guideStageLink', title: '直播大屏',
          body: '开会前点这里打开直播大屏；大屏就绪后再点「开始会议」。'}
+    ];
+    var HOME_STEPS = [
+        {sels: ['#homeStartMeetingTop', '.home-start-btn', '#homeStartMeeting', '#coverExperience'],
+         title: '开始会议',
+         body: '开会从这里开始；选好议程后，在这一页发起会议。'},
+        {sel: '#manageTrigger', title: '更多操作',
+         body: '编排节目单、会议议程、远程编导台和会议纪要，都从这个入口进。'},
+        {sel: '.site-header .brand', title: '直播大屏',
+         body: '点左上角品牌标识进入大屏模式；大屏就绪后再点「开始会议」。'}
     ];
     var index = 0, target = null, layer = null, hole = null, card = null;
     var launcher = null, prompt = null;
@@ -40,22 +48,19 @@
                 .some(function (key) { return params.has(key); });
         } catch (e) { return true; }
     }
-    function openFromHome() {
-        // 首页入口不查会议/大屏状态：只带一次性标记进入默认简洁编导台，由编导台消费后开始引导。
-        try { sessionStorage.setItem(HANDOFF_KEY, '1'); } catch (e) {}
-        try {
-            var url = new URL('console-next.html', location.href);
-            url.search = '?rehearsal=1&remote=1';
-            url.hash = '';
-            location.assign(url.href);
-        } catch (e) {}
+    function currentSteps() {
+        return isConsole() ? CONSOLE_STEPS : HOME_STEPS;
     }
-    function takeStartRequest() {
-        try {
-            if (sessionStorage.getItem(HANDOFF_KEY) !== '1') return false;
-            sessionStorage.removeItem(HANDOFF_KEY);
-            return true;
-        } catch (e) { return false; }
+    function resolveTarget(step) {
+        var selectors = step.sels || [step.sel];
+        var first = null;
+        for (var i = 0; i < selectors.length; i++) {
+            var el = document.querySelector(selectors[i]);
+            if (!el) continue;
+            if (!first) first = el;
+            if (elementShown(el)) return el;
+        }
+        return first && elementShown(first) ? first : null;
     }
     function stored(key) {
         try {
@@ -136,12 +141,13 @@
         }
     }
     function render() {
-        var step = STEPS[index];
+        var steps = currentSteps();
+        var step = steps[index];
         card.replaceChildren();
         card.append(node('h2', 'kon-title', step.title), node('p', 'kon-body', step.body));
-        var last = index === STEPS.length - 1;
+        var last = index === steps.length - 1;
         var foot = node('div', 'kon-foot');
-        foot.append(node('span', 'kon-progress', (index + 1) + ' / ' + STEPS.length));
+        foot.append(node('span', 'kon-progress', (index + 1) + ' / ' + steps.length));
         var skip = node('button', 'kon-btn kon-skip', '跳过');
         skip.type = 'button';
         skip.addEventListener('click', finish);
@@ -154,15 +160,20 @@
         isOpen = true;
         layer.hidden = false;
         hideEntry();
-        target = document.querySelector(step.sel);
-        if (target && elementShown(target)) {
-            try { target.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'}); } catch (e) {}
+        target = resolveTarget(step);
+        if (target) {
+            try {
+                var box = target.getBoundingClientRect();
+                if (box.top < 0 || box.left < 0 || box.bottom > window.innerHeight || box.right > window.innerWidth) {
+                    target.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});
+                }
+            } catch (e) {}
         }
         place();
         next.focus({preventScroll: true});
     }
     function goNext() {
-        if (index >= STEPS.length - 1) { finish(); return; }
+        if (index >= currentSteps().length - 1) { finish(); return; }
         showStep(index + 1);
     }
     function finish() {
@@ -236,10 +247,7 @@
             launcher = node('button', 'kon-launcher', '新手引导');
             launcher.type = 'button';
             launcher.setAttribute('aria-label', '新手引导');
-            launcher.addEventListener('click', function () {
-                if (isConsole()) start();
-                else openFromHome();
-            });
+            launcher.addEventListener('click', start);
             placeLauncher();
             showEntry();
         } catch (e) {}
@@ -332,8 +340,8 @@
             prompt = node('div', 'kon-prompt');
             prompt.setAttribute('role', 'status');
             var copy = node('div', 'kon-prompt-copy');
-            copy.append(node('strong', '', '想在开会前先熟悉编导台？'),
-                node('span', '', '进入编导台后，点右上角「新手引导」看三步。'));
+            copy.append(node('strong', '', '第一次使用？先看主页新手引导'),
+                node('span', '', '点右上角「新手引导」看三步：开始会议、更多操作、直播大屏。'));
             var ok = node('button', 'kon-btn kon-btn-primary kon-ack', '知道了');
             ok.type = 'button';
             ok.addEventListener('click', function () {
@@ -381,7 +389,7 @@
     window.KunyuOnboarding = {
         mountLauncher: mountLauncher,
         open: function () { start(); },
-        version: '20261222-home-entry'
+        version: '20261224-home-tour'
     };
 
     function boot() {
@@ -394,8 +402,7 @@
                 if (desk && window.MutationObserver) {
                     new MutationObserver(placeLauncher).observe(desk, {attributes: true, attributeFilter: ['class']});
                 }
-                if (takeStartRequest()) start();
-                return; // 编导台只提供手动入口与首页一次性跳转后的自动开始；不自动弹、不拒开、不跳页。
+                return; // 编导台只提供手动入口；不自动弹、不拒开、不跳页。
             }
             if (pageName() !== 'index.html') return;
             if (isStageView()) return;
