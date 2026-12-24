@@ -521,9 +521,16 @@
         try{await opts.syncConfirmed?.(request,receipt.revision);}
         catch(_){if(!destroyed)problem='大屏已确认，正在同步播控状态。';}
       }).catch(async err=>{
-        if(err?.status>=400 && err.status<500 && err.status!==408 && err.status!==409 && err.code!=='in_progress'){
+        const explicit=err?.status>=400 && err.status<500 && err.status!==408 &&
+          !(err.status===409 && err.code==='in_progress');
+        if(explicit){
+          // A 4xx reply is a definitive rejection (the server did not advance).
+          // Clear the pending-check token and show its reason; leaving `review`
+          // set turned every later click into a silent read-only "核对当前环节".
           rejected=request;remember(null);
-          problem='串场未确认：'+(err.message || '请核对大屏与当前环节');
+          problem=err.message || (err.status===409
+            ? '大屏未确认画面，主持未推进；请核对大屏后重试。'
+            : '串场未确认：请核对大屏与当前环节');
         }
         try{await opts.readOutput?.();}catch(_){ /* Never retry the POST. */ }
       }).finally(async()=>{

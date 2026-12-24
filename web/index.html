@@ -4025,7 +4025,14 @@ function stageOpeningBackgroundVideo(allowCovered = false) {
         if(old!=null&&n>old){mark.frames+=n-old;mark.at=when;}
     };
     const q=video.getVideoPlaybackQuality?.();
-    if(q)count('quality',q.totalVideoFrames-q.droppedVideoFrames,now);
+    if(q){
+        // Hidden tabs stop compositing, so Chrome marks nearly every frame as
+        // dropped even while RTP/MSE keeps decoding new ones. The total frame
+        // counter still advances; that is the hidden-stage analogue of the
+        // receiver's framesDecoded proof below (WebRTC) and works for the HTTPS
+        // stage stream whose link wrapper has no RTCRtpReceivers.
+        count('decoded',q.totalVideoFrames,now);
+    }
     if(mark.callback==null&&typeof video.requestVideoFrameCallback==='function'){
         const next=(at,meta)=>{
             mark.callback=null;

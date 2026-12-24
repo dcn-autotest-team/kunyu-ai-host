@@ -213,3 +213,30 @@ class BusyStageRecovery(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((self.offers,self.max_sending),(0,1))
         finally:
             self.keep_first.set()
+
+    async def test_hidden_https_stage_proves_decoded_frames_while_all_composited_dropped(self):
+        pw=await async_playwright().start();self.addAsyncCleanup(pw.stop)
+        browser=await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN"),args=["--autoplay-policy=no-user-gesture-required"])
+        self.addAsyncCleanup(browser.close)
+        page=await browser.new_page()
+        await page.goto(self.origin+"/index.html?show_control=1")
+        await page.wait_for_function("window.ShowAgent?.mediaAvailable() && window.KunyuStageMedia?.supported()")
+        await page.evaluate("start()")
+        await page.wait_for_function("pc?.transport==='https' && drivingState==='live' && document.querySelector('#video').videoWidth>2",timeout=6000)
+        result=await page.evaluate('''async () => {
+          const video=document.querySelector('#video');
+          Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+          Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});
+          let total=1000;
+          // Hidden Chrome drops every composited frame; only the decoded total moves.
+          video.getVideoPlaybackQuality=()=>({totalVideoFrames:total,droppedVideoFrames:total-7});
+          const first=window.stageOpeningBackgroundVideo();
+          await new Promise(r=>setTimeout(r,120));
+          total+=20;
+          const second=window.stageOpeningBackgroundVideo();
+          return {first,second};
+        }''')
+        self.assertIsNone(result["first"])
+        self.assertIsNotNone(result["second"])
+        self.assertGreater(result["second"]["frames"],0)
+        self.assertLessEqual(result["second"]["frame_age_ms"],1800)
