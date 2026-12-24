@@ -3132,6 +3132,8 @@ async function syncAppliedVoice(sid, signal, seq = connectSeq) {
 }
 
 function setSessionId(sid) {
+    // 会话绑定变化时作废在途录制请求：旧 A 会话的响应不能落到新 B 会话上。
+    _recGen++;
     sessionid = sid;
     rememberStageSession(sid);
     const display = document.getElementById('sessionIdDisplay');
@@ -6622,6 +6624,11 @@ function initCaptionUi() {
 let recording = false;
 let _recToastTimer = null;
 let _recToastSeq = 0;
+const RECORD_TIMEOUT_MS = 8000;
+let _recGen = 0;        // 会话/复位代次：换会话、resetRecording 后旧请求响应作废
+let _recSeq = 0;        // 录制请求序号
+let _recPending = 0;    // 当前在途请求序号（0 = 空闲）
+let _recAbort = null;   // 在途请求的 AbortController
 
 function formatRecordSize(bytes) {
     const n = Number(bytes);
@@ -6678,6 +6685,13 @@ function probeRecordSize() {
 // 断开/连接失败后录制已经随会话结束：按钮与下载必须回到初始态，
 // 否则重连后还显示上一轮的「停止录制」。
 function resetRecording() {
+    _recGen++;
+    _recPending = 0;
+    _recBusy = false;
+    if (_recAbort) {
+        try { _recAbort.abort(); } catch (_) { /* ignore */ }
+        _recAbort = null;
+    }
     recording = false;
     const btn = document.getElementById('btnRecToggle');
     if (btn) {
@@ -6695,16 +6709,42 @@ async function setRecording(on) {
     if (!sessionid) throw new Error(notReadyMsg());
     if (_recBusy) throw new Error('录像操作进行中，请稍候');
     if (recording === !!on) return {code: 0, unchanged: true};
+    const reqSid = String(sessionid);
+    const reqGen = _recGen;
+    const reqId = ++_recSeq;
     const btn = document.getElementById('btnRecToggle');
     const type = on ? 'start_record' : 'end_record';
     _recBusy = true;
+    _recPending = reqId;
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    _recAbort = ctrl;
+    let timedOut = false;
+    let timer = 0;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            timedOut = true;
+            if (ctrl) { try { ctrl.abort(); } catch (_) { /* ignore */ } }
+            reject(new Error('录像操作超时，请重试'));
+        }, RECORD_TIMEOUT_MS);
+    });
+    const stillCurrent = () => reqId === _recPending && reqGen === _recGen
+        && String(sessionid || '') === reqSid;
     try {
-        const res = await fetch('/record', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type, sessionid: String(sessionid) }),
-        });
-        const d = await res.json().catch(() => null);
+        const res = await Promise.race([
+            fetch('/record', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type, sessionid: reqSid }),
+                signal: ctrl ? ctrl.signal : undefined,
+            }),
+            timeout,
+        ]);
+        const d = await Promise.race([res.json().catch(() => null), timeout]);
+        // 请求发出后换了会话/被 reset：旧响应（含成功）一律作废，不改新会话状态。
+        if (!stillCurrent()) {
+            if (window.StageControl) window.StageControl.syncNow();
+            return {code: 0, stale: true};
+        }
         if (!res.ok || d?.code !== 0) {
             throw new Error(d?.msg || d?.message || (res.ok
                 ? '录像接口未返回有效结果' : '录像操作失败（HTTP ' + res.status + '）'));
@@ -6729,8 +6769,23 @@ async function setRecording(on) {
         }
         if (window.StageControl) window.StageControl.syncNow();
         return d;
+    } catch (err) {
+        // 旧会话的失败/超时同样不能污染当前会话，也不弹过期的错误提示。
+        if (!stillCurrent()) {
+            if (window.StageControl) window.StageControl.syncNow();
+            return {code: 0, stale: true};
+        }
+        if (timedOut || (err && err.name === 'AbortError')) {
+            throw new Error('录像操作超时，请重试');
+        }
+        throw err;
     } finally {
-        _recBusy = false;
+        clearTimeout(timer);
+        if (_recAbort === ctrl) _recAbort = null;
+        if (_recPending === reqId) {
+            _recPending = 0;
+            _recBusy = false;
+        }
     }
 }
 function toggleRecord() {
