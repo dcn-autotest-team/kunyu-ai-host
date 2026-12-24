@@ -110,6 +110,8 @@ function mount({
     search = '?rehearsal=1&remote=1&token=fixture',
     initialLocal = {},
     initialSession = {},
+    sharedLocal = null,
+    sharedLocks = null,
     state = baseState(),
     navType = 'reload',
     gateLocks = false,
@@ -117,7 +119,7 @@ function mount({
     onCommand = null,
     referrer = '',
 } = {}) {
-    const local = storage(initialLocal);
+    const local = sharedLocal || storage(initialLocal);
     const session = storage(initialSession);
     const win = target();
     const doc = target();
@@ -136,7 +138,7 @@ function mount({
     win.localStorage = local;
     win.sessionStorage = session;
     win.crypto = {randomUUID: () => 'cmd-' + Math.random().toString(16).slice(2)};
-    const locks = makeLocks({gate: gateLocks});
+    const locks = sharedLocks || makeLocks({gate: gateLocks});
     let currentState = state;
     const requests = [];
     async function fetch(pathname, options = {}) {
@@ -159,7 +161,10 @@ function mount({
             if (request.body?.action === 'lease_acquire' || request.body?.action === 'lease_takeover') {
                 next.lease = futureLease('lease-acquired', request.body.actor || 'actor-1');
             }
-            return response(200, {code: 0, data: {lease_id: next.lease?.id, state: next, duplicate: false}});
+            currentState = next;
+            const headers = ['lease_acquire', 'lease_takeover'].includes(request.body?.action)
+                ? {'x-kunyu-return-enabled': '1'} : {};
+            return response(200, {code: 0, data: {lease_id: next.lease?.id, state: next, duplicate: false}}, headers);
         }
         if (request.path.endsWith('/api/show/director-return') && request.method === 'POST') {
             if (onReturn) return onReturn(request, response);
@@ -375,4 +380,65 @@ test('concurrent ownTab callers serialize to one same-name lock request', async 
     for (const rec of app.locks.records) rec.start();
     await Promise.allSettled([acquired]);
     await flush();
+});
+
+test('same-actor duplicate tab explicit takeover rotates actor instead of deadlocking on the tab lock', async () => {
+    const old = futureLease('lease-old', 'console-next-same');
+    const sharedLocal = storage({[RETURN_KEY]: JSON.stringify({
+        id: old.id, actor: old.actor, run: old.control_run, session: '',
+    })});
+    const sharedLocks = makeLocks();
+    const first = mount({
+        state: baseState(true, old),
+        sharedLocal, sharedLocks,
+        initialSession: {[ACTOR_KEY]: old.actor, [LEASE_KEY]: JSON.stringify({
+            id: old.id, actor: old.actor, run: old.control_run, session: '',
+        })},
+    });
+    await first.api.refresh();
+    assert.equal(first.api.status().writable, true);
+    assert.ok(sharedLocks.held().some(name => name.endsWith(':' + old.actor)));
+
+    // A duplicated tab inherits the same sessionStorage actor and therefore
+    // competes for the same per-actor Web Lock.
+    const second = mount({
+        state: baseState(true, old),
+        sharedLocal, sharedLocks,
+        initialSession: {[ACTOR_KEY]: old.actor, [LEASE_KEY]: JSON.stringify({
+            id: old.id, actor: old.actor, run: old.control_run, session: '',
+        })},
+    });
+    await second.api.refresh();
+    assert.equal(second.api.status().writable, false, 'second tab must not silently write too');
+
+    const rotated = await second.api.takeover();
+    assert.equal(rotated.lease_id, 'lease-acquired');
+    const newActor = second.session.getItem(ACTOR_KEY);
+    assert.notEqual(newActor, old.actor, 'explicit takeover gives this tab a fresh actor');
+    const posted = commands(second);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].body.action, 'lease_takeover');
+    assert.equal(posted[0].body.actor, newActor);
+    assert.equal(posted[0].body.args.expected_lease_id, old.id);
+    assert.equal(second.api.status().writable, true);
+    assert.ok(sharedLocks.held().some(name => name.endsWith(':' + newActor)));
+
+    first.setState(second.getState());
+    await first.api.refresh();
+    assert.equal(first.api.status().writable, false, 'old tab loses authority after takeover');
+});
+
+test('failed private director-return releases the tab lock it acquired', async () => {
+    const lease = futureLease('lease-x', 'actor-x');
+    const app = mount({
+        state: baseState(true, lease),
+        initialSession: {[ACTOR_KEY]: 'actor-other'},
+        initialLocal: {[RETURN_KEY]: JSON.stringify({
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+        })},
+        onReturn: (_req, respond) => respond(500, {code: 'internal', message: 'boom'}),
+    });
+    await app.api.refresh();
+    assert.equal(app.api.status().writable, false);
+    assert.equal(app.locks.held().length, 0, 'failed return must not keep another owner lock');
 });

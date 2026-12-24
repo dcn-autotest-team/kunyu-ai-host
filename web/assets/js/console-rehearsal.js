@@ -17,22 +17,25 @@
         try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
     }
     function dropLock() { if (unlock) unlock(); unlock = null; lockOwner = ''; }
+    // 'ok' | 'held' | 'unavailable' | 'unsupported'. Keep "held by another
+    // document" separate from a failed/cancelled lock request: the former can
+    // happen when a duplicated tab inherited the same sessionStorage actor.
     function ownTabExclusive(who) {
-        if (lockOwner === who && unlock) return Promise.resolve(true);
+        if (lockOwner === who && unlock) return Promise.resolve('ok');
         return new Promise(resolve => {
             navigator.locks.request(RETURN_KEY+':'+who, {ifAvailable:true}, lock => {
-                if (!lock) { resolve(false); return; }
+                if (!lock) { resolve('held'); return; }
                 const previous = unlock;
                 lockOwner = who;
                 unlock = null;
                 if (previous) previous();
-                return new Promise(release => { unlock = release; resolve(true); });
-            }).catch(() => resolve(false));
+                return new Promise(release => { unlock = release; resolve('ok'); });
+            }).catch(() => resolve('unavailable'));
         });
     }
     function ownTab(who) {
-        if (!who || !navigator.locks) return Promise.resolve(false);
-        if (lockOwner === who && unlock) return Promise.resolve(true);
+        if (!who || !navigator.locks) return Promise.resolve('unsupported');
+        if (lockOwner === who && unlock) return Promise.resolve('ok');
         if (ownTabWait && ownTabWait.who === who) return ownTabWait.promise;
         const wait = {who, promise: null};
         wait.promise = ownTabQueue.then(() => ownTabExclusive(who)).finally(() => {
@@ -373,34 +376,41 @@
             if (nav !== 'reload' && nav !== 'back_forward') { returnPending = false; return snapshot; }
         }
         // The same profile must not silently produce two writable consoles.
-        if (!await ownTab(hint.actor)) {
+        if (await ownTab(hint.actor) !== 'ok') {
             returnPending = false;
             if (savedLease || leaseId) { savedLease=null; rememberLease(''); }
             return snapshot;
         }
+        // A lock acquired here is only ours if this document really owns the
+        // lease; otherwise a failed/stale private return must not strand it.
+        const ownsHintedLease = () => !!(raw && hint.id === raw.id &&
+            (leaseId === raw.id || savedLease?.id === raw.id) && actor === raw.actor && validLease(raw));
+        const releaseUnbound = () => {
+            if (lockOwner === hint.actor && !ownsHintedLease()) dropLock();
+        };
         if (departed || expected !== controlVersion) {
-            if (departed && lockOwner === hint.actor) dropLock();
+            releaseUnbound();
             return snapshot;
         }
-        if (raw && hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
-                && actor === raw.actor && validLease(raw)) {
+        if (ownsHintedLease()) {
             returnPending = false; return snapshot;
         }
         returnPending = true;
         const tried = raw?.id || hint.id;
-        if (tick() < nextReturnAt && triedLease === tried) return snapshot;
+        if (tick() < nextReturnAt && triedLease === tried) { releaseUnbound(); return snapshot; }
         triedLease = tried; nextReturnAt = tick() + 8000;
         try {
             const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
             const result=reply.data, lease=result?.state?.lease;
             if (expected !== controlVersion || !lease || result.actor !== hint.actor || lease.control_run !== hint.run ||
-                lease.id !== result.lease_id) return snapshot;
+                lease.id !== result.lease_id) { releaseUnbound(); return snapshot; }
             actor=result.actor; writeStore((k,v)=>sessionStorage.setItem(k,v),ACTOR_KEY,actor);
             rememberLease(lease.id,lease.control_run); rememberHint(lease);
             nextReturnAt=0; returnPending=false;
             return result.state;
         } catch (e) {
             if (e.status === 403 || e.status === 401 || e.status === 404) { returnPending = false; forgetHint(hint); }
+            releaseUnbound();
             return snapshot;
         }
     }
@@ -523,15 +533,29 @@
         publish();
         try {
             const bindAction = ['lease_acquire','lease_takeover'].includes(action);
-            const bind = bindAction && await ownTab(actor);
+            let bind = bindAction ? await ownTab(actor) : '';
             if (departed || expected !== controlVersion) {
-                if (bind) dropLock();
+                if (bind === 'ok') dropLock();
                 throw new Error('播控状态已变化，请重新确认');
             }
-            if (bindAction && navigator.locks && !bind)
+            if (bindAction && navigator.locks && bind === 'held') {
+                // A duplicated tab/window inherits the same sessionStorage actor,
+                // so the controlling tab holds our lock name. Explicit takeover
+                // must not deadlock on that local hint: rotate this tab's actor,
+                // then the server's lease_takeover issues a new lease id and the
+                // old tab naturally becomes read-only.
+                actor = newActor();
+                writeStore((k, v) => sessionStorage.setItem(k, v), ACTOR_KEY, actor);
+                bind = await ownTab(actor);
+                if (departed || expected !== controlVersion) {
+                    if (bind === 'ok') dropLock();
+                    throw new Error('播控状态已变化，请重新确认');
+                }
+            }
+            if (bindAction && navigator.locks && bind !== 'ok')
                 throw new Error('无法取得本标签页播控锁，请刷新后重试');
             const payload = await api('./api/show/command', {
-                method: 'POST', headers: {'Content-Type': 'application/json', ...(bind ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
+                method: 'POST', headers: {'Content-Type': 'application/json', ...(bind === 'ok' ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
                 body: JSON.stringify({
                     command_id: id,
                     ...(after ? {safety_after: after} : {}),
@@ -553,7 +577,7 @@
                 if (expected !== controlVersion) throw new Error('播控状态已变化，请重新确认');
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
                 if (payload.directorReturnEnabled && data.state?.lease) rememberHint(data.state.lease);
-                else if (bind) dropLock();
+                else if (bind === 'ok') dropLock();
                 if (leaseId) lastRenewAt = Date.now();
             } else if (action === 'lease_renew') {
                 // An older poll must not replace an acknowledged extension. A late
@@ -562,7 +586,7 @@
                 controlVersion++;
                 lastRenewAt = Date.now();
             } else if (action === 'lease_release') {
-                forgetHint(readHint()); forgetControl(false);
+                forgetHint(readHint()); forgetControl(false); dropLock();
             }
             if (data.state) setState(data.state);
             else refresh().catch(() => {});

@@ -5,8 +5,11 @@ release immediately so a new tab can acquire; another owner (even with the same
 actor label) must never be displaced by the old tab's refresh.
 """
 import asyncio
+import json
 import unittest
 import uuid
+
+from playwright.async_api import expect
 
 from tests import test_console_rehearsal as fixture
 
@@ -98,6 +101,32 @@ class PreMeetingRefresh(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.locator("dialog[open]").count(), 0)
         self.assertEqual(self.errors, [])
 
+    async def test_same_actor_duplicate_tab_can_explicitly_take_over(self):
+        await self.open_console()
+        await self.take_lease()
+        old = (await self.state())["lease"]
+        actor = await self.page.evaluate("sessionStorage.getItem('kunyu_show_actor_v1')")
+        self.assertEqual(actor, old["actor"])
+        # A duplicated tab inherits the same sessionStorage actor and competes
+        # for the same per-actor Web Lock as the tab that already controls.
+        other = await self.context.new_page()
+        self.addAsyncCleanup(other.close)
+        other.set_default_timeout(8000)
+        await other.add_init_script(
+            "sessionStorage.setItem('kunyu_show_actor_v1', %s)" % json.dumps(actor))
+        await other.goto(self.base + "/console-next.html?rehearsal=1&remote=1&workspace=full")
+        await expect(other.locator("#rbLease")).to_have_text("别人在控制")
+        self.assertFalse(await other.evaluate("KunyuRehearsal.status().writable"))
+        await other.locator("#rbAcquire").click()
+        await other.locator("dialog.ma-confirm button[data-a=yes]").click()
+        await expect(other.locator("#rbLease")).to_have_text("已接管")
+        now = (await self.state())["lease"]
+        self.assertNotEqual(now["id"], old["id"])
+        self.assertNotEqual(now["actor"], old["actor"])
+        self.assertTrue(await other.evaluate("KunyuRehearsal.status().writable"))
+        await expect(self.page.locator("#rbLease")).to_have_text("别人在控制")
+        self.assertFalse(await self.page.evaluate("KunyuRehearsal.status().writable"))
+        self.assertEqual(self.errors, [])
 
 if __name__ == "__main__":
     unittest.main()
