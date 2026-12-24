@@ -790,7 +790,7 @@
                 const privateHint = owns && hint && hint.id === leaseId && hint.actor === actor &&
                     (!SESSION || hint.session === SESSION);
                 if (owns) {
-                    if (meetingRunning() || privateHint) {
+                    if (meetingRunning()) {
                         // Live meeting: keep the public lease and ask the private
                         // proof endpoint on reload; drop the copyable local lease.
                         if (privateHint) forgetControl(false);
