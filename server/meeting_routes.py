@@ -5,7 +5,7 @@
 不在此模块内。
 
 错误响应统一 ``{"code": "invalid|unavailable|internal|unauthorized|not_found", "message": ...}``，
-HTTP 400/401/404/409/500/503。
+HTTP 400/401/404/409/500/502/503。
 """
 from __future__ import annotations
 
@@ -793,7 +793,7 @@ async def start(request: web.Request) -> web.Response:
             logger.warning("[MEETING] start rejected instance=%s error=%s",
                            instance_id, _error_summary(exc))
             return _error("invalid", _error_summary(exc), 400)
-        except TimeoutError as exc:
+        except (TimeoutError, asyncio.TimeoutError) as exc:
             if created_program:
                 await _rtc_close(request.app, program_session_id)
             if prepared or record is None:
@@ -804,11 +804,17 @@ async def start(request: web.Request) -> web.Response:
             return _error("unavailable", "meeting start timed out", 504,
                           detail=_error_summary(exc))
         except Exception as exc:
+            detail = getattr(exc, "detail", None)
             if created_program:
                 await _rtc_close(request.app, program_session_id)
             if prepared or record is None:
-                await _finalize_failed_start(instance_id, error=exc)
+                await _finalize_failed_start(instance_id, error=detail or exc)
             _release_claim()
+            if getattr(exc, "code", None) == "asr_unavailable":
+                logger.warning("[MEETING] start failed instance=%s error=%s",
+                               instance_id, detail or _error_summary(exc))
+                return _error("asr_unavailable", str(exc), 502,
+                              detail=detail or _error_summary(exc))
             logger.warning("[MEETING] start failed instance=%s error=%s",
                            instance_id, _error_summary(exc))
             return _error("internal", _error_summary(exc), 500)

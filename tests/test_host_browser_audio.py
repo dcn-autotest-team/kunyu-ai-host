@@ -129,6 +129,9 @@ INIT = r"""
       if (window.__options.hangStart) return new Promise((resolve, reject) => {
         if (opts.signal) opts.signal.addEventListener('abort', () => { window.__aborted++; reject(new DOMException('aborted','AbortError')); });
       });
+      if (window.__options.startNetworkError) return Promise.reject(new TypeError('Failed to fetch'));
+      if (window.__options.startErrorStatus) return Promise.resolve(response(
+        window.__options.startErrorPayload || {code:'invalid',message:'启动失败'}, window.__options.startErrorStatus));
       if (window.__options.startError) return Promise.resolve(response({code:'invalid',message:'启动失败'}, 400));
       window.__meeting = true;
       return Promise.resolve(response({code:0,data:status()}));
@@ -251,6 +254,50 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate('window.__ctxClosed'), 1)
         self.assertEqual(self.page.evaluate('window.__stops'), 0)
         self.assertNotIn('ws', self.page.evaluate('window.__events'))
+
+    def test_asr_unavailable_error_is_actionable_chinese_without_uncertain_hint(self):
+        self.start('mic', {'startErrorStatus': 502, 'startErrorPayload': {
+            'code': 'asr_unavailable',
+            'message': '听会服务（ASR）暂不可用，可先用「仅播放」开会，或检查 ASR 服务后重试。',
+            'detail': 'local ASR unreachable: [Errno 111] Connection refused'}})
+        self.page.wait_for_function('!starting')
+        dialog = self.page.locator('dialog.ma-confirm[open]')
+        text = dialog.inner_text(timeout=3000)
+        self.assertIn('听会服务（ASR）暂不可用', text)
+        self.assertIn('仅播放', text)
+        self.assertNotIn('会议可能已启动', text)
+        self.assertNotIn('local ASR unreachable', text)
+        dialog.locator('[data-a=yes]').click()
+
+    def test_legacy_english_asr_error_is_mapped_to_chinese_hint(self):
+        self.start('mic', {'startErrorStatus': 500, 'startErrorPayload': {
+            'code': 'internal',
+            'message': 'local ASR unreachable: [Errno 111] Connection refused'}})
+        self.page.wait_for_function('!starting')
+        dialog = self.page.locator('dialog.ma-confirm[open]')
+        text = dialog.inner_text(timeout=3000)
+        self.assertIn('听会服务（ASR）暂不可用', text)
+        self.assertNotIn('会议可能已启动', text)
+        self.assertNotIn('local ASR unreachable', text)
+        dialog.locator('[data-a=yes]').click()
+
+    def test_server_error_does_not_claim_meeting_may_have_started(self):
+        self.start('mic', {'startErrorStatus': 400, 'startErrorPayload': {
+            'code': 'invalid', 'message': '启动失败：参数无效'}})
+        self.page.wait_for_function('!starting')
+        dialog = self.page.locator('dialog.ma-confirm[open]')
+        text = dialog.inner_text(timeout=3000)
+        self.assertIn('启动失败：参数无效', text)
+        self.assertNotIn('会议可能已启动', text)
+        dialog.locator('[data-a=yes]').click()
+
+    def test_network_error_during_start_keeps_may_have_started_hint(self):
+        self.start('mic', {'startNetworkError': True})
+        self.page.wait_for_function('!starting')
+        dialog = self.page.locator('dialog.ma-confirm[open]')
+        text = dialog.inner_text(timeout=3000)
+        self.assertIn('会议可能已启动', text)
+        dialog.locator('[data-a=yes]').click()
 
     def test_websocket_rejection_cleans_up_and_preserves_meeting(self):
         self.start(options={'wsReject': True})

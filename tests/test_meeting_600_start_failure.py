@@ -132,6 +132,25 @@ class MeetingStartFailureTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.registry.list(50), [])
         self._assert_no_traceback()
 
+    async def test_asr_unavailable_start_is_classified_and_closes_row(self):
+        from host.asr_errors import ASR_UNAVAILABLE_MESSAGE, ASRUnavailableError
+        detail = "local ASR unreachable: [Errno 111] Connection refused"
+        self.runner.fail_mode = ASRUnavailableError(detail)
+        status, body = await self._post("/api/meeting/start", {})
+        self.assertEqual(status, 502)
+        self.assertEqual(body["code"], "asr_unavailable")
+        self.assertEqual(body["error"], "asr_unavailable")
+        self.assertEqual(body["message"], ASR_UNAVAILABLE_MESSAGE)
+        self.assertIn("local ASR unreachable", body["detail"])
+        rows = self._rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "closed")
+        self.assertIsNotNone(rows[0]["ended_at"])
+        self.assertIn("start_failed", rows[0]["meta_json"])
+        self.assertIn("local ASR unreachable", rows[0]["meta_json"])
+        self.assertEqual(self.registry.list(50), [])
+        self._assert_no_traceback()
+
     async def test_start_timeout_closes_row_and_returns_504(self):
         self.runner.fail_mode = asyncio.TimeoutError("start took too long")
         status, body = await self._post("/api/meeting/start", {})
