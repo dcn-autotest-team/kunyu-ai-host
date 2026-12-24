@@ -2119,6 +2119,16 @@ class ShowState:
             raise ShowCommandError("data 必须是对象", 400, "invalid")
         return scene, self._safe_scene_data(scene, data)
 
+    def _safety_holding_locked(self) -> bool:
+        """无封面 holding 属于安全暂停画面（带 cover_id 的是普通品牌待机）。"""
+        data = self._program.get("data")
+        return (self._program.get("scene") == "holding"
+                and not (data.get("cover_id") if isinstance(data, dict) else None))
+
+    def safety_hold_active(self) -> bool:
+        with self._lock:
+            return self._safety_holding_locked()
+
     def _now(self) -> int:
         return int(self._clock())
 
@@ -2178,8 +2188,11 @@ class ShowState:
             raise error
         with self._lock:
             muted = bool(self._audio["muted"])
-        if action == "say_text" and muted:
-            error = ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+            safety_holding = self._safety_holding_locked()
+        if action in ("say_text", "audio_upload") and (muted or safety_holding):
+            error = ShowCommandError(
+                "现场已静音，不能发起播报" if muted else "安全画面中不能发起播报",
+                409, "safety_hold")
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=error))
             raise error
@@ -2679,6 +2692,10 @@ class ShowState:
                     if mode not in CAPTION_MODES:
                         raise ShowCommandError("mode 必须是 all/host_only/off",
                                                400, "invalid")
+                resulting_visible = visible if visible_present else self._captions["visible"]
+                if self._safety_holding_locked() and resulting_visible:
+                    raise ShowCommandError("安全静音中，不能打开字幕，请先退出安全画面",
+                                           409, "safety_hold")
                 if visible_present:
                     self._captions["visible"] = visible
                 if mode_present:
@@ -2690,9 +2707,7 @@ class ShowState:
                 muted = _as_bool(args.get("muted"))
                 if muted is None:
                     raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
-                if (not muted and self._audio["muted"]
-                        and self._program["scene"] == "holding" and not self._program.get("data", {}).get("cover_id")
-                        and not self._captions["visible"]):
+                if not muted and self._safety_holding_locked():
                     raise ShowCommandError("安全静音中，请先退出安全画面", 409, "safety_hold")
                 self._audio["muted"] = muted
                 self._bump(now)
@@ -2846,8 +2861,8 @@ class ShowState:
                 mutated = True
 
             elif action == "say_text":
-                if self._audio["muted"]:
-                    raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+                if self._audio["muted"] or self._safety_holding_locked():
+                    raise ShowCommandError("安全静音中，不能发起播报", 409, "safety_hold")
                 raw_text = args.get("text")
                 text = _text(raw_text, MAX_TEXT + 1)
                 if not text:
@@ -2872,6 +2887,8 @@ class ShowState:
                 effect_request = (action, {})
 
             elif action == "audio_upload":
+                if self._audio["muted"] or self._safety_holding_locked():
+                    raise ShowCommandError("安全静音中，不能发起播报", 409, "safety_hold")
                 effect_request = (action, args)
 
         # ── async effects never hold the state RLock ────────────────

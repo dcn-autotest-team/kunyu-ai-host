@@ -1286,7 +1286,7 @@ def _make_effect_executor(request: web.Request):
             return {"sessionid": sessionid, "type": "interrupt"}
         if action == "say_text":
             state = get_show_state(app)
-            if state._audio.get("muted"):
+            if state._audio.get("muted") or state.safety_hold_active():
                 raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
             sessionid, avatar = _stage_avatar(request)
             text = str(args.get("text") or "").strip()
