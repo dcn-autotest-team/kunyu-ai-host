@@ -988,7 +988,16 @@
         }
         if (readConnState() !== 'connected' || !state.avatar?.sessionid || state.avatar.sessionid !== readSessionId())
             return false;
-        const picture = !!deck || st.programScene === 'lower_third' || !!window.stageOpeningBackgroundVideo?.();
+        // A minimized Chrome tab can stop decoding/compositing frames while the
+        // RTC link, live video track, video element and audio clock all remain
+        // healthy; do not dead-end background meeting cues on frozen counters.
+        const video = activeVideo();
+        const mediaLive = state.avatar?.desired === 'connected' && state.avatar?.conn === 'connected' &&
+            !state.avatar?.stalled && !!video && !video.paused && !video.ended &&
+            video.readyState >= 2 && video.videoWidth > 2 && video.videoHeight > 2 &&
+            !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && track.enabled);
+        const picture = !!deck || st.programScene === 'lower_third' ||
+            !!window.stageOpeningBackgroundVideo?.() || mediaLive;
         return backgroundAudioAge(observeStageAudio(), state.revision) !== null && picture;
     }
 

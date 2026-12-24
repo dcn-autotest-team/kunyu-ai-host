@@ -167,6 +167,14 @@
         return reject('大屏声音尚未播放。若浏览器拦截，请在大屏点「开启声音」。');
       if(!background)target.waitingBackgroundAt=null;
       const then=performance.now();
+      const now=then,time=a.currentTime;
+      let c=target.clock;
+      if(!c||c.stream!==stream||c.track!==track||c.audio!==a||c.sid!==r.sessionid||time<c.time){
+        c=target.clock={stream,track,audio:a,sid:r.sessionid,time,at:now,start:now,progress:0};
+      }
+      if(time>c.time){c.progress+=time-c.time;c.time=time;c.at=now;}
+      const audioLive=now-c.at<=1600;
+      const audioProgress=audioLive&&c.progress>=.12&&now-c.start>=160;
       // Pre-meeting only: a leftover non-live overlay (e.g. title card) may
       // cover the stage while the receiver still decodes fresh frames and the
       // audio clock advances. Prove both before opening; never accept a paused
@@ -194,26 +202,33 @@
           if(mark.verified&&then-mark.verifiedAt<=5000&&frames>mark.frames0)backgroundProgress=true;
         }
       }else target.preMeeting=null;
-      if(background&&!backgroundOK&&!backgroundProgress){
+      // A minimized/background Chrome tab can suspend decoding: totalVideoFrames
+      // and receiver counters stop while the RTC connection, live tracks, video
+      // element and audio clock are all healthy. During a live meeting, prove the
+      // media link + audible clock instead of demanding hidden compositor frames;
+      // the picture resumes when the window returns to the foreground.
+      const liveMedia=s.meeting?.running===true&&r.conn==='connected'&&
+        r.video?.paused!==true&&Number(r.video?.ready_state)>=2&&
+        avatar.desired==='connected'&&avatar.conn==='connected'&&avatar.stalled!==true&&
+        !!r.sessionid&&r.sessionid===avatar.sessionid&&
+        !!picture?.srcObject?.getVideoTracks?.().some(t=>t.readyState==='live'&&t.enabled);
+      if(background&&!backgroundOK&&!backgroundProgress&&!(liveMedia&&audioProgress)){
         const key=(r.sessionid||'')+'|'+(b?.receiver||'');
         if(target.waitingBackgroundKey!==key){
           target.waitingBackgroundKey=key;target.waitingBackgroundAt=then;
         }
         target.waitingBackgroundAt??=then;
-        return reject(then-target.waitingBackgroundAt<1900?'正在核对观众大屏的实际播放…':
-          '浏览器未确认大屏继续出画或发声。请切到大屏检查播放，再重试。',false,{background_stalled:true});
+        // Keep the audio clock sample across polls; a hidden tab may need a
+        // few ticks before it can prove audible progress.
+        target.clock=c;
+        return {reason:then-target.waitingBackgroundAt<1900?'正在核对观众大屏的实际播放…':
+          '浏览器未确认大屏继续出画或发声。请切到大屏检查播放，再重试。',fatal:false,background,background_stalled:true};
       }
       if(!background&&!foregroundOK)return reject('尚未收到大屏的新画面，请检查播放。');
       target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
       if(!background)target.preMeeting=null;
-      const now=then,time=a.currentTime;
-      let c=target.clock;
-      if(!c||c.stream!==stream||c.track!==track||c.audio!==a||c.sid!==r.sessionid||time<c.time){
-        c=target.clock={stream,track,audio:a,sid:r.sessionid,time,at:now,start:now,progress:0};
-      }
-      if(time>c.time){c.progress+=time-c.time;c.time=time;c.at=now;}
-      if(now-c.at>1600){target.clock=null;return {reason:'正在等待大屏声音恢复…',background,foreground:!background};}
-      return c.progress>=.12&&now-c.start>=160?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:'',background,foreground:!background,webrtc:true}:
+      if(!audioLive){target.clock=null;return {reason:'正在等待大屏声音恢复…',background,foreground:!background};}
+      return audioProgress?{ok:true,clock:c,doc,receiver:backgroundOK?b.receiver:'',background,foreground:!background,webrtc:true}:
         {reason:'正在等待大屏播放…',background,foreground:!background};
     }catch(_){return reject('无法确认这个大屏窗口，未开会。',true);}
   }
