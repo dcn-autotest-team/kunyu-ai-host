@@ -1963,7 +1963,8 @@ class ShowState:
                       deliver: Any = None,
                       executor: Optional[Callable[[str, Dict[str, Any]], Any]] = None,
                       now_ms: Optional[int] = None,
-                      internal: bool = False) -> Dict[str, Any]:
+                      internal: bool = False,
+                      prepare: Optional[Callable[[Dict[str, Any], str], Any]] = None) -> Dict[str, Any]:
         """执行一条控制面命令；返回契约中的 data 对象。
 
         - duplicate / 并发同 command_id：直接返回首次结果（duplicate=true）；
@@ -2035,7 +2036,8 @@ class ShowState:
         self._inflight_fingerprints[command_id] = fingerprint
         try:
             result = await self._execute_new(payload, command_id, action, actor,
-                                             deliver, executor, now, internal)
+                                             deliver, executor, now, internal,
+                                             prepare)
             self._remember(command_id, result, fingerprint)
             if not fut.done():
                 fut.set_result(result)
@@ -2102,10 +2104,12 @@ class ShowState:
     async def _execute_new(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
-                           internal: bool) -> Dict[str, Any]:
+                           internal: bool,
+                           prepare: Optional[Callable] = None) -> Dict[str, Any]:
         try:
             result = await self._run_command(payload, command_id, action, actor,
-                                             deliver, executor, now, internal)
+                                             deliver, executor, now, internal,
+                                             prepare)
         except ShowCommandError as exc:
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=exc))
@@ -2117,7 +2121,8 @@ class ShowState:
     async def _run_command(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
-                           internal: bool) -> Dict[str, Any]:
+                           internal: bool,
+                           prepare: Optional[Callable] = None) -> Dict[str, Any]:
         if not action:
             raise ShowCommandError("action is required", 400, "invalid")
         if action not in ALLOWED_ACTIONS or (action in INTERNAL_ACTIONS and not internal):
@@ -2163,6 +2168,13 @@ class ShowState:
                                        409, "conflict",
                                        data={"revision": self._revision,
                                              "state": self.snapshot(now)})
+
+        if prepare is not None:
+            # Runs only for a new command that passed idempotency, lease and
+            # revision checks (e.g. resolve deck metadata before preview).
+            prepared = prepare(payload, action)
+            if asyncio.iscoroutine(prepared) or isinstance(prepared, asyncio.Future):
+                await prepared
 
         mutated = False
         effect_result: Optional[Dict[str, Any]] = None

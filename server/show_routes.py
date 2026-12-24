@@ -420,7 +420,8 @@ class StageBridge:
         self.state.set_stage_online(True, page=page)
         return True
 
-    async def detach(self, ws: web.WebSocketResponse) -> None:
+    async def detach(self, ws: web.WebSocketResponse, *,
+                     broadcast: bool = True) -> None:
         if self.stage_ws is ws:
             self._unpresentable_since = None
             self.stage_audio.rotate()
@@ -442,7 +443,19 @@ class StageBridge:
             # 给刷新/重连留几秒；仍没有舞台页就让观众屏之一上位（只读广播不断）。
             if self.viewers:
                 self._schedule_promote()
-            await self.broadcast_state()
+            if broadcast:
+                await self.broadcast_state()
+
+    async def _drop_broken_stage(self, ws: web.WebSocketResponse, reason: str) -> None:
+        """写失败后清掉坏连接的舞台位，再关闭它，避免控制面/传输层分裂。"""
+        await self.detach(ws, broadcast=False)
+        close = getattr(ws, "close", None)
+        if callable(close):
+            try:
+                await close(code=1011, message=b"stage send failed")
+            except Exception:  # noqa: BLE001
+                logger.debug("[SHOW] close broken stage ws failed (%s)", reason,
+                             exc_info=True)
 
     # ─── 观众屏（只读广播）──────────────────────────────────────────
     async def add_viewer(self, ws: web.WebSocketResponse,
@@ -704,8 +717,7 @@ class StageBridge:
                 delivered = True
             except Exception as exc:  # noqa: BLE001
                 logger.debug("[SHOW] push state failed: %s", exc)
-                self.state.set_stage_online(False)
-                self._fail_pending("舞台页发送失败")
+                await self._drop_broken_stage(ws, "push_state")
         # 舞台页不在线时观众屏照样要收到状态（例如 PANIC/黑场必须所有屏幕一致）。
         if self.viewers:
             await self.broadcast_state(payload)
@@ -797,7 +809,8 @@ class StageBridge:
     async def send_command(self, action: str, args: Dict[str, Any],
                            revision: int,
                            timeout: float = ACK_TIMEOUT_SEC) -> Dict[str, Any]:
-        if not self.online() or self.stage_ws is None:
+        ws = self.stage_ws
+        if not self.online() or ws is None:
             return {"stage_online": False, "delivered": False, "acked": False,
                     "effect_ms": None, "error": None}
         command_id = "cmd-" + uuid.uuid4().hex[:16]
@@ -806,13 +819,13 @@ class StageBridge:
         started = time.monotonic()
         self.pending[command_id] = {"future": fut, "start": started}
         try:
-            await self.stage_ws.send_json({
+            await ws.send_json({
                 "type": "command", "id": command_id, "action": action,
                 "args": args, "revision": revision,
             })
         except Exception as exc:  # noqa: BLE001
             self.pending.pop(command_id, None)
-            self.state.set_stage_online(False)
+            await self._drop_broken_stage(ws, "send_command")
             return {"stage_online": False, "delivered": False, "acked": False,
                     "effect_ms": None, "error": str(exc)[:300]}
         try:
@@ -1461,6 +1474,40 @@ async def show_materials(request: web.Request) -> web.Response:
     return _no_store({"code": 0, "data": data})
 
 
+_DECK_MISSING_MESSAGE = "找不到演示文稿，请重新添加。"
+
+
+def _read_deck_pages(deck_id: str) -> int:
+    from server.deck_routes import ROOT
+    meta_path = ROOT / deck_id / "meta.json"
+    if not meta_path.is_file():
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid") from None
+    pages = meta.get("pages") if isinstance(meta, dict) else None
+    if isinstance(pages, bool) or not isinstance(pages, int) or pages < 1:
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid")
+    return pages
+
+
+async def _prepare_deck_preview(payload: Dict[str, Any], action: str) -> None:
+    if action != "graphic_preview":
+        return
+    args = payload.get("args")
+    if not isinstance(args, dict):
+        return
+    graphic = args.get("graphic", args)
+    if not isinstance(graphic, dict) or graphic.get("kind") != "deck":
+        return
+    key = graphic.get("id")
+    from server.deck_routes import DECK_ID
+    if not isinstance(key, str) or not DECK_ID.fullmatch(key):
+        raise ShowCommandError(_DECK_MISSING_MESSAGE, 400, "invalid")
+    graphic["pages"] = await asyncio.to_thread(_read_deck_pages, key)
+
+
 async def show_command_post(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
@@ -1472,15 +1519,6 @@ async def show_command_post(request: web.Request) -> web.Response:
         return _no_store({"code": "invalid", "message": "invalid JSON"}, 400)
     if not isinstance(payload, dict):
         return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
-    args = payload.get("args")
-    if payload.get("action") == "graphic_preview" and isinstance(args, dict):
-        graphic = args.get("graphic", args)
-        if isinstance(graphic, dict) and graphic.get("kind") == "deck":
-            from server.deck_routes import ROOT, DECK_ID
-            key = graphic.get("id")
-            if not isinstance(key, str) or not DECK_ID.fullmatch(key) or not (ROOT/key/"meta.json").is_file():
-                return _no_store({"message":"找不到演示文稿，请重新添加。"}, 400)
-            graphic["pages"] = json.loads((ROOT/key/"meta.json").read_text())["pages"]
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     action = payload.get("action")
@@ -1489,7 +1527,8 @@ async def show_command_post(request: web.Request) -> web.Response:
              if action in ("lease_acquire", "lease_release", "lease_takeover") else None)
     try:
         result = await state.execute(payload, deliver=bridge,
-                                     executor=_make_effect_executor(request))
+                                     executor=_make_effect_executor(request),
+                                     prepare=_prepare_deck_preview)
     except ShowCommandError as exc:
         return _error_response(exc)
     except Exception as exc:  # noqa: BLE001
