@@ -1228,8 +1228,9 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["program"]["scene"], "avatar_live")
         self.assertEqual(snap["program"]["prev"], [])
         self.assertIsNone(snap["graphic"]["program"])
-        # 待播预览是编导的工作稿，不随会议结束清掉。
-        self.assertIsNotNone(snap["graphic"]["preview"])
+        # 待播资料预览也是上一场的工作稿，随会议收尾清掉，避免下一场
+        # 资料面板自动回填旧文本并一键上屏（#936）。
+        self.assertIsNone(snap["graphic"]["preview"])
 
         # 幂等：已经收干净时不再 bump revision / 写盘。
         before = self.state.snapshot()["revision"]
@@ -1244,6 +1245,57 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         snap = self.state.snapshot()
         self.assertEqual(snap["program"]["scene"], "holding")
         self.assertEqual(snap["program"]["prev"], [])
+
+    async def test_reset_clears_preview_cross_meeting_without_breaking_same_session_flow(self):
+        path = self.tmpdir / "state-preview-isolation.json"
+        state = ShowState(state_path=str(path), audit_path="")
+        lease = await self._acquire(state=state)
+        await self._cmd("graphic_preview", {"text": "A 场资料：茶歇", "title": "茶歇"},
+                        lease=lease, revision=0, state=state)
+        # 同场刷新/重启：待播预告仍从 state.json 恢复，并可正常上屏。
+        restored = ShowState(state_path=str(path), audit_path="")
+        self.assertEqual(restored.snapshot()["graphic"]["preview"]["text"],
+                         "A 场资料：茶歇")
+
+        # 会议 A 收尾：待播预告随图形层一起清，异常退出重启也不复活。
+        self.assertTrue(restored.reset_after_meeting())
+        self.assertIsNone(restored.snapshot()["graphic"]["preview"])
+        self.assertEqual(ShowState(state_path=str(path), audit_path="").snapshot()
+                         ["graphic"]["preview"], None)
+        self.assertFalse(restored.reset_after_meeting())
+
+        # 新会议 B：不能一键播出上一场预览；重新预览/上屏仍正常。
+        restored.update_meeting({"instance_id": "B", "running": True,
+                                  "state": "discussing", "started_at": 2000})
+        lease_b = await self._acquire(actor="b", state=restored)
+        revision = restored.snapshot()["revision"]
+        await self._cmd("graphic_take", lease=lease_b, revision=revision,
+                        state=restored, expect_error=(400, "invalid"))
+        staged = await self._cmd("graphic_preview", {"text": "B 场资料：开场"},
+                                 lease=lease_b, revision=revision, state=restored)
+        taken = await self._cmd("graphic_take", lease=lease_b,
+                                revision=staged["revision"], state=restored)
+        self.assertEqual(taken["state"]["graphic"]["program"]["text"], "B 场资料：开场")
+
+    async def test_delayed_old_meeting_reset_keeps_new_meeting_preview(self):
+        state = self.state
+        state.update_meeting({"instance_id": "A", "running": True,
+                              "state": "discussing", "started_at": 1000})
+        lease = await self._acquire()
+        await self._cmd("graphic_preview", {"text": "A 场资料"}, lease=lease, revision=0)
+        self.assertTrue(state.reset_after_meeting(meeting_instance="A"))
+        self.assertIsNone(state.snapshot()["graphic"]["preview"])
+
+        state.update_meeting({"instance_id": "B", "running": True,
+                              "state": "discussing", "started_at": 2000})
+        revision = state.snapshot()["revision"]
+        staged = await self._cmd("graphic_preview", {"text": "B 场资料"},
+                                 lease=lease, revision=revision)
+        # A 场迟到的 watcher 清场不能删掉 B 已经送好的待播资料。
+        self.assertFalse(state.reset_after_meeting(meeting_instance="A"))
+        self.assertEqual(state.snapshot()["graphic"]["preview"]["text"], "B 场资料")
+        self.assertEqual(state.snapshot()["graphic"]["preview"]["id"],
+                         staged["state"]["graphic"]["preview"]["id"])
 
     async def test_validation_errors(self):
         lease = await self._acquire()
