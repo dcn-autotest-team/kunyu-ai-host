@@ -339,6 +339,77 @@ class Show:
         else:
             await loc.click()
 
+class AvatarConnectShow(Show):
+    """Stage/avatar fixture for #935 takeover auto-connect (stage online or offline)."""
+
+    def __init__(self, *args, stage_open=False, orphan=False, orphan_frames=0,
+                 intent_lost=False, zero_frames=False, stage_mode=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.stage_open = stage_open
+        self.orphan = orphan
+        self.orphan_frames = orphan_frames
+        self.intent_lost = intent_lost
+        self.zero_frames = zero_frames
+        self.stage_mode = stage_mode
+        self.avatar_connected = False
+        self.avatar_actions = []
+
+    def state(self):
+        s = super().state()
+        s['stage']['online'] = bool(self.stage_open)
+        s['stage']['applied_revision'] = s['revision']
+        if self.stage_mode is not None:
+            s['stage']['mode'] = self.stage_mode
+        if self.avatar_connected:
+            s['avatar'].update(desired='connected', conn='connected', sessionid='qa-stage')
+            s['avatar']['video'] = dict(presented=True, width=1280, height=720,
+                                        frames=12, last_frame_age_ms=100)
+        elif self.orphan:
+            s['avatar'].update(desired='disconnected', conn='connected', sessionid='qa-old')
+            shown = self.orphan_frames > 0
+            s['avatar']['video'] = dict(presented=shown, width=1280 if shown else 0,
+                                        height=720 if shown else 0, frames=self.orphan_frames,
+                                        last_frame_age_ms=100 if shown else 0)
+        elif self.intent_lost:
+            s['avatar'].update(desired='connected', conn='idle', sessionid=None)
+            s['avatar']['video'] = dict(presented=False, width=0, height=0, frames=0,
+                                        last_frame_age_ms=0)
+        elif self.zero_frames:
+            s['avatar'].update(desired='connected', conn='connected', sessionid='qa-stage')
+            s['avatar']['video'] = dict(presented=True, width=1280, height=720, frames=0,
+                                        last_frame_age_ms=100)
+        else:
+            s['avatar'].update(desired='disconnected', conn='idle', sessionid=None)
+            s['avatar']['video'] = dict(presented=False, width=0, height=0, frames=0,
+                                        last_frame_age_ms=0)
+        return s
+
+    async def serve(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        key = url.path[len('/kunyu/'):] if url.path.startswith('/kunyu/') else ''
+        if key == 'api/show/command' and request.method == 'POST':
+            body = request.post_data_json or {}
+            action = body.get('action', '')
+            if action in ('avatar_start', 'avatar_reconnect'):
+                self.writes.append(('POST', key, action))
+                self.avatar_actions.append(dict(
+                    action=action, args=body.get('args') or {},
+                    lease_id=body.get('lease_id'), revision=body.get('expected_revision')))
+                if (self.owner != 'me' or body.get('lease_id') != self.lease_id
+                        or body.get('expected_revision') != self.rev):
+                    self.errors.append(('bad avatar command', body))
+                    return await route.fulfill(
+                        status=409, json={'code': 409}, headers={
+                            'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
+                self.avatar_connected = True
+                self.rev += 1
+                return await route.fulfill(json={'code': 0, 'data': {
+                    'revision': self.rev, 'state': self.state(),
+                    'ack': {'acked': True, 'delivered': True}}}, headers={
+                        'X-Kunyu-Server-Time-Ms': str(int(time.time() * 1000))})
+        return await super().serve(route)
+
 # Keep audio-device outcomes deterministic in Firefox (including headless
 # runners without a sound server). Only the guide's local sample is intercepted.
 MOCK_SAMPLE = """() => {
@@ -415,6 +486,14 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while not await check():
+            if loop.time() > deadline:
+                self.fail('等待条件超时')
+            await asyncio.sleep(0.05)
+
+    async def wait_sync(self, check, timeout=5):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not check():
             if loop.time() > deadline:
                 self.fail('等待条件超时')
             await asyncio.sleep(0.05)
@@ -2837,6 +2916,169 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
         finally:
             show.release.set(); show.allow_opening.set()
             if hasattr(show, 'context'): await show.context.close()
+
+    async def test_takeover_auto_connects_online_unconnected_stage(self):
+        show = AvatarConnectShow(owner='other', saved=True, stage_open=True)
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            await show.click('#guideNext', '接管播控')
+            await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await show.click('dialog.ma-confirm[open] [data-a=yes]')
+            await expect(primary).to_have_text('开始会议')
+            await self.wait_sync(lambda: len(show.avatar_actions) == 1)
+            self.assertEqual(show.avatar_actions[0]['action'], 'avatar_start')
+            self.assertEqual(show.avatar_actions[0]['args'], {})
+            self.assertEqual(show.avatar_actions[0]['lease_id'], show.lease_id)
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            self.assertEqual(show.writes, [
+                ('POST', 'api/show/command', 'lease_takeover'),
+                ('POST', 'api/show/command', 'avatar_start')])
+            self.assertTrue(await page.evaluate('KunyuRehearsal.state.avatar.desired') == 'connected')
+            # 幂等：媒体已连后再次调用自动连接不会再发第二条命令。
+            self.assertFalse(await page.evaluate('window.KunyuDirectorConnectAvatar()'))
+            await asyncio.sleep(0.2)
+            self.assertEqual(len(show.avatar_actions), 1)
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_takeover_does_not_claim_orphan_media_confirmed_or_restart_it(self):
+        show = AvatarConnectShow(owner='other', saved=True, stage_open=True,
+                                 orphan=True, orphan_frames=12)
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            # 无连接意图的旧媒体不能继续宣称“观众画面：已确认”（#935）。
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            await show.click('#guideNext', '接管播控')
+            await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await show.click('dialog.ma-confirm[open] [data-a=yes]')
+            await expect(primary).to_have_text('开始会议')
+            await asyncio.sleep(0.3)
+            # 既有连接（conn=connected）不能因接管被重启；状态仍如实未确认。
+            self.assertEqual(show.avatar_actions, [])
+            self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_takeover')])
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_takeover_aligns_lowband_orphan_media_without_restart(self):
+        show = AvatarConnectShow(owner='other', saved=True, stage_open=True,
+                                 orphan=True, orphan_frames=0, stage_mode='lowband')
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            await show.click('#guideNext', '接管播控')
+            await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await show.click('dialog.ma-confirm[open] [data-a=yes]')
+            await expect(primary).to_have_text('开始会议')
+            await self.wait_sync(lambda: len(show.avatar_actions) == 1)
+            self.assertEqual(show.avatar_actions[0]['action'], 'avatar_start')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            self.assertEqual(show.writes, [
+                ('POST', 'api/show/command', 'lease_takeover'),
+                ('POST', 'api/show/command', 'avatar_start')])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_zero_video_frames_are_not_confirmed_in_guide(self):
+        show = AvatarConnectShow(owner='me', saved=True, stage_open=True, zero_frames=True)
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：未确认')
+            self.assertEqual(show.writes, [])
+            self.assertEqual(show.avatar_actions, [])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_takeover_reconnects_when_media_intent_connected_but_transport_lost(self):
+        show = AvatarConnectShow(owner='other', saved=True, stage_open=True, intent_lost=True)
+        try:
+            page = await show.open(self.browser, (1440, 900), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            await show.click('#guideNext', '接管播控')
+            await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await show.click('dialog.ma-confirm[open] [data-a=yes]')
+            await expect(primary).to_have_text('开始会议')
+            await self.wait_sync(lambda: len(show.avatar_actions) == 1)
+            self.assertEqual(show.avatar_actions[0]['action'], 'avatar_reconnect')
+            self.assertEqual(show.avatar_actions[0]['args'], {})
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            self.assertEqual(show.writes, [
+                ('POST', 'api/show/command', 'lease_takeover'),
+                ('POST', 'api/show/command', 'avatar_reconnect')])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_takeover_with_offline_stage_connects_when_stage_opens_later(self):
+        show = AvatarConnectShow(owner='other', saved=True, stage_open=False)
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('接管播控')
+            await show.click('#guideNext', '接管播控')
+            await expect(page.locator('dialog.ma-confirm[open]')).to_be_visible()
+            await show.click('dialog.ma-confirm[open] [data-a=yes]')
+            await expect(primary).to_have_text('开始会议')
+            # 舞台离线时不能把 desired 写成连接中，也不应提前发 avatar_start。
+            await asyncio.sleep(0.3)
+            self.assertEqual(show.writes, [('POST', 'api/show/command', 'lease_takeover')])
+            self.assertEqual(show.avatar_actions, [])
+            show.stage_open = True
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await self.wait_sync(lambda: len(show.avatar_actions) == 1, 5)
+            self.assertEqual(show.avatar_actions[0]['action'], 'avatar_start')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            self.assertEqual(show.writes, [
+                ('POST', 'api/show/command', 'lease_takeover'),
+                ('POST', 'api/show/command', 'avatar_start')])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
+
+    async def test_new_session_auto_acquire_connects_once_and_does_not_regress(self):
+        show = AvatarConnectShow(owner='', saved=True, stage_open=True)
+        try:
+            page = await show.open(self.browser, (1366, 768), entry=DEFAULT_ENTRY)
+            primary = page.locator('#guideNext')
+            await expect(primary).to_have_text('开始会议')
+            await self.wait_sync(lambda: len(show.avatar_actions) == 1, 5)
+            self.assertEqual(show.avatar_actions[0]['action'], 'avatar_start')
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await asyncio.sleep(0.2)
+            self.assertEqual(show.writes, [
+                ('POST', 'api/show/command', 'lease_acquire'),
+                ('POST', 'api/show/command', 'avatar_start')])
+            self.assertEqual(show.errors, [])
+        finally:
+            show.release.set(); show.allow_opening.set()
+            if hasattr(show, 'context'):
+                await show.context.close()
 
     async def test_same_actor_duplicated_tab_requires_confirmation_and_takes_over(self):
         show = Show(owner='', saved=True, fault='healthy', rotate_takeover_lease=True, return_enabled=True)

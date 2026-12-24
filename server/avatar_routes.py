@@ -642,12 +642,26 @@ async def _reconnect_stage_after_switch(app) -> dict:
     重试（最多 3 次，1.5s→3s→6s 退避），ack 成功即停。
     """
     try:
-        from server.show_routes import SHOW_STAGE
+        from server.show_routes import SHOW_STAGE, SHOW_STATE
     except Exception:  # pragma: no cover - 循环导入兜底
         return {}
     bridge = app.get(SHOW_STAGE)
     if bridge is None:
         return {}
+    state = app.get(SHOW_STATE)
+    if state is not None:
+        try:
+            snap = state.snapshot() or {}
+        except Exception:  # noqa: BLE001
+            snap = {}
+        avatar = snap.get("avatar") or {}
+        stage = snap.get("stage") or {}
+        live = (avatar.get("desired") == "connected"
+                or bool(stage.get("online") and avatar.get("sessionid")
+                        and avatar.get("conn") in ("connected", "connecting")))
+        # 没有媒体意图（或舞台离线）时，换形象/音色不应凭空拉起一路媒体。
+        if not live:
+            return {}
     last_error = ""
     delays = (1.5, 3.0, 6.0)
     for attempt, backoff in enumerate(delays, 1):

@@ -1074,6 +1074,22 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.snapshot()["avatar"]["recording"])
         await self._cmd("captions_clear", lease=lease, revision=9)
 
+    async def test_restore_avatar_intent_writes_back_desired_and_audits(self):
+        self.assertEqual(self.state.snapshot()["avatar"]["desired"], "disconnected")
+        self.assertTrue(self.state.restore_avatar_intent(reason="stage-media-recover"))
+        snap = self.state.snapshot()
+        self.assertEqual(snap["avatar"]["desired"], "connected")
+        self.assertEqual(snap["revision"], 1)
+        audit = self.state.audit_items(limit=1)[0]
+        self.assertEqual(audit["action"], "avatar_start")
+        self.assertEqual(audit["actor"], "system")
+        self.assertEqual(audit["args"], {"recover": "stage-media-recover"})
+        self.assertEqual(audit["status"], "ok")
+        # 已有连接意图时不重复 bump / 审计。
+        self.assertFalse(self.state.restore_avatar_intent(reason="stage-media-recover"))
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertEqual(len(self.state.audit_items(limit=5)), 1)
+
     async def test_record_state_follows_stage_ack(self):
         """录制状态以舞台 ACK 回传的实际值为准，命令本身不改写。"""
         lease = await self._acquire()
