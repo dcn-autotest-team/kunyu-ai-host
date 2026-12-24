@@ -144,8 +144,8 @@ class AudienceBadgeStateBrowserTest(unittest.IsolatedAsyncioTestCase):
         return web.FileResponse(target)
 
     async def open(self):
-        # 固定 legacy 桥，避免隔离环境的 ShowAgent WS 噪声；徽标自己轮询 show state。
-        await self.page.goto(self.base + "/index.html?show_control=0")
+        # 受控/观众舞台（非独立模式）才启用阶段层与徽标；Show Control 自己轮询 show state。
+        await self.page.goto(self.base + "/index.html?show_control=1")
         await self.page.wait_for_load_state("domcontentloaded")
 
     async def wait_badge(self, key):
@@ -244,7 +244,7 @@ class AudienceBadgeStateBrowserTest(unittest.IsolatedAsyncioTestCase):
 
         # 刷新后无冻结卡：回待机，不闪回旧静态「AI 主持中」。
         self.state = _state(name=None, running=False, started_at=1)
-        await self.page.goto(self.base + "/index.html?show_control=0")
+        await self.page.goto(self.base + "/index.html?show_control=1")
         await self.page.wait_for_load_state("domcontentloaded")
         await self.wait_badge("standby")
         body = await self.page.locator(BADGE).text_content()

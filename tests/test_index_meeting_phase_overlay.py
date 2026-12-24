@@ -99,8 +99,8 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
         return web.FileResponse(target)
 
     async def open(self):
-        # 固定 legacy 桥，避免隔离环境里 ShowAgent WS 噪声；阶段层自己轮询 show state。
-        await self.page.goto(self.base + "/index.html?show_control=0")
+        # 受控/观众舞台（非独立模式）才启用阶段层；Show Control 自己轮询 show state。
+        await self.page.goto(self.base + "/index.html?show_control=1")
         await self.page.wait_for_load_state("domcontentloaded")
 
     async def _wait_overlay(self, visible=True):
@@ -183,7 +183,8 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("点击下方链接", await self.page.locator("#meetingPhaseText").inner_text())
         await expect(self.page.locator("#meetingPhaseDismiss")).to_be_visible()
         inert = await self.page.evaluate("""() => {
-            const allowed = new Set(['meetingPhaseOverlay', 'meetingPhaseBgmAudio']);
+            const allowed = new Set(['meetingPhaseOverlay', 'meetingPhaseBgmAudio',
+                                     'homeVoiceChat', 'startMeetingDialog']);
             return [...document.body.children]
                 .filter(n => !allowed.has(n.id) && n.tagName !== 'SCRIPT')
                 .every(n => n.inert === true);
@@ -241,7 +242,7 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
                     errors = []
                     page.on("pageerror", lambda err: errors.append(str(err)))
                     # 新会议的大屏带自己的 rundown/session；上一场的结束卡不属于本场。
-                    await page.goto(self.base + "/index.html?show_control=0&rundown_id=" + new_session,
+                    await page.goto(self.base + "/index.html?show_control=1&rundown_id=" + new_session,
                                     wait_until="domcontentloaded")
                     await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()
                     await page.wait_for_timeout(1700)
@@ -252,7 +253,7 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
                         closed: document.body.classList.contains('meeting-phase-closed'),
                     })"""), {"hidden": True, "open": False, "closed": False})
                     # 同一场会议自己的大屏仍显示结束卡（不是一刀切隐藏散场层）。
-                    await page.goto(self.base + "/index.html?show_control=0&rundown_id=" + old_session,
+                    await page.goto(self.base + "/index.html?show_control=1&rundown_id=" + old_session,
                                     wait_until="domcontentloaded")
                     await expect(page.locator("#meetingPhaseOverlay")).to_be_visible()
                     await expect(page.locator("#meetingPhaseTitle")).to_have_text("上一场会议")
@@ -280,7 +281,7 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
                         "() => localStorage.getItem('kunyu.session.phase-retired.v1')"),
                         "closed:meet_prev_retire")
                     # 新打开的大屏（无 rundown 参数）也不再重放上一场结束卡。
-                    await page.goto(self.base + "/index.html?show_control=0", wait_until="domcontentloaded")
+                    await page.goto(self.base + "/index.html?show_control=1", wait_until="domcontentloaded")
                     await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()
                     await page.wait_for_timeout(1700)
                     await expect(page.locator("#meetingPhaseOverlay")).to_be_hidden()

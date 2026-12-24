@@ -2476,6 +2476,8 @@ function markStageLive() {
 // 预期的待命不是故障；只切换本页画面，不申请控制权、建会或覆盖导播节目。
 function restoreAudienceStandby() {
     clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
+    clearOperatorPlaybackWatch();
+    stopFrameFallback();
     clearInterval(_openingTicker); _openingTicker = null;
     _remoteVideoStream = null; _answerAppliedAt = null; _sawRemoteFrame = false;
     drivingState = 'idle';
@@ -2507,6 +2509,13 @@ function videoPlaybackLikely(video) {
 
 function videoAdvancingSince(video, startedAt) {
     return videoPlaybackLikely(video) && Number(video.currentTime || 0) - startedAt >= 0.1;
+}
+let operatorPlaybackWatchTimer = null;
+function clearOperatorPlaybackWatch() {
+    if (operatorPlaybackWatchTimer !== null) {
+        clearTimeout(operatorPlaybackWatchTimer);
+        operatorPlaybackWatchTimer = null;
+    }
 }
 // 客户端 ICE 现场：只用于失败诊断，不影响主链路。
 const iceDiag = {peer: null, candidate_types: {}, candidates: [], urls: [],
@@ -2589,6 +2598,8 @@ function failOpening(message) {
     if (diagLine) message = `${message || '请检查网络后重试'}\n${diagLine}`;
     postIceFailure();
     clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
+    clearOperatorPlaybackWatch();
+    stopFrameFallback();
     drivingState = 'error';
     clearInterval(_openingTicker); _openingTicker = null;
     const frame = _videoFrame();
@@ -3295,10 +3306,13 @@ function activeStageVideo() {
     return document.getElementById(big && !big.hidden ? 'bigscreenVideo' : 'video');
 }
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
+const FRAME_FALLBACK_DELAY_MS = 3000;
+const FRAME_FALLBACK_FIRST_FRAME_MS = 5000;
+const FRAME_FALLBACK_STALL_MS = 6000;
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
-    lastFrameAt: 0, frameWallAt: 0, misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
-    wsRetry: 0, wsTimer: null, watchTimer: null, pendingTs: null, tsPerFrame: false,
-    paintLag: [], tsPairErrors: 0, canvas: null, badge: null, video: null};
+    lastFrameAt: 0, frameWallAt: 0, startedAt: 0, misses: 0, source: '', fps: 0, ws: null,
+    wsOpen: false, wsFrameAt: 0, wsRetry: 0, wsTimer: null, watchTimer: null, pendingTs: null,
+    tsPerFrame: false, paintLag: [], tsPairErrors: 0, canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
     let el = document.getElementById('frameFallbackBadge');
     if (!el) {
@@ -3529,8 +3543,13 @@ function watchFrameFallback() {
     clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
     _frameFallback.watchTimer = setInterval(() => {
         if (!_frameFallback.active) return;
+        const now = performance.now();
         const last = Math.max(_frameFallback.lastFrameAt, _frameFallback.wsFrameAt);
-        if (!last || performance.now() - last > 2000) disableFrameFallback();
+        if (!last) {
+            if (now - _frameFallback.startedAt > FRAME_FALLBACK_FIRST_FRAME_MS) disableFrameFallback();
+            return;
+        }
+        if (now - last > FRAME_FALLBACK_STALL_MS) disableFrameFallback();
     }, 500);
 }
 function frameFallbackCopy(delayed, audioAvailable, source, fps) {
@@ -3543,7 +3562,7 @@ function frameFallbackCopy(delayed, audioAvailable, source, fps) {
 function updateFrameBadge() {
     if (!_frameFallback.active || !_frameFallback.badge) return;
     const delayed = _frameFallback.lastFrameAt > 0
-        && performance.now() - _frameFallback.lastFrameAt > 3000;
+        && performance.now() - _frameFallback.lastFrameAt > FRAME_FALLBACK_DELAY_MS;
     const audio = _lowAudio.connected || !!document.getElementById('audio')?.srcObject;
     _frameFallback.badge.textContent = frameFallbackCopy(
         delayed, audio, _frameFallback.source, _frameFallback.fps);
@@ -3558,6 +3577,7 @@ function startFrameFallback() {
     _frameFallback.lastTs = 0;
     _frameFallback.lastFrameAt = 0;
     _frameFallback.frameWallAt = 0;
+    _frameFallback.startedAt = performance.now();
     _frameFallback.misses = 0;
     _frameFallback.source = '';
     _frameFallback.fps = 0;
@@ -3582,6 +3602,8 @@ function startFrameFallback() {
     frameFallbackPoll();
 }
 function stopFrameFallback() {
+    clearTimeout(_frameFallback.startTimer);
+    _frameFallback.startTimer = null;
     stopLowAudio();
     stopFrameWs();
     if (!_frameFallback.active) return;
@@ -3592,6 +3614,7 @@ function stopFrameFallback() {
     if (_frameFallback.canvas) _frameFallback.canvas.remove();
     if (_frameFallback.badge) _frameFallback.badge.hidden = true;
     _frameFallback.canvas = _frameFallback.badge = _frameFallback.video = null;
+    _frameFallback.startedAt = 0;
 }
 function disableFrameFallback() {
     stopLowAudio();
@@ -3600,6 +3623,7 @@ function disableFrameFallback() {
     clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
     clearTimeout(_frameFallback.timer);
     _frameFallback.timer = null;
+    _frameFallback.startedAt = 0;
     if (_frameFallback.canvas) _frameFallback.canvas.remove();
     if (_frameFallback.badge) {
         _frameFallback.badge.hidden = false;
@@ -3647,7 +3671,7 @@ function frameFallbackPoll() {
             _frameFallback.inFlight = false;
             if (!_frameFallback.active) return;
             const delayed = _frameFallback.lastFrameAt > 0 &&
-                performance.now() - _frameFallback.lastFrameAt > 3000;
+                performance.now() - _frameFallback.lastFrameAt > FRAME_FALLBACK_DELAY_MS;
             const audio = _lowAudio.connected || !!document.getElementById('audio')?.srcObject;
             if (_frameFallback.badge) _frameFallback.badge.textContent =
                 frameFallbackCopy(delayed, audio, _frameFallback.source, _frameFallback.fps);
@@ -4331,6 +4355,7 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
                     syncBigscreenVideo();
                     watchFirstVideoFrame(link, generation, stream);
                 } else {
+                    stopLowAudio();
                     el.volume = document.getElementById('video').volume;
                     applyViewerAudio();
                     if (!holdVoiceForPausedPreview(el)) el.play().then(hideAudioHint).catch(showAudioHint);
@@ -4368,6 +4393,7 @@ async function start(resumeOnlySid = '') {
         freshStageTimer = null;
     }
     stallReconnectPending = false;
+    clearOperatorPlaybackWatch();
     _previewHeld = false;
     _audioPausedWithPicture = false;
     resetStageFrameWatch();
@@ -4433,7 +4459,9 @@ async function start(resumeOnlySid = '') {
             const audioEl = document.getElementById('audio');
             // A re-offered track must not jump from the operator's set level to 100%.
             audioEl.volume = document.getElementById('video').volume;
-            audioEl.srcObject = evt.streams[0];
+            const srcStream = evt.streams && evt.streams[0];
+            const audioTracks = srcStream ? srcStream.getAudioTracks() : [];
+            audioEl.srcObject = new MediaStream(audioTracks.length ? audioTracks : [evt.track]);
             applyViewerAudio();
             if (holdVoiceForPausedPreview(audioEl)) return;
             audioEl.play().then(hideAudioHint).catch(err => {
@@ -4447,6 +4475,7 @@ async function start(resumeOnlySid = '') {
         // 旧连接的状态变化不影响当前 UI
         if (myPc !== pc) return;
         if (myPc.connectionState === 'connected') {
+            clearOperatorPlaybackWatch();
             clearTimeout(_frameFallback.startTimer); _frameFallback.startTimer = null;
             stopFrameFallback();
             if (interruptedSid && !sessionid) setSessionId(interruptedSid);
@@ -4454,6 +4483,7 @@ async function start(resumeOnlySid = '') {
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
             const state = myPc.connectionState;
+            clearOperatorPlaybackWatch();
             if (state === 'failed' && drivingState !== 'live'
                     && fallbackToStageMedia(mySeq, myPc, resumeOnlySid)) return;
             const videoEl = document.getElementById('video');
@@ -4487,7 +4517,7 @@ async function start(resumeOnlySid = '') {
             // 手机 Safari 画中画/后台/中继抖动时 PC 可能先 failed，但主视频
             // 仍在出帧；不能直接判“画面没有打开”（#571/#572/#574）。
             if (playing()) {
-                const startedAt = Number(videoEl.currentTime || 0);
+                let lastTime = Number(videoEl.currentTime || 0);
                 const status = document.getElementById('videoStatus');
                 if (status) {
                     status.classList.remove('is-hiding', 'is-error');
@@ -4495,15 +4525,18 @@ async function start(resumeOnlySid = '') {
                 }
                 setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
                 const watch = () => {
-                    if (myPc !== pc) return;
-                    if (pictureInPictureActive(videoEl) || videoAdvancingSince(videoEl, startedAt)) {
+                    operatorPlaybackWatchTimer = null;
+                    if (myPc !== pc || myPc.connectionState !== state) return;
+                    const current = Number(videoEl.currentTime || 0);
+                    if (pictureInPictureActive(videoEl) || videoAdvancingSince(videoEl, lastTime)) {
+                        lastTime = current;
                         setStatusCopy('画中画仍在播放', '连接恢复中，画面不会中断');
-                        setTimeout(watch, 1500);
+                        operatorPlaybackWatchTimer = setTimeout(watch, 1500);
                         return;
                     }
                     fallbackOrFinish();
                 };
-                setTimeout(watch, 1500);
+                operatorPlaybackWatchTimer = setTimeout(watch, 1500);
                 return;
             }
             fallbackOrFinish();
@@ -4697,6 +4730,8 @@ function stop() {
     stopDisplayMedia('stop');
     clearFirstFrameTicket();
     resetStageFrameWatch();
+    clearOperatorPlaybackWatch();
+    stopFrameFallback();
     manualDisconnect = true;
     forgetStageSession();
     clearTimeout(autoReconnectTimer);
@@ -4830,10 +4865,13 @@ function stopDisplayMedia(reason, retry) {
 }
 
 function watchDisplayFirstFrame(peer, generation, stream) {
+    clearFirstFrameWatch();
+    _remoteVideoStream = stream;
     const gen = ++_frameGen;
     let active = true;
     const video = document.getElementById('video');
     if (!video) return;
+    const cleanups = [];
     const check = function () {
         if (!active || gen !== _frameGen || peer !== displayPc || generation !== displayGen) return;
         if (!video || video.srcObject !== stream || video.readyState < 2
@@ -4843,10 +4881,17 @@ function watchDisplayFirstFrame(peer, generation, stream) {
     };
     for (const event of ['loadeddata', 'playing', 'resize', 'timeupdate']) {
         video.addEventListener(event, check);
+        cleanups.push(() => video.removeEventListener(event, check));
     }
     if (typeof video.requestVideoFrameCallback === 'function') {
-        video.requestVideoFrameCallback(check);
+        const callback = video.requestVideoFrameCallback(check);
+        cleanups.push(() => {
+            if (typeof video.cancelVideoFrameCallback === 'function') {
+                video.cancelVideoFrameCallback(callback);
+            }
+        });
     }
+    _removeFirstFrameWatch = () => { active = false; cleanups.forEach(fn => fn()); };
 }
 
 function waitDisplayIce(peer, signal, gathered) {
@@ -5453,7 +5498,8 @@ function setStageGraphicLayout(on, layout, inFrame = true) {
         document.getElementById('videoFrame'),
         document.querySelector('.bigscreen-video-wrap'),
     ];
-    const layoutName = (layout === 'side' || layout === 'full') ? layout : 'over_shoulder';
+    const layoutName = (layout === 'side' || layout === 'full' || layout === 'over')
+        ? layout : 'over';
     const wrapClass = on ? ('graphic-' + layoutName) : '';
     wraps.forEach((node) => {
         if (!node) return;
@@ -6735,7 +6781,10 @@ function syncDirectedProjection() {
     const full = document.getElementById('confirmNativeBigscreen');
     if (full) full.hidden = !programOutputRequested || !!document.fullscreenElement
         || !document.body.classList.contains('bigscreen-on');
-    for (const node of document.querySelectorAll('body > .site-header, body > main.page')) node.inert = on;
+    const phaseOpen = document.body.classList.contains('meeting-phase-open');
+    for (const node of document.querySelectorAll('body > .site-header, body > main.page')) {
+        node.inert = on || phaseOpen;
+    }
     const body = document.querySelector('#bigscreenSidebar [data-ss-body]');
     if (body) body.tabIndex = on ? -1 : 0;
     if (on && document.activeElement?.closest('#bigscreenSidebar,.bigscreen-exit')) document.activeElement.blur();
@@ -7973,6 +8022,7 @@ window.addEventListener('pageshow', function (event) {
             if (typeof syncHomeStartEntry === 'function') syncHomeStartEntry();
             return;
         }
+        if (window.__kunyuStandalone) return;
         if (!state || typeof state !== 'object') return;
         const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
         const avatar = state.avatar && typeof state.avatar === 'object' ? state.avatar : null;
@@ -8035,7 +8085,7 @@ window.addEventListener('pageshow', function (event) {
     }
     let pollSeq = 0, pollAbort = null;
     function poll() {
-        if (document.hidden) return;
+        if (window.__kunyuStandalone || document.hidden) return;
         const seq = ++pollSeq;
         if (pollAbort) { try { pollAbort.abort(); } catch (_) { /* ignore */ } }
         const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
