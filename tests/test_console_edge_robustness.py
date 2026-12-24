@@ -49,6 +49,7 @@ class Faults:
         self.save_gate = False
         self.save_mode = ''
         self.save_rival = '服务器另一编导版本'
+        self.save_status = 0
         self.interrupt_gate = False
         self.state_mutator = None
         self._events = {}
@@ -78,6 +79,9 @@ def install_faults(app, backend, faults):
         if path == '/api/show/meeting-session' and request.method == 'PUT':
             body = await request.json()
             faults.saves.append(body)
+            if faults.save_status:
+                return web.json_response({'code':'save_failed','message':'节目单保存失败，请重试。'},
+                                         status=faults.save_status)
             if faults.save_gate:
                 started, release = faults._events['save']
                 started.set()
@@ -143,6 +147,21 @@ def install_faults(app, backend, faults):
     app.middlewares.insert(0, middleware)
 
 
+PREWARM_ABORT_PROBE = """() => {
+  window.__prewarmCalls = [];
+  const original = window.fetch;
+  window.fetch = function(input, init) {
+    const url = typeof input === 'string' ? input : (input && (input.url || input.href)) || '';
+    if (url.includes('fixed-cache/line')) {
+      const record = {body: init && init.body, aborted: false};
+      try { init && init.signal && init.signal.addEventListener('abort', () => { record.aborted = true; }); } catch (_) {}
+      window.__prewarmCalls.push(record);
+    }
+    return original.apply(this, arguments);
+  };
+}"""
+
+
 @unittest.skipIf(async_playwright is None, 'Playwright is required')
 class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -198,6 +217,29 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         await page.locator('dialog[open] [data-a=yes]').click()
         await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=15000)
         await expect(primary).to_contain_text('下一步：季度回顾', timeout=12000)
+        return ctx, page, errors
+
+    async def open_before_start(self, width=1440, height=900):
+        ctx = await self.context(width, height)
+        page = await ctx.new_page()
+        page.set_default_timeout(12000)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        await page.goto(self.base + '/console-next.html?rehearsal=1&remote=1&output=local&session=demo-session',
+                        wait_until='domcontentloaded')
+        await expect(page.locator('#directorGuide')).to_be_visible()
+        primary = page.locator('#guideNext')
+        await expect(primary).to_have_text('在本页打开画面', timeout=12000)
+        await primary.click()
+        await expect(page.locator('#localStage')).to_be_visible()
+        await expect(primary).to_have_text('连接主持人画面', timeout=12000)
+        await primary.click()
+        await expect(primary).to_have_text('试听本机声音', timeout=12000)
+        skip = page.locator('#guideOpeningSkip')
+        await expect(skip).to_be_visible()
+        await skip.click()
+        await expect(primary).to_have_text('开始会议', timeout=12000)
+        await expect(primary).to_be_enabled()
         return ctx, page, errors
 
     async def wait_until(self, check, timeout=6):
@@ -896,6 +938,118 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.faults.speaks, [])
             self.assertEqual(errors, [])
             await ctx.close()
+
+    async def test_ai_rewrite_blocked_while_confirm_saving(self):
+        ctx, page, errors = await self.open_live()
+        await self.open_next_dialog(page)
+        await page.locator('#guideNextInput').fill('用户编辑的台词')
+        self.faults.save_gate = True
+        started, release = self.faults.gate('save')
+        try:
+            await page.locator('#guideNextConfirm').click()
+            await asyncio.wait_for(started.wait(), 8)
+            ai_buttons = page.locator('#guideNextAiStyles button')
+            self.assertEqual(await ai_buttons.count(), 8)
+            for index in range(8):
+                self.assertTrue(await ai_buttons.nth(index).is_disabled(),
+                                'AI rewrite button %d stayed enabled while saving' % index)
+            await ai_buttons.first.evaluate(
+                "b => b.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+            await page.wait_for_timeout(300)
+            self.assertEqual(self.faults.copy_requests, [],
+                             'AI rewrite ran concurrently with the save request')
+            self.assertTrue(await page.locator('#guideNextConfirm').is_disabled(),
+                            'AI rewrite re-enabled confirm while saving')
+        finally:
+            release.set()
+            self.faults.save_gate = False
+        await expect(page.locator('#guideNext')).to_contain_text('下一步：总结与闭幕', timeout=12000)
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_escape_reopen_during_interrupt_keeps_busy_without_second_speak(self):
+        ctx, page, errors = await self.open_live()
+        await self.set_stage_speaking(page, True)
+        trigger = page.locator('#guideInterrupt')
+        dialog = page.locator('#guideInterruptDialog')
+        confirm = page.locator('#guideInterruptConfirm')
+        direct = page.locator('#guideInterruptDirect')
+        self.faults.interrupt_gate = True
+        started, release = self.faults.gate('interrupt')
+        try:
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await confirm.click()
+            await asyncio.wait_for(started.wait(), 8)
+            await page.keyboard.press('Escape')
+            await expect(dialog).to_be_hidden()
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            self.assertTrue(await confirm.is_disabled(),
+                            'reopening the interrupt dialog unlocked a concurrent submit')
+            self.assertTrue(await direct.is_disabled(),
+                            'reopening the interrupt dialog unlocked direct interrupt')
+        finally:
+            release.set()
+            self.faults.interrupt_gate = False
+        await page.wait_for_timeout(500)
+        self.assertEqual(len(self.faults.interrupts), 1)
+        self.assertEqual(self.faults.speaks, [])
+        await expect(confirm).to_be_enabled(timeout=4000)
+        self.assertTrue(await dialog.evaluate('d => d.open'))
+        await page.locator('#guideInterruptCancel').click()
+        await expect(dialog).to_be_hidden()
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_cancelled_start_aborts_opening_prewarm(self):
+        ctx, page, errors = await self.open_before_start()
+        await page.evaluate(PREWARM_ABORT_PROBE)
+        self.faults.prewarm_gate = '开场致辞串词'
+        started, release = self.faults.gate('prewarm')
+        try:
+            await page.locator('#guideNext').click()
+            await expect(page.locator('dialog[open]')).to_contain_text('开始会议：')
+            await asyncio.wait_for(started.wait(), 8)
+            await page.locator('dialog[open] [data-a=no]').click()
+            await expect(page.locator('dialog[open]')).to_have_count(0)
+            await page.wait_for_timeout(400)
+            calls = await page.evaluate('window.__prewarmCalls')
+            opening = [c for c in calls if '开场致辞串词' in str(c.get('body') or '')]
+            self.assertTrue(opening, 'opening prewarm was never requested')
+            self.assertTrue(opening[-1]['aborted'],
+                            'cancelling the start dialog left the opening prewarm running')
+            self.assertEqual(self.backend.start_posts, [])
+        finally:
+            release.set()
+            self.faults.prewarm_gate = ''
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_failed_cue_save_aborts_advance_prewarm(self):
+        ctx, page, errors = await self.open_live()
+        await page.evaluate(PREWARM_ABORT_PROBE)
+        self.faults.prewarm_gate = '季度回顾改稿'
+        started, release = self.faults.gate('prewarm')
+        try:
+            await self.open_next_dialog(page)
+            await page.locator('#guideNextInput').fill('季度回顾改稿')
+            await asyncio.wait_for(started.wait(), 8)
+            self.faults.save_status = 409
+            await page.locator('#guideNextConfirm').click()
+            await expect(page.locator('#guideNextStatus')).to_contain_text('保存未确认')
+            await page.wait_for_timeout(400)
+            calls = await page.evaluate('window.__prewarmCalls')
+            advance = [c for c in calls if '季度回顾改稿' in str(c.get('body') or '')]
+            self.assertTrue(advance and advance[-1]['aborted'],
+                            'failed cue save left the advance prewarm running')
+            self.assertEqual(self.backend.advance_posts, [])
+        finally:
+            release.set()
+            self.faults.prewarm_gate = ''
+            self.faults.save_status = 0
+        self.assertEqual(errors, [])
+        await ctx.close()
 
     async def test_caption_large_is_larger_and_inside_frame(self):
         self.backend.live = True
