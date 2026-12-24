@@ -2818,7 +2818,7 @@ async function syncCompact(item=compactPlanFor()){
    await client.saveChecked(item.id,JSON.parse(item.plan),{version:v,host:server?.host,presenter:server?.presenter});
    if(compactPlanFor()===item){compactStatus(item,'synced');paintRundown();}
  }catch(err){
-   if(compactPlanFor()===item){const detail=client?.conflict?.();
+   if(compactPlanFor()===item){const detail=client?.conflict?.(item.id);
      if(err.status===409&&detail?.rundownId===item.id)item.detail=detail;
      compactStatus(item,err.status===409?'conflict':'error');}
  }finally{item.flight=false;}

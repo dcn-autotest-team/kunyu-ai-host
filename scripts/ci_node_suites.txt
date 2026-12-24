@@ -19,3 +19,5 @@ tests/virtualcam_status.test.cjs
 tests/console_next_stage_audio.test.cjs
 tests/stage_page_safety.test.cjs
 tests/recording_session_race.test.cjs
+tests/control_token.test.cjs
+tests/rehearsal_plan_client.test.cjs
