@@ -3296,7 +3296,8 @@ function activeStageVideo() {
 }
 // ICE 失败/超时的可见降级：只取现有舞台 JPEG，不冒充直播、不碰后端协议。
 let _frameFallback = {active: false, timer: null, startTimer: null, inFlight: false, lastTs: 0,
-    lastFrameAt: 0, frameWallAt: 0, misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
+    lastFrameAt: 0, frameWallAt: 0, startedAt: 0, pollGen: 0, abort: null,
+    misses: 0, source: '', fps: 0, ws: null, wsOpen: false, wsFrameAt: 0,
     wsRetry: 0, wsTimer: null, watchTimer: null, pendingTs: null, tsPerFrame: false,
     paintLag: [], tsPairErrors: 0, canvas: null, badge: null, video: null};
 function frameFallbackBadge() {
@@ -3526,11 +3527,18 @@ function stopFrameWs() {
     _frameFallback.ws = null; _frameFallback.wsOpen = false; _frameFallback.wsFrameAt = 0;
 }
 function watchFrameFallback() {
+    const FIRST_FRAME_WAIT_MS = 3000;   // 首帧有界等候：慢速 HTTP 首帧（如 650ms）不能被 500ms 心跳误杀
     clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
+    if (!_frameFallback.startedAt) _frameFallback.startedAt = performance.now();
     _frameFallback.watchTimer = setInterval(() => {
         if (!_frameFallback.active) return;
+        const now = performance.now();
         const last = Math.max(_frameFallback.lastFrameAt, _frameFallback.wsFrameAt);
-        if (!last || performance.now() - last > 2000) disableFrameFallback();
+        if (!last) {
+            if (now - (_frameFallback.startedAt || 0) >= FIRST_FRAME_WAIT_MS) disableFrameFallback();
+            return;
+        }
+        if (now - last > 2000) disableFrameFallback();
     }, 500);
 }
 function frameFallbackCopy(delayed, audioAvailable, source, fps) {
@@ -3558,6 +3566,11 @@ function startFrameFallback() {
     _frameFallback.lastTs = 0;
     _frameFallback.lastFrameAt = 0;
     _frameFallback.frameWallAt = 0;
+    _frameFallback.startedAt = performance.now();
+    _frameFallback.pollGen = (_frameFallback.pollGen || 0) + 1;
+    _frameFallback.inFlight = false;
+    _frameFallback.abort = null;
+    _frameFallback.wsFrameAt = 0;
     _frameFallback.misses = 0;
     _frameFallback.source = '';
     _frameFallback.fps = 0;
@@ -3582,10 +3595,14 @@ function startFrameFallback() {
     frameFallbackPoll();
 }
 function stopFrameFallback() {
+    const wasActive = _frameFallback.active;
+    _frameFallback.active = false;
+    _frameFallback.pollGen = (_frameFallback.pollGen || 0) + 1;
+    _frameFallback.inFlight = false;
+    if (_frameFallback.abort) { try { _frameFallback.abort.abort(); } catch (_) {} _frameFallback.abort = null; }
     stopLowAudio();
     stopFrameWs();
-    if (!_frameFallback.active) return;
-    _frameFallback.active = false;
+    if (!wasActive) return;
     clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
     clearTimeout(_frameFallback.timer);
     _frameFallback.timer = null;
@@ -3594,9 +3611,12 @@ function stopFrameFallback() {
     _frameFallback.canvas = _frameFallback.badge = _frameFallback.video = null;
 }
 function disableFrameFallback() {
+    _frameFallback.active = false;
+    _frameFallback.pollGen = (_frameFallback.pollGen || 0) + 1;
+    _frameFallback.inFlight = false;
+    if (_frameFallback.abort) { try { _frameFallback.abort.abort(); } catch (_) {} _frameFallback.abort = null; }
     stopLowAudio();
     stopFrameWs();
-    _frameFallback.active = false;
     clearInterval(_frameFallback.watchTimer); _frameFallback.watchTimer = null;
     clearTimeout(_frameFallback.timer);
     _frameFallback.timer = null;
@@ -3616,10 +3636,16 @@ function frameFallbackPoll() {
         _frameFallback.timer = setTimeout(frameFallbackPoll, 400);
         return;
     }
+    const gen = _frameFallback.pollGen;
     _frameFallback.inFlight = true;
     const target = _frameFallback.canvas;
-    fetch('/api/show/frame?ts=' + Date.now(), {cache: 'no-store'})
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    _frameFallback.abort = controller;
+    const options = {cache: 'no-store'};
+    if (controller) options.signal = controller.signal;
+    fetch('/api/show/frame?ts=' + Date.now(), options)
         .then(async response => {
+            if (!_frameFallback.active || _frameFallback.pollGen !== gen) return;
             const ts = Number(response.headers.get('X-Frame-Ts') || 0);
             if (response.status === 404) {
                 _frameFallback.misses += 1;
@@ -3632,8 +3658,11 @@ function frameFallbackPoll() {
             if (!response.ok || !target) return;
             if (ts && ts === _frameFallback.lastTs) return;
             const blob = await response.blob();
+            if (!_frameFallback.active || _frameFallback.pollGen !== gen) return;
             const bitmap = await createImageBitmap(blob).catch(() => null);
-            if (!bitmap || !_frameFallback.active || _frameFallback.canvas !== target) return;
+            if (!bitmap) return;
+            if (!_frameFallback.active || _frameFallback.canvas !== target
+                    || _frameFallback.pollGen !== gen) { bitmap.close?.(); return; }
             target.width = bitmap.width;
             target.height = bitmap.height;
             target.getContext('2d')?.drawImage(bitmap, 0, 0);
@@ -3644,6 +3673,8 @@ function frameFallbackPoll() {
         })
         .catch(() => {})
         .finally(() => {
+            if (_frameFallback.abort === controller) _frameFallback.abort = null;
+            if (_frameFallback.pollGen !== gen) return;
             _frameFallback.inFlight = false;
             if (!_frameFallback.active) return;
             const delayed = _frameFallback.lastFrameAt > 0 &&
