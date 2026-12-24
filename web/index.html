@@ -7009,6 +7009,72 @@ function openStartDialog() {
     startDialogResumePromise = loadResumeMeeting();
     void loadStartPlans();
 }
+function homeStores() {
+    try { return {sessionStorage, localStorage}; } catch (_) { return {}; }
+}
+function clearEndedSession(id) {
+    const api = window.KunyuMeetingSession;
+    if (!api?.clearSession || !api.validId?.(id)) return false;
+    return api.clearSession(homeStores(), id);
+}
+async function meetingArchiveClosed(meetingKey) {
+    const key = String(meetingKey || '');
+    if (!key) return false;
+    try {
+        const res = await fetch('/api/show/meeting-session/' + encodeURIComponent(key),
+            {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
+        return res.ok;
+    } catch (_) {
+        return false;
+    }
+}
+// 只有真正未开始、也未结束的草稿才能当「继续上次编导台」恢复。
+async function sessionAlreadyEnded(id, meeting, mirror) {
+    const api = window.KunyuMeetingSession;
+    if (!api || !api.validId?.(id)) return false;
+    const stores = homeStores();
+    if (api.wasStarted?.(stores.localStorage, id)) return true;
+    if (api.sessionEndedBy?.(id, meeting)) return true;
+    const key = String(mirror?.meetingWorkspaceKey || '');
+    return key ? meetingArchiveClosed(key) : false;
+}
+function clearEndedDraftMarkers(meeting, extraIds) {
+    const api = window.KunyuMeetingSession;
+    if (!api?.clearSession || !api.validId) return [];
+    const stores = homeStores();
+    const forced = new Set((extraIds || []).filter(id => api.validId(id)));
+    const candidates = new Set(forced);
+    for (const id of api.startedIds?.(stores.localStorage) || []) candidates.add(id);
+    let last = '';
+    try { last = stores.localStorage?.getItem(api.LAST_KEY) || ''; } catch (_) { /* 隐私模式 */ }
+    if (api.validId(last)) candidates.add(last);
+    const cleared = [];
+    for (const id of candidates) {
+        if (!api.validId(id)) continue;
+        if (forced.has(id) || api.sessionEndedBy?.(id, meeting) || api.wasStarted?.(stores.localStorage, id)) {
+            api.clearSession(stores, id);
+            cleared.push(id);
+        }
+    }
+    return cleared;
+}
+function markLiveDraftStarted(state) {
+    const api = window.KunyuMeetingSession;
+    if (!api?.markStarted) return;
+    const ids = [];
+    try {
+        const q = new URLSearchParams(location.search);
+        ['rundown_id', 'session'].forEach(name => {
+            const value = q.get(name);
+            if (api.validId?.(value)) ids.push(value);
+        });
+    } catch (_) { /* ignore */ }
+    const rid = state?.program?.data?.rundown_id;
+    if (api.validId?.(rid)) ids.push(rid);
+    let store = null;
+    try { store = localStorage; } catch (_) { /* 隐私模式 */ }
+    for (const id of ids) api.markStarted(store, id);
+}
 async function loadResumeMeeting() {
     const box = document.getElementById('startResumeMeeting');
     const title = document.getElementById('startResumeTitle');
@@ -7062,6 +7128,9 @@ async function loadResumeMeeting() {
                     const rec = (await ms.json())?.data || {};
                     if (!current()) return;
                     rid = String(rec.rundown_id || '');
+                    if (rid) {
+                        try { window.KunyuMeetingSession?.markStarted?.(localStorage, rid); } catch (_) { /* 隐私模式 */ }
+                    }
                     let plan = rec.plan;
                     try { if (typeof plan === 'string') plan = JSON.parse(plan); } catch (_) { plan = null; }
                     const list = Array.isArray(plan?.cues) ? plan.cues : [];
@@ -7097,19 +7166,20 @@ async function loadResumeMeeting() {
         startDialogLive = false;
         if (liveNote) liveNote.hidden = true;
         if (newBtn) newBtn.hidden = false;
-        // 未开局但会前草稿还在：只认最近一次新建的 session，且服务端没有已开/已结束归档。
+        // 未开局但会前草稿还在：只认最近一次新建、且从未真正开会/结束的 session。
         let last = '';
         try { last = localStorage.getItem('kunyu.session.last.v1') || ''; } catch (_) { /* ignore */ }
         if (!last || !window.KunyuMeetingSession?.validId?.(last)) return;
         let raw = null;
         try { raw = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + last) || 'null'); } catch (_) { /* ignore */ }
         if (!raw || raw.rundownId !== last || typeof raw.plan !== 'string' || !Array.isArray(raw.drafts)) return;
-        let archived;
-        try {
-            archived = await fetch('/api/show/meeting-session/' + encodeURIComponent(last), {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)});
-        } catch (_) { if (current()) failed = false; return; }
+        const ended = await sessionAlreadyEnded(last, meeting, raw);
         if (!current()) return;
-        if (archived.ok) return;
+        if (ended) {
+            clearEndedSession(last);
+            if (liveNote) liveNote.hidden = true;
+            return;
+        }
         let draftNote = '恢复会前草稿';
         try {
             const plan = JSON.parse(raw.plan);
@@ -7206,9 +7276,16 @@ async function readMeetingForNew() {
         if (meeting.running) return null;
         let serverNow = Date.now();
         try {
-            const header = res.headers && res.headers.get ? res.headers.get('Date') : '';
-            const parsed = header ? Date.parse(header) : NaN;
-            if (Number.isFinite(parsed)) serverNow = parsed;
+            const stamp = res.headers && res.headers.get ? res.headers.get('X-Kunyu-Server-Time-Ms') : '';
+            const exact = stamp ? Number(stamp) : NaN;
+            if (Number.isFinite(exact) && exact > 0) {
+                serverNow = exact;
+            } else {
+                const header = res.headers && res.headers.get ? res.headers.get('Date') : '';
+                const parsed = header ? Date.parse(header) : NaN;
+                // HTTP Date 只有秒级精度；补足到整秒末尾，避免刚新建的 session 被当成早于会议结束。
+                if (Number.isFinite(parsed)) serverNow = parsed + 999;
+            }
         } catch (_) { /* use local clock as fallback */ }
         return {meeting, serverNow};
     } catch (_) {
@@ -7237,12 +7314,20 @@ async function beginNewMeeting(seedPlan) {
         }
         let stores = {};
         try { stores = {sessionStorage, localStorage}; } catch (_) { /* storage blocked */ }
+        let previousLast = '';
+        try { previousLast = localStorage.getItem('kunyu.session.last.v1') || ''; } catch (_) { /* storage blocked */ }
+        let previousMirror = null;
+        try { previousMirror = JSON.parse(localStorage.getItem('kunyu.session.mirror.v1.' + previousLast) || 'null'); } catch (_) { /* ignore */ }
         const started = window.KunyuMeetingSession?.startNew(stores, {
             core: window.KunyuKickoffCore, localOutput: false, plan: seedPlan || undefined,
             now: ready.serverNow,
         });
         if (started) {
             window.KunyuMeetingSession?.retireClosedPhase?.(ready.meeting, localStorage);
+            if (previousLast && previousLast !== started.id &&
+                await sessionAlreadyEnded(previousLast, ready.meeting, previousMirror)) {
+                window.KunyuMeetingSession?.clearSession?.(stores, previousLast);
+            }
         }
         const dialog = document.getElementById('startMeetingDialog');
         if (dialog?.open) dialog.close();
@@ -7912,6 +7997,16 @@ window.addEventListener('pageshow', function (event) {
                     if (meeting.started_at) closedInfo.started_at = meeting.started_at;
                     if (meeting.ended_at) closedInfo.ended_at = meeting.ended_at;
                 }
+                // 会议真正结束后清掉这一场的草稿/续接标记，避免下次「开始会议」又列出它。
+                var endedIds = [];
+                try {
+                    var qEnd = new URLSearchParams(location.search);
+                    ['rundown_id', 'session'].forEach(function (nameKey) {
+                        var value = qEnd.get(nameKey);
+                        if (value) endedIds.push(value);
+                    });
+                } catch (_) { /* ignore */ }
+                if (typeof clearEndedDraftMarkers === 'function') clearEndedDraftMarkers(meeting, endedIds);
                 showClosed(closedInfo);
             } else {
                 hide();
@@ -7919,6 +8014,9 @@ window.addEventListener('pageshow', function (event) {
             return;
         }
         if (live) {
+            if (Number(meeting && meeting.started_at || 0) > 0 && typeof markLiveDraftStarted === 'function') {
+                markLiveDraftStarted(state);
+            }
             closedInfo = null;
             hide();
             return;
