@@ -2772,7 +2772,7 @@ function attachCaptionChannel(peer) {
         });
     } catch (e) { console.warn('[host] caption channel unavailable:', e); }
 }
-let connecting = false, liveMeeting = false, inputRunning = false, starting = false, stopping = false;
+let connecting = false, liveMeeting = false, inputRunning = false, starting = false, stopping = false, wavEnded = false;
 // 「准备开始」：只通知观众会议即将开始，不请求麦克风、不开局。
 let preparing = false, prepareNotified = false;
 // 准备态的提示要跨过 1s 状态轮询，否则 updateButtons() 会把服务端原文冲掉。
@@ -5872,6 +5872,14 @@ function renderSound(data) {
         text.className = 'kt-sound-text is-warn';
         return;
     }
+    if (data.mode === 'wav' && data.wav_completed) {
+        lastSoundAt = 0;
+        lastFrameAt = 0;
+        [...meter.children].forEach(b => b.classList.remove('is-on'));
+        text.textContent = '试跑录音已播完';
+        text.className = 'kt-sound-text';
+        return;
+    }
     if (!data.running || data.capture === 'none') {
         lastSoundAt = 0;
         lastFrameAt = 0;
@@ -5952,14 +5960,16 @@ function setLogTab(tab) {
 
 function runStateText(brain, data) {
     if (!brain) return '还没开始主持';
-    if (data.mode === 'wav' && data.wav_completed && !data.running) return '本场会议已结束';
+    if (brain.state === 'closed') return '本场会议已结束';
+    // WAV 试跑播完只代表输入放完；服务端 brain 仍是 discussing，必须保留
+    // 「结束并出纪要」入口，不能谎报「本场会议已结束」。
+    if (data.mode === 'wav' && data.wav_completed && !data.running) return '试跑录音已播完 · 可结束并出纪要';
     if (brain.state === 'discussing') {
         if (data.capture === 'none') return brain.speaking ? '小泰正在说话' : '会议进行中';
         if (!data.running) return '会议进行中 · 听会中断';
         return brain.speaking ? '小泰正在说话' : 'AI 正在主持';
     }
     if (brain.state === 'closing') return '正在收尾，准备出纪要';
-    if (brain.state === 'closed') return '本场会议已结束';
     return '还没开始主持';
 }
 
@@ -6036,7 +6046,8 @@ function updateAiState(brain, data) {
     }
     if (brain.state === 'discussing' && !data.running) {
         clearThinking();
-        setAiState('paused');
+        if (data.mode === 'wav' && data.wav_completed) setAiState('paused', '试跑播完');
+        else setAiState('paused');
         return;
     }
     const lastHost = (brain.host_log || []).slice(-1)[0];
@@ -6816,7 +6827,7 @@ function renderStatus(data) {
     if (brain && brain.state === 'closed') pillText = '已结束';
     else if (brain && brain.state === 'closing') pillText = '收尾中';
     else if (listening) pillText = '正在听会';
-    else if (paused) pillText = data.capture === 'none' ? '仅播放' : '听会中断';
+    else if (paused) pillText = data.mode === 'wav' && data.wav_completed ? '试跑播完' : (data.capture === 'none' ? '仅播放' : '听会中断');
     document.getElementById('asrText').textContent = pillText;
     renderSound(data);
     updateSoundSummary(data);
@@ -7745,7 +7756,7 @@ function updateButtons() {
     // 收音恢复、停止等会中动作不依赖画面；会前开启必须等本次首帧。
     const canStartMeeting = !!sessionid && !awaitingPicture() && (!boundRundown || !!boundShow);
     // 会前只留「开始听会」；会中只留「打断/结束」，不再摆一排灰按钮
-    btnInterrupt.style.display = showLiveActions ? '' : 'none';
+    btnInterrupt.style.display = showLiveActions && !wavEnded ? '' : 'none';
     btnInterrupt.disabled = false;
     btnStop.style.display = showLiveActions ? '' : 'none';
     if (!stopping) {
@@ -7756,7 +7767,12 @@ function updateButtons() {
         btnStart.style.display = '';
         btnStart.disabled = true;
     } else if (liveMeeting) {
-        if (inputRunning) {
+        if (wavEnded) {
+            // 试跑录音已放完：不能再「恢复听会」重放旧录音，只留结束并出纪要。
+            btnStart.style.display = 'none';
+            btnStart.disabled = true;
+            btnStart.innerHTML = icon('i-broadcast') + '开始听会';
+        } else if (inputRunning) {
             btnStart.style.display = 'none';
         } else if (appActive) {
             // 外挂采集：页面无权重开采集，不显示「恢复听会」；
@@ -7837,7 +7853,7 @@ function updateButtons() {
             if (btn) btn.disabled = true;
         });
     }
-    if (spectatorTab && liveMeeting) {
+    if (spectatorTab && liveMeeting && !wavEnded) {
         btnStart.style.display = 'none';
         btnInterrupt.style.display = 'none';
         btnStop.style.display = 'none';
@@ -7884,6 +7900,8 @@ function updateButtons() {
             startHint.textContent = appActive
                 ? '画面已连接；点「开始听会」后，在外挂采集器中点「开始采集」（本页不会请求麦克风/共享）。'
                 : '画面已连接；点「开始听会」进入会议。';
+        } else if (wavEnded) {
+            startHint.textContent = '试跑录音已播完；点「结束并出纪要」收尾并生成纪要。';
         } else if (inputRunning) {
             startHint.textContent = appActive
                 ? `外挂采集已连接（已收 ${appFrames} 帧）；会议进行中，点「结束并出纪要」收尾。`
@@ -7926,10 +7944,12 @@ function trackLive(data) {
     const wasAttached = wasAttachedToMeeting();
     const firstPoll = !booted;   // 只在本页刚加载（即刷新/重开页）时自动接回会议
     booted = true;
-    // #241：WAV 试跑播完且 running=false 时 brain.state 仍是 discussing；只按状态
-    // 判“进行中”会让开始/结束按钮双隐藏、只剩“接管会议”。
-    const wavEnded = data.mode === 'wav' && !!data.wav_completed && !data.running;
-    liveMeeting = !!brain && brain.state !== 'closed' && !wavEnded;
+    // #940：WAV 试跑播完且 running=false 时 brain.state 仍是 discussing（服务端
+    // 还没收尾、未出纪要）。此时不能把它当「已结束」把动作按钮全藏掉：继续按
+    // 进行中展示，但 wavEnded 只显示「结束并出纪要」，不给「恢复听会」。
+    wavEnded = data.mode === 'wav' && !!data.wav_completed && !data.running;
+    liveMeeting = !!brain && brain.state !== 'closed';
+    if (wavEnded) spectatorTab = false;
     if (liveMeeting && (prepareNotified || prepareStartsAtMs || startsAtMode !== 'none')) {
         // 开局（含到点自动开局）后预约已完成使命：清掉选择，避免下一场显示过期时间。
         prepareNotified = false;
@@ -7939,22 +7959,27 @@ function trackLive(data) {
     if (pictureRecovery && !samePictureRun(pictureRecovery, data)) cancelPictureRecovery();
     if (pictureOwner && (!liveMeeting || pictureOwner.sid !== data.sessionid
             || pictureOwner.id !== data.meeting_id)) pictureOwner = null;
-    if (liveMeeting && !baselineMode && (firstPoll || (sessionid && data.sessionid
+    if (liveMeeting && !wavEnded && !baselineMode && (firstPoll || (sessionid && data.sessionid
             && String(sessionid) !== String(data.sessionid)))) spectatorTab = true;
     if (liveMeeting && !pc) {
-        // 刷新/切页回来：只要这个标签页之前看过这场会（有绑定标记或
-        // 持久化 session），就直接续接画面；不能再要求“采集还在跑”，
-        // 刷新后音频采集必然是断的。
-        const willAutoReconnect = !baselineMode && firstPoll && !autoReconnectTried
-            && !connecting && (wasAttached || !!storedStageSession());
-        if (willAutoReconnect) {
-            setVideoEmpty('会议仍在进行，正在接回画面…', '会议不会中断，转写和议程都会保留');
-            autoReconnectTried = true;
-            connect(true);
-        } else if (reconnectFailed) {
-            setVideoEmpty('会议仍在进行，画面没有接上', '转写和议程都在后台保留，点「重新连接画面」继续');
+        if (wavEnded) {
+            // 试跑已播完：刷新后不需要抢回画面/接管，直接保留结束入口。
+            if (firstPoll) setVideoEmpty('试跑录音已播完', '点「结束并出纪要」收尾并生成纪要');
         } else {
-            setVideoEmpty('会议仍在进行，画面还没有接上', '点「连接画面」接回画面，会议记录不会丢');
+            // 刷新/切页回来：只要这个标签页之前看过这场会（有绑定标记或
+            // 持久化 session），就直接续接画面；不能再要求“采集还在跑”，
+            // 刷新后音频采集必然是断的。
+            const willAutoReconnect = !baselineMode && firstPoll && !autoReconnectTried
+                && !connecting && (wasAttached || !!storedStageSession());
+            if (willAutoReconnect) {
+                setVideoEmpty('会议仍在进行，正在接回画面…', '会议不会中断，转写和议程都会保留');
+                autoReconnectTried = true;
+                connect(true);
+            } else if (reconnectFailed) {
+                setVideoEmpty('会议仍在进行，画面没有接上', '转写和议程都在后台保留，点「重新连接画面」继续');
+            } else {
+                setVideoEmpty('会议仍在进行，画面还没有接上', '点「连接画面」接回画面，会议记录不会丢');
+            }
         }
     }
     if (!liveMeeting) {
