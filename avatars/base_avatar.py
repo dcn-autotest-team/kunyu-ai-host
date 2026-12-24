@@ -80,6 +80,13 @@ class BaseAvatar:
         self._record_tmp = None
         self._record_video_pipe = None
         self._record_audio_pipe = None
+        self._record_started_at = None
+        self._record_stop_at = None
+        self._record_audio_samples = 0
+        self._record_last_frame = None
+        self._record_video_queue = None
+        self._record_worker = None
+        self._record_write_failed = False
         self.width = self.height = 0
 
         self.custom_audiotype = 0 # 0: normal, 1: sinlence, >1: custom audio
@@ -274,33 +281,200 @@ class BaseAvatar:
                 raise RecordingError("无法启动录像编码器，请检查 ffmpeg") from exc
             raise
         self._record_write_failed = False
+        self._record_started_at = time.perf_counter()
+        self._record_stop_at = None
+        self._record_audio_samples = 0
+        # 1080p x264 可能慢于实时，视频帧必须由独立有界队列 worker 编码，
+        # 不能同步 write 在播控/渲染循环里（会卡住主媒体链路）。
+        self._record_video_queue = queue.Queue(maxsize=16)
+        self._record_worker = Thread(
+            target=self._record_video_worker,
+            args=(self._record_video_pipe, self._record_video_queue, record_fps()),
+            name="record-video", daemon=True)
+        last = getattr(self, "_record_last_frame", None)
+        if last is not None and hasattr(last, "tobytes"):
+            try:
+                self._record_video_queue.put_nowait((0.0, last.tobytes()))
+            except Exception:
+                pass
         self._record_tmp = recording
         self.recording = True
-    
+        self._record_worker.start()
+
     def record_video_data(self, image):
-        if self.width == 0:
+        if not getattr(self, "width", 0):
             self.height, self.width, _ = image.shape
-        self._record_frame(image, "_record_video_pipe")
+        self._record_last_frame = image
+        if not self.recording:
+            return
+        frames = getattr(self, "_record_video_queue", None)
+        if frames is None:
+            return
+        data = image.tobytes() if hasattr(image, "tobytes") else image
+        started = getattr(self, "_record_started_at", None)
+        elapsed = max(0.0, time.perf_counter() - started) if started else 0.0
+        try:
+            frames.put_nowait((elapsed, data))
+        except queue.Full:
+            if not self._record_write_failed:
+                logger.error("Recording video queue full; aborting segment")
+            self._record_write_failed = True
+
+    def _record_video_worker(self, encoder, frames, fps):
+        """Encode queued frames on the container's clock without stalling callers.
+
+        Frames are stamped with their send time; missing slots (25fps stall
+        frames in a 30fps container, or idle gaps) reuse the last picture so
+        the video duration follows wall time instead of source cadence.
+        """
+        written = 0
+        last_data = None
+        started = getattr(self, "_record_started_at", None) or time.perf_counter()
+        try:
+            while True:
+                item = frames.get()
+                if item is None:
+                    break
+                elapsed, data = item
+                slot = max(0, int(round(elapsed * fps)))
+                if written == 0:
+                    for _ in range(slot + 1):
+                        if not self._write_record_encoder(data, encoder):
+                            return
+                    written = slot + 1
+                    last_data = data
+                    continue
+                if slot < written:
+                    continue
+                while written < slot:
+                    if not self._write_record_encoder(last_data, encoder):
+                        return
+                    written += 1
+                if not self._write_record_encoder(data, encoder):
+                    return
+                written += 1
+                last_data = data
+            if last_data is not None:
+                stop_at = getattr(self, "_record_stop_at", None) or time.perf_counter()
+                target = max(written, int(round((stop_at - started) * fps)))
+                while written < target:
+                    if not self._write_record_encoder(last_data, encoder):
+                        return
+                    written += 1
+        except Exception:
+            self._record_write_failed = True
+            logger.exception("Recording video worker failed")
+
+    def _write_record_encoder(self, data, encoder):
+        if encoder is None:
+            return False
+        if getattr(encoder.stdin, "closed", False) is True:
+            return False
+        try:
+            encoder.stdin.write(data)
+            return True
+        except (OSError, ValueError):
+            self._record_write_failed = True
+            logger.exception("Recording encoder stopped accepting frames")
+            try:
+                encoder.stdin.close()
+            except OSError:
+                pass
+            return False
+
+    def _write_record_audio_silence_locked(self, samples, encoder):
+        remaining = int(samples)
+        while remaining > 0:
+            n = min(3200, remaining)
+            data = np.zeros(n, dtype=np.int16).tobytes()
+            if not self._write_record_encoder(data, encoder):
+                return
+            self._record_audio_samples += n
+            remaining -= n
+
+    def _pad_record_audio_locked(self, now, encoder):
+        started = getattr(self, "_record_started_at", None)
+        if started is None or encoder is None:
+            return
+        target = int(max(0.0, now - started) * 16000)
+        deficit = target - getattr(self, "_record_audio_samples", 0)
+        chunk = getattr(self, "chunk", 320) or 320
+        if deficit >= chunk:
+            self._write_record_audio_silence_locked(deficit, encoder)
 
     def record_audio_data(self, frame):
-        self._record_frame(frame, "_record_audio_pipe")
+        if not self.recording:
+            return
+        with self._record_lock:
+            encoder = self._record_audio_pipe
+            if not self.recording or encoder is None:
+                return
+            self._pad_record_audio_locked(time.perf_counter(), encoder)
+            size = getattr(frame, "size", None)
+            if size is None:
+                try:
+                    size = len(frame)
+                except TypeError:
+                    size = 0
+            data = frame.tobytes() if hasattr(frame, "tobytes") else frame
+            if self._write_record_encoder(data, encoder):
+                self._record_audio_samples = (
+                    getattr(self, "_record_audio_samples", 0) + int(size))
 
     def _record_frame(self, frame, encoder_attr):
         if not self.recording:
             return
         with self._record_lock:
             encoder = getattr(self, encoder_attr)
-            if not self.recording or encoder.stdin.closed:
+            if not self.recording or encoder is None:
                 return
-            try:
-                encoder.stdin.write(frame.tobytes())
-            except OSError:
+            data = frame.tobytes() if hasattr(frame, "tobytes") else frame
+            self._write_record_encoder(data, encoder)
+
+    def _stop_record_worker(self, video_pipe):
+        worker = getattr(self, "_record_worker", None)
+        frames = getattr(self, "_record_video_queue", None)
+        if worker is not None:
+            if frames is not None:
+                deadline = time.monotonic() + 5.0
+                while worker.is_alive() and time.monotonic() < deadline:
+                    try:
+                        frames.put(None, timeout=0.05)
+                        break
+                    except queue.Full:
+                        if self._record_write_failed:
+                            break
+            worker.join(timeout=5.0)
+            if worker.is_alive():
                 self._record_write_failed = True
-                logger.exception("Recording encoder stopped accepting frames")
+                logger.error("Recording video worker timed out; aborting segment")
                 try:
-                    encoder.stdin.close()
+                    if video_pipe is not None:
+                        video_pipe.kill()
                 except OSError:
                     pass
+                worker.join(timeout=2.0)
+        if frames is not None:
+            while True:
+                try:
+                    frames.get_nowait()
+                except queue.Empty:
+                    break
+        self._record_worker = None
+        self._record_video_queue = None
+
+    def _pad_record_audio_tail_locked(self):
+        started = getattr(self, "_record_started_at", None)
+        if started is None or not getattr(self, "_record_audio_samples", 0):
+            return
+        encoder = getattr(self, "_record_audio_pipe", None)
+        if encoder is None:
+            return
+        stop_at = getattr(self, "_record_stop_at", None) or time.perf_counter()
+        target = int(max(0.0, stop_at - started) * 16000)
+        deficit = target - self._record_audio_samples
+        if deficit > 0:
+            self._write_record_audio_silence_locked(deficit, encoder)
 
     @staticmethod
     def _finish_encoder(encoder):
@@ -319,9 +493,12 @@ class BaseAvatar:
             if not self.recording:
                 return
             self.recording = False
+            self._record_stop_at = time.perf_counter()
             recording, self._record_tmp = self._record_tmp, None
             audio_pipe, video_pipe = self._record_audio_pipe, self._record_video_pipe
             try:
+                self._stop_record_worker(video_pipe)
+                self._pad_record_audio_tail_locked()
                 audio_status = self._finish_encoder(audio_pipe)
                 video_status = self._finish_encoder(video_pipe)
                 if self._record_write_failed:

@@ -29,6 +29,112 @@ elapsed() { echo "$(( $(date +%s) - START_TS ))s"; }
 note() { printf '\n\033[1m== %s（累计 %s）\033[0m\n' "$*" "$(elapsed)"; }
 record() { if [ "$1" -eq 0 ]; then echo "PASS  $2（累计 $(elapsed)）"; else echo "FAIL  $2（累计 $(elapsed)）"; FAILED+=("$2"); fi; }
 
+# 校验 optimization_gate 的 JSON 证据，而不是只看 producer 退出码：
+# 缺/坏 JSON、错 run/schema、非 PASS、全 SKIP、无 PASS 证据、component 缺/SKIP、
+# unit_tests 缺失（当未传 --skip-unit）或全 SKIP 都判失败。
+gate_validate() {  # $1=expected run id  $2=json path  $3=components csv  $4=unit required(1/0)
+  local expected_run="$1" json_path="$2" components="$3" unit_required="$4"
+  "$PY" - "$expected_run" "$json_path" "$components" "$unit_required" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+expected_run, json_arg, components_raw, unit_required = sys.argv[1:5]
+
+def fail(msg):
+    print(f"gate evidence check: FAIL ({msg})")
+    raise SystemExit(1)
+
+path = Path(json_arg)
+if not path.is_file():
+    fail(f"missing JSON {path}")
+try:
+    data = json.loads(path.read_text(encoding="utf-8"))
+except Exception as exc:
+    fail(f"invalid JSON {path}: {exc}")
+if not isinstance(data, dict):
+    fail("JSON root is not an object")
+if data.get("schema") != "kunyu.optimization_gate.v1":
+    fail(f"bad schema {data.get('schema')!r}")
+if expected_run and data.get("run") != expected_run:
+    fail(f"run mismatch: expected {expected_run!r}, got {data.get('run')!r}")
+if data.get("status") != "PASS":
+    fail(f"status={data.get('status')!r}")
+failures = data.get("failures", [])
+if not isinstance(failures, list):
+    fail("bad failures field")
+if failures:
+    fail(f"failures={len(failures)}")
+if data.get("unit_failures"):
+    fail(f"unit_failures={data.get('unit_failures')!r}")
+checks = data.get("checks", [])
+if checks is None:
+    checks = []
+if not isinstance(checks, list):
+    fail("bad checks field")
+for c in checks:
+    if not isinstance(c, dict):
+        fail("bad check entry")
+    if c.get("status") == "FAIL":
+        fail(f"check FAIL: {c.get('id')}")
+    if c.get("status") not in ("PASS", "WARN", "SKIP"):
+        fail(f"bad check status: {c.get('status')!r}")
+
+expected = [x.strip() for x in components_raw.split(",") if x.strip()]
+cstatus = data.get("component_status", {})
+if cstatus is None:
+    cstatus = {}
+if not isinstance(cstatus, dict):
+    fail("bad component_status field")
+components = data.get("components", []) or []
+if not isinstance(components, list):
+    fail("bad components field")
+known = list(dict.fromkeys([str(x) for x in components] + expected))
+for comp, st in cstatus.items():
+    if st not in ("PASS", "WARN"):
+        fail(f"component {comp} status={st!r}")
+for comp in known:
+    if comp not in cstatus:
+        fail(f"component missing: {comp}")
+    if cstatus.get(comp) not in ("PASS", "WARN"):
+        fail(f"component {comp} status={cstatus.get(comp)!r}")
+    subset = [c for c in checks if c.get("component") == comp]
+    if not subset:
+        fail(f"component {comp} has no checks")
+    if not any(c.get("status") in ("PASS", "WARN") for c in subset):
+        fail(f"component {comp} all skipped")
+
+unit = data.get("unit_tests")
+unit_ok = False
+if unit is None:
+    if unit_required == "1":
+        fail("unit_tests missing")
+else:
+    if not isinstance(unit, dict):
+        fail("bad unit_tests field")
+    if unit.get("status") != "PASS":
+        fail(f"unit_tests status={unit.get('status')!r}")
+    rows = unit.get("tests")
+    if not isinstance(rows, list) or not rows:
+        fail("unit_tests has no rows")
+    for r in rows:
+        if not isinstance(r, dict):
+            fail("bad unit_tests row")
+        if r.get("status") == "FAIL":
+            fail("unit test row FAIL")
+        if r.get("status") not in ("PASS", "SKIP"):
+            fail(f"bad unit test row status {r.get('status')!r}")
+    if not any(r.get("status") == "PASS" for r in rows):
+        fail("all unit tests skipped")
+    unit_ok = True
+
+if not any(c.get("status") == "PASS" for c in checks) and not unit_ok:
+    fail("no PASS evidence (empty or all skipped)")
+print(f"gate evidence check: PASS (run={data.get('run')} checks={len(checks)} "
+      f"unit={(unit or {}).get('status') if isinstance(unit, dict) else 'n/a'})")
+PY
+}
+
 run_static() {
   note "compileall"
   "$PY" -m compileall -q app.py config.py registry.py llm.py server host tts avatars utils scripts tests
@@ -66,8 +172,47 @@ run_static() {
 run_gate() {  # $1=标签 其余=optimization_gate 参数
   local label="$1"; shift
   note "$label"
-  "$PY" scripts/optimization_gate.py "$@" --baseline "$BASELINE"
-  record $? "$label"
+  local ts="CI-$(date -u +%Y%m%d-%H%M%S)-$RANDOM"
+  local log; log="$(mktemp)"
+  "$PY" scripts/optimization_gate.py "$@" --baseline "$BASELINE" --timestamp "$ts" 2>&1 | tee "$log"
+  local rc=${PIPESTATUS[0]}
+  local verdict=0
+  if [ "$rc" -ne 0 ]; then
+    echo "gate evidence check: FAIL (producer exit=$rc)"
+    verdict=1
+  else
+    local is_dry=0 components="" unit_required=1
+    local prev="" arg
+    for arg in "$@"; do
+      case "$arg" in
+        --dry-run) is_dry=1 ;;
+        --unit-only) components="" ;;
+        --components) : ;;
+        --skip-unit) unit_required=0 ;;
+        *) if [ "$prev" = "--components" ]; then components="$arg"; fi ;;
+      esac
+      prev="$arg"
+    done
+    if [ "$is_dry" -eq 1 ]; then
+      if grep -q 'DRY RUN: FAILED' "$log" || ! grep -q 'DRY RUN: OK' "$log"; then
+        echo "gate evidence check: FAIL (dry-run missing explicit DRY RUN: OK)"
+        verdict=1
+      else
+        echo "gate evidence check: PASS (dry-run explicit OK)"
+      fi
+    else
+      local json_path
+      json_path="$(sed -n 's/^\[gate\] json: //p' "$log" | tail -n 1)"
+      if [ -z "$json_path" ]; then
+        json_path="$ROOT/tests/baseline/gates/$ts.json"
+      fi
+      if ! gate_validate "$ts" "$json_path" "$components" "$unit_required"; then
+        verdict=1
+      fi
+    fi
+  fi
+  rm -f "$log"
+  record "$verdict" "$label"
 }
 
 run_text_gate() {  # $1=refs-only|full
@@ -95,10 +240,25 @@ run_gates() {
   if [ -f "tests/baseline/gates/$E2E_A_ID.GATE.md" ]; then
     echo "GATE.md: tests/baseline/gates/$E2E_A_ID.GATE.md"
   fi
+  if [ "$rc" -eq 0 ]; then
+    if ! gate_validate "$E2E_A_ID" "tests/baseline/gates/$E2E_A_ID.json" "e2e" "0"; then
+      rc=1
+    fi
+  fi
   record "$rc" "门禁 E2E-A(隔离全缓存 0.5/0.5)"
   note "门禁 E2E-B(缓存 miss 3.2/0.5)"
-  "$PY" tests/tools/e2e_b_gate.py --baseline "$BASELINE" --mode miss
-  record $? "门禁 E2E-B(缓存 miss)"
+  E2E_B_ID="E2E-B-$(date -u +%Y%m%d-%H%M%S)"
+  "$PY" tests/tools/e2e_b_gate.py --baseline "$BASELINE" --mode miss --id "$E2E_B_ID"
+  rc=$?
+  if [ -f "tests/baseline/gates/$E2E_B_ID.GATE.md" ]; then
+    echo "GATE.md: tests/baseline/gates/$E2E_B_ID.GATE.md"
+  fi
+  if [ "$rc" -eq 0 ]; then
+    if ! gate_validate "$E2E_B_ID" "tests/baseline/gates/$E2E_B_ID.json" "e2e" "0"; then
+      rc=1
+    fi
+  fi
+  record "$rc" "门禁 E2E-B(缓存 miss)"
 }
 
 case "$LANE" in

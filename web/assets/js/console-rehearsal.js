@@ -9,8 +9,8 @@
     const LEASE_KEY = 'kunyu_console_tab_control_v2';
     // Non-secret local hint. Authority comes from an HttpOnly proof plus server validation.
     const RETURN_KEY = 'kunyu_director_return_hint_v1:' + location.pathname;
-    // Explicit homepage sessions keep their own lease restoration scope.
-    const SESSION = (() => { try { return new URLSearchParams(location.search).get('session') || ''; } catch { return ''; } })();
+    // Explicit homepage sessions and explicit programme links keep their own lease scope.
+    const SESSION = (() => { try { return new URLSearchParams(location.search).get('session') || new URLSearchParams(location.search).get('rundown') || new URLSearchParams(location.search).get('rundown_id') || ''; } catch { return ''; } })();
     let lockOwner = '', unlock = null, nextReturnAt = 0, triedLease = '', returnPending = false;
     function readHint() {
         try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
@@ -414,8 +414,8 @@
     }
     function turnProgramPage(step) {
         const ref = state?.graphic?.program, epoch = pageEpoch, lease = leaseId;
-        if (!status().writable || ref?.kind !== 'deck' || ![1,-1].includes(step))
-            return Promise.reject(new Error('请先接管并上屏文稿'));
+        if (!status().writable || !['deck', 'material'].includes(ref?.kind) || ![1,-1].includes(step))
+            return Promise.reject(new Error('请先接管并上屏文稿或资料'));
         const clamp = n => Math.max(1, Math.min(Number(ref.pages) || 1, n));
         const plan = pagePlan || (pagePlan = {count:0,target:Number(ref.page)||1});
         plan.target = clamp(plan.target + step);
@@ -428,6 +428,10 @@
                 const page = clamp(current + step);
                 if (page === current) return {page};
                 const data = await sendCommand('graphic_page', {page, target:'program'});
+                const applied = data.state?.graphic?.program;
+                if (!applied || applied.id !== ref.id || applied.kind !== ref.kind
+                        || Number(applied.page) !== page)
+                    throw new Error('翻页回执与目标页不一致');
                 return {page, degraded:data.degraded};
             } catch (error) {
                 if (pageEpoch === epoch) { pageEpoch++; pagePlan=null; }
@@ -624,7 +628,7 @@
 
     // Independent programme audio: no digital-human session and no screen TAKE.
     let pendingNotice = null;
-    async function prepareStageNotice() {
+    async function prepareStageNotice(controller) {
         const st = status();
         if (!st.writable || !st.stageOnline || !state || state.audio?.muted || pendingNotice) return false;
         const lease = leaseId;
@@ -632,6 +636,7 @@
         const reply = await api('./api/show/stage-audio/preset', {
             method: 'POST', timeout: 35000,
             headers: {'X-Show-Lease':lease, 'X-Show-Revision':String(state.revision)},
+            ...(controller ? {controller} : {}),
         });
         return reply.data?.prepared === true && status().writable && lease === leaseId;
     }

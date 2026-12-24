@@ -91,7 +91,10 @@ class StageAudio:
         if warming:
             self.validate(lease, prepare_revision)
             if self.busy or self.clip:
-                raise error("已有提醒在准备或播放。", 409, "busy")
+                # Explicit playback supersedes background warming. This is an
+                # advisory response, not a client error to log as 409: the
+                # reminder itself still has to start normally.
+                return None
         if scope != self.preset_scope(lease) or not self.currently(lease):
             raise error("播控已变化，提醒未播出。", 409, "cancelled")
         if not profile[0] or not profile[1]:
@@ -494,10 +497,11 @@ def setup(app, bridge, authorized):
                     raise error("预设不接收自定义内容。", 400, "invalid")
                 from server.programme_routes import SynthError
                 try:
-                    await lane.preset(request, lease, prepare_revision=revision)
+                    prepared = await lane.preset(request, lease, prepare_revision=revision)
                 except SynthError as exc:
                     raise error(exc.message, exc.status, exc.code)
-                return web.json_response({"code": 0, "data": {"prepared": True}}, headers=NO_STORE)
+                return web.json_response({"code": 0, "data": {"prepared": prepared is not None}},
+                                         headers=NO_STORE)
             request_id = h.get("X-Show-Command-Id", "")
             lane.once(lease, request_id, stopping=stopping)
             if stopping:

@@ -374,8 +374,11 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recover["data"]["state"]["program"]["scene"], "avatar_live")
         self.assertFalse(recover["data"]["state"]["audio"]["muted"])
         resp, rollback = await self._post("rollback", lease=lease, revision=4)
-        # recover 也入 prev 栈，rollback 回到 panic 的 holding
-        self.assertEqual(rollback["data"]["state"]["program"]["scene"], "holding")
+        # recover 不把 panic 的 holding 压进普通回切栈，rollback 回到安全前的问答卡。
+        self.assertEqual(rollback["data"]["state"]["program"]["scene"], "qa_card")
+        self.assertEqual(rollback["data"]["state"]["program"]["data"]["question"], "第一个问题")
+        self.assertFalse(rollback["data"]["state"]["audio"]["muted"])
+        self.assertTrue(rollback["data"]["state"]["captions"]["visible"])
 
     async def test_graphic_preview_take_clear_over_http(self):
         lease = await self._acquire()

@@ -132,3 +132,91 @@ class DirectorRundownBindingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((snap["program"]["scene"], snap["program"]["data"]), ("avatar_live", {}))
         self.assertEqual(snap["preview"]["data"], next_)
         self.assertFalse(self.show.reset_after_meeting())
+
+    async def test_temporary_unlinked_deck_uses_confirmed_program_cue_and_rechecks_it(self):
+        pair = {"rundown_id": "r1", "cue_id": "cue-1"}
+        deck = {"id": "a" * 32, "kind": "deck", "layout": "full", "text": "PPT",
+                "page": 1, "pages": 3, "temporary_cue": True, **pair}
+        # Without a confirmed on-air cue there is nothing trustworthy to anchor a
+        # temporary insert to; reject before writing any preview.
+        guard = {"expected_meeting": {"instance_id": None, "event_id": None,
+                                       "started_at": None, "running": False},
+                 "expected_program_binding": {}}
+        with self.assertRaises(ShowCommandError) as err:
+            await self.cmd("graphic_preview", {**deck, **guard})
+        self.assertEqual((err.exception.status, err.exception.code), (409, "conflict"))
+        self.assertIsNone(self.show.snapshot()["graphic"]["preview"])
+
+        # Confirm program on cue-1; an unlinked deck stages without touching program.
+        await self.cmd("preview_set", {"scene": "avatar_live", "data": pair})
+        await self.cmd("take")
+        await self.cmd("graphic_preview", {**deck, "expected_program_binding": pair,
+                                            "expected_meeting": guard["expected_meeting"]})
+        snap = self.show.snapshot()
+        self.assertEqual(snap["graphic"]["preview"]["temporary_cue"], True)
+        self.assertEqual(snap["graphic"]["preview"]["cue_id"], "cue-1")
+        self.assertIsNone(snap["graphic"]["program"])
+        self.assertEqual(snap["program"]["data"], pair)
+
+        await self.cmd("graphic_take", {"expected_program_binding": pair,
+                                        "expected_meeting": guard["expected_meeting"]})
+        snap = self.show.snapshot()
+        self.assertEqual(snap["graphic"]["program"]["id"], "a" * 32)
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], pair)
+
+        # Advance the on-air cue while the temporary deck is still pending.
+        await self.cmd("preview_set", {"scene": "avatar_live", "data": {}})
+        await self.cmd("take")
+        self.assertEqual(self.show.snapshot()["graphic"]["preview"]["cue_id"], "cue-1")
+        before = self.show.snapshot()["graphic"]["program"]
+        with self.assertRaises(ShowCommandError) as err:
+            await self.cmd("graphic_take", {
+                "expected_meeting": guard["expected_meeting"],
+                "expected_program_binding": {}})
+        self.assertEqual((err.exception.status, err.exception.code), (409, "conflict"))
+        self.assertEqual(self.show.snapshot()["graphic"]["program"], before)
+
+    async def test_graphic_guards_reject_stale_meeting_and_program_binding_on_preview_and_take(self):
+        pair = {"rundown_id": "r1", "cue_id": "cue-1"}
+        deck = {"id": "a" * 32, "kind": "deck", "layout": "full", "text": "PPT",
+                "page": 1, "pages": 2, **pair}
+        meeting = {"instance_id": None, "event_id": None, "started_at": None,
+                   "running": False}
+        await self.cmd("preview_set", {"scene": "avatar_live", "data": pair})
+        await self.cmd("take")
+        # A stale pinned program cue is rejected before mutating preview.
+        with self.assertRaises(ShowCommandError) as err:
+            await self.cmd("graphic_preview", {
+                **deck, "expected_meeting": meeting,
+                "expected_program_binding": {"rundown_id": "r1", "cue_id": "other"}})
+        self.assertEqual((err.exception.status, err.exception.code), (409, "conflict"))
+        self.assertIsNone(self.show.snapshot()["graphic"]["preview"])
+
+        await self.cmd("graphic_preview", {
+            **deck, "expected_meeting": meeting, "expected_program_binding": pair})
+        # Meeting reports do not bump show revision; the guard still rejects the
+        # queued preview/take captured for the previous meeting instance.
+        self.show.update_meeting({"instance_id": "meeting-2"})
+        before = self.show.snapshot()
+        with self.assertRaises(ShowCommandError) as err:
+            await self.cmd("graphic_take", {
+                "expected_meeting": meeting, "expected_program_binding": pair})
+        self.assertEqual((err.exception.status, err.exception.code), (409, "conflict"))
+        after = self.show.snapshot()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertIsNone(after["graphic"]["program"])
+        self.assertIsNotNone(after["graphic"]["preview"])
+        with self.assertRaises(ShowCommandError) as err:
+            await self.cmd("graphic_preview", {
+                **deck, "expected_meeting": meeting, "expected_program_binding": pair})
+        self.assertEqual((err.exception.status, err.exception.code), (409, "conflict"))
+        # A refreshed snapshot with the new meeting succeeds.
+        current = {"instance_id": "meeting-2", "event_id": None,
+                   "started_at": None, "running": False}
+        await self.cmd("graphic_preview", {
+            **deck, "expected_meeting": current, "expected_program_binding": pair})
+        await self.cmd("graphic_take", {
+            "expected_meeting": current, "expected_program_binding": pair})
+        self.assertEqual(self.show.snapshot()["graphic"]["program"]["id"], "a" * 32)
+

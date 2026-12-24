@@ -50,6 +50,11 @@ class QwenASR(KuntaiASR):
         self._diag_lock = threading.Lock()
 
     def start(self):
+        if self._closing or self._stop.is_set():
+            self.connected = False
+            self.error = self.error or "Qwen3 ASR closed"
+            self._ready.set()
+            return
         try:
             resp = requests.get(f"{QWEN_ASR_URL}/v1/models", timeout=5)
             data = resp.json()
@@ -64,11 +69,17 @@ class QwenASR(KuntaiASR):
             self.connected = False
             self._ready.set()
             return
-        self.connected = True
-        self.error = None
-        self._worker = threading.Thread(target=self._run, name="qwen3-asr", daemon=True)
-        self._worker.start()
-        self._ready.set()
+        with self._deliver_lock:
+            if self._closing or self._stop.is_set():
+                self.connected = False
+                self.error = self.error or "Qwen3 ASR closed"
+                self._ready.set()
+                return
+            self.connected = True
+            self.error = None
+            self._worker = threading.Thread(target=self._run, name="qwen3-asr", daemon=True)
+            self._worker.start()
+            self._ready.set()
         logger.info("Qwen3 ASR connected: %s model=%s", QWEN_ASR_URL, QWEN_ASR_MODEL)
 
     def _transcribe(self, wav: bytes) -> str:
@@ -93,9 +104,15 @@ class QwenASR(KuntaiASR):
             data=payload,
             timeout=(2, QWEN_ASR_TIMEOUT),
         )
-        if resp.status_code >= 500:
-            raise RuntimeError(f"Qwen3 HTTP {resp.status_code}")
-        resp.raise_for_status()
+        status = getattr(resp, "status_code", 200)
+        if status != 200:
+            detail = ""
+            try:
+                detail = str(getattr(resp, "text", "") or "")[:160]
+            except Exception:
+                detail = ""
+            suffix = f": {detail}" if detail else ""
+            raise RuntimeError(f"Qwen3 HTTP {status}{suffix}")
         try:
             data = resp.json()
         except ValueError as e:

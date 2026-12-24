@@ -166,6 +166,38 @@ class MeetingRoutesTest(unittest.IsolatedAsyncioTestCase):
         status, body = await self._post("/api/meeting/close", {"instance_id": "bad id"})
         self.assertEqual(status, 400)
 
+    async def test_close_records_sli_without_waiting_for_sampling_poll(self):
+        """#870：收尾路由立即按 trace 权威起止落 meeting_sli，不等 60s 采样。"""
+        from server import metrics_store
+        from utils import trace
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        old_db = metrics_store._DB_PATH
+        self.addCleanup(setattr, metrics_store, "_DB_PATH", old_db)
+        self.addCleanup(metrics_store._LAST_LIVE.clear)
+        self.addCleanup(metrics_store._FINALIZED.clear)
+        self.addCleanup(metrics_store._LAST_LIVE_SAMPLE.clear)
+        metrics_store.init_db(str(Path(tmp.name) / "metrics.db"))
+        metrics_store._LAST_LIVE.clear()
+
+        status, body = await self._post("/api/meeting/start", {})
+        self.assertEqual(status, 200)
+        iid = body["data"]["instance_id"]
+        run_id = f"{iid}:1000"
+        trace.begin_meeting(run_id, meeting_id=iid, started_at=1000.25)
+        trace.event("asr_final", turn_id=1, t=1001.0)
+        trace.end_meeting(run_id, t=1042.75)
+
+        status, body = await self._post("/api/meeting/close", {"instance_id": iid})
+        self.assertEqual(status, 200)
+        rows = [row for row in metrics_store.history()["meetings"]
+                if row["run_id"] == run_id]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["duration_sec"], 42.5)
+        self.assertEqual(rows[0]["ended_at"], 1042.75)
+        self.assertEqual(rows[0]["started_at"], 1000.25)
+
     async def test_state_and_list(self):
         status, body = await self._post("/api/meeting/start", {})
         iid = body["data"]["instance_id"]

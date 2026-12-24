@@ -484,6 +484,21 @@
         return SCENES[scene]?.label || (scene ? '其他场景' : '—');
     }
 
+    // 安全控制画面（panic holding / 黑场 / 应急提示）不进入普通回切；
+    // 带封面图的 holding 是正常待机画面，仍可回切。
+    function rollbackPrev() {
+        const prev = state?.program?.prev;
+        if (!Array.isArray(prev)) return null;
+        for (let i = prev.length - 1; i >= 0; i--) {
+            const entry = prev[i];
+            if (!entry || typeof entry !== 'object') continue;
+            if (entry.scene === 'blackout' || entry.scene === 'emergency_line') continue;
+            if (entry.scene === 'holding' && !entry.data?.cover_id) continue;
+            return entry;
+        }
+        return null;
+    }
+
     function sceneParts(scene, data = {}) {
         const parts = {
             holding: [data.title || '请稍候', data.text || '大会即将开始，感谢您的等待'],
@@ -684,16 +699,20 @@
         return (state && state.graphic && state.graphic.preview) || null;
     }
 
-    function graphicPages(text) {
+    function graphicPageOptions() {
+        const height = Number(state?.stage?.viewport?.height)
+            || Number(window.innerHeight) || 1080;
+        const maxRows = height >= 1000 ? 6 : height >= 850 ? 5
+            : height >= 780 ? 4 : 3;
+        return {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows};
+    }
+
+    function graphicPages(text, options) {
         try {
             const lib = window.KunyuStageSidebar;
             if (!lib || !lib.pageCount) return 1;
-            const height = Number(state?.stage?.viewport?.height)
-                || Number(window.innerHeight) || 1080;
-            const maxRows = height >= 1000 ? 6 : height >= 850 ? 5
-                : height >= 780 ? 4 : 3;
             return Math.max(1, lib.pageCount(lib.parseBlocks(text),
-                {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows}));
+                options || graphicPageOptions()));
         } catch (err) { return 1; }
     }
 
@@ -738,7 +757,8 @@
             return;
         }
         const submittedEdit = graphicEditRevision;
-        const pages = graphicPages(text);
+        const pageOptions = graphicPageOptions();
+        const pages = graphicPages(text, pageOptions);
         graphicSaving = true;
         renderGraphic();
         runShowCommand('graphic_preview', {
@@ -750,6 +770,7 @@
             citations: graphicCitations,
             pages: pages,
             page: 1,
+            page_rows: pageOptions.maxRows,
             source: 'console',
         }, '屏幕资料已到预览').then((data) => {
             graphicSaving = false;
@@ -983,7 +1004,7 @@
     function renderCut() {
         const enabled = canWrite() && !pendingAction;
         const safe = !!state && state.program?.scene === 'holding' && !!state.audio?.muted && !captionsVisible();
-        const prev = state?.program?.prev?.at(-1);
+        const prev = rollbackPrev();
         let hint = '第 1 步 · 点顶栏「接管播控」开始';
         if (authError) hint = '控制令牌无效 · 点「设置」填写后再接管';
         else if (!controlReady()) hint = '播控服务连接中 · 连接恢复后再操作';
@@ -2228,7 +2249,7 @@
         if (ftbActive) {
             // Roll back the server's live program stack; never resend audience text
             // as a new, unconfirmed program_set, or trust a stale local snapshot.
-            if (state.program?.prev?.length) {
+            if (rollbackPrev()) {
                 await runShowCommand('rollback', {}, '解除黑场');
             } else {
                 await runShowCommand('program_set', {scene: 'avatar_live', data: {}}, '解除黑场');

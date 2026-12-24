@@ -66,7 +66,8 @@
   const interruptDialog=$('guideInterruptDialog'),interruptInput=$('guideInterruptInput'),
     interruptStatus=$('guideInterruptStatus');
   const interruptDefaultLine='打断一下，这里需要补充说明。';
-  let interruptBusy=false,interruptAiController=null,interruptAiToken=0;
+  let interruptBusy=false,interruptAiController=null,interruptAiToken=0,interruptRefreshToken=0;
+  let interruptOpened=null,interruptActionToken=0;
   const stageDialog=$('guideStageDialog');
   function closeStageDialog(){if(stageDialog?.open)stageDialog.close();}
   function openStageDialog(){
@@ -128,6 +129,10 @@
     const run=v?.rundown||liveSessionRundown||'';
     return onAir()&&!!run&&run!==rundownId;
   };
+  const explicitPlan=()=>window.KunyuExplicitPlan?.state?.()||null;
+  const explicitPhase=()=>{const s=explicitPlan();return s?.active?s.phase:'';};
+  const explicitBlocked=()=>!!window.KunyuExplicitPlan?.blocked?.();
+  const explicitLiveConflict=()=>explicitPhase()==='live-conflict';
   const selected=()=>!!rundownId&&acceptedCues===cues&&!rundownProblem;
   const playable=()=>cues.filter(c=>Number(c.minutes)>0);
   const title=cue=>cue?.title||'未命名环节';
@@ -459,7 +464,7 @@
   $('guideImageRetry').onclick=retryImage;
   $('guideCaptions').onclick=async()=>{
     const st=authority(),s=KunyuRehearsal.state||{};
-    if(!st.writable||rehearsalSafe())return;
+    if(!st.writable||rehearsalSafe()||explicitBlocked()||foreignLiveMeeting())return;
     const on=!!s.captions?.visible&&s.captions.mode!=='off';
     const btn=$('guideCaptions');if(btn)btn.disabled=true;
     try{
@@ -483,10 +488,26 @@
     if(hint)hint.textContent=playing?
       '当前正在播报：可直接打断，或发送台词打断并播报。':'当前没有播报：可直接发送台词，或先用 AI 生成候选。';
   }
+  // #871: the dialog must not wait for the next 2s poll to learn whether the
+  // host is already speaking. Refresh both authoritative snapshots (avatar
+  // speaking + host brain speaking) on open/submit; cap the wait so a slow
+  // status read never delays stopping the operator's line.
+  async function refreshInterruptState(){
+    const token=++interruptRefreshToken,pending=[];
+    try{if(typeof KunyuRehearsal?.freshState==='function')pending.push(Promise.resolve(KunyuRehearsal.freshState()));}catch(_){}
+    try{if(typeof agendaBoard?.refresh==='function')pending.push(Promise.resolve(agendaBoard.refresh()));}catch(_){}
+    if(pending.length)await Promise.race([Promise.allSettled(pending),new Promise(done=>setTimeout(done,500))]);
+    if(token!==interruptRefreshToken)return false;
+    if(interruptDialog?.open)syncInterruptMode();
+    sync();
+    return true;
+  }
   function interruptButtons(){return [$('guideInterruptCancel'),$('guideInterruptDirect'),$('guideInterruptConfirm')].filter(Boolean);}
   function setInterruptBusy(value){
     interruptBusy=value;
-    for(const btn of interruptButtons())btn.disabled=value;
+    for(const btn of [$('guideInterruptDirect'),$('guideInterruptConfirm')].filter(Boolean))btn.disabled=value;
+    const cancel=$('guideInterruptCancel');
+    if(cancel){cancel.disabled=false;cancel.textContent=value?'取消发送':'取消';}
     for(const btn of $('guideInterruptPresets')?.querySelectorAll('button')||[])btn.disabled=value;
     const ai=$('guideInterruptAi');if(ai)ai.disabled=value||!!interruptAiController;
     for(const btn of $('guideInterruptAiCandidates')?.querySelectorAll('button')||[])btn.disabled=value;
@@ -506,10 +527,38 @@
     const raw=String(err?.message||err||'');
     return /host is not running|会议未运行/i.test(raw)?'会议未开始或已结束':raw;
   }
+  // A late AI candidate or a two-step interrupt+speak must only act on the
+  // exact meeting, cue and lease the operator opened the dialog for. Safety
+  // blackout/mute and a finished meeting immediately invalidate it.
+  function interruptContext(){
+    const st=authority(),s=KunyuRehearsal.state||{},board=agendaBoard?.guideView?.();
+    const safe=rehearsalSafe()||['blackout','emergency_line'].includes(s.program?.scene);
+    return {writable:!!st.writable,connected:!!st.connected,
+      lease:String(st.leaseId||''),instance:String(s.meeting?.instance_id||''),
+      key:String(s.meeting?.meeting_key||''),rundown:String(rundownId||''),
+      cue:String(board?.cue?.id||''),live:!!onAir()&&s.meeting?.running===true,
+      safe:!!safe};
+  }
+  function interruptContextValid(expected){
+    const now=interruptContext();
+    if(!expected||!expected.live||!now.writable||!now.connected||!now.live||now.safe)return false;
+    return now.lease===expected.lease&&now.instance===expected.instance&&
+      now.key===expected.key&&now.rundown===expected.rundown&&now.cue===expected.cue;
+  }
+  async function readInterruptContext(){
+    if(typeof KunyuRehearsal.freshState==='function'){
+      try{await KunyuRehearsal.freshState();}catch(_){return null;}
+    }
+    return interruptContext();
+  }
   async function generateInterruptLines(){
     if(interruptAiController||interruptBusy)return;
+    const expected=interruptOpened;
+    if(!interruptContextValid(expected)){closeInterrupt();return;}
     const st=authority();
     if(!st.writable){if($('guideInterruptAiStatus'))$('guideInterruptAiStatus').textContent='请先接管播控';return;}
+    if(!interruptPlaying())await refreshInterruptState();
+    if(!interruptDialog?.open)return;
     const board=agendaBoard?.guideView?.(),cue=board?.cue,next=board?.next;
     const cueTitle=String(cue?.title||'').trim()||'会议主持';
     const script=String(cue?.content||'').replace(/\s+/g,' ').trim().slice(0,100);
@@ -534,11 +583,14 @@
         credentials:'same-origin',mode:'same-origin',redirect:'error',headers,signal:ctrl.signal,
         body:JSON.stringify({field:'speech',mode:'generate',cue:cueTitle.slice(0,160),text:'',brief})});
       if(interruptAiController!==ctrl||token!==interruptAiToken||!interruptDialog?.open)return;
+      if(!interruptContextValid(expected)){closeInterrupt();return;}
       if(resp.status!==200){
         const plain={401:'请先在编导台授权。',403:'请从已授权的编导台入口重试。',429:'AI 正忙，请稍后重试。'}[resp.status];
         throw Error(plain||'AI 暂不可用，请稍后重试。');
       }
       const data=await resp.json();
+      if(interruptAiController!==ctrl||token!==interruptAiToken||!interruptDialog?.open)return;
+      if(!interruptContextValid(expected)){closeInterrupt();return;}
       const raw=typeof data?.text==='string'?data.text.trim():'';
       if(!raw||raw.length>400)throw Error('生成结果为空或过长，请重试。');
       const seen=new Set(),lines=[];
@@ -557,6 +609,7 @@
       if(status)status.textContent=lines.length>1?`已生成 ${lines.length} 条候选，点击填入后可修改。`:'已生成候选，点击填入后可修改。';
     }catch(err){
       if(interruptAiController!==ctrl||token!==interruptAiToken||!interruptDialog?.open)return;
+      if(!interruptContextValid(expected)){closeInterrupt();return;}
       const raw=String(err?.message||'');
       const msg=timedOut||err?.name==='AbortError'?'等待超时，请重试。':
         err?.name==='SyntaxError'||err?.name==='TypeError'||/Failed to fetch|NetworkError|Load failed|network error/i.test(raw)?
@@ -573,16 +626,28 @@
   }
   $('guideInterrupt').onclick=()=>{
     const st=authority();
-    if(!st.writable||!interruptDialog)return;
+    if(!st.writable||!interruptDialog||explicitBlocked()||foreignLiveMeeting())return;
+    const ctx=interruptContext();
+    if(!ctx.live||ctx.safe){interruptOpened=null;return;}
+    interruptOpened=ctx;
+    interruptActionToken++;
     resetInterruptAi();
     interruptInput.value=interruptDefaultLine;interruptStatus.textContent='';
     setInterruptBusy(false);
     syncInterruptMode();
     if(!interruptDialog.open)interruptDialog.showModal();
     try{interruptInput.focus({preventScroll:true});}catch(_){}
+    void refreshInterruptState();
   };
-  $('guideInterruptCancel').onclick=()=>{if(!interruptBusy)closeInterrupt();};
+  $('guideInterruptCancel').onclick=()=>{
+    interruptActionToken++;
+    if(interruptBusy)interruptOpened=null;
+    closeInterrupt();
+  };
   interruptDialog?.addEventListener('close',()=>{
+    interruptActionToken++;
+    interruptOpened=null;
+    interruptRefreshToken++;
     interruptInput.value='';interruptStatus.textContent='';resetInterruptAi();
   });
   $('guideInterruptPresets')?.addEventListener('click',event=>{
@@ -606,37 +671,68 @@
   });
   async function interruptOnly(){
     if(interruptBusy)return;
+    const expected=interruptOpened;
+    if(!interruptContextValid(expected)){closeInterrupt();return;}
     const st=authority();
     if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
     if(!interruptPlaying()){syncInterruptMode();return;}
+    const action=++interruptActionToken;
     abortInterruptAi();
     setInterruptBusy(true);
     interruptStatus.textContent='正在打断当前播报…';
     try{
+      await refreshInterruptState();
+      if(!interruptDialog?.open)return;
+      if(!authority().writable){interruptStatus.textContent='请先接管播控';return;}
+      const fresh=await readInterruptContext();
+      if(action!==interruptActionToken)return;
+      if(!fresh){interruptStatus.textContent='会议状态未确认，未打断当前播报。';return;}
+      if(!interruptContextValid(expected)){closeInterrupt();return;}
+      if(!interruptPlaying()){syncInterruptMode();interruptStatus.textContent='';return;}
       await KunyuRehearsal.post('/api/host/interrupt',{});
+      if(action!==interruptActionToken)return;
       closeInterrupt();
       note('已打断当前播报','stage');
     }catch(err){
-      interruptStatus.textContent='打断未生效：'+interruptError(err);
+      if(action===interruptActionToken)interruptStatus.textContent='打断未生效：'+interruptError(err);
     }finally{setInterruptBusy(false);}
   }
   async function submitInterrupt(){
     if(interruptBusy)return;
+    const expected=interruptOpened;
+    if(!interruptContextValid(expected)){closeInterrupt();return;}
     const st=authority();
     if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
     const text=String(interruptInput.value||'').trim();
     if(!text){interruptStatus.textContent='请先输入要播报的台词';interruptInput.focus({preventScroll:true});return;}
-    const playing=interruptPlaying();
+    let playing=interruptPlaying();
+    const action=++interruptActionToken;
     abortInterruptAi();
     setInterruptBusy(true);
-    interruptStatus.textContent=playing?'正在打断并播报…':'正在发送播报…';
+    interruptStatus.textContent=playing?'正在打断并播报…':'正在确认播报状态…';
     try{
+      await refreshInterruptState();
+      if(!interruptDialog?.open)return;
+      if(!authority().writable){interruptStatus.textContent='请先接管播控';return;}
+      let fresh=await readInterruptContext();
+      if(action!==interruptActionToken)return;
+      if(!fresh){interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+'会议状态未确认';return;}
+      if(!interruptContextValid(expected)){closeInterrupt();return;}
+      playing=interruptPlaying();
+      interruptStatus.textContent=playing?'正在打断并播报…':'正在发送播报…';
       if(playing){try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below also stops */}}
+      if(action!==interruptActionToken)return;
+      fresh=await readInterruptContext();
+      if(action!==interruptActionToken)return;
+      if(!fresh){interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+'会议状态未确认';return;}
+      if(!interruptContextValid(expected)){closeInterrupt();return;}
       await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
+      if(action!==interruptActionToken)return;
       closeInterrupt();
       note(playing?'已打断当前播报并发送新台词':'已发送新台词','stage');
     }catch(err){
-      interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+interruptError(err);
+      if(action===interruptActionToken)
+        interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+interruptError(err);
     }finally{setInterruptBusy(false);}
   }
   $('guideInterruptDirect').onclick=()=>void interruptOnly();
@@ -1212,13 +1308,13 @@
     return true;
   }
   function scheduleAutoAcquire(){
-    if(acquireTimer||full||busy||acquireBusy||openGuard||document.hidden)return;
+    if(acquireTimer||full||busy||acquireBusy||openGuard||document.hidden||explicitBlocked()||foreignLiveMeeting())return;
     if(!KunyuRehearsal?.enabled||typeof KunyuRehearsal.acquire!=='function')return;
     const st=authority();
     if(!st.connected||st.lastError||st.continuityPending||st.writable||st.lease)return;
     acquireTimer=setTimeout(()=>{
       acquireTimer=0;
-      if(full||busy||acquireBusy||openGuard||document.hidden)return;
+      if(full||busy||acquireBusy||openGuard||document.hidden||explicitBlocked()||foreignLiveMeeting())return;
       const now=authority(),s=KunyuRehearsal.state||{};
       if(!now.connected||now.lastError||now.continuityPending||now.writable||now.lease)return;
       if(window.KunyuDirectorMeetingReturn?.initialSettled===false||endingMeeting||rehearsalSafe()||phase==='ended')return;
@@ -1381,6 +1477,14 @@
   function action(s,st,board,cue,next,mode,voice){
     if(mode==='ended')return board?.minutes?['minutes','查看本场纪要','']:
       ['check','刷新本场纪要','正在等待纪要生成。'];
+    const phaseNow=explicitPhase();
+    if(phaseNow==='loading')return ['explicitLoading','正在加载节目单…','正在核对指定节目单和当前会议状态。'];
+    if(phaseNow==='error'){
+      const detail=explicitPlan()?.message||'请核对链接或稍后重试。';
+      return ['explicitRetry','重新加载节目单','指定节目单未加载：'+detail];
+    }
+    if(phaseNow==='live-conflict')return ['takeoverCurrent','接管当前会议',
+      '当前正在进行另一场会议，本页不会修改指定节目单。'];
     if(foreignLiveMeeting())return ['home','返回主页','另一场会议正在进行，请先结束它再开始本场。'];
     if(openGuard&&opened)return ['wait','正在同步本场会议…','已确认开场，正在载入本场环节。'];
     if(openGuard)return replacement?['switch','确认当前会议','场次已切换。先确认当前会议，不会自动开场。']:
@@ -1506,6 +1610,16 @@
   }
   const prewarmInFlight=new Map();
   const prewarmControllers=new Map();
+  let prewarmIdentityKey='';
+  // The server key is authoritative (avatar/voice/engine/pipeline); this
+  // client key keeps in-flight coalescing from bridging a presenter/voice or
+  // meeting change while the HTTP request is still pending.
+  function prewarmIdentity(){
+    const s=KunyuRehearsal.state||{},pair=preparedHost();
+    const avatar=String(pair?.avatar_id||s.display?.presenter||s.avatar?.id||'');
+    const voice=String(pair?.voice||s.display?.voice||s.voice||'');
+    return [avatar,voice,String(rundownId||''),String(s.meeting?.instance_id||'')].join('\u001f');
+  }
   function abortPrewarm(kind){
     for(const [key,entry] of prewarmControllers){
       if(kind&&!key.startsWith(kind+'\n'))continue;
@@ -1518,7 +1632,10 @@
   function prewarmLine(kind,text){
     const value=String(text||'').trim();
     if(!value)return Promise.resolve(false);
-    const key=kind+'\n'+value;
+    const identity=prewarmIdentity();
+    if(prewarmIdentityKey&&prewarmIdentityKey!==identity)abortPrewarm();
+    prewarmIdentityKey=identity;
+    const key=kind+'\n'+identity+'\n'+value;
     if(prewarmInFlight.has(key))return prewarmInFlight.get(key);
     const ctrl=new AbortController();
     const timer=setTimeout(()=>{try{ctrl.abort();}catch(_){}},200000);
@@ -1685,23 +1802,32 @@
       plan=cues;cursor=restored>=0?restored:0;step=(openGuard&&openGuard.rundown_id===rundownId||selected())?'ready':'preview';samplePlan=false;pending='';resetOpeningProbe();stopSample();
     }
     const st=authority(),s=KunyuRehearsal.state||{};
+    refreshLiveSession();
+    const foreign=foreignLiveMeeting();
+    const phaseNow=explicitPhase();
+    const blockedControls=explicitBlocked()||foreign;
     const capBtn=$('guideCaptions');
     if(capBtn){
       const on=!!s.captions?.visible&&s.captions.mode!=='off';
-      capBtn.disabled=!st.writable||rehearsalSafe();
+      capBtn.disabled=!st.writable||rehearsalSafe()||blockedControls;
       capBtn.setAttribute('aria-pressed',String(on));
       capBtn.textContent=on?'字幕 开':'字幕 关';
-      capBtn.title=capBtn.disabled?'接管播控后可切换字幕':(on?'点击关闭字幕':'点击开启字幕');
+      capBtn.title=blockedControls?'当前节目单或会议尚未核对':capBtn.disabled?'接管播控后可切换字幕':(on?'点击关闭字幕':'点击开启字幕');
     }
     const interruptBtn=$('guideInterrupt');
     if(interruptBtn){
-      interruptBtn.disabled=!st.writable;
-      interruptBtn.title=!st.writable?'接管播控后才能打断输入':'打断当前播报或立即播报新台词';
+      const interCtx=interruptContext();
+      const stopReason=!st.writable?'接管播控后才能打断输入':
+        blockedControls?'当前节目单或会议尚未核对':
+        !interCtx.live?'会议开始后才能打断输入':
+        interCtx.safe?'安全画面或静音中，恢复后才能打断输入':'';
+      interruptBtn.disabled=!!stopReason;
+      interruptBtn.title=stopReason||'打断当前播报或立即播报新台词';
     }
-    if(interruptDialog?.open&&st.writable&&!full)syncInterruptMode();
-    if(interruptDialog?.open&&(!st.writable||full))closeInterrupt();
-    refreshLiveSession();
-    const foreign=foreignLiveMeeting();
+    if(interruptDialog?.open){
+      if(st.writable&&!full&&!blockedControls&&onAir()&&interruptContextValid(interruptOpened))syncInterruptMode();
+      else closeInterrupt();
+    }
     const mode=phase==='ended'?'ended':foreign?'ready':onAir()?'live':step==='ready'?'ready':'local';
     const liveTools=mode==='live';
     show('guideCaptions',liveTools);
@@ -1716,7 +1842,8 @@
       if(mode==='local')document.dispatchEvent(new Event('kunyu:director-local-preview'));
     }
     if(sample&&(full||s.meeting?.running||(sampleScreen?mode!=='ready'||$('localStage')!==sampleScreen:mode!=='local')))stopSample();
-    const modeLabel=mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'编导台';
+    const modeLabel=phaseNow==='live-conflict'?'当前会议进行中':
+      mode==='ended'?'会后':mode==='live'?'会议进行中':mode==='ready'?'开会准备':'编导台';
     const tools=full?fullNav:$('guideModeTools');
     if($('guideAdvanced').parentNode!==tools)tools.append($('guideAdvanced'));
     desk.classList.toggle('dg-full',full);
@@ -1738,7 +1865,8 @@
        run?.meeting_key===opened.meeting_key&&run?.rundown_id===opened.rundown_id&&
        openGuard?.rundown_id===opened.rundown_id){protect(null);attemptToken='';opened=null;recovery='';}
     text('guideMode',modeLabel);
-    text('guidePlan',mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
+    text('guidePlan',phaseNow==='error'?'指定节目单未加载':phaseNow==='loading'?'正在加载指定节目单…':
+      phaseNow==='live-conflict'?'当前会议':mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
     show('guideStage',picture!==null);
     text('guideStage',picture===null?'':!mounted&&directorBackgroundStage(s)?'大屏已连接':
@@ -1748,7 +1876,8 @@
     syncRundown(mode,list,at);
     const order=at<0?'':' · 第 '+String(at+1).padStart(2,'0')+'／'+String(list.length).padStart(2,'0')+' 项';
     text('guidePosition',(mode==='ready'?(i>0?'当前预览':'开场环节'):mode==='local'?'当前预览':'当前环节')+order);
-    text('guideTitle',mode==='ended'?'会议已结束':cue?title(cue):mode==='live'?'正在核对当前环节':'还没有会议环节');
+    text('guideTitle',phaseNow==='error'?'指定节目单未加载':phaseNow==='loading'?'正在加载指定节目单…':
+      mode==='ended'?'会议已结束':cue?title(cue):mode==='live'?'正在核对当前环节':'还没有会议环节');
     const owner=c=>c?.owner&&list.filter(row=>title(row)===title(c)).length>1?' · '+c.owner:'';
     show('guideOwner',mode!=='ended'&&!!owner(cue));
     text('guideOwner',cue?.owner||'');
@@ -1787,8 +1916,9 @@
     show('guideRehearse',false);
     text('guideRehearse','返回编辑');
     show('guideFinish',false);
-    const hasScript=!!cue?.content?.trim();
-    const script=hasScript?cue.content.trim():(cue?'本项没有主持台词。':'');
+    const explicitTitle=phaseNow==='error'||phaseNow==='loading';
+    const hasScript=!explicitTitle&&!!cue?.content?.trim();
+    const script=explicitTitle?'':hasScript?cue.content.trim():(cue?'本项没有主持台词。':'');
     if($('guideScript').textContent!==script)$('guideScript').scrollTop=0;
     text('guideScript',script);
     $('guideScript').classList.toggle('is-empty',!!cue&&!hasScript);
@@ -1822,6 +1952,7 @@
     show('guideNext',active!=='minutes');
     show('guideOpeningSkip',active==='openingSample'&&!busy);
     show('guideHome',mode==='ended');
+    if(foreign||phaseNow==='live-conflict')show('guideHome',true);
     show('guideMinutes',active==='minutes');
     if(active==='minutes')$('guideMinutes').href=board.minutes;else $('guideMinutes').removeAttribute('href');
     const long=Array.from(label).length>24;
@@ -1832,9 +1963,11 @@
     const forwarded=active==='device'?$('localStageButton'):active.startsWith('rb')&&$(active);
     const settling=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
     $('guideNext').disabled=busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
+      active==='explicitLoading'||
       active==='syncing'&&(syncBusy||syncTimer!==0||performance.now()-syncingSince<2000)||
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
-    for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])$(id).disabled=busy;
+    for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])
+      $(id).disabled=busy||blockedControls;
     if(openingFocus){
       if(!focusAvailable()||performance.now()>openingFocus.until)openingFocus=null;
       else if(!busy&&!openGuard&&phase==='discussing'&&s.meeting?.running&&
@@ -2134,6 +2267,13 @@
       if(confirm&&pendingNextEdit)confirm.disabled=false;
     }
   }
+  function boundedWait(promise,ms){
+    let timer=0;
+    return Promise.race([
+      promise.finally(()=>clearTimeout(timer)),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve(false),ms);})
+    ]);
+  }
   async function confirmNextPrep(){
     const pending=pendingNextEdit;
     if(!pending)return;
@@ -2155,7 +2295,7 @@
       }
       if(String(text||'').trim()){
         if(status)status.textContent='正在准备本环节语音…';
-        await ready;
+        await boundedWait(ready,3000);
         if(stale())return;
         if(status)status.textContent='';
       }
@@ -2238,6 +2378,9 @@
       return;
     }
     if(press?.cue&&press.cue!==currentCue())return;
+    if(active==='explicitLoading')return;
+    if(active==='explicitRetry')return window.KunyuExplicitPlan?.retry?.();
+    if(active==='takeoverCurrent')return window.KunyuExplicitPlan?.continueCurrent?.();
     if(active==='audienceProof')return fixAudienceProof(event);
     if(active==='audienceStart')return beginAudience(event);
     if(active==='closeLocalFirst'&&event.isTrusted){$('localStageButton')?.click();return;}

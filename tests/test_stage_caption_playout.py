@@ -288,6 +288,20 @@ class StageCaptionPlayout(unittest.TestCase):
         self.assertFalse(p.evaluate("ShowAgent.status().speaking"))
         self.assertFalse(p.evaluate("sentToDesk.some(m=>m.type==='caption'&&m.data.text==='断线')"))
 
+    def test_speaking_status_edges_are_reported_without_waiting_for_tick(self):
+        p = self.p
+        p.clock.install()
+        p.evaluate("window.sentToDesk.length=0")
+        p.evaluate("say('start','即时播报',60)")
+        self.assertTrue(p.evaluate("ShowAgent.status().speaking"))
+        self.assertTrue(p.evaluate(
+            "sentToDesk.filter(m=>m.type==='status').at(-1)?.data.speaking"))
+        p.evaluate("say('end','即时播报',60)")
+        self.assertFalse(p.evaluate("ShowAgent.status().speaking"))
+        p.clock.fast_forward(150)  # #872 合并窗口 100ms，仍远小于 2s 心跳
+        self.assertFalse(p.evaluate(
+            "sentToDesk.filter(m=>m.type==='status').at(-1)?.data.speaking"))
+
     def test_projection_phone_320(self): self.check_projection(320)
     def test_projection_phone_390(self): self.check_projection(390)
     def test_projection_hd(self): self.check_projection(1280)

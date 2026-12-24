@@ -18,6 +18,11 @@ import time
 
 _cond = threading.Condition()
 _active = 0
+#: Background pre-warm cancel tokens.  Entering ``live_tts()`` cancels every
+#: already-running background build immediately (no waiting): a build that
+#: started earlier must not keep competing with the live utterance, nor write
+#: a stale clip after the live line took the TTS/render capacity.
+_background_cancels: set = set()
 
 
 def live_tts_active() -> bool:
@@ -26,12 +31,38 @@ def live_tts_active() -> bool:
         return _active > 0
 
 
+def register_background_cancel(event) -> None:
+    """Register a background build's cancel token (``Application`` style)."""
+    with _cond:
+        _background_cancels.add(event)
+
+
+def unregister_background_cancel(event) -> None:
+    with _cond:
+        _background_cancels.discard(event)
+
+
+@contextlib.contextmanager
+def background_cancel_scope(event):
+    register_background_cancel(event)
+    try:
+        yield event
+    finally:
+        unregister_background_cancel(event)
+
+
 @contextlib.contextmanager
 def live_tts():
     """Mark one live TTS utterance; always decrements, even on exception."""
     global _active
     with _cond:
         _active += 1
+        pending = list(_background_cancels)
+    for event in pending:
+        try:
+            event.set()
+        except Exception:  # noqa: BLE001 - a dead token must not break live TTS
+            pass
     try:
         yield
     finally:
@@ -44,6 +75,7 @@ def reset_for_tests() -> None:
     global _active
     with _cond:
         _active = 0
+        _background_cancels.clear()
         _cond.notify_all()
 
 

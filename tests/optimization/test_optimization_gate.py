@@ -163,6 +163,35 @@ class ThresholdParsingTests(unittest.TestCase):
                 1, "unittest.loader._FailedTest: ModuleNotFoundError: no module", 0)[0],
             "SKIP")
 
+    def test_repository_import_error_fails_but_optional_dependency_skips(self):
+        repo_cases = [
+            "unittest.loader._FailedTest: ModuleNotFoundError: No module named 'host.brain'",
+            'unittest.loader._FailedTest: ImportError: cannot import name \'x\' from \'host.brain\'',
+            "unittest.loader._FailedTest: ImportError: cannot import name 'x' from "
+            "partially initialized module 'tests.test_release_agent' "
+            "(most likely due to a circular import)",
+            "ERROR: test_x (unittest.loader._FailedTest.test_x)\n"
+            "ModuleNotFoundError: No module named 'tests.missing_mod'\n",
+        ]
+        for output in repo_cases:
+            with self.subTest(output=output):
+                self.assertEqual(
+                    gate._classify_unit_result(1, output, 0),
+                    ("FAIL", "repository import failed"))
+        optional_cases = [
+            "unittest.loader._FailedTest: ModuleNotFoundError: No module named 'playwright'",
+            "unittest.loader._FailedTest: ImportError: cannot import name 'x' from 'av'",
+            "ERROR: test_x (unittest.loader._FailedTest.test_x)\n"
+            "File \"/repo/host/brain.py\", line 1, in <module>\n"
+            "    from host.brain import helper\n"
+            "ModuleNotFoundError: No module named 'some_optional_pkg'\n",
+        ]
+        for output in optional_cases:
+            with self.subTest(output=output):
+                self.assertEqual(
+                    gate._classify_unit_result(1, output, 0),
+                    ("SKIP", "missing dependency or service"))
+
     def test_missing_test_module_is_fail_not_skip(self):
         result = gate.run_unit_tests(["tests.optimization.does_not_exist"])
         self.assertEqual(result["status"], "FAIL")

@@ -863,6 +863,26 @@ async def start(request: web.Request) -> web.Response:
                     "meeting": record, "status": status})
 
 
+async def _finalize_closed_meeting_metrics(app: web.Application,
+                                           record: Dict[str, Any]) -> None:
+    """#870：收尾即记 meeting_sli（权威起止），不等 60 秒采样轮询。"""
+    try:
+        from server import metrics_store  # noqa: PLC0415
+        brain = None
+        try:
+            from host.runner import runner as host_runner  # noqa: PLC0415
+            candidate = getattr(host_runner, "brain", None)
+            if (candidate is not None
+                    and getattr(candidate, "meeting_id", None) == record.get("instance_id")):
+                brain = candidate
+        except Exception:  # noqa: BLE001
+            brain = None
+        await asyncio.to_thread(metrics_store.finalize_from_record, record,
+                                brain=brain, reason="publish_closed")
+    except Exception:  # noqa: BLE001
+        logger.debug("[MEETING] finalize closed meeting metrics failed", exc_info=True)
+
+
 async def _publish_meeting(app: web.Application, record: Dict[str, Any],
                           *, running: bool, state: Optional[str] = None,
                           phase: Optional[str] = None,
@@ -871,6 +891,8 @@ async def _publish_meeting(app: web.Application, record: Dict[str, Any],
 
     ``phase``：starting 时为 "starting"，开局/收尾清成 None（供观众屏判断预约态）。
     """
+    if state == "closed":
+        await _finalize_closed_meeting_metrics(app, record)
     try:
         from server.show_routes import ACK_TIMEOUT_SEC, SHOW_STATE, SHOW_STAGE  # noqa: PLC0415
         show_state = app.get(SHOW_STATE)

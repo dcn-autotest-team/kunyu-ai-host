@@ -43,6 +43,7 @@ class MeetingHostRetryTest(unittest.TestCase):
 
     def test_line_waits_for_rebound_session(self):
         brain = MeetingHost("old-sid", [{"title": "a", "minutes": 1}])
+        brain.state = "discussing"
         brain_mod.SAY_RETRY_SECONDS = 5.0
         seen = []
 
@@ -67,6 +68,7 @@ class MeetingHostRetryTest(unittest.TestCase):
 
     def test_line_dropped_when_no_session_returns(self):
         brain = MeetingHost("old-sid", [{"title": "a", "minutes": 1}])
+        brain.state = "discussing"
         brain_mod.SAY_RETRY_SECONDS = 0.4
 
         def fake_post(path, payload):

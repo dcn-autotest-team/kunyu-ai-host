@@ -5,6 +5,7 @@
   'use strict';
   const KINDS = {fixed: '数字人主持', human: '嘉宾发言', break: '茶歇', qa: '受控问答', buffer: '机动'};
   const POLL_MS = 2000;
+  const SPEAKING_POLL_MS = 300;
   const LIVE = ['discussing', 'closing'];
   const REVIEWED_NOTICE = '主持进度已同步，可以继续下一步。';
 
@@ -25,6 +26,7 @@
 
     let snap = {ok: false, live: false, state: '', from: '', to: '', key: '', standby:false};
     let timer = 0, destroyed = false, problem = '', readId = 0, unlockTimer = 0;
+    let activePoll = null, queuedPoll = null;
     let autoChecked = null;
     const nodes = new Map();
     // A reload may cancel the response after the server has already spoken.
@@ -331,8 +333,8 @@
       asideBtn.setAttribute('aria-pressed', String(collapsed));
     }
 
-    async function poll() {
-      if (destroyed) return;
+    async function pollOnce() {
+      if (destroyed) return false;
       const request = ++readId;
       try {
         const res = await fetch('./api/host/status', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
@@ -340,7 +342,7 @@
         const json = await res.json();
         if (!json?.data || (json.code && json.code!==0)) throw Error('会议状态无效');
         const data = json.data;
-        if (destroyed || request!==readId) return;
+        if (destroyed || request!==readId) return false;
         const brain = data.brain || null, active=brain?.current, agenda=brain?.agenda;
         const valid=Array.isArray(agenda)&&Number.isSafeInteger(active)&&active>=0&&active<agenda.length;
         const id = row => typeof row?.id==='string' ? row.id : '';
@@ -366,11 +368,58 @@
           }
         }
       } catch (_) {
-        if (destroyed || request!==readId) return;
+        if (destroyed || request!==readId) return false;
         snap.ok = false;
       }
       render();
       return snap.ok;
+    }
+
+    // 仅在可见、已接管、绑定本场正式会议且正在播报时加密只读轮询，
+    // 让 speech_done 后主按钮能在下一个刷新周期内恢复可点。
+    function fastPolling() {
+      if (destroyed || document.hidden) return false;
+      if (!snap.ok || !snap.live || snap.state !== 'discussing' || snap.standby ||
+          !snap.speaking || !snap.key || !canWrite()) return false;
+      const ctx = opts.runContext?.();
+      return !!(ctx && ctx.meeting_key === snap.key && ctx.rundown_id && ctx.lease_id &&
+        Number.isSafeInteger(ctx.plan_version) && ctx.plan_version >= 1 &&
+        Number.isSafeInteger(ctx.expected_revision) && ctx.expected_revision >= 0);
+    }
+
+    function arm() {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (destroyed || document.hidden) return;
+      timer = setTimeout(function () {
+        timer = 0;
+        if (destroyed || document.hidden) return;
+        poll();
+      }, fastPolling() ? SPEAKING_POLL_MS : POLL_MS);
+    }
+
+    function poll() {
+      if (destroyed) return Promise.resolve(false);
+      // 串行只读：已有请求在途时最多排队一次，绝不并发多个 GET。
+      if (activePoll) {
+        if (!queuedPoll) {
+          const next = function () {
+            queuedPoll = null;
+            if (destroyed || document.hidden) return false;
+            return poll();
+          };
+          queuedPoll = activePoll.then(next, next);
+        }
+        return queuedPoll;
+      }
+      const run = pollOnce().finally(function () {
+        if (activePoll === run) activePoll = null;
+      });
+      activePoll = run;
+      const settle = function () {
+        if (!destroyed && !document.hidden && !queuedPoll) arm();
+      };
+      run.then(settle, settle);
+      return run;
     }
 
     async function checkResult(){
@@ -482,10 +531,15 @@
     }
 
     currentBoard={poll,render,paintOutput:opts.paintOutput};
-    const onVisibility = () => { if (!document.hidden) poll(); };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer) { clearTimeout(timer); timer = 0; }
+        return;
+      }
+      poll();
+    };
     host.addEventListener('click', onClick);
     document.addEventListener('visibilitychange', onVisibility);
-    timer = setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
     render();
     poll();
 
@@ -524,7 +578,7 @@
       destroy() {
         if (destroyed) return;
         destroyed = true;
-        clearInterval(timer);
+        clearTimeout(timer);
         clearTimeout(unlockTimer);
         if(currentBoard?.poll===poll)currentBoard=null;
         timer = 0;

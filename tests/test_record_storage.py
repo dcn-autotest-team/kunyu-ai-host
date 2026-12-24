@@ -2,13 +2,17 @@
 import errno
 import os
 from pathlib import Path
+import queue
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+
+import numpy as np
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -19,6 +23,51 @@ from utils.recording import RecordingError, find_recording, recording_workspace
 from utils.storage import data_root
 
 SID = "disk-test-176"
+
+
+class _StallOutput:
+    def __init__(self):
+        self.video = []
+
+    def push_video_frame(self, frame):
+        self.video.append(frame)
+
+    def queue_depths(self):
+        return 0, 0
+
+
+def _stall_avatar(width=64, height=48):
+    """仅装配 audio-only idle/held 帧与录制所需字段的 RemoteMuseAvatar。"""
+    from avatars.remote_m150_avatar import RemoteMuseAvatar
+
+    avatar = object.__new__(RemoteMuseAvatar)
+    avatar.opt = SimpleNamespace(sessionid=SID)
+    avatar.sample_rate = 16000
+    avatar.chunk = 320
+    avatar.speaking = False
+    avatar.recording = avatar._record_closed = False
+    avatar._record_lock = threading.RLock()
+    avatar._record_tmp = None
+    avatar._record_video_pipe = avatar._record_audio_pipe = None
+    avatar._record_write_failed = False
+    avatar._record_started_at = avatar._record_stop_at = None
+    avatar._record_audio_samples = 0
+    avatar._record_last_frame = None
+    avatar._record_video_queue = avatar._record_worker = None
+    avatar.width = avatar.height = 0
+    avatar.custom_audiotype = 0
+    avatar.custom_img_cycle = {}
+    avatar.custom_index = {}
+    avatar._idle_frame = np.full((height, width, 3), 80, dtype=np.uint8)
+    avatar._last_video_frame = None
+    avatar._af_last_video_at = avatar._af_last_idle_at = avatar._af_next_push_at = 0.0
+    avatar._video_queue = queue.Queue()
+    avatar._af_pending_video = None
+    avatar._active_generation = 0
+    avatar._render_quit = None
+    avatar._playback_lock = threading.Lock()
+    avatar.output = _StallOutput()
+    return avatar
 
 
 def _avatar():
@@ -239,3 +288,89 @@ class RecordStorageTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((head.status, head.content_length), (200, self.target.stat().st_size))
                 part = await client.get(url, headers={"Range": "bytes=0-7"})
                 self.assertEqual((part.status, await part.read()), (206, self.target.read_bytes()[:8]))
+
+    @unittest.skipUnless(shutil.which("ffprobe"), "requires ffprobe")
+    async def test_audio_only_stall_frame_records_video_and_audio_duration(self):
+        from app import download_record  # noqa: F401  (env already isolated)
+
+        os.environ["KUNYU_RECORD_DIR"] = str(self.disk)
+        app = web.Application()
+        app.router.add_post("/record", routes.record)
+        avatar = _stall_avatar(width=160, height=90)
+        session_manager.add_session(SID, avatar)
+        self.addCleanup(session_manager.remove_session, SID)
+        self.addCleanup(avatar.close_recording)
+        async with TestClient(TestServer(app)) as client:
+            # 还没推过任何 idle/held 帧：仍是 409；错误会话仍是 404。
+            before = await client.post("/record", json={"type": "start_record", "sessionid": SID})
+            self.assertEqual(before.status, 409)
+            self.assertIn("还没出帧", (await before.json())["msg"])
+            wrong = await client.post("/record", json={"type": "start_record", "sessionid": "nope"})
+            self.assertEqual(wrong.status, 404)
+
+            self.assertTrue(avatar._push_stall_video_frame(now=time.perf_counter()))
+            self.assertEqual((avatar.width, avatar.height), (160, 90))
+            start = await client.post("/record", json={"type": "start_record", "sessionid": SID})
+            self.assertEqual((start.status, (await start.json())["code"]), (200, 0))
+            self.assertTrue(avatar.recording)
+
+            # 0.4s 纯音频台词，期间只推送 idle/held 帧（音频缓存路径没有真实视频帧）。
+            deadline = time.perf_counter() + 0.4
+            while time.perf_counter() < deadline:
+                avatar.record_audio_data(np.full(320, 1200, dtype=np.int16))
+                avatar._push_stall_video_frame()
+                time.sleep(0.02)
+            # 0.3s 句间静音：画面继续，录像也应补齐，不出现明显时长偏差。
+            gap_end = time.perf_counter() + 0.3
+            while time.perf_counter() < gap_end:
+                avatar._push_stall_video_frame()
+                time.sleep(0.02)
+
+            end = await client.post("/record", json={"type": "end_record", "sessionid": SID})
+            self.assertEqual((end.status, (await end.json())["code"]), (200, 0))
+            self.assertFalse(avatar.recording)
+            self.assertTrue(self.target.exists())
+            probe = subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries",
+                "format=duration:stream=codec_type,duration", "-of", "json",
+                str(self.target),
+            ], text=True, timeout=10)
+            import json
+            info = json.loads(probe)
+            streams = {s["codec_type"]: float(s["duration"]) for s in info["streams"]}
+            self.assertEqual(set(streams), {"video", "audio"})
+            self.assertGreaterEqual(streams["video"], 0.6)
+            self.assertGreaterEqual(streams["audio"], 0.6)
+            self.assertLess(abs(streams["video"] - streams["audio"]), 0.25)
+
+    def test_recording_worker_does_not_block_caller_and_overflow_fails(self):
+        os.environ["KUNYU_RECORD_DIR"] = str(self.disk)
+        release = threading.Event()
+
+        class BlockedEncoder:
+            def __init__(self):
+                self.stdin = SimpleNamespace(
+                    closed=False, write=self.write, close=lambda: None)
+                self.kill_called = False
+
+            def write(self, data):
+                release.wait(2.0)
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                self.kill_called = True
+                release.set()
+
+        encoder = BlockedEncoder()
+        avatar = _avatar()
+        with patch("subprocess.Popen", return_value=encoder):
+            avatar.start_recording()
+        started = time.perf_counter()
+        for _ in range(40):
+            avatar.record_video_data(np.full((64, 64, 3), 7, dtype=np.uint8))
+        self.assertLess(time.perf_counter() - started, 0.5)
+        release.set()
+        with self.assertRaisesRegex(RecordingError, "写入中断"):
+            avatar.stop_recording()

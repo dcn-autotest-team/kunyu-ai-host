@@ -405,6 +405,101 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(panic["state"]["program"]["data"]["title"])
         self.assertTrue(panic["state"]["program"]["data"]["text"])
 
+    async def test_panic_recover_never_pushes_safety_into_rollback_history(self):
+        lease = await self._acquire()
+        await self._cmd("preview_set", {"scene": "lower_third",
+                                        "data": {"name": "回切嘉宾", "title": "教授"}},
+                        lease=lease, revision=0)
+        await self._cmd("take", lease=lease, revision=1)
+        await self._cmd("panic", {"title": "直播暂停", "text": "现场信号调整中，请稍候。"},
+                        lease=lease, revision=2)
+        recovered = await self._cmd("recover", lease=lease, revision=3)
+        self.assertEqual(recovered["state"]["program"]["scene"], "avatar_live")
+        self.assertFalse(recovered["state"]["audio"]["muted"])
+        self.assertTrue(recovered["state"]["captions"]["visible"])
+        prev = recovered["state"]["program"]["prev"]
+        self.assertFalse(any(
+            entry["scene"] in ("blackout", "emergency_line")
+            or (entry["scene"] == "holding" and not entry["data"].get("cover_id"))
+            for entry in prev))
+
+        rolled = await self._cmd("rollback", lease=lease, revision=4)
+        self.assertEqual(rolled["state"]["program"]["scene"], "lower_third")
+        self.assertEqual(rolled["state"]["program"]["data"]["name"], "回切嘉宾")
+        self.assertFalse(rolled["state"]["audio"]["muted"])
+        self.assertTrue(rolled["state"]["captions"]["visible"])
+        # 再点一次回切回到最初的 avatar_live，仍然不会出现 holding。
+        again = await self._cmd("rollback", lease=lease, revision=5)
+        self.assertEqual(again["state"]["program"]["scene"], "avatar_live")
+        self.assertFalse(again["state"]["audio"]["muted"])
+        self.assertTrue(again["state"]["captions"]["visible"])
+
+    async def test_rollback_skips_legacy_safety_entries_and_restores_cover_target(self):
+        lease = await self._acquire()
+        await self._cmd("preview_set", {"scene": "lower_third",
+                                        "data": {"name": "上一画面"}},
+                        lease=lease, revision=0)
+        await self._cmd("take", lease=lease, revision=1)
+        await self._cmd("preview_set", {"scene": "holding",
+                                        "data": {"title": "品牌待机", "cover_id": "builtin-1"}},
+                        lease=lease, revision=2)
+        await self._cmd("take", lease=lease, revision=3)
+        await self._cmd("preview_set", {"scene": "lower_third",
+                                        "data": {"name": "当前画面"}},
+                        lease=lease, revision=4)
+        await self._cmd("take", lease=lease, revision=5)
+        # 模拟旧版持久化下来的安全历史，全部排在正常历史之后。
+        self.state._program["prev"].extend([
+            {"scene": "holding", "data": {"title": "直播暂停"}, "since": 0},
+            {"scene": "emergency_line", "data": {}, "since": 0},
+            {"scene": "blackout", "data": {}, "since": 0},
+        ])
+        rolled = await self._cmd("rollback", lease=lease, revision=6)
+        self.assertEqual(rolled["state"]["program"]["scene"], "holding")
+        self.assertEqual(rolled["state"]["program"]["data"]["cover_id"], "builtin-1")
+        self.assertEqual([entry["scene"] for entry in rolled["state"]["program"]["prev"]],
+                         ["avatar_live", "lower_third"])
+        self.assertFalse(rolled["state"]["audio"]["muted"])
+        self.assertTrue(rolled["state"]["captions"]["visible"])
+
+    async def test_rollback_rejects_when_only_safety_history_remains(self):
+        lease = await self._acquire()
+        self.state._program["prev"] = [
+            {"scene": "holding", "data": {"title": "直播暂停"}, "since": 0},
+            {"scene": "emergency_line", "data": {}, "since": 0},
+            {"scene": "blackout", "data": {}, "since": 0},
+        ]
+        before = self.state.snapshot()
+        await self._cmd("rollback", lease=lease, revision=before["revision"],
+                        expect_error=(400, "invalid"))
+        after = self.state.snapshot()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["program"], before["program"])
+
+    async def test_restore_filters_safety_history_but_keeps_standby_cover(self):
+        state_path = self.tmpdir / "show-safety-history.json"
+        state_path.write_text(json.dumps({
+            "version": 1,
+            "revision": 7,
+            "program": {
+                "scene": "avatar_live",
+                "data": {},
+                "since": 1,
+                "prev": [
+                    {"scene": "lower_third", "data": {"name": "正常"}, "since": 1},
+                    {"scene": "holding", "data": {"title": "直播暂停"}, "since": 2},
+                    {"scene": "holding", "data": {"title": "品牌待机", "cover_id": "builtin-1"},
+                     "since": 3},
+                    {"scene": "blackout", "data": {}, "since": 4},
+                    {"scene": "emergency_line", "data": {}, "since": 5},
+                ],
+            },
+        }), encoding="utf-8")
+        restored = ShowState(state_path=str(state_path), audit_path="")
+        prev = restored.snapshot()["program"]["prev"]
+        self.assertEqual([entry["scene"] for entry in prev], ["lower_third", "holding"])
+        self.assertEqual(prev[1]["data"]["cover_id"], "builtin-1")
+
     # ─── captions / audio / display / avatar ──────────────────────
     async def test_explicit_audio_restore_uses_validated_lease_and_fresh_stage_evidence(self):
         lease=await self._acquire()
@@ -555,6 +650,37 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["graphic"]["program"]["page"], 2)
         self.assertEqual(snap["graphic"]["program"]["pages"], 3)
         self.assertEqual(snap["graphic"]["program"]["layout"], "side")
+
+    async def test_graphic_material_infers_pages_and_freezes_page_rows(self):
+        """长表格资料：服务端按统一分页规则写 pages/page_rows，翻页可到最后一行。"""
+        lease = await self._acquire()
+        rows = "\n".join("| %d | 重点工程%d | 负责人%d |" % (i, i, i)
+                          for i in range(1, 13))
+        table = "| 序号 | 项目 | 负责人 |\n| --- | --- | --- |\n" + rows
+        preview = await self._cmd("graphic_preview", {"text": table},
+                                  lease=lease, revision=0)
+        graphic = preview["state"]["graphic"]["preview"]
+        # 未知舞台视口按最保守 3 行/页；12 行数据恰好 4 页（旧实现写死 1 页）。
+        self.assertEqual(graphic["pages"], 4)
+        self.assertEqual(graphic["page_rows"], 3)
+        self.assertEqual(graphic["page"], 1)
+
+        taken = await self._cmd("graphic_take", lease=lease, revision=1)
+        self.assertEqual(taken["state"]["graphic"]["program"]["pages"], 4)
+        paged = await self._cmd("graphic_page", {"page": 4, "target": "program"},
+                                lease=lease, revision=2)
+        self.assertEqual(paged["state"]["graphic"]["program"]["page"], 4)
+        self.assertEqual(paged["state"]["graphic"]["program"]["pages"], 4)
+
+        # 同一份标题+表格资料在 5 行/页下为 3 页；page_rows 随预览冻结，
+        # 舞台再按视口重算也不会丢掉第 4 页的行。
+        heading_table = "### 年度战略重点跟踪表\n\n" + table
+        frozen = await self._cmd("graphic_preview", {
+            "text": heading_table, "page_rows": 5, "page": 1,
+        }, lease=lease, revision=3)
+        g = frozen["state"]["graphic"]["preview"]
+        self.assertEqual(g["pages"], 3)
+        self.assertEqual(g["page_rows"], 5)
 
     async def test_reset_after_meeting_clears_material_and_name_card(self):
         # 会议收尾后不能把上一场的名牌/屏幕资料留给下一场或刷新后的大屏。

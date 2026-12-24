@@ -92,6 +92,7 @@ class SpeechFirstTest(unittest.TestCase):
         host = MeetingHost.__new__(MeetingHost)
         host._lock = threading.Lock()
         host._speech_worker_closed = False
+        host.state = "discussing"
         host._muted = False
         host._say_queue = queue.Queue()
         host._turn_id = 1

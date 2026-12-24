@@ -360,6 +360,67 @@ class StageSidebarBrowserTest(unittest.TestCase):
                          page.locator("#videoFrame").get_attribute("class") or "")
         self.assertEqual(self._errors, [])
 
+    def test_program_graphic_frozen_page_rows_keeps_all_rows(self):
+        # 编导台冻结的 page_rows 优先于舞台自己的视口高度：即使舞台较矮，
+        # 也按同一份 3 页切分，12 行数据逐页全部可见且不重不漏。
+        page = self._open_page()
+        page.set_viewport_size({"width": 1440, "height": 720})
+        rows = "\n".join(
+            "| %d | 重点工程%d | 负责人%d | 里程碑事项%d | %d%% |"
+            % (i, i, i, i, 90 + i) for i in range(1, 13))
+        table = ("### 年度战略重点跟踪表\n\n"
+                 "| 序号 | 项目 | 负责人 | 关键里程碑 | 目标值 |\n"
+                 "|---|---|---|---|---|\n" + rows)
+        graphic = {"id": "g-long", "title": "年度战略重点跟踪表", "layout": "side",
+                   "text": table, "citations": [], "page": 1, "pages": 3,
+                   "page_rows": 6}
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(g, 'avatar_live')", graphic)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.wait_for_function(
+            "document.querySelector('#stageSidebar [data-ss-kind]').textContent.includes('1/3')")
+        seen = []
+        counts = []
+        for number in range(1, 4):
+            if number > 1:
+                page.evaluate(
+                    """(g) => window.kunyuApplyProgramGraphic(
+                         Object.assign({}, g, {page: %d}), 'avatar_live')""" % number,
+                    graphic)
+                page.wait_for_function(
+                    "document.querySelector('#stageSidebar [data-ss-kind]').textContent.includes('%d/3')" % number)
+            page.wait_for_timeout(120)
+            cells = page.locator(
+                "#stageSidebar .ss-table tbody tr td:first-child").all_inner_texts()
+            counts.append(len(cells))
+            seen.extend(cell.strip() for cell in cells)
+            self.assertIn("3", page.inner_text("#stageSidebar [data-ss-kind]"))
+        self.assertEqual(counts, [5, 6, 1])
+        self.assertEqual(seen, [str(i) for i in range(1, 13)])
+        self.assertEqual(self._errors, [])
+
+    def test_program_graphic_mismatched_page_count_keeps_all_rows(self):
+        # 兼容旧状态：服务端只写 pages=1 而没有分页参数时，舞台不能仅在 DOM
+        # 里放第 1 页两行；应退回整段资料（可滚动）展示全部 12 行。
+        page = self._open_page()
+        page.set_viewport_size({"width": 1440, "height": 757})
+        rows = "\n".join("| %d | 重点工程%d | 负责人%d |" % (i, i, i)
+                          for i in range(1, 13))
+        table = "| 序号 | 项目 | 负责人 |\n| --- | --- | --- |\n" + rows
+        graphic = {"id": "g-legacy", "title": "长表格", "layout": "side",
+                   "text": table, "citations": [], "page": 1, "pages": 1}
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(g, 'avatar_live')", graphic)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.wait_for_timeout(250)
+        body = page.inner_text("#stageSidebar [data-ss-body]")
+        for index in range(1, 13):
+            self.assertIn("重点工程%d" % index, body)
+        self.assertEqual(
+            page.locator("#stageSidebar .ss-table tbody tr").count(), 12)
+        self.assertNotIn("/", page.inner_text("#stageSidebar [data-ss-kind]"))
+        self.assertEqual(self._errors, [])
+
     def test_show_control_suppresses_host_log_auto_material(self):
         # v1 控制面生效时，资料只认编导台 TAKE 的 graphic；host_log 轮询不能
         # 再自动把答疑表格弹上屏（这就是“闪一下”的来源）。

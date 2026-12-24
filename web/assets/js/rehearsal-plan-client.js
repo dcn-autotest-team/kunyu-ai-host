@@ -363,6 +363,27 @@
     return record;
   }
 
+  /* 采纳一份已经核对过的精确记录：更新本标签页版本镜像；显式深链读取
+     默认不改 LAST 指针，除非页面明确要求（正常 session 新建/编辑）。 */
+  function adopt(rundownId, record, rememberLast = false) {
+    const id = String(rundownId || '');
+    if (!validId(id)) throw new Error('节目单编号不合法');
+    if (record && record.rundown_id != null && String(record.rundown_id) !== id)
+      throw new Error('收到的不是本场节目单。');
+    if (record && typeof record === 'object') {
+      setMirror(id, {
+        version: Number.isSafeInteger(record.version) ? record.version : 0,
+        meeting_key: String(record.meeting_key || ''),
+        updated_at: String(record.updated_at || ''),
+        presenter: asPresenter(record.presenter), host: record.host || null,
+      });
+    } else {
+      setMirror(id, { version: 0, meeting_key: '', updated_at: '' });
+    }
+    if (rememberLast) remember(id);
+    return record;
+  }
+
   function stateFor(id) {
     let state = queues.get(id);
     if (!state) { state = { timer: 0, pending: null, running: null, blocked: false }; queues.set(id, state); }
@@ -768,7 +789,7 @@
   }
 
   window.KunyuRehearsalPlan = {
-    load, latest, save, saveChecked, peek, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
+    load, latest, save, saveChecked, peek, adopt, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
     seedPresenter, presenterFor, freshTai, completeTaiHandoff, choosePresenter, hostFor, confirmHost, verifyHost, restorePresenter,
     titleFor, setTitle,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,

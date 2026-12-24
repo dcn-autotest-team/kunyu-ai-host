@@ -4,6 +4,8 @@ Run from repo root:
     python -m unittest tests.test_caption_translate -v
 """
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -254,6 +256,137 @@ class CaptionTranslateTest(unittest.TestCase):
     def test_empty_text_is_rejected(self):
         with self.assertRaises(ValueError):
             translate.Translator().translate("   ", "en")
+
+    # ── in-flight generations / cache invalidation ──────────────────
+    def test_failed_generation_waiter_does_not_read_later_retry_cache(self):
+        release_failure = threading.Event()
+        waiter_entered = threading.Event()
+        allow_waiter = threading.Event()
+        calls = []
+
+        def llm(messages, timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                release_failure.wait(2)
+                raise TimeoutError("slow timeout")
+            return "Kunyu is the host."
+
+        engine = self._engine(llm=llm, timeout=1.0)
+
+        class ControlledEvent:
+            def __init__(self):
+                self._set = threading.Event()
+
+            def set(self):
+                self._set.set()
+
+            def wait(self, timeout=None):
+                waiter_entered.set()
+                self._set.wait(timeout)
+                allow_waiter.wait(timeout)
+                return True
+
+        class ControlledFlight(translate._Flight):
+            __slots__ = ("controlled",)
+
+            def __init__(self, generation):
+                super().__init__(generation)
+                self.controlled = ControlledEvent()
+                self.event = self.controlled
+
+        leader_result = {}
+        waiter_result = {}
+
+        def run_leader():
+            leader_result.update(
+                engine.translate("鲲语是主持人。", "en", meeting_id="m1"))
+
+        def run_waiter():
+            waiter_result.update(
+                engine.translate("鲲语是主持人。", "en", meeting_id="m1"))
+
+        with mock.patch.object(translate, "_Flight", ControlledFlight):
+            leader = threading.Thread(target=run_leader)
+            leader.start()
+            deadline = time.time() + 2
+            while not calls and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(calls)
+            waiter = threading.Thread(target=run_waiter)
+            waiter.start()
+            self.assertTrue(waiter_entered.wait(2))
+            release_failure.set()
+            leader.join(2)
+            self.assertFalse(leader.is_alive())
+            # Second-generation retry succeeds while the old waiter is held.
+            retry = engine.translate("鲲语是主持人。", "en", meeting_id="m1")
+            self.assertFalse(retry["translation_unavailable"])
+            self.assertFalse(retry["cached"])
+            allow_waiter.set()
+            waiter.join(2)
+            self.assertFalse(waiter.is_alive())
+
+        self.assertTrue(leader_result["translation_unavailable"])
+        self.assertTrue(waiter_result["translation_unavailable"])
+        self.assertFalse(waiter_result["cached"])
+        self.assertEqual(len(calls), 2)
+
+    def test_clear_cache_detaches_in_flight_flight_and_stale_result(self):
+        started = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        def llm(messages, timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                started.set()
+                release.wait(2)
+                return "Old generation."
+            return "New generation."
+
+        engine = self._engine(llm=llm, timeout=1.0)
+        first = {}
+
+        def run_first():
+            first.update(
+                engine.translate("主持人很专业。", "en", meeting_id="m1"))
+
+        thread = threading.Thread(target=run_first)
+        thread.start()
+        self.assertTrue(started.wait(2))
+        engine.clear_cache()
+        # A caller after clear must not join the old-generation flight.
+        second = engine.translate("主持人很专业。", "en", meeting_id="m1")
+        self.assertFalse(second["translation_unavailable"])
+        self.assertFalse(second["cached"])
+        self.assertIn("New generation", second["translation"])
+        release.set()
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        # The old generation must not overwrite the post-clear cache entry.
+        cached = engine.peek_cached("主持人很专业。", "en", meeting_id="m1")
+        self.assertIsNotNone(cached)
+        self.assertIn("New generation", cached["translation"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            engine.peek_cached_batch(["主持人很专业。"], "en", meeting_id="m1")[0]
+            ["translation"], "New generation.")
+
+    def test_peek_cached_batch_returns_all_or_none(self):
+        llm = FakeLLM(["First.", "Second."])
+        engine = self._engine(llm)
+        self.assertIsNone(
+            engine.peek_cached_batch(["第一句。", "第二句。"], "en", meeting_id="m1"))
+        engine.translate("第一句。", "en", meeting_id="m1")
+        self.assertIsNone(
+            engine.peek_cached_batch(["第一句。", "第二句。"], "en", meeting_id="m1"))
+        engine.translate("第二句。", "en", meeting_id="m1")
+        batch = engine.peek_cached_batch(
+            ["第一句。", "第二句。"], "en", meeting_id="m1")
+        self.assertEqual([item["translation"] for item in batch],
+                         ["First.", "Second."])
+        self.assertTrue(all(item["cached"] for item in batch))
+        self.assertEqual(len(llm.calls), 2)
 
 
 if __name__ == "__main__":

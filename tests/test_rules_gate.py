@@ -115,6 +115,77 @@ class BaselineTest(unittest.TestCase):
             self.assertTrue(any("缺少基线文件" in e for e in rep["errors"]))
 
 
+class EnvAliasTest(unittest.TestCase):
+    @staticmethod
+    def _root(td, *, base="http://127.0.0.1:18010/v1", model="qwen4-35b",
+              secondary_base="", secondary_model=""):
+        root = Path(td)
+        (root / "host").mkdir()
+        (root / "tests/baseline/x").mkdir(parents=True)
+        (root / "AGENTS.md").write_text(
+            "唯一基线：`tests/baseline/x/{asr,tts}`", encoding="utf-8")
+        (root / "tests/baseline/x/render.json").write_text(
+            json.dumps({"per_call": [{"fps": 30}]}), encoding="utf-8")
+        (root / "host/llm_pool.py").write_text(
+            'DEFAULT_PRIMARY_BASE = "http://127.0.0.1:18010/v1"\n'
+            'DEFAULT_PRIMARY_MODEL = "qwen4-35b"\n'
+            'DEFAULT_SECONDARY_BASE = "http://127.0.0.1:3425/v1"\n'
+            'DEFAULT_SECONDARY_MODEL = "npu/deepseek-v41-flash-1214-w4a8"\n',
+            encoding="utf-8")
+        lines = [
+            "KUNYU_RENDER_FPS=30",
+            "REMOTE_RENDER_AUDIO_FIRST_VIDEO=delay",
+            "REMOTE_RENDER_FIRST_CHUNK_SEC=1.28",
+            "REMOTE_RENDER_CHUNK_SEC=1.6",
+            "REMOTE_RENDER_CHUNK_MIN_SEC=1.2",
+            "LLM_DISABLE_THINKING=1",
+            f"MAGPIE_BASE_URL={base}",
+            f"HOST_LLM_MODEL={model}",
+        ]
+        if secondary_base:
+            lines.append(f"HOST_LLM_SECONDARY_BASE={secondary_base}")
+        if secondary_model:
+            lines.append(f"HOST_LLM_SECONDARY_MODEL={secondary_model}")
+        (root / ".env.example").write_text("\n".join(lines) + "\n",
+                                           encoding="utf-8")
+        return root
+
+    def test_valid_example_matches_pool_defaults(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = GATE.check_config(self._root(td))
+            self.assertTrue(rep["ok"], rep["errors"])
+
+    def test_retired_primary_alias_and_port_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td, base="http://127.0.0.1:3425/v1",
+                              model="npu/deepseek-v41-flash-1017-w4a8")
+            rep = GATE.check_config(root)
+            self.assertFalse(rep["ok"])
+            joined = "\n".join(rep["errors"])
+            self.assertIn("MAGPIE_BASE_URL", joined)
+            self.assertIn("HOST_LLM_MODEL", joined)
+
+    def test_primary_equal_to_secondary_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(
+                td, secondary_base="http://127.0.0.1:18010/v1",
+                secondary_model="npu/deepseek-v41-flash-1214-w4a8")
+            rep = GATE.check_config(root)
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any("secondary" in e for e in rep["errors"]), rep)
+
+    def test_cli_root_checks_requested_tree(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as td:
+            root = self._root(td)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = GATE.main(["--root", str(root), "--only", "config", "--json"])
+            self.assertEqual(rc, 0, buf.getvalue())
+            self.assertTrue(json.loads(buf.getvalue())["ok"])
+
+
 class RealTreeTest(unittest.TestCase):
     def test_repository_rules_pass(self):
         report = GATE.build_report()

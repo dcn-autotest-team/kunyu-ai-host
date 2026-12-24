@@ -60,6 +60,8 @@ class Show:
         self.opening, self.allow_opening = asyncio.Event(), asyncio.Event()
         self.attempt_reads, self.disconnected, self.changed = 0, False, False
         self.speaking=False
+        self.host_interrupts=[]
+        self.host_speaks=[]
         self.warm_count=0
         self.warmed_lines = []
         self.voice_reason=''
@@ -77,7 +79,7 @@ class Show:
         running = dict(rundown_id=RUN, cue_id=ACTIVE[self.index]['id']) if active else {}
         scene = dict(scene='avatar_live', data=running)
         if self.rollback:
-            scene['prev'] = [dict(scene='holding', data={})]
+            scene['prev'] = [dict(scene='lower_third', data={'name': '上一画面'})]
         preview = dict(scene='lower_third', data={'name': '待播嘉宾'}) if self.fault == 'pending' else scene
         online = (active or self.fault in ('pending', 'healthy','start','start-timeout')) and not self.disconnected
         return dict(
@@ -184,6 +186,12 @@ class Show:
                 self.done, self.owner = True, None
                 self.rev += 1
                 return await reply(dict(host_ended=True, stage=dict(ack={'acked': True}, degraded=False)))
+            if key == 'api/host/interrupt':
+                self.host_interrupts.append(body)
+                return await reply({})
+            if key == 'api/host/speak':
+                self.host_speaks.append(body)
+                return await reply({})
             self.errors.append(('unexpected write', key))
             return await reply(None, 403)
         if key == 'api/show/frame':
@@ -679,6 +687,47 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator('#guideCaption')).to_be_empty()
             self.assertEqual(show.writes, [('POST',ADVANCE,'')])
         await self.matrix(check,saved=True,owner='me',live=True,sizes=[(390,844),(1366,768)])
+
+    async def test_interrupt_dialog_refreshes_playout_state_on_open_and_submit(self):
+        async def check(show, page):
+            original = show.state
+            def state():
+                s = original()
+                s['avatar']['speaking'] = show.speaking
+                return s
+            show.state = state
+            show.release.set()
+            await page.evaluate('KunyuRehearsal.freshState()')
+            trigger = page.locator('#guideInterrupt')
+            await expect(trigger).to_be_enabled()
+            # Speech starts on the host before the operator opens the dialog;
+            # the cached 2s snapshot still says idle.
+            show.speaking = True
+            await show.click('#guideInterrupt')
+            dialog = page.locator('#guideInterruptDialog')
+            await expect(dialog).to_be_visible()
+            await expect(page.locator('#guideInterruptHint')).to_contain_text('当前正在播报', timeout=1500)
+            await expect(page.locator('#guideInterruptDirect')).to_be_visible()
+            await expect(page.locator('#guideInterruptConfirm')).to_have_text('打断并播报')
+            await page.locator('#guideInterruptCancel').click()
+            await expect(dialog).to_be_hidden()
+            # Submit refreshes too: speech starts after the idle dialog opened.
+            show.speaking = False
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await show.click('#guideInterrupt')
+            await expect(dialog).to_be_visible()
+            await expect(page.locator('#guideInterruptHint')).to_contain_text('当前没有播报', timeout=1500)
+            show.speaking = True
+            await page.locator('#guideInterruptConfirm').click()
+            await expect(dialog).to_be_hidden()
+            await expect(page.locator('#message')).to_contain_text('已打断当前播报并发送新台词')
+            self.assertEqual(show.host_interrupts, [{}])
+            self.assertEqual(show.host_speaks, [{
+                'text': '打断一下，这里需要补充说明。',
+                'kind': 'manual', 'interrupt': True}])
+            self.assertEqual(show.writes, [('POST', 'api/host/interrupt', ''),
+                                           ('POST', 'api/host/speak', '')])
+        await self.matrix(check, saved=True, owner='me', live=True, sizes=[(1366, 768)])
 
     async def test_desktop_keeps_next_to_card_and_mobile_keeps_thumb_action(self):
         async def check(show, page):

@@ -176,6 +176,16 @@ class StaticContract(unittest.TestCase):
         self.assertIn('win.focus();event.preventDefault();',html)
         self.assertIn('if(entry.reconnect)return window.requestAvatarReconnect?.();',html)
 
+    def test_rollback_history_excludes_safety_scenes(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        self.assertIn("function rollbackTarget(state){", html)
+        self.assertIn("if(scene==='blackout'||scene==='emergency_line')continue;", html)
+        self.assertIn("if(scene==='holding'&&!entry.data?.cover_id)continue;", html)
+        self.assertIn("return rollbackTarget(state)?'rollback':'';", html)
+        legacy = (WEB / "assets/console.js").read_text(encoding="utf-8")
+        self.assertIn("function rollbackPrev()", legacy)
+        self.assertIn("if (entry.scene === 'holding' && !entry.data?.cover_id) continue;", legacy)
+
     def test_takeover_connects_avatar_automatically(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
         # 拿到控制权就自动写连接意图；舞台在线且没有在连媒体才发命令。
@@ -251,6 +261,16 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         root = Path(self._tmp.name)
+        # 彩排节目单服务端持久化必须隔离在临时目录，避免会话用例写进仓库的
+        # meeting_host/rehearsal 后被同进程其它 ?rehearsal=1 用例自动恢复。
+        original_rehearsal = os.environ.get("KUNYU_REHEARSAL_ROOT")
+        os.environ["KUNYU_REHEARSAL_ROOT"] = str(root / "rehearsal")
+        def restore_rehearsal_env():
+            if original_rehearsal is None:
+                os.environ.pop("KUNYU_REHEARSAL_ROOT", None)
+            else:
+                os.environ["KUNYU_REHEARSAL_ROOT"] = original_rehearsal
+        self.addCleanup(restore_rehearsal_env)
         from server import deck_routes as _decks
         self._deck_root = root / "presentations"
         original = _decks.ROOT
@@ -270,8 +290,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         for page in (1, 2):
             (deck / ("%d.jpg" % page)).write_bytes(TINY_JPEG)
         app = web.Application()
-        setup_show_routes(app, state_path=str(root / "state.json"),
-                          audit_path=str(root / "audit.jsonl"))
+        self.show_state = setup_show_routes(
+            app, state_path=str(root / "state.json"),
+            audit_path=str(root / "audit.jsonl"))
         app.router.add_static("/", path=str(WEB))
         self.server = TestServer(app)
         await self.server.start_server()
@@ -429,6 +450,33 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_text("#rbLease", "未接管")
         await self.dismiss_takeover_prompt()
 
+    async def open_session_console(self, session):
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1&session=" + session)
+        await self.wait_text("#rbLease", "未接管")
+        await self.dismiss_takeover_prompt()
+
+    async def bind_program_cue(self, session, cue):
+        """Put the stage on a confirmed programme cue for temporary-deck tests."""
+        st = await self.state()
+        lease, actor = st["lease"]["id"], st["lease"]["actor"]
+        for command_id, action, args in (
+                ("bind-cue-preview", "preview_set",
+                 {"scene": "avatar_live", "data": {"rundown_id": session, "cue_id": cue}}),
+                ("bind-cue-take", "take", {})):
+            st = await self.state()
+            resp = await self.http.post(self.base + "/api/show/command", json={
+                "command_id": command_id, "actor": actor, "lease_id": lease,
+                "expected_revision": st["revision"], "action": action, "args": args})
+            self.assertEqual(resp.status, 200, await resp.text())
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+
+    def add_deck_folder(self, deck_id, title, pages=2):
+        folder = self._deck_root / deck_id
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "meta.json").write_text(json.dumps({"pages": pages, "title": title}))
+        for page in range(1, pages + 1):
+            (folder / ("%d.jpg" % page)).write_bytes(TINY_JPEG)
+
     async def dismiss_takeover_prompt(self):
         self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
 
@@ -526,12 +574,97 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 5) 再点一次恢复直播，不留下本地假象。
         await self.page.locator("#panic").click()
         # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
-        await self.wait_text("#programSource", "鲲泰双翼")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T・AI · 小泰")
         recovered = await self.state()
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
+        self.assertEqual(self.errors, [])
+
+    async def test_rollback_after_panic_recover_restores_normal_scene_not_holding(self):
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator("#cuePictureSettings:not([open]) summary").click()
+        await self.page.locator("#kind").select_option("card")
+        await self.page.locator("#copy").fill("回切嘉宾")
+        await self.page.locator("#apply").click()
+        await self.wait_text("#preview", "回切嘉宾")
+        await self.wait_enabled("#take")
+        await self.page.locator("#take").click()
+        await self.wait_text("#program", "回切嘉宾")
+        await self.wait_state(lambda s: s["program"]["scene"] == "lower_third", "normal take")
+
+        await self.page.locator("#panic").hover()
+        await self.page.mouse.down()
+        await asyncio.sleep(1.1)
+        await self.page.mouse.up()
+        await self.wait_text("#program", "直播暂停")
+        safe = await self.state()
+        self.assertEqual(safe["program"]["scene"], "holding")
+        self.assertTrue(safe["audio"]["muted"])
+        self.assertFalse(safe["captions"]["visible"])
+
+        # 恢复动作走真实 ShowState；#873 未修前鼠标点「恢复直播」无效，
+        # 这里与 issue 记录一致直接发 recover，回切仍由页面 #back 点击验证。
+        await self.page.evaluate("KunyuRehearsal.command('recover',{})")
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live", "recovered")
+        recovered = await self.state()
+        self.assertEqual(recovered["program"]["scene"], "avatar_live")
+        self.assertFalse(recovered["audio"]["muted"])
+        self.assertTrue(recovered["captions"]["visible"])
+        prev = recovered["program"]["prev"]
+        self.assertFalse(any(
+            entry["scene"] in ("blackout", "emergency_line")
+            or (entry["scene"] == "holding" and not entry["data"].get("cover_id"))
+            for entry in prev))
+        await self.wait_enabled("#back")
+        self.assertIn("回切嘉宾", await self.page.locator("#back").get_attribute("title") or "")
+        await self.page.locator("#back").click()
+        await self.wait_state(lambda s: s["program"]["scene"] == "lower_third",
+                              "rollback to normal scene")
+        rolled = await self.state()
+        self.assertEqual(rolled["program"]["data"]["name"], "回切嘉宾")
+        self.assertFalse(rolled["audio"]["muted"])
+        self.assertTrue(rolled["captions"]["visible"])
+        await self.wait_text("#program", "回切嘉宾")
+        self.assertNotIn("直播暂停", await self.page.locator("#program").inner_text())
+        self.assertIn("回切嘉宾", await self.page.locator("#programSource").inner_text())
+        self.assertEqual(self.errors, [])
+
+    async def test_legacy_safety_history_disables_back_and_shortcut(self):
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        with self.show_state._lock:
+            self.show_state._program["prev"] = [
+                {"scene": "holding", "data": {"title": "直播暂停",
+                                              "text": "现场信号调整中，请稍候。"}, "since": 0},
+                {"scene": "blackout", "data": {}, "since": 0},
+            ]
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        await self.page.wait_for_function("document.getElementById('back').disabled")
+        self.assertEqual(await self.page.locator("#back").get_attribute("title"),
+                         "没有上一画面可回切")
+        before = await self.state()
+        stage_commands = len(self.commands)
+        await self.page.keyboard.press("Alt+b")
+        await asyncio.sleep(0.3)
+        after = await self.state()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["program"], before["program"])
+        self.assertEqual(len(self.commands), stage_commands)
+        resp = await self.http.post(self.base + "/api/show/command", json={
+            "command_id": "legacy-safety-rollback", "actor": "console-next-test",
+            "action": "rollback", "args": {},
+            "expected_revision": before["revision"], "lease_id": before["lease"]["id"],
+        })
+        self.assertEqual(resp.status, 400)
+        self.assertEqual((await resp.json())["code"], "invalid")
+        final = await self.state()
+        self.assertEqual(final["revision"], before["revision"])
+        self.assertEqual(final["program"], before["program"])
         self.assertEqual(self.errors, [])
 
     async def test_long_press_mute_is_panic_only(self):
@@ -605,12 +738,194 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 5) 再点一次恢复，证明上面没留下本地假象。
         await self.page.locator("#panic").click()
         # 未指定真人时，恢复后的默认双翼须与可见标签、无障碍名一致。
-        await self.wait_text("#programSource", "鲲泰双翼")
-        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "鲲泰双翼")
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "T・AI · 小泰")
         recovered = await self.state()
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
+        self.assertEqual(self.errors, [])
+
+    async def test_panic_recovery_after_long_press_sends_single_recover(self):
+        """#873：长按安全静音松手不恢复；下一次真实点击恢复且只发一次 recover。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await asyncio.sleep(0.6)
+        actions = []
+
+        def record_command(request):
+            if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                return
+            try:
+                actions.append(json.loads(request.post_data or "{}").get("action"))
+            except ValueError:
+                pass
+
+        self.page.on("request", record_command)
+        before = await self.state()
+        self.assertEqual(before["program"]["scene"], "avatar_live")
+        self.assertFalse(before["audio"]["muted"])
+
+        # 长按 1.1s 进入安全画面；松手后浏览器可能补发点击，但绝不能误恢复。
+        await self.page.locator("#panic").hover()
+        await self.page.mouse.down()
+        await asyncio.sleep(1.1)
+        await self.page.mouse.up()
+        await self.wait_text("#program", "直播暂停")
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await asyncio.sleep(0.25)
+        safe = await self.state()
+        self.assertEqual(safe["program"]["scene"], "holding")
+        self.assertTrue(safe["audio"]["muted"])
+        self.assertNotIn("recover", actions)
+
+        # 安全态按下不改文案、不进入长按态；松手一次就恢复，且只发一次 recover。
+        btn = self.page.locator("#panic")
+        self.assertEqual(await btn.inner_text(), "恢复直播")
+        await btn.hover()
+        await self.page.mouse.down()
+        self.assertEqual(await btn.inner_text(), "恢复直播")
+        self.assertNotIn("is-holding", await btn.get_attribute("class") or "")
+        await self.page.mouse.up()
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                              not s["audio"]["muted"], "recover")
+        await asyncio.sleep(0.25)
+        self.assertEqual(actions.count("recover"), 1)
+        self.assertEqual(self.errors, [])
+
+    async def test_panic_recovery_keyboard_after_long_press_sends_single_recover(self):
+        """#873：键盘长按静音松手不恢复；安全态短按一次恢复且只发一次 recover。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await asyncio.sleep(0.6)
+        actions = []
+
+        def record_command(request):
+            if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                return
+            try:
+                actions.append(json.loads(request.post_data or "{}").get("action"))
+            except ValueError:
+                pass
+
+        self.page.on("request", record_command)
+        btn = self.page.locator("#panic")
+        await btn.focus()
+        await self.page.keyboard.down("Space")
+        await asyncio.sleep(0.2)
+        self.assertIn("is-holding", await btn.get_attribute("class") or "")
+        await asyncio.sleep(0.9)
+        await self.page.keyboard.up("Space")
+        await self.wait_text("#program", "直播暂停")
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await asyncio.sleep(0.25)
+        self.assertEqual((await self.state())["program"]["scene"], "holding")
+        self.assertNotIn("recover", actions)
+
+        await self.page.keyboard.press("Space")
+        await self.wait_text("#programSource", "T・AI · 小泰")
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                              not s["audio"]["muted"], "recover")
+        await asyncio.sleep(0.25)
+        self.assertEqual(actions.count("recover"), 1)
+        self.assertEqual(self.errors, [])
+
+    async def test_panic_recovery_touch_long_press_and_tap_sends_single_recover(self):
+        """#873：390px 触屏长按安全静音后轻触一次恢复，松手不误恢复、只发一次 recover。"""
+        await self.start_stage()
+        context = await self.browser.new_context(viewport={"width": 390, "height": 844},
+                                                 has_touch=True)
+        self.addAsyncCleanup(context.close)
+        page = await context.new_page()
+        page.set_default_timeout(8000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        old_page = self.page
+        self.page = page
+        try:
+            await self.open_console()
+            await self.take_lease()
+            await asyncio.sleep(0.6)
+            actions = []
+
+            def record_command(request):
+                if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                    return
+                try:
+                    actions.append(json.loads(request.post_data or "{}").get("action"))
+                except ValueError:
+                    pass
+
+            page.on("request", record_command)
+            cdp = await context.new_cdp_session(page)
+            btn = page.locator("#panic")
+            await btn.scroll_into_view_if_needed()
+            box = await btn.bounding_box()
+            x = box["x"] + box["width"] / 2
+            y = box["y"] + box["height"] / 2
+            await cdp.send("Input.dispatchTouchEvent", {
+                "type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            await asyncio.sleep(1.1)
+            await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            await self.wait_text("#program", "直播暂停")
+            await self.wait_push(lambda p: p["program"]["scene"] == "holding" and
+                                 p["audio"]["muted"], "panic")
+            await asyncio.sleep(0.25)
+            self.assertEqual((await self.state())["program"]["scene"], "holding")
+            self.assertNotIn("recover", actions)
+
+            box = await btn.bounding_box()
+            await page.touchscreen.tap(box["x"] + box["width"] / 2,
+                                       box["y"] + box["height"] / 2)
+            await self.wait_text("#programSource", "T・AI · 小泰")
+            await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                                  not s["audio"]["muted"], "recover")
+            await asyncio.sleep(0.25)
+            self.assertEqual(actions.count("recover"), 1)
+            self.assertEqual(errors, [])
+        finally:
+            self.page = old_page
+
+    async def test_panic_recovery_pointer_up_without_click_sends_single_recover(self):
+        """#873：安全态起手的下一次手势即便浏览器没补 click，也只发一次 recover。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await asyncio.sleep(0.6)
+        actions = []
+
+        def record_command(request):
+            if request.method != "POST" or not request.url.endswith("/api/show/command"):
+                return
+            try:
+                actions.append(json.loads(request.post_data or "{}").get("action"))
+            except ValueError:
+                pass
+
+        self.page.on("request", record_command)
+        await self.page.locator("#panic").hover()
+        await self.page.mouse.down()
+        await asyncio.sleep(1.1)
+        await self.page.mouse.up()
+        await self.wait_text("#program", "直播暂停")
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await asyncio.sleep(0.25)
+        self.assertNotIn("recover", actions)
+
+        # 只派发按下/松手、不产生 click：松手兜底必须恢复一次。
+        btn = self.page.locator("#panic")
+        await btn.dispatch_event("pointerdown", {"button": 0})
+        await btn.dispatch_event("pointerup", {"button": 0})
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live" and
+                              not s["audio"]["muted"], "recover")
+        await asyncio.sleep(0.25)
+        self.assertEqual(actions.count("recover"), 1)
         self.assertEqual(self.errors, [])
 
     async def test_reload_resyncs_from_server_and_keeps_lease(self):
@@ -832,6 +1147,83 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_text("#program", "年度重点项目回顾")
         await box.locator("button", has_text="撤下资料").click()
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "graphic cleared")
+        self.assertEqual(self.errors, [])
+
+    async def test_long_table_material_pages_all_rows(self):
+        """长表格资料：预览/上屏带来一致的 pages/page_rows，编导台可翻完全部页。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        table = "### 年度战略重点跟踪表\n\n" \
+                "| 序号 | 项目 | 负责人 | 关键里程碑 | 目标值 |\n" \
+                "|---|---|---|---|---|\n" + "\n".join(
+                    "| %d | 重点工程%d | 负责人%d | 里程碑事项%d | %d%% |"
+                    % (i, i, i, i, 90 + i) for i in range(1, 13))
+        for width, height, expected_pages, expected_rows in (
+                (1440, 757, 5, 3), (390, 900, 3, 5)):
+            with self.subTest(width=width, height=height):
+                await self.page.set_viewport_size({"width": width, "height": height})
+                if width <= 760 and not await self.page.evaluate(
+                        "document.getElementById('rundownFold').open"):
+                    await self.page.locator("#rundownFoldTitle").click()
+                await self.page.locator('[data-tab="materials"]').click()
+                box = self.page.locator(".text-card").first
+                await box.wait_for()
+                await box.locator("textarea").fill(table)
+                await box.locator("button", has_text="送入资料预览").click()
+                await self.wait_state(
+                    lambda s: (s["graphic"].get("preview") or {}).get("text") == table,
+                    "long material preview")
+                preview = (await self.state())["graphic"]["preview"]
+                self.assertEqual(preview["pages"], expected_pages)
+                self.assertEqual(preview["page_rows"], expected_rows)
+                self.assertEqual(preview["page"], 1)
+                await box.locator("button", has_text="资料上屏").click()
+                await self.wait_state(
+                    lambda s: (s["graphic"].get("program") or {}).get("text") == table,
+                    "long material program")
+                program = (await self.state())["graphic"]["program"]
+                self.assertEqual(program["pages"], expected_pages)
+                self.assertEqual(program["page_rows"], expected_rows)
+                await self.page.locator("#pgPages").wait_for(state="visible")
+                await self.wait_text("#pgNum", "第 1 / %d 页" % expected_pages)
+                await self.page.locator("#materialPages").wait_for(state="visible")
+                await self.wait_text("#materialPageLabel", "第 1 / %d 页" % expected_pages)
+                await self.wait_enabled("#pgNext")
+                await self.wait_enabled("#materialNext")
+                # 舞台侧同一套分页规则：跨页累计仍是 12 行，不因视口/页数丢行。
+                row_counts = await self.page.evaluate(
+                    """() => {
+                        const g = KunyuRehearsal.state.graphic.program;
+                        const lib = window.KunyuStageSidebar;
+                        const pages = lib.paginateBlocks(lib.parseBlocks(g.text),
+                            {maxRows: g.page_rows, maxBlocks: 4, maxListItems: g.page_rows});
+                        return pages.map(page => page.reduce(
+                            (n, block) => n + (block.rows ? block.rows.length : 0), 0));
+                    }""")
+                self.assertEqual(len(row_counts), expected_pages)
+                self.assertEqual(sum(row_counts), 12)
+                for page in range(2, expected_pages + 1):
+                    await self.page.locator(
+                        "#materialNext" if page == 2 else "#pgNext").click()
+                    await self.wait_state(
+                        lambda s, p=page: (s["graphic"].get("program") or {}).get("page") == p,
+                        "long material page %d" % page)
+                    await self.wait_text("#pgNum", "第 %d / %d 页" % (page, expected_pages))
+                    await self.wait_text("#materialPageLabel", "第 %d / %d 页" % (page, expected_pages))
+                self.assertTrue(await self.page.locator("#pgNext").is_disabled())
+                self.assertTrue(await self.page.locator("#materialNext").is_disabled())
+                self.assertTrue(await self.page.locator("#pgPrev").is_enabled())
+                # 翻页不是重新预览：旧预览不能再次 TAKE（避免把页数/定位重置回第 1 页）。
+                self.assertTrue(await self.page.locator("#take").is_disabled())
+                await self.page.locator("#pgPrev").click()
+                await self.wait_state(
+                    lambda s: (s["graphic"].get("program") or {}).get("page") == expected_pages - 1,
+                    "long material back one page")
+                await self.wait_text("#pgNum", "第 %d / %d 页" % (expected_pages - 1, expected_pages))
+                await box.locator("button", has_text="撤下资料").click()
+                await self.wait_state(lambda s: s["graphic"].get("program") is None,
+                                      "long material cleared")
         self.assertEqual(self.errors, [])
 
     async def test_kb_use_hit_repaints_status_and_monitor(self):
@@ -1193,6 +1585,63 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(c["action"] == "say_text" for c in self.commands))
         self.assertEqual(self.errors, [])
 
+    async def test_voice_reminder_quick_wav_cancels_warming_without_409(self):
+        """#869：弹窗预热在途时改发 WAV，必须取消预热且不产生 409/控制台错误。"""
+        import io
+        import os
+        import tempfile
+        import wave
+        from unittest.mock import patch
+
+        from server import programme_routes, programme_state
+
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "none"))
+            w.writeframes(b"\x05\x01" * 1600)
+        wav_bytes = out.getvalue()
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        env = patch.dict(os.environ, {"TTS_SERVER": "http://127.0.0.1:1",
+                                     "KUNYU_PROGRAMME_PATH": root.name + "/programme.json"})
+        env.start()
+        self.addCleanup(env.stop)
+        programme_state.save("A", "fixture")
+
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        preset_statuses, console_errors = [], []
+        self.page.on("response", lambda r: preset_statuses.append(r.status)
+                     if r.url.endswith("/api/show/stage-audio/preset") else None)
+        self.page.on("console", lambda m: console_errors.append(m.text)
+                     if m.type == "error" and "409" in m.text else None)
+        entered = asyncio.Event()
+
+        async def slow_synth(*args, **kwargs):
+            entered.set()
+            await asyncio.sleep(30)
+            return wav_bytes, "a.wav", "audio/wav"
+
+        with patch.object(programme_routes, "_synth_wav", new=slow_synth):
+            await self.page.locator("#stageAudioNotice").click()
+            await self.page.locator("#stageAudioDialog").wait_for(state="visible")
+            await asyncio.wait_for(entered.wait(), 5)
+            await self.page.locator("#stageAudioFile").set_input_files(
+                files=[{"name": "reminder.wav", "mimeType": "audio/wav", "buffer": wav_bytes}])
+            await self.page.locator("#stageAudioSend").click()
+            await self.wait_text("#stageAudioStatus", "大屏已开始播音")
+            play = next(c for c in self.commands if c["action"] == "stage_audio_play")
+            self.assertNotIn("text", play["args"])
+            # 播放期间状态刷新不得再次触发后台预热。
+            for _ in range(3):
+                await self.page.evaluate("window.__kunyuNoticeSync?.()")
+            await self.page.locator("#stageAudioStop").click()
+            await self.wait_text("#stageAudioStatus", "已停止语音提醒")
+        self.assertNotIn(409, preset_statuses)
+        self.assertEqual(console_errors, [])
+        self.assertEqual(self.errors, [])
+
     async def test_preflight_and_meeting_cards_on_tools_page(self):
         await self.start_stage()
         await self.open_console()
@@ -1402,6 +1851,146 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await notice.is_hidden())
         await self.page.evaluate("KunyuRehearsal.getMeetingSession()")
         self.assertGreaterEqual(granted["n"], 1)
+        self.assertEqual(self.errors, [])
+
+    async def test_unlinked_materials_deck_stages_as_temporary_insert_and_takes_once(self):
+        """未关联环节的文稿：临时绑定当前确认的播出环节，不改资料归属，可上屏。"""
+        session = "issue877-session"
+        linked_id = "b" * 32
+        self.add_deck_folder(linked_id, "已关联文稿")
+        library = [
+            {"id": self.deck_id, "title": "未关联文稿", "pages": 2, "speaker": "张三"},
+            {"id": linked_id, "title": "已关联文稿", "pages": 2, "cueId": "cue-4",
+             "cueTitle": "业务重点分享", "speaker": "李四", "rundownId": session},
+        ]
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps(library)))
+        await self.start_stage()
+        await self.open_session_console(session)
+        await self.take_lease()
+        await self.bind_program_cue(session, "cue-3")
+
+        writes = []
+
+        def on_request(req):
+            if req.method == "POST" and req.url.endswith("/api/show/command"):
+                try:
+                    body = req.post_data_json
+                except Exception:  # noqa: BLE001
+                    body = None
+                writes.append(body.get("action") if isinstance(body, dict) else None)
+        self.page.on("request", on_request)
+
+        await self.page.locator('[data-tab="materials"]').click()
+        await self.page.locator(".doc-summary").wait_for()
+        other = self.page.locator(".doc-group").filter(has_text="其他文档")
+        await other.locator(".deck-file").first.click()
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("kind") == "deck"
+                              and (s["graphic"].get("preview") or {}).get("cue_id") == "cue-3",
+                              "unlinked deck temp preview")
+        snap = await self.state()
+        preview = snap["graphic"]["preview"]
+        self.assertEqual(preview["id"], self.deck_id)
+        self.assertEqual(preview["rundown_id"], session)
+        self.assertEqual(preview["cue_id"], "cue-3")
+        self.assertTrue(preview.get("temporary_cue"))
+        # Preview must not disturb Program or the program's confirmed cue.
+        self.assertIsNone(snap["graphic"]["program"])
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        await self.wait_text("#apply", "已在待播")
+        self.assertTrue(await self.page.locator("#apply").is_disabled())
+
+        # Deck sheet TAKE: one graphic_take, program scene/binding untouched.
+        deck_take = self.page.locator(".deck-card button", has_text="文稿上屏")
+        await deck_take.wait_for()
+        self.assertFalse(await deck_take.is_disabled())
+        await deck_take.click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("id") == self.deck_id,
+                              "unlinked deck program")
+        snap = await self.state()
+        self.assertEqual(snap["graphic"]["program"]["page"], 1)
+        self.assertEqual(snap["graphic"]["program"]["cue_id"], "cue-3")
+        self.assertTrue(snap["graphic"]["program"].get("temporary_cue"))
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        self.assertEqual(writes.count("graphic_take"), 1)
+
+        # Page 2 through the deck sheet: still one graphic_take per click, no scene switch.
+        picker = self.page.locator('#ops select[aria-label="预览页码"]')
+        await picker.select_option("2")
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("page") == 2,
+                              "unlinked deck page 2 preview")
+        await self.wait_enabled(".deck-card button:has-text(\"文稿上屏\")")
+        await self.page.locator(".deck-card button", has_text="文稿上屏").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("page") == 2,
+                              "unlinked deck page 2 program")
+        self.assertEqual(writes.count("graphic_take"), 2)
+        snap = await self.state()
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        # Temporary binding never rewrites the document's own cue ownership.
+        stored = await self.page.evaluate(
+            "JSON.parse(sessionStorage.getItem('kunyu.presentation-library.v1'))")
+        unlinked = next(d for d in stored if d["id"] == self.deck_id)
+        self.assertNotIn("cueId", unlinked)
+
+        # A genuinely linked document keeps its own cue-4 binding on preview/take.
+        linked = self.page.locator(".doc-group").filter(has_text="业务重点分享")
+        await linked.locator(".deck-file").first.click()
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("id") == linked_id
+                              and (s["graphic"].get("preview") or {}).get("cue_id") == "cue-4",
+                              "linked deck preview")
+        await self.wait_enabled("#take")
+        await self.page.locator("#take").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("id") == linked_id,
+                              "linked deck program")
+        snap = await self.state()
+        self.assertEqual(snap["graphic"]["program"]["cue_id"], "cue-4")
+        self.assertNotIn("temporary_cue", snap["graphic"]["program"])
+        self.assertEqual(snap["program"]["data"], {"rundown_id": session, "cue_id": "cue-3"})
+        self.assertEqual(writes.count("graphic_take"), 3)
+        self.assertEqual(self.errors, [])
+
+    async def test_unlinked_deck_without_confirmed_cue_prompts_to_link_first(self):
+        """没有已确认的播出环节时，未关联文稿禁用上屏并明确要求先选归属环节。"""
+        session = "issue877-no-cue"
+        library = [{"id": self.deck_id, "title": "未关联文稿", "pages": 2, "speaker": "张三"}]
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps(library)))
+        await self.start_stage()
+        await self.open_session_console(session)
+        await self.take_lease()
+        writes = []
+        self.page.on("request", lambda req: writes.append(req.post_data_json.get("action"))
+                     if req.method == "POST" and req.url.endswith("/api/show/command") else None)
+        await self.page.locator('[data-tab="materials"]').click()
+        await self.page.locator(".doc-summary").wait_for()
+        other = self.page.locator(".doc-group").filter(has_text="其他文档")
+        await other.locator(".deck-file").first.click()
+        await self.wait_text("#applyHint", "未关联环节")
+        self.assertIn("归属环节", await self.page.locator("#applyHint").inner_text())
+        self.assertTrue(await self.page.locator("#apply").is_disabled())
+        self.assertIn("未关联环节", await self.page.locator(".deck-card").inner_text())
+        await self.page.wait_for_timeout(300)
+        self.assertNotIn("graphic_preview", writes)
+        self.assertIsNone((await self.state())["graphic"].get("preview"))
+
+        # The explicit way out: choose an owning cue, then the same document stages.
+        await other.locator(".deck-relink").select_option("cue-1")
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("cue_id") == "cue-1",
+                              "relinked deck preview")
+        await self.wait_enabled('.deck-card button:has-text("文稿上屏")')
         self.assertEqual(self.errors, [])
 
 

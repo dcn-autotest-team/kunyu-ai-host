@@ -18,10 +18,12 @@
 
 Run: python -m unittest tests.test_public_minutes_lang_routes -v
 """
+import asyncio
 import hashlib
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -112,6 +114,47 @@ class FailingLLM:
     def __call__(self, messages, timeout):
         self.calls += 1
         raise TimeoutError("connect timeout")
+
+
+class CacheOnlyEngine:
+    """Cache-only engine: translate() must never be called."""
+
+    concurrency = 1
+
+    def __init__(self):
+        self.translate_calls = 0
+        self.peek_calls = 0
+
+    def translate(self, text, lang, *, meeting_id=None, context=None, final=True):
+        self.translate_calls += 1
+        raise AssertionError("translate must not run for a pure cache hit")
+
+    def peek_cached(self, text, lang, *, meeting_id=None):
+        self.peek_calls += 1
+        return {"original": text, "translation": f"[{lang}] {text}",
+                "lang": lang, "translation_unavailable": False,
+                "cached": True, "reason": ""}
+
+
+class BlockingEngine:
+    """Thread-blocking engine used to probe the single public job slot."""
+
+    concurrency = 1
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.calls = []
+        self._lock = threading.Lock()
+
+    def translate(self, text, lang, *, meeting_id=None, context=None, final=True):
+        with self._lock:
+            self.calls.append(meeting_id or "")
+        self.started.set()
+        self.release.wait(5.0)
+        return {"original": text, "translation": f"[{lang}] {text}",
+                "lang": lang, "translation_unavailable": False,
+                "cached": False, "reason": ""}
 
 
 class FakeClock:
@@ -295,8 +338,16 @@ class PublicMinutesLangTestCase(_Base):
         self.assertEqual(await bare.read(), await with_lang.read())
         self.assertEqual(self.engine.calls, [])
 
-    def _key(self, token):
-        return "%s\x00%s" % (token, MEET)
+    def _key(self, token, meeting_id=MEET):
+        return "%s\x00%s" % (token, meeting_id)
+
+    async def _wait_until(self, predicate, timeout=3.0):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while not predicate():
+            if loop.time() > deadline:
+                self.fail("condition was not met in time")
+            await asyncio.sleep(0.01)
 
     async def test_rate_limit_eleventh_miss_is_429_then_recovers(self):
         token = self.token()
@@ -375,6 +426,230 @@ class PublicMinutesLangTestCase(_Base):
         resp = await self.get(f"/api/public/minutes/{token}?lang=en")
         self.assertEqual(resp.status, 200)
         self.assertEqual(self.limiter.usage(self._key(token))["minute"], 1)
+
+    async def test_pure_cache_snapshot_over_quota_never_calls_translate(self):
+        token = self.token()
+        self.limiter.consume(self._key(token))  # quota already exhausted
+        engine = CacheOnlyEngine()
+        await self.swap_engine(engine)
+        resp = await self.get(f"/api/public/minutes/{token}?lang=en")
+        self.assertEqual(resp.status, 200)
+        data = (await resp.json())["data"]
+        self.assertFalse(data["translation_unavailable"])
+        self.assertGreater(data["attempted"], 0)
+        self.assertEqual(data["cached"], data["attempted"])
+        self.assertEqual(engine.translate_calls, 0)
+        self.assertEqual(engine.peek_calls, data["attempted"])
+        self.assertEqual(self.limiter.usage(self._key(token)),
+                         {"minute": 1, "hour": 1})
+        self.assertEqual(self.limiter.cache_hits_total, 1)
+
+    async def test_cache_clear_after_snapshot_costs_no_llm_or_quota(self):
+        from host import translate
+        llm_calls = []
+
+        def llm(messages, timeout):
+            llm_calls.append(1)
+            return "Translated sentence."
+
+        engine = translate.Translator(
+            llm=llm, vocab_terms=lambda meeting: [], timeout=1.0, concurrency=1)
+        await self.swap_engine(engine)
+        token = self.token()
+        warm = await self.get(f"/api/public/minutes/{token}?lang=en")
+        self.assertEqual(warm.status, 200)
+        calls_after_warm = len(llm_calls)
+        self.assertGreater(calls_after_warm, 0)
+        for _ in range(self.limiter.per_minute - 1):
+            self.limiter.consume(self._key(token))
+        self.assertEqual(self.limiter.usage(self._key(token))["minute"],
+                         self.limiter.per_minute)
+
+        # Simulate a legitimate cache clear after the batch snapshot was read.
+        original_peek = engine.peek_cached
+        total_units = len(minutes_lang_routes._allowed_units(MD)[1])
+        seen = {"count": 0}
+
+        def peek_then_clear(text, lang, *, meeting_id=None):
+            hit = original_peek(text, lang, meeting_id=meeting_id)
+            seen["count"] += 1
+            if seen["count"] == total_units:
+                engine.clear_cache()
+            return hit
+
+        engine.peek_cached = peek_then_clear
+        resp = await self.get(f"/api/public/minutes/{token}?lang=en")
+        self.assertEqual(resp.status, 200)
+        data = (await resp.json())["data"]
+        self.assertFalse(data["translation_unavailable"])
+        self.assertEqual(data["cached"], data["attempted"])
+        self.assertEqual(len(llm_calls), calls_after_warm)
+        self.assertEqual(self.limiter.usage(self._key(token))["minute"],
+                         self.limiter.per_minute)
+        self.assertEqual(self.limiter.cache_hits_total, 1)
+
+    async def test_partial_cache_hit_is_429_when_quota_exhausted(self):
+        class PartialCacheEngine:
+            concurrency = 1
+
+            def __init__(self):
+                self.translate_calls = 0
+                self.peeks = 0
+
+            def translate(self, text, lang, *, meeting_id=None, context=None,
+                          final=True):
+                self.translate_calls += 1
+                raise AssertionError("over-quota request must not translate")
+
+            def peek_cached(self, text, lang, *, meeting_id=None):
+                self.peeks += 1
+                if self.peeks > 1:
+                    return None
+                return {"original": text, "translation": f"[{lang}] {text}",
+                        "lang": lang, "translation_unavailable": False,
+                        "cached": True, "reason": ""}
+
+        token = self.token()
+        for _ in range(self.limiter.per_minute):
+            self.limiter.consume(self._key(token))
+        engine = PartialCacheEngine()
+        await self.swap_engine(engine)
+        resp = await self.get(f"/api/public/minutes/{token}?lang=en")
+        self.assertEqual(resp.status, 429)
+        self.assertEqual(engine.translate_calls, 0)
+
+    async def test_single_public_job_slot_serializes_cross_key_requests(self):
+        engine = BlockingEngine()
+        await self.swap_engine(engine)
+        self.addCleanup(engine.release.set)
+        token_a = self.token()
+        token_b = self.token(MEET_OTHER, ttl_sec=7200)
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+            task_a = asyncio.create_task(
+                self.client.get(f"/api/public/minutes/{token_a}?lang=en"))
+            await self._wait_until(engine.started.is_set)
+            self.assertEqual(minutes_lang_routes._JOB_POOL._work_queue.qsize(), 0)
+            task_b = asyncio.create_task(
+                self.client.get(f"/api/public/minutes/{token_b}?lang=en"))
+            await self._wait_until(
+                lambda: self.limiter.usage(
+                    self._key(token_b, MEET_OTHER))["minute"] == 1)
+            self.assertEqual(engine.calls.count(MEET_OTHER), 0)
+            self.assertEqual(minutes_lang_routes._JOB_POOL._work_queue.qsize(), 0)
+            engine.release.set()
+            resp_a, resp_b = await asyncio.gather(task_a, task_b)
+        self.assertEqual(resp_a.status, 200)
+        self.assertEqual(resp_b.status, 200)
+        self.assertGreater(engine.calls.count(MEET_OTHER), 0)
+
+    async def test_cancel_queued_request_refunds_quota_without_running_job(self):
+        engine = BlockingEngine()
+        await self.swap_engine(engine)
+        self.addCleanup(engine.release.set)
+        token_a = self.token()
+        token_b = self.token(MEET_OTHER, ttl_sec=7200)
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+            task_a = asyncio.create_task(
+                self.client.get(f"/api/public/minutes/{token_a}?lang=en"))
+            await self._wait_until(engine.started.is_set)
+            task_b = asyncio.create_task(
+                self.client.get(f"/api/public/minutes/{token_b}?lang=en"))
+            await self._wait_until(
+                lambda: self.limiter.usage(
+                    self._key(token_b, MEET_OTHER))["minute"] == 1)
+            task_b.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task_b
+            await self._wait_until(
+                lambda: self.limiter.usage(
+                    self._key(token_b, MEET_OTHER))["minute"] == 0)
+            self.assertEqual(self.limiter.usage(
+                self._key(token_b, MEET_OTHER)), {"minute": 0, "hour": 0})
+            self.assertEqual(engine.calls.count(MEET_OTHER), 0)
+            engine.release.set()
+            resp_a = await asyncio.wait_for(task_a, timeout=5)
+        self.assertEqual(resp_a.status, 200)
+
+    async def test_cancel_running_request_holds_slot_until_physical_done(self):
+        engine = BlockingEngine()
+        await self.swap_engine(engine)
+        self.addCleanup(engine.release.set)
+        token_a = self.token()
+        token_b = self.token(MEET_OTHER, ttl_sec=7200)
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+            task_a = asyncio.create_task(
+                self.client.get(f"/api/public/minutes/{token_a}?lang=en"))
+            await self._wait_until(engine.started.is_set)
+            task_b = asyncio.create_task(
+                self.client.get(f"/api/public/minutes/{token_b}?lang=en"))
+            await self._wait_until(
+                lambda: self.limiter.usage(
+                    self._key(token_b, MEET_OTHER))["minute"] == 1)
+            task_a.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task_a
+            await asyncio.sleep(0.05)
+            self.assertEqual(engine.calls.count(MEET_OTHER), 0)
+            self.assertEqual(minutes_lang_routes._JOB_POOL._work_queue.qsize(), 0)
+            self.assertEqual(self.limiter.usage(self._key(token_a))["minute"], 1)
+            engine.release.set()
+            resp_b = await asyncio.wait_for(task_b, timeout=5)
+        self.assertEqual(resp_b.status, 200)
+        self.assertGreater(engine.calls.count(MEET_OTHER), 0)
+
+    async def test_submit_failure_refunds_quota_and_releases_slot(self):
+        token = self.token()
+        with mock.patch.object(
+                minutes_lang_routes._JOB_POOL, "submit",
+                side_effect=RuntimeError("pool down")):
+            resp = await self.get(f"/api/public/minutes/{token}?lang=en")
+        self.assertEqual(resp.status, 200)
+        data = (await resp.json())["data"]
+        self.assertTrue(data["translation_unavailable"])
+        self.assertEqual(data["md"], MD)
+        self.assertEqual(self.limiter.usage(self._key(token)),
+                         {"minute": 0, "hour": 0})
+        self.assertEqual(self.limiter.misses_total, 0)
+        self.assertEqual(self.engine.calls, [])
+        # Slot was released: the next normal request succeeds.
+        self.engine.calls.clear()
+        retry = await self.get(f"/api/public/minutes/{token}?lang=en")
+        self.assertEqual(retry.status, 200)
+        self.assertGreater(len(self.engine.calls), 0)
+        self.assertEqual(self.limiter.usage(self._key(token))["minute"], 1)
+
+    async def test_job_timeout_keeps_slot_until_physical_job_finishes(self):
+        engine = BlockingEngine()
+        await self.swap_engine(engine)
+        self.addCleanup(engine.release.set)
+        token_a = self.token()
+        token_b = self.token(MEET_OTHER, ttl_sec=7200)
+        with mock.patch.object(
+                routes, "PUBLIC_TRANSLATE_TIMEOUT_SEC", 0.05):
+            resp_a = await self.get(f"/api/public/minutes/{token_a}?lang=en")
+            self.assertEqual(resp_a.status, 200)
+            data_a = (await resp_a.json())["data"]
+            self.assertTrue(data_a["translation_unavailable"])
+            self.assertEqual(data_a["md"], MD)
+            self.assertEqual(engine.calls.count(MEET_OTHER), 0)
+            # Physical future is still blocked, so the slot is still held.
+            task_b = asyncio.create_task(
+                self.get(f"/api/public/minutes/{token_b}?lang=en"))
+            resp_b = await asyncio.wait_for(task_b, timeout=5)
+            self.assertEqual(resp_b.status, 200)
+            self.assertTrue((await resp_b.json())["data"]["translation_unavailable"])
+            self.assertEqual(engine.calls.count(MEET_OTHER), 0)
+            self.assertEqual(self.limiter.usage(
+                self._key(token_b, MEET_OTHER)), {"minute": 0, "hour": 0})
+        engine.release.set()
+        # After the physical future ends, the slot is released for a new job.
+        resp = await self.get(f"/api/public/minutes/{token_b}?lang=en")
+        self.assertEqual(resp.status, 200)
+        self.assertFalse((await resp.json())["data"]["translation_unavailable"])
+        self.assertGreater(engine.calls.count(MEET_OTHER), 0)
 
     async def test_unreachable_engine_is_200_original_with_logged_reason(self):
         llm = FailingLLM()

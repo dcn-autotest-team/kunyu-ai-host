@@ -34,9 +34,6 @@ class FailoverASR:
         self.on_final = on_final
         self.on_delta = on_delta
         self.on_error = on_error
-        self._secondary_final = (
-            (lambda text: on_final(_fix_name(text))) if on_final else None
-        )
         self.primary = None
         self.secondary = None
         self.tertiary = None
@@ -46,6 +43,8 @@ class FailoverASR:
         self.last_primary_error = None
         self._switching = False
         self._primary_failures = 0
+        self._closed = False
+        self._callback_lock = threading.RLock()
         self._lock = threading.Lock()
         self.sent = 0
         self.dropped = 0
@@ -59,168 +58,385 @@ class FailoverASR:
         self._probe = RecoveryProbe("150-sensevoice", self._recover_primary,
                                     self._recover_seconds)
 
+    def _close_backend(self, backend):
+        if backend is None:
+            return
+        try:
+            backend.close()
+        except Exception:
+            pass
+
     @property
     def connected(self):
         return bool(self.active and self.active.connected)
 
     def _new_primary(self):
         factory = self._primary_factory or KuntaiASR
-        return factory(
-            on_final=self._primary_final,
-            on_delta=self.on_delta,
-            on_error=self._primary_error,
+        source = {}
+        backend = factory(
+            on_final=lambda text: self._primary_final(
+                text, source=source.get("backend")),
+            on_delta=lambda text: self._primary_delta(
+                text, source=source.get("backend")),
+            on_error=lambda message: self._primary_error(
+                message, source=source.get("backend")),
         )
+        source["backend"] = backend
+        return backend
 
-    def _primary_final(self, text):
+    def _new_secondary(self):
+        factory = self._secondary_factory or RealtimeASR
+        source = {}
+        backend = factory(
+            on_final=lambda text: self._secondary_final(
+                text, source=source.get("backend")),
+            on_delta=lambda text: self._secondary_delta(
+                text, source=source.get("backend")),
+            on_error=lambda message: self._secondary_error(
+                message, source=source.get("backend")),
+        )
+        source["backend"] = backend
+        return backend
+
+    def _new_tertiary(self):
+        factory = self._tertiary_factory or LocalASR
+        source = {}
+        backend = factory(
+            on_final=lambda text: self._tertiary_final(
+                text, source=source.get("backend")),
+            on_delta=lambda text: self._tertiary_delta(
+                text, source=source.get("backend")),
+            on_error=lambda message: self._tertiary_error(
+                message, source=source.get("backend")),
+        )
+        source["backend"] = backend
+        return backend
+
+    def _forward_final(self, text, expected, source, fix_name):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                if source is not None and source is not expected:
+                    return False
+                if expected is None or self.active is not expected:
+                    return False
+            out = _fix_name(text) if fix_name else text
+            if self.on_final:
+                self.on_final(out)
+            return True
+
+    def _forward_delta(self, text, expected, source):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                if source is not None and source is not expected:
+                    return False
+                if expected is None or self.active is not expected:
+                    return False
+            if self.on_delta:
+                self.on_delta(text)
+            return True
+
+    def _primary_final(self, text, source=None):
         # 有一次成功转写就清零：只有连续失败才判定 150 真的挂了。
-        self._primary_failures = 0
-        if self.on_final:
-            self.on_final(text)
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                primary = self.primary
+                if primary is None or (source is not None and source is not primary):
+                    return False
+                if self.active is not primary:
+                    return False
+                self._primary_failures = 0
+            if self.on_final:
+                self.on_final(text)
+            return True
+
+    def _primary_delta(self, text, source=None):
+        return self._forward_delta(text, self.primary, source)
 
     def start(self):
-        self.primary = self._new_primary()
-        self.primary.start()
-        if self.primary.connected:
-            self.active = self.primary
-            self.backend = "kuntai"
+        with self._lock:
+            if self._closed:
+                return
+        primary = self._new_primary()
+        with self._lock:
+            if self._closed:
+                closed = True
+            else:
+                closed = False
+                self.primary = primary
+        if closed:
+            self._close_backend(primary)
+            return
+        try:
+            primary.start()
+        except Exception as exc:
+            if not getattr(primary, "error", None):
+                try:
+                    primary.error = str(exc)
+                except Exception:
+                    pass
+            logger.warning("[ASR] 150 primary start failed: %s", exc)
+        connected = bool(getattr(primary, "connected", False))
+        with self._lock:
+            if self._closed:
+                closed = True
+            else:
+                closed = False
+                if connected:
+                    self.active = primary
+                    self.backend = "kuntai"
+                    self.error = None
+        if closed:
+            self._close_backend(primary)
+            return
+        if connected:
             logger.info("[ASR] primary 150 sensevoice connected")
             return
-        self.last_primary_error = self.primary.error or "150 ASR unavailable"
+        self.last_primary_error = getattr(primary, "error", None) or "150 ASR unavailable"
         logger.warning("[ASR] 150 unavailable (%s); fallback to SenseTime", self.last_primary_error)
         # Release the failed backend before the recovery probe builds candidates.
-        try:
-            self.primary.close()
-        except Exception:
-            logger.debug("[ASR] closing failed 150 backend failed", exc_info=True)
+        self._close_backend(primary)
+        if self._closed:
+            return
         self._start_secondary()
 
     def _start_secondary(self):
-        factory = self._secondary_factory or RealtimeASR
-        self.secondary = factory(
-            on_final=self._secondary_final,
-            on_delta=self.on_delta,
-            on_error=self._secondary_error,
-        )
-        self.secondary.start()
-        if self.secondary.connected:
-            self.active = self.secondary
-            self.backend = "sensetime"
-            self.error = None
-            logger.warning("[ASR] switched to SenseTime cloud ASR")
-            self._probe.start()
-            return
-        self.error = self.secondary.error or "SenseTime ASR unavailable"
-        logger.warning("[ASR] SenseTime unavailable (%s); fallback to local funasr", self.error)
+        with self._lock:
+            if self._closed:
+                return
+        secondary = self._new_secondary()
         try:
-            self.secondary.close()
-        except Exception:
-            logger.debug("[ASR] closing failed SenseTime backend failed", exc_info=True)
+            secondary.start()
+        except Exception as exc:
+            if not getattr(secondary, "error", None):
+                try:
+                    secondary.error = str(exc)
+                except Exception:
+                    pass
+            logger.warning("[ASR] SenseTime start failed: %s", exc)
+        connected = bool(getattr(secondary, "connected", False))
+        with self._lock:
+            closed = self._closed
+            if not closed:
+                self.secondary = secondary
+                if connected:
+                    self.active = secondary
+                    self.backend = "sensetime"
+                    self.error = None
+        if closed:
+            self._close_backend(secondary)
+            return
+        if connected:
+            logger.warning("[ASR] switched to SenseTime cloud ASR")
+            self._start_probe()
+            return
+        self.error = getattr(secondary, "error", None) or "SenseTime ASR unavailable"
+        logger.warning("[ASR] SenseTime unavailable (%s); fallback to local funasr", self.error)
+        self._close_backend(secondary)
+        if self._closed:
+            return
         self._start_tertiary()
 
     def _start_tertiary(self):
-        factory = self._tertiary_factory or LocalASR
-        self.tertiary = factory(
-            on_final=self._secondary_final,
-            on_delta=self.on_delta,
-            on_error=self._tertiary_error,
-        )
-        self.tertiary.start()
-        if self.tertiary.connected:
-            self.active = self.tertiary
-            self.backend = "local"
-            self.error = None
-            logger.warning("[ASR] switched to local funasr ASR")
-            self._probe.start()
-            return
-        self.active = None
-        self.backend = None
-        self.error = self.tertiary.error or "local funasr ASR unavailable"
-        logger.error("[ASR] all ASR backends failed: %s", self.error)
-        self._probe.start()
-        if self.on_error:
-            try:
-                self.on_error(self.error)
-            except Exception:
-                pass
-
-    def _primary_error(self, message):
         with self._lock:
-            if self._switching or self.active is not self.primary:
+            if self._closed:
                 return
+        tertiary = self._new_tertiary()
+        try:
+            tertiary.start()
+        except Exception as exc:
+            if not getattr(tertiary, "error", None):
+                try:
+                    tertiary.error = str(exc)
+                except Exception:
+                    pass
+            logger.warning("[ASR] local funasr start failed: %s", exc)
+        connected = bool(getattr(tertiary, "connected", False))
+        with self._lock:
+            closed = self._closed
+            if not closed:
+                self.tertiary = tertiary
+                if connected:
+                    self.active = tertiary
+                    self.backend = "local"
+                    self.error = None
+                else:
+                    self.active = None
+                    self.backend = None
+                    self.error = (getattr(tertiary, "error", None)
+                                  or "local funasr ASR unavailable")
+        if closed:
+            self._close_backend(tertiary)
+            return
+        if connected:
+            logger.warning("[ASR] switched to local funasr ASR")
+            self._start_probe()
+            return
+        logger.error("[ASR] all ASR backends failed: %s", self.error)
+        self._start_probe()
+        self._notify_outer_error(self.error)
+
+    def _primary_error(self, message, source=None):
+        with self._lock:
+            if self._closed or self._switching:
+                return False
+            primary = self.primary
+            if primary is None or (source is not None and source is not primary):
+                return False
+            if self.active is not primary:
+                return False
             self._primary_failures += 1
             if self._primary_failures < 2:
                 # 单次超时/500 不整场降级；等下一句再试一次。
                 logger.warning("[ASR] 150 request failed (%d/2), keep primary: %s",
                                self._primary_failures, message)
-                return
+                return True
             self._switching = True
             self.last_primary_error = message
+            self.active = None
+            self.backend = None
             logger.warning("[ASR] 150 ASR failed: %s; switching to SenseTime", message)
-            try:
-                self.primary.close()
-            except Exception:
-                pass
         try:
-            self._start_secondary()
+            self._close_backend(primary)
+            if not self._closed:
+                self._start_secondary()
         finally:
             with self._lock:
                 self._switching = False
+        return True
 
-    def _secondary_error(self, message):
+    def _secondary_final(self, text, source=None):
+        return self._forward_final(text, self.secondary, source, True)
+
+    def _tertiary_final(self, text, source=None):
+        return self._forward_final(text, self.tertiary, source, True)
+
+    def _secondary_delta(self, text, source=None):
+        return self._forward_delta(text, self.secondary, source)
+
+    def _tertiary_delta(self, text, source=None):
+        return self._forward_delta(text, self.tertiary, source)
+
+    def _secondary_error(self, message, source=None):
         with self._lock:
-            if self._switching or self.active is not self.secondary:
-                return
+            if self._closed or self._switching:
+                return False
+            secondary = self.secondary
+            if secondary is None or (source is not None and source is not secondary):
+                return False
+            if self.active is not secondary:
+                return False
             self._switching = True
+            self.active = None
+            self.backend = None
             logger.warning("[ASR] SenseTime ASR failed: %s; switching to local funasr", message)
-            try:
-                self.secondary.close()
-            except Exception:
-                pass
         try:
-            self._start_tertiary()
+            self._close_backend(secondary)
+            if not self._closed:
+                self._start_tertiary()
         finally:
             with self._lock:
                 self._switching = False
+        return True
 
-    def _tertiary_error(self, message):
-        self.error = message
-        logger.warning("[ASR] local funasr ASR error: %s", message)
-        if self.on_error:
-            try:
-                self.on_error(message)
-            except Exception:
-                pass
+    def _tertiary_error(self, message, source=None):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+                tertiary = self.tertiary
+                if tertiary is None or (source is not None and source is not tertiary):
+                    return False
+                if self.active is not tertiary:
+                    return False
+                self.error = message
+            logger.warning("[ASR] local funasr ASR error: %s", message)
+            if self.on_error:
+                try:
+                    self.on_error(message)
+                except Exception:
+                    pass
+            return True
+
+    def _notify_outer_error(self, message):
+        with self._callback_lock:
+            with self._lock:
+                if self._closed:
+                    return False
+            if self.on_error:
+                try:
+                    self.on_error(message)
+                except Exception:
+                    pass
+            return True
+
+    def _start_probe(self):
+        with self._lock:
+            if self._closed:
+                return
+            self._probe.start()
 
     def _recover_primary(self) -> bool:
         """Probe the 150 service; swap back in only when it really connects."""
         with self._lock:
-            if self._switching or self.active is self.primary:
+            if self._closed:
+                return False
+            if self.active is self.primary:
                 return True
+            if self._switching:
+                return False
             self._switching = True
         try:
             candidate = self._new_primary()
-            candidate.start()
-            if not candidate.connected:
+            try:
+                candidate.start()
+            except Exception as exc:
+                if not getattr(candidate, "error", None):
+                    try:
+                        candidate.error = str(exc)
+                    except Exception:
+                        pass
+                logger.info("[ASR] 150 recovery probe failed: %s", exc)
+            if self._closed:
+                self._close_backend(candidate)
+                return False
+            if not bool(getattr(candidate, "connected", False)):
                 logger.info("[ASR] 150 recovery probe: still unavailable (%s)",
                             getattr(candidate, "error", None))
-                try:
-                    candidate.close()
-                except Exception:
-                    pass
+                self._close_backend(candidate)
                 return False
-            old = self.active
-            self.primary = candidate
-            self.active = candidate
-            self.backend = "kuntai"
-            self.error = None
-            self._primary_failures = 0
+            with self._lock:
+                if self._closed:
+                    closed = True
+                    old = None
+                    leftovers = ()
+                else:
+                    closed = False
+                    old = self.active
+                    leftovers = (self.secondary, self.tertiary)
+                    self.primary = candidate
+                    self.active = candidate
+                    self.backend = "kuntai"
+                    self.error = None
+                    self._primary_failures = 0
+            if closed:
+                self._close_backend(candidate)
+                return False
             logger.warning("[ASR] 150 sensevoice recovered; switched back from %s",
                            getattr(old, "backend", None) or "degraded")
-            if old is not None and old is not candidate:
-                try:
-                    old.close()
-                except Exception:
-                    pass
+            to_close = []
+            for backend in (old,) + tuple(leftovers):
+                if (backend is not None and backend is not candidate
+                        and all(backend is not b for b in to_close)):
+                    to_close.append(backend)
+            if not self._closed:
+                for backend in to_close:
+                    self._close_backend(backend)
             return True
         finally:
             with self._lock:
@@ -231,7 +447,8 @@ class FailoverASR:
         self._probe.stop()
 
     def send_pcm(self, pcm: bytes):
-        active = self.active
+        with self._lock:
+            active = None if self._closed else self.active
         if active is None:
             self.dropped += 1
             return
@@ -239,17 +456,21 @@ class FailoverASR:
         self.sent += 1
 
     def finish(self):
-        active = self.active
+        with self._lock:
+            active = None if self._closed else self.active
         if active is not None:
             active.finish()
 
     def close(self):
+        with self._callback_lock:
+            with self._lock:
+                self._closed = True
+                backends = (self.primary, self.secondary, self.tertiary, self.active)
+                self.active = None
+                self.backend = None
         self._probe.stop()
-        for backend in (self.primary, self.secondary, self.tertiary):
-            if backend is not None:
-                try:
-                    backend.close()
-                except Exception:
-                    pass
-        self.active = None
-        self.backend = None
+        seen = set()
+        for backend in backends:
+            if backend is not None and id(backend) not in seen:
+                seen.add(id(backend))
+                self._close_backend(backend)
