@@ -56,10 +56,13 @@
         } catch { /* unavailable */ }
         if (lockOwner === hint.actor) dropLock();
     }
-    function rememberHint(lease) {
+    function rememberHint(lease, live = false) {
         try {
             localStorage.setItem(RETURN_KEY, JSON.stringify({
                 actor: lease.actor, id: lease.id, run: lease.control_run, session: SESSION,
+                // Only a real server-side live proof may replace the same-tab lease
+                // copy on a meeting refresh; a handback-only hint must keep it.
+                live: live === true,
             }));
         } catch { /* usual same-tab behavior remains */ }
     }
@@ -232,6 +235,7 @@
             if (snap?.lease && snap.preflight?.checks?.some(x => x.id === 'lease' && x.ok === false))
                 leaseDeadlines.set(snap.lease, started);
             if (response.headers?.get?.('X-Kunyu-Return-Enabled') === '1') payload.directorReturnEnabled = true;
+            if (response.headers?.get?.('X-Kunyu-Live-Return') === '1') payload.liveReturnEnabled = true;
             return payload;
         } finally {
             clearTimeout(timer);
@@ -353,7 +357,8 @@
                             && lease.id === result.lease_id) {
                         actor = result.actor;
                         writeStore((k,v)=>sessionStorage.setItem(k,v), ACTOR_KEY, actor);
-                        rememberLease(lease.id, lease.control_run); rememberHint(lease);
+                        rememberLease(lease.id, lease.control_run);
+                        rememberHint(lease, reply.liveReturnEnabled === true);
                         nextReturnAt = 0; returnPending = false;
                         return result.state;
                     }
@@ -395,6 +400,14 @@
         if (ownsHintedLease()) {
             returnPending = false; return snapshot;
         }
+        // Without a real live private proof (no-token installs or a pre-meeting
+        // handback hint), the private endpoint would reject the request and make
+        // the same tab lose control. Keep the authoritative local lease instead.
+        if (raw && hint.live !== true) {
+            returnPending = false;
+            releaseUnbound();
+            return snapshot;
+        }
         returnPending = true;
         const tried = raw?.id || hint.id;
         if (tick() < nextReturnAt && triedLease === tried) { releaseUnbound(); return snapshot; }
@@ -405,7 +418,8 @@
             if (expected !== controlVersion || !lease || result.actor !== hint.actor || lease.control_run !== hint.run ||
                 lease.id !== result.lease_id) { releaseUnbound(); return snapshot; }
             actor=result.actor; writeStore((k,v)=>sessionStorage.setItem(k,v),ACTOR_KEY,actor);
-            rememberLease(lease.id,lease.control_run); rememberHint(lease);
+            rememberLease(lease.id,lease.control_run);
+            rememberHint(lease, hint.live === true || reply.liveReturnEnabled === true);
             nextReturnAt=0; returnPending=false;
             return result.state;
         } catch (e) {
@@ -576,7 +590,8 @@
             if (action === 'lease_acquire' || action === 'lease_takeover') {
                 if (expected !== controlVersion) throw new Error('播控状态已变化，请重新确认');
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
-                if (payload.directorReturnEnabled && data.state?.lease) rememberHint(data.state.lease);
+                if (payload.directorReturnEnabled && data.state?.lease)
+                    rememberHint(data.state.lease, payload.liveReturnEnabled === true);
                 else if (bind === 'ok') dropLock();
                 if (leaseId) lastRenewAt = Date.now();
             } else if (action === 'lease_renew') {
@@ -815,9 +830,10 @@
                     (!SESSION || hint.session === SESSION);
                 if (owns) {
                     if (meetingRunning()) {
-                        // Live meeting: keep the public lease and ask the private
-                        // proof endpoint on reload; drop the copyable local lease.
-                        if (privateHint) forgetControl(false);
+                        // Live meeting: keep the public lease. Drop the copyable
+                        // local lease only when the server issued a real live
+                        // proof; otherwise a reload must reuse the same-tab copy.
+                        if (privateHint && hint.live === true) forgetControl(false);
                     } else if (privateHint && typeof fetch === 'function') {
                         // Pre-meeting close: release the public lease immediately and
                         // keep the HttpOnly handback proof for a same-tab reload.

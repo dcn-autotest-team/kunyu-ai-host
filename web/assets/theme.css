@@ -555,7 +555,7 @@ html[data-theme="light"] .kunyu-theme-toggle {
     }
     /* 点下即反馈；不移动点击区，不改变选中、禁用、执行中等业务状态。 */
     html[data-theme] :is(.kunyu-theme-toggle, .nav-trigger, .kt-flow button, .kt-flow a,
-        #homeVoiceStart, #desk .plain, .agenda-live-btn, .agenda-audio button, .ma-listbox button, .kt-video-actions .kt-btn,
+        #homeVoiceStart, #desk .plain, .agenda-action-btn, .ma-listbox button, .kt-video-actions .kt-btn,
         .kt-log-tab, .doc .tab, .am-btn):not(:disabled, [aria-disabled="true"], :focus-visible):active {
         outline: 2px solid currentColor;
         outline-offset: -4px;
@@ -686,16 +686,13 @@ html[data-theme="light"] .empty-state {
 
     .site-header #homeVoiceStart, html[data-theme] .site-header .brand,
     html[data-theme] .nav-dropdown a, #desk :is(.plain, .actions button, .qa-buttons button, .tool-drawer summary, #template-select, input:not([type="file"]), select, #source-decks),
-    .agenda-page :is(.agenda-live-btn, .agenda-audio button, .ma-listbox button, .ma-main button, .ma-top button),
+    .agenda-page :is(.agenda-action-btn, .ma-listbox button, .ma-main button, .ma-top button),
     .kt-header .kt-header-actions :is(.kt-btn, .btn, .kt-link),
     html[data-theme] :is(.kt-video-actions .kt-btn, .kt-actions .kt-btn, .kt-manual .kt-btn, .kt-log-tab,
         .doc .tabs .tab, .rail-search input, .am-actions .am-btn, .am-tabs .am-tab) {
         min-height: 44px;
     }
     .agenda-page .agenda-page-top a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
-    .agenda-page .agenda-audio label {
-        display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer;
-    }
     /* 维持单行的可读宽度；分钟微调和删除在窄屏另占一行，避免误触。 */
     .kt-agenda .kt-agenda-step, .kt-agenda .kt-agenda-del { width: 44px; height: 44px; }
     .kt-agenda .kt-agenda-min input { width: 32px; min-height: 44px; }

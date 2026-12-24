@@ -197,6 +197,91 @@ class InlineAgenda(unittest.TestCase):
         self.assertEqual(page.evaluate("cues[0].title"),"年度战略发布")
         self.assertEqual(self.errors,[])
 
+    def test_speech_limit_4000_code_points_counter_and_clamping(self):
+        """#914: 播报台词与节目单一致 4000 字（码点），不静默截断且显示计数/超限提示。"""
+        page=self.page
+        self.prepare_saved_show(first_content="讲"*4000)
+        page.locator("button[data-cue=cue-0]").click()
+        speech=page.locator("#speech")
+        count=page.locator("#speechCount")
+        error=page.locator("#speechError")
+        self.assertIsNone(speech.get_attribute("maxlength"))
+        self.assertEqual(speech.input_value(),"讲"*4000)
+        self.assertEqual(count.inner_text(),"4000 / 4000")
+        page.get_by_role("button",name="修改本环节").click()
+        speech.click()
+        page.keyboard.press("Control+End")
+        page.keyboard.type("X")
+        page.wait_for_function("() => document.querySelector('#speechError').textContent.includes('最多 4000')")
+        self.assertEqual(speech.input_value(),"讲"*4000)
+        self.assertEqual(count.inner_text(),"4000 / 4000")
+        self.assertEqual(count.get_attribute("data-over"),"true")
+        self.assertIn("最多 4000",error.inner_text())
+        # Replacing all with 1002 characters must keep the whole text and clear the limit warning.
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text("新台词"*334)
+        page.wait_for_function("() => document.querySelector('#speechCount').textContent === '1002 / 4000'")
+        self.assertEqual(speech.input_value(),"新台词"*334)
+        self.assertEqual(count.inner_text(),"1002 / 4000")
+        self.assertEqual(error.inner_text(),"")
+        self.assertEqual(count.get_attribute("data-over"),"false")
+        # 4001 emoji is clamped by Unicode code points without splitting surrogate pairs.
+        speech.fill("😀"*4001)
+        self.assertEqual(speech.input_value(),"😀"*4000)
+        self.assertEqual(speech.evaluate("e=>e.value.length"),8000)
+        self.assertTrue(speech.evaluate("e=>e.value.isWellFormed()"))
+        self.assertEqual(count.inner_text(),"4000 / 4000")
+        self.assertEqual(count.get_attribute("data-over"),"true")
+        self.assertIn("最多 4000",error.inner_text())
+        # 4000 emoji is valid and untouched; 4001 Chinese clamps to 4000.
+        speech.fill("😀"*4000)
+        self.assertEqual(speech.input_value(),"😀"*4000)
+        self.assertEqual(count.inner_text(),"4000 / 4000")
+        speech.fill("字"*4001)
+        self.assertEqual(speech.input_value(),"字"*4000)
+        self.assertEqual(count.inner_text(),"4000 / 4000")
+        # A shorter valid edit clears the error and updates the counter.
+        speech.fill("短台词")
+        self.assertEqual(error.inner_text(),"")
+        self.assertEqual(count.inner_text(),"3 / 4000")
+        self.assertEqual(self.errors,[])
+
+    def test_speech_inline_ai_allows_long_suggestions_up_to_4000(self):
+        """#914: 台词 AI 改写/问答与 #speech 同为 4000 字，不再停在旧 400 上限。"""
+        page=self.page
+        self.prepare_saved_show()
+        page.locator("button[data-cue=cue-0]").click()
+        page.get_by_role("button",name="修改本环节").click()
+        speech=page.locator("#speech")
+        speech.fill("本机原稿。")
+        reply={"text":"润"*4000}
+        page.route("**/api/programme/copy-assist",lambda route: route.fulfill(json=reply))
+        draft=page.locator("[data-ai-suggestion]")
+        adopt=page.locator("[data-ai-action=adopt]")
+        status=page.locator("[data-ai-status]")
+        page.locator("[data-ai-action=polish]").click()
+        draft.wait_for()
+        self.assertEqual(len(draft.input_value()),4000)
+        self.assertTrue(adopt.is_enabled())
+        adopt.click()
+        self.assertEqual(speech.input_value(),"润"*4000)
+        self.assertEqual(page.locator("#speechCount").inner_text(),"4000 / 4000")
+        # A 4001-character model reply is rejected without replacing the current draft.
+        reply["text"]="润"*4001
+        page.locator("[data-ai-action=polish]").click()
+        page.wait_for_function("() => document.querySelector('[data-ai-status]').textContent.includes('过长')")
+        self.assertTrue(adopt.is_hidden())
+        self.assertEqual(speech.input_value(),"润"*4000)
+        page.locator("[data-ai-panel] [data-ai-action=cancel]").click()
+        # A 1002-character legacy-length reply adopts normally.
+        reply["text"]="新台词"*334
+        page.locator("[data-ai-action=polish]").click()
+        page.wait_for_function("() => !document.querySelector('[data-ai-action=adopt]').hidden && !document.querySelector('[data-ai-action=adopt]').disabled")
+        adopt.click()
+        self.assertEqual(speech.input_value(),"新台词"*334)
+        self.assertEqual(page.locator("#speechCount").inner_text(),"1002 / 4000")
+        self.assertEqual(self.errors,[])
+
     def test_locked_deck_cancel_and_same_template_different_meeting(self):
         page=self.page
         self.handoff_materials("test-run-a")
@@ -287,14 +372,14 @@ class InlineAgenda(unittest.TestCase):
         adopt=page.locator("[data-ai-action=adopt]")
         status=page.locator("[data-ai-status]")
         # A single browser edit can cross the limit. Do not silently keep just the prefix.
-        long_text="甲"*398+"提醒：请勿提前离场。"
+        long_text="甲"*3998+"提醒：请勿提前离场。"
         draft.select_text()
         page.keyboard.insert_text(long_text)
         self.assertEqual(draft.input_value(),long_text)
-        self.assertIn("400",status.inner_text())
+        self.assertIn("4000",status.inner_text())
         self.assertTrue(adopt.is_disabled())
         self.assertEqual(speech.input_value(),"本机原稿。")
-        shortened="乙"*398+"完成"
+        shortened="乙"*3998+"完成"
         draft.fill(shortened)
         self.assertEqual(status.inner_text(),"")
         adopt.click()
@@ -358,10 +443,10 @@ class InlineAgenda(unittest.TestCase):
         with page.expect_request("**/api/programme/copy-assist"):
             act("polish").click()
         speech.focus()
-        requests[-1].fulfill(json={"text":"字"*400})
+        requests[-1].fulfill(json={"text":"字"*4000})
         draft.wait_for()
         self.assertTrue(speech.evaluate("el=>el===document.activeElement"))
-        self.assertEqual(len(draft.input_value()),400)
+        self.assertEqual(len(draft.input_value()),4000)
         draft.fill("")
         self.assertTrue(act("adopt").is_disabled())
         draft.fill("可修改的润色结果")
@@ -428,12 +513,13 @@ class InlineAgenda(unittest.TestCase):
         self.assertEqual(self.errors,[])
 
 
-    def prepare_saved_show(self, deck_title="战略计划"):
-        plan=self.page.evaluate("""deckTitle => {
+    def prepare_saved_show(self, deck_title="战略计划", first_content=None):
+        plan=self.page.evaluate("""({deckTitle, firstContent}) => {
           const list=core.defaultProgramme.cues.map((c,i)=>({...c,id:'cue-'+i}));
           list[2].deck={id:'a'.repeat(32),title:deckTitle,pages:4,startPage:2};
+          if(firstContent != null) list[0].content=firstContent;
           return JSON.parse(core.exportPlan(list));
-        }""", deck_title)
+        }""", {"deckTitle":deck_title,"firstContent":first_content})
         self.state["stage"]={"online":True,"stale":False,"page":"index.html","viewport":{"visible":True}}
         self.session={"status":"live","meeting_key":"test-meeting","rundown_id":"show-plan",
                       "version":3,"plan":plan}

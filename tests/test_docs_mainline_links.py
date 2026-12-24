@@ -15,7 +15,7 @@ DOCS = ROOT / "web" / "docs.html"
 MAINLINE_ID = "meeting-mainline"
 STEPS = [
     ("/kickoff.html", "①", "编排节目单"),
-    ("/meeting-agenda.html", "②", "议程彩排"),
+    ("/meeting-agenda.html", "②", "编辑议程"),
     ("/console.html", "③", "接管播控"),
     ("/index.html", "④", "开会大屏"),
     ("/minutes.html", "⑤", "会议纪要"),

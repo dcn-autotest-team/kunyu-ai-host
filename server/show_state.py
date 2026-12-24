@@ -26,6 +26,7 @@ import asyncio
 import base64
 import binascii
 import copy
+import hashlib
 import json
 import os
 import re
@@ -40,6 +41,8 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 from utils.logger import logger
 from utils.presenter_identity import caption_speaker
 from server import cue_voice
+from server.render_health import normalize_render_health
+from server.speech_health import normalize_speech_health
 
 # ─── 常量 ────────────────────────────────────────────────────────────────
 STAGE_STALE_SEC = 12.0
@@ -758,6 +761,12 @@ class ShowState:
         # 可选注入：返回 webrtc|lowband|none 的舞台传输判据。生产由
         # show_routes 注入；裸状态机/单元测试不注入时按 none 处理。
         self.stage_mode_provider: Optional[Callable[[Dict[str, Any]], str]] = None
+        # 可选注入：渲染服务健康快照（#924）。生产由 show_routes 结合
+        # ProgramSupervisor 探活与当前会话 render_status 注入；未注入时按正常处理。
+        self.render_health_provider: Optional[Callable[[], Dict[str, Any]]] = None
+        # 可选注入：语音合成健康快照（#923）。生产由 show_routes 读取
+        # tts.status + 主持 brain 状态；未注入时按正常处理。
+        self.speech_health_provider: Optional[Callable[[], Dict[str, Any]]] = None
 
         self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self._result_fingerprints: Dict[str, tuple] = {}
@@ -1238,6 +1247,35 @@ class ShowState:
                 return self._avatar_intent_revision
             return None
 
+    def restore_avatar_intent(self, *, actor: str = "system", reason: str = "") -> bool:
+        """Write back explicit connected intent before a transport-level media recovery.
+
+        ProgramSupervisor 在 8010 重启后为仍在线的舞台页补发 avatar_reconnect；
+        重启后 desired 默认是 disconnected，若不写回意图，舞台媒体虽然连上，但
+        WebRTC 判据/预检仍判未连接，stage.mode 停在 lowband，大屏也被待机层遮住。
+        只恢复“有连接意图”，不改其它节目状态；已是 connected 时返回 False。
+        """
+        now = self._now()
+        with self._lock:
+            if self._avatar["desired"] == "connected":
+                return False
+            self._avatar["desired"] = "connected"
+            self._avatar_intent_revision = self._bump(now)
+            revision = self._revision
+        self.save_state()
+        self._audit({
+            "command_id": "system-media-recover-%s" % revision,
+            "actor": actor,
+            "action": "avatar_start",
+            "args": {"recover": reason} if reason else {},
+            "lease_id": None,
+            "status": "ok",
+            "duplicate": False,
+            "degraded": False,
+            "ack": {},
+        })
+        return True
+
     def presented_stage_sid(self) -> Optional[str]:
         """Prior real picture from this primary and the still-current media intent."""
         with self._lock:
@@ -1300,25 +1338,72 @@ class ShowState:
             media_connected, online, self._revision,
         )
 
-    def _preflight_data(self, now: int) -> Dict[str, Any]:
+    def _render_health(self) -> Dict[str, Any]:
+        provider = self.render_health_provider
+        if not callable(provider):
+            return normalize_render_health(None)
+        try:
+            raw = provider()
+        except Exception:  # noqa: BLE001 - 只读诊断，不能打断控制面
+            logger.warning("[SHOW] render health provider failed", exc_info=True)
+            raw = None
+        return normalize_render_health(raw if isinstance(raw, dict) else None)
+
+    def _speech_health(self) -> Dict[str, Any]:
+        provider = self.speech_health_provider
+        if not callable(provider):
+            return normalize_speech_health(None)
+        try:
+            raw = provider()
+        except Exception:  # noqa: BLE001 - 只读诊断，不能打断控制面
+            logger.warning("[SHOW] speech health provider failed", exc_info=True)
+            raw = None
+        return normalize_speech_health(raw if isinstance(raw, dict) else None)
+
+    def _preflight_data(self, now: int, render: Optional[Dict[str, Any]] = None,
+                        speech: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         online = self.stage_online(now)
         connected = bool(self._stage_connected)
         lease = self.active_lease(now)
         frame = self._frame_info(now)
         media_connected = self._avatar["conn"] == "connected"
         presented = bool(self._avatar["video"]["presented"])
+        render = render if isinstance(render, dict) else self._render_health()
+        speech = speech if isinstance(speech, dict) else self._speech_health()
         # 单一“舞台仍在出帧”真值：frame 检查与 avatar 兜底共用同一判据。
         frame_ok = bool(frame["available"] and frame["age_sec"] is not None
                         and frame["age_sec"] <= 5.0)
         # 媒体重绑窗口内 presented 会短暂回落，但舞台仍按会话持续出帧；此时用
         # 新鲜舞台帧兜底判画面正常，避免 avatar(等待首帧) 与 frame(刚有帧) 互相打脸。
+        # 渲染服务不可达/audio-only 时，待机/held 帧仍在推流，但不能算“数字人画面”。
         avatar_ok = (online and media_connected and not self._avatar["stalled"]
-                     and (presented or frame_ok))
+                     and (presented or frame_ok) and not render["degraded"])
         # 只在判据矛盾时留诊断日志，落定“矛盾是真实窗口还是轮询/重绑假象”。
         self._maybe_log_preflight_mismatch(
             now, avatar_ok=avatar_ok, frame_ok=frame_ok, presented=presented,
             media_connected=media_connected, online=online,
             frame_age_sec=frame["age_sec"])
+        render_error = str(render.get("error") or "").strip()
+        if len(render_error) > 160:
+            render_error = render_error[:157] + "..."
+        if render["degraded"]:
+            avatar_detail = ("仅语音兜底，人物画面不可用" if render["audio_only"]
+                             else "渲染服务不可达，人物画面不可用")
+            if render_error:
+                avatar_detail += "（%s）" % render_error
+        else:
+            avatar_detail = None
+        speech_error = str(speech.get("error") or "").strip()
+        if len(speech_error) > 160:
+            speech_error = speech_error[:157] + "..."
+        muted = bool(self._audio["muted"])
+        if speech["degraded"]:
+            audio_detail = ("语音只输出了静音：" if speech["silent"] else "语音合成失败：") + (
+                speech_error or "本句未播出音频")
+            if muted:
+                audio_detail += "；大屏已静音"
+        else:
+            audio_detail = "已静音" if muted else "声音输出正常"
         checks = [
             {
                 "id": "stage", "label": "舞台页在线", "ok": online, "critical": True,
@@ -1328,7 +1413,8 @@ class ShowState:
             },
             {
                 "id": "avatar", "label": "数字人画面", "ok": avatar_ok, "critical": True,
-                "detail": ("节目画面已呈现" if avatar_ok and presented
+                "detail": (avatar_detail if avatar_detail is not None
+                           else "节目画面已呈现" if avatar_ok and presented
                            else "画面持续输出（按舞台帧判定）" if avatar_ok
                            else "画面停滞" if media_connected and self._avatar["stalled"]
                            else "媒体已接通，等待舞台首帧" if media_connected else "媒体连接 %s" % self._avatar["conn"]),
@@ -1343,8 +1429,9 @@ class ShowState:
                 "detail": ("%s 持有租约" % lease["actor"]) if lease else "当前无人持有租约",
             },
             {
-                "id": "audio", "label": "现场声音", "ok": not self._audio["muted"], "critical": False,
-                "detail": "已静音" if self._audio["muted"] else "声音输出正常",
+                "id": "audio", "label": "现场声音",
+                "ok": not muted and not speech["degraded"], "critical": False,
+                "detail": audio_detail,
             },
             {
                 "id": "captions", "label": "字幕显示", "ok": bool(self._captions["visible"]),
@@ -1358,7 +1445,8 @@ class ShowState:
             },
         ]
         status = "GO" if all(item["ok"] for item in checks if item["critical"]) else "NO-GO"
-        return {"status": status, "checks": checks}
+        return {"status": status, "checks": checks, "render": copy.deepcopy(render),
+                "speech": copy.deepcopy(speech)}
 
     def preflight(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
@@ -1432,6 +1520,8 @@ class ShowState:
                 lease_view["control_run"] = run_stamp
             voice = str(self._display.get("voice") or "")
             theme = self._display.get("voice_theme") or cue_voice.voice_theme(voice)
+            render = self._render_health()
+            speech = self._speech_health()
             snapshot = {
                 "revision": self._revision,
                 "updated_at": self._updated_at,
@@ -1467,7 +1557,9 @@ class ShowState:
                     "mode": "none",
                 },
                 "lease": lease_view,
-                "preflight": self._preflight_data(now),
+                "render": copy.deepcopy(render),
+                "speech": copy.deepcopy(speech),
+                "preflight": self._preflight_data(now, render, speech),
             }
         snapshot["stage"]["mode"] = self._stage_mode(snapshot)
         return snapshot
@@ -1701,8 +1793,10 @@ class ShowState:
         ShowState 里的话，舞台页刷新、换场或新观众加入都会从同一份 state
         恢复它们：2026-12-10 现场在会议收尾后刷新大屏，仍看到上一场的
         “联调验收…”资料和“正式开场”名牌。安全画面（holding/emergency_line/
-        blackout）是操作者显式选择的状态，这里不动；preview 是编导的工作稿，
-        也不清，避免误删下一场已准备好的待播内容。
+        blackout）是操作者显式选择的状态，这里不动；屏幕资料预览
+        （graphic.preview）也是上一场的工作稿：若跨场留给新 session，资料面板
+        会自动回填旧文本并允许一键把上一场资料播到新会议（#936），所以随会议
+        收尾一起清掉。同场刷新/重启保留 preview，直到这场会议收尾为止。
         """
         now = int(now_ms if now_ms is not None else self._clock())
         expected_instance = _text(meeting_instance, 300) if meeting_instance is not None else ""
@@ -1733,6 +1827,9 @@ class ShowState:
             if self._display.pop("voice_theme", None) is not None:
                 changed = True
             graphic = self._graphic
+            if graphic.get("preview") is not None:
+                graphic["preview"] = None
+                changed = True
             if graphic.get("program") is not None:
                 graphic["program"] = None
                 changed = True
@@ -2119,6 +2216,16 @@ class ShowState:
             raise ShowCommandError("data 必须是对象", 400, "invalid")
         return scene, self._safe_scene_data(scene, data)
 
+    def _safety_holding_locked(self) -> bool:
+        """无封面 holding 属于安全暂停画面（带 cover_id 的是普通品牌待机）。"""
+        data = self._program.get("data")
+        return (self._program.get("scene") == "holding"
+                and not (data.get("cover_id") if isinstance(data, dict) else None))
+
+    def safety_hold_active(self) -> bool:
+        with self._lock:
+            return self._safety_holding_locked()
+
     def _now(self) -> int:
         return int(self._clock())
 
@@ -2138,6 +2245,71 @@ class ShowState:
             stored["duplicate"] = True
             return stored
 
+    @staticmethod
+    def _command_fingerprint(payload: Dict[str, Any], action: str, actor: str,
+                             lease_id: str, internal: bool) -> tuple:
+        """Bind command_id to the full request semantics, not just its action."""
+        args = payload.get("args")
+        if args is None:
+            args = {}
+        canonical = {
+            "actor": actor,
+            "lease_id": lease_id,
+            "expected_revision": payload.get("expected_revision"),
+            "args": args,
+            "confirm": payload.get("confirm"),
+            "safety_after": payload.get("safety_after"),
+            "request_digest": _text(payload.get("request_digest"), 128),
+        }
+        try:
+            encoded = json.dumps(canonical, sort_keys=True, ensure_ascii=False,
+                                 separators=(",", ":"), default=str)
+        except (TypeError, ValueError):
+            encoded = repr(canonical)
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        return (action, actor, lease_id, bool(internal), digest)
+
+    def _replay_error(self, action: str, lease_id: str, result: Dict[str, Any],
+                      now: int) -> Optional[ShowCommandError]:
+        """Reject a cached/in-flight replay whose authority or state is stale.
+
+        A real retry (same fingerprint, lease still active, cached result still
+        the current revision) remains duplicate. Replaying an old command after
+        its lease expired/was taken over, or after a later command changed the
+        programme, must not report the old success as current.
+        """
+        with self._lock:
+            revision = self._revision
+            lease = self.active_lease(now)
+            snapshot = self.snapshot(now)
+        lease_required = ShowCommandError(
+            "需要有效的编导租约：请先 lease_acquire", 403, "lease_required",
+            data={"revision": revision, "state": snapshot})
+        if action in ("lease_acquire", "lease_takeover"):
+            cached_lease = result.get("lease_id")
+            if not lease or not cached_lease or lease.get("id") != cached_lease:
+                return ShowCommandError(
+                    "租约状态已变化，旧命令不能重放", 409, "conflict",
+                    data={"revision": revision, "state": snapshot})
+        elif action == "lease_release":
+            if lease is not None:
+                if lease.get("id") != lease_id:
+                    return lease_required
+                return ShowCommandError(
+                    "租约状态已变化，旧命令不能重放", 409, "conflict",
+                    data={"revision": revision, "state": snapshot})
+        elif not lease or not lease_id or lease.get("id") != lease_id:
+            return lease_required
+        if action == "presenter_set":
+            # Its replay path refreshes state/revision and marks a stale result
+            # degraded (never an old take); keep that truthful contract.
+            return None
+        if result.get("revision") != revision:
+            return ShowCommandError(
+                "revision 已变化（当前 %d）" % revision, 409, "conflict",
+                data={"revision": revision, "state": snapshot})
+        return None
+
     def command_known(self, command_id: str) -> bool:
         """Whether command_id already has a cached/in-flight result (for upload preflight)."""
         with self._lock:
@@ -2151,7 +2323,8 @@ class ShowState:
                       prepare: Optional[Callable[[Dict[str, Any], str], Any]] = None) -> Dict[str, Any]:
         """执行一条控制面命令；返回契约中的 data 对象。
 
-        - duplicate / 并发同 command_id：直接返回首次结果（duplicate=true）；
+        - duplicate / 并发同 command_id：仅同请求指纹且租约/结果版本仍有效时
+          返回首次结果（duplicate=true）；过期或被接管的旧重放按错误拒绝；
         - 业务错误抛 ShowCommandError（HTTP 由 show_routes 翻译）；
         - deliver 提供 online()/push_state()/send_command()，可为 None（纯状态机测试）。
         """
@@ -2168,8 +2341,7 @@ class ShowState:
         action = _text(payload.get("action"), 40)
         actor = _text(payload.get("actor"), 80) or "anonymous"
         lease_id = _text(payload.get("lease_id"), 128)
-        request_digest = _text(payload.get("request_digest"), 128)
-        fingerprint = (action, actor, lease_id, bool(internal), request_digest)
+        fingerprint = self._command_fingerprint(payload, action, actor, lease_id, internal)
 
         if action in INTERNAL_ACTIONS and not internal:
             error = ShowCommandError("不支持的动作：%s" % action, 400, "invalid")
@@ -2178,8 +2350,11 @@ class ShowState:
             raise error
         with self._lock:
             muted = bool(self._audio["muted"])
-        if action == "say_text" and muted:
-            error = ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+            safety_holding = self._safety_holding_locked()
+        if action in ("say_text", "audio_upload") and (muted or safety_holding):
+            error = ShowCommandError(
+                "现场已静音，不能发起播报" if muted else "安全画面中不能发起播报",
+                409, "safety_hold")
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=error))
             raise error
@@ -2211,6 +2386,11 @@ class ShowState:
                                            "error", error=inflight_error))
             raise inflight_error
         if duplicate_result is not None:
+            replay_error = self._replay_error(action, lease_id, duplicate_result, now)
+            if replay_error is not None:
+                self._audit(self._audit_record(payload, action, actor, command_id,
+                                               "error", error=replay_error))
+                raise replay_error
             result = duplicate_result
             if action == "presenter_set":
                 result = self._current_presenter_replay(result)
@@ -2222,6 +2402,12 @@ class ShowState:
             # shield it so the primary set_result cannot raise InvalidStateError.
             result = await asyncio.shield(inflight)
             result = copy.deepcopy(result)
+            fresh_now = int(now_ms if now_ms is not None else self._clock())
+            replay_error = self._replay_error(action, lease_id, result, fresh_now)
+            if replay_error is not None:
+                self._audit(self._audit_record(payload, action, actor, command_id,
+                                               "error", error=replay_error))
+                raise replay_error
             result["duplicate"] = True
             if action == "presenter_set":
                 result = self._current_presenter_replay(result)
@@ -2237,7 +2423,7 @@ class ShowState:
         try:
             result = await self._execute_new(payload, command_id, action, actor,
                                              deliver, executor, now, internal,
-                                             prepare)
+                                             prepare, fingerprint)
             self._remember(command_id, result, fingerprint)
             if not fut.done():
                 fut.set_result(result)
@@ -2315,6 +2501,7 @@ class ShowState:
     def _committed_interruption_result(self, payload: Dict[str, Any], action: str,
                                        actor: str, command_id: str,
                                        commit: Dict[str, Any], internal: bool,
+                                       fingerprint: tuple,
                                        error: str = "cancelled_during_ack") -> Dict[str, Any]:
         """Build, audit and cache the result when a committed command is interrupted."""
         snapshot = commit.get("snapshot") or self.snapshot()
@@ -2341,9 +2528,6 @@ class ShowState:
                                     "ok", result=result)
         record["cancelled_during_ack"] = True
         self._audit(record)
-        lease_id = _text(payload.get("lease_id"), 128)
-        request_digest = _text(payload.get("request_digest"), 128)
-        fingerprint = (action, actor, lease_id, bool(internal), request_digest)
         self._remember(command_id, result, fingerprint)
         return result
 
@@ -2351,7 +2535,12 @@ class ShowState:
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
                            internal: bool,
-                           prepare: Optional[Callable] = None) -> Dict[str, Any]:
+                           prepare: Optional[Callable] = None,
+                           fingerprint: Optional[tuple] = None) -> Dict[str, Any]:
+        if fingerprint is None:
+            lease_id = _text(payload.get("lease_id"), 128)
+            fingerprint = self._command_fingerprint(payload, action, actor,
+                                                    lease_id, internal)
         commit: Dict[str, Any] = {}
         try:
             result = await self._run_command(payload, command_id, action, actor,
@@ -2364,13 +2553,13 @@ class ShowState:
         except asyncio.CancelledError:
             if commit.get("committed"):
                 self._committed_interruption_result(
-                    payload, action, actor, command_id, commit, internal)
+                    payload, action, actor, command_id, commit, internal, fingerprint)
             raise
         except BaseException as exc:
             if commit.get("committed"):
                 self._committed_interruption_result(
                     payload, action, actor, command_id, commit, internal,
-                    error=str(exc)[:200] or "cancelled_during_ack")
+                    fingerprint, error=str(exc)[:200] or "cancelled_during_ack")
             raise
         self._audit(self._audit_record(payload, action, actor, command_id,
                                        "ok", result=result))
@@ -2679,6 +2868,10 @@ class ShowState:
                     if mode not in CAPTION_MODES:
                         raise ShowCommandError("mode 必须是 all/host_only/off",
                                                400, "invalid")
+                resulting_visible = visible if visible_present else self._captions["visible"]
+                if self._safety_holding_locked() and resulting_visible:
+                    raise ShowCommandError("安全静音中，不能打开字幕，请先退出安全画面",
+                                           409, "safety_hold")
                 if visible_present:
                     self._captions["visible"] = visible
                 if mode_present:
@@ -2690,9 +2883,7 @@ class ShowState:
                 muted = _as_bool(args.get("muted"))
                 if muted is None:
                     raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
-                if (not muted and self._audio["muted"]
-                        and self._program["scene"] == "holding" and not self._program.get("data", {}).get("cover_id")
-                        and not self._captions["visible"]):
+                if not muted and self._safety_holding_locked():
                     raise ShowCommandError("安全静音中，请先退出安全画面", 409, "safety_hold")
                 self._audio["muted"] = muted
                 self._bump(now)
@@ -2846,8 +3037,8 @@ class ShowState:
                 mutated = True
 
             elif action == "say_text":
-                if self._audio["muted"]:
-                    raise ShowCommandError("现场已静音，不能发起播报", 409, "safety_hold")
+                if self._audio["muted"] or self._safety_holding_locked():
+                    raise ShowCommandError("安全静音中，不能发起播报", 409, "safety_hold")
                 raw_text = args.get("text")
                 text = _text(raw_text, MAX_TEXT + 1)
                 if not text:
@@ -2872,6 +3063,8 @@ class ShowState:
                 effect_request = (action, {})
 
             elif action == "audio_upload":
+                if self._audio["muted"] or self._safety_holding_locked():
+                    raise ShowCommandError("安全静音中，不能发起播报", 409, "safety_hold")
                 effect_request = (action, args)
 
         # ── async effects never hold the state RLock ────────────────

@@ -79,10 +79,13 @@
 
     // ─── 源文本规范化（中文 LLM 兼容 + 旧格式） ────────────────
     function normalizeText(value) {
-        return textOf(value)
+        var src = textOf(value)
             .replace(/\r\n?/g, '\n')
-            .replace(/\u200b/g, '')
-            .slice(0, MAX_TEXT);
+            .replace(/\u200b/g, '');
+        // 按 Unicode 码点截断：后端 6000 码点的资料可能含多字节 emoji，
+        // 按 UTF-16 码元 slice 会丢正文或拆开代理对。
+        var chars = Array.from(src);
+        return chars.length > MAX_TEXT ? chars.slice(0, MAX_TEXT).join('') : src;
     }
 
     // 中文模型常见：全角表格竖线、•/· 列表、1、编号、#标题。

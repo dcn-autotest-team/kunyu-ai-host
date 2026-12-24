@@ -5,6 +5,7 @@ import unicodedata
 from host import vocab
 from host.kb.base import default_evidence_chars, default_top_k
 from host.kb.local_pack import content_query, normalize_query, tokens
+from utils.presenter_identity import PRESENTER_ALIASES
 
 
 _OWNER = re.compile(r"(?:负责人?|责任人|牵头人?|对接人?|经办人?|联系人|承办)(?:姓名)?")
@@ -12,10 +13,23 @@ _WHEN = re.compile(r"什么时候|什么时间|何时|哪一天|哪天|周几|�
 _TIME_VALUE = re.compile(
     r"(?:星期|礼拜|周)[一二三四五六日天]|[今明后昨][天日]|上周|下周|上午|下午|中午|晚上|"
     r"[零〇一二三四五六七八九十两\d]+[年月日号点时分]|[0-9]{1,2}[:：]\d\d|\d+[-./]\d+[-./]\d+")
-_WHERE = re.compile(r"地点|地址|会址|(?:在|是)?(?:哪里|哪儿|何处|什么地方)")
+_WHERE = re.compile(
+    r"地点|地址|会址|"
+    r"(?:在|是|到|于)?(?:什么|哪个|哪一个|哪一|哪)(?:环境|场地|会议室|会场|城市|地方|位置)|"
+    r"(?:环境|场地|会议室|会场|城市)(?:是|在)?(?:什么|哪里|哪儿|哪|哪个)|"
+    r"(?:在|于)哪(?!里|儿|个|些|一|天|项|边|时)|"
+    r"(?:在|是)?(?:哪里|哪儿|何处|什么地方)")
 _PLACE_VALUE = re.compile(r"地点|地址|会址|会场|场地|设在|位于|中心|酒店|大厦|[路街楼栋馆厅室区]")
 _QUESTION = re.compile(
-    r"(?:是|由|有)?(?:谁|哪位(?:同事)?)(?:来|是)?|具体|^[请是]|的|(?:定在|改在|是在|要|在|是|了|为)(?=\s|$)")
+    r"(?:是|由|有)?(?:谁|哪位(?:同事)?)(?:来|是)?|具体|^[请是]|的|"
+    r"哪些|哪一些|哪一项|哪几[个项种]|哪个|哪一个|哪项|"
+    r"(?:定在|改在|是在|要|在|是|了|为)(?=\s|$)")
+# Spoken questions often open with the wake word and a discourse 那:
+# 「小泰，那联调验收由谁负责？」. Keep 那天/那里/那时 intact (real content).
+_LEADING_CUE = re.compile(
+    r"^(?:(?:" + "|".join(map(re.escape, (*PRESENTER_ALIASES, "主持人"))) + r")|"
+    r"那么|那(?!天|里|边|时|儿|些|样)|这个|那个|然后|接下来|另外|还有|"
+    r"嗯+|哦+|啊+|呃+)[\s,，:：、]*")
 split_sentences = re.compile(r"(?<=[。！？!?；;])|\n").split
 
 
@@ -35,6 +49,11 @@ class EvidenceQuery:
         # Same alias implementation as the BM25 query (`content_query`), so
         # retrieval and the gate can never disagree on the canonical spelling.
         subject = content_query(question.replace("什么地方", "哪里"), aliases=aliases)
+        while True:
+            cleaned = _LEADING_CUE.sub("", subject, count=1).strip()
+            if cleaned == subject:
+                break
+            subject = cleaned
         self.field = None
         if _WHEN.search(raw):
             self.field = _TIME_VALUE
@@ -42,6 +61,13 @@ class EvidenceQuery:
         elif _WHERE.search(raw):
             self.field = _PLACE_VALUE
             subject = _WHERE.sub(" ", subject)
+            # content_query already dropped 什么/哪个, leaving the field noun
+            # (「联调验收在 环境」); it is not part of the subject.
+            cleaned = re.sub(
+                r"(?:在)?\s*(?:什么|哪个|哪一个|哪一|哪)?\s*"
+                r"(?:环境|场地|会议室|会场|城市|地方|位置)\s*$", " ", subject.strip()).strip()
+            if cleaned:
+                subject = cleaned
         elif _OWNER.search(raw):
             self.field = _OWNER
             subject = re.sub(r"工作$", "", _OWNER.sub(" ", subject).strip())

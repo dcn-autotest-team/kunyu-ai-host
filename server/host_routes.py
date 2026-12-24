@@ -246,13 +246,18 @@ async def start(request):
         await _finalize_legacy_failed_start(instance_id, was_live, exc)
         logger.warning("[HOST] start rejected error=%s", _short_error(exc))
         return _meeting_error("invalid", _short_error(exc), 400)
-    except TimeoutError as exc:
+    except (TimeoutError, asyncio.TimeoutError) as exc:
         await _finalize_legacy_failed_start(instance_id, was_live, exc)
         logger.warning("[HOST] start timed out error=%s", _short_error(exc))
         return _meeting_error("unavailable", "meeting start timed out", 504,
                               detail=_short_error(exc))
     except Exception as exc:
-        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        detail = getattr(exc, "detail", None)
+        await _finalize_legacy_failed_start(instance_id, was_live, detail or exc)
+        if getattr(exc, "code", None) == "asr_unavailable":
+            logger.warning("[HOST] start failed error=%s", detail or _short_error(exc))
+            return _meeting_error("asr_unavailable", str(exc), 502,
+                                  detail=detail or _short_error(exc))
         logger.warning("[HOST] start failed error=%s", _short_error(exc))
         return _meeting_error("internal", _short_error(exc), 500)
     await _meeting_started(request.app, status, params)
@@ -407,6 +412,18 @@ async def stop(request):
 
 async def status(request):
     data = await asyncio.to_thread(runner.status)
+    # #924：渲染服务探活先于首句播报；把探活结果并入现有 render_error/
+    # render_audio_only，页面无需等第一次 /render 失败才知道人物画面降级。
+    try:
+        from server.render_health import current_render_health
+        probe = current_render_health(request.app, include_avatar=False)
+    except Exception:  # noqa: BLE001 - 诊断字段失败不能打断状态接口
+        probe = {}
+    if probe.get("degraded") and not data.get("render_error"):
+        data["render_error"] = probe.get("error")
+    data["render_degraded"] = bool(
+        data.get("render_audio_only") or data.get("render_error") or probe.get("degraded"))
+    data["render_probe_healthy"] = probe.get("probe_healthy")
     # 换音色请求随状态一起下发：页面 1s 轮询即可弹出确认条，无需另开 SSE。
     data["tts_voice_switch"] = get_voice_switch_gate().snapshot()
     # #378：管理面可见性——公网入口没配时整条客户分享链路不可用，页面不必猜。
@@ -446,6 +463,31 @@ async def tts_voice_switch(request):
     return web.json_response({"code": 0, "data": gate.snapshot()})
 
 
+def _reset_tts_failover(brain):
+    """#923：操作员显式重试本句时清掉 TTS 冷却，立刻重新尝试主链。"""
+    try:
+        from tts.voice_switch import get_gate as _get_voice_gate
+        _get_voice_gate().abort_pending()
+    except Exception:  # noqa: BLE001 - best-effort cancellation
+        logger.debug("[HOST] abort pending voice switch failed", exc_info=True)
+    try:
+        from server.session_manager import session_manager
+        avatar = session_manager.get_session(getattr(brain, "sessionid", None))
+        tts = getattr(avatar, "tts", None)
+        reset = getattr(tts, "reset_failover", None)
+        if callable(reset):
+            reset()
+            return True
+        fb = getattr(tts, "fallback", None)
+        fb_reset = getattr(fb, "reset_failover", None)
+        if callable(fb_reset):
+            fb_reset()
+            return True
+    except Exception:  # noqa: BLE001 - reset is best-effort; speak still runs
+        logger.exception("[HOST] reset TTS failover failed")
+    return False
+
+
 async def speak(request):
     try:
         params = await _json_object(request)
@@ -459,6 +501,8 @@ async def speak(request):
     text = params.get("text")
     if not isinstance(text, str) or not text.strip():
         return web.json_response({"code": "invalid", "message": "text is required"}, status=400)
+    if params.get("retry") is True:
+        _reset_tts_failover(brain)
     await asyncio.to_thread(brain.speak, text.strip(), params.get("kind") or "manual",
                             bool(params.get("interrupt")))
     return web.json_response({"code": 0})
@@ -723,6 +767,11 @@ async def _feed_legacy(request):
         return web.json_response({"code": "invalid", "message": str(e)}, status=400)
     except Exception as e:
         path.unlink(missing_ok=True)
+        if getattr(e, "code", None) == "asr_unavailable":
+            detail = getattr(e, "detail", None) or str(e)
+            logger.warning("[HOST] feed start failed error=%s", detail)
+            return web.json_response({"code": "asr_unavailable", "message": str(e),
+                                      "detail": detail}, status=502)
         logger.exception("[HOST] feed failed:")
         return web.json_response({"code": "internal", "message": str(e)}, status=500)
 
@@ -1728,9 +1777,13 @@ async def voices(request):
     opt = request.app.get("opt")
     base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
     default = str(getattr(opt, "REF_FILE", "") or "")
-    data = {"voices": [], "uploaded_voices": [], "default": default, "tts_server": base}
+    # available/reason 让调用方区分「音色库不可用」与「音色库正常但为空」；
+    # 仍保持 code=0 + 200，兼容现有页面回退默认音色的约定（#922）。
+    data = {"voices": [], "uploaded_voices": [], "default": default, "tts_server": base,
+            "available": True, "reason": ""}
 
     if not base:
+        data.update(available=False, reason="unconfigured")
         return web.json_response(
             {"code": 0, "data": data, "message": "TTS_SERVER 未配置"},
             headers={"Cache-Control": "no-store"},
@@ -1741,6 +1794,7 @@ async def voices(request):
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(f"{base}/v1/audio/voices") as resp:
                 if resp.status != 200:
+                    data.update(available=False, reason="http_error")
                     return web.json_response(
                         {"code": 0, "data": data, "message": f"TTS 返回 HTTP {resp.status}"},
                         headers={"Cache-Control": "no-store"},
@@ -1748,13 +1802,19 @@ async def voices(request):
                 payload = await resp.json(content_type=None)
     except Exception as e:  # noqa: BLE001
         logger.warning("[HOST] list voices failed: %s", e)
+        data.update(available=False, reason="unreachable")
         return web.json_response(
             {"code": 0, "data": data, "message": f"音色库不可用: {e}"},
             headers={"Cache-Control": "no-store"},
         )
 
-    if not isinstance(payload, dict):
-        payload = {}
+    if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
+        logger.warning("[HOST] list voices failed: invalid response")
+        data.update(available=False, reason="invalid_response")
+        return web.json_response(
+            {"code": 0, "data": data, "message": "音色库响应异常"},
+            headers={"Cache-Control": "no-store"},
+        )
 
     names = []
     for name in payload.get("voices") or []:

@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "web/assets/js/director-inline-ai.js"
 ORIGIN = "http://127.0.0.1:12345"
-HTML = """<!doctype html><meta charset=utf-8><textarea id=speech maxlength=400>原稿</textarea>
+HTML = """<!doctype html><meta charset=utf-8><textarea id=speech>原稿</textarea>
 <div id=ai></div><script src="assets/js/director-inline-ai.js"></script><script>
 window.cue={key:'run-1/cue-1',title:'年度发布'};
 window.writes=0; speech.addEventListener('input',()=>writes++);
@@ -109,7 +109,7 @@ async def run():
             hold = None
             assert not await suggestion.is_visible() and await field.input_value() == "下一环节"
             print("PASS late response cannot populate another selected cue")
-            for code, response in [(503, {}), (200, {"text": "字" * 401}), (200, {"text": ""})]:
+            for code, response in [(503, {}), (200, {"text": "字" * 4001}), (200, {"text": ""})]:
                 await act("polish").click()
                 await page.wait_for_function("""() => document.querySelector('[data-ai-status]').textContent
                     && !document.querySelector('.inline-ai').hasAttribute('aria-busy')""")

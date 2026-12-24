@@ -10,7 +10,7 @@
             if (!plan) throw Error('本标签页没有待交接的节目单。');
             // Keep the offline child sandboxed. A fragment never travels in an HTTP request.
             frame.src = './meeting-agenda.html?embedded=1#plan=' + encodeURIComponent(plan);
-            notice.textContent = '交接的运行单 · 仅供核对和彩排，不会自动开播。';
+            notice.textContent = '交接的运行单 · 仅供核对和编辑，不会自动开播。';
         } catch (err) { notice.textContent = '未载入交接节目单：' + err.message; }
         details.open = true;
     }

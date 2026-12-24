@@ -26,14 +26,22 @@ class _FakeBridge:
         self.stage_owner = "primary"
         self.media_viewer = peer
         self.request_reconnect = AsyncMock(return_value={"acked": True})
+        self.push_state = AsyncMock(return_value=True)
 
     def online(self):
         return self._online
 
 
 class _FakeState:
-    def __init__(self, sid="same"):
+    def __init__(self, sid="same", snapshot=None, restore_result=False):
         self._sid = sid
+        self._snapshot = snapshot
+        self.restore_result = restore_result
+        self.restored = []
+        if snapshot is not None:
+            self.snapshot = lambda: self._snapshot
+        if restore_result:
+            self.restore_avatar_intent = lambda **kw: (self.restored.append(kw) or True)
 
     def presented_stage_sid(self):
         return self._sid
@@ -110,6 +118,45 @@ class ProgramSupervisorTest(unittest.IsolatedAsyncioTestCase):
         await supervisor.check_once()
         self.assertEqual(bridge.request_reconnect.await_count, 1)
 
+    async def test_startup_media_recovery_restores_avatar_intent_first(self):
+        import time
+
+        async def probe():
+            return True
+
+        disconnected = {"avatar": {"desired": "disconnected", "conn": "idle",
+                                   "sessionid": None},
+                        "stage": {"online": True}}
+        bridge = _FakeBridge()
+        state = _FakeState(snapshot=disconnected, restore_result=True)
+        supervisor = ProgramSupervisor(
+            bridge, state, SimpleNamespace(), "http://127.0.0.1:18830",
+            health_probe=probe, interval=5.0)
+        supervisor._started_at = time.monotonic() - 10
+        await supervisor.check_once()
+        self.assertEqual(state.restored, [{"reason": "stage-media-recover"}])
+        bridge.push_state.assert_awaited_once()
+        bridge.request_reconnect.assert_awaited_once_with(
+            reason="stage-media-recover", timeout=1.0)
+
+    async def test_render_recovery_without_media_intent_does_not_connect(self):
+        calls = {"n": 0}
+
+        async def probe():
+            calls["n"] += 1
+            return calls["n"] >= 2
+
+        disconnected = {"avatar": {"desired": "disconnected", "conn": "idle",
+                                   "sessionid": None},
+                        "stage": {"online": True}}
+        bridge = _FakeBridge()
+        supervisor = ProgramSupervisor(
+            bridge, _FakeState(snapshot=disconnected), SimpleNamespace(),
+            "http://127.0.0.1:18830", health_probe=probe, interval=5.0)
+        self.assertFalse(await supervisor.check_once())
+        self.assertTrue(await supervisor.check_once())
+        bridge.request_reconnect.assert_not_awaited()
+
     async def test_startup_media_recovery_skips_active_transport(self):
         import time
 
@@ -136,9 +183,14 @@ class ProgramSupervisorTest(unittest.IsolatedAsyncioTestCase):
             raise RuntimeError("render down")
 
         supervisor, _bridge = self._supervisor(probe)
+        self.assertEqual(supervisor.snapshot(), {"healthy": None, "error": ""})
         self.assertFalse(await supervisor.check_once())
         self.assertFalse(supervisor.healthy)
         self.assertIn("render down", supervisor.last_error)
+        # #924: preflight/status 在首句播报前就能看到渲染探活失败。
+        snap = supervisor.snapshot()
+        self.assertIs(snap["healthy"], False)
+        self.assertIn("render down", snap["error"])
 
 
 class StageHoldMarkerTest(unittest.IsolatedAsyncioTestCase):

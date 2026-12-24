@@ -224,6 +224,26 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.show.writes, [('POST', START, '')])
         self.show.allow_opening.set()
         await expect(page.locator('#guideMode')).to_have_text('会议进行中', timeout=10000)
+
+    async def test_tts_unavailable_blocks_audience_start_with_dependency_copy(self):
+        # #922：全栈 TTS 不可达时开始会议不能误报「检查主持设置」。
+        self.show.voice_reason = 'voice_service_unavailable'
+        await self.page.evaluate('KunyuRehearsal.freshState()')
+        async with self.show.context.expect_page() as opened:
+            await self.show.click('#guideNext', '开始会议')
+        stage = await opened.value
+        await stage.wait_for_load_state('domcontentloaded')
+        await self.page.bring_to_front()
+        status = self.page.locator('#guideStatus')
+        await expect(status).to_contain_text('语音合成（TTS）服务不可用')
+        await expect(status).to_contain_text('8002')
+        await expect(status).to_contain_text('服务监控')
+        await expect(status).to_contain_text('本次未开会')
+        await expect(status).not_to_contain_text('检查主持设置')
+        await expect(self.page.locator('#guideNext')).to_have_text('开始会议')
+        await expect(self.page.locator('#guideNext')).to_be_enabled()
+        self.assertEqual([w for w in self.show.writes if w[1] == START], [])
+
     async def test_success_and_duplicate(self):
         p=await self.open()
         await asyncio.wait_for(self.show.opening.wait(),10)

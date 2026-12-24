@@ -174,6 +174,12 @@ class KuntaiTTS(BaseTTS):
         if self._edge_tts is not None:
             self._edge_tts.flush_talk()
 
+    def reset_failover(self):
+        """操作员显式重试本句时立刻重新尝试 150 主链，跳过冷却窗口（#923）。"""
+        self._fallback_until = 0.0
+        self._primary_ok_until = 0.0
+        self._last_primary_error = None
+
     def _warn_cfg(self, field, value, replacement):
         # 按字段和值去重；只记有限个摘要，不保留或打印外部传入的原文。
         kind = type(value).__name__

@@ -99,6 +99,31 @@ class GateAskTest(unittest.TestCase):
         gate = VoiceSwitchGate(policy="ask", wait_seconds=0.05)
         self.assertFalse(gate.resolve(True))
 
+    def test_abort_pending_cancels_without_cooldown(self):
+        # #923：显式重试时取消等待中的换音色询问，不冷却兜底、不阻塞 TTS 线程。
+        gate = VoiceSwitchGate(policy="ask", wait_seconds=5.0, deny_cooldown=60.0)
+        result = {}
+
+        def caller():
+            result["allow"] = gate.allow("8002 down")
+
+        thread = threading.Thread(target=caller)
+        thread.start()
+        deadline = time.time() + 2.0
+        while time.time() < deadline and not gate.snapshot()["pending"]:
+            time.sleep(0.01)
+        self.assertTrue(gate.snapshot()["pending"])
+        self.assertTrue(gate.abort_pending())
+        thread.join(timeout=1.5)
+        self.assertFalse(thread.is_alive(), "abort must wake the waiting TTS thread")
+        self.assertFalse(result.get("allow"))
+        snapshot = gate.snapshot()
+        self.assertFalse(snapshot["pending"])
+        self.assertFalse(snapshot["approved"])
+        self.assertEqual(snapshot["deny_cooldown_s"], 0.0)
+        self.assertEqual(snapshot["timeouts"], 0)
+        self.assertFalse(gate.abort_pending())
+
     def test_reset_clears_approval(self):
         gate = VoiceSwitchGate(policy="ask", wait_seconds=0.05)
         gate.allow("8002 down")  # times out -> approved

@@ -132,12 +132,44 @@
     cards?.setup(inputs.titleStyle);
     const identity = el('desk-plan-identity');
     const save = form.querySelector('button[type="submit"]'), edits = new Map(), nodes = new Map();
-    for (const [k, max] of Object.entries({title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000}))
-      inputs[k].maxLength = max;
+    const fieldLimits = {title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000};
+    // Long speech fields use the shared 4000-code-point validation instead of native
+    // UTF-16 maxlength, so emoji are not double-counted and over-limit edits stay visible.
+    for (const [k, max] of Object.entries(fieldLimits))
+      if (k !== 'content' && k !== 'backup') inputs[k].maxLength = max;
     const deskPrograms = globalThis.KunyuKickoffDeskPrograms?.(core) || core.templates;
     for (const template of deskPrograms) {
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
     }
+    const titleRequired = '环节名称不能为空（不能只有空格）。';
+    const titleTooLong = '环节名称不能超过 ' + inputs.title.maxLength + ' 字符。';
+    const minutesRequired = '时长需在 0–180 分钟之间（整数）。';
+    function titleProblem() {
+      const value = inputs.title.value;
+      return !value.trim() ? titleRequired : [...value].length > fieldLimits.title ? titleTooLong : '';
+    }
+    function syncTitleValidity() {
+      inputs.title.setCustomValidity(titleProblem());
+    }
+    function syncMinutesValidity() {
+      const raw = inputs.minutes.value, value = inputs.minutes.valueAsNumber;
+      inputs.minutes.setCustomValidity(!raw.trim() || !Number.isFinite(value) ||
+        !Number.isInteger(value) || value < 0 || value > 180 ? minutesRequired : '');
+    }
+    function resetValidation() {
+      for (const input of [inputs.title, inputs.minutes]) {
+        input.removeAttribute('aria-invalid');
+        input.setCustomValidity('');
+      }
+    }
+    inputs.title.addEventListener('invalid', () => {
+      inputs.title.setAttribute('aria-invalid', 'true');
+      say(titleProblem() || inputs.title.validationMessage || titleRequired);
+    });
+    inputs.minutes.addEventListener('invalid', () => {
+      inputs.minutes.setAttribute('aria-invalid', 'true');
+      say(minutesRequired);
+    });
     let state = core.create(), editing = false, editorId = null, shownId = null;
     let replacedPlan = false, filePlan = false;
     /* 流程条“上一步”回到本页时恢复上次交接的运行单，避免回退把已排好的节目单退回默认模板。 */
@@ -188,7 +220,7 @@
       // 同页锚点不离开；指向其他页面的链接才需要确认。
       if (url.origin !== location.origin
           || (url.pathname === location.pathname && url.search === location.search)) return;
-      // 「带去议程彩排」走交接：会校验并确认整份节目单，不算丢弃修改。
+      // 「去编辑议程」走交接：会校验并确认整份节目单，不算丢弃修改。
       if (link.matches('.kt-flow-next,[data-next-key]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -396,7 +428,8 @@
           if(!Object.hasOwn(row,'titleStyle'))row.titleStyle='';
           if(!Object.hasOwn(core.titleStyles,row.titleStyle))throw Error();
           if(!ids.has(id) || restored.has(id) || !Object.hasOwn(kinds,row.kind) ||
-              !fields.every(k=>typeof row[k]==='string' && row[k].length<=(inputs[k].maxLength>0?inputs[k].maxLength:32)))throw Error();
+              !fields.every(k=>typeof row[k]==='string' && [...row[k]].length<=
+                (fieldLimits[k] ?? (inputs[k].maxLength>0?inputs[k].maxLength:32))))throw Error();
           restored.set(id,Object.fromEntries(fields.map(k=>[k,row[k]])));
         }
         filePlan=cached.filePlan!==false; // Older local drafts carry no reliable origin.
@@ -546,6 +579,8 @@
       save.disabled = !selected || !dirty(editorId);
       add.disabled = !canEdit(); remove.disabled = !selected || state.cues.length === 1;
       up.disabled = !selected || i === 0; down.disabled = !selected || i === state.cues.length - 1;
+      const removeReason = !selected ? '请先选择要删除的环节。' : state.cues.length === 1 ? '节目单至少保留 1 个环节' : '';
+      remove.title = removeReason; remove.setAttribute('aria-description', removeReason);
       editMode.disabled = state.mode === 'program'; editMode.title = editMode.disabled ? '先停止模拟，再修改节目单。' : '';
       importButton.disabled = state.mode === 'program'; useTemplate.disabled = !canEdit();
       exportButton.disabled = !canEdit();
@@ -581,6 +616,7 @@
         inputs[k].disabled = !canEdit() || !cue;
         if (shownId !== editorId) inputs[k].value = cue ? (edits.get(editorId)?.[k] ?? String(cue[k] ?? '')) : '';
       }
+      if (shownId !== editorId) resetValidation();
       paintDeck(cue); cueWord.sync(canEdit() && cue ? cue.id : null); shownId = editorId; inputs.minutes.max = '180'; controls();
       if (lastLog !== state.eventLog) {
         lastLog = state.eventLog;
@@ -630,6 +666,8 @@
     form.addEventListener('input',e => {
       if (!Object.values(inputs).includes(e.target)) return;
       const cue = original(editorId); if (!canEdit() || !cue) return;
+      if (e.target === inputs.title) { inputs.title.removeAttribute('aria-invalid'); syncTitleValidity(); }
+      else if (e.target === inputs.minutes) { inputs.minutes.removeAttribute('aria-invalid'); syncMinutesValidity(); }
       const current = values(); bumpRevision();
       if (fields.some(k => current[k] !== String(cue[k] ?? ''))) edits.set(editorId,current);
       else edits.delete(editorId);
@@ -645,7 +683,10 @@
     });
     form.addEventListener('submit',e => {
       e.preventDefault(); if(compactDesk)return;
-      if (save.disabled || !canEdit() || !form.reportValidity()) return;
+      if (save.disabled || !canEdit()) return;
+      syncTitleValidity(); syncMinutesValidity();
+      if (!inputs.title.reportValidity()) { inputs.title.focus(); return; }
+      if (!inputs.minutes.reportValidity()) { inputs.minutes.focus(); return; }
       const patch = values(); patch.minutes = inputs.minutes.valueAsNumber;
       act({type:'edit',id:editorId,patch},()=>{edits.delete(editorId); shownId=null;armed=false;},
         patch.minutes === 0 ? '已保存为 0 分钟，播出时会跳过。':'已保存修改，节目单和时间已更新。');
@@ -944,13 +985,13 @@
       try {
         const plan = outgoingPlan(true);
         const risk = titleHandoffRisk();
-        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去会议议程？不会上屏或开播。'
+        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去编辑议程？不会上屏或开播。'
             + (risk ? '\n' + risk : ''))) return false;
         const id = saveRehearsalPlan(plan);
         try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
         rememberHandoffTitle(plan,['kunyu.meeting-agenda.incoming']);
         if (risk) say(risk);
-        if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
+        if (window.KunyuMeetingFlow) { window.KunyuMeetingFlow.clearHandoff?.(); window.KunyuMeetingFlow.markPlan('kickoff'); }
         // 交接跳转前把挂起的保存发出去；服务端不可达时最多等 700ms，不阻塞进入议程页。
         leaving = true;
         flushThen(() => location.assign('./meeting-agenda.html#handoff'));
@@ -1022,7 +1063,7 @@
           const id = saveRehearsalPlan(plan);
           try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
           rememberHandoffTitle(plan,['kunyu.console.agenda']);
-          if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
+          if (window.KunyuMeetingFlow) { window.KunyuMeetingFlow.clearHandoff?.(); window.KunyuMeetingFlow.markPlan('kickoff'); }
           flushThen(() => location.assign('./console.html?agenda=loaded#meetingAgenda'));
         }
       } catch (error) { problem=error.message||'请核对节目单。';say('交接未完成，可导出节目单：'+problem); }

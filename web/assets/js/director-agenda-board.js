@@ -24,7 +24,8 @@
     const canWrite = () => { try { return opts.canWrite?.() === true; } catch (_) { return false; } };
     const asideCollapsed = () => { try { return opts.asideCollapsed?.() === true; } catch (_) { return false; } };
 
-    let snap = {ok: false, live: false, state: '', from: '', to: '', key: '', standby:false};
+    let snap = {ok: false, live: false, state: '', from: '', to: '', key: '', standby:false,
+      speaking:false, muted:false, ttsError:'', script:''};
     let timer = 0, destroyed = false, problem = '', readId = 0, unlockTimer = 0;
     let activePoll = null, queuedPoll = null;
     let autoChecked = null;
@@ -228,7 +229,7 @@
         list.filter(item=>Number(item?.minutes)>0) : list;
       text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(numbered.indexOf(cue)+1) + ' / ' + pad(numbered.length) + ' · ' + kindText(cue) : '暂无环节');
       text('title', cue ? (cue.title || '未命名环节') : '还没有运行单');
-      text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从议程彩排交接运行单。');
+      text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从编辑议程交接运行单。');
       // Zero-minute/omitted programme items may move local row indices. Live identities
       // come only from the host's actual agenda. Before the meeting, preview stays local.
       const currentName = lookingAhead && list[current] ? '当前：'+list[current].title+' · ' : '';
@@ -358,6 +359,9 @@
           last:valid && active===agenda.length-1,
           minutes:/^[^\x00-\x1F\x7F]+\.md$/i.test(file) ? file : '',
           muted:brain?.muted===true,speaking:brain?.speaking===true,
+          // #923：语音合成失败（500/全静音）随状态透出，编导台据此停止误报正常播报。
+          ttsError:String(data.tts_error||'').trim(),
+          script:valid?String(agenda[active].script||agenda[active].content||'').trim():'',
           busy:brain?.speaking?'主持正在播报，播完后再推进。':brain?.muted?'主持已静音，请先确认声音设置。':'',
           from:valid?id(agenda[active]):'', to:valid?id(agenda[active+1]):'',
           timing: brain ? {
@@ -582,6 +586,7 @@
             return selectedId()===cue.id;
           } : null,
           minutes:!minutes.hidden?minutes.getAttribute('href'):'',action,wait,speaking:snap.ok&&snap.speaking,hostMuted:snap.ok&&snap.muted,notice:problem,
+          ttsError:snap.ok?snap.ttsError:'',speechScript:snap.ok?snap.script:'',
           timing:snap.ok&&snap.live?snap.timing:null,
           run:afterFinish=>{
             if(action==='finish')finishHere(finish,afterFinish);

@@ -246,6 +246,23 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.voice, "zh_xt_m_yunyang")
         self.assertEqual(self.brain.current_voice(), "zh_xt_m_yunyang")
 
+    async def test_tts_outage_during_voice_check_reports_dependency_failure(self):
+        self.cues[2]["voice"] = "zh_xt_f_doubao"
+        self.save(1)
+        from server import programme_routes
+
+        async def fail(_base):
+            raise programme_routes.VoiceCatalogueUnavailable("unreachable", "connection refused")
+
+        with patch.object(programme_routes, "_voice_catalogue", fail), \
+                patch.dict(os.environ, TTS_SERVER="http://tts.invalid"):
+            with self.assertRaises(ShowCommandError) as error:
+                await self.go(plan_version=2)
+        self.assertEqual(error.exception.code, "voice_service_unavailable")
+        self.assertFalse(self.stage.received)
+        self.assertEqual(self.brain.current, 0)
+        self.assertTrue(self.brain._say_queue.empty())
+
     async def test_explicit_unknown_voice_is_refused_without_stage_or_speech(self):
         self.brain.base_voice = "zh_xt_f_doubao"
         self.cues[2]["voice"] = "evil_voice"

@@ -171,7 +171,7 @@ function mount({
             const lease = currentState.lease || futureLease();
             return response(200, {code: 0, data: {
                 actor: lease.actor, lease_id: lease.id, state: clone(currentState),
-            }});
+            }}, {'x-kunyu-return-enabled': '1', 'x-kunyu-live-return': '1'});
         }
         return response(404, {code: 'not_found', message: request.path});
     }
@@ -225,7 +225,7 @@ test('meeting pagehide keeps the lease for private continuation instead of relea
             id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
         })},
         initialLocal: {[RETURN_KEY]: JSON.stringify({
-            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '', live: true,
         })},
     });
     await app.api.refresh();
@@ -237,13 +237,52 @@ test('meeting pagehide keeps the lease for private continuation instead of relea
     assert.ok(app.local.getItem(RETURN_KEY), 'non-secret hint stays so reload can ask for private proof');
 });
 
+test('meeting pagehide with a handback-only hint keeps the local lease for reload', async () => {
+    const lease = futureLease();
+    const app = mount({
+        state: baseState(true, lease),
+        initialSession: {[ACTOR_KEY]: lease.actor, [LEASE_KEY]: JSON.stringify({
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+        })},
+        initialLocal: {[RETURN_KEY]: JSON.stringify({
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '', live: false,
+        })},
+    });
+    await app.api.refresh();
+    assert.equal(app.api.status().writable, true);
+    app.win.dispatch('pagehide', {persisted: false});
+    await flush();
+    assert.deepEqual(commands(app), [], 'meeting refresh must not release the public lease');
+    assert.ok(app.session.getItem(LEASE_KEY), 'same-tab local lease survives when no live proof exists');
+    assert.ok(app.local.getItem(RETURN_KEY));
+});
+
+test('meeting reload with a handback-only hint restores the same local lease without private proof', async () => {
+    const lease = futureLease();
+    const app = mount({
+        state: baseState(true, lease),
+        initialSession: {[ACTOR_KEY]: lease.actor, [LEASE_KEY]: JSON.stringify({
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+        })},
+        initialLocal: {[RETURN_KEY]: JSON.stringify({
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '', live: false,
+        })},
+    });
+    await app.api.refresh();
+    const returned = app.requests.filter(req => req.path.endsWith('/api/show/director-return'));
+    assert.equal(returned.length, 0, 'no-token/legacy hints must not call the private endpoint');
+    assert.equal(app.api.status().writable, true);
+    assert.equal(app.api.state.lease.id, lease.id, 'same lease id is retained');
+    assert.deepEqual(commands(app), []);
+});
+
 test('meeting reload continues the same lease through the private proof endpoint', async () => {
     const lease = futureLease();
     const app = mount({
         state: baseState(true, lease),
         initialSession: {[ACTOR_KEY]: lease.actor},
         initialLocal: {[RETURN_KEY]: JSON.stringify({
-            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '', live: true,
         })},
     });
     await app.api.refresh();
@@ -252,6 +291,8 @@ test('meeting reload continues the same lease through the private proof endpoint
     assert.equal(returned[0].options.headers['X-Kunyu-Director-Return'], '1');
     assert.equal(app.api.status().writable, true);
     assert.equal(app.api.state.lease.id, lease.id, 'same lease id is retained');
+    assert.equal(JSON.parse(app.local.getItem(RETURN_KEY)).live, true,
+        'a successful live return keeps the hint live for the next reload');
     assert.deepEqual(commands(app), []);
 });
 
@@ -261,7 +302,7 @@ test('meeting reload without the real private proof gets 403 and stays read-only
         state: baseState(true, lease),
         initialSession: {[ACTOR_KEY]: lease.actor},
         initialLocal: {[RETURN_KEY]: JSON.stringify({
-            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '', live: true,
         })},
         onReturn: (_req, respond) => respond(403, {code: 'return_unavailable', message: 'denied'}),
     });
@@ -434,11 +475,56 @@ test('failed private director-return releases the tab lock it acquired', async (
         state: baseState(true, lease),
         initialSession: {[ACTOR_KEY]: 'actor-other'},
         initialLocal: {[RETURN_KEY]: JSON.stringify({
-            id: lease.id, actor: lease.actor, run: lease.control_run, session: '',
+            id: lease.id, actor: lease.actor, run: lease.control_run, session: '', live: true,
         })},
         onReturn: (_req, respond) => respond(500, {code: 'internal', message: 'boom'}),
     });
     await app.api.refresh();
     assert.equal(app.api.status().writable, false);
     assert.equal(app.locks.held().length, 0, 'failed return must not keep another owner lock');
+});
+
+test('handback-only acquisition keeps the tab lock and marks the hint non-live', async () => {
+    const leaseId = 'lease-handback';
+    let app;
+    const appRef = () => app;
+    app = mount({
+        state: baseState(true),
+        onCommand: (request, respond) => {
+            if (request.body?.action !== 'lease_acquire')
+                return respond(500, {code: 'unexpected', message: 'unexpected action'});
+            const next = baseState(true, futureLease(leaseId, request.body.actor));
+            appRef().setState(next);
+            return respond(200, {code: 0, data: {lease_id: leaseId, state: next, duplicate: false}},
+                {'x-kunyu-return-enabled': '1'});
+        },
+    });
+    await app.api.refresh();
+    await app.api.acquire();
+    const hint = JSON.parse(app.local.getItem(RETURN_KEY));
+    assert.equal(hint.id, leaseId);
+    assert.equal(hint.live, false, 'handback-only acquisition is not a live private proof');
+    assert.ok(app.locks.held().some(name => name.endsWith(':' + hint.actor)),
+        'handback hint still keeps this tab exclusive');
+});
+
+test('live acquisition marks the hint live for private continuation', async () => {
+    const leaseId = 'lease-live';
+    let app;
+    const appRef = () => app;
+    app = mount({
+        state: baseState(true),
+        onCommand: (request, respond) => {
+            if (request.body?.action !== 'lease_acquire')
+                return respond(500, {code: 'unexpected', message: 'unexpected action'});
+            const next = baseState(true, futureLease(leaseId, request.body.actor));
+            appRef().setState(next);
+            return respond(200, {code: 0, data: {lease_id: leaseId, state: next, duplicate: false}},
+                {'x-kunyu-return-enabled': '1', 'x-kunyu-live-return': '1'});
+        },
+    });
+    await app.api.refresh();
+    await app.api.acquire();
+    const hint = JSON.parse(app.local.getItem(RETURN_KEY));
+    assert.equal(hint.live, true);
 });

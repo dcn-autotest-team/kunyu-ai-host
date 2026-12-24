@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from host.asr_errors import ASR_UNAVAILABLE_MESSAGE, ASRUnavailableError
 from host.audio_capture import LoopbackCapture, MicrophoneCapture, WavFeeder, list_input_devices
 from host.brain import MeetingHost, host_state_resume_enabled, local_post
 from host.minutes.store import close_meeting
@@ -25,6 +26,15 @@ MINUTES_DIR = Path(os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
 VOICE_RMS_THRESHOLD = 0.004
 
 FAILED_START_REASON_MAX = 300
+
+
+def reset_tts_status():
+    """New meeting starts from a clean speech state; a prior failure is stale (#923)."""
+    try:
+        from tts.status import mark_ok
+        mark_ok()
+    except Exception:  # noqa: BLE001 - cleanup must never block a meeting start
+        pass
 
 
 def close_failed_start_minutes(brain, error, *, reason="start_failed"):
@@ -80,6 +90,8 @@ class HostRunner:
         self.last_source_frames = 0
         self.started_at = None
         self.error = None
+        # 最近一次开局 ASR 不可用时的用户可读原因；新的开局/停止会清空。
+        self.asr_error = None
         self.tts_plugin = None
         # 停顿探针（语音打断）：默认 None；只有 BARGEIN_ENABLE=1 且 mode=mic
         # 才在 _start_input 里创建。关闭时这里只是一次属性赋值，不建线程、
@@ -145,6 +157,7 @@ class HostRunner:
                 self._start_input(mode, wav_path, device, defer_wav=(mode == "wav"),
                                   capture=capture)
                 if not restored:
+                    reset_tts_status()
                     brain.start()
             except Exception as exc:
                 # 收音没起来就不留一个空 brain，也不把这一场留在“进行中”（#600）。
@@ -198,6 +211,7 @@ class HostRunner:
             self.started_at = time.time()
             try:
                 self._start_input("loopback", capture="none")
+                reset_tts_status()
                 brain.start(opening_guard=opening_guard)
             except BaseException:
                 # Disarm the new dispatch guard before any cleanup. Never call
@@ -262,7 +276,7 @@ class HostRunner:
                 self._start_input(target_mode, target_wav, device, capture=target_capture)
             except Exception as exc:
                 self._stop_input()
-                self.error = str(exc)
+                self.error = getattr(exc, "detail", None) or str(exc)
                 raise
             logger.info("[HOST] runner input (re)started mode=%s device=%s capture=%s", target_mode, target_device, target_capture)
         if sessionid and sessionid != self.brain.sessionid:
@@ -274,6 +288,7 @@ class HostRunner:
     def _start_input(self, mode, wav_path=None, device=None, defer_wav=False, capture="server"):
         if not self.brain:
             raise RuntimeError("host brain is not running")
+        self.asr_error = None
         self.mode = mode
         if capture == "none":
             # 仅播放：不连 ASR、不打开任何音频设备；会议主持词照常走 TTS/数字人。
@@ -291,10 +306,18 @@ class HostRunner:
             on_delta=self.brain.on_delta,
             on_error=self._on_asr_error,
         )
-        self.asr.start()
+        try:
+            self.asr.start()
+        except Exception as exc:
+            detail = getattr(self.asr, "error", None) or str(exc) or "ASR start failed"
+            self.error = detail
+            self.asr_error = ASR_UNAVAILABLE_MESSAGE
+            raise ASRUnavailableError(detail) from exc
         if not self.asr.connected:
-            self.error = self.asr.error or "realtime ASR not connected"
-            raise RuntimeError(self.error)
+            detail = self.asr.error or "realtime ASR not connected"
+            self.error = detail
+            self.asr_error = ASR_UNAVAILABLE_MESSAGE
+            raise ASRUnavailableError(detail)
 
         asr, brain = self.asr, self.brain
 
@@ -465,9 +488,13 @@ class HostRunner:
             except Exception:
                 pass
         if self.asr:
+            connected = bool(getattr(self.asr, "connected", False))
             try:
                 self.asr.finish()
-                time.sleep(1.0)
+                # 只有真正连上过才等 1s 收尾未完成转写；开局即失败不等，
+                # 让 ASR 不可达的中文提示尽快返回（#934）。
+                if connected:
+                    time.sleep(1.0)
             except Exception:
                 logger.exception("[HOST] ASR finish failed:")
             try:
@@ -490,6 +517,7 @@ class HostRunner:
         self.mode = None
         self.device = None
         self.started_at = None
+        self.asr_error = None
         logger.info("[HOST] runner stopped")
         return self.status()
 
@@ -638,7 +666,8 @@ class HostRunner:
                 else None
             ),
             "tts_backend": tts_backend(),
-            "asr_error": getattr(asr, "error", None),
+            # 开局失败后 asr 已被清理，仍要把分类后的 ASR 故障留给页面/监控。
+            "asr_error": self.asr_error or getattr(asr, "error", None),
             "wav_started_at": getattr(source, "started_at", None) if self.mode == "wav" else None,
             "source_frames": (getattr(source, "frames", 0) if source is not None
                                else self.last_source_frames),
@@ -647,7 +676,9 @@ class HostRunner:
             "source_error": getattr(source, "error", None),
             "error": self.error,
             "tts_error": tts_error,
-            "llm_error": (brain or {}).get("error") if brain else self.error,
+            "tts_degraded": bool(tts_error),
+            # 没有 brain 时不能把通用启动错误（如 ASR 不可达）冒名成「问答异常」。
+            "llm_error": (brain or {}).get("error") if brain else None,
             "render_audio_only": render_audio_only,
             "render_error": render_error,
             # 固定话术缓存的音色覆盖情况（voice_missing=True 表示该音色没有

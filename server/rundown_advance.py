@@ -106,7 +106,14 @@ async def resolve_advance_voice(brain, cue):
     except Exception:
         pass
     tts_base = (tts_base or os.getenv("TTS_SERVER", "")).rstrip("/")
-    catalogue = await programme_routes._voice_catalogue(tts_base) if tts_base else None
+    try:
+        catalogue = await programme_routes._voice_catalogue(tts_base)
+    except programme_routes.VoiceCatalogueUnavailable as exc:
+        # #922：TTS/音色服务不可达时明确报依赖故障，不误报音色未核验。
+        raise ShowCommandError(
+            "语音合成（TTS）服务不可用，未切换环节。请检查语音服务后重试。",
+            409, programme_routes.VOICE_SERVICE_UNAVAILABLE,
+            data={"stage_confirmed": False, "advanced": False}) from exc
 
     def check(voice):
         try:

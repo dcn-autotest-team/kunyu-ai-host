@@ -74,8 +74,9 @@
           if (!voice.value) { voice.add(new Option('请选择',''),0); voice.value=''; }
           voice.disabled = false;
         }
-        const suggested=face.value===WINGS&&client.freshTai?.(id)&&available.includes('zh_meet_f01')?'zh_meet_f01':'';
-        voiceOptions(previous?.voice || current.voice || suggested || current.default_voice || voices.default || '');
+        // 新场次沿用服务器实际生效的默认音色（/api/programme.default_voice），
+        // 不猜测另一个音色；否则点「本场使用」会保存出无法开会的 host_changed。
+        voiceOptions(previous?.voice || current.voice || current.default_voice || voices.default || '');
         function preview() {
           const a = items.find(item => item.avatar_id === face.value);
           const kind = a?.stage ? 'stage' : a?.poster ? 'poster' : a?.thumbnail ? 'thumbnail' : '';

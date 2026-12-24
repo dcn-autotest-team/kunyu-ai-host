@@ -1,4 +1,4 @@
-"""前端批次回归：#239 #240 #241 #245。
+"""前端批次回归：#239 #240 #241 #245 #940。
 
 纯文件断言，不启服务；行为部分由 PR 里的浏览器 before/after 证据覆盖。
 """
@@ -35,13 +35,18 @@ class SpeakerTimerAgendaTest(unittest.TestCase):
 
 
 class HostWavEndedTest(unittest.TestCase):
-    """#241：WAV 播完且 running=false 时不再判「会议进行中」。"""
+    """#940：WAV 试跑播完但服务端仍 discussing，页面不能假死。"""
 
-    def test_wav_end_overrides_stale_discussing_state(self):
+    def test_wav_end_keeps_finish_entry_and_never_claims_closed(self):
         html = text("web/host.html")
-        self.assertIn("const wavEnded = data.mode === 'wav' && !!data.wav_completed && !data.running;", html)
-        self.assertIn("liveMeeting = !!brain && brain.state !== 'closed' && !wavEnded;", html)
-        self.assertIn("if (data.mode === 'wav' && data.wav_completed && !data.running) return '本场会议已结束';", html)
+        self.assertIn("wavEnded = data.mode === 'wav' && !!data.wav_completed && !data.running;", html)
+        self.assertIn("liveMeeting = !!brain && brain.state !== 'closed';", html)
+        self.assertIn("if (data.mode === 'wav' && data.wav_completed && !data.running) return '试跑录音已播完 · 可结束并出纪要';", html)
+        self.assertNotIn("if (data.mode === 'wav' && data.wav_completed && !data.running) return '本场会议已结束';", html)
+        # 试跑播完后只藏「开始听会/打断」，不能把「结束并出纪要」一起藏掉。
+        self.assertIn("btnInterrupt.style.display = showLiveActions && !wavEnded ? '' : 'none';", html)
+        self.assertIn("startHint.textContent = '试跑录音已播完；点「结束并出纪要」收尾并生成纪要。';", html)
+        self.assertIn("setAiState('paused', '试跑播完')", html)
 
 
 class DrawerFocusAndTabRingTest(unittest.TestCase):

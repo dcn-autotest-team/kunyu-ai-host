@@ -94,6 +94,23 @@ function speechHarness() {
     };
 }
 
+function noticeHarness() {
+    const start = html.indexOf('const MAX_NOTICE=320;');
+    const end = html.indexOf('function noticeBlock', start);
+    assert.ok(start >= 0 && end > start, 'notice limit slice missing');
+    const noticeText = {
+        value: '', selectionStart: 0, selectionEnd: 0, _sel: null,
+        setSelectionRange(a, b) { this._sel = [a, b]; },
+    };
+    const context = {noticeText};
+    vm.createContext(context);
+    vm.runInContext(
+        html.slice(start, end)
+        + '\nthis.noticeLength=noticeLength;this.noticeClamp=noticeClamp;this.enforceNoticeLimit=enforceNoticeLimit;',
+        context);
+    return context;
+}
+
 test('directorSurfaceHint never dereferences a missing viewport', () => {
     const hint = surfaceHint();
     const state = viewport => ({revision: 3, stage: {online: true, stale: false, page: 'index',
@@ -159,4 +176,39 @@ test('failed stage audio clears the stage flag so stop falls back to interrupt',
     assert.deepEqual(h.calls.map(c => c.action || (c.stop ? 'stage-stop' : 'stage-say')),
         ['stage-say', 'interrupt']);
     assert.equal(h.notes.at(-1)[0], '已打断当前播报');
+});
+
+test('voice reminder counts and clamps by Unicode code points, not UTF-16 units (#918)', () => {
+    assert.doesNotMatch(html, /<textarea id="stageAudioText"[^>]*\bmaxlength\b/);
+    const h = noticeHarness();
+    assert.equal(h.noticeLength('😀'.repeat(161)), 161);
+    assert.equal(h.noticeLength('字'.repeat(320)), 320);
+    assert.equal(h.noticeLength(''), 0);
+
+    const exact = h.noticeClamp('😀'.repeat(320));
+    assert.equal(exact.trimmed, false);
+    assert.equal(exact.value, '😀'.repeat(320));
+    assert.equal(exact.value.length, 640);
+
+    const over = h.noticeClamp('😀'.repeat(321));
+    assert.equal(over.trimmed, true);
+    assert.equal(over.value, '😀'.repeat(320));
+    assert.equal([...over.value].length, 320);
+
+    const mixed = h.noticeClamp('😀中'.repeat(161));
+    assert.equal(mixed.trimmed, true);
+    assert.equal(mixed.value, '😀中'.repeat(160));
+    assert.equal([...mixed.value].length, 320);
+
+    // Editing over the limit keeps the caret inside the clamped value and never splits a pair.
+    h.noticeText.value = '😀'.repeat(320) + 'x';
+    h.noticeText.selectionStart = h.noticeText.selectionEnd = 641;
+    assert.equal(h.enforceNoticeLimit(), true);
+    assert.equal(h.noticeText.value, '😀'.repeat(320));
+    assert.deepEqual(h.noticeText._sel, [640, 640]);
+    h.noticeText.value = '字'.repeat(321);
+    h.noticeText.selectionStart = h.noticeText.selectionEnd = 10;
+    assert.equal(h.enforceNoticeLimit(), true);
+    assert.equal(h.noticeText.value, '字'.repeat(320));
+    assert.deepEqual(h.noticeText._sel, [10, 10]);
 });

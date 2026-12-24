@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import io
 import json
@@ -15,6 +16,7 @@ from contextlib import contextmanager
 from aiohttp import web
 
 from server.show_state import ShowCommandError
+from utils.logger import logger
 
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -234,18 +236,47 @@ class StageAudio:
 
     async def _send_stop(self, ws, generation):
         if ws is not self.bridge.stage_ws or ws is None or ws.closed:
-            return False
+            return {"stage_online": False, "delivered": False, "acked": False,
+                    "effect_ms": None, "error": "舞台连接已变化"}
         try:
-            reply = await self.bridge.send_command("stage_audio_stop", {"generation": generation},
-                                                   self.bridge.state.snapshot()["revision"], timeout=2)
-            return self.ack(reply, "stopped")
-        except Exception:
-            return False
+            return await self.bridge.send_command("stage_audio_stop", {"generation": generation},
+                                                  self.bridge.state.snapshot()["revision"], timeout=2)
+        except Exception as exc:  # noqa: BLE001 - 停止失败由调用方按 not_confirmed 处理
+            return {"stage_online": False, "delivered": False, "acked": False,
+                    "effect_ms": None, "error": str(exc)[:300]}
 
     @staticmethod
     def ack(reply, field):
-        return (reply.get("acked") is True and not reply.get("error")
-                and (reply.get("result") or {}).get(field) is True)
+        result = reply.get("result") if isinstance(reply, dict) else None
+        return (isinstance(reply, dict) and reply.get("acked") is True and not reply.get("error")
+                and isinstance(result, dict) and result.get(field) is True)
+
+    def _ack_summary(self, reply, field=None):
+        """Consistent audit ack shape; missing fields fail closed, never claim an ACK."""
+        reply = reply if isinstance(reply, dict) else {}
+        result = reply.get("result") if isinstance(reply.get("result"), dict) else {}
+        online = reply.get("stage_online")
+        if online is None:
+            try:
+                online = self.bridge.online()
+            except Exception:  # noqa: BLE001 - 假桥/已关闭桥按离线记
+                online = False
+        acked = reply.get("acked") is True
+        summary = {
+            "stage_online": bool(online),
+            "delivered": bool(reply.get("delivered", acked)),
+            "acked": acked,
+            "effect_ms": reply.get("effect_ms"),
+            "error": reply.get("error"),
+        }
+        if field is not None:
+            summary[field] = result.get(field) is True
+        return summary
+
+    @staticmethod
+    def _note(detail, **values):
+        if detail is not None:
+            detail.update(values)
 
     def _fence(self, state):
         """Track an in-flight cue, not the slide number. No host import or I/O."""
@@ -301,7 +332,7 @@ class StageAudio:
             else:
                 self.timer = asyncio.get_running_loop().call_later(.5, self.watch, generation)
 
-    async def play(self, lease, revision, produce, *, request_id=None):
+    async def play(self, lease, revision, produce, *, request_id=None, detail=None):
         admitted = self.validate(lease, revision)
         # At most one file read / TTS request, even if repeatedly interrupted.
         if self.busy or self.clip:
@@ -310,10 +341,12 @@ class StageAudio:
         self.busy = True
         generation = self.abort()
         self.request_id = request_id
+        self._note(detail, generation=generation)
         self.ws, self.lease = self.bridge.stage_ws, lease
         self.deadline = time.monotonic() + 40
         self.watch(generation)
         started = False
+        prepared = False
         try:
             try:
                 self.producer = asyncio.create_task(produce())
@@ -331,6 +364,12 @@ class StageAudio:
             # reminders; the typed text is forwarded so the stage can show the
             # matching caption while the clip plays.
             raw, caption, *profiles = produced if isinstance(produced, tuple) else (produced, None)
+            if detail is not None:
+                detail["kind"] = "text" if isinstance(caption, str) else "wav"
+                if isinstance(caption, str):
+                    detail["text"] = caption[:MAX_TEXT]
+                if isinstance(raw, (bytes, bytearray)):
+                    detail["bytes"] = len(raw)
             if not self.valid(generation):
                 raise error("提醒已取消，未播出。", 409, "cancelled")
             self.validate(lease, revision, fence=fence)
@@ -338,6 +377,8 @@ class StageAudio:
                 raise error("音频超过 4 MiB 或为空。", 400, "invalid")
             duration = wav_seconds(raw)
             clip_id = secrets.token_hex(16)
+            self._note(detail, bytes=len(raw), duration_sec=round(duration, 3),
+                       sha256=hashlib.sha256(raw).hexdigest(), clip_id=clip_id)
             self._clip_fence = fence
             self._clip_profile = profiles[0] if profiles else None
             self.clip = (clip_id, raw)
@@ -358,10 +399,13 @@ class StageAudio:
                     and deck.get("rundown_id") and deck.get("cue_id")):
                 # The browser downloads and prepares silently. Order the final
                 # permission and any stop on the very same primary socket.
+                self._note(detail, stage_action="stage_audio_prepare")
                 started_wait = time.monotonic()
                 ready = await self.bridge.send_command("stage_audio_prepare", args, revision, timeout=timeout)
+                self._note(detail, ack=self._ack_summary(ready, "ready"))
                 if not self.valid(generation) or not self.ack(ready, "ready"):
                     raise error(ready.get("error") or "本条提醒已失效，未播出。", 409, "cancelled")
+                prepared = True
                 revision = self.validate(lease, revision, fence=fence)["revision"]
                 timeout -= time.monotonic() - started_wait
                 if timeout <= 0:
@@ -370,7 +414,12 @@ class StageAudio:
                 if self.timer:
                     self.timer.cancel()
                 self.timer = asyncio.get_running_loop().call_later(.025, self.watch, generation, 7)
+            self._note(detail, stage_action=action)
             response = await self.bridge.send_command(action, args, revision, timeout=timeout)
+            summary = self._ack_summary(response, "started")
+            if prepared:
+                summary["ready"] = True
+            self._note(detail, ack=summary)
             if not self.valid(generation):
                 raise error("提醒已被停止。", 409, "cancelled")
             if not self.ack(response, "started"):
@@ -385,7 +434,7 @@ class StageAudio:
             if generation == self.generation and not started:
                 self.revoke()
 
-    async def stop(self, lease, revision, *, request_id=""):
+    async def stop(self, lease, revision, *, request_id="", detail=None):
         self.validate(lease, revision, play=False)
         if (request_id.startswith("notice:") and self.ws is not None
                 and self.request_id != request_id):
@@ -394,11 +443,48 @@ class StageAudio:
             raise error("本条提醒已撤销，另一条提醒未停止。", 409, "busy")
         if self._preset and not self._preset[1].done():
             self.discard_preset()
+        active_clip = self.clip[0] if self.clip else None
         ws = self.bridge.stage_ws
         generation = self.abort()
-        if not await self._send_stop(ws, generation):
+        self._note(detail, clip_id=active_clip, generation=generation)
+        reply = await self._send_stop(ws, generation)
+        self._note(detail, ack=self._ack_summary(reply, "stopped"))
+        if not self.ack(reply, "stopped"):
             raise error("大屏未确认停止，请查看现场。", 409, "not_confirmed")
         return {"stopped": True}
+
+    def record_audit(self, action, *, actor="anonymous", command_id="", lease_id="",
+                     status="ok", detail=None, error=None):
+        """Append one operator-visible audit record without altering playback."""
+        state = getattr(self.bridge, "state", None)
+        audit = getattr(state, "_audit", None)
+        if not callable(audit):
+            return
+        detail = detail if isinstance(detail, dict) else {}
+        args = {key: detail[key] for key in
+                ("kind", "text", "bytes", "duration_sec", "sha256", "clip_id",
+                 "generation", "stage_action") if key in detail}
+        record = {
+            "command_id": str(command_id or "")[:64],
+            "actor": str(actor or "anonymous").strip()[:80] or "anonymous",
+            "action": action,
+            "args": args,
+            "lease_id": str(lease_id or "")[:128] or None,
+            "status": status,
+            "duplicate": False,
+        }
+        ack = detail.get("ack")
+        if ack is not None:
+            record["ack"] = ack
+        if status == "ok":
+            record["degraded"] = False
+        if error is not None:
+            record["code"] = error.code
+            record["message"] = str(error.message)[:300]
+        try:
+            audit(record)
+        except Exception:  # noqa: BLE001 - 审计失败不能影响播出/停止响应
+            logger.warning("[SHOW] stage audio audit append failed", exc_info=True)
 
     async def cleanup(self, app):
         self.rotate()
@@ -485,12 +571,23 @@ def setup(app, bridge, authorized):
             return web.json_response({"code": "unauthorized", "message": "invalid control token"}, status=401, headers=NO_STORE)
         h = request.headers
         lease = h.get("X-Show-Lease", "")
+        stopping = request.path.endswith("/stop")
+        preset = request.path.endswith("/preset")
+        request_id = h.get("X-Show-Command-Id", "")
+        actor = (h.get("X-Show-Actor") or "").strip()[:80]
+        if not actor:
+            try:
+                held = lane.bridge.state.active_lease()
+            except Exception:  # noqa: BLE001 - 仅在审计里回退到当前租约操作员
+                held = None
+            actor = str((held or {}).get("actor") or "anonymous")[:80] or "anonymous"
+        detail = {}
+        action = "stage_audio_stop" if stopping else "stage_audio_play"
         try:
             raw_rev = h.get("X-Show-Revision", "")
             revision = int(raw_rev) if raw_rev.isascii() and raw_rev.isdecimal() and len(raw_rev) <= 18 else None
-            stopping = request.path.endswith("/stop")
             lane.validate(lease, revision, play=not stopping)
-            if request.path.endswith("/preset"):
+            if preset:
                 # Not a preview API: no supplied text/voice, no WAV returned,
                 # and never consume a play ID or send any command to the stage.
                 if request.can_read_body:
@@ -502,14 +599,19 @@ def setup(app, bridge, authorized):
                     raise error(exc.message, exc.status, exc.code)
                 return web.json_response({"code": 0, "data": {"prepared": prepared is not None}},
                                          headers=NO_STORE)
-            request_id = h.get("X-Show-Command-Id", "")
             lane.once(lease, request_id, stopping=stopping)
             if stopping:
-                result = await lane.stop(lease, revision, request_id=request_id)
+                result = await lane.stop(lease, revision, request_id=request_id, detail=detail)
             else:
-                result = await lane.play(lease, revision, lambda: produce(request), request_id=request_id)
+                result = await lane.play(lease, revision, lambda: produce(request), request_id=request_id, detail=detail)
+            if not preset:
+                lane.record_audit(action, actor=actor, command_id=request_id, lease_id=lease,
+                                  status="ok", detail=detail)
             return web.json_response({"code": 0, "data": result}, headers=NO_STORE)
         except ShowCommandError as exc:
+            if not preset:
+                lane.record_audit(action, actor=actor, command_id=request_id, lease_id=lease,
+                                  status="error", detail=detail, error=exc)
             return web.json_response({"code": exc.code, "message": exc.message}, status=exc.status, headers=NO_STORE)
 
     async def fetch(request):

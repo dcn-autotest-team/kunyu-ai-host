@@ -91,6 +91,63 @@ class StaticContract(unittest.TestCase):
         self.assertNotIn("强制切换（会中断画面）", html)
         self.assertIn("avatar_id:target.id,force:false", html)
 
+    def test_voice_reminder_text_limit_uses_unicode_code_points(self):
+        """#918: 提醒框不能挂 UTF-16 maxlength，计数/截断按 Unicode 码点与后端 320 对齐。"""
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        tag = re.search(r'<textarea id="stageAudioText"[^>]*>', html)
+        self.assertIsNotNone(tag)
+        self.assertNotIn("maxlength", tag.group(0))
+        self.assertIn("function noticeLength(value){return Array.from(", html)
+        self.assertIn("noticeCount.textContent=noticeLength(noticeText.value)", html)
+        self.assertIn("enforceNoticeLimit();", html)
+
+    def test_material_text_limit_matches_backend_6000_code_points(self):
+        """#915: 屏幕资料文字不能挂 UTF-16 maxLength=2000；按 Unicode 码点对齐后端 6000 并显示计数。"""
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        self.assertNotIn("area.maxLength=2000", html)
+        self.assertNotIn("maxLength=2000", html)
+        self.assertIn("const MATERIAL_MAX_TEXT=6000;", html)
+        self.assertIn("function materialLength(value){return Array.from(", html)
+        self.assertIn("function materialClamp(value){", html)
+        self.assertIn("materialCount.textContent=len+' / '+MATERIAL_MAX_TEXT;", html)
+        self.assertIn("materialHead.append(el('strong','屏幕资料（文字）'),materialCount)", html)
+        self.assertIn("area.addEventListener('input',materialEdited);", html)
+        self.assertIn("area.addEventListener('compositionend',materialEdited);", html)
+        self.assertIn("资料超过 '+MATERIAL_MAX_TEXT+' 字，已保留前 '+MATERIAL_MAX_TEXT+' 字", html)
+        # 前端上限与后端 MAX_GRAPHIC_TEXT 保持同一口径。
+        state = (REPO_ROOT / "server/show_state.py").read_text(encoding="utf-8")
+        self.assertRegex(state, r"(?m)^MAX_GRAPHIC_TEXT\s*=\s*6000\s*$")
+    def test_speech_text_limit_uses_code_points_and_4000_contract(self):
+        """#914: 播报台词与节目单/后端 4000 字对齐，移除 UTF-16 maxlength，计数/截断按码点。"""
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        tag = re.search(r'<textarea id="speech"[^>]*>', html)
+        self.assertIsNotNone(tag)
+        self.assertNotIn("maxlength", tag.group(0))
+        for marker in ('id="speechCount"', "const SPEECH_MAX=4000;",
+                       "function speechLength(value){return Array.from(",
+                       "function speechClamp(value)", "function syncSpeechLimit(enforce=false)",
+                       "syncSpeechLimit(true);persistEditor();", "播报台词最多 4000 字"):
+            self.assertIn(marker, html)
+        core = (WEB / "assets/js/kickoff-core.js").read_text(encoding="utf-8")
+        self.assertIn("[...value].length > max", core)
+        director = (REPO_ROOT / "host/minutes/director.py").read_text(encoding="utf-8")
+        self.assertNotIn("utf-16-le", director)
+        self.assertIn("len(value) > limit", director)
+        assist = (REPO_ROOT / "server/copy_assist.py").read_text(encoding="utf-8")
+        self.assertIn('{"copy": 160, "speech": 4000}', assist)
+        inline_ai = (WEB / "assets/js/director-inline-ai.js").read_text(encoding="utf-8")
+        self.assertNotIn("Math.min(field.maxLength, 400)", inline_ai)
+        self.assertIn("[...txt].length > limit", inline_ai)
+        guide = (WEB / "assets/js/director-guide.js").read_text(encoding="utf-8")
+        self.assertIn("[...txt].length>4000", guide)
+        self.assertIn("const NEXT_TEXT_MAX=4000;", guide)
+        self.assertNotIn('id="guideNextInput" rows="5" maxlength', guide)
+        agenda_desk = (WEB / "assets/js/meeting-agenda-desk.js").read_text(encoding="utf-8")
+        self.assertIn('<textarea data-v="content" rows="4"></textarea>', agenda_desk)
+        kickoff_app = (WEB / "assets/js/kickoff-app.js").read_text(encoding="utf-8")
+        self.assertIn("const fieldLimits = {title:120", kickoff_app)
+        self.assertIn("if (k !== 'content' && k !== 'backup')", kickoff_app)
+
     def test_speak_fallback_requires_live_meeting_not_asr_running(self):
         html = (WEB / "console-next.html").read_text(encoding="utf-8")
         # 舞台页没声明会话时不能无条件退回 /api/host/speak：会议没开时
@@ -1150,6 +1207,131 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "graphic cleared")
         self.assertEqual(self.errors, [])
 
+    async def test_material_text_accepts_2500_and_6000_code_points_without_truncation(self):
+        """#915: 2500 字全文保留可预览/上屏；6000 码点可输入，6001 一致限制并提示；emoji 不拆代理对。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-tab="materials"]').click()
+        box = self.page.locator(".text-card").first
+        await box.wait_for()
+        ta = box.locator("textarea")
+        count = box.locator("#materialCount")
+        hint = box.locator("#materialLimitHint")
+        self.assertIsNone(await ta.get_attribute("maxlength"))
+        self.assertTrue(await count.is_visible())
+        initial = await ta.input_value()
+        await expect(count).to_have_text("%d / 6000" % len([*initial]))
+        self.assertFalse(await hint.is_visible())
+
+        # 1) 真实键盘粘贴 2500 字（原实现被 maxLength=2000 静默截断）。
+        t2500 = "长" * 2498 + "尾A"
+        await ta.click()
+        await self.page.keyboard.press("Control+a")
+        await self.page.keyboard.insert_text(t2500)
+        await expect(ta).to_have_value(t2500)
+        await expect(count).to_have_text("2500 / 6000")
+        self.assertFalse(await hint.is_visible())
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == t2500,
+                              "2500 material preview")
+        await self.wait_text(".text-card > small:last-child", "已在资料预览")
+        await box.locator("button", has_text="资料上屏").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("text") == t2500,
+                              "2500 material program")
+        await box.locator("button", has_text="撤下资料").click()
+        await self.wait_state(lambda s: s["graphic"].get("program") is None,
+                              "2500 material cleared")
+
+        # 2) 6000 字正好到后端上限：全文保留、无截断提示、可预览。
+        t6000 = "文" * 5998 + "尾B"
+        await ta.fill(t6000)
+        await expect(ta).to_have_value(t6000)
+        await expect(count).to_have_text("6000 / 6000")
+        self.assertFalse(await hint.is_visible())
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == t6000,
+                              "6000 material preview")
+
+        # 3) 6001 字：一致限制到 6000 码点并明确提示，不静默截断。
+        await ta.fill("文" * 6000 + "X")
+        await expect(ta).to_have_value("文" * 6000)
+        await expect(count).to_have_text("6000 / 6000")
+        await expect(hint).to_be_visible()
+        self.assertIn("超过 6000 字", await hint.inner_text())
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == "文" * 6000,
+                              "6001 clamped preview")
+
+        # 4) 中文/emoji 按码点计数：1500 emoji（3000 UTF-16）完整保留；6001 emoji 截到 6000 不拆代理对。
+        emoji1500 = "😀" * 1499 + "尾"
+        await ta.fill(emoji1500)
+        await expect(ta).to_have_value(emoji1500)
+        await expect(count).to_have_text("1500 / 6000")
+        self.assertTrue(await ta.evaluate("e => e.value.isWellFormed()"))
+        self.assertFalse(await hint.is_visible())
+        await ta.fill("😀" * 6000 + "X")
+        await expect(ta).to_have_value("😀" * 6000)
+        await expect(count).to_have_text("6000 / 6000")
+        await expect(hint).to_be_visible()
+        self.assertTrue(await ta.evaluate("e => e.value.isWellFormed()"))
+        self.assertEqual(await ta.evaluate("e => e.value.length"), 12000)
+
+        # 5) 回到 2500 字清除超限提示；空文本仍不可预览。
+        await ta.fill(t2500)
+        await expect(count).to_have_text("2500 / 6000")
+        self.assertFalse(await hint.is_visible())
+        await ta.fill("")
+        await self.wait_text(".text-card > small:last-child", "先填写资料文字")
+        await expect(count).to_have_text("0 / 6000")
+        self.assertTrue(await box.locator("button", has_text="送入资料预览").is_disabled())
+        self.assertEqual(self.errors, [])
+
+    async def test_meeting_reset_does_not_leak_material_preview_to_next_session(self):
+        """#936：上一场收尾后新 session 资料面板不能自动带入旧文本/可一键上屏。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-tab="materials"]').click()
+        box = self.page.locator(".text-card").first
+        await box.wait_for()
+        old_text = "【QA-A-资料】上一场资料"
+        await box.locator("textarea").fill(old_text)
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == old_text,
+                              "old material preview")
+        await box.locator("button", has_text="资料上屏").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("text") == old_text,
+                              "old material taken")
+        await box.locator("button", has_text="撤下资料").click()
+        await self.wait_state(lambda s: s["graphic"].get("program") is None, "old material cleared")
+
+        # 会议结束清场：图形层 preview 一并清掉，随后新 session 重新打开编导台。
+        await self.page.evaluate("KunyuRehearsal.release()")
+        await self.wait_text("#rbLease", "未接管")
+        self.assertTrue(self.show_state.reset_after_meeting())
+        await self.wait_state(lambda s: s["graphic"].get("preview") is None, "preview reset")
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-tab="materials"]').click()
+        box = self.page.locator(".text-card").first
+        await box.wait_for()
+        await self.wait_text(".text-card > small:last-child", "请先送入资料预览")
+        self.assertNotIn("QA-A-资料", await box.locator("textarea").input_value())
+        self.assertNotIn("QA-A-资料", await self.page.locator("body").inner_text())
+        take = box.locator("button", has_text="资料上屏")
+        self.assertTrue(await take.is_disabled())
+        # 新 session 自己的资料预览/上屏仍正常。
+        await box.locator("textarea").fill("【QA-B-资料】新一场资料")
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == "【QA-B-资料】新一场资料",
+                              "new material preview")
+        await self.wait_text(".text-card > small:last-child", "已在资料预览")
+        await take.click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("text") == "【QA-B-资料】新一场资料",
+                              "new material taken")
+        self.assertEqual(self.errors, [])
+
     async def test_long_table_material_pages_all_rows(self):
         """长表格资料：预览/上屏带来一致的 pages/page_rows，编导台可翻完全部页。"""
         await self.start_stage()
@@ -1584,6 +1766,104 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 全程没有借数字人会话播报，也没有清空/切换节目画面。
         self.assertEqual(self.avatar.spoken, [])
         self.assertFalse(any(c["action"] == "say_text" for c in self.commands))
+        self.assertEqual(self.errors, [])
+
+    async def test_voice_reminder_text_counts_unicode_code_points(self):
+        """#918: 320 字按 Unicode 码点计数/截断；emoji 不再按 UTF-16 双倍计数。"""
+        import io
+        import wave
+        from unittest.mock import AsyncMock, patch
+
+        from server import programme_routes
+
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "none"))
+            w.writeframes(b"\x05\x01" * 800)
+        wav_bytes = out.getvalue()
+
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator("#stageAudioNotice").click()
+        dialog = self.page.locator("#stageAudioDialog")
+        await dialog.wait_for(state="visible")
+        ta = self.page.locator("#stageAudioText")
+        count = self.page.locator("#stageAudioCount")
+        self.assertIsNone(await ta.get_attribute("maxlength"))
+
+        async def snapshot():
+            return await ta.evaluate("""t => {
+              let well = null; try { well = t.value.isWellFormed(); } catch (_) {}
+              return {len: t.value.length, cp: [...t.value].length, well};
+            }""")
+
+        # 161 个 emoji 必须完整保留并显示 161 / 320（旧实现会截成 160 个、显示 320 / 320）。
+        await ta.click()
+        await self.page.keyboard.press("Control+a")
+        await self.page.keyboard.insert_text("😀" * 161)
+        await expect(ta).to_have_value("😀" * 161)
+        await expect(count).to_have_text("161 / 320")
+        self.assertEqual((await snapshot())["cp"], 161)
+        await expect(self.page.locator("#stageAudioSend")).to_be_enabled()
+
+        # 320 个 emoji 可发送；后端 320 码点上限接受，舞台字幕拿到完整原文。
+        with patch.object(programme_routes, "_synth_wav",
+                          new=AsyncMock(return_value=(wav_bytes, "a.wav", "audio/wav"))):
+            await ta.fill("😀" * 320)
+            await expect(ta).to_have_value("😀" * 320)
+            await expect(count).to_have_text("320 / 320")
+            await self.page.locator("#stageAudioSend").click()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 8
+            while not any(c["action"] == "stage_audio_play" for c in self.commands):
+                if loop.time() > deadline:
+                    self.fail("320 个 emoji 提醒没有下发 stage_audio_play；status=%r"
+                              % (await self.page.locator("#stageAudioStatus").inner_text()))
+                await asyncio.sleep(0.05)
+            await self.wait_text("#stageAudioStatus", "大屏已开始播音")
+            play = next(c for c in self.commands if c["action"] == "stage_audio_play")
+            self.assertEqual(play["args"].get("text"), "😀" * 320)
+        await self.page.locator("#stageAudioStop").click()
+        deadline = loop.time() + 8
+        while not any(c["action"] == "stage_audio_stop" for c in self.commands):
+            if loop.time() > deadline:
+                self.fail("停止提醒没有下发 stage_audio_stop；status=%r"
+                          % (await self.page.locator("#stageAudioStatus").inner_text()))
+            await asyncio.sleep(0.05)
+        await self.wait_text("#stageAudioStatus", "已停止语音提醒")
+
+        # 321 个 emoji 被一致限制在 320 码点，且不拆开代理对。
+        await ta.fill("😀" * 321)
+        await expect(ta).to_have_value("😀" * 320)
+        await expect(count).to_have_text("320 / 320")
+        snap = await snapshot()
+        self.assertEqual((snap["cp"], snap["len"], snap["well"]), (320, 640, True))
+        await ta.click()
+        await self.page.keyboard.press("Control+End")
+        await self.page.keyboard.insert_text("😀")
+        await expect(ta).to_have_value("😀" * 320)
+        await expect(count).to_have_text("320 / 320")
+
+        # 纯中文 320 / 321 与旧行为一致。
+        await ta.fill("字" * 320)
+        await expect(ta).to_have_value("字" * 320)
+        await expect(count).to_have_text("320 / 320")
+        await ta.click()
+        await self.page.keyboard.press("Control+End")
+        await self.page.keyboard.insert_text("多")
+        await expect(ta).to_have_value("字" * 320)
+        await expect(count).to_have_text("320 / 320")
+
+        # 混合 emoji/中文：320 码点（480 UTF-16 单元）可用；322 码点安全截到 320。
+        await ta.fill("😀中" * 160)
+        await expect(ta).to_have_value("😀中" * 160)
+        await expect(count).to_have_text("320 / 320")
+        await ta.fill("😀中" * 161)
+        await expect(ta).to_have_value("😀中" * 160)
+        await expect(count).to_have_text("320 / 320")
+        snap = await snapshot()
+        self.assertEqual((snap["cp"], snap["len"], snap["well"]), (320, 480, True))
         self.assertEqual(self.errors, [])
 
     async def test_voice_reminder_quick_wav_cancels_warming_without_409(self):

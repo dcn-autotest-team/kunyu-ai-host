@@ -91,6 +91,77 @@ class StatusFieldsTest(unittest.TestCase):
         self.assertFalse(data["render_audio_only"])
         self.assertIsNone(data["render_error"])
 
+    def test_start_error_without_brain_is_not_labeled_llm_error(self):
+        # #934: brain 尚未建立时的通用启动错误不能被冒名成「问答异常」。
+        from host import runner as runner_mod
+        r = runner_mod.HostRunner()
+        r.brain = None
+        r.asr = None
+        r.error = "local ASR unreachable: [Errno 111] Connection refused"
+        with mock.patch("tts.status.last_error", return_value=None):
+            data = r.status()
+        self.assertIsNone(data["llm_error"])
+        self.assertIsNone(data["asr_error"])
+        self.assertEqual(data["error"], r.error)
+
+    def test_asr_unreachable_start_failure_sets_classified_status(self):
+        # #934: ASR 全部不可达时抛分类异常、asr_error 反映故障、llm_error 保持空。
+        from host import runner as runner_mod
+        from host.asr_errors import ASR_UNAVAILABLE_MESSAGE, ASRUnavailableError
+
+        detail = "local ASR unreachable: [Errno 111] Connection refused"
+
+        class BadASR:
+            connected = False
+            error = detail
+
+            def __init__(self, **kwargs):
+                self.on_error = kwargs.get("on_error")
+
+            def start(self):
+                pass
+
+            def finish(self):
+                pass
+
+            def close(self):
+                pass
+
+        r = runner_mod.HostRunner()
+        r._session_exists = lambda sid: True
+        sleeps = []
+        env = {"HOST_MINUTES_DISABLED": "1", "KB_ENABLED": "0",
+               "HOST_STATE_RESUME": "0", "HOST_FLOOR_V2": "0"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(runner_mod, "_asr_class", return_value=BadASR), \
+                mock.patch.object(runner_mod.time, "sleep", side_effect=sleeps.append):
+            with self.assertRaises(ASRUnavailableError) as ctx:
+                r.start("sid-asr", [{"title": "A", "minutes": 1}], "mic", capture="browser")
+            status = r.status()
+        exc = ctx.exception
+        self.assertEqual(exc.code, "asr_unavailable")
+        self.assertEqual(exc.detail, detail)
+        self.assertEqual(str(exc), ASR_UNAVAILABLE_MESSAGE)
+        self.assertIn("听会服务（ASR）暂不可用", str(exc))
+        self.assertIn("仅播放", str(exc))
+        self.assertEqual(sleeps, [], "开局 ASR 未连上时不应等 1s 收尾")
+        self.assertFalse(status["running"])
+        self.assertFalse(status["asr_connected"])
+        self.assertEqual(status["asr_error"], ASR_UNAVAILABLE_MESSAGE)
+        self.assertEqual(status["error"], detail)
+        self.assertIsNone(status["llm_error"])
+        self.assertIsNone(status["source_error"])
+
+    def test_explicit_stop_clears_asr_start_error(self):
+        from host import runner as runner_mod
+        from host.asr_errors import ASR_UNAVAILABLE_MESSAGE
+
+        r = runner_mod.HostRunner()
+        r.asr_error = ASR_UNAVAILABLE_MESSAGE
+        with mock.patch("tts.status.last_error", return_value=None):
+            stopped = r.stop()
+        self.assertIsNone(stopped["asr_error"])
+
     def test_shared_status_mark_error_then_ok(self):
         from tts import status as tts_status
         tts_status.mark_error("x")
@@ -266,6 +337,8 @@ NORMAL = {
 TTS_ERR = dict(NORMAL, brain={"state": "discussing"},
                tts_error="主语音与兜底全部失败，未播出音频")
 AUDIO_ONLY = dict(NORMAL, brain={"state": "discussing"}, render_audio_only=True)
+ASR_ERR = dict(NORMAL, asr_error="听会服务（ASR）暂不可用，可先用「仅播放」开会，或检查 ASR 服务后重试。")
+START_ERR_NO_BRAIN = dict(NORMAL, error="local ASR unreachable: [Errno 111] Connection refused")
 
 
 class AbnormalBannerTest(unittest.TestCase):
@@ -290,11 +363,14 @@ class AbnormalBannerTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def _open(self, payload):
+    def _open(self, payload, connect=False):
         ctx = self.browser.new_context()
         page = ctx.new_page()
         page.route("**/api/host/status", _status_route(payload))
         page.goto(self.base_url + "/host.html", wait_until="load", timeout=20000)
+        if connect:
+            # 模拟已点「连接画面」的页面：失败后服务端 brain 为空，但本页仍持有会话。
+            page.evaluate("setSession('sid-test')")
         page.evaluate("refreshStatus()")
         page.wait_for_timeout(600)
         return ctx, page
@@ -324,6 +400,26 @@ class AbnormalBannerTest(unittest.TestCase):
             banner.wait_for(state="visible", timeout=5000)
             text = banner.inner_text()
             self.assertIn("人物画面降级", text)
+        finally:
+            ctx.close()
+
+    def test_banner_asr_error_uses_listening_category(self):
+        # #934: ASR 不可用应标成「听会降级」，不能标成「问答异常」。
+        ctx, page = self._open(ASR_ERR, connect=True)
+        try:
+            banner = page.locator("#abnormalBanner")
+            banner.wait_for(state="visible", timeout=5000)
+            text = banner.inner_text()
+            self.assertIn("听会降级", text)
+            self.assertIn("听会服务（ASR）暂不可用", text)
+            self.assertNotIn("问答异常", text)
+        finally:
+            ctx.close()
+
+    def test_banner_ignores_generic_start_error_without_brain(self):
+        ctx, page = self._open(START_ERR_NO_BRAIN, connect=True)
+        try:
+            self.assertFalse(page.locator("#abnormalBanner").is_visible())
         finally:
             ctx.close()
 

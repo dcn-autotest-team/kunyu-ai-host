@@ -39,13 +39,20 @@
     const id = String(value || '');
     return /^[A-Za-z0-9._:-]{1,64}$/.test(id) && id.replace(/\./g, '') !== '';
   };
-  /* 本场会名只做本机显示记忆，不写服务端节目单：服务端摘要把整份 plan 都算进去，
-     多一个字段会让同一个 rundown 的“带编号交接”对不上，也会把显示元数据当成演出意图。
+  /* 本场会名：本机键保留给同机离线/换 rundown 的隔离显示；同时作为可选的
+     record 顶层 title 随 PUT 持久化（不放进 plan，避免改变节目单摘要和 plan_sha256）。
+     服务端列表据此显示会议名称；服务端记录仍以最后保存的标题为准。
      只接受可打印文本，最长 48 字，与页面输入框一致。 */
   const cleanTitle = value => String(value == null ? '' : value)
     .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
   const storedTitle = id => {
     try { return localStorage.getItem(TITLES + id) || ''; } catch { return null; }
+  };
+  const mirrorTitle = id => {
+    try {
+      const known = mirror(id);
+      return cleanTitle(known && typeof known.title === 'string' ? known.title : '');
+    } catch { return ''; }
   };
   const titleFor = id => {
     if (!validId(id)) return '';
@@ -59,11 +66,15 @@
         sessionStorage.removeItem(TITLE_WRITE_FALLBACK + id);
       }
     } catch { /* missing or unusable fallback */ }
-    return cleanTitle(persistent);
+    // A record restored from the server (fresh browser / another machine) carries its
+    // title in this tab's mirror; use it when local storage has no title.
+    return cleanTitle(persistent) || mirrorTitle(id);
   };
   const setTitle = (id, value) => {
     if (!validId(id)) return false;
     const title = cleanTitle(value), previous = storedTitle(id);
+    const known = mirror(id);
+    if (known) setMirror(id, {...known, title});
     try {
       if (title) localStorage.setItem(TITLES + id, title);
       else localStorage.removeItem(TITLES + id);
@@ -213,7 +224,7 @@
     if (!allowed() || !record?.presenter || record.rundown_id !== id || record.meeting_key !== '' ||
         !Number.isSafeInteger(record.version) || record.version < 1 || stable(record.plan) !== stable(plan)) return false;
     setMirror(id, { version: record.version, meeting_key: '', updated_at: String(record.updated_at || ''),
-      presenter: record.presenter, host: record.host || null });
+      title: cleanTitle(record.title || ''), presenter: record.presenter, host: record.host || null });
     return !!presenterFor(id);
   }
   async function verifyHost(id, plan) {
@@ -226,29 +237,33 @@
         stable(record.plan) !== stable(plan)) return null;
     return record.host;
   }
-  // Only a genuinely new, unbound rundown can acquire the default voice.
+  // Only a genuinely new, unbound rundown can acquire the default host pair.
   // Programme settings, imported/old plans and explicit choices remain authoritative.
-  const TAI_VOICE = 'zh_meet_f01';
+  // An empty programme voice resolves to the server's effective default
+  // (/api/programme.default_voice); never hardcode a different voice that
+  // rundown-start would reject as host_changed before the first meeting.
   const freshTai = id => {
     const current=validId(id)&&mirror(id);
     return !!(current?.newTai&&current.version===0&&current.meeting_key===''&&
       current.presenter==='a924-glide-b'&&!current.host);
   };
-  let taiVoiceProbe=null;
-  function checkDefaultTaiVoice(){
-    if(taiVoiceProbe)return taiVoiceProbe;
-    if(typeof AbortSignal.timeout!=='function')return Promise.resolve(false);
+  let defaultTaiVoiceProbe=null;
+  function defaultTaiVoice(){
+    if(defaultTaiVoiceProbe)return defaultTaiVoiceProbe;
+    if(typeof AbortSignal.timeout!=='function')return Promise.resolve('');
     const signal=AbortSignal.timeout(1250);
     const read=async path=>{
       const resp=await fetch('api/'+path,{cache:'no-store',redirect:'error',signal});
       const json=resp.ok&&await resp.json();
       return json?.code===0?json.data:null;
     };
-    taiVoiceProbe=Promise.all([read('programme'),read('host/voices')]).then(([active,catalogue])=>
-      !!(active&&typeof active.voice==='string'&&!active.voice.trim()&&
-        Array.isArray(catalogue?.voices)&&catalogue.voices.includes(TAI_VOICE))
-    ).catch(()=>false).finally(()=>{taiVoiceProbe=null});
-    return taiVoiceProbe;
+    defaultTaiVoiceProbe=Promise.all([read('programme'),read('host/voices')]).then(([active,catalogue])=>{
+      if(!active||typeof active.voice!=='string'||active.voice.trim())return '';
+      const voice=String(active.default_voice||catalogue?.default||'').trim();
+      const voices=Array.isArray(catalogue?.voices)?catalogue.voices:[];
+      return voice&&voices.includes(voice)?voice:'';
+    }).catch(()=>'').finally(()=>{defaultTaiVoiceProbe=null});
+    return defaultTaiVoiceProbe;
   }
   function seedPresenter(id) {
     if (validId(id) && !mirror(id)) {
@@ -335,6 +350,7 @@
         version: Number.isSafeInteger(record.version) ? record.version : 0,
         meeting_key: String(record.meeting_key || ''),
         updated_at: String(record.updated_at || ''),
+        title: cleanTitle(record.title || ''),
         presenter: asPresenter(record.presenter), host:record.host || null,
       });
       remember(rundownId);
@@ -377,6 +393,7 @@
         version: Number.isSafeInteger(record.version) ? record.version : 0,
         meeting_key: String(record.meeting_key || ''),
         updated_at: String(record.updated_at || ''),
+        title: cleanTitle(record.title || ''),
         presenter: asPresenter(record.presenter), host: record.host || null,
       });
       remember(id);
@@ -396,6 +413,7 @@
         version: Number.isSafeInteger(record.version) ? record.version : 0,
         meeting_key: String(record.meeting_key || ''),
         updated_at: String(record.updated_at || ''),
+        title: cleanTitle(record.title || ''),
         presenter: asPresenter(record.presenter), host: record.host || null,
       });
     } else {
@@ -470,10 +488,12 @@
         return;
       }
       // 真采纳了才对齐镜像；版本号以服务端为准。
+      const localTitle = titleFor(id);
       setMirror(id, {
         version: Number.isSafeInteger(record.version) ? record.version : version,
         meeting_key: String(record.meeting_key || key),
         updated_at: String(record.updated_at || ''),
+        title: cleanTitle(record.title || localTitle),
         presenter: asPresenter(record.presenter), host:record.host || null,
       });
     }).catch(() => {
@@ -510,7 +530,7 @@
       const rec = await peek(id);
       if (rec && (rec.meeting_key !== '' || stable(rec.plan) !== stable(plan))) throw Error('请先载入本场最新节目单。');
       if (state.pending || state.running || state.blocked || mirror(id)) throw Error('节目单有更新，请重试。');
-      setMirror(id, {version:rec?.version || 0, meeting_key:'', presenter:rec?.presenter || '', host:rec?.host || null});
+      setMirror(id, {version:rec?.version || 0, meeting_key:'', title:cleanTitle(rec?.title || titleFor(id)), presenter:rec?.presenter || '', host:rec?.host || null});
     }
     if (mirror(id)?.meeting_key !== '') throw Error('已进入正式会议，不能修改彩排主持人。');
     state.pending = {meetingKey:'', plan, host};
@@ -545,19 +565,21 @@
     let host = draft && (selectedHost || (observed?.version>0?observed.host:hostFor(id)));
     if (draft && !host && version===0 && !Number.isSafeInteger(retryVersion) && freshTai(id) &&
         !window.KunyuRehearsal?.state?.meeting?.running) {
-      const supported=await checkDefaultTaiVoice();
+      const voice=await defaultTaiVoice();
       // A slow result cannot override a concurrent selection, handoff or restore.
-      if(supported&&freshTai(id)&&!state.pending?.host&&!state.pending?.meetingKey&&
+      if(voice&&freshTai(id)&&!state.pending?.host&&!state.pending?.meetingKey&&
           !state.blocked&&!window.KunyuRehearsal?.state?.meeting?.running)
-        host={avatar_id:'a924-glide-b',voice:TAI_VOICE};
+        host={avatar_id:'a924-glide-b',voice};
     }
     const choice = draft && (host ? presenterOf(host) :
       observed?.version>0?observed.presenter:presenterFor(id));
     if (choice) plan = {...plan, stage_presenter:choice};
     if (host) plan = {...plan, stage_host:host};
+    const titleForSend = titleFor(id);
     try {
       const result = await call('PUT', {
         rundown_id: id, meeting_key: String(meetingKey || ''), actor: actor(), version, plan,
+        title: titleForSend,
       }, '', true, observed?6250:0);
       if (host && (!Number.isSafeInteger(result.version) || result.version < 1))
         throw Error('未收到本场主持人的保存确认。');
@@ -565,6 +587,7 @@
         version: Number.isSafeInteger(result.version) ? result.version : version + 1,
         meeting_key: String(meetingKey || ''),
         updated_at: String(result.updated_at || ''),
+        title: titleForSend,
         // An older response must not reset a newer local choice queued during PUT.
         presenter: observed ? choice||'' : host ? choice : !meetingKey ? presenterFor(id) : '',
         host: host || null,

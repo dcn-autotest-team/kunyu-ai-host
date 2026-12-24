@@ -23,7 +23,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from host import brain, runner
 from host.audio_capture import SilentSource
 from host.minutes import director as db
-from server import meeting_routes, rehearsal_plan, rundown_start as api, show_routes as show
+from server import meeting_routes, programme_routes, rehearsal_plan, rundown_start as api, show_routes as show
 from server import show_audio
 from server import frame_source
 from server.meeting_registry import MeetingRegistry
@@ -581,6 +581,22 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.check())["reason"], reason)
         self.assert_idle()
 
+    async def test_default_voice_pair_matches_fresh_session_but_explicit_choice_still_refuses(self):
+        # #921: a fresh programme has no saved voice and follows config REF_FILE=m01.
+        # The default pair must pass, while an explicit different voice remains blocked.
+        self.session.opt.REF_FILE = self.session.opt.programme_voice = "zh_meet_m01"
+        self.plan["stage_host"]["voice"] = "zh_meet_m01"
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        d = await self.check()
+        self.assertTrue(d["ready"], d)
+        self.assertEqual((await self.ticket())[0]["plan_version"], 2)
+        self.plan["stage_host"]["voice"] = "zh_meet_f01"
+        await self.save(2)
+        self.params.update(plan_version="3", plan_sha256=digest(self.plan))
+        self.assertEqual((await self.check())["reason"], "host_changed")
+        self.assert_idle()
+
     async def test_matching_host_voice_permits_opening_but_late_override_blocks_dispatch(self):
         with patch.dict(os.environ, HOST_TTS_VOICE="zh_meet_f01"), patch.object(brain, "TTS_VOICE", "zh_meet_f01"):
             post, _ = await self.ticket()
@@ -623,16 +639,56 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
     async def test_catalogue_unavailable_incomplete_or_ambiguous_does_not_arm(self):
         post, h = await self.ticket()
         self.catalog_status = 503
-        self.assertEqual((await self.check())["reason"], "voice_unverified")
+        # #922：TTS 音色库 HTTP 失败是依赖故障，不误报成音色配置不对。
+        self.assertEqual((await self.check())["reason"], "voice_service_unavailable")
         self.assertEqual((await self.submit(post))[0], 409)
-        self.assertEqual((await self.check(h))["reason"], "voice_unverified")
+        self.assertEqual((await self.check(h))["reason"], "voice_service_unavailable")
         self.catalog_status = 200
-        for data in (None, {}, dict(voices=["zh_meet_f01"]), dict(voices=[], uploaded_voices=[]),
+        for data in (None, {}):
+            self.catalog = data
+            self.assertEqual((await self.check())["reason"], "voice_service_unavailable")
+        # 服务健康（200 + voices 列表）但音色目录缺失/为空/歧义时仍是音色未核验。
+        for data in (dict(voices=["zh_meet_f01"]), dict(voices=[], uploaded_voices=[]),
                      dict(voices=["zh_meet_f01"], uploaded_voices=[{}]),
                      dict(voices=["zh_meet_f01", "ZH_MEET_F01"], uploaded_voices=[]),
                      dict(voices=["zh_meet_f01"], uploaded_voices=[dict(name="zh_meet_f01")])):
             self.catalog = data
             self.assertEqual((await self.check())["reason"], "voice_unverified")
+        self.assert_idle()
+
+    @staticmethod
+    def _closed_port():
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            return sock.getsockname()[1]
+
+    async def test_tts_unreachable_reports_voice_service_unavailable_and_recovers(self):
+        # #922：真实连接拒绝（TTS 服务 down）不能报成「检查主持设置」；恢复后可正常开会。
+        original = self.app["opt"].TTS_SERVER
+        self.app["opt"].TTS_SERVER = f"http://127.0.0.1:{self._closed_port()}"
+        try:
+            d = await self.check()
+            self.assertFalse(d["ready"])
+            self.assertEqual(d["reason"], "voice_service_unavailable")
+            self.assert_idle()
+            self.app["opt"].TTS_SERVER = original
+            self.assertTrue((await self.check())["ready"])
+            await self.ticket()
+            self.assert_idle()
+        finally:
+            self.app["opt"].TTS_SERVER = original
+
+    async def test_tts_outage_between_probe_and_start_declines_without_meeting(self):
+        # 票据确认后 TTS 掉线：POST 仍拒绝、不建会议，回执写明依赖故障。
+        post, h = await self.ticket()
+
+        async def fail(_base):
+            raise programme_routes.VoiceCatalogueUnavailable("unreachable", "connection refused")
+
+        with patch.object(programme_routes, "_voice_catalogue", fail):
+            self.assertEqual((await self.submit(post))[0], 409)
+        self.assertEqual((await self.check(h))["reason"], "voice_service_unavailable")
         self.assert_idle()
 
     async def test_uploaded_name_or_description_never_grants_clearance(self):

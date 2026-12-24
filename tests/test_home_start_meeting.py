@@ -312,12 +312,30 @@ def build_app(backend):
             if q.get('list') in ('1', 'true'):
                 plans = []
                 for rid, rec in backend.plans.items():
-                    cues = (rec.get('plan') or {}).get('cues') or []
-                    plans.append({'rundown_id': rid, 'title': rec.get('title') or (cues[0].get('title') if cues else ''),
-                                  'first_cue': cues[0].get('title') if cues else '', 'cue_count': len(cues),
-                                  'updated_at': rec.get('updated_at') or ''})
+                    if str(rid).startswith('mtg-'):
+                        continue
+                    plan = rec.get('plan') if isinstance(rec.get('plan'), dict) else {}
+                    cues = plan.get('cues') or []
+                    first = cues[0].get('title') if cues and isinstance(cues[0], dict) else ''
+                    saved_title = str(rec.get('title') or '').strip()[:80]
+                    title = saved_title or first or ''
+                    portable = {key: value for key, value in plan.items()
+                                if key not in ('stage_host', 'stage_presenter')}
+                    fingerprint = json.dumps(portable, sort_keys=True, ensure_ascii=False,
+                                             separators=(',', ':'))
+                    plans.append({'rundown_id': rid, 'title': title, 'has_title': bool(saved_title),
+                                  'first_cue': first or '', 'cue_count': len(cues),
+                                  'updated_at': rec.get('updated_at') or '',
+                                  '_key': (str(rec.get('meeting_key') or ''), title, fingerprint)})
                 plans.sort(key=lambda x: x.get('updated_at') or '', reverse=True)
-                return web.json_response({'plans': plans}, headers={'Cache-Control': 'no-store'})
+                deduped, seen = [], set()
+                for item in plans:
+                    key = item.pop('_key')
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    deduped.append(item)
+                return web.json_response({'plans': deduped}, headers={'Cache-Control': 'no-store'})
             if q.get('latest') in ('1', 'true'):
                 record = max(backend.plans.values(), key=lambda r: (r.get('updated_at') or '', r['version']), default=None)
                 return web.json_response({'plan': record, 'version': record['version'] if record else 0},
@@ -332,9 +350,13 @@ def build_app(backend):
         rid = body.get('rundown_id')
         current = backend.plans.get(rid)
         version = body.get('version')
+        existing_title = str(current.get('title') or '') if current else ''
+        incoming_title = body.get('title') if 'title' in body else None
+        next_title = existing_title if incoming_title is None else str(incoming_title).strip()[:80]
         if current and version != current['version']:
             if (str(current.get('meeting_key') or '') == str(body.get('meeting_key') or '')
-                    and current.get('plan') == body.get('plan')):
+                    and current.get('plan') == body.get('plan')
+                    and existing_title == next_title):
                 return web.json_response({'version': current['version'], 'updated_at': current.get('updated_at'),
                                           'idempotent': True}, headers={'Cache-Control': 'no-store'})
             return web.json_response({'message': '节目单已被更新', 'code': 'rehearsal_plan_conflict',
@@ -348,6 +370,8 @@ def build_app(backend):
         record = {'rundown_id': rid, 'meeting_key': str(body.get('meeting_key') or ''),
                   'actor': body.get('actor') or 'director', 'version': next_version,
                   'plan': body.get('plan'), 'updated_at': stamp, 'updated_by': body.get('actor') or 'director'}
+        if next_title:
+            record['title'] = next_title
         backend.plans[rid] = record
         return web.json_response({'version': next_version, 'updated_at': stamp},
                                  headers={'Cache-Control': 'no-store'})
@@ -518,6 +542,17 @@ class StaticContract(unittest.TestCase):
         self.assertIn('assets/js/kickoff-core.js', self.index)
         self.assertIn('assets/js/meeting-session.js', self.console)
 
+    def test_mainline_resume_and_saved_plan_title_wiring(self):
+        # kickoff/agenda 主线交接后的草稿用 last-rundown 找回；已保存节目单展示服务端会名。
+        for needle in ('mainlineDraftTrail', 'readMainlinePlanRecord', "'/api/show/rehearsal-plan?rundown_id='",
+                       'has_title === true', 'localRundownTitle',
+                       'beginNewMeeting(record.plan, record.title || localRundownTitle(rundownId))'):
+            self.assertIn(needle, self.index, needle)
+        self.assertIn('markStarted', (WEB / 'assets/js/director-guide.js').read_text(encoding='utf-8'))
+        plan_client = (WEB / 'assets/js/rehearsal-plan-client.js').read_text(encoding='utf-8')
+        self.assertIn('title: titleForSend', plan_client)
+        self.assertIn("title: cleanTitle(record.title || '')", plan_client)
+
     def test_session_state_is_scoped_by_rundown_id(self):
         for needle in ('kunyu.session.workspace.v1.', 'kunyu.session.mirror.v1.',
                        'kunyu.session.workspace.v1.', 'kunyu_console_tab_control_v2',
@@ -537,7 +572,7 @@ class StaticContract(unittest.TestCase):
         self.assertIn('parsed?.session !== SESSION', lease)
 
     def test_resume_keeps_local_output_and_simple_desk_has_no_inline_script_entry(self):
-        self.assertEqual(self.index.count('+ consoleOutputSuffix()'), 2)
+        self.assertEqual(self.index.count('+ consoleOutputSuffix()'), 3)
         self.assertIn('id="startPreparedSection"', self.index)
         self.assertNotIn('guideScriptEdit', self.guide)
         self.assertNotIn('guideScriptAi', self.guide)
@@ -1254,6 +1289,125 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         await expect(page.locator('#guideAdvanced')).to_be_visible()
         self.assertEqual(self.errors, [])
 
+
+    async def test_mainline_handoff_resume_and_meeting_title_in_saved_list(self):
+        # #926/#930：kickoff 主线交接后关页 → 首页「继续上次编导台」恢复同一 rundown；
+        # 已保存节目单显示会议名；重复交接同一内容不新增占位条目。
+        self.backend.plans.clear()
+        ctx = await self.new_context(1440, 900)
+        errors = []
+
+        def watch(page):
+            page.set_default_timeout(12000)
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            return page
+
+        async def handoff_mainline(expect_title='年度启动会'):
+            page = watch(await ctx.new_page())
+            await page.goto(self.base + '/kickoff.html', wait_until='domcontentloaded')
+            await page.wait_for_function("() => window.KunyuKickoffCore && document.getElementById('plan-title')")
+            await page.locator('#plan-title').fill(expect_title)
+            await page.wait_for_timeout(400)
+            await page.locator('.kt-flow-next').click()
+            await expect(page.locator('dialog.ma-confirm')).to_be_visible()
+            await page.locator('dialog.ma-confirm [data-a=yes]').click()
+            await page.wait_for_url('**/meeting-agenda.html*', timeout=15000)
+            await expect(page.locator('#agendaMeetingTitle')).to_have_text('本场：' + expect_title)
+            await page.locator('.kt-flow-next').click()
+            await expect(page.locator('dialog.ma-confirm')).to_be_visible()
+            await page.locator('dialog.ma-confirm [data-a=yes]').click()
+            await page.wait_for_url(lambda url: '/console-next.html' in url, timeout=15000)
+            await self.wait_console(page)
+            rid = await page.evaluate("() => localStorage.getItem('kunyu.last-rundown.v1')")
+            self.assertTrue(rid)
+            return page, rid
+
+        async def open_home_dialog():
+            home = watch(await ctx.new_page())
+            await home.goto(self.base + '/index.html', wait_until='domcontentloaded')
+            await home.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+            await home.locator('#homeStartMeetingTop').click()
+            await expect(home.locator('#startMeetingDialog')).to_be_visible()
+            return home
+
+        page, rid = await handoff_mainline('年度启动会')
+        await expect(page.locator('#guideTitle')).to_contain_text('正式开场')
+        self.assertIsNone(await page.evaluate("() => localStorage.getItem('kunyu.session.last.v1')"))
+        await page.close()
+
+        home = await open_home_dialog()
+        await expect(home.locator('#startResumeBtn')).to_be_visible()
+        await expect(home.locator('#startResumeBtn')).to_contain_text('继续上次编导台')
+        self.assertIn('年度启动会', await home.locator('#startResumeHint').inner_text())
+        await expect(home.locator('#startPlanList .start-plan-row strong')).to_have_text('年度启动会')
+        row_meta = await home.locator('#startPlanList .start-plan-row small').inner_text()
+        self.assertIn('12 个环节', row_meta)
+        await home.locator('#startResumeBtn').click()
+        await home.wait_for_url(lambda url: '/console-next.html' in url and 'rundown=' + rid in url)
+        await self.wait_console(home)
+        await expect(home.locator('#guideTitle')).to_contain_text('正式开场')
+        self.assertIn('rundown=' + rid, home.url)
+        await home.close()
+
+        # 重复交接同一场（新标签页重新打开 kickoff，同样标题/模板）：列表仍只一条，不占满 8 条。
+        page2, rid2 = await handoff_mainline('年度启动会')
+        self.assertNotEqual(rid, rid2)
+        await page2.close()
+        home2 = await open_home_dialog()
+        await expect(home2.locator('#startPlanList .start-plan-row')).to_have_count(1)
+        await expect(home2.locator('#startPlanList .start-plan-row strong')).to_have_text('年度启动会')
+        self.assertIn('年度启动会', await home2.locator('#startResumeHint').inner_text())
+        # 点击已保存节目单进入新 session 时，会名随本机键带到新场次。
+        await home2.locator('#startPlanList .start-plan-row').first.click()
+        await home2.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(home2)
+        new_sid = parse_qs(urlsplit(home2.url).query).get('session', [''])[0]
+        self.assertTrue(new_sid.startswith('mtg-'))
+        self.assertEqual(await home2.evaluate("(sid) => localStorage.getItem('kunyu.rundown-title.v1.' + sid)", new_sid),
+                         '年度启动会')
+        self.assertEqual(errors, [])
+
+    async def test_legacy_saved_plan_uses_local_title_and_carries_on_choose(self):
+        # #930：升级前的旧节目单记录没有服务端 title；同浏览器本机仍留着该 rundown 的会名键时，
+        # 列表应显示会名而不是退回「首项」，选择后新场次也要带出会名；服务端显式 title 仍优先。
+        legacy = self.backend.seed_plan('legacy-local-930', '正式开场')
+        legacy['updated_at'] = '2026-12-24T02:00:00Z'
+        unnamed = self.backend.seed_plan('legacy-unnamed-930', '旧场首项')
+        unnamed['updated_at'] = '2026-12-24T01:00:00Z'
+        named = self.backend.seed_plan('server-title-930', '正式开场')
+        named['title'] = '服务端会名'
+        named['updated_at'] = '2026-12-24T03:00:00Z'
+        ctx = await self.new_context(1440, 900)
+        page = await self.open_home(ctx, 1440)
+        await page.evaluate("""() => {
+          localStorage.setItem('kunyu.rundown-title.v1.legacy-local-930', '旧场恢复会名');
+          localStorage.setItem('kunyu.rundown-title.v1.server-title-930', '本机旧名');
+        }""")
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        rows = page.locator('#startPlanList .start-plan-row')
+        await expect(rows).to_have_count(4)  # old-a + 3 seeded
+        await expect(rows.filter(has_text='旧场恢复会名')).to_have_count(1)
+        await expect(rows.filter(has_text='服务端会名')).to_have_count(1)
+        await expect(rows.filter(has_text='本机旧名')).to_have_count(0)
+        # 既无服务端 title 也无本机会名键时仍退回「首项」兜底。
+        await expect(rows.filter(has_text='首项「旧场首项」')).to_have_count(1)
+        local_row = rows.filter(has_text='旧场恢复会名')
+        local_meta = await local_row.locator('small').inner_text()
+        self.assertIn('1 个环节', local_meta)
+        self.assertNotIn('首项', local_meta)
+        await local_row.click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(page)
+        sid = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
+        self.assertTrue(sid.startswith('mtg-'))
+        self.assertEqual(await page.evaluate(
+            "(sid) => localStorage.getItem('kunyu.rundown-title.v1.' + sid)", sid), '旧场恢复会名')
+        self.assertEqual(await page.evaluate(
+            "(sid) => window.KunyuRehearsalPlan?.titleFor?.(sid) || ''", sid), '旧场恢复会名')
+        self.assertEqual(self.errors, [])
 
     async def test_prepared_plan_selection_loads_selected_plan_not_default(self):
         record = self.backend.seed_plan('prep-1', '季度经营会', version=3)

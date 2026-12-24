@@ -10,19 +10,20 @@
 
     const STEPS = [
         {key: 'kickoff', n: 1, label: '编排节目单', short: '编排', href: './kickoff.html'},
-        {key: 'agenda', n: 2, label: '会议议程', short: '议程', href: './meeting-agenda.html'},
+        {key: 'agenda', n: 2, label: '编辑议程', short: '议程', href: './meeting-agenda.html'},
         {key: 'console', n: 3, label: '接管播控', short: '播控', href: './console.html', newTab: true},
         {key: 'stage', n: 4, label: '开会 · 大屏', short: '开会', href: './index.html', newTab: true},
         {key: 'minutes', n: 5, label: '纪要', short: '纪要', href: './minutes.html', newTab: true}
     ];
     const NEXT_LABEL = {
-        kickoff: '带去会议议程 →',
+        kickoff: '去编辑议程 →',
         agenda: '交给正式编导台 →',
         console: '去大屏开会 →',
         stage: '查看纪要 →'
     };
     const PLAN_KEY = 'kunyu.meeting-flow.plan.v1';
-    const REHEARSED_KEY = 'kunyu.meeting-flow.rehearsed.v1';
+    const HANDOFF_KEY = 'kunyu.meeting-flow.handoff.v1';
+    let handoffMemory = null;
     const WIN_PREFIX = 'kunyu-flow-';
     const POLL_MS = 10000;
 
@@ -31,7 +32,8 @@
         refresh: null,
         refreshPlan: null,
         markPlan: null,
-        markRehearsed: null,
+        markHandoff: null,
+        clearHandoff: null,
         planText: null,
         steps: STEPS
     };
@@ -61,14 +63,27 @@
         return null;
     }
 
-    function readRehearsed() {
-        try {
-            const plan = typeof api.planText === 'function' ? api.planText()
-                : sessionStorage.getItem('kunyu.meeting-agenda.last-handoff');
-            return !!plan && sessionStorage.getItem(REHEARSED_KEY) === plan;
-        } catch (_) {
-            return false;
+    function readHandoff() {
+        for (const store of ['localStorage', 'sessionStorage']) {
+            try {
+                const raw = window[store].getItem(HANDOFF_KEY);
+                if (!raw) continue;
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object' && typeof parsed.plan === 'string' && parsed.plan) return parsed;
+            } catch (_) { /* 存储不可用或内容损坏时继续尝试下一种 */ }
         }
+        return handoffMemory;
+    }
+
+    function clearHandoff() {
+        handoffMemory = null;
+        try { localStorage.removeItem(HANDOFF_KEY); } catch (_) { /* ignore */ }
+        try { sessionStorage.removeItem(HANDOFF_KEY); } catch (_) { /* ignore */ }
+    }
+
+    function readPlanText() {
+        try { return typeof api.planText === 'function' ? String(api.planText() || '') : ''; }
+        catch (_) { return ''; }
     }
 
     function timeText(at) {
@@ -285,8 +300,16 @@
         function paintPlanChips() {
             const plan = readPlan();
             setChip('kickoff', plan ? '已编排' : '', 'ok', plan && plan.at ? ('记录于 ' + timeText(plan.at)) : '');
-            if (plan) setChip('agenda', '已编排', 'ok');
-            else setChip('agenda', '', '');
+            const currentPlan = readPlanText();
+            let handoff = readHandoff();
+            // 议程页改过节目单后，上一次交接单不再可信：回到“待交接”。
+            if (handoff && currentPlan && handoff.plan !== currentPlan) {
+                clearHandoff();
+                handoff = null;
+            }
+            if (!plan) setChip('agenda', '', '');
+            else if (handoff) setChip('agenda', '已交接', 'ok', handoff.at ? ('交接于 ' + timeText(handoff.at)) : '');
+            else setChip('agenda', '待交接', 'wait');
         }
 
         function setNow(text) {
@@ -382,22 +405,30 @@
             }
         }
 
-        function markPlan(source) {
+        function markPlan(source, planText) {
             storeMarker(PLAN_KEY, JSON.stringify({source: String(source || 'unknown'), at: Date.now()}));
+            if (typeof planText === 'string' && planText) {
+                const handoff = readHandoff();
+                if (handoff && handoff.plan !== planText) clearHandoff();
+            }
             paintPlanChips();
         }
 
-        function markRehearsed(plan) {
-            if (typeof plan === 'string' && plan && plan.length <= 65536) {
-                try { sessionStorage.setItem(REHEARSED_KEY, plan); } catch (_) { /* optional badge */ }
-            }
+        function markHandoff(plan) {
+            if (typeof plan !== 'string' || !plan || plan.length > 1500000) return false;
+            const entry = {source: 'agenda', at: Date.now(), plan};
+            handoffMemory = entry;
+            storeMarker(HANDOFF_KEY, JSON.stringify(entry));
+            try { sessionStorage.setItem(HANDOFF_KEY, JSON.stringify(entry)); } catch (_) { /* 仅影响跨页提示 */ }
             paintPlanChips();
+            return true;
         }
 
         api.refresh = poll;
         api.refreshPlan = paintPlanChips;
         api.markPlan = markPlan;
-        api.markRehearsed = markRehearsed;
+        api.markHandoff = markHandoff;
+        api.clearHandoff = clearHandoff;
         window.KunyuMeetingFlow = api;
 
         paintPlanChips();

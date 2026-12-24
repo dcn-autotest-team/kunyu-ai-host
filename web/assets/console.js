@@ -25,6 +25,7 @@
         say_text: '播报文本', interrupt: '打断播报', audio_upload: '播放驱动音频',
         graphic_preview: '资料到预览', graphic_take: '资料上屏', graphic_clear: '清除图形',
         graphic_page: '资料翻页',
+        stage_audio_play: '语音提醒', stage_audio_stop: '停止提醒',
     };
     const STAGE_CONFIRMED = {
         captions_set: '字幕设置已应用', take: '切播完成', panic: '安全画面已生效', recover: '直播已恢复',

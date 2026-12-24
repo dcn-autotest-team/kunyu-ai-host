@@ -352,3 +352,111 @@ test('saveChecked can explicitly retry after a non-409 failure', async () => {
   assert.equal(puts, 2);
   assert.equal(ack.version, 2);
 });
+
+test('fresh Tai rundown adopts the server default voice instead of a hardcoded one', async () => {
+  const puts = [];
+  const env = createEnv({
+    sessionData: {[mirrorKey('fresh')]: JSON.stringify({
+      version: 0, meeting_key: '', updated_at: '', presenter: 'a924-glide-b', newTai: true,
+    })},
+    fetchImpl: async ({url, method, body}) => {
+      if (method === 'GET' && url.includes('rehearsal-plan')) return resp(200, {plan: null, version: 0});
+      if (url.endsWith('api/programme')) {
+        return resp(200, {code: 0, data: {voice: '', default_voice: 'zh_meet_m01'}});
+      }
+      if (url.endsWith('api/host/voices')) {
+        return resp(200, {code: 0, data: {voices: ['zh_meet_f01', 'zh_meet_m01'], default: 'zh_meet_m01'}});
+      }
+      if (method === 'PUT') {
+        puts.push(body);
+        return resp(200, {version: 1, updated_at: '2026-01-01T00:00:00Z'});
+      }
+      return resp(404, {});
+    },
+  });
+  const client = env.window.KunyuRehearsalPlan;
+  client.save('fresh', '', {schema: 'kunyu-kickoff-plan/1', cues: []});
+  await client.flushOne('fresh');
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].plan.stage_presenter, 'a924-glide-b');
+  assert.deepEqual(puts[0].plan.stage_host, {avatar_id: 'a924-glide-b', voice: 'zh_meet_m01'});
+});
+
+test('fresh Tai keeps an explicit host pair and never invents an unavailable default', async () => {
+  const puts = [];
+  const env = createEnv({
+    sessionData: {
+      [mirrorKey('picked')]: JSON.stringify({
+        version: 1, meeting_key: '', updated_at: '', presenter: 'a924-glide-b', newTai: true,
+        host: {avatar_id: 'a924-glide-b', voice: 'zh_meet_f01'},
+      }),
+      [mirrorKey('unavailable')]: JSON.stringify({
+        version: 0, meeting_key: '', updated_at: '', presenter: 'a924-glide-b', newTai: true,
+      }),
+    },
+    fetchImpl: async ({url, method, body}) => {
+      if (method === 'GET' && url.includes('rehearsal-plan')) return resp(200, {plan: null, version: 0});
+      if (url.endsWith('api/programme')) {
+        return resp(200, {code: 0, data: {voice: '', default_voice: 'zh_meet_m01'}});
+      }
+      if (url.endsWith('api/host/voices')) {
+        return resp(200, {code: 0, data: {voices: ['zh_meet_f01'], default: 'zh_meet_m01'}});
+      }
+      if (method === 'PUT') {
+        puts.push(body);
+        return resp(200, {version: 1, updated_at: '2026-01-01T00:00:00Z'});
+      }
+      return resp(404, {});
+    },
+  });
+  const client = env.window.KunyuRehearsalPlan;
+  client.save('picked', '', {schema: 'kunyu-kickoff-plan/1', cues: []});
+  await client.flushOne('picked');
+  client.save('unavailable', '', {schema: 'kunyu-kickoff-plan/1', cues: []});
+  await client.flushOne('unavailable');
+  assert.equal(puts.length, 2);
+  assert.deepEqual(puts[0].plan.stage_host, {avatar_id: 'a924-glide-b', voice: 'zh_meet_f01'});
+  assert.equal(puts[1].plan.stage_host, undefined);
+  assert.equal(puts[1].plan.stage_presenter, 'a924-glide-b');
+});
+
+test('meeting title is persisted with plan saves and restored from server record', async () => {
+  const puts = [];
+  const plan = {schema: 'kunyu-kickoff-plan/1', cues: [{id: 'a', title: '开场'}]};
+  const env = createEnv({
+    fetchImpl: async ({method, body}) => {
+      if (method === 'GET') {
+        return resp(200, {plan: {
+          rundown_id: 'rdtitle', version: 2, meeting_key: '', updated_at: '',
+          title: '服务器会名', plan,
+        }});
+      }
+      if (method === 'PUT') {
+        puts.push(body);
+        return resp(200, {version: (body.version || 0) + 1, updated_at: '2026-01-01T00:00:00Z'});
+      }
+      return resp(404, {});
+    },
+  });
+  const client = env.window.KunyuRehearsalPlan;
+  // 新浏览器/换机：localStorage 无会名，仍能读到服务端记录的 title。
+  const record = await client.load('rdtitle', '');
+  assert.equal(record.title, '服务器会名');
+  assert.equal(client.titleFor('rdtitle'), '服务器会名');
+  // 本机改名随下一次保存进入 PUT，但 plan 本体保持原样。
+  client.setTitle('rdtitle', '年度启动会');
+  assert.equal(client.titleFor('rdtitle'), '年度启动会');
+  client.save('rdtitle', '', record.plan);
+  await client.flushOne('rdtitle');
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].title, '年度启动会');
+  assert.deepEqual(puts[0].plan, plan);
+  assert.equal(puts[0].version, 2);
+  // 显式清空会名不会被镜像里的旧标题复活。
+  client.setTitle('rdtitle', '');
+  assert.equal(client.titleFor('rdtitle'), '');
+  client.save('rdtitle', '', record.plan);
+  await client.flushOne('rdtitle');
+  assert.equal(puts.length, 2);
+  assert.equal(puts[1].title, '');
+});

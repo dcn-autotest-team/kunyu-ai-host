@@ -16,8 +16,7 @@ WEB = ROOT / "web"
 HOST_WEB = ROOT / "event_host" / "web"
 BASELINE = "web/assets/touch-baseline.css"
 
-# 1440 断言 0 个 <24；除会议议程页的原生复选框（24×24，真实点击目标是 44px 的 label）
-# 外，也断言 0 个 <44。
+# 1440 断言 0 个 <24，同时断言 0 个 <44。
 PAGES = (
     "index.html",
     "manage.html",
@@ -33,7 +32,7 @@ PAGES = (
     "event/console.html",
 )
 
-# 390 上这些页面 #458 之后必须保持 0 个 <44（会议议程页的原生复选框除外）。
+# 390 上这些页面 #458 之后必须保持 0 个 <44。
 MOBILE_CLEAN = (
     "index.html",
     "manage.html",
@@ -48,7 +47,6 @@ MOBILE_CLEAN = (
     "event/console.html",
 )
 
-CHECKBOX_EXCEPTION = ("meeting-agenda.html", "agendaAudio")
 # #458 全站复扫（中文页 + event 现场工具页）：1440/390、深/浅两主题下，
 # 任何可见可交互元素的真实矩形 min(w,h) 都必须 >=24（原生 checkbox/radio
 # 允许保留视觉尺寸，但外层/关联 label 必须 >=44×44）。英文页另开 #493。
@@ -322,10 +320,12 @@ class DesktopTouchBaselineStaticTest(unittest.TestCase):
         # host：议程标题（透明输入框加高后用负外边距抵消）
         self.assertRegex(text("web/host.html"), r"#agendaList \.kt-agenda-title\s*\{[^}]*height:\s*44px[^}]*margin-block:\s*-6px")
 
-    def test_meeting_agenda_checkbox_uses_44px_label_target(self):
+    def test_meeting_agenda_edit_page_uses_44px_action_button_target(self):
         css = text("web/assets/meeting-agenda-page.css")
-        self.assertRegex(css, r"\.agenda-audio label\s*\{[^}]*min-height:\s*44px")
-        self.assertRegex(css, r"\.agenda-audio input\s*\{[^}]*width:\s*24px[^}]*height:\s*24px")
+        # #927：彩排音频复选框已随播控入口移除；本页操作按钮仍须在桌面档达到 44px。
+        self.assertNotIn(".agenda-audio", css)
+        self.assertIn(".agenda-action-btn", css)
+        self.assertRegex(css, r"min-width:\s*821px[\s\S]{0,500}min-height:\s*44px")
         # 议程式按钮与列表行
         desk = text("web/assets/meeting-agenda-desk.css")
         self.assertRegex(desk, r"@media \(min-width: 821px\)[\s\S]{0,400}\.meeting-agenda button\s*\{[^}]*position:\s*relative")
@@ -504,11 +504,6 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                             it for it in probe["items"]
                             if it["hitW"] < 44 or it["hitH"] < 44
                         ]
-                        if page_name == CHECKBOX_EXCEPTION[0]:
-                            small = [it for it in small if it["id"] != CHECKBOX_EXCEPTION[1]]
-                            checkbox = next(
-                                it for it in probe["items"] if it["id"] == CHECKBOX_EXCEPTION[1])
-                            self.assertEqual((24, 24), (checkbox["hitW"], checkbox["hitH"]))
                         self.assertEqual([], [
                             f"{it['tag']}#{it['id']}.{it['cls']} {it['w']}x{it['h']}"
                             for it in small
