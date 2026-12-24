@@ -4,7 +4,8 @@
 - 公网正常 → pass；
 - 公网 0 字节/超时、内网直连正常 → inconclusive（退出码 0，日志带 self-loop）；
 - 两边都失败 → fail（退出码 2）；401 保留真实状态码；
-- Basic Auth 凭据只从环境变量读、未配置 URL → 结构化 skip（退出码 0）。
+- Basic Auth 凭据只从环境变量读、未配置 URL → 结构化 skip（退出码 0）；
+- 显式探针 UA 避开 Cloudflare 对 Python-urllib 的 403 1010 拦截（#776）。
 """
 import contextlib
 import io
@@ -175,6 +176,52 @@ class PublicEntryProbeTest(unittest.TestCase):
             "http://probe-user:probe-pass@127.0.0.1:1/never", timeout=0.2)
         self.assertEqual(result["final"]["url"], "http://127.0.0.1:1/never")
         self.assertNotIn("probe-pass", json.dumps(result))
+
+    def test_probe_sends_explicit_user_agent_not_python_urllib(self):
+        seen = {}
+
+        def behavior(h, n):
+            seen["ua"] = h.headers.get("User-Agent", "")
+            return (200, b"ok", 0)
+
+        base = self._serve(behavior)
+        result = probe_mod.probe(base + "/page", timeout=2)
+        self.assertTrue(result["ok"])
+        self.assertEqual(seen["ua"], probe_mod.DEFAULT_USER_AGENT)
+        self.assertNotIn("urllib", seen["ua"].lower())
+
+    def test_cloudflare_1010_ua_block_is_avoided_by_default(self):
+        # Cloudflare 对默认 Python-urllib UA 返回 403 / error code: 1010；
+        # 探针改发显式 UA 后应拿到 origin 的真实 401，而不是被边缘拦掉。
+        def behavior(h, n):
+            ua = h.headers.get("User-Agent", "")
+            if ua.startswith("Python-urllib"):
+                return (403, b"error code: 1010\n", 0)
+            return (401, b"Kunyu: authentication required\n", 0)
+
+        base = self._serve(behavior)
+        result = probe_mod.probe(base + "/page", timeout=2)
+        self.assertEqual(result["final"]["status"], 401)
+        self.assertEqual(result["final"]["bytes"],
+                         len(b"Kunyu: authentication required\n"))
+
+    def test_cli_user_agent_override(self):
+        seen = []
+
+        def behavior(h, n):
+            seen.append(h.headers.get("User-Agent", ""))
+            return (200, b"ok", 0)
+
+        base = self._serve(behavior)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = probe_mod.main([
+                "--url", base + "/page", "--user-agent", "KunyuProbeTest/9",
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(seen[-1], "KunyuProbeTest/9")
+        self.assertEqual(json.loads(out.getvalue())["verdict"], probe_mod.PASS)
 
     def test_empty_url_is_structured_skip(self):
         out = io.StringIO()
