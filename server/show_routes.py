@@ -148,7 +148,7 @@ def _forwarded_origin_matches(origin: str, forwarded_host: str) -> bool:
 
 
 def _same_origin(request: web.Request) -> bool:
-    """舞台角色的来源判据：浏览器带 Origin，脚本客户端须显式声明身份。
+    """WS 通道的来源判据：浏览器带 Origin，脚本客户端须显式声明身份。
 
     无令牌的内网演示部署（#177 尚未切换默认鉴权）不能靠 token 区分匿名连接，
     但浏览器跨站脚本一定会带 Origin，这条挡掉"任意网页借访客浏览器点亮舞台"。
@@ -162,6 +162,9 @@ def _same_origin(request: web.Request) -> bool:
     是中继的公网地址。中继只在 WS 握手写入自己的 ``X-Forwarded-Host``（来源
     是它配置的公网 origin）；这里只在 peer 是回环、且该头格式合法时改用它，
     其余情况退回「Origin netloc == request.host」原判据（#358）。
+
+    #900：所有 WS 通道（舞台/观众/监看/音频/帧流/旧控制通道）在无令牌部署下
+    统一复用这一判据，不能只保护 role=stage。
     """
     origin = (request.headers.get("Origin") or "").strip()
     if not origin:
@@ -176,6 +179,26 @@ def _same_origin(request: web.Request) -> bool:
         return (urlsplit(origin).netloc or "").lower() == request.host.lower()
     except ValueError:
         return False
+
+
+_ORIGIN_REQUIRED_MESSAGE = "same-origin Origin or X-Kunyu-Stage: 1 required"
+_STAGE_ORIGIN_REQUIRED_MESSAGE = (
+    "stage role requires a same-origin Origin or X-Kunyu-Stage: 1")
+
+
+def _origin_required(request: web.Request) -> bool:
+    """无令牌部署下 WS 连接必须通过来源准入；配置令牌后由凭据判定（#900）。"""
+    return not _env_token() and not _same_origin(request)
+
+
+async def _reject_origin(
+        request: web.Request,
+        message: str = _ORIGIN_REQUIRED_MESSAGE) -> web.WebSocketResponse:
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    await ws.send_json({"type": "error", "message": message})
+    await ws.close(code=4403, message=b"origin rejected")
+    return ws
 
 
 def _no_store(payload: Dict[str, Any], status: int = 200) -> web.Response:
@@ -1675,14 +1698,8 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
         return ws
-    if role == "stage" and not _env_token() and not _same_origin(request):
-        ws = web.WebSocketResponse(heartbeat=20)
-        await ws.prepare(request)
-        await ws.send_json({"type": "error",
-                            "message": "stage role requires a same-origin Origin"
-                                       " or X-Kunyu-Stage: 1"})
-        await ws.close(code=4403, message=b"origin rejected")
-        return ws
+    if role == "stage" and _origin_required(request):
+        return await _reject_origin(request, _STAGE_ORIGIN_REQUIRED_MESSAGE)
 
     if role == "viewer":
         return await show_viewer_ws(request, display=display)
@@ -1767,7 +1784,10 @@ async def show_viewer_ws(request: web.Request, *, display: bool = False) -> web.
     多屏（大屏 + 监视器/副屏）都显示名牌、资料、字幕与安全画面；编导台的
     命令执行、监视画面和输出开关仍然只认唯一的舞台页。role=display 是
     role=viewer 的别名，hello 里额外标记 display=True；媒体走 RTC /offer。
+    无令牌部署下同样要求同源/显式声明（#900）。
     """
+    if _origin_required(request):
+        return await _reject_origin(request)
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20)
@@ -1807,6 +1827,8 @@ async def show_monitor(request: web.Request) -> web.WebSocketResponse:
         await ws.send_json({"type": "error", "message": "invalid control token"})
         await ws.close(code=4401, message=b"unauthorized")
         return ws
+    if _origin_required(request):
+        return await _reject_origin(request)
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)

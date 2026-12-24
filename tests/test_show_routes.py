@@ -32,7 +32,7 @@ from server.show_routes import (
 )
 from server.show_state import ShowState
 
-# #428：舞台 WS 的非浏览器客户端必须显式声明身份；测试客户端不带 Origin。
+# #428/#900：WS 非浏览器客户端必须显式声明身份；测试客户端不带 Origin。
 STAGE_WS_HEADERS = {"X-Kunyu-Stage": "1"}
 
 
@@ -169,7 +169,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def _monitor(self, client=None):
         client = client or self.client
-        ws = await client.ws_connect("/api/show/monitor")
+        ws = await client.ws_connect("/api/show/monitor", headers=STAGE_WS_HEADERS)
         self._websockets.append(ws)
         return ws
 
@@ -441,7 +441,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         resp, body = await self._post("program_set", {"scene": "blackout"}, lease=lease, revision=0)
         self.assertEqual(resp.status, 200, body)
         primary = await self._stage(sessionid=None, conn="idle", owner="active")
-        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index",
+                                              headers=STAGE_WS_HEADERS)
         self._websockets.append(viewer)
         self.assertTrue((await viewer.receive_json(timeout=2))["data"]["viewer"])
         revision = self.state.snapshot()["revision"]
@@ -850,7 +851,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
     # ─── 只读观众屏广播 ────────────────────────────────────────────
     async def test_viewer_gets_state_and_never_becomes_stage(self):
         # 观众屏收到同一份 ShowState，但不注册舞台、不占 owner。
-        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index",
+                                              headers=STAGE_WS_HEADERS)
         self._websockets.append(viewer)
         hello = await viewer.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -863,7 +865,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_viewer_is_asked_to_take_over_when_stage_leaves(self):
         ws1 = await self._stage(owner="pg-a")
-        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index",
+                                              headers=STAGE_WS_HEADERS)
         self._websockets.append(viewer)
         hello = await viewer.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")

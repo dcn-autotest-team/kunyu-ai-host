@@ -116,7 +116,8 @@ class PrimaryOutputReceipt(unittest.IsolatedAsyncioTestCase):
     async def test_viewer_only_receives_program_without_confirming_primary(self):
         await self.open_stage()
         await self.page.close()
-        viewer = await self.http.ws_connect(self.base + "/api/show/ws?role=viewer")
+        viewer = await self.http.ws_connect(self.base + "/api/show/ws?role=viewer",
+                                            headers={"X-Kunyu-Stage": "1"})
         self.addAsyncCleanup(viewer.close)
         await viewer.receive_json(timeout=2)
         result = await self.command("program_set", {"scene":"holding", "data":{"title":"休息"}})
