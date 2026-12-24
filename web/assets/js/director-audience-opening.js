@@ -3,18 +3,18 @@
   'use strict';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const validView=v=>Number.isFinite(v?.width)&&v.width>0&&Number.isFinite(v?.height)&&v.height>0;
-  function take(href,plan,existing=null,features=''){
+  function take(href,plan,existing=null,features='',name='kunyu-flow-stage'){
     const target=new URL(href,location.href);
     if(target.origin!==location.origin||!target.pathname.endsWith('/index.html'))throw Error('大屏入口不正确，未开会。');
     let win=existing;
     if(!win){
       // 同一标签从首页/观众页跳进编导台时，window.name 可能仍是 kunyu-flow-stage；
       // 此时按名字 window.open 会命中当前编导台窗口本身，先把名字让出来再开大屏。
-      if(window.name==='kunyu-flow-stage'){try{window.name=''}catch(_){}}
-      win=features?window.open('','kunyu-flow-stage',features):window.open('','kunyu-flow-stage');
+      if(window.name==='kunyu-flow-stage'||window.name===name){try{window.name=''}catch(_){}}
+      win=features?window.open('',name,features):window.open('',name);
       if(win===window){
         try{window.name=''}catch(_){}
-        win=features?window.open('','kunyu-flow-stage',features):window.open('','kunyu-flow-stage');
+        win=features?window.open('',name,features):window.open('',name);
       }
       if(win===window)throw Error('大屏窗口名冲突，请刷新编导台后再点一次。');
     }

@@ -1690,6 +1690,7 @@
     try{earlyHidden=target.win.document?.hidden===true;}catch(_){}
     if(earlyHidden||window.KunyuAudienceOpening.read(target,KunyuRehearsal.state||{}).background)focusAudience(t);
     busy=true;recovery='';pending='正在打开观众大屏…';sync();
+    let replacedViewer=false;
     try{
       let lastRead=-Infinity;
       while(audienceScope(t)){
@@ -1698,6 +1699,24 @@
           await KunyuRehearsal.freshState();lastRead=performance.now();if(!audienceScope(t))break;
         }
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
+        if(r.fatal&&!replacedViewer&&/旁观屏/.test(r.reason||'')){
+          // An old/other stage page took the primary slot, turning our named
+          // window into a read-only viewer. A fresh visible window for this
+          // session may take over when the incumbent is hidden; never navigate
+          // the old window (it may belong to another session).
+          replacedViewer=true;
+          const oldWin=target.win;
+          try{
+            target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,null,'',
+              'kunyu-flow-stage-'+Date.now().toString(36));
+            t.target=target;stageWindow=target.win;
+            try{if(oldWin&&!oldWin.closed)oldWin.close();}catch(_){}
+            try{target.win.focus?.();}catch(_){}
+            pending='正在重新打开本场大屏…';sync();
+            await window.KunyuAudienceOpening.wait(220);
+            continue;
+          }catch(e){throw Error(e.message||r.reason);}
+        }
         if(r.fatal)throw Error(r.reason);
         if(r.background&&focusAudience(t)){
           // A hidden/throttled tab may never produce a fresh background
