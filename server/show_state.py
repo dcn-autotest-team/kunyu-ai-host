@@ -2306,16 +2306,22 @@ class ShowState:
             mode_present = "mode" in args
             if not visible_present and not mode_present:
                 raise ShowCommandError("captions_set 需要 visible 或 mode", 400, "invalid")
+            # Validate every field before writing either: a rejected command
+            # must leave the whole snapshot and revision untouched.
+            visible = None
             if visible_present:
                 visible = _as_bool(args.get("visible"))
                 if visible is None:
                     raise ShowCommandError("visible 必须是布尔值", 400, "invalid")
-                self._captions["visible"] = visible
+            mode = None
             if mode_present:
                 mode = _text(args.get("mode"), 20)
                 if mode not in CAPTION_MODES:
                     raise ShowCommandError("mode 必须是 all/host_only/off",
                                            400, "invalid")
+            if visible_present:
+                self._captions["visible"] = visible
+            if mode_present:
                 self._captions["mode"] = mode
             self._bump(now)
             mutated = True

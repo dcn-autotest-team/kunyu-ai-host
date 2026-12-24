@@ -521,6 +521,27 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(err.exception.code,"safety_hold")
         self.assertTrue(self.state.snapshot()["audio"]["muted"])
 
+    async def test_captions_set_rejection_is_atomic(self):
+        lease = await self._acquire()
+        before = self.state.snapshot()
+        await self._cmd("captions_set", {"visible": False, "mode": "bogus"},
+                        lease=lease, revision=0, expect_error=(400, "invalid"))
+        after = self.state.snapshot()
+        self.assertEqual(after["captions"], before["captions"])
+        self.assertEqual(after["revision"], 0)
+        self.assertEqual(self.state.audit_items(limit=1)[0]["status"], "error")
+        # A bad visible value must not leak a valid mode either.
+        await self._cmd("captions_set", {"visible": "yes", "mode": "off"},
+                        lease=lease, revision=0, expect_error=(400, "invalid"))
+        after = self.state.snapshot()
+        self.assertEqual(after["captions"], before["captions"])
+        self.assertEqual(after["revision"], 0)
+        ok = await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
+                             lease=lease, revision=0)
+        self.assertEqual(ok["revision"], 1)
+        self.assertFalse(ok["state"]["captions"]["visible"])
+        self.assertEqual(ok["state"]["captions"]["mode"], "host_only")
+
     async def test_captions_audio_display_and_avatar_commands(self):
         lease = await self._acquire()
         r = await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
