@@ -656,6 +656,124 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(host_only["state"]["captions"]["visible"])
         self.assertEqual(host_only["state"]["captions"]["mode"], "host_only")
 
+    async def test_panic_hold_blocks_captions_audio_and_speech_until_recover(self):
+        lease = await self._acquire()
+        panic = await self._cmd("panic", {"title": "直播暂停",
+                                          "text": "现场信号调整中，请稍候。"},
+                                lease=lease, revision=0)
+        rev = panic["revision"]
+        self.assertEqual(panic["state"]["program"]["scene"], "holding")
+        self.assertTrue(panic["state"]["audio"]["muted"])
+        self.assertFalse(panic["state"]["captions"]["visible"])
+
+        # #932: captions_set 打开字幕 -> audio_set 解除静音曾能把安全不变量反写。
+        await self._cmd("captions_set", {"visible": True, "mode": "all"},
+                        lease=lease, revision=rev,
+                        expect_error=(409, "safety_hold"))
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], rev)
+        self.assertEqual(snap["program"]["scene"], "holding")
+        self.assertTrue(snap["audio"]["muted"])
+        self.assertFalse(snap["captions"]["visible"])
+        audit = self.state.audit_items(limit=1)[0]
+        self.assertEqual((audit["action"], audit["status"], audit["code"], audit["revision"]),
+                         ("captions_set", "error", "safety_hold", rev))
+
+        await self._cmd("audio_set", {"muted": False}, lease=lease, revision=rev,
+                        expect_error=(409, "safety_hold"))
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], rev)
+        self.assertTrue(snap["audio"]["muted"])
+        self.assertFalse(snap["captions"]["visible"])
+        audit = self.state.audit_items(limit=1)[0]
+        self.assertEqual((audit["action"], audit["status"], audit["code"], audit["revision"]),
+                         ("audio_set", "error", "safety_hold", rev))
+
+        calls = []
+
+        def executor(action, args):
+            calls.append((action, dict(args)))
+            return {"queued": True}
+
+        await self._cmd("say_text", {"text": "安全静音中播报测试", "type": "echo"},
+                        lease=lease, revision=rev, executor=executor,
+                        expect_error=(409, "safety_hold"))
+        self.assertEqual(calls, [])
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute({
+                "command_id": "hold-upload", "action": "audio_upload",
+                "actor": "director", "lease_id": lease, "expected_revision": rev,
+                "args": {"bytes": 1},
+            }, internal=True, executor=executor)
+        self.assertEqual((caught.exception.status, caught.exception.code),
+                         (409, "safety_hold"))
+        self.assertEqual(calls, [])
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], rev)
+        self.assertTrue(snap["audio"]["muted"])
+        self.assertFalse(snap["captions"]["visible"])
+
+        # 恢复直播后字幕/声音命令恢复正常；再次 panic 仍重新锁住。
+        recovered = await self._cmd("recover", lease=lease, revision=rev)
+        self.assertEqual(recovered["revision"], rev + 1)
+        self.assertEqual(recovered["state"]["program"]["scene"], "avatar_live")
+        self.assertFalse(recovered["state"]["audio"]["muted"])
+        self.assertTrue(recovered["state"]["captions"]["visible"])
+        await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
+                        lease=lease, revision=rev + 1)
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=rev + 2)
+        await self._cmd("audio_set", {"muted": False}, lease=lease, revision=rev + 3)
+        again = await self._cmd("panic", {}, lease=lease, revision=rev + 4)
+        await self._cmd("captions_set", {"visible": True, "mode": "all"},
+                        lease=lease, revision=again["revision"],
+                        expect_error=(409, "safety_hold"))
+        await self._cmd("audio_set", {"muted": False}, lease=lease,
+                        revision=again["revision"],
+                        expect_error=(409, "safety_hold"))
+        final = await self._cmd("recover", lease=lease, revision=again["revision"])
+        self.assertEqual(final["state"]["program"]["scene"], "avatar_live")
+        self.assertFalse(final["state"]["audio"]["muted"])
+        self.assertTrue(final["state"]["captions"]["visible"])
+
+    async def test_holding_unmute_blocked_even_if_captions_state_is_dirty(self):
+        """#932: unmute gate must not depend on captions.visible being false."""
+        lease = await self._acquire()
+        panic = await self._cmd("panic", {}, lease=lease, revision=0)
+        rev = panic["revision"]
+        with self.state._lock:
+            self.state._captions["visible"] = True  # simulate a legacy/bypass write
+        await self._cmd("audio_set", {"muted": False}, lease=lease, revision=rev,
+                        expect_error=(409, "safety_hold"))
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], rev)
+        self.assertEqual(snap["program"]["scene"], "holding")
+        self.assertTrue(snap["audio"]["muted"])
+        self.assertTrue(snap["captions"]["visible"])
+
+    async def test_brand_cover_holding_and_blackout_keep_audio_caption_controls(self):
+        lease = await self._acquire()
+        await self._cmd("program_set", {"scene": "holding",
+                                        "data": {"title": "品牌待机",
+                                                 "cover_id": "builtin-1"}},
+                        lease=lease, revision=0)
+        await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
+                        lease=lease, revision=1)
+        await self._cmd("captions_set", {"visible": True, "mode": "all"},
+                        lease=lease, revision=2)
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=3)
+        await self._cmd("audio_set", {"muted": False}, lease=lease, revision=4)
+        # 黑场只关画面、声音不变，不等于安全静音，不应锁死声音/字幕开关。
+        await self._cmd("program_set", {"scene": "blackout",
+                                        "data": {"note": "换场"}},
+                        lease=lease, revision=5)
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=6)
+        await self._cmd("audio_set", {"muted": False}, lease=lease, revision=7)
+        await self._cmd("captions_set", {"visible": False, "mode": "off"},
+                        lease=lease, revision=8)
+        await self._cmd("captions_set", {"visible": True, "mode": "all"},
+                        lease=lease, revision=9)
+        self.assertEqual(self.state.snapshot()["revision"], 10)
+
     async def test_panic_default_copy(self):
         lease = await self._acquire()
         panic = await self._cmd("panic", lease=lease, revision=0)
