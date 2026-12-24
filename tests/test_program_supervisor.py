@@ -136,9 +136,14 @@ class ProgramSupervisorTest(unittest.IsolatedAsyncioTestCase):
             raise RuntimeError("render down")
 
         supervisor, _bridge = self._supervisor(probe)
+        self.assertEqual(supervisor.snapshot(), {"healthy": None, "error": ""})
         self.assertFalse(await supervisor.check_once())
         self.assertFalse(supervisor.healthy)
         self.assertIn("render down", supervisor.last_error)
+        # #924: preflight/status 在首句播报前就能看到渲染探活失败。
+        snap = supervisor.snapshot()
+        self.assertIs(snap["healthy"], False)
+        self.assertIn("render down", snap["error"])
 
 
 class StageHoldMarkerTest(unittest.IsolatedAsyncioTestCase):

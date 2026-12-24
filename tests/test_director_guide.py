@@ -51,8 +51,9 @@ BLOCK_MEDIA = """(() => {
 
 class Show:
     def __init__(self, owner='other', *, live=False, saved=False, fault=None, custom=None, rollback=False,
-                 acquire_fault=None):
+                 acquire_fault=None, render=None):
         self.owner, self.live, self.saved, self.fault = owner, live, saved, fault
+        self.render = render
         self.rollback = rollback
         self.acquire_fault = acquire_fault
         self.acquire_attempts = []
@@ -86,7 +87,7 @@ class Show:
             scene['prev'] = [dict(scene='lower_third', data={'name': '上一画面'})]
         preview = dict(scene='lower_third', data={'name': '待播嘉宾'}) if self.fault == 'pending' else scene
         online = (active or self.fault in ('pending', 'healthy','start','start-timeout')) and not self.disconnected
-        return dict(
+        state = dict(
             revision=self.rev, lease=lease, program=scene, preview=preview,
             graphic=dict(program=None, preview=None), display=dict(presenter='a924-glide-b'),
             captions=dict(visible=True, mode='all'), audio=dict(muted=False),
@@ -101,6 +102,9 @@ class Show:
             avatar=dict(desired='connected' if online else 'disconnected', conn='connected' if online else 'idle',
                         sessionid='qa-stage' if online else None,
                         video=dict(presented=online, width=1280, height=720, last_frame_age_ms=100)))
+        if self.render is not None:
+            state['render'] = dict(self.render)
+        return state
 
     async def serve(self, route):
         request = route.request
@@ -1448,6 +1452,63 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
         await self.matrix(check, owner='me', saved=True, fault='healthy',
                           sizes=[(390, 844), (1440, 900)])
+
+    async def test_render_degraded_ready_requires_voice_only_and_recovers(self):
+        degraded = {"ok": False, "degraded": True, "audio_only": True,
+                    "error": "render failed: Connection refused", "probe_healthy": False}
+        async def check(show, page):
+            if await page.locator('#guideMode').inner_text() != '开会准备':
+                await show.click('#guideDetails summary')
+                await show.click('#guideFinish')
+            await expect(page.locator('#guideMode')).to_have_text('开会准备')
+            warning = page.locator('#guideRenderWarning')
+            await expect(warning).to_be_visible()
+            await expect(warning).to_contain_text('人物画面已降级为仅语音')
+            await expect(warning).to_contain_text('请检查渲染服务后重试')
+            await expect(page.locator('#guideStage')).to_have_text('人物画面：不可用（仅语音兜底）')
+            await expect(page.locator('#guideNext')).to_have_text('仅语音继续')
+            await expect(page.locator('#guideStatus')).to_contain_text('渲染服务不可用')
+            await expect(page.locator('#guideNextHint')).to_contain_text('仅语音继续')
+            self.assertEqual(show.writes, [])
+            await show.click('#guideNext', '仅语音继续')
+            dialog = page.locator('dialog[open]')
+            await expect(dialog).to_contain_text('仅语音方式开会')
+            await show.click('dialog[open] [data-a=no]')
+            self.assertEqual(show.writes, [])
+            # 渲染恢复后，提示消失、主按钮回到正常开始会议。
+            show.render = None
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(warning).to_be_hidden()
+            await expect(page.locator('#guideNext')).to_have_text('开始会议')
+            await expect(page.locator('#guideStage')).to_contain_text('观众画面：')
+            await expect(page.locator('#guideStage')).not_to_contain_text('不可用')
+            await expect(page.locator('#guideStatus')).not_to_contain_text('渲染服务不可用')
+        await self.matrix(check, owner='me', saved=True, fault='healthy', render=degraded,
+                          sizes=[(390, 844), (1366, 768)])
+
+    async def test_live_render_degraded_does_not_claim_on_air_picture(self):
+        degraded = {"ok": False, "degraded": True, "audio_only": True,
+                    "error": "render failed: Connection refused", "probe_healthy": False}
+        async def check(show, page):
+            show.release.set()
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
+            warning = page.locator('#guideRenderWarning')
+            await expect(warning).to_be_visible()
+            await expect(warning).to_contain_text('人物画面已降级为仅语音')
+            await expect(page.locator('#guideStage')).to_have_text('人物画面：不可用（仅语音兜底）')
+            await expect(page.locator('#guideVoiceState')).to_contain_text('仅语音')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 仅语音（画面不可用）')
+            body = await page.locator('#directorGuide').inner_text()
+            self.assertNotIn('观众画面：已确认', body)
+            self.assertNotIn('当前环节 · 已上屏', body)
+            # 仅渲染降级才触发该提示；恢复后回到正常的已上屏文案。
+            show.render = None
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(warning).to_be_hidden()
+            await expect(page.locator('#guideStage')).to_have_text('观众画面：已确认')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 已上屏')
+        await self.matrix(check, owner='me', saved=True, live=True, render=degraded,
+                          sizes=[(1366, 768)])
 
     async def test_rundown_list_previews_cues_without_stage_writes(self):
         async def check(show, page):

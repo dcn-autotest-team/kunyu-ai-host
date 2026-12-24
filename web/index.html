@@ -494,6 +494,14 @@
         .monitor-live.is-live .monitor-dot { background: var(--kt-red-bright); }
         .monitor-live.is-wait { color: var(--kt-text-3); }
         .monitor-live.is-wait .monitor-dot { background: var(--kt-text-3); }
+        .monitor-degrade {
+            display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px;
+            border-radius: 999px; border: 1px solid color-mix(in srgb, var(--kt-warning) 42%, transparent);
+            background: color-mix(in srgb, var(--kt-warning) 12%, transparent); color: var(--kt-warning);
+            font-size: 12px; font-weight: 600; white-space: nowrap;
+        }
+        .monitor-degrade::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+        .monitor-degrade[hidden] { display: none !important; }
         .monitor-rec {
             display: inline-flex; align-items: center; gap: 6px;
             height: 22px; padding: 0 8px; border-radius: 999px;
@@ -1611,6 +1619,16 @@
             transition: color .2s ease, background .2s ease, border-color .2s ease;
         }
         .bigscreen-dot { width: 7px; height: 7px; border-radius: 50%; background: #D7001B; box-shadow: 0 0 0 4px rgba(215, 0, 27, .18); }
+        .bigscreen-degrade {
+            display: inline-flex; align-items: center; gap: 8px;
+            font-size: 12px; color: #FFE9BE;
+            border: 1px solid rgba(245, 158, 11, .44); border-radius: 999px;
+            padding: 6px 12px; background: rgba(245, 158, 11, .16);
+            -webkit-backdrop-filter: blur(12px) saturate(1.2);
+            backdrop-filter: blur(12px) saturate(1.2);
+        }
+        .bigscreen-degrade::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #F59E0B; }
+        .bigscreen-degrade[hidden] { display: none !important; }
         .bigscreen-live[data-state="live"] {
             color: #FFFFFF; background: rgba(215, 0, 27, .20); border-color: rgba(215, 0, 27, .46);
         }
@@ -2211,6 +2229,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
             <div class="stage-controls">
                 <span class="stage-actions">
                     <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">未连接</span></span>
+                    <span class="monitor-degrade" id="renderDegradeChip" role="status" aria-live="polite" hidden>人物画面不可用 · 仅语音兜底</span>
                     <span class="monitor-rec" id="monitorRec" hidden>REC · 00:00</span>
                     <span class="monitor-notice" id="monitorNotice"></span>
                 </span>
@@ -2384,6 +2403,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
         <img class="bigscreen-logo" data-bigscreen-logo="light" src="/assets/kutai-logo-ink.png" alt="神州鲲泰 KUTAI">
         <img class="bigscreen-logo" data-bigscreen-logo="dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
         <span class="bigscreen-live" role="status" aria-live="polite" aria-label="大屏状态：待机"><span class="bigscreen-dot" aria-hidden="true"></span>待机</span>
+        <span class="bigscreen-degrade" id="bigscreenRenderDegrade" role="status" aria-live="polite" hidden>人物画面不可用 · 仅语音兜底</span>
     </div>
     <div class="bigscreen-main">
         <div class="bigscreen-video-wrap">
@@ -3015,9 +3035,11 @@ function renderStageMediaState() {
     const live = connState === 'connected' && drivingState === 'live';
     if (live) autoReconnectTries = 0;   // 通道接通但首帧未到，不重置重试预算
     if (live && resumedNoticePending) { resumedNoticePending = false; flashMonitorNotice('已恢复直播'); }
+    const degraded = window.__kunyuRenderDegraded === true;
+    const liveLabel = degraded ? '直播中 · 仅语音' : '直播中';
     const statConn = document.getElementById('statConn');
     if (statConn) {
-        statConn.textContent = connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中' : '未连接');
+        statConn.textContent = connState === 'connected' ? (live ? liveLabel : '等待首帧') : (connState === 'connecting' ? '连接中' : '未连接');
         statConn.classList.toggle('is-live', live);
     }
     const liveChip = document.getElementById('monitorLive');
@@ -3025,7 +3047,7 @@ function renderStageMediaState() {
     if (liveChip && liveText) {
         liveChip.classList.toggle('is-live', live);
         liveChip.classList.toggle('is-wait', connState === 'connecting' || (connState === 'connected' && !live));
-        liveText.textContent = !live && !window.__kunyuStandalone ? '待机' : connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中…' : '未连接');
+        liveText.textContent = !live && !window.__kunyuStandalone ? '待机' : connState === 'connected' ? (live ? liveLabel : '等待首帧') : (connState === 'connecting' ? '连接中…' : '未连接');
     }
 }
 
@@ -8364,9 +8386,11 @@ window.addEventListener('pageshow', function (event) {
     function setBadge(name) {
         if (!badge) return;
         const key = BADGE_LABELS[name] ? name : 'standby';
-        if (key === badgeState && badge.querySelector('.bigscreen-dot')) return;
-        badgeState = key;
-        const label = BADGE_LABELS[key];
+        const degraded = key === 'live' && window.__kunyuRenderDegraded === true;
+        const visualKey = key + (degraded ? ':audio' : '');
+        if (visualKey === badgeState && badge.querySelector('.bigscreen-dot')) return;
+        badgeState = visualKey;
+        const label = degraded ? '直播中 · 仅语音' : BADGE_LABELS[key];
         badge.innerHTML = '<span class="bigscreen-dot" aria-hidden="true"></span>' + label;
         badge.setAttribute('aria-label', '大屏状态：' + label);
         badge.dataset.state = key;
@@ -8685,8 +8709,31 @@ window.addEventListener('pageshow', function (event) {
         if (newBtn) newBtn.hidden = true;
         syncIdleStageStandby(lastState);
     }
+    function applyRenderDegraded(state) {
+        if (window.__kunyuHomeNeutral) {
+            window.__kunyuRenderDegraded = false;
+            document.body.classList.remove('render-degraded');
+            const chips = [document.getElementById('renderDegradeChip'), document.getElementById('bigscreenRenderDegrade')];
+            chips.forEach(chip => { if (chip) chip.hidden = true; });
+            return;
+        }
+        const render = state && typeof state.render === 'object' ? state.render : null;
+        const degraded = !!(render && (render.degraded === true || render.audio_only === true || render.error));
+        const error = degraded ? String(render.error || '').trim() : '';
+        window.__kunyuRenderDegraded = degraded;
+        document.body.classList.toggle('render-degraded', degraded);
+        const chips = [document.getElementById('renderDegradeChip'), document.getElementById('bigscreenRenderDegrade')];
+        chips.forEach(chip => {
+            if (!chip) return;
+            chip.hidden = !degraded;
+            chip.textContent = degraded ? '人物画面不可用 · 仅语音兜底' : '';
+            chip.title = degraded ? ('渲染服务降级：' + (error || '渲染服务不可用')) : '';
+        });
+        if (typeof renderStageMediaState === 'function') renderStageMediaState();
+    }
     function apply(state) {
         lastState = state && typeof state === 'object' ? state : null;
+        applyRenderDegraded(lastState);
         try {
             applyMeetingPhase(state);
         } finally {

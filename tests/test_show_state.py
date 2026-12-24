@@ -1253,6 +1253,67 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("等待舞台首帧", expired_by_id["avatar"]["detail"])
         self.assertEqual(expired["status"], "NO-GO")
 
+    async def test_preflight_render_degraded_overrides_idle_frames_and_recovers(self):
+        """#924：渲染不可达/audio-only 时，待机帧不能把「数字人画面」判成 OK。"""
+        now = 1796550000000
+        self.state.update_stage_hello({"page": "index.html", "sessionid": "sid-render",
+                                       "conn": "idle", "viewport": {"width": 1920,
+                                                                    "height": 1080}},
+                                      page="index", now_ms=now)
+        self.state.update_stage_status(
+            {"sessionid": "sid-render", "conn": "connected",
+             "video": {"width": 1080, "height": 1920, "presented": True,
+                       "decoded_frames": 12, "last_frame_age_ms": 40,
+                       "stalled": False}}, now_ms=now)
+        self.state.update_meeting({"running": True, "state": "live"}, now_ms=now)
+        healthy = self.state.preflight(now)
+        self.assertEqual(healthy["status"], "GO")
+        self.assertTrue(healthy["render"]["ok"])
+        self.assertFalse(healthy["render"]["degraded"])
+
+        self.state.render_health_provider = lambda: {
+            "degraded": True, "audio_only": True,
+            "error": "render failed: Connection refused", "probe_healthy": False,
+        }
+        degraded = self.state.preflight(now)
+        by_id = {item["id"]: item for item in degraded["checks"]}
+        self.assertTrue(by_id["stage"]["ok"])
+        self.assertFalse(by_id["avatar"]["ok"])
+        self.assertIn("仅语音兜底，人物画面不可用", by_id["avatar"]["detail"])
+        self.assertIn("render failed: Connection refused", by_id["avatar"]["detail"])
+        self.assertEqual(degraded["status"], "NO-GO")
+        self.assertEqual(degraded["render"], {
+            "ok": False, "degraded": True, "audio_only": True,
+            "error": "render failed: Connection refused", "probe_healthy": False,
+        })
+        snap = self.state.snapshot(now)
+        self.assertEqual(snap["render"], degraded["render"])
+        self.assertEqual(snap["preflight"]["render"], degraded["render"])
+
+        # 仅探活失败、尚未说话（audio_only=false）也明确提示渲染服务不可达。
+        self.state.render_health_provider = lambda: {
+            "probe_healthy": False, "error": "Cannot connect to host 127.0.0.1:19944"}
+        probe_down = self.state.preflight(now)
+        probe_avatar = {item["id"]: item for item in probe_down["checks"]}["avatar"]
+        self.assertFalse(probe_avatar["ok"])
+        self.assertIn("渲染服务不可达，人物画面不可用", probe_avatar["detail"])
+        self.assertNotIn("仅语音兜底", probe_avatar["detail"])
+        self.assertTrue(probe_down["render"]["degraded"])
+        self.assertFalse(probe_down["render"]["audio_only"])
+
+        # 渲染恢复后回到 GO；坏掉的 provider 不能让预检直接崩。
+        self.state.render_health_provider = None
+        recovered = self.state.preflight(now)
+        recovered_avatar = {item["id"]: item for item in recovered["checks"]}["avatar"]
+        self.assertEqual(recovered["status"], "GO")
+        self.assertTrue(recovered_avatar["ok"])
+        self.assertEqual(recovered_avatar["detail"], "节目画面已呈现")
+        self.assertFalse(recovered["render"]["degraded"])
+
+        # 坏掉的 provider 不能让预检直接崩。
+        self.state.render_health_provider = lambda: (_ for _ in ()).throw(RuntimeError("broken"))
+        self.assertEqual(self.state.preflight(now)["status"], "GO")
+
     # ─── E2E-23 预检矛盾诊断日志（只读埋点，不改判定） ───────────────
     def _rebind_window(self, now, *, presented, conn="connected",
                        frame_age_ms=0):

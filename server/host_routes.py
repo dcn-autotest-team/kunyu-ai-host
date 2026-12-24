@@ -412,6 +412,18 @@ async def stop(request):
 
 async def status(request):
     data = await asyncio.to_thread(runner.status)
+    # #924：渲染服务探活先于首句播报；把探活结果并入现有 render_error/
+    # render_audio_only，页面无需等第一次 /render 失败才知道人物画面降级。
+    try:
+        from server.render_health import current_render_health
+        probe = current_render_health(request.app, include_avatar=False)
+    except Exception:  # noqa: BLE001 - 诊断字段失败不能打断状态接口
+        probe = {}
+    if probe.get("degraded") and not data.get("render_error"):
+        data["render_error"] = probe.get("error")
+    data["render_degraded"] = bool(
+        data.get("render_audio_only") or data.get("render_error") or probe.get("degraded"))
+    data["render_probe_healthy"] = probe.get("probe_healthy")
     # 换音色请求随状态一起下发：页面 1s 轮询即可弹出确认条，无需另开 SSE。
     data["tts_voice_switch"] = get_voice_switch_gate().snapshot()
     # #378：管理面可见性——公网入口没配时整条客户分享链路不可用，页面不必猜。

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from typing import Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 import aiohttp
 
@@ -54,6 +54,13 @@ class ProgramSupervisor:
             self.interval = float(raw)
         except (TypeError, ValueError):
             self.interval = DEFAULT_INTERVAL_SEC
+
+    def snapshot(self) -> Dict[str, Any]:
+        """只读健康快照，供 ShowState 预检/快照与 host status 使用（#924）。
+
+        ``healthy=None`` 表示还没有完成第一次探测，不能当成已失败。
+        """
+        return {"healthy": self.healthy, "error": self.last_error or ""}
 
     async def _default_health_probe(self) -> bool:
         if not self.render_url:
