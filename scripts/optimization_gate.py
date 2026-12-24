@@ -165,6 +165,10 @@ CURATED_TESTS = [
     "tests.test_agent_text_refs",
     "tests.test_release_agent",
     "tests.test_stage_acceptance_gate",
+    # 2026-12-23 #861：部署脚本 .env 注入与 deploy_150_safe HOLD/共享锁/回滚契约。
+    "tests.test_deploy_150_safe",
+    "tests.test_deploy_agent_safety",
+    "tests.test_restart_gate",
     # 2026-12-10：原先挂在 KNOWN_TEST_GAPS 的三个模块已修好（实测全绿），收进快测集合。
     "tests.test_host_resilience",
     "tests.test_rtc_lifecycle",

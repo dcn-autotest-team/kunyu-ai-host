@@ -16,25 +16,44 @@ die() { log "ERROR: $*"; exit "${2:-1}"; }
 
 parse_env_file() {
   # Parse KEY=VALUE without executing shell metacharacters from .env.
+  # Values are treated as plain data (never executed as shell code) and the
+  # shell-control variable names below are ignored so a config file cannot
+  # hijack later commands.
   local file="$1" line key val
   [ -f "$file" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
-    [[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*# ]] && continue
-    line="${line#export }"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" =~ ^export[[:space:]]+(.*)$ ]]; then
+      line="${BASH_REMATCH[1]}"
+    fi
     [[ "$line" == *=* ]] || continue
     key="${line%%=*}"
     val="${line#*=}"
-    key="${key//[[:space:]]/}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-    if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+    case "$key" in
+      BASH_ENV|ENV|BASHOPTS|SHELLOPTS|IFS|PATH|CDPATH|GLOBIGNORE|PS4|PROMPT_COMMAND|LD_PRELOAD|LD_LIBRARY_PATH|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|PERL5OPT|RUBYOPT|NODE_OPTIONS)
+        printf 'WARN: 忽略 .env 中的 shell 控制变量名: %s\n' "$key" >&2
+        continue ;;
+    esac
+    val="${val#"${val%%[![:space:]]*}"}"
+    if [[ "$val" =~ ^\"(.*)\"[[:space:]]*(#.*)?$ ]]; then
       val="${BASH_REMATCH[1]}"
-    elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
-      val="${BASH_REMATCH[1]}"
-    elif [[ "$val" =~ ^(.*[^[:space:]])[[:space:]]+#.*$ ]]; then
+    elif [[ "$val" =~ ^\'(.*)\'[[:space:]]*(#.*)?$ ]]; then
       val="${BASH_REMATCH[1]}"
     else
-      val="${val%%[[:space:]]#*}"
+      # Strip an unquoted trailing comment only when preceded by whitespace.
+      if [[ "$val" =~ ^(.*[^[:space:]])[[:space:]]+#.*$ ]]; then
+        val="${BASH_REMATCH[1]}"
+      fi
+      val="${val%"${val##*[![:space:]]}"}"
+    fi
+    if [[ "$val" == *[[:cntrl:]]* ]]; then
+      printf 'WARN: 忽略 .env 中含控制字符的值: %s\n' "$key" >&2
+      continue
     fi
     export "$key=$val"
   done < "$file"

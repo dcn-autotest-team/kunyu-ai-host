@@ -14,6 +14,8 @@ tests.test_stage_gate_artifact_contracts
 tests.test_agent_text_refs
 tests.test_stage_acceptance_gate
 tests.test_release_agent
+tests.test_deploy_150_safe
+tests.test_deploy_agent_safety
 tests.test_seed_voices_8002
 tests.test_git_sync_recovery
 tests.test_rules_gate
