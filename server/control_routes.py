@@ -39,6 +39,9 @@ CONTROL_HUB = web.AppKey("control_hub", "StageHub")
 MAX_TEXT = 6000
 MAX_CAPTIONS = 80
 MAX_FRAME_BYTES = 512 * 1024
+MAX_AUDIO_BYTES = 50 * 1024 * 1024
+MAX_AUDIO_HEADER_SLACK = 64 * 1024
+AUDIO_CHUNK_BYTES = 64 * 1024
 STAGE_STALE_SEC = 12.0
 COMMAND_TIMEOUT_SEC = 5.0
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -299,17 +302,21 @@ class StageHub:
     async def dispatch(self, action: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if action not in STAGE_ACTIONS:
             raise ControlError(f"不支持的动作：{action}", 400)
-        if not self.is_online() or self.stage_ws is None:
-            raise ControlError("舞台页没有连上编导台：请先打开 /index.html 并保持页面在线", 409)
         cleaned = _clean(args or {}) or {}
         if not isinstance(cleaned, dict):
             raise ControlError("args 必须是对象", 400)
         cid = "c-" + uuid.uuid4().hex[:12]
         fut = asyncio.get_running_loop().create_future()
-        self.pending[cid] = fut
+        # Pick the socket and register pending under the same lock as attach/detach:
+        # a reconnect cannot slip between the online check and the pending entry.
+        async with self.lock:
+            ws = self.stage_ws
+            if not self.is_online() or ws is None:
+                raise ControlError("舞台页没有连上编导台：请先打开 /index.html 并保持页面在线", 409)
+            self.pending[cid] = fut
         cmd = {"type": "command", "id": cid, "action": action, "args": cleaned}
         try:
-            await self.stage_ws.send_json(cmd)
+            await ws.send_json(cmd)
         except Exception as exc:  # noqa: BLE001
             self.pending.pop(cid, None)
             raise ControlError(f"向舞台页下发失败：{exc}", 409) from exc
@@ -637,20 +644,56 @@ async def control_send(request: web.Request) -> web.Response:
         return _no_store({"code": "internal", "message": str(exc)}, 500)
 
 
+async def _read_audio_upload(request: web.Request) -> bytes:
+    """Stream the multipart file part with a hard cap; never request.post() the body."""
+    limit = MAX_AUDIO_BYTES
+    if request.content_type != "multipart/form-data":
+        raise ControlError("invalid multipart form", 400)
+    if (request.content_length is not None
+            and request.content_length > limit + MAX_AUDIO_HEADER_SLACK):
+        raise ControlError("audio file exceeds 50MB", 413)
+    try:
+        reader = await request.multipart()
+        part = None
+        while True:
+            item = await reader.next()
+            if item is None:
+                break
+            if (getattr(item, "name", None) == "file"
+                    and getattr(item, "filename", None)):
+                part = item
+                break
+            await item.release()
+        if part is None:
+            raise ControlError("file is required", 400)
+        data = bytearray()
+        while True:
+            chunk = await part.read_chunk(AUDIO_CHUNK_BYTES)
+            if not chunk:
+                break
+            if len(data) + len(chunk) > limit:
+                raise ControlError("audio file exceeds 50MB", 413)
+            data.extend(chunk)
+    except ControlError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ControlError("invalid multipart form", 400) from exc
+    if not data:
+        raise ControlError("empty file", 400)
+    return bytes(data)
+
+
 async def control_audio(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _invalid("invalid control token", 401)
     try:
-        form = await request.post()
-        field = form.get("file")
-        if field is None or not hasattr(field, "file"):
-            raise ControlError("file is required", 400)
-        raw = await asyncio.to_thread(field.file.read)
-        if not raw:
-            raise ControlError("empty file", 400)
-        if len(raw) > 50 * 1024 * 1024:
-            raise ControlError("audio file exceeds 50MB", 400)
+        # Resolve the target before unpacking: missing stage/session must fail
+        # without buffering a large (or malformed) upload body.
         sessionid, avatar = _target_session(request)
+        raw = await _read_audio_upload(request)
+        current_sid, current_avatar = _target_session(request)
+        if current_sid != sessionid or current_avatar is not avatar:
+            raise ControlError("舞台画面已切换，音频未入队", 409)
         datainfo: Dict[str, Any] = {}
         if hasattr(avatar, "capture_audio_context"):
             datainfo.update(avatar.capture_audio_context())
@@ -746,13 +789,13 @@ async def control_ws(request: web.Request) -> web.WebSocketResponse:
                     await ws.close(code=4008, message=b"stage busy")
                     break
                 await ws.send_json({"type": "registered", "data": state})
-            elif kind == "status":
+            elif kind == "status" and ws is hub.stage_ws:
                 await hub.update_status(data if isinstance(data, dict) else {})
-            elif kind == "caption":
+            elif kind == "caption" and ws is hub.stage_ws:
                 await hub.add_caption(data if isinstance(data, dict) else {})
-            elif kind == "frame":
+            elif kind == "frame" and ws is hub.stage_ws:
                 await hub.set_frame(data if isinstance(data, dict) else {})
-            elif kind == "ack":
+            elif kind == "ack" and ws is hub.stage_ws:
                 await hub.resolve_ack(payload)
             elif kind == "error":
                 logger.warning("[CONTROL] stage reported: %s", str(payload.get("message") or "")[:300])

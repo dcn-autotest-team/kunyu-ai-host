@@ -51,6 +51,11 @@ from utils.logger import logger
 
 ACK_TIMEOUT_SEC = 2.0
 MAX_AUDIO_BYTES = 50 * 1024 * 1024
+MAX_AUDIO_HEADER_SLACK = 64 * 1024
+AUDIO_CHUNK_BYTES = 64 * 1024
+# Bounded per-client send for state/audio fan-out: one slow viewer/monitor
+# must never freeze the primary stage or an emergency PANIC push.
+BROADCAST_SEND_TIMEOUT_SEC = 1.0
 MAX_WS_MSG_BYTES = MAX_FRAME_BYTES * 3
 # 舞台页离开后先等一个刷新周期，再把“接管舞台位”的通知发给观众屏。
 VIEWER_PROMOTE_DELAY_SEC = 5.0
@@ -191,6 +196,11 @@ def _error_response(err: ShowCommandError) -> web.Response:
     if err.data:
         body["data"] = err.data
     return _no_store(body, err.status)
+
+
+async def _send_json_bounded(ws: Any, payload: Dict[str, Any]) -> None:
+    """Send one JSON message with a deadline; a slow peer is pruned by caller."""
+    await asyncio.wait_for(ws.send_json(payload), timeout=BROADCAST_SEND_TIMEOUT_SEC)
 
 
 def _int_header(request: web.Request, name: str) -> Optional[int]:
@@ -451,6 +461,11 @@ class StageBridge:
         self.viewers.discard(ws)
         self.viewer_visible.pop(ws, None)
 
+    def _drop_viewers(self, viewers) -> None:
+        for viewer in viewers:
+            self.viewers.discard(viewer)
+            self.viewer_visible.pop(viewer, None)
+
     async def broadcast_state(self, payload: Optional[Dict[str, Any]] = None) -> int:
         """把同一份 ShowState 发给所有观众屏：多屏显示一致，但都不执行命令。
 
@@ -460,6 +475,7 @@ class StageBridge:
         if not self.viewers:
             return 0
         snapshot = payload if payload is not None else self.state.snapshot()
+        message = {"type": "state", "data": snapshot}
         sent = 0
         dead = []
         for viewer in list(self.viewers):
@@ -467,13 +483,12 @@ class StageBridge:
                 dead.append(viewer)
                 continue
             try:
-                await viewer.send_json({"type": "state", "data": snapshot})
+                await _send_json_bounded(viewer, message)
                 sent += 1
             except Exception as exc:  # noqa: BLE001
                 logger.debug("[SHOW] viewer state push failed: %s", exc)
                 dead.append(viewer)
-        for viewer in dead:
-            self.viewers.discard(viewer)
+        self._drop_viewers(dead)
         return sent
 
     def _schedule_promote(self) -> None:
@@ -493,20 +508,18 @@ class StageBridge:
             if self.stage_ws is not None and not self.stage_ws.closed:
                 return
             payload = self.state.snapshot()
+            message = {"type": "promote",
+                       "data": {"reason": "stage offline", "state": payload}}
             dead = []
             for viewer in list(self.viewers):
                 if viewer.closed:
                     dead.append(viewer)
                     continue
                 try:
-                    await viewer.send_json({
-                        "type": "promote",
-                        "data": {"reason": "stage offline", "state": payload},
-                    })
+                    await _send_json_bounded(viewer, message)
                 except Exception:  # noqa: BLE001
                     dead.append(viewer)
-            for viewer in dead:
-                self.viewers.discard(viewer)
+            self._drop_viewers(dead)
             if self.viewers:
                 logger.info("[SHOW] stage offline: asked %d viewer page(s) to take over",
                             len(self.viewers))
@@ -914,7 +927,7 @@ class StageBridge:
                 removed = True
                 continue
             try:
-                await ws.send_json(payload)
+                await _send_json_bounded(ws, payload)
             except Exception:  # noqa: BLE001
                 self.monitors.discard(ws)
                 removed = True
@@ -1257,8 +1270,7 @@ async def show_audit_get(request: web.Request) -> web.Response:
         if before < 0:
             return _no_store({"code": "invalid",
                               "message": "before must be >= 0"}, 400)
-    page = (state.audit_page(limit, before) if before is not None
-            else state.audit_page(limit))
+    page = await asyncio.to_thread(state.audit_page, limit, before)
     return _no_store({"code": 0, "data": page})
 
 
@@ -1405,6 +1417,45 @@ async def show_graphic_output_verify(request: web.Request) -> web.Response:
                                            "revision": revision}})
 
 
+async def _read_show_audio_upload(request: web.Request):
+    """Read one multipart file part in bounded chunks (never request.post())."""
+    limit = MAX_AUDIO_BYTES
+    if request.content_type != "multipart/form-data":
+        raise ShowCommandError("invalid multipart form", 400, "invalid")
+    if (request.content_length is not None
+            and request.content_length > limit + MAX_AUDIO_HEADER_SLACK):
+        raise ShowCommandError("audio file exceeds 50MB", 413, "invalid")
+    part = None
+    try:
+        reader = await request.multipart()
+        while True:
+            item = await reader.next()
+            if item is None:
+                break
+            # Match the old request.post() fallback: any uploaded file field.
+            if getattr(item, "filename", None):
+                part = item
+                break
+            await item.release()
+        if part is None:
+            raise ShowCommandError("file is required", 400, "invalid")
+        data = bytearray()
+        while True:
+            chunk = await part.read_chunk(AUDIO_CHUNK_BYTES)
+            if not chunk:
+                break
+            if len(data) + len(chunk) > limit:
+                raise ShowCommandError("audio file exceeds 50MB", 413, "invalid")
+            data.extend(chunk)
+    except ShowCommandError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ShowCommandError("invalid multipart form", 400, "invalid") from exc
+    if not data:
+        raise ShowCommandError("empty file", 400, "invalid")
+    return bytes(data), (getattr(part, "filename", "") or "")
+
+
 async def show_audio_post(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
@@ -1424,23 +1475,21 @@ async def show_audio_post(request: web.Request) -> web.Response:
             raise ShowCommandError("X-Show-Command-Id exceeds 64 chars",
                                    400, "invalid")
 
-        form = await request.post()
-        field = form.get("file")
-        if field is None or not hasattr(field, "file"):
-            for value in form.values():
-                if hasattr(value, "file"):
-                    field = value
-                    break
-        if field is None or not hasattr(field, "file"):
-            raise ShowCommandError("file is required", 400, "invalid")
-        raw = await asyncio.to_thread(field.file.read)
-        if not raw:
-            raise ShowCommandError("empty file", 400, "invalid")
-        if len(raw) > MAX_AUDIO_BYTES:
-            raise ShowCommandError("audio file exceeds 50MB", 400, "invalid")
-
         async def executor(action: str, args: Dict[str, Any]) -> Dict[str, Any]:
+            # state.execute() has already validated action/internal/lease/revision
+            # and duplicate command_id, so invalid envelopes never unpack the body.
             sessionid, avatar = _stage_avatar(request)
+            raw, filename = await _read_show_audio_upload(request)
+            # The upload may take a while: revalidate the authority and target
+            # captured before reading so a mid-upload switch cannot misdeliver.
+            lease_now = state.active_lease()
+            if not lease_now or lease_now.get("id") != lease_id:
+                raise ShowCommandError("编导租约已变化，音频未入队", 409, "lease_required")
+            if state.snapshot().get("revision") != revision:
+                raise ShowCommandError("节目已变化，音频未入队", 409, "conflict")
+            now_sid, now_avatar = _stage_avatar(request)
+            if now_sid != sessionid or now_avatar is not avatar:
+                raise ShowCommandError("舞台画面已切换，音频未入队", 409, "conflict")
             datainfo: Dict[str, Any] = {}
             if hasattr(avatar, "capture_audio_context"):
                 datainfo.update(avatar.capture_audio_context())
@@ -1448,6 +1497,8 @@ async def show_audio_post(request: web.Request) -> web.Response:
             # 避免 show_routes 在模块导入时反向依赖 server.routes。
             from server.routes import _put_audio_file_serialized
             await asyncio.to_thread(_put_audio_file_serialized, avatar, raw, datainfo)
+            args["bytes"] = len(raw)
+            args["filename"] = filename
             return {"sessionid": sessionid, "queued": True, "bytes": len(raw)}
 
         result = await state.execute({
@@ -1456,7 +1507,7 @@ async def show_audio_post(request: web.Request) -> web.Response:
             "actor": actor,
             "lease_id": lease_id,
             "action": "audio_upload",
-            "args": {"bytes": len(raw), "filename": getattr(field, "filename", "") or ""},
+            "args": {},
         }, deliver=bridge, executor=executor, internal=True)
         return _no_store({"code": 0, "data": result})
     except ShowCommandError as exc:

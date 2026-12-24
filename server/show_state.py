@@ -656,6 +656,9 @@ def _resolve_path(explicit: Optional[str], env_name: str, default: str) -> Optio
 
 
 AUDIT_TAIL_CHUNK = 64 * 1024
+# Reverse queries stop after this many bytes so ?limit=500&before=1 cannot
+# walk an arbitrarily large audit file on every request.
+MAX_AUDIT_SCAN_BYTES = 8 * 1024 * 1024
 
 
 def _audit_key(item: Dict[str, Any]) -> str:
@@ -665,22 +668,35 @@ def _audit_key(item: Dict[str, Any]) -> str:
 
 def _iter_jsonl_reverse(path: Path, limit: int,
                         before_ts: Optional[int] = None,
-                        stats: Optional[Dict[str, int]] = None):
+                        stats: Optional[Dict[str, int]] = None,
+                        max_bytes: Optional[int] = None):
     """反向流式读取 append-only JSONL，按写入倒序产出合法记录。
 
     只从文件尾部按 ``AUDIT_TAIL_CHUNK`` 块读取，读够 ``limit`` 条即停，不会把
-    整个审计文件一次性载入。坏行（崩在半行、非 JSON、非对象、``ts`` 非整数）
+    整个审计文件一次性载入；总扫描字节数超过 ``max_bytes`` 时停止并标记
+    ``stats["truncated"]``。坏行（崩在半行、非 JSON、非对象、``ts`` 非整数）
     跳过并计入 ``stats["skipped"]``；文件本身从不改写。
     """
     if limit <= 0:
         return
+    scan_limit = MAX_AUDIT_SCAN_BYTES if max_bytes is None else max_bytes
+    scanned = 0
     with open(path, "rb") as handle:
         remaining = handle.seek(0, os.SEEK_END)
         buffer = b""
         emitted = 0
         while remaining > 0:
-            step = min(AUDIT_TAIL_CHUNK, remaining)
+            if scan_limit is not None:
+                budget = scan_limit - scanned
+                if budget <= 0:
+                    if stats is not None:
+                        stats["truncated"] = True
+                    return
+                step = min(AUDIT_TAIL_CHUNK, remaining, budget)
+            else:
+                step = min(AUDIT_TAIL_CHUNK, remaining)
             remaining -= step
+            scanned += step
             handle.seek(remaining)
             buffer = handle.read(step) + buffer
             lines = buffer.split(b"\n")
@@ -1094,6 +1110,8 @@ class ShowState:
             return items, "audit_read_failed"
         if stats["skipped"]:
             return items, "malformed_lines:%d" % stats["skipped"]
+        if stats.get("truncated"):
+            return items, "audit_scan_limit"
         return items, None
 
     def audit_items(self, limit: int = 100,
@@ -1590,6 +1608,12 @@ class ShowState:
             # If a prior status/read observed the transition, the old choice is already gone.
             # A confirmed choice made inside the new meeting must survive the delayed old watcher.
             self._control_boundary_seen = False
+            # Voice is per-show content too: never let the last meeting's cue
+            # voice leak into the next meeting or survive a restart reset.
+            if self._display.pop("voice", None) is not None:
+                changed = True
+            if self._display.pop("voice_theme", None) is not None:
+                changed = True
             graphic = self._graphic
             if graphic.get("program") is not None:
                 graphic["program"] = None
@@ -1997,8 +2021,14 @@ class ShowState:
             return result
         except BaseException as exc:
             if not fut.done():
-                fut.set_exception(exc)
-                fut.add_done_callback(self._consume_future)
+                cached = self._results.get(command_id)
+                if isinstance(exc, asyncio.CancelledError) and cached is not None:
+                    # A committed command interrupted while awaiting its ack stays
+                    # replayable for any concurrent duplicate waiter.
+                    fut.set_result(copy.deepcopy(cached))
+                else:
+                    fut.set_exception(exc)
+                    fut.add_done_callback(self._consume_future)
             raise
         finally:
             self._inflight.pop(command_id, None)
@@ -2053,16 +2083,61 @@ class ShowState:
                          "revision": self._revision})
         return item
 
+    def _committed_interruption_result(self, payload: Dict[str, Any], action: str,
+                                       actor: str, command_id: str,
+                                       commit: Dict[str, Any],
+                                       error: str = "cancelled_during_ack") -> Dict[str, Any]:
+        """Build, audit and cache the result when a committed command is interrupted."""
+        snapshot = commit.get("snapshot") or self.snapshot()
+        result: Dict[str, Any] = {
+            "revision": snapshot["revision"],
+            "state": snapshot,
+            "duplicate": False,
+            "degraded": True,
+            "ack": {
+                "stage_online": bool(commit.get("online")),
+                "delivered": False,
+                "acked": False,
+                "effect_ms": None,
+                "error": error,
+            },
+            "cancelled_during_ack": True,
+        }
+        if not commit.get("persisted", True):
+            result["persisted"] = False
+        for key, value in (commit.get("extra") or {}).items():
+            if key not in _RESERVED_RESULT_KEYS and key not in result:
+                result[key] = copy.deepcopy(value)
+        record = self._audit_record(payload, action, actor, command_id,
+                                    "ok", result=result)
+        record["cancelled_during_ack"] = True
+        self._audit(record)
+        self._remember(command_id, result)
+        return result
+
     async def _execute_new(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
                            internal: bool) -> Dict[str, Any]:
+        commit: Dict[str, Any] = {}
         try:
             result = await self._run_command(payload, command_id, action, actor,
-                                             deliver, executor, now, internal)
+                                             deliver, executor, now, internal,
+                                             commit=commit)
         except ShowCommandError as exc:
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "error", error=exc))
+            raise
+        except asyncio.CancelledError:
+            if commit.get("committed"):
+                self._committed_interruption_result(
+                    payload, action, actor, command_id, commit)
+            raise
+        except BaseException as exc:
+            if commit.get("committed"):
+                self._committed_interruption_result(
+                    payload, action, actor, command_id, commit,
+                    error=str(exc)[:200] or "cancelled_during_ack")
             raise
         self._audit(self._audit_record(payload, action, actor, command_id,
                                        "ok", result=result))
@@ -2071,7 +2146,8 @@ class ShowState:
     async def _run_command(self, payload: Dict[str, Any], command_id: str,
                            action: str, actor: str, deliver: Any,
                            executor: Optional[Callable], now: int,
-                           internal: bool) -> Dict[str, Any]:
+                           internal: bool,
+                           commit: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if not action:
             raise ShowCommandError("action is required", 400, "invalid")
         if action not in ALLOWED_ACTIONS or (action in INTERNAL_ACTIONS and not internal):
@@ -2324,7 +2400,7 @@ class ShowState:
             muted = _as_bool(args.get("muted"))
             if muted is None:
                 raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
-            if (args.get("restore_stage_output") is True and not muted and self._audio["muted"]
+            if (not muted and self._audio["muted"]
                     and self._program["scene"] == "holding" and not self._program.get("data", {}).get("cover_id")
                     and not self._captions["visible"]):
                 raise ShowCommandError("安全静音中，请先退出安全画面", 409, "safety_hold")
@@ -2394,6 +2470,9 @@ class ShowState:
                 if not binding or binding != self._confirmed_program_binding():
                     raise ShowCommandError("播出环节已变化，请重新选择或关联环节",
                                            409, "conflict")
+            if _safety_program_state(self._program["scene"], self._program.get("data")):
+                raise ShowCommandError("安全画面中不能上屏资料，请先恢复正常播出场景",
+                                       409, "unsafe_scene")
             if preview.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
                 raise ShowCommandError("先恢复正常播出场景，再上屏 PPT", 409, "unsafe_scene")
             old = self._graphic.get("program")
@@ -2513,8 +2592,10 @@ class ShowState:
             if lane is not None:
                 lane.revoke()
 
-        if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
-            await lane.sync_lease()
+        if effect_result:
+            for key, value in effect_result.items():
+                if key not in _RESERVED_RESULT_KEYS:
+                    extra[key] = value
 
         # 控制面变更先落盘，再下发舞台；重启后 revision 与节目不会回退。
         # 租约/服务端动作也落盘（内容不含租约），保证 state.json 与最近一次
@@ -2524,6 +2605,18 @@ class ShowState:
 
         snapshot = self.snapshot(now)
         online = self._deliver_online(deliver)
+        if commit is not None:
+            # The state is authoritative from here on; any interruption while
+            # acknowledging still has to be audited and cached for replay.
+            commit.update({
+                "committed": True,
+                "snapshot": snapshot,
+                "online": online,
+                "extra": copy.deepcopy(extra),
+                "persisted": persisted,
+            })
+        if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
+            await lane.sync_lease()
         degraded = False
         if mutated:
             action_is_stage = action in STAGE_ACTIONS
@@ -2610,11 +2703,6 @@ class ShowState:
                         "acked": False, "effect_ms": None, "error": None}
             if action in EFFECT_ACTIONS or action in INTERNAL_ACTIONS:
                 degraded = not online
-
-        if effect_result:
-            for key, value in effect_result.items():
-                if key not in _RESERVED_RESULT_KEYS:
-                    extra[key] = value
 
         result: Dict[str, Any] = {
             "revision": snapshot["revision"],
