@@ -32,7 +32,7 @@ import re
 import secrets
 import time
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from urllib.parse import urlsplit
 
 from aiohttp import web
@@ -932,6 +932,39 @@ SHOW_STAGE_WATCH = web.AppKey("show_stage_watch", asyncio.Task)
 MEETING_WATCH_SEC = 2.0
 
 
+def _brain_meeting_scope(brain) -> tuple:
+    """会议身份 ``(instance_id, program_session_id)``；缺字段为 None。
+
+    同一会议的节目会话可以复用/重绑，但会议实例 id（brain.meeting_id）不会
+    随换场改变，所以优先用它识别被结束的那一场。
+    """
+    if brain is None:
+        return None, None
+    instance_id = getattr(brain, "meeting_id", None)
+    session_id = getattr(brain, "sessionid", None)
+    instance_id = instance_id.strip() if isinstance(instance_id, str) else None
+    session_id = session_id.strip() if isinstance(session_id, str) else None
+    return instance_id or None, session_id or None
+
+
+def _same_meeting_instance(left, right) -> bool:
+    """两个 brain 是否属于同一场会议；复用节目会话不算同一场。"""
+    if not left or not right:
+        return False
+    left_instance, left_session = left
+    right_instance, right_session = right
+    if left_instance or right_instance:
+        return bool(left_instance and right_instance and left_instance == right_instance)
+    return bool(left_session and right_session and left_session == right_session)
+
+
+def _watch_live_brain(host_runner, live_states):
+    brain = getattr(host_runner, "brain", None)
+    if brain is not None and getattr(brain, "state", None) in (live_states or ()):
+        return brain
+    return None
+
+
 class MeetingEndWatcher:
     """把“主持会议结束 / 换场”转成一次舞台内容复位。
 
@@ -948,25 +981,102 @@ class MeetingEndWatcher:
         self._brain = None
         self._live = False
 
-    def observe(self, brain) -> bool:
-        """返回是否刚检测到一场会议结束（调用方据此清理一次）。"""
-        if brain is not self._brain:
-            ended = self._brain is not None and self._live
-            self._brain = brain
-            self._live = bool(brain is not None
-                              and getattr(brain, "state", None) in self._live_states)
-            return ended
+    def observe(self, brain):
+        """返回刚结束那场的身份 ``(instance_id, session_id)``，未结束返回 None。"""
         live = bool(brain is not None
                     and getattr(brain, "state", None) in self._live_states)
+        if brain is not self._brain:
+            previous = self._brain
+            ended = previous is not None and self._live
+            self._brain = brain
+            self._live = live
+            return _brain_meeting_scope(previous) if ended else None
         ended = self._live and not live
         self._live = live
-        return ended
+        return _brain_meeting_scope(brain) if ended else None
 
 
-async def _clear_meeting_show(state: ShowState, bridge: StageBridge) -> bool:
+def _ended_meeting_record(registry, ended_scope, current_live):
+    """只按被结束那场的身份找档案；绝不拿当前活跃会议当兜底。"""
+    instance_id, session_id = ended_scope or (None, None)
+    if instance_id:
+        record = registry.get(instance_id)
+        if record is not None:
+            return record
+    if not session_id:
+        if instance_id:
+            return None
+        # 旧 brain 完全没有身份字段时才保留原行为，且当前不能有别的活跃场。
+        return registry.active() if current_live is None else None
+    live_id = getattr(current_live, "meeting_id", None) if current_live is not None else None
+    matches = []
+    for record in registry.list(limit=1000):
+        if live_id and record.get("instance_id") == live_id:
+            continue
+        if (record.get("instance_id") == session_id
+                or record.get("program_session_id") == session_id):
+            matches.append(record)
+    if not matches:
+        return None
+    active = [r for r in matches if r.get("state") in ("live", "closing")]
+    pool = active or matches
+    pool.sort(key=lambda r: (int(r.get("started_at") or 0), r.get("instance_id") or ""))
+    return pool[0]
+
+
+async def _settle_ended_meeting(app: web.Application, state: ShowState,
+                                bridge: StageBridge, *,
+                                ended_scope, host_runner, live_states) -> None:
+    """收尾刚结束的一场：只处理观察到的原身份，异步边界后重新核对作用域。"""
+    current = _watch_live_brain(host_runner, live_states)
+    if current is not None and _same_meeting_instance(
+            ended_scope, _brain_meeting_scope(current)):
+        # 同一会议实例恢复/接管到新 brain：会议仍在进行，保留现场与媒体授权。
+        return
+
+    closed_record = None
+    registry = app.get("meeting_registry")
+    if registry is not None:
+        record = _ended_meeting_record(registry, ended_scope, current)
+        if record is not None and record.get("state") in ("live", "closing"):
+            record = registry.close(record["instance_id"])
+            closed_record = record
+            logger.info("[MEETING] watcher archived ended instance=%s",
+                        record.get("instance_id"))
+
+    # 新一场 B 已在运行：只归档旧场，不撤 B 的音频/字幕/画面，也不发迟到的旧关闭快照。
+    if _watch_live_brain(host_runner, live_states) is not None:
+        return
+
+    if closed_record is not None:
+        from server.meeting_routes import _publish_meeting  # noqa: PLC0415
+        await _publish_meeting(app, closed_record, running=False, state="closed")
+
+    # _publish_meeting 会等广播；期间可能已经换到下一场 B。
+    if _watch_live_brain(host_runner, live_states) is not None:
+        return
+
+    bridge.stage_audio.revoke()
+
+    def still_current() -> bool:
+        return _watch_live_brain(host_runner, live_states) is None
+
+    await _clear_meeting_show(state, bridge, still_current=still_current)
+
+
+async def _clear_meeting_show(state: ShowState, bridge: StageBridge, *,
+                             still_current: Optional[Callable[[], bool]] = None) -> bool:
+    def allowed() -> bool:
+        return still_current is None or bool(still_current())
+
+    if not allowed():
+        return False
     hold = getattr(bridge, "_media_hold", None)
     if hold is not None:
         await bridge._release_media_hold(hold, intentional=True)
+    # 释放旧媒体等异步步骤期间可能已换到新场；不能再清掉新场的名牌/资料。
+    if not allowed():
+        return False
     if not state.reset_after_meeting():
         return False
     logger.info("[SHOW] meeting ended: cleared stage material / name card")
@@ -1016,18 +1126,12 @@ async def _meeting_watch_loop(app: web.Application) -> None:
         try:
             # 自然散会（语音/主持人自己收尾）也必须把会议实例置 closed；
             # 节目会话保留给舞台页 idle/预览，不在这里 close。
-            registry = app.get("meeting_registry")
-            if registry is not None:
-                brain = host_runner.brain
-                sid = getattr(brain, "sessionid", None)
-                record = (registry.find_by_program_session(str(sid)) if sid else None) \
-                    or registry.active()
-                if record is not None and record.get("state") in ("live", "closing"):
-                    record = registry.close(record["instance_id"])
-                    from server.meeting_routes import _publish_meeting  # noqa: PLC0415
-                    await _publish_meeting(app, record, running=False, state="closed")
-            bridge.stage_audio.revoke()
-            await _clear_meeting_show(state, bridge)
+            await _settle_ended_meeting(
+                app, state, bridge,
+                ended_scope=ended,
+                host_runner=host_runner,
+                live_states=live_states,
+            )
         except Exception:  # noqa: BLE001
             logger.exception("[SHOW] clearing stage after meeting failed")
 
