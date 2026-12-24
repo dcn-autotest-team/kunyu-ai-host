@@ -414,8 +414,8 @@
     }
     function turnProgramPage(step) {
         const ref = state?.graphic?.program, epoch = pageEpoch, lease = leaseId;
-        if (!status().writable || ref?.kind !== 'deck' || ![1,-1].includes(step))
-            return Promise.reject(new Error('请先接管并上屏文稿'));
+        if (!status().writable || !['deck', 'material'].includes(ref?.kind) || ![1,-1].includes(step))
+            return Promise.reject(new Error('请先接管并上屏文稿或资料'));
         const clamp = n => Math.max(1, Math.min(Number(ref.pages) || 1, n));
         const plan = pagePlan || (pagePlan = {count:0,target:Number(ref.page)||1});
         plan.target = clamp(plan.target + step);
@@ -428,6 +428,10 @@
                 const page = clamp(current + step);
                 if (page === current) return {page};
                 const data = await sendCommand('graphic_page', {page, target:'program'});
+                const applied = data.state?.graphic?.program;
+                if (!applied || applied.id !== ref.id || applied.kind !== ref.kind
+                        || Number(applied.page) !== page)
+                    throw new Error('翻页回执与目标页不一致');
                 return {page, degraded:data.degraded};
             } catch (error) {
                 if (pageEpoch === epoch) { pageEpoch++; pagePlan=null; }

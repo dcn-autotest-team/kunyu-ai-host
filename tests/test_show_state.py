@@ -651,6 +651,37 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["graphic"]["program"]["pages"], 3)
         self.assertEqual(snap["graphic"]["program"]["layout"], "side")
 
+    async def test_graphic_material_infers_pages_and_freezes_page_rows(self):
+        """长表格资料：服务端按统一分页规则写 pages/page_rows，翻页可到最后一行。"""
+        lease = await self._acquire()
+        rows = "\n".join("| %d | 重点工程%d | 负责人%d |" % (i, i, i)
+                          for i in range(1, 13))
+        table = "| 序号 | 项目 | 负责人 |\n| --- | --- | --- |\n" + rows
+        preview = await self._cmd("graphic_preview", {"text": table},
+                                  lease=lease, revision=0)
+        graphic = preview["state"]["graphic"]["preview"]
+        # 未知舞台视口按最保守 3 行/页；12 行数据恰好 4 页（旧实现写死 1 页）。
+        self.assertEqual(graphic["pages"], 4)
+        self.assertEqual(graphic["page_rows"], 3)
+        self.assertEqual(graphic["page"], 1)
+
+        taken = await self._cmd("graphic_take", lease=lease, revision=1)
+        self.assertEqual(taken["state"]["graphic"]["program"]["pages"], 4)
+        paged = await self._cmd("graphic_page", {"page": 4, "target": "program"},
+                                lease=lease, revision=2)
+        self.assertEqual(paged["state"]["graphic"]["program"]["page"], 4)
+        self.assertEqual(paged["state"]["graphic"]["program"]["pages"], 4)
+
+        # 同一份标题+表格资料在 5 行/页下为 3 页；page_rows 随预览冻结，
+        # 舞台再按视口重算也不会丢掉第 4 页的行。
+        heading_table = "### 年度战略重点跟踪表\n\n" + table
+        frozen = await self._cmd("graphic_preview", {
+            "text": heading_table, "page_rows": 5, "page": 1,
+        }, lease=lease, revision=3)
+        g = frozen["state"]["graphic"]["preview"]
+        self.assertEqual(g["pages"], 3)
+        self.assertEqual(g["page_rows"], 5)
+
     async def test_reset_after_meeting_clears_material_and_name_card(self):
         # 会议收尾后不能把上一场的名牌/屏幕资料留给下一场或刷新后的大屏。
         lease = await self._acquire()

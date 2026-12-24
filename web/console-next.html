@@ -768,6 +768,8 @@ compactView.addEventListener('change',foldDesktop);
 <script src="/assets/js/meeting-session.js?v=20261223-phase-retire-1"></script>
 <script src="assets/js/caption-text.js?v=20261216-xiaotai-1"></script>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
+<script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
+<script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224"></script><script src="/assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
@@ -1059,6 +1061,25 @@ function remoteMonitorPicture(state,which){
 }
 function cueIdOf(key){return typeof key==='string'&&key.startsWith('cue:')?key.slice(4):null}
 function liveDeck(which){if(!rehearsalOn())return null;const g=KunyuRehearsal.state?.graphic||{};const d=g[which];return d&&d.kind==='deck'?d:null}
+function graphicPageOptions(){
+ const height=Number(KunyuRehearsal.state?.stage?.viewport?.height)||Number(window.innerHeight)||1080;
+ const maxRows=height>=1000?6:height>=850?5:height>=780?4:3;
+ return {maxRows,maxBlocks:4,maxListItems:maxRows};
+}
+function graphicPageCount(text){
+ try{
+  const lib=window.KunyuStageSidebar;
+  if(!lib||!lib.pageCount)return 1;
+  return Math.max(1,lib.pageCount(lib.parseBlocks(text),graphicPageOptions()));
+ }catch(_){return 1}
+}
+function livePageableProgram(){
+ if(!rehearsalOn())return null;
+ const g=KunyuRehearsal.state?.graphic?.program;
+ if(!g)return null;
+ if(g.kind==='deck'||(g.kind==='material'&&(Number(g.pages)||1)>1))return g;
+ return null;
+}
 let graphicBusy=false,turningPages=0,reviewedGraphic=null,refreshGraphicGate=()=>{};
 function graphicBlocked(item){
  return graphicBusy||turningPages>0||!!(reviewedGraphic&&graphicTakeReady(item,KunyuRehearsal.state?.graphic?.program)&&!reviewedGraphic(item));
@@ -1070,7 +1091,8 @@ function graphicTakeReady(preview,program){
     ||(preview.cue_id||'')!==(program.cue_id||''))return true;
  if(Number(program.page)===Number(preview.page||1))return false;
  // 播出翻页不等于重新把旧页送到待播。只有后来明确送入的新页才可再次 TAKE。
- return preview.kind!=='deck'||!Number(program.taken_at)||Number(preview.since)>Number(program.taken_at);
+ if(preview.kind==='deck'||preview.kind==='material')return !Number(program.taken_at)||Number(preview.since)>Number(program.taken_at);
+ return true;
 }
 function deckTakeReady(){return graphicTakeReady(liveDeck('preview'),liveDeck('program'))}
 function deckStageTitle(d){
@@ -1116,19 +1138,20 @@ function unmountDeckEditor(){
  $('draftActions').hidden=false;deckEditorMounted=false;inlineDeckId='';const ops=$('ops');if(ops){ops.replaceChildren();ops.hidden=true}
 }
 function paintDeckMonitor(){
- const deck=rehearsalOn()?liveDeck('program'):(pg.kind==='slides'?pg:null),box=$('pgPages');
+ const deck=rehearsalOn()?livePageableProgram():(pg.kind==='slides'?pg:null),box=$('pgPages');
  if(!box)return;
  box.hidden=!deck;
- $('pgNum').textContent=deck?'第 '+(Number(deck.page)||1)+' / '+(Number(deck.pages)||1)+' 页':'';
+ const pages=Number(deck?.pages)||1;
+ $('pgNum').textContent=deck?'第 '+(Number(deck.page)||1)+' / '+pages+' 页':'';
  const controlPage=rehearsalOn()?KunyuRehearsal.plannedProgramPage():(Number(deck?.page)||1);
  const locked=!!override||!deck||(rehearsalOn()&&!KunyuRehearsal.status().writable);
  $('pgPrev').disabled=locked||controlPage<=1;
- $('pgNext').disabled=locked||controlPage>=(Number(deck?.pages)||1);
+ $('pgNext').disabled=locked||controlPage>=pages;
  const inline=$('inlineLivePages');
  if(inline){
-   const matching=selectedCueOnAir();inline.hidden=!matching;
+   const matching=deck?.kind==='deck'&&selectedCueOnAir();inline.hidden=!matching;
    if(matching){
-     $('inlineLivePageLabel').textContent='播出页 '+(Number(deck.page)||1)+' / '+(Number(deck.pages)||1);
+     $('inlineLivePageLabel').textContent='播出页 '+(Number(deck.page)||1)+' / '+pages;
      $('inlineLivePrev').disabled=$('pgPrev').disabled;$('inlineLiveNext').disabled=$('pgNext').disabled;
    }
  }
@@ -1490,7 +1513,14 @@ if(tab==='materials'){
    area.setAttribute('aria-label','屏幕资料文字');
    const row=el('div','');row.className='actions';
    const preview=button('送入资料预览'),take=button('资料上屏'),clear=button('撤下资料');
-   const status=el('small','');row.append(preview,take,clear);box.append(el('strong','屏幕资料（文字）'),area,row,status);
+   const status=el('small','');row.append(preview,take,clear);
+   const pager=el('div','');pager.className='deck-pages material-pages';pager.id='materialPages';pager.hidden=true;
+   const pageLabel=el('span','');pageLabel.id='materialPageLabel';
+   const prevPage=button('上一页',()=>turnDeckPage(-1)),nextPage=button('下一页',()=>turnDeckPage(1));
+   prevPage.type=nextPage.type='button';prevPage.id='materialPrev';nextPage.id='materialNext';
+   prevPage.setAttribute('aria-label','资料上一页');nextPage.setAttribute('aria-label','资料下一页');
+   pager.append(prevPage,pageLabel,nextPage);
+   box.append(el('strong','屏幕资料（文字）'),area,row,pager,status);
    root.append(box,optional,library);
    // A receipt approves one preview, not any later graphic with the same title.
    // A typed edit (even Undo) invalidates that approval until previewed again.
@@ -1527,7 +1557,9 @@ if(tab==='materials'){
      }finally{graphicBusy=false;refreshGraphicGate()}
    }
    function stageText(chosen=null){
-     const data={text:chosen?chosen.text:text(),title:task||'屏幕资料',kind:'material',layout:'side',source:'console',
+     const materialText=chosen?chosen.text:text(),pageOptions=graphicPageOptions();
+     const data={text:materialText,title:task||'屏幕资料',kind:'material',layout:'side',source:'console',
+       page:1,pages:graphicPageCount(materialText),page_rows:pageOptions.maxRows,
        citations:chosen?.citation?[chosen.citation]:[]};
      const edit=editVersion;
      // A meeting change need not bump the show revision. Pin it through
@@ -1599,8 +1631,17 @@ if(tab==='materials'){
      clear.disabled=!enabled||!canClear(program,'material');
      useHit.disabled=checkingHit||!enabled;
      deckTake.disabled=!enabled||!canTake(pending,'deck');
-     deckPrev.disabled=!canPage()||!isDeck(program)||KunyuRehearsal.plannedProgramPage()<=1;
-     deckNext.disabled=!canPage()||!isDeck(program)||KunyuRehearsal.plannedProgramPage()>=(program.pages||1);
+     const materialProgram=program?.kind==='material'?program:null,materialPages=Number(materialProgram?.pages)||1;
+     const pageableProgram=isDeck(program)||(materialProgram&&materialPages>1);
+     deckPrev.disabled=!canPage()||!pageableProgram||KunyuRehearsal.plannedProgramPage()<=1;
+     deckNext.disabled=!canPage()||!pageableProgram||KunyuRehearsal.plannedProgramPage()>=(Number(program?.pages)||1);
+     pager.hidden=!(materialProgram&&materialPages>1);
+     if(materialProgram&&materialPages>1){
+       const planned=KunyuRehearsal.plannedProgramPage();
+       pageLabel.textContent='第 '+planned+' / '+materialPages+' 页';
+       prevPage.disabled=!canPage()||planned<=1;
+       nextPage.disabled=!canPage()||planned>=materialPages;
+     }
      deckBack.disabled=!enabled||!canClear(program,'deck')||!available();
      deckOff.disabled=!enabled||!canClear(program,'deck');
      const deckLabel=d=>(d.title||'演示文稿')+' · 第 '+d.page+' / '+d.pages+' 页';

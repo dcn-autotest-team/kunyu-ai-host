@@ -5280,9 +5280,12 @@ const SIDEBAR_HIDE_MS = 220;
 const SIDEBAR_MIN_VISIBLE_MS = 6000;
 // 广播资料分页：编导台与舞台页共用 stage-sidebar.js 的同一套规则。
 // 投影/窗口越矮，每页行数越少，避免一页内容必须在卡片里滚动才能读完。
-function sidebarPageOptions() {
+function sidebarPageOptions(pageRows) {
+    const frozen = Math.floor(Number(pageRows) || 0);
     const height = Number(window.innerHeight) || 1080;
-    const maxRows = height >= 1000 ? 6 : height >= 850 ? 5 : height >= 780 ? 4 : 3;
+    const responsive = height >= 1000 ? 6 : height >= 850 ? 5 : height >= 780 ? 4 : 3;
+    // 编导台送屏时冻结每页行数；舞台不再按自己的窗口高度重新切页，避免丢行。
+    const maxRows = frozen >= 1 && frozen <= 24 ? frozen : responsive;
     return {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows};
 }
 let _sidebarPollTimer = null;
@@ -5510,9 +5513,13 @@ function showStageSidebar(payload) {
     if (!blocks.length) return;
     cancelSidebarHide();
     const paginated = !!payload.paginate;
-    const pages = paginated
-        ? window.KunyuStageSidebar.paginateBlocks(blocks, sidebarPageOptions())
+    const localPages = paginated
+        ? window.KunyuStageSidebar.paginateBlocks(blocks, sidebarPageOptions(payload.pageRows))
         : [blocks];
+    // 舞台不得悄悄用另一套分页规则盖过服务端 pages：不一致时整段可滚动，
+    // 宁可一页看完，也不能只显示前几行让后续页在 DOM 里消失。
+    const serverPages = Math.max(1, Number(payload.pages) || 1);
+    const pages = paginated && localPages.length !== serverPages ? [blocks] : localPages;
     const pageTotal = Math.max(1, pages.length);
     const page = Math.max(1, Math.min(pageTotal, Number(payload.page) || 1));
     const pageBlocks = pages[page - 1] || blocks;
@@ -5652,6 +5659,8 @@ function applyProgramGraphic(graphic, scene) {
         graphicId: /^[\w.-]{1,96}$/.test(program.id || '') ? String(program.id) : '',
         sig: 'show|' + String(program.id || '') + '|' + page + '/' + pages,
         page: page,
+        pages: pages,
+        pageRows: Number(program.page_rows) || 0,
         paginate: true,
         layout: program.layout || 'side',
         // 整屏资料头部沿用编导台给的标题；其它版式保持「会议资料」。

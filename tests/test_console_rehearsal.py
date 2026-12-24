@@ -1112,6 +1112,83 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "graphic cleared")
         self.assertEqual(self.errors, [])
 
+    async def test_long_table_material_pages_all_rows(self):
+        """长表格资料：预览/上屏带来一致的 pages/page_rows，编导台可翻完全部页。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        table = "### 年度战略重点跟踪表\n\n" \
+                "| 序号 | 项目 | 负责人 | 关键里程碑 | 目标值 |\n" \
+                "|---|---|---|---|---|\n" + "\n".join(
+                    "| %d | 重点工程%d | 负责人%d | 里程碑事项%d | %d%% |"
+                    % (i, i, i, i, 90 + i) for i in range(1, 13))
+        for width, height, expected_pages, expected_rows in (
+                (1440, 757, 5, 3), (390, 900, 3, 5)):
+            with self.subTest(width=width, height=height):
+                await self.page.set_viewport_size({"width": width, "height": height})
+                if width <= 760 and not await self.page.evaluate(
+                        "document.getElementById('rundownFold').open"):
+                    await self.page.locator("#rundownFoldTitle").click()
+                await self.page.locator('[data-tab="materials"]').click()
+                box = self.page.locator(".text-card").first
+                await box.wait_for()
+                await box.locator("textarea").fill(table)
+                await box.locator("button", has_text="送入资料预览").click()
+                await self.wait_state(
+                    lambda s: (s["graphic"].get("preview") or {}).get("text") == table,
+                    "long material preview")
+                preview = (await self.state())["graphic"]["preview"]
+                self.assertEqual(preview["pages"], expected_pages)
+                self.assertEqual(preview["page_rows"], expected_rows)
+                self.assertEqual(preview["page"], 1)
+                await box.locator("button", has_text="资料上屏").click()
+                await self.wait_state(
+                    lambda s: (s["graphic"].get("program") or {}).get("text") == table,
+                    "long material program")
+                program = (await self.state())["graphic"]["program"]
+                self.assertEqual(program["pages"], expected_pages)
+                self.assertEqual(program["page_rows"], expected_rows)
+                await self.page.locator("#pgPages").wait_for(state="visible")
+                await self.wait_text("#pgNum", "第 1 / %d 页" % expected_pages)
+                await self.page.locator("#materialPages").wait_for(state="visible")
+                await self.wait_text("#materialPageLabel", "第 1 / %d 页" % expected_pages)
+                await self.wait_enabled("#pgNext")
+                await self.wait_enabled("#materialNext")
+                # 舞台侧同一套分页规则：跨页累计仍是 12 行，不因视口/页数丢行。
+                row_counts = await self.page.evaluate(
+                    """() => {
+                        const g = KunyuRehearsal.state.graphic.program;
+                        const lib = window.KunyuStageSidebar;
+                        const pages = lib.paginateBlocks(lib.parseBlocks(g.text),
+                            {maxRows: g.page_rows, maxBlocks: 4, maxListItems: g.page_rows});
+                        return pages.map(page => page.reduce(
+                            (n, block) => n + (block.rows ? block.rows.length : 0), 0));
+                    }""")
+                self.assertEqual(len(row_counts), expected_pages)
+                self.assertEqual(sum(row_counts), 12)
+                for page in range(2, expected_pages + 1):
+                    await self.page.locator(
+                        "#materialNext" if page == 2 else "#pgNext").click()
+                    await self.wait_state(
+                        lambda s, p=page: (s["graphic"].get("program") or {}).get("page") == p,
+                        "long material page %d" % page)
+                    await self.wait_text("#pgNum", "第 %d / %d 页" % (page, expected_pages))
+                    await self.wait_text("#materialPageLabel", "第 %d / %d 页" % (page, expected_pages))
+                self.assertTrue(await self.page.locator("#pgNext").is_disabled())
+                self.assertTrue(await self.page.locator("#materialNext").is_disabled())
+                self.assertTrue(await self.page.locator("#pgPrev").is_enabled())
+                # 翻页不是重新预览：旧预览不能再次 TAKE（避免把页数/定位重置回第 1 页）。
+                self.assertTrue(await self.page.locator("#take").is_disabled())
+                await self.page.locator("#pgPrev").click()
+                await self.wait_state(
+                    lambda s: (s["graphic"].get("program") or {}).get("page") == expected_pages - 1,
+                    "long material back one page")
+                await self.wait_text("#pgNum", "第 %d / %d 页" % (expected_pages - 1, expected_pages))
+                await box.locator("button", has_text="撤下资料").click()
+                await self.wait_state(lambda s: s["graphic"].get("program") is None,
+                                      "long material cleared")
+        self.assertEqual(self.errors, [])
+
     async def test_kb_use_hit_repaints_status_and_monitor(self):
         """E2E-02：`用这段资料` 的命令成功回调必须重绘；input 事件那次 paint 读的是旧 state。"""
         await self.start_stage()

@@ -699,16 +699,20 @@
         return (state && state.graphic && state.graphic.preview) || null;
     }
 
-    function graphicPages(text) {
+    function graphicPageOptions() {
+        const height = Number(state?.stage?.viewport?.height)
+            || Number(window.innerHeight) || 1080;
+        const maxRows = height >= 1000 ? 6 : height >= 850 ? 5
+            : height >= 780 ? 4 : 3;
+        return {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows};
+    }
+
+    function graphicPages(text, options) {
         try {
             const lib = window.KunyuStageSidebar;
             if (!lib || !lib.pageCount) return 1;
-            const height = Number(state?.stage?.viewport?.height)
-                || Number(window.innerHeight) || 1080;
-            const maxRows = height >= 1000 ? 6 : height >= 850 ? 5
-                : height >= 780 ? 4 : 3;
             return Math.max(1, lib.pageCount(lib.parseBlocks(text),
-                {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows}));
+                options || graphicPageOptions()));
         } catch (err) { return 1; }
     }
 
@@ -753,7 +757,8 @@
             return;
         }
         const submittedEdit = graphicEditRevision;
-        const pages = graphicPages(text);
+        const pageOptions = graphicPageOptions();
+        const pages = graphicPages(text, pageOptions);
         graphicSaving = true;
         renderGraphic();
         runShowCommand('graphic_preview', {
@@ -765,6 +770,7 @@
             citations: graphicCitations,
             pages: pages,
             page: 1,
+            page_rows: pageOptions.maxRows,
             source: 'console',
         }, '屏幕资料已到预览').then((data) => {
             graphicSaving = false;

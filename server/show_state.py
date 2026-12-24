@@ -57,6 +57,13 @@ MAX_COMMAND_ID = 64
 MAX_GRAPHIC_TEXT = 6000
 MAX_GRAPHIC_CITATIONS = 6
 MAX_GRAPHIC_PAGES = 50
+# 资料分页参数在「送入预览」时冻结；舞台与编导台共用同一份，不随视口变化丢行。
+GRAPHIC_DEFAULT_PAGE_ROWS = 3
+GRAPHIC_MAX_PAGE_ROWS = 12
+GRAPHIC_PAGE_BLOCKS = 4
+GRAPHIC_PAGE_MAX_BLOCKS = 24
+GRAPHIC_PAGE_MAX_ROWS = 80
+GRAPHIC_PAGE_MAX_LIST_ITEMS = 80
 GRAPHIC_LAYOUTS = frozenset({"side", "over_shoulder", "full"})
 GRAPHIC_KINDS = frozenset({"table", "diagram", "code", "material", "deck"})
 
@@ -167,6 +174,370 @@ def _rundown_binding(raw: Dict[str, Any]) -> Dict[str, str]:
             and isinstance(cue, str) and _CUE_ID_RE.fullmatch(cue)):
         return {"rundown_id": rundown, "cue_id": cue}
     return {}
+
+
+# ─── 屏幕资料分页（与 web/assets/js/stage-sidebar.js 的 paginateBlocks 对齐）──
+_GRAPHIC_FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_GRAPHIC_HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})(?:\s+|$)")
+_GRAPHIC_HR_RE = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
+_GRAPHIC_LIST_RE = re.compile(r"^([ \t]*)([-*+]|\d+[.)])[ \t]+")
+_GRAPHIC_QUOTE_RE = re.compile(r"^\s{0,3}>\s?")
+_GRAPHIC_SEP_CELL_RE = re.compile(r"^:?-+:?$")
+_GRAPHIC_BOX_RE = re.compile(r"[\u2500-\u257F\u2580-\u259F\u25A0-\u25FF\u2800-\u28FF]")
+_GRAPHIC_ARROW_RE = re.compile(r"[→←↑↓↔↕▲▼◀▶]")
+_GRAPHIC_ART_RE = re.compile(r"[+\-=|/\\<>^]")
+
+
+def _graphic_viewport_page_rows(height: Any) -> int:
+    """与 index.html / console.js 相同的行数阈值；未知视口按最保守的 3 行。"""
+    h = _as_int(height)
+    if not h or h <= 0:
+        return GRAPHIC_DEFAULT_PAGE_ROWS
+    if h >= 1000:
+        return 6
+    if h >= 850:
+        return 5
+    if h >= 780:
+        return 4
+    return 3
+
+
+def _graphic_source_lines(text: str) -> List[str]:
+    src = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    src = src.replace("\u200b", "")[:MAX_GRAPHIC_TEXT]
+    lines = src.split("\n")
+    fence: Optional[str] = None
+    for index, line in enumerate(lines):
+        trimmed = line.strip()
+        marker = re.match(r"^(`{3,}|~{3,})", trimmed)
+        if fence:
+            if marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence):
+                fence = None
+            continue
+        if marker:
+            fence = marker.group(1)
+            continue
+        out = line
+        if out.count("｜") >= 2:
+            out = out.replace("｜", "|")
+        out = re.sub(r"^([ \t]*)[•·][ \t]+", r"\1- ", out)
+        out = re.sub(r"^([ \t]*)(\d{1,3})、[ \t]*", r"\1\2. ", out)
+        out = re.sub(r"^([ \t]{0,3}#{1,6})(?=[\u3400-\u4dbf\u4e00-\u9fff])", r"\1 ", out)
+        lines[index] = out
+    return lines
+
+
+def _graphic_ascii_pipes(line: str) -> str:
+    return line.replace("｜", "|")
+
+
+def _graphic_pipe_count(line: str) -> int:
+    return _graphic_ascii_pipes(line).count("|")
+
+
+def _graphic_is_row(line: str) -> bool:
+    text = _graphic_ascii_pipes(line).strip()
+    if not text:
+        return False
+    if text.startswith("|") or text.endswith("|"):
+        return True
+    return "|" in text
+
+
+def _graphic_split_row(line: str) -> List[str]:
+    text = _graphic_ascii_pipes(line).strip()
+    cells: List[str] = []
+    buf = ""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] == "|":
+            buf += "|"
+            i += 2
+            continue
+        if ch == "|":
+            cells.append(buf)
+            buf = ""
+            i += 1
+            continue
+        buf += ch
+        i += 1
+    cells.append(buf)
+    if text.startswith("|") and cells:
+        cells.pop(0)
+    if (cells and text.endswith("|") and len(text) > 1 and text[-2] != "\\"
+            and not cells[-1].strip()):
+        cells.pop()
+    return [cell.strip() for cell in cells]
+
+
+def _graphic_is_separator(line: str) -> bool:
+    cells = [re.sub(r"\s+", "", cell) for cell in _graphic_split_row(line)]
+    return bool(cells) and all(_GRAPHIC_SEP_CELL_RE.fullmatch(cell) for cell in cells)
+
+
+def _graphic_is_diagram(line: str) -> bool:
+    if not line or not line.strip():
+        return False
+    if _GRAPHIC_BOX_RE.search(line):
+        return True
+    if len(_GRAPHIC_ARROW_RE.findall(line)) >= 2:
+        return True
+    return len(_GRAPHIC_ART_RE.findall(line)) >= 6 and len(line.strip()) >= 8
+
+
+def _graphic_is_column_line(line: str) -> bool:
+    raw = line or ""
+    if not raw.strip():
+        return False
+    if len(raw.split("\t")) >= 3:
+        return True
+    return len(re.findall(r"[^\s]\s{2,}[^\s]", raw)) >= 2
+
+
+def _graphic_legacy_table_start(lines: List[str], index: int) -> bool:
+    if index + 1 >= len(lines):
+        return False
+    return (_graphic_is_row(lines[index]) and _graphic_is_row(lines[index + 1])
+            and _graphic_pipe_count(lines[index]) >= 2
+            and _graphic_pipe_count(lines[index + 1]) >= 2)
+
+
+def _graphic_paragraph_blocks(lines: List[str]) -> List[Dict[str, Any]]:
+    has_legacy = any(
+        _graphic_legacy_table_start(lines, idx) or _graphic_is_diagram(line)
+        or (_graphic_is_column_line(line) and idx + 1 < len(lines)
+            and _graphic_is_column_line(lines[idx + 1]))
+        for idx, line in enumerate(lines)
+    )
+    if not has_legacy:
+        return [{"type": "p"}]
+    blocks: List[Dict[str, Any]] = []
+    prose: List[str] = []
+
+    def flush_prose() -> None:
+        if any(part.strip() for part in prose):
+            blocks.append({"type": "p"})
+        prose.clear()
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            flush_prose()
+            i += 1
+            continue
+        if _graphic_legacy_table_start(lines, i):
+            flush_prose()
+            table_lines: List[str] = []
+            while (i < len(lines) and _graphic_is_row(lines[i])
+                   and _graphic_pipe_count(lines[i]) >= 2):
+                table_lines.append(lines[i])
+                i += 1
+            if len(table_lines) >= 2:
+                sep_index = next((idx for idx, item in enumerate(table_lines)
+                                  if _graphic_is_separator(item)), -1)
+                data_rows = [item for idx, item in enumerate(table_lines) if idx != sep_index]
+                rows = max(0, len(data_rows) - 1)  # first row is the header
+                blocks.append({"type": "table", "rows": min(rows, GRAPHIC_PAGE_MAX_ROWS)})
+            continue
+        if _graphic_is_diagram(line):
+            flush_prose()
+            while i < len(lines) and _graphic_is_diagram(lines[i]):
+                i += 1
+            blocks.append({"type": "pre"})
+            continue
+        if (i + 1 < len(lines) and _graphic_is_column_line(line)
+                and _graphic_is_column_line(lines[i + 1])):
+            flush_prose()
+            while i < len(lines) and _graphic_is_column_line(lines[i]):
+                i += 1
+            blocks.append({"type": "pre"})
+            continue
+        prose.append(line)
+        i += 1
+    flush_prose()
+    return blocks
+
+
+def _graphic_blocks(lines: List[str]) -> List[Dict[str, Any]]:
+    blocks: List[Dict[str, Any]] = []
+    i = 0
+    while i < len(lines) and len(blocks) < GRAPHIC_PAGE_MAX_BLOCKS:
+        line = lines[i]
+        if not line.strip():
+            i += 1
+            continue
+        fence = _GRAPHIC_FENCE_RE.match(line)
+        if fence:
+            marker = fence.group(1)
+            i += 1
+            while i < len(lines):
+                close = _GRAPHIC_FENCE_RE.match(lines[i])
+                if (close and close.group(1)[0] == marker[0]
+                        and len(close.group(1)) >= len(marker)):
+                    i += 1
+                    break
+                i += 1
+            blocks.append({"type": "pre"})
+            continue
+        if _GRAPHIC_HEADING_RE.match(line):
+            blocks.append({"type": "h"})
+            i += 1
+            continue
+        if _GRAPHIC_HR_RE.match(line):
+            blocks.append({"type": "hr"})
+            i += 1
+            continue
+        if (_graphic_is_row(line) and i + 1 < len(lines)
+                and _graphic_is_separator(lines[i + 1])
+                and _graphic_pipe_count(line) > 0):
+            i += 2
+            rows = 0
+            while (i < len(lines) and lines[i].strip()
+                   and _graphic_is_row(lines[i]) and _graphic_pipe_count(lines[i]) > 0):
+                rows += 1
+                i += 1
+            blocks.append({"type": "table", "rows": min(rows, GRAPHIC_PAGE_MAX_ROWS)})
+            continue
+        if _GRAPHIC_LIST_RE.match(line):
+            items = 0
+            while i < len(lines):
+                current = lines[i]
+                if not current.strip():
+                    look = i + 1
+                    while look < len(lines) and not lines[look].strip():
+                        look += 1
+                    if look < len(lines) and (
+                            _GRAPHIC_LIST_RE.match(lines[look])
+                            or lines[look].startswith(("  ", "\t"))):
+                        i = look
+                        continue
+                    break
+                if _GRAPHIC_LIST_RE.match(current):
+                    items += 1
+                    i += 1
+                    continue
+                if current.startswith(("  ", "\t")):
+                    i += 1
+                    continue
+                break
+            blocks.append({"type": "list", "items": min(items, GRAPHIC_PAGE_MAX_LIST_ITEMS)})
+            continue
+        if _GRAPHIC_QUOTE_RE.match(line):
+            inner: List[str] = []
+            while i < len(lines) and _GRAPHIC_QUOTE_RE.match(lines[i]):
+                inner.append(_GRAPHIC_QUOTE_RE.sub("", lines[i], count=1))
+                i += 1
+            blocks.append({"type": "quote", "blocks": _graphic_blocks(inner)})
+            continue
+        para: List[str] = []
+        while i < len(lines) and lines[i].strip():
+            current = lines[i]
+            if para and (_GRAPHIC_FENCE_RE.match(current)
+                         or _GRAPHIC_HEADING_RE.match(current)
+                         or _GRAPHIC_HR_RE.match(current)
+                         or _GRAPHIC_LIST_RE.match(current)
+                         or _GRAPHIC_QUOTE_RE.match(current)):
+                break
+            if (para and _graphic_is_row(current) and i + 1 < len(lines)
+                    and _graphic_is_separator(lines[i + 1])):
+                break
+            para.append(current)
+            i += 1
+        for block in _graphic_paragraph_blocks(para):
+            if len(blocks) < GRAPHIC_PAGE_MAX_BLOCKS:
+                blocks.append(block)
+    return blocks[:GRAPHIC_PAGE_MAX_BLOCKS]
+
+
+def _graphic_paginate_pages(blocks: List[Dict[str, Any]], page_rows: int) -> int:
+    max_rows = max(1, min(GRAPHIC_MAX_PAGE_ROWS, int(page_rows or GRAPHIC_DEFAULT_PAGE_ROWS)))
+    max_blocks = GRAPHIC_PAGE_BLOCKS
+    max_list_items = max_rows
+    pages = 0
+    current = 0
+    rows = 0
+    count = 0
+
+    def flush() -> None:
+        nonlocal pages, current, rows, count
+        if current:
+            pages += 1
+            current = 0
+            rows = 0
+            count = 0
+
+    def push_block(block_rows: int) -> None:
+        nonlocal current, rows, count
+        block_rows = max(1, int(block_rows or 1))
+        if current and (count >= max_blocks or rows + block_rows > max_rows):
+            flush()
+        current += 1
+        rows += block_rows
+        count += 1
+        if rows >= max_rows or count >= max_blocks:
+            flush()
+
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "table":
+            total = max(0, int(block.get("rows") or 0))
+            if not total:
+                push_block(1)
+                continue
+            start = 0
+            while start < total:
+                if current and (count >= max_blocks or rows >= max_rows):
+                    flush()
+                remaining = (max_rows - rows) if current else max_rows
+                if remaining <= 0:
+                    flush()
+                    continue
+                take = min(remaining, total - start)
+                current += 1
+                rows += take
+                count += 1
+                start += take
+                if rows >= max_rows or count >= max_blocks:
+                    flush()
+            continue
+        if kind == "list":
+            total = max(0, int(block.get("items") or 0))
+            if not total:
+                push_block(1)
+                continue
+            start = 0
+            while start < total:
+                if current and (count >= max_blocks or rows >= max_rows):
+                    flush()
+                room = (max_rows - rows) if current else max_rows
+                if room <= 0:
+                    flush()
+                    continue
+                take = min(max_list_items, total - start, room)
+                if take <= 0:
+                    take = min(max_list_items, total - start)
+                current += 1
+                rows += take
+                count += 1
+                start += take
+                if rows >= max_rows or count >= max_blocks:
+                    flush()
+            continue
+        if kind == "quote" and block.get("blocks"):
+            nested = _graphic_paginate_pages(block["blocks"], page_rows)
+            for _ in range(max(1, nested)):
+                push_block(1)
+            continue
+        push_block(1)
+    flush()
+    return max(1, pages)
+
+
+def _graphic_page_count(text: str, page_rows: int) -> int:
+    """服务端兜底页数：与舞台侧 paginateBlocks 共用同一套块/行规则。"""
+    return _graphic_paginate_pages(_graphic_blocks(_graphic_source_lines(text)), page_rows)
 
 
 def _now_ms() -> int:
@@ -1441,13 +1812,29 @@ class ShowState:
                     "page": _text(item.get("page"), 20),
                 })
 
-        pages = _as_int(raw.get("pages")) or 1
-        pages = max(1, min(MAX_GRAPHIC_PAGES, pages))
+        raw_page_rows = raw.get("page_rows")
+        if raw_page_rows is None:
+            raw_page_rows = raw.get("rows_per_page")
+        page_rows = _as_int(raw_page_rows)
+        if page_rows is not None:
+            page_rows = max(1, min(GRAPHIC_MAX_PAGE_ROWS, page_rows))
+        pages_hint = _as_int(raw.get("pages"))
+        if kind == "deck":
+            pages = max(1, min(MAX_GRAPHIC_PAGES, pages_hint or 1))
+            page_rows = None
+        elif pages_hint is not None:
+            pages = max(1, min(MAX_GRAPHIC_PAGES, pages_hint))
+        else:
+            if page_rows is None:
+                page_rows = _graphic_viewport_page_rows(
+                    (self._stage_viewport or {}).get("height"))
+            pages = max(1, min(MAX_GRAPHIC_PAGES,
+                               _graphic_page_count(text, page_rows)))
         page = _as_int(raw.get("page")) or 1
         page = max(1, min(pages, page))
         graphic_id = _text(raw.get("id"), 64) or (
             "g-" + uuid.uuid4().hex[:12])
-        return {
+        graphic = {
             "id": graphic_id,
             "title": title,
             "kind": kind,
@@ -1460,6 +1847,10 @@ class ShowState:
             "since": int(_as_int(raw.get("since")) or now),
             **(_rundown_binding(raw) if kind == "deck" and layout == "full" else {}),
         }
+        if page_rows is not None:
+            # 分页行数随资料冻结；舞台不再按自己的视口重新切页，避免丢行。
+            graphic["page_rows"] = page_rows
+        return graphic
 
     def _restore_graphic(self, raw: Any, now: int) -> Optional[Dict[str, Any]]:
         graphic = self._graphic_payload(raw, now, lenient=True)
