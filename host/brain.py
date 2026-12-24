@@ -1297,6 +1297,7 @@ class MeetingHost:
 
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
               force=False, display_text=None, cue_dispatch=None, voice=None):
+        preempt = False
         with self._lock:
             generation = _origin_generation(self)
             if self._speech_worker_closed or not self._permits_generation(generation, kind):
@@ -1313,6 +1314,16 @@ class MeetingHost:
                 return
             if turn is None and kind in ("answer", "time_check", "advance"):
                 turn = (self._turn_id, self.current)
+            # #871: an explicit operator interrupt must preempt the line the
+            # single say-worker is currently waiting on, not queue behind it.
+            # Advancing the generation fences the old take (late cue/session
+            # stays blocked) and _speech_stop wakes _wait_speaking_done. Idle
+            # interrupt and automatic/non-interrupt lines keep normal FIFO.
+            if interrupt and kind == "manual" and getattr(self, "_speaking", False):
+                self._speech_generation += 1
+                generation = self._speech_generation
+                self._speech_stop.set()
+                preempt = True
             trace_id = trace.new_line_id(turn[0] if turn else self._turn_id)
             display = display_text if display_text is not None else text
             line_voice = voice if voice is not None else self._cue_voice_locked()
@@ -1323,6 +1334,8 @@ class MeetingHost:
             trace.event("host_line_queued", trace_id=trace_id,
                         turn_id=turn[0] if turn else self._turn_id,
                         kind=kind, text=text)
+        if preempt and self.floor_v2 and self.floor:
+            self.floor.cancel_resume()
 
     def _say_worker(self):
         while True:

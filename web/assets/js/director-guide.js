@@ -60,7 +60,7 @@
   const interruptDialog=$('guideInterruptDialog'),interruptInput=$('guideInterruptInput'),
     interruptStatus=$('guideInterruptStatus');
   const interruptDefaultLine='打断一下，这里需要补充说明。';
-  let interruptBusy=false,interruptAiController=null,interruptAiToken=0;
+  let interruptBusy=false,interruptAiController=null,interruptAiToken=0,interruptRefreshToken=0;
   let interruptOpened=null,interruptActionToken=0;
   function closeInterrupt(){if(interruptDialog?.open)interruptDialog.close();}
   const show=(id,value)=>{const el=$(id);if(el.hidden===!!value)el.hidden=!value;};
@@ -472,6 +472,20 @@
     if(hint)hint.textContent=playing?
       '当前正在播报：可直接打断，或发送台词打断并播报。':'当前没有播报：可直接发送台词，或先用 AI 生成候选。';
   }
+  // #871: the dialog must not wait for the next 2s poll to learn whether the
+  // host is already speaking. Refresh both authoritative snapshots (avatar
+  // speaking + host brain speaking) on open/submit; cap the wait so a slow
+  // status read never delays stopping the operator's line.
+  async function refreshInterruptState(){
+    const token=++interruptRefreshToken,pending=[];
+    try{if(typeof KunyuRehearsal?.freshState==='function')pending.push(Promise.resolve(KunyuRehearsal.freshState()));}catch(_){}
+    try{if(typeof agendaBoard?.refresh==='function')pending.push(Promise.resolve(agendaBoard.refresh()));}catch(_){}
+    if(pending.length)await Promise.race([Promise.allSettled(pending),new Promise(done=>setTimeout(done,500))]);
+    if(token!==interruptRefreshToken)return false;
+    if(interruptDialog?.open)syncInterruptMode();
+    sync();
+    return true;
+  }
   function interruptButtons(){return [$('guideInterruptCancel'),$('guideInterruptDirect'),$('guideInterruptConfirm')].filter(Boolean);}
   function setInterruptBusy(value){
     interruptBusy=value;
@@ -527,6 +541,8 @@
     if(!interruptContextValid(expected)){closeInterrupt();return;}
     const st=authority();
     if(!st.writable){if($('guideInterruptAiStatus'))$('guideInterruptAiStatus').textContent='请先接管播控';return;}
+    if(!interruptPlaying())await refreshInterruptState();
+    if(!interruptDialog?.open)return;
     const board=agendaBoard?.guideView?.(),cue=board?.cue,next=board?.next;
     const cueTitle=String(cue?.title||'').trim()||'会议主持';
     const script=String(cue?.content||'').replace(/\s+/g,' ').trim().slice(0,100);
@@ -605,6 +621,7 @@
     syncInterruptMode();
     if(!interruptDialog.open)interruptDialog.showModal();
     try{interruptInput.focus({preventScroll:true});}catch(_){}
+    void refreshInterruptState();
   };
   $('guideInterruptCancel').onclick=()=>{
     interruptActionToken++;
@@ -614,6 +631,7 @@
   interruptDialog?.addEventListener('close',()=>{
     interruptActionToken++;
     interruptOpened=null;
+    interruptRefreshToken++;
     interruptInput.value='';interruptStatus.textContent='';resetInterruptAi();
   });
   $('guideInterruptPresets')?.addEventListener('click',event=>{
@@ -647,10 +665,14 @@
     setInterruptBusy(true);
     interruptStatus.textContent='正在打断当前播报…';
     try{
+      await refreshInterruptState();
+      if(!interruptDialog?.open)return;
+      if(!authority().writable){interruptStatus.textContent='请先接管播控';return;}
       const fresh=await readInterruptContext();
       if(action!==interruptActionToken)return;
       if(!fresh){interruptStatus.textContent='会议状态未确认，未打断当前播报。';return;}
       if(!interruptContextValid(expected)){closeInterrupt();return;}
+      if(!interruptPlaying()){syncInterruptMode();interruptStatus.textContent='';return;}
       await KunyuRehearsal.post('/api/host/interrupt',{});
       if(action!==interruptActionToken)return;
       closeInterrupt();
@@ -667,16 +689,21 @@
     if(!st.writable){interruptStatus.textContent='请先接管播控';return;}
     const text=String(interruptInput.value||'').trim();
     if(!text){interruptStatus.textContent='请先输入要播报的台词';interruptInput.focus({preventScroll:true});return;}
-    const playing=interruptPlaying();
+    let playing=interruptPlaying();
     const action=++interruptActionToken;
     abortInterruptAi();
     setInterruptBusy(true);
-    interruptStatus.textContent=playing?'正在打断并播报…':'正在发送播报…';
+    interruptStatus.textContent=playing?'正在打断并播报…':'正在确认播报状态…';
     try{
+      await refreshInterruptState();
+      if(!interruptDialog?.open)return;
+      if(!authority().writable){interruptStatus.textContent='请先接管播控';return;}
       let fresh=await readInterruptContext();
       if(action!==interruptActionToken)return;
       if(!fresh){interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+'会议状态未确认';return;}
       if(!interruptContextValid(expected)){closeInterrupt();return;}
+      playing=interruptPlaying();
+      interruptStatus.textContent=playing?'正在打断并播报…':'正在发送播报…';
       if(playing){try{await KunyuRehearsal.post('/api/host/interrupt',{});}catch(_){/* interrupt:true below also stops */}}
       if(action!==interruptActionToken)return;
       fresh=await readInterruptContext();
