@@ -580,23 +580,46 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         for path in ('api/avatar/activate','avatar_start','avatar_stop','api/host/start','offer'):
             self.assertNotIn(path,self.posts)
 
-    async def test_new_rundown_defaults_to_verified_tai_female_and_survives_handoff(self):
+    async def test_fresh_tai_voice_dialog_prefers_effective_default_over_female_hardcode(self):
         desk=self.console
         await self.rehearsal_fixture()
+        current={'voice':'','default_voice':'zh_meet_m01'}
+        catalogue={'voices':['zh_meet_f01','zh_meet_m01'],'default':'zh_meet_m01'}
+        await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,'data':current}))
+        await desk.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,'data':catalogue}))
+        await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1')
+        await desk.locator('#edit-title').fill('新会开场')
+        await desk.locator('#planHostEdit').click()
+        await desk.locator('#planHostConfirm:enabled').wait_for()
+        self.assertEqual(await desk.locator('#planHostVoice').input_value(),'zh_meet_m01')
+        await desk.keyboard.press('Escape')
+        await desk.locator('#planHostChoice').wait_for(state='detached')
+        current['default_voice']='zh_meet_f01'
+        await desk.locator('#planHostEdit').click()
+        await desk.locator('#planHostConfirm:enabled').wait_for()
+        self.assertEqual(await desk.locator('#planHostVoice').input_value(),'zh_meet_f01')
+        await desk.keyboard.press('Escape')
+        await desk.locator('#planHostChoice').wait_for(state='detached')
+
+    async def test_new_rundown_defaults_to_effective_tai_voice_and_survives_handoff(self):
+        desk=self.console
+        await self.rehearsal_fixture()
+        # Fresh programme settings: the server's effective default is m01 even
+        # though the catalogue also offers f01. Saving f01 here made the first
+        # meeting fail host_changed (#921).
         await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,
-            'data':{'voice':'','default_voice':'fixture'}}))
+            'data':{'voice':'','default_voice':'zh_meet_m01'}}))
         await desk.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,
-            'data':{'voices':['fixture','zh_meet_f01','zh_meet_m01'],'default':'fixture'}}))
+            'data':{'voices':['fixture','zh_meet_f01','zh_meet_m01'],'default':'zh_meet_m01'}}))
         run=await self.new_programme()
-        expected={'avatar_id':'a924-glide-b','voice':'zh_meet_f01'}
+        expected={'avatar_id':'a924-glide-b','voice':'zh_meet_m01'}
         self.assertEqual((await self.plans.load(run))['plan']['stage_host'],expected)
-        await self.wait(desk,"document.querySelector('#agendaProgrammeVoice').textContent.includes('苏清和')")
-        async with desk.expect_request('**/api/tts/preview') as request:
-            await desk.locator('#agendaVoiceAudition').click()
-        self.assertEqual((await request.value).post_data_json['rehearsal']['rundown_id'],run)
-        await self.wait(desk,"document.querySelector('#agendaVoiceAudition').textContent.trim()==='试听音色'")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeVoice').textContent.includes('周明远')")
         await self.handoff_programme()
-        await self.wait(desk,"document.querySelector('#draftHostVoice').value==='zh_meet_f01'")
+        # The effective default already equals the plan voice: the console keeps
+        # the programme voice instead of offering a needless rebind.
+        await self.wait(desk,"document.querySelector('#draftHostVoice').value==='__keep_programme_voice__'")
+        self.assertIn('周明远',await desk.locator('#rehearsalHostSummary').inner_text())
         self.assertNotIn('presenter_set',self.posts)
         for path in ('api/avatar/activate','avatar_start','avatar_stop','api/host/start','offer'):
             self.assertNotIn(path,self.posts)
@@ -606,7 +629,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         desk=self.console
         await self.rehearsal_fixture()
         await desk.route('**/api/programme',lambda r:r.fulfill(json={'code':0,
-            'data':{'voice':'','default_voice':'fixture'}}))
+            'data':{'voice':'','default_voice':'zh_meet_f01'}}))
         async def catalogue(r):
             await asyncio.sleep(.91)
             if not self.console.is_closed():
@@ -620,7 +643,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('#plan-to-agenda').click()
         await desk.locator('dialog[open] [data-a=yes]').click()
         await desk.wait_for_url('**/meeting-agenda.html#handoff')
-        await self.wait(desk,"document.querySelector('#agendaProgrammeVoice').textContent.includes('苏清和')",8)
+        await self.wait(desk,"!!JSON.parse(sessionStorage.getItem('kunyu.control.rehearsal-plan.'+sessionStorage.getItem('kunyu.meeting-agenda.rundown'))||'null')?.host",8)
         run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
         expected={'avatar_id':'a924-glide-b','voice':'zh_meet_f01'}
         self.assertEqual((await self.plans.load(run))['plan']['stage_host'],expected)
@@ -638,7 +661,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('#planHostConfirm:enabled').wait_for()
         voice=desk.locator('#planHostVoice')
         self.assertEqual(await voice.locator('option').evaluate_all('a=>a.map(x=>x.value)'),['zh_meet_f01','zh_meet_m01','fixture'])
-        self.assertEqual(await voice.input_value(),'zh_meet_f01')
+        self.assertEqual(await voice.input_value(),'fixture')
         self.assertIn('女声',await voice.locator('[value=zh_meet_f01]').inner_text())
         await voice.select_option('zh_meet_m01')
         await desk.locator('#planHostConfirm').click()

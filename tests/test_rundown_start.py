@@ -581,6 +581,22 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.check())["reason"], reason)
         self.assert_idle()
 
+    async def test_default_voice_pair_matches_fresh_session_but_explicit_choice_still_refuses(self):
+        # #921: a fresh programme has no saved voice and follows config REF_FILE=m01.
+        # The default pair must pass, while an explicit different voice remains blocked.
+        self.session.opt.REF_FILE = self.session.opt.programme_voice = "zh_meet_m01"
+        self.plan["stage_host"]["voice"] = "zh_meet_m01"
+        await self.save(1)
+        self.params.update(plan_version="2", plan_sha256=digest(self.plan))
+        d = await self.check()
+        self.assertTrue(d["ready"], d)
+        self.assertEqual((await self.ticket())[0]["plan_version"], 2)
+        self.plan["stage_host"]["voice"] = "zh_meet_f01"
+        await self.save(2)
+        self.params.update(plan_version="3", plan_sha256=digest(self.plan))
+        self.assertEqual((await self.check())["reason"], "host_changed")
+        self.assert_idle()
+
     async def test_matching_host_voice_permits_opening_but_late_override_blocks_dispatch(self):
         with patch.dict(os.environ, HOST_TTS_VOICE="zh_meet_f01"), patch.object(brain, "TTS_VOICE", "zh_meet_f01"):
             post, _ = await self.ticket()
