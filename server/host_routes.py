@@ -463,6 +463,31 @@ async def tts_voice_switch(request):
     return web.json_response({"code": 0, "data": gate.snapshot()})
 
 
+def _reset_tts_failover(brain):
+    """#923：操作员显式重试本句时清掉 TTS 冷却，立刻重新尝试主链。"""
+    try:
+        from tts.voice_switch import get_gate as _get_voice_gate
+        _get_voice_gate().abort_pending()
+    except Exception:  # noqa: BLE001 - best-effort cancellation
+        logger.debug("[HOST] abort pending voice switch failed", exc_info=True)
+    try:
+        from server.session_manager import session_manager
+        avatar = session_manager.get_session(getattr(brain, "sessionid", None))
+        tts = getattr(avatar, "tts", None)
+        reset = getattr(tts, "reset_failover", None)
+        if callable(reset):
+            reset()
+            return True
+        fb = getattr(tts, "fallback", None)
+        fb_reset = getattr(fb, "reset_failover", None)
+        if callable(fb_reset):
+            fb_reset()
+            return True
+    except Exception:  # noqa: BLE001 - reset is best-effort; speak still runs
+        logger.exception("[HOST] reset TTS failover failed")
+    return False
+
+
 async def speak(request):
     try:
         params = await _json_object(request)
@@ -476,6 +501,8 @@ async def speak(request):
     text = params.get("text")
     if not isinstance(text, str) or not text.strip():
         return web.json_response({"code": "invalid", "message": "text is required"}, status=400)
+    if params.get("retry") is True:
+        _reset_tts_failover(brain)
     await asyncio.to_thread(brain.speak, text.strip(), params.get("kind") or "manual",
                             bool(params.get("interrupt")))
     return web.json_response({"code": 0})

@@ -58,6 +58,7 @@ class VoiceSwitchGate:
         self._cond = threading.Condition()
         self._approved = False
         self._pending = None          # {"reason", "since", "deadline"}
+        self._aborted = False         # explicit retry cancelled a pending ask (#923)
         self._denied_until = 0.0
         self._requests = 0
         self._approvals = 0
@@ -115,13 +116,20 @@ class VoiceSwitchGate:
             )
             self._cond.notify_all()
             deadline = self._pending["deadline"]
-            while self._pending is not None:
+            while self._pending is not None and not self._aborted:
                 remaining = deadline - self._clock()
                 if remaining <= 0:
                     break
                 self._cond.wait(timeout=remaining)
+            aborted = self._aborted
+            self._aborted = False
             pending = self._pending
             self._pending = None
+            if aborted:
+                self._log.warning(
+                    "[TTS] pending voice switch cancelled (explicit retry); keeping the primary voice"
+                )
+                return False
             if self._approved:
                 self._approvals += 1
                 self._log.warning("[TTS] operator approved the voice switch")
@@ -165,11 +173,26 @@ class VoiceSwitchGate:
             self._cond.notify_all()
             return True
 
+    def abort_pending(self) -> bool:
+        """Cancel a waiting ask without cooling down the fallback voice (#923).
+
+        Called when the operator explicitly retries the primary TTS: the old
+        sentence's fallback ask must not hold the TTS worker for 8 seconds.
+        """
+        with self._cond:
+            if self._pending is None:
+                return False
+            self._pending = None
+            self._aborted = True
+            self._cond.notify_all()
+            return True
+
     def reset(self) -> None:
         """Forget approvals/denials (new meeting, or the primary voice recovered)."""
         with self._cond:
             self._approved = False
             self._pending = None
+            self._aborted = False
             self._denied_until = 0.0
             self._cond.notify_all()
 

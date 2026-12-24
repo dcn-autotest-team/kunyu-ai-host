@@ -39,6 +39,7 @@
         '<main class="dg-canvas">'+
           '<div class="dg-mode-note dg-footer-caption" id="dgModeNote"><div class="dg-mode-note-left"><span class="dg-mode-note-dot" aria-hidden="true"></span><div class="dg-mode-note-text"><p id="guideNextHint" class="dg-next-hint" hidden></p><p id="guideStatus" role="status"></p></div></div><button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div>'+
           '<div id="guideRenderWarning" class="dg-render-warning" role="alert" hidden><strong id="guideRenderTitle"></strong><span id="guideRenderDetail"></span></div>'+
+          '<div id="guideSpeechWarning" class="dg-speech-warning" role="alert" hidden><strong id="guideSpeechTitle"></strong><div class="dg-speech-copy"><span id="guideSpeechDetail"></span></div><div class="dg-speech-actions"><button type="button" id="guideSpeechRetry">重试本句</button><button type="button" id="guideSpeechContinue" hidden>仍要继续下一项</button><button type="button" id="guideSpeechDiag">检查语音服务</button></div></div>'+
           '<div class="dg-card"><div class="dg-panes"><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
       '<div class="tl" id="guideTimeline" aria-label="全场进度" hidden></div>'+
       '<section id="guideEndSummary" class="dg-end-summary" aria-label="会后摘要" hidden>'+
@@ -221,8 +222,34 @@
   }
   // #922：TTS/音色服务不可达是依赖故障，不能误报成“主持设置音色不对”。
   const TTS_UNAVAILABLE_COPY='语音合成（TTS）服务不可用，无法确认本场音色。请检查语音合成服务（8002/8004）是否运行，或到管理后台查看服务监控后重试。';
+  // #923：TTS 返回 500/全静音时，编导台不能继续宣称“正在播报/已上屏/会场未静音”。
+  // 只认服务端 speech/tts_error，不与 #924 渲染降级混用。
+  function speechIssue(s,board){
+    const sp=s&&typeof s.speech==='object'?s.speech:null;
+    let degraded=false,error='';
+    if(sp&&(sp.degraded===true||sp.error)){degraded=true;error=String(sp.error||'').trim();}
+    if(board&&board.ttsError){degraded=true;if(!error)error=String(board.ttsError||'').trim();}
+    if(!degraded)return null;
+    const silent=/静音/.test(error)||!!(sp&&sp.silent===true);
+    const short=error&&error.length>90?error.slice(0,87)+'…':error;
+    const reason=short?('原因：'+short+(/[。.!！?？]$/.test(short)?'':'。')):'';
+    return {
+      error,silent,
+      title:silent?'语音只输出了静音，本句未播':'语音合成失败，本句未播',
+      detail:reason+'当前现场无声。请检查语音合成服务（8002/8004）或主持音色后重试；恢复前本句不会记为已播报。',
+      label:silent?'语音只输出静音 · 当前无声':'语音合成失败 · 当前无声'
+    };
+  }
+  function speechRetryScript(board,cue){
+    return String(board?.speechScript||board?.script||cue?.content||'').trim();
+  }
   let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
   let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
+  let speechRetrying=false,speechRetryAt=0,speechRetryTimer=0;
+  function resetSpeechRetry(){
+    if(speechRetryTimer){clearTimeout(speechRetryTimer);speechRetryTimer=0;}
+    speechRetrying=false;speechRetryAt=0;
+  }
   let localAudioPlayed=false,openingSampleSkipped=false,openingSampleFailed=false;
   const needsOpeningSample=()=>!!mounted&&!localAudioPlayed&&!openingSampleSkipped;
   const openingSampleVoice='zh_meet_f01'; // Fixed approved sample, never the programme's selected voice.
@@ -780,19 +807,23 @@
       if(document.body.dataset.guide==='live')sync();
     }
   });
-  function previewSurface(mode,cue,s,picture,renderIssue=null){
+  function previewSurface(mode,cue,s,picture,renderIssue=null,speechIssueNow=null){
     const image=$('guideArt'),card=$('guideCard');
     const mirror=updateLiveMirror(mode,s);
     const showMirror=mirror.eligible&&!mirror.failed;
     const visible=(showMirror||!!cue)&&!full&&(mode==='local'||mode==='ready'||mode==='live'||picture===true);
-    const degraded=mode==='live'&&!!renderIssue;
+    const renderBad=mode==='live'&&!!renderIssue;
+    const speechBad=mode==='live'&&!!speechIssueNow;
+    const degraded=renderBad||speechBad;
     const onair=mode==='live'&&!degraded&&!mirror.failed&&picture&&(showMirror?mirror.ready:true);
     const relation=mode==='live'?(degraded?'degraded':onair?'onair':'pending'):'pending';
     const surfaceNode=$('guideSurface');
     if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
     const stageBg=mode==='live'&&s?.stage?.viewport?.visible===false;
     const tag=!visible||mode!=='live'?'计划画面 · 待切换':
-      degraded?'当前环节 · 仅语音（画面不可用）':
+      renderBad&&speechBad?'当前环节 · 画面不可用 · 语音失败':
+      renderBad?'当前环节 · 仅语音（画面不可用）':
+      speechBad?'当前环节 · 语音失败（未播报）':
       showMirror?(mirror.ready?(picture?'当前环节 · 已上屏':stageBg?'后台大屏 · 实况':'当前环节 · 待确认'):'大屏实况连接中…'):
       (mirror.eligible&&mirror.failed?'实况未就绪 · 示意':'大屏离线 · 示意');
     text('guideSurfaceTag',!visible?'':tag);
@@ -1415,6 +1446,9 @@
     const unknown=mounted?'本机声音未确认':'会场声音未确认';
     const degrade=renderDegraded(s);
     const degraded=!!degrade;
+    // #923：服务端已确认本句未播出音频（500/静音）时，不能显示“正在播报/会场未静音”。
+    const speech=speechIssue(s,board);
+    if(speech)return {label:speech.label,playing:false,captionReady:false,degraded,speechFailed:true};
     if(s.audio?.muted===true||s.stage?.output_local_muted===true||board?.hostMuted)
       return {label:'已静音',playing:false,degraded};
     let playing=false,ready=false;
@@ -1444,6 +1478,45 @@
       ready?(mounted?(degraded?'本机声音已就绪（仅语音）':'本机声音已就绪'):
         (degraded?'会场未静音（仅语音）':'会场未静音')):unknown;
     return {playing,label,captionReady:!!mounted&&playing&&ready,degraded};
+  }
+
+  // #923：重试本句 — 通过既有 /api/host/speak 重新播报当前环节台词（不改议程、不切画面）。
+  async function retryCurrentSpeech(){
+    if(full||busy||speechRetrying||document.querySelector('dialog[open]'))return;
+    const st=authority(),board=agendaBoard?.guideView?.(),s=KunyuRehearsal.state||{};
+    if(!st.connected||!st.writable){recovery='请先接管播控后再重试本句播报。';sync();return;}
+    const issue=speechIssue(s,board);
+    if(!issue){resetSpeechRetry();pending='';recovery='';sync();return;}
+    const script=speechRetryScript(board,board?.cue);
+    if(!script){recovery='当前环节没有可重播的台词，请核对节目单后继续。';sync();return;}
+    speechRetrying=true;speechRetryAt=performance.now();recovery='';pending='';
+    if(speechRetryTimer)clearTimeout(speechRetryTimer);
+    speechRetryTimer=setTimeout(()=>{speechRetryTimer=0;speechRetrying=false;sync();},6000);
+    sync();
+    try{
+      await KunyuRehearsal.post('./api/host/speak',{text:script,kind:'manual',interrupt:true,retry:true});
+    }catch(err){
+      resetSpeechRetry();
+      recovery='重试本句失败：'+(err?.message||'请检查语音合成服务后重试。');
+      sync();
+    }
+  }
+  // #923：显式确认后才允许跳过本次失败播报，不能把“下一步”当作正常推进。
+  async function continueDespiteSpeechIssue(){
+    if(full||busy||speechRetrying||document.querySelector('dialog[open]'))return;
+    const view=agendaBoard?.guideView?.();
+    if(!view||!['advance','finish'].includes(view.action))return;
+    const st=authority(),s=KunyuRehearsal.state||{};
+    if(!st.connected||!st.writable||!s.meeting?.running)return;
+    const finishing=view.action==='finish';
+    const okay=await KunyuDialog.ask(
+      finishing?'仍要结束会议？':'仍要继续下一项：'+title(view.next)+'？',
+      '语音合成失败，本句未播报，当前现场无声。'+(finishing?'继续将结束会议并进入收尾。':'继续会进入下一项并尝试播报下一项台词，不会补播本句。'),
+      finishing?'继续结束':'继续下一项',{cancelLabel:'先重试本句'});
+    if(!okay||full||busy||speechRetrying)return;
+    const now=agendaBoard?.guideView?.();
+    if(!now||!['advance','finish'].includes(now.action)){recovery='环节已变化，请重新核对后再继续。';sync();return;}
+    now.run?.(()=>{});
   }
 
   // A global "recent" entry can be ASR, a previous cue, or another screen.
@@ -2001,6 +2074,16 @@
       if(board?.wait)return ['wait',mounted&&board.wait==='等待大屏确认…'?'等待本机画面确认…':board.wait,''];
       if(phase!=='discussing'){scheduleAutoVerify();return ['syncing','继续','正在确认会议状态…'];}
       if(board?.align)return ['align','回到当前：'+title(cue),mounted?'只回到当前环节，不播报、不切画面。':'只切回当前环节，不播报、不切大屏。'];
+      // #923：TTS 失败（500/全静音）时不得把该句当作已播报并自动给出“下一步”。
+      // 主操作改为重试本句；跳过/结束必须走横幅里的显式确认路径。
+      const speech=speechIssue(s,board);
+      if(speech){
+        const script=speechRetryScript(board,cue);
+        if(script)return ['speechRetry','重试本句',speechRetrying?'正在重试本句播报，等待语音恢复…':speech.detail];
+        if(board?.action==='advance'&&next)return ['board','下一步：'+title(next),'语音合成失败，本句未播；本环节没有可重播台词，请核对后按确认继续。'];
+        if(board?.action==='finish')return ['board','结束会议','语音合成失败，本句未播；本环节没有可重播台词，结束前会再确认一次。'];
+        return ['check','核对当前环节','语音合成失败，本句未播，当前现场无声；请核对节目单或语音服务。'];
+      }
       // Stopping is safe even if stage delivery or audio is unavailable. The
       // same-run board still verifies ownership, current position and consent.
       if(board?.action==='finish')return ['board','结束会议','结束前会再确认一次。'];
@@ -2440,12 +2523,16 @@
     devicePanel(s);
     if(full){
       show('guideRenderWarning',false);
+      show('guideSpeechWarning',false);
       teardownLiveMirror();
       window.KunyuRehearsalWings?.show(false);return;
     }
     const renderIssue=renderDegraded(s);
     const showRenderWarning=!!renderIssue&&(mode==='ready'||mode==='live');
     const board=agendaBoard?.guideView?.(),list=playable(),i=Math.min(cursor,list.length-1);
+    const speechIssueNow=mode==='live'?speechIssue(s,board):null;
+    const showSpeechWarning=!!speechIssueNow;
+    if(!showSpeechWarning)resetSpeechRetry();
     const cue=mode==='live'?board?.cue:list[i],next=mode==='live'?board?.next:list[i+1];
     const run=window.KunyuDirectorMeetingReturn?.runBinding?.();
     if(mode==='live'&&opened&&s.meeting?.running&&s.meeting.instance_id===opened.instance_id&&
@@ -2458,6 +2545,19 @@
       text('guideRenderTitle',renderCopy.title);
       text('guideRenderDetail',renderCopy.detail);
     }
+    show('guideSpeechWarning',showSpeechWarning);
+    if(showSpeechWarning){
+      text('guideSpeechTitle',speechIssueNow.title);
+      text('guideSpeechDetail',speechIssueNow.detail+(speechRetrying?' 正在重试本句播报…':''));
+      const retryBtn=$('guideSpeechRetry'),diagBtn=$('guideSpeechDiag'),contBtn=$('guideSpeechContinue');
+      if(retryBtn){retryBtn.disabled=busy||speechRetrying;retryBtn.textContent=speechRetrying?'正在重试…':'重试本句';}
+      if(diagBtn)diagBtn.disabled=busy;
+      if(contBtn){
+        const canContinue=!speechRetrying&&!!board&&['advance','finish'].includes(board.action);
+        show('guideSpeechContinue',canContinue);
+        if(canContinue)contBtn.textContent=board.action==='finish'?'仍要结束会议':'仍要继续下一项';
+      }
+    }
     const modeNode=$('guideMode');
     if(modeNode)modeNode.title=mode==='local'?'演练模式：只在本机预览，不会切换观众画面':
       mode==='ready'?'开会准备：尚未开始正式会议':mode==='live'?'正式会议正在进行':'';
@@ -2465,12 +2565,13 @@
       phaseNow==='live-conflict'?'当前会议':mode==='live'&&!st.writable?'只读':mode==='local'&&!selected()?'示例节目单':'');
     const picture=audiencePicture(s,st,mode);
     show('guideStage',picture!==null);
-    const stageLabel=showRenderWarning?'人物画面：不可用（仅语音兜底）':
-      !mounted&&directorBackgroundStage(s)?'大屏已连接':
-      (mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认');
+    const stageLabel=showRenderWarning
+      ?(showSpeechWarning?'人物画面：不可用 · 语音异常':'人物画面：不可用（仅语音兜底）')
+      :!mounted&&directorBackgroundStage(s)?'大屏已连接'
+      :(mounted?'本机画面：':'观众画面：')+(picture?'已确认':'未确认')+(showSpeechWarning?' · 语音异常':'');
     text('guideStage',picture===null?'':stageLabel);
     const stageNode=$('guideStage');
-    if(stageNode){if(showRenderWarning)stageNode.dataset.tone='warn';else delete stageNode.dataset.tone;}
+    if(stageNode){if(showRenderWarning||showSpeechWarning)stageNode.dataset.tone='warn';else delete stageNode.dataset.tone;}
     show('guidePosition',mode!=='ended');
     const at=cue?list.findIndex(c=>c.id===cue.id):-1;
     syncRundown(mode,list,at);
@@ -2499,7 +2600,7 @@
     text('guideFullTitle',fullTitles.join('\n'));
     paintEndSummary(mode,s,board,list);
     show('guideDetails',mode!=='ended');
-    previewSurface(mode,cue,s,!mounted&&picture,showRenderWarning?renderIssue:null);
+    previewSurface(mode,cue,s,!mounted&&picture,showRenderWarning?renderIssue:null,speechIssueNow);
     if(surfaceExpanded&&(full||mode==='ended'||$('guideSurface').hidden))setSurfaceExpanded(false);
     const canPreview=false;
     const reviewed=['done','skipped'].includes(audition?.state);
@@ -2551,6 +2652,10 @@
       label='仅语音继续';
       actionHint='渲染服务不可用：人物画面不可用，继续将仅有语音播报；请检查渲染服务后重试。';
     }
+    if(showSpeechWarning&&nextAction==='speechRetry'&&speechRetrying){
+      label='正在重试…';
+      actionHint='正在重试本句播报，等待语音恢复…';
+    }
     if(sampleScreen&&nextAction!=='stopOpeningSample')stopSample();
     if(active!==nextAction){pending='';syncingSince=performance.now();}
     active=nextAction;
@@ -2566,15 +2671,17 @@
     const checking=openingCheck?openingCheckCopy(openingCheck):null;
     // Keep the read-only result visible even when the missing screen dictates
     // a different next action. This is not a receipt for the original audio.
-    const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board';
+    const reviewedLive=mode==='live'&&cue&&board?.reviewedCue===cue.id&&active!=='board'&&!showSpeechWarning;
     const checkedTitle=reviewedLive?Array.from(title(cue)):[];
     const screenHint=reviewedLive?'已核对「'+(checkedTitle.length>20?checkedTitle.slice(0,20).join('')+'…':title(cue))+'」，主持进度已同步。'+(active==='board'&&next?'可以继续下一步。':actionHint):actionHint;
     const statusText=displayCopy(busy?checking?.[1]||pending||'正在确认，请稍候…':recovery||pending||localHint||screenHint);
     text('guideStatus',statusText);
     const warning=!busy&&!!statusText&&(active==='edit'||active==='blocked'||active==='retry'||active==='compare'||
-      /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先|渲染服务不可用|仅语音|语音合成（TTS）服务不可用)/.test(statusText));
+      /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先|渲染服务不可用|仅语音|语音合成（TTS）服务不可用|语音合成失败|语音只输出|语音失败|当前无声)/.test(statusText));
     if(warning)$('guideStatus').dataset.tone='warn';else delete $('guideStatus').dataset.tone;
-    const nextHint=active==='board'&&board?.action==='advance'?'下一步会先打开确认，确认后才切换观众画面':
+    const nextHint=showSpeechWarning
+      ?(speechRetrying?'正在重试本句播报…':'当前现场无声：先重试本句，或检查语音合成服务（8002/8004）后重试。')
+      :active==='board'&&board?.action==='advance'?'下一步会先打开确认，确认后才切换观众画面':
       active==='board'&&board?.action==='finish'?'结束前会再确认一次':
       active==='start'||active==='audienceStart'?(showRenderWarning?'渲染服务不可用：仅语音继续，或检查渲染服务后重试。':'开始前会再确认一次'):'';
     show('guideNextHint',!!nextHint&&!busy);
@@ -2590,11 +2697,13 @@
     const long=Array.from(label).length>24;
     const short=active==='align'?'回到当前环节':active==='preview'?'预览下一项':active==='board'&&next?'下一步：第 '+(list.indexOf(next)+1)+' 项':
       active==='start'?'开始会议':label;
-    text('guideNext',busy?checking?.[0]||'请稍候…':long?short:label);
-    $('guideNext').setAttribute('aria-label',busy?checking?.[0]||'请稍候…':label);
+    const speechRetryPending=active==='speechRetry'&&speechRetrying;
+    const nextLabel=busy?checking?.[0]||'请稍候…':speechRetryPending?'正在重试…':long?short:label;
+    text('guideNext',nextLabel);
+    $('guideNext').setAttribute('aria-label',nextLabel);
     const forwarded=active==='device'?$('localStageButton'):active.startsWith('rb')&&$(active);
     const settling=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
-    $('guideNext').disabled=busy||settling||active==='wait'||active==='blocked'||active==='acquiring'||
+    $('guideNext').disabled=busy||settling||speechRetryPending||active==='wait'||active==='blocked'||active==='acquiring'||
       active==='explicitLoading'||
       active==='syncing'&&(syncBusy||syncTimer!==0||performance.now()-syncingSince<2000)||
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
@@ -3298,6 +3407,7 @@
       sync();focus();setTimeout(sync,505);
       return;
     }
+    if(active==='speechRetry')return retryCurrentSpeech();
     if(active==='board'){
       const view=agendaBoard?.guideView?.(),instance=KunyuRehearsal.state?.meeting?.instance_id;
       if(document.body.dataset.guide==='live'&&view?.action==='advance'&&view.next){
@@ -3925,6 +4035,9 @@
     $('guideMore')?.setAttribute('aria-expanded',String($('guideDetails').open));
   });
   $('guideAgendaClose').onclick=closeAgendaDialog;
+  $('guideSpeechRetry').onclick=()=>{if(!$('guideSpeechRetry').disabled)void retryCurrentSpeech();};
+  $('guideSpeechContinue').onclick=()=>{if(!$('guideSpeechContinue').disabled)void continueDespiteSpeechIssue();};
+  $('guideSpeechDiag').onclick=()=>{if(!$('guideSpeechDiag').disabled)dgSetView('diag');};
   agendaDialog?.addEventListener('cancel',event=>{event.preventDefault();closeAgendaDialog();});
   agendaDialog?.addEventListener('close',()=>{$('guidePosition')?.setAttribute('aria-expanded','false');});
   $('guideAgendaList').addEventListener('click',event=>{
