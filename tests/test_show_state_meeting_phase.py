@@ -79,6 +79,47 @@ class MeetingPhaseWhitelistTest(unittest.TestCase):
         self.state.update_meeting({"starts_at": "not-a-number"})
         self.assertIsNone(self.state.snapshot()["meeting"]["starts_at"])
 
+    def test_share_url_rejects_unsafe_protocols(self):
+        bad_urls = (
+            "javascript:alert(1)",
+            "JavaScript:alert(document.cookie)",
+            "data:text/html,<script>alert(1)</script>",
+            "vbscript:msgbox(1)",
+            "//evil.example/after-meeting.html",
+            "/\\evil.example/after-meeting.html",
+            "http:after-meeting.html",
+            "https:/after-meeting.html",
+            " javascript:alert(1)",
+        )
+        for url in bad_urls:
+            with self.subTest(url=url):
+                self.state.update_meeting({"share_url": url})
+                self.assertIsNone(self.state.snapshot()["meeting"]["share_url"])
+
+    def test_share_url_accepts_http_https_and_root_relative(self):
+        good_urls = (
+            "https://meeting.example/after-meeting.html?t=v1.a.b",
+            "http://127.0.0.1:8010/after-meeting.html?t=abc",
+            "HTTPS://meeting.example/after-meeting.html?t=upper",
+            "/after-meeting.html?t=abc",
+            "/kunyu/after-meeting.html?t=abc",
+        )
+        for url in good_urls:
+            with self.subTest(url=url):
+                self.state.update_meeting({"share_url": url})
+                self.assertEqual(self.state.snapshot()["meeting"]["share_url"], url)
+
+    def test_stage_status_cannot_inject_unsafe_share_url(self):
+        self.state.update_stage_status({
+            "meeting": {"state": "closed", "share_url": "javascript:alert(1)"},
+        })
+        self.assertIsNone(self.state.snapshot()["meeting"]["share_url"])
+        self.state.update_stage_status({
+            "meeting": {"state": "closed", "share_url": "/after-meeting.html?t=v1.rel"},
+        })
+        self.assertEqual(self.state.snapshot()["meeting"]["share_url"],
+                         "/after-meeting.html?t=v1.rel")
+
 
 if __name__ == "__main__":
     unittest.main()

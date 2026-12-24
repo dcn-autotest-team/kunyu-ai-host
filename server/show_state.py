@@ -576,6 +576,16 @@ def _text(value: Any, limit: int = 2000) -> str:
     return str(value).strip()[:limit]
 
 
+_SHARE_URL_RE = re.compile(r"^(?:https?://|/(?![/\\]))", re.IGNORECASE)
+
+
+def _safe_share_url(value: Any) -> Optional[str]:
+    text = _text(value, 1000)
+    if not text:
+        return None
+    return text if _SHARE_URL_RE.match(text) else None
+
+
 def _as_bool(value: Any) -> Optional[bool]:
     if isinstance(value, bool):
         return value
@@ -1563,7 +1573,7 @@ class ShowState:
             elif key in ("remaining_sec", "started_at", "starts_at", "ended_at"):
                 self._meeting[key] = _as_int(data.get(key))
             elif key == "share_url":
-                self._meeting[key] = _text(data.get(key), 1000) or None
+                self._meeting[key] = _safe_share_url(data.get(key))
             else:
                 self._meeting[key] = _text(data.get(key), 300) or None
         self._updated_at = now

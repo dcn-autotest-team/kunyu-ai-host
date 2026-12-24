@@ -22,6 +22,7 @@
 
     const st = {
         ws: null,
+        retryTimer: null,
         retry: 0,
         stopped: false,
         replaced: false,
@@ -183,15 +184,32 @@
         }
     }
 
+    function clearRetry() {
+        if (st.retryTimer) {
+            clearTimeout(st.retryTimer);
+            st.retryTimer = null;
+        }
+    }
+
+    function scheduleConnect(delay) {
+        clearRetry();
+        st.retryTimer = setTimeout(function () {
+            st.retryTimer = null;
+            connect();
+        }, delay);
+    }
+
     function scheduleReconnect() {
         if (st.stopped || st.replaced) return;
         const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(st.retry, 4)));
         st.retry += 1;
-        setTimeout(connect, delay);
+        scheduleConnect(delay);
     }
 
     function connect() {
         if (st.stopped || st.replaced) return;
+        clearRetry();
+        if (st.ws && st.ws.readyState <= WebSocket.OPEN) return;
         let ws;
         try {
             ws = new WebSocket(wsUrl());
@@ -202,6 +220,7 @@
         st.ws = ws;
 
         ws.onopen = function () {
+            if (st.ws !== ws) return;
             st.retry = 0;
             send({type: 'hello', data: stageStatus()});
             send({type: 'status', data: stageStatus()});
@@ -209,6 +228,7 @@
         };
 
         ws.onmessage = function (event) {
+            if (st.ws !== ws) return;
             let msg;
             try { msg = JSON.parse(event.data); } catch (e) { return; }
             if (!msg || typeof msg !== 'object') return;
@@ -227,7 +247,8 @@
         };
 
         ws.onclose = function (event) {
-            if (st.ws === ws) st.ws = null;
+            if (st.ws !== ws) return;
+            st.ws = null;
             stopLoops();
             if (event && event.code === 4009) {
                 st.replaced = true;
@@ -242,7 +263,7 @@
             if (event && event.code === 4008) {
                 // 另一个舞台页正在投屏：保持低频重试，等它关闭/离线后再接管。
                 notice('另一个舞台页正在投屏；本页会在它离线后自动接管');
-                setTimeout(connect, 5000);
+                scheduleConnect(5000);
                 return;
             }
             scheduleReconnect();
@@ -253,10 +274,12 @@
 
     function closeControl() {
         st.stopped = true;
+        clearRetry();
         stopLoops();
-        if (st.ws) {
-            try { st.ws.close(); } catch (e) { /* ignore */ }
-            st.ws = null;
+        const ws = st.ws;
+        st.ws = null;
+        if (ws) {
+            try { ws.close(); } catch (e) { /* ignore */ }
         }
     }
 

@@ -7672,6 +7672,17 @@ window.addEventListener('pageshow', function (event) {
         const title = String(value == null ? '' : value).trim();
         return !title || UUID_PREFIX.test(title) ? fallback : title;
     }
+    function safeShareUrl(value) {
+        const raw = String(value == null ? '' : value).trim();
+        if (!raw) return '';
+        if (/^https?:\/\//i.test(raw)) return raw;
+        if (/^\/(?![/\\])/.test(raw)) return raw;
+        return '';
+    }
+    function clearShareLink() {
+        shareEl.hidden = true;
+        linkEl.removeAttribute('href');
+    }
     function phaseKeyOf(meeting, mode) {
         const api = window.KunyuMeetingSession;
         if (api && typeof api.phaseKey === 'function') return api.phaseKey(meeting, mode);
@@ -7812,6 +7823,7 @@ window.addEventListener('pageshow', function (event) {
     function hide() {
         clearTimer();
         bgmStop(false);
+        clearShareLink();
         overlay.hidden = true;
         setBackgroundInert(false);
         document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
@@ -7946,7 +7958,7 @@ window.addEventListener('pageshow', function (event) {
         textEl.textContent = '请就座，会议即将开始';
         if (dismissBtn) dismissBtn.textContent = '关闭提示';
         if (newBtn) newBtn.hidden = true;
-        shareEl.hidden = true;
+        clearShareLink();
         hintEl.hidden = true;
         const starts = Number(meeting.starts_at || 0);
         if (startsEl) {
@@ -7987,14 +7999,14 @@ window.addEventListener('pageshow', function (event) {
         if (startsEl) startsEl.hidden = true;
         if (dismissBtn) dismissBtn.textContent = '返回待机';
         if (newBtn) newBtn.hidden = false;
-        const share = String(info.share_url || '');
+        const share = safeShareUrl(info.share_url);
         if (share) {
             shareEl.hidden = false;
             linkEl.href = share;
             textEl.textContent = '感谢参与。会议纪要已生成，可点击下方链接查看。';
             hintEl.hidden = true;
         } else {
-            shareEl.hidden = true;
+            clearShareLink();
             textEl.textContent = '感谢参与。会议已结束。';
             hintEl.hidden = false;
             hintEl.textContent = '会议纪要生成中；生成后可向主办方索取查看链接。';

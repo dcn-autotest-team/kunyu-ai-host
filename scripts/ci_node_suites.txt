@@ -16,3 +16,4 @@ tests/index_menu_links.test.cjs
 tests/meeting_session.test.cjs
 tests/virtualcam_status.test.cjs
 tests/console_next_stage_audio.test.cjs
+tests/stage_page_safety.test.cjs
