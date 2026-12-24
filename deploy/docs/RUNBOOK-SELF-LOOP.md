@@ -37,6 +37,9 @@ python3 -I scripts/public_entry_probe.py \
 - Basic Auth：公网入口由代理层校验。把 `user:password` 放在
   `/etc/kunyu-ops/public-entry.env` 的 `KUNYU_PUBLIC_PROBE_AUTH`（0600）。探针只从
   环境变量读，不进 argv、不进输出；URL 里的 userinfo 也会被抹掉。
+- User-Agent：探针默认发送 `KunyuPublicEntryProbe/1.0`（`--user-agent` 可覆盖）。
+  Cloudflare 会把默认的 `Python-urllib` UA 拦成 HTTP 403 / 17 字节 `error code: 1010`，
+  不是入口或认证故障（#776）。
 - 退出码：0 = pass/inconclusive/skip；2 = fail（公网与内网直连都失败），或
   `KUNYU_PUBLIC_PROBE_AUTH` 不是 `user:password`（配置错误在 stderr 提示）。
 
@@ -75,10 +78,23 @@ bash scripts/install-ops-units.sh --disable          # 停用（unit 文件保�
 - **0 字节的 200 不算 pass**（`_ok()` 只认非空 2xx；#256 的 244 KB 页面就可能返回空 200）。
 - **401/403 不算 pass，但会如实记录 status/bytes**：这是认证/授权问题，不是 hairpin。
   长期 401 先核对 `KUNYU_PUBLIC_PROBE_AUTH` 与代理 realm；没有凭据时不能把 401 判成
-  「公网入口不可用」。
+  「公网入口不可用」。若 403 响应体是 17 字节 `error code: 1010`，是 Cloudflare 拦截了
+  UA（见 §2.1），不要误当凭据错误。
 - 同域大页面 000 + 小页面能拿到 401/200 → 典型 hairpin 大页面卡死，判 `inconclusive`；
   **不要**因此重启 8010、reload Apache 或重建隧道。
 - 连续两次 `fail`，或 `inconclusive` 时异地节点也失败 → 才按 §4 处置。
+
+### 3.1 Cloudflare 525/521/522（回源/TLS）只读判据
+
+- `525` = Cloudflare 与源站 TLS 握手失败；`521/522` = 回源连接被拒/超时。先在中转机
+  只读核对 `apachectl -S`、`ss -ltnp`、`/etc/apache2/sites-enabled/*` 与 `ports.conf`：
+  若 `Listen 443` 存在但没有 `*:443` TLS vhost，443 实际是明文 HTTP（`openssl s_client
+  -connect 127.0.0.1:443` 报 wrong version number），CF 回源 443 必得 525；若 TLS vhost
+  在 4331 且 433 由 haproxy 按 TLS ClientHello 转 4331，则 CF 回源端口必须指向该 TLS 入口。
+- 2026-12-22 现场即为此形状；2026-12-24 复测公网已能回源（未带凭据 401、带 Basic Auth
+  200），说明外部回源端口已调整，但 443 明文配置仍在，CF 若切回 443 仍会复发。
+- **边界**：Cloudflare 回源端口/规则、Apache vhost、haproxy 都是外部生产配置，需 owner
+  窗口修改并 reload；巡检/修复会话只记录只读证据并升级，不在会议中或未授权时改。
 
 ## 4. 异常处置（先只读确认，再决定是否动服务）
 
@@ -93,8 +109,9 @@ curl -sk -m 20 -o /dev/null -w '%{http_code} %{size_download}B %{time_total}s\n'
 2. **换异地节点复测**（Uptime Kuma 所在机，或任何不在源站的客户端）同一个公网 URL：
    - 异地非空 2xx → 公网入口对客户可用；结论写 `inconclusive`，不告警，只记录自环样本。
    - 异地也失败 → 才判公网入口故障。
-3. 确认故障后，才按现有运维流程看 frp / 中转机 Apache / SSH 隧道 / 路径代理。Apache
-   reload、隧道重建、8010 重启都需要单独窗口与负责人；会议/演示中不做，也不碰音频链路。
+3. 确认故障后，才按现有运维流程看 frp / 中转机 Apache / SSH 隧道 / 路径代理。Cloudflare
+   525/521/522 先按 §3.1 只读核对回源端口与 TLS 监听；Apache reload、隧道重建、8010
+   重启都需要单独窗口与负责人；会议/演示中不做，也不碰音频链路。
 4. 公共结论：源站自环只能说明「自环不可信」或「应用整体挂了」，**不能证明公网入口好坏**。
 
 ## 5. hairpin 实测结论（#256）

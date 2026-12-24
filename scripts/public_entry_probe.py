@@ -25,6 +25,10 @@
 不会被当成网络故障；JSON 如实记录 status/bytes，便于区分 000（hairpin）
 与 401（认证失败）。URL 里的 userinfo 在输出中会被抹掉。
 
+探针显式发送 ``User-Agent: KunyuPublicEntryProbe/1.0``（可用 ``--user-agent``
+覆盖）：Cloudflare 会拦截默认的 ``Python-urllib`` UA，返回 HTTP 403 /
+17 字节 ``error code: 1010``，导致正常入口也被误报成 403（#776）。
+
 来源站运行时日志会打出 ``self-loop`` 标记，便于区分「自环不可信」与
 「外部节点确认故障」。
 """
@@ -47,6 +51,8 @@ FAIL = "fail"
 SKIP = "skip"
 EXIT_OK = 0
 EXIT_FAIL = 2
+# Cloudflare 会把默认的 Python-urllib UA 拦成 403（error code: 1010）。
+DEFAULT_USER_AGENT = "KunyuPublicEntryProbe/1.0"
 
 
 def _redact_url(url: str) -> str:
@@ -68,12 +74,15 @@ def _auth_header(spec: str) -> str:
     return "Basic " + base64.b64encode(spec.encode("utf-8")).decode("ascii")
 
 
-def _fetch(url: str, timeout: float, auth_header: str = "") -> dict:
+def _fetch(url: str, timeout: float, auth_header: str = "",
+           user_agent: str = DEFAULT_USER_AGENT) -> dict:
     """单次 GET；网络错误折算 status=0，HTTP 错误保留真实状态码。"""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    headers = {"Authorization": auth_header} if auth_header else {}
+    headers = {"User-Agent": user_agent}
+    if auth_header:
+        headers["Authorization"] = auth_header
     request = urllib.request.Request(url, headers=headers)
     started = time.monotonic()
     try:
@@ -109,10 +118,10 @@ def _ok(result: dict) -> bool:
 
 
 def probe(url: str, timeout: float = 8.0, retries: int = 3, target: str = "public",
-          auth_header: str = "") -> dict:
+          auth_header: str = "", user_agent: str = DEFAULT_USER_AGENT) -> dict:
     attempts = []
     for _ in range(max(1, int(retries))):
-        attempt = _fetch(url, timeout, auth_header)
+        attempt = _fetch(url, timeout, auth_header, user_agent)
         attempts.append(attempt)
         if _ok(attempt):
             break
@@ -165,6 +174,8 @@ def main(argv=None) -> int:
     parser.add_argument("--retries", type=int, default=3, help="最多尝试次数")
     parser.add_argument("--auth-env", default="", metavar="VAR",
                         help="从该环境变量读 user:password，仅用于 --url（不进 argv）")
+    parser.add_argument("--user-agent", default=DEFAULT_USER_AGENT,
+                        help="请求 User-Agent（默认避开 Cloudflare 1010 拦截）")
     parser.add_argument("--json", action="store_true", help="输出机器可读 JSON")
     args = parser.parse_args(argv)
 
@@ -188,9 +199,9 @@ def main(argv=None) -> int:
             auth_header = _auth_header(spec)
 
     public = probe(args.url, timeout=args.timeout, retries=args.retries,
-                   auth_header=auth_header)
+                   auth_header=auth_header, user_agent=args.user_agent)
     fallback = probe(args.fallback_url, timeout=args.timeout, retries=args.retries,
-                     target="fallback") if args.fallback_url else None
+                     target="fallback", user_agent=args.user_agent) if args.fallback_url else None
     verdict = classify(public, fallback)
     result = {**verdict, "public": public, "fallback": fallback}
 
