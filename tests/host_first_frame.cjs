@@ -68,7 +68,7 @@ function harness(search = '', {gathering = false} = {}) {
     });
     vm.runInContext(`
         let pc=null,dc=null,sessionid=null,connecting=false,starting=false,stopping=false;
-        let liveMeeting=false,statusUnavailable=false,spectatorTab=false,pendingRebind=null,rebindFailed=false;
+        let liveMeeting=false,wavEnded=false,statusUnavailable=false,spectatorTab=false,pendingRebind=null,rebindFailed=false;
         let connectAbort=null,reconnectFailed=false,autoReconnectTried=false,_dcSeen=false;
         let viewerInstance=null,viewerAudioOwner=false,autoLoopbackNote=false;
         let meetingInstance='';
