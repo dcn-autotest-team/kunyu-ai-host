@@ -1973,6 +1973,17 @@
         return CAPTION_LANG_DEFAULT;
     }
 
+    function captionMeetingScope() {
+        const meeting = st.state && st.state.meeting && typeof st.state.meeting === 'object'
+            ? st.state.meeting : null;
+        const instance = String((meeting && meeting.instance_id) || st.meetingInstance || '').trim();
+        const program = String((meeting && meeting.program_session_id) || '').trim();
+        const out = {};
+        if (instance) out.meeting_instance = instance;
+        if (program) out.program_session_id = program;
+        return out;
+    }
+
     function patchCaptionTranslation(base) {
         const text = String((base && base.text) || '').trim();
         if (!text) return;
@@ -1981,6 +1992,9 @@
         const post = function (fields) {
             // 新定稿已出：旧句译文不再回写，避免在 recent 里追加一条错位旧字幕。
             if (seq !== captionTrSeq) return;
+            const scope = {};
+            if (base.meeting_instance) scope.meeting_instance = base.meeting_instance;
+            if (base.program_session_id) scope.program_session_id = base.program_session_id;
             send({
                 type: 'caption',
                 data: Object.assign({
@@ -1989,7 +2003,7 @@
                     t: base.t,
                     final: true,
                     lang: lang,
-                }, fields),
+                }, scope, fields),
             });
         };
         // 没有 fetch（离线/测试夹具）就没有翻译结果，不要额外造一条 caption。
@@ -2066,12 +2080,12 @@
         st.lastCaptionText = content;
         st.lastCaptionAt = stamp;
         updateUserCaptionVisibility(!!fromUser, fromUser && window.kunyuCaptionPlayoutEvents && st.speaking);
-        const payload = {
+        const payload = Object.assign({
             speaker: String(window.KunyuCaption?.speakerName?.(speaker) || speaker || '小泰').slice(0, 40),
             text: content.slice(0, 2000),
             t: stamp,
             final: true,
-        };
+        }, captionMeetingScope());
         send({type: 'caption', data: payload});
         patchCaptionTranslation(payload);
     }

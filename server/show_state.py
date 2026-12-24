@@ -10,7 +10,8 @@
 - 默认 ``meeting_host/show/state.json``，环境变量 ``SHOW_STATE_PATH`` 覆盖；
   传 ``state_path=""`` 可关闭（供快速单元测试）。
 - 每次成功改变控制面的命令后原子写入（同目录临时文件 + fsync + os.replace）；
-  重启恢复 revision/program/prev 栈/preview/audio/captions/display/avatar.desired。
+  重启恢复 revision/program/prev 栈/preview/audio/captions 显示模式/display/avatar.desired；
+  live 最近字幕（captions.recent）属于具体会议场次，不跨进程恢复。
 - 租约**不**持久化：进程重启后必须重新 lease_acquire。
 - 幂等结果目前只在内存中保留（最多 MAX_RESULTS 条）。重启后同一
   command_id 会被当作新命令执行一次，这是已知边界，不影响 revision/节目恢复。
@@ -49,6 +50,8 @@ MAX_LEASE_TTL_SEC = 300.0
 MAX_PREV = 20
 MAX_CAPTIONS = 80
 MAX_RECENT_CAPTIONS = 40
+# 跨场屏障后仍用于拒绝上一场迟到译文/重发的有限墓碑。
+MAX_RETIRED_CAPTIONS = 160
 MAX_RESULTS = 512
 MAX_AUDIT_MEM = 500
 MAX_FRAME_BYTES = 512 * 1024
@@ -766,6 +769,9 @@ class ShowState:
         self._preview: Dict[str, Any] = {"scene": "avatar_live", "data": {}}
         self._captions: Dict[str, Any] = {"visible": True, "mode": "all"}
         self._recent_captions: List[Dict[str, Any]] = []
+        # live 字幕归属的场次作用域（instance:…/program:…）；仅内存。
+        self._caption_scope: Optional[str] = None
+        self._retired_captions: Deque[Dict[str, Any]] = deque(maxlen=MAX_RETIRED_CAPTIONS)
         self._audio: Dict[str, Any] = {"muted": False}
         # Confirmed projection is process/session scoped. Proposals are private to one primary.
         self._presenter_attempt = 0
@@ -888,12 +894,10 @@ class ShowState:
                 mode = str(caps.get("mode") or "")
                 if mode in CAPTION_MODES:
                     self._captions["mode"] = mode
-                recent = caps.get("recent")
-                if isinstance(recent, list):
-                    self._recent_captions = [
-                        dict(item) for item in recent[-MAX_CAPTIONS:]
-                        if isinstance(item, dict) and item.get("text")
-                    ]
+                # 字幕 recent 只属于产生它的那一场 live 会话；进程重启后
+                # 没有可信场次凭据，不能把 state.json 里的上一场字幕重新
+                # 当成当前快照发给舞台/新观众。历史发言以纪要/归档为准。
+                self._recent_captions = []
 
             audio = raw.get("audio")
             if isinstance(audio, dict):
@@ -1557,31 +1561,99 @@ class ShowState:
         self._stage_last_seen_ms = now
         self._updated_at = now
 
+    # 一场会议已结束/被取消的终态：live 字幕随该边界退役。
+    _MEETING_CLOSED_STATES = frozenset({"closed", "ended", "failed", "cancelled"})
+    _MEETING_LIVE_STATES = frozenset({"starting", "live", "discussing", "closing"})
+
+    @staticmethod
+    def _caption_scope_for(instance_id: Any, program_session_id: Any) -> Optional[str]:
+        instance = _text(instance_id, 300)
+        if instance:
+            return "instance:" + instance
+        program = _text(program_session_id, 300)
+        if program:
+            return "program:" + program
+        return None
+
+    def _clear_live_captions_locked(self) -> bool:
+        """只收 ShowState 的 live 最近字幕；不动审计、纪要或归档。
+
+        清掉的条目只留有限内存墓碑，用来拒绝上一场迟到的译文/同时间戳
+        重发；墓碑不进入 snapshot，也不落盘。调用方需持有 self._lock。
+        """
+        if not self._recent_captions:
+            return False
+        for item in self._recent_captions[-MAX_RECENT_CAPTIONS:]:
+            self._retired_captions.append(copy.deepcopy(item))
+        self._recent_captions.clear()
+        return True
+
     def update_meeting(self, data: Any, now_ms: Optional[int] = None) -> None:
         if not isinstance(data, dict):
             return
         now = int(now_ms if now_ms is not None else self._clock())
-        for key in ("running", "state", "phase", "item_title", "remaining_sec",
-                    "instance_id", "event_id", "program_session_id",
-                    "started_at", "starts_at", "ended_at", "title", "share_url"):
-            if key not in data:
-                continue
-            if key == "running":
-                val = _as_bool(data.get(key))
-                if val is not None:
-                    self._meeting["running"] = val
-            elif key in ("remaining_sec", "started_at", "starts_at", "ended_at"):
-                self._meeting[key] = _as_int(data.get(key))
-            elif key == "share_url":
-                self._meeting[key] = _safe_share_url(data.get(key))
-            else:
-                self._meeting[key] = _text(data.get(key), 300) or None
-        self._updated_at = now
+        captions_changed = False
+        with self._lock:
+            incoming_instance = (_text(data.get("instance_id"), 300)
+                                 if "instance_id" in data else "")
+            incoming_state = (_text(data.get("state"), 300)
+                              if "state" in data else "")
+            incoming_running = _as_bool(data.get("running")) if "running" in data else None
+            current_instance = _text(self._meeting.get("instance_id"), 300)
+            current_state = _text(self._meeting.get("state"), 300)
+            current_live = (self._meeting.get("running") is True
+                            or current_state in self._MEETING_LIVE_STATES)
+            terminal_in = (incoming_state in self._MEETING_CLOSED_STATES
+                           or (incoming_running is False and "state" not in data
+                               and self._meeting.get("running") is True))
+            incoming_started = (_as_int(data.get("started_at"))
+                                if "started_at" in data else None)
+            current_started = _as_int(self._meeting.get("started_at"))
+            older_started = bool(incoming_started is not None and current_started is not None
+                                 and incoming_started < current_started)
+            # 迟到的旧会议收盘/心跳不能覆盖当前已开始的会议，更不能清掉它的字幕。
+            if (incoming_instance and current_instance
+                    and incoming_instance != current_instance
+                    and current_live and (terminal_in or older_started)):
+                return
+            for key in ("running", "state", "phase", "item_title", "remaining_sec",
+                        "instance_id", "event_id", "program_session_id",
+                        "started_at", "starts_at", "ended_at", "title", "share_url"):
+                if key not in data:
+                    continue
+                if key == "running":
+                    val = _as_bool(data.get(key))
+                    if val is not None:
+                        self._meeting["running"] = val
+                elif key in ("remaining_sec", "started_at", "starts_at", "ended_at"):
+                    self._meeting[key] = _as_int(data.get(key))
+                elif key == "share_url":
+                    self._meeting[key] = _safe_share_url(data.get(key))
+                else:
+                    self._meeting[key] = _text(data.get(key), 300) or None
+            old_scope = self._caption_scope
+            new_scope = self._caption_scope_for(self._meeting.get("instance_id"),
+                                                self._meeting.get("program_session_id"))
+            state_now = _text(self._meeting.get("state"), 300)
+            if state_now in self._MEETING_CLOSED_STATES:
+                if self._clear_live_captions_locked():
+                    captions_changed = True
+                self._caption_scope = None
+            elif new_scope and new_scope != old_scope:
+                # 新的会议实例/节目场次：上一场 live recent 不跨场。
+                if self._clear_live_captions_locked():
+                    captions_changed = True
+                self._caption_scope = new_scope
+            self._updated_at = now
+        if captions_changed:
+            self.save_state()
 
-    def reset_after_meeting(self, now_ms: Optional[int] = None) -> bool:
+    def reset_after_meeting(self, now_ms: Optional[int] = None, *,
+                            meeting_instance: Optional[str] = None) -> bool:
         """会议收尾后把节目与图形层退回待机，上一场内容不跨场留存。
 
-        名牌（lower_third）/现场问答卡和屏幕资料都是本场会议的内容。留在
+        名牌（lower_third）/现场问答卡、屏幕资料和 live 最近字幕都是本场会议
+        的内容（字幕只清 ShowState 快照，不动审计/纪要/归档）。留在
         ShowState 里的话，舞台页刷新、换场或新观众加入都会从同一份 state
         恢复它们：2026-12-10 现场在会议收尾后刷新大屏，仍看到上一场的
         “联调验收…”资料和“正式开场”名牌。安全画面（holding/emergency_line/
@@ -1589,15 +1661,23 @@ class ShowState:
         也不清，避免误删下一场已准备好的待播内容。
         """
         now = int(now_ms if now_ms is not None else self._clock())
+        expected_instance = _text(meeting_instance, 300) if meeting_instance is not None else ""
         with self._lock:
+            # 旧场 watcher 的迟到清场不能作用到已开始的下一场。
+            current_instance = _text(self._meeting.get("instance_id"), 300)
+            if expected_instance and current_instance and expected_instance != current_instance:
+                return False
             initial_revision = self._revision
             self._control_run_stamp()
             pending_fanout = self._presenter_boundary_dirty
             self._presenter_boundary_dirty = False
             changed = False
+            if self._clear_live_captions_locked():
+                changed = True
+                self._caption_scope = None
             if not self._control_boundary_seen:
                 self._control_run = uuid.uuid4().hex
-                changed = self._display.pop("presenter", None) is not None
+                changed = (self._display.pop("presenter", None) is not None) or changed
                 self._presenter_owner = None
             # If a prior status/read observed the transition, the old choice is already gone.
             # A confirmed choice made inside the new meeting must survive the delayed old watcher.
@@ -1633,12 +1713,13 @@ class ShowState:
         text = _text(data.get("text"), 1200)
         if not text:
             return False
-        stamp = _as_int(data.get("t"))
-        if stamp is None:
-            stamp = int(now_ms if now_ms is not None else self._clock())
+        raw_stamp = _as_int(data.get("t"))
+        stamp = raw_stamp if raw_stamp is not None else int(
+            now_ms if now_ms is not None else self._clock())
+        speaker = caption_speaker(_text(data.get("speaker"), 40))
         item = {
             "t": stamp,
-            "speaker": caption_speaker(_text(data.get("speaker"), 40)),
+            "speaker": speaker,
             "text": text,
             "final": bool(data.get("final", True)),
         }
@@ -1660,19 +1741,56 @@ class ShowState:
                  "translation": _text(row.get("translation"), 64) or ""}
                 for row in terms[:16] if isinstance(row, dict)
             ]
-        last = self._recent_captions[-1] if self._recent_captions else None
-        if (last and last.get("text") == item["text"]
-                and last.get("speaker") == item["speaker"]
-                and abs(int(last.get("t") or 0) - stamp) < 5000):
-            last["t"] = stamp
-            last["final"] = item["final"]
-            last.update(extra)
-        else:
-            item.update(extra)
-            self._recent_captions.append(item)
-            if len(self._recent_captions) > MAX_CAPTIONS:
-                del self._recent_captions[:len(self._recent_captions) - MAX_CAPTIONS]
-        return True
+        explicit_instance = (_text(data.get("meeting_instance"), 300)
+                             or _text(data.get("instance_id"), 300))
+        explicit_program = _text(data.get("program_session_id"), 300)
+        is_translation_patch = bool(
+            "translation" in extra or "lang" in extra
+            or "translation_unavailable" in data)
+        with self._lock:
+            # 明确携带旧场实例/场次归属的迟到字幕直接拒绝；不带归属的旧 JS
+            # 仍按当前场接收（无凭据时无法反推归属，是已知上游边界）。
+            if explicit_instance or explicit_program:
+                current_instance = _text(self._meeting.get("instance_id"), 300)
+                current_program = _text(self._meeting.get("program_session_id"), 300)
+                scope_instance = ""
+                if self._caption_scope and self._caption_scope.startswith("instance:"):
+                    scope_instance = self._caption_scope.split(":", 1)[1]
+                if explicit_instance and not (
+                        (current_instance and explicit_instance == current_instance)
+                        or (not current_instance and explicit_instance == scope_instance)):
+                    return False
+                if explicit_program and not (
+                        (current_program and explicit_program == current_program)
+                        or (not current_program and explicit_program == scope_instance)):
+                    return False
+            # 先找当前场已有基础句（译文/降级补丁可能与它合并，而不是追加）。
+            match = None
+            for prior in reversed(self._recent_captions):
+                if (prior.get("text") == item["text"]
+                        and prior.get("speaker") == item["speaker"]
+                        and abs(int(prior.get("t") or 0) - stamp) < 5000):
+                    match = prior
+                    break
+            if match is None:
+                # 场上刚清掉的字幕只留墓碑：拒绝上一场同一时间戳的重发和
+                # 迟到译文，避免它们借当前场重新进入 recent。
+                for retired in reversed(self._retired_captions):
+                    if (retired.get("text") == item["text"]
+                            and retired.get("speaker") == item["speaker"]
+                            and (is_translation_patch
+                                 or (raw_stamp is not None
+                                     and abs(int(retired.get("t") or 0) - stamp) < 1000))):
+                        return False
+                item.update(extra)
+                self._recent_captions.append(item)
+                if len(self._recent_captions) > MAX_CAPTIONS:
+                    del self._recent_captions[:len(self._recent_captions) - MAX_CAPTIONS]
+                return True
+            match["t"] = stamp
+            match["final"] = item["final"]
+            match.update(extra)
+            return True
 
     def recent_captions(self, limit: int = 40) -> List[Dict[str, Any]]:
         limit = max(1, min(int(limit), MAX_CAPTIONS))
@@ -2535,7 +2653,7 @@ class ShowState:
             mutated = True
 
         elif action == "captions_clear":
-            self._recent_captions.clear()
+            self._clear_live_captions_locked()
             self._bump(now)
             mutated = True
 

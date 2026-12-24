@@ -362,6 +362,11 @@
         return CAPTION_LANG_DEFAULT;
     }
 
+    function captionMeetingScope() {
+        const instance = String(window.ShowAgent?.meetingInstance?.() || '').trim();
+        return instance ? {meeting_instance: instance} : {};
+    }
+
     function patchCaptionTranslation(base) {
         const text = String((base && base.text) || '').trim();
         if (!text) return;
@@ -369,6 +374,9 @@
         const seq = ++captionTrSeq;
         const post = function (fields) {
             if (seq !== captionTrSeq) return;   // 新定稿已出：旧句译文不再回写
+            const scope = {};
+            if (base.meeting_instance) scope.meeting_instance = base.meeting_instance;
+            if (base.program_session_id) scope.program_session_id = base.program_session_id;
             send({
                 type: 'caption',
                 data: Object.assign({
@@ -377,7 +385,7 @@
                     t: base.t,
                     final: true,
                     lang: lang,
-                }, fields),
+                }, scope, fields),
             });
         };
         if (typeof fetch !== 'function' || text.length > 1200) {
@@ -433,7 +441,9 @@
         if (!force && text === st.lastCaptionText && Date.now() - st.lastCaptionAt < 5000) return;
         st.lastCaptionText = text;
         st.lastCaptionAt = Date.now();
-        const payload = {speaker: window.KunyuCaption?.speakerName?.(item.speaker) || item.speaker || '小泰', text: text, t: Date.now(), final: true};
+        const payload = Object.assign(
+            {speaker: window.KunyuCaption?.speakerName?.(item.speaker) || item.speaker || '小泰', text: text, t: Date.now(), final: true},
+            captionMeetingScope());
         send({type: 'caption', data: payload});
         patchCaptionTranslation(payload);
     }

@@ -1077,11 +1077,15 @@ async def _settle_ended_meeting(app: web.Application, state: ShowState,
     def still_current() -> bool:
         return _watch_live_brain(host_runner, live_states) is None
 
-    await _clear_meeting_show(state, bridge, still_current=still_current)
+    ended_instance = (ended_scope or (None, None))[0]
+    await _clear_meeting_show(
+        state, bridge, still_current=still_current,
+        meeting_instance=str(ended_instance) if ended_instance else None)
 
 
 async def _clear_meeting_show(state: ShowState, bridge: StageBridge, *,
-                             still_current: Optional[Callable[[], bool]] = None) -> bool:
+                             still_current: Optional[Callable[[], bool]] = None,
+                             meeting_instance: Optional[str] = None) -> bool:
     def allowed() -> bool:
         return still_current is None or bool(still_current())
 
@@ -1093,7 +1097,7 @@ async def _clear_meeting_show(state: ShowState, bridge: StageBridge, *,
     # 释放旧媒体等异步步骤期间可能已换到新场；不能再清掉新场的名牌/资料。
     if not allowed():
         return False
-    if not state.reset_after_meeting():
+    if not state.reset_after_meeting(meeting_instance=meeting_instance):
         return False
     logger.info("[SHOW] meeting ended: cleared stage material / name card")
     await bridge.push_state()
@@ -1128,6 +1132,7 @@ async def _meeting_watch_loop(app: web.Application) -> None:
                 host_runner = None
                 continue
             import_failed_logged = False
+        previous_brain = getattr(watcher, "_brain", None)
         try:
             ended = watcher.observe(host_runner.brain)
         except Exception:  # noqa: BLE001
