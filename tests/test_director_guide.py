@@ -77,7 +77,7 @@ class Show:
         running = dict(rundown_id=RUN, cue_id=ACTIVE[self.index]['id']) if active else {}
         scene = dict(scene='avatar_live', data=running)
         if self.rollback:
-            scene['prev'] = [dict(scene='holding', data={})]
+            scene['prev'] = [dict(scene='lower_third', data={'name': '上一画面'})]
         preview = dict(scene='lower_third', data={'name': '待播嘉宾'}) if self.fault == 'pending' else scene
         online = (active or self.fault in ('pending', 'healthy','start','start-timeout')) and not self.disconnected
         return dict(

@@ -3842,11 +3842,24 @@ function mountRehearsal(){
       live.avatar?.recording?'数字人录制已停止':'数字人录制已开始');
  };
  syncOutputState();
+ function rollbackTarget(state){
+   const prev=state?.program?.prev;
+   if(!Array.isArray(prev))return null;
+   for(let i=prev.length-1;i>=0;i--){
+     const entry=prev[i];
+     if(!entry||typeof entry!=='object')continue;
+     const scene=entry.scene||'avatar_live';
+     if(scene==='blackout'||scene==='emergency_line')continue;
+     if(scene==='holding'&&!entry.data?.cover_id)continue;
+     return entry;
+   }
+   return null;
+ }
  function backAction(state){
    if(rehearsalSafe())return '';
    const g=state.graphic||{},scene=state.program?.scene;
    if(g.program?.kind==='deck'&&g.previous_deck?.kind==='deck'&&['avatar_live','lower_third'].includes(scene))return 'deck_back';
-   return state.program?.prev?.length?'rollback':'';
+   return rollbackTarget(state)?'rollback':'';
  }
  function newScenePending(state){
    const a=state.preview?.data||{},b=state.program?.data||{};
@@ -4198,7 +4211,7 @@ function mountRehearsal(){
    window.KunyuDirectorMeetingReturn?.update();
    paintDeckControls?.();
    const st=KunyuRehearsal.status(),state=KunyuRehearsal.state||{},safe=rehearsalSafe(),g=state.graphic||{};
-   const back=backAction(state);
+   const back=backAction(state),backTarget=back==='rollback'?rollbackTarget(state):null;
    renderNotice();
    const attempted=takeIssue?.attempt;
    if(takeIssue&&(takeIssue.lease!==st.leaseId||(takeIssue.mode!=='check'&&takeIssue.revision!==state.revision)||
@@ -4220,7 +4233,8 @@ function mountRehearsal(){
    $('black').textContent=state.program?.scene==='blackout'?'恢复画面':'只关画面';
    // #728：四个切播/安全按钮的灰态都要写原因，不能只有「确认上屏」解释。
    const readOnly=!st.writable;
-   setGateReason($('back'),'回切到上一画面（仅一步）',
+   const backBase=backTarget?'回切到上一画面：'+(scenePicture(backTarget.scene||'avatar_live',backTarget.data||{}).text||'上一画面')+'（仅一步）':'回切到上一画面（仅一步）';
+   setGateReason($('back'),backBase,
      $('back').disabled?(readOnly?readOnlyAction(st,'回切'):'没有上一画面可回切'):'',readOnly);
    setGateReason($('black'),'只关画面，声音不变',
      $('black').disabled?(readOnly?readOnlyAction(st,'关闭画面'):safe?'播出在安全画面，恢复后才能关闭画面':

@@ -87,6 +87,16 @@ SAFE_PROGRAM_SCENES = frozenset({"avatar_live", "holding", "emergency_line", "bl
 MEETING_CONTENT_SCENES = frozenset({"lower_third", "qa_card"})
 CAPTION_MODES = frozenset({"all", "host_only", "off"})
 
+
+def _safety_program_state(scene: Any, data: Any = None) -> bool:
+    """安全控制画面不能成为普通回切目标（带封面的 holding 是正常待机画面）。"""
+    if scene in ("blackout", "emergency_line"):
+        return True
+    if scene == "holding":
+        return not (isinstance(data, dict) and data.get("cover_id"))
+    return False
+
+
 # 由舞台页执行、需要 command + ack 的本地动作。
 STAGE_ACTIONS = frozenset({
     "avatar_start",
@@ -445,9 +455,12 @@ class ShowState:
                 scene2 = str(entry.get("scene") or "")
                 if scene2 not in SCENES:
                     continue
+                data2 = self._safe_scene_data(scene2, entry.get("data"))
+                if _safety_program_state(scene2, data2):
+                    continue
                 prev.append({
                     "scene": scene2,
-                    "data": self._safe_scene_data(scene2, entry.get("data")),
+                    "data": data2,
                     "since": _as_int(entry.get("since")) or now,
                 })
         return {"scene": scene, "data": data, "since": since, "prev": prev}
@@ -1329,13 +1342,19 @@ class ShowState:
         return self._revision
 
     def _push_prev(self) -> None:
+        scene = self._program.get("scene") or "avatar_live"
+        data = self._program.get("data") or {}
+        if _safety_program_state(scene, data):
+            # 安全控制历史（panic holding / blackout / emergency_line）不进普通回切栈；
+            # 否则恢复直播后的“回切画面”会把直播暂停页重新推上屏。
+            return
         prev = self._program.get("prev")
         if not isinstance(prev, list):
             prev = []
             self._program["prev"] = prev
         prev.append({
-            "scene": self._program.get("scene") or "avatar_live",
-            "data": copy.deepcopy(self._program.get("data") or {}),
+            "scene": scene,
+            "data": copy.deepcopy(data),
             "since": int(self._program.get("since") or self._now()),
         })
         if len(prev) > MAX_PREV:
@@ -1797,10 +1816,21 @@ class ShowState:
             mutated = True
 
         elif action == "rollback":
-            prev = self._program.get("prev") or []
-            if not prev:
-                raise ShowCommandError("没有可回退的节目", 400, "invalid")
-            entry = prev.pop()
+            prev = self._program.get("prev")
+            if not isinstance(prev, list):
+                prev = []
+            index = len(prev) - 1
+            while index >= 0:
+                entry = prev[index]
+                if (isinstance(entry, dict)
+                        and not _safety_program_state(entry.get("scene") or "avatar_live",
+                                                      entry.get("data"))):
+                    break
+                index -= 1
+            if index < 0:
+                raise ShowCommandError("没有可回退的普通画面", 400, "invalid")
+            entry = prev[index]
+            del prev[index:]
             self._set_program(entry.get("scene") or "avatar_live",
                               copy.deepcopy(entry.get("data") or {}), now)
             self._bump(now)

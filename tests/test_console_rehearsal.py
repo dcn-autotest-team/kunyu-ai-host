@@ -176,6 +176,16 @@ class StaticContract(unittest.TestCase):
         self.assertIn('win.focus();event.preventDefault();',html)
         self.assertIn('if(entry.reconnect)return window.requestAvatarReconnect?.();',html)
 
+    def test_rollback_history_excludes_safety_scenes(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        self.assertIn("function rollbackTarget(state){", html)
+        self.assertIn("if(scene==='blackout'||scene==='emergency_line')continue;", html)
+        self.assertIn("if(scene==='holding'&&!entry.data?.cover_id)continue;", html)
+        self.assertIn("return rollbackTarget(state)?'rollback':'';", html)
+        legacy = (WEB / "assets/console.js").read_text(encoding="utf-8")
+        self.assertIn("function rollbackPrev()", legacy)
+        self.assertIn("if (entry.scene === 'holding' && !entry.data?.cover_id) continue;", legacy)
+
     def test_takeover_connects_avatar_automatically(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
         # 拿到控制权就自动写连接意图；舞台在线且没有在连媒体才发命令。
@@ -270,8 +280,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         for page in (1, 2):
             (deck / ("%d.jpg" % page)).write_bytes(TINY_JPEG)
         app = web.Application()
-        setup_show_routes(app, state_path=str(root / "state.json"),
-                          audit_path=str(root / "audit.jsonl"))
+        self.show_state = setup_show_routes(
+            app, state_path=str(root / "state.json"),
+            audit_path=str(root / "audit.jsonl"))
         app.router.add_static("/", path=str(WEB))
         self.server = TestServer(app)
         await self.server.start_server()
@@ -532,6 +543,91 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered["display"]["presenter"], "a924-glide-b")
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
+        self.assertEqual(self.errors, [])
+
+    async def test_rollback_after_panic_recover_restores_normal_scene_not_holding(self):
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator("#cuePictureSettings:not([open]) summary").click()
+        await self.page.locator("#kind").select_option("card")
+        await self.page.locator("#copy").fill("回切嘉宾")
+        await self.page.locator("#apply").click()
+        await self.wait_text("#preview", "回切嘉宾")
+        await self.wait_enabled("#take")
+        await self.page.locator("#take").click()
+        await self.wait_text("#program", "回切嘉宾")
+        await self.wait_state(lambda s: s["program"]["scene"] == "lower_third", "normal take")
+
+        await self.page.locator("#panic").hover()
+        await self.page.mouse.down()
+        await asyncio.sleep(1.1)
+        await self.page.mouse.up()
+        await self.wait_text("#program", "直播暂停")
+        safe = await self.state()
+        self.assertEqual(safe["program"]["scene"], "holding")
+        self.assertTrue(safe["audio"]["muted"])
+        self.assertFalse(safe["captions"]["visible"])
+
+        # 恢复动作走真实 ShowState；#873 未修前鼠标点「恢复直播」无效，
+        # 这里与 issue 记录一致直接发 recover，回切仍由页面 #back 点击验证。
+        await self.page.evaluate("KunyuRehearsal.command('recover',{})")
+        await self.wait_state(lambda s: s["program"]["scene"] == "avatar_live", "recovered")
+        recovered = await self.state()
+        self.assertEqual(recovered["program"]["scene"], "avatar_live")
+        self.assertFalse(recovered["audio"]["muted"])
+        self.assertTrue(recovered["captions"]["visible"])
+        prev = recovered["program"]["prev"]
+        self.assertFalse(any(
+            entry["scene"] in ("blackout", "emergency_line")
+            or (entry["scene"] == "holding" and not entry["data"].get("cover_id"))
+            for entry in prev))
+        await self.wait_enabled("#back")
+        self.assertIn("回切嘉宾", await self.page.locator("#back").get_attribute("title") or "")
+        await self.page.locator("#back").click()
+        await self.wait_state(lambda s: s["program"]["scene"] == "lower_third",
+                              "rollback to normal scene")
+        rolled = await self.state()
+        self.assertEqual(rolled["program"]["data"]["name"], "回切嘉宾")
+        self.assertFalse(rolled["audio"]["muted"])
+        self.assertTrue(rolled["captions"]["visible"])
+        await self.wait_text("#program", "回切嘉宾")
+        self.assertNotIn("直播暂停", await self.page.locator("#program").inner_text())
+        self.assertIn("回切嘉宾", await self.page.locator("#programSource").inner_text())
+        self.assertEqual(self.errors, [])
+
+    async def test_legacy_safety_history_disables_back_and_shortcut(self):
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        with self.show_state._lock:
+            self.show_state._program["prev"] = [
+                {"scene": "holding", "data": {"title": "直播暂停",
+                                              "text": "现场信号调整中，请稍候。"}, "since": 0},
+                {"scene": "blackout", "data": {}, "since": 0},
+            ]
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        await self.page.wait_for_function("document.getElementById('back').disabled")
+        self.assertEqual(await self.page.locator("#back").get_attribute("title"),
+                         "没有上一画面可回切")
+        before = await self.state()
+        stage_commands = len(self.commands)
+        await self.page.keyboard.press("Alt+b")
+        await asyncio.sleep(0.3)
+        after = await self.state()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["program"], before["program"])
+        self.assertEqual(len(self.commands), stage_commands)
+        resp = await self.http.post(self.base + "/api/show/command", json={
+            "command_id": "legacy-safety-rollback", "actor": "console-next-test",
+            "action": "rollback", "args": {},
+            "expected_revision": before["revision"], "lease_id": before["lease"]["id"],
+        })
+        self.assertEqual(resp.status, 400)
+        self.assertEqual((await resp.json())["code"], "invalid")
+        final = await self.state()
+        self.assertEqual(final["revision"], before["revision"])
+        self.assertEqual(final["program"], before["program"])
         self.assertEqual(self.errors, [])
 
     async def test_long_press_mute_is_panic_only(self):
