@@ -246,13 +246,18 @@ async def start(request):
         await _finalize_legacy_failed_start(instance_id, was_live, exc)
         logger.warning("[HOST] start rejected error=%s", _short_error(exc))
         return _meeting_error("invalid", _short_error(exc), 400)
-    except TimeoutError as exc:
+    except (TimeoutError, asyncio.TimeoutError) as exc:
         await _finalize_legacy_failed_start(instance_id, was_live, exc)
         logger.warning("[HOST] start timed out error=%s", _short_error(exc))
         return _meeting_error("unavailable", "meeting start timed out", 504,
                               detail=_short_error(exc))
     except Exception as exc:
-        await _finalize_legacy_failed_start(instance_id, was_live, exc)
+        detail = getattr(exc, "detail", None)
+        await _finalize_legacy_failed_start(instance_id, was_live, detail or exc)
+        if getattr(exc, "code", None) == "asr_unavailable":
+            logger.warning("[HOST] start failed error=%s", detail or _short_error(exc))
+            return _meeting_error("asr_unavailable", str(exc), 502,
+                                  detail=detail or _short_error(exc))
         logger.warning("[HOST] start failed error=%s", _short_error(exc))
         return _meeting_error("internal", _short_error(exc), 500)
     await _meeting_started(request.app, status, params)
@@ -723,6 +728,11 @@ async def _feed_legacy(request):
         return web.json_response({"code": "invalid", "message": str(e)}, status=400)
     except Exception as e:
         path.unlink(missing_ok=True)
+        if getattr(e, "code", None) == "asr_unavailable":
+            detail = getattr(e, "detail", None) or str(e)
+            logger.warning("[HOST] feed start failed error=%s", detail)
+            return web.json_response({"code": "asr_unavailable", "message": str(e),
+                                      "detail": detail}, status=502)
         logger.exception("[HOST] feed failed:")
         return web.json_response({"code": "internal", "message": str(e)}, status=500)
 

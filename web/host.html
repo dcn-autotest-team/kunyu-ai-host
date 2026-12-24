@@ -5058,13 +5058,34 @@ async function startBrowserCapture(mode, deviceId) {
     }
 }
 
+const ASR_UNAVAILABLE_HINT = '听会服务（ASR）暂不可用，可先用「仅播放」开会，或检查 ASR 服务后重试。';
+
+// 服务端明确返回错误 = 请求已完成、会议未启动；网络超时/中断才可能是“结果未知”。
+function httpStartError(message, response, payload) {
+    const err = new Error(message);
+    err.fromServer = true;
+    err.status = response && response.status;
+    err.code = payload && payload.code;
+    return err;
+}
+
+function startErrorDetail(err, fallback) {
+    const msg = err && err.message && err.message !== 'Failed to fetch' ? err.message : '';
+    if (err && (err.code === 'asr_unavailable'
+            || /\bASR\b.*(?:unreachable|unavailable|not connected|health check failed)/i.test(msg))) {
+        return ASR_UNAVAILABLE_HINT;
+    }
+    return msg || fallback;
+}
+
 async function captureRequest(cap, url, options = {}, timeoutMs = 5000) {
     const controller = new AbortController();
     let timer;
     const request = (async () => {
         const response = await fetch(url, { ...options, signal: controller.signal });
         const data = await response.json();
-        if (!response.ok || data.code) throw new Error(data.message || '无法确认会议状态，请重试。');
+        if (!response.ok || data.code)
+            throw httpStartError(data.message || '无法确认会议状态，请重试。', response, data);
         return data;
     })();
     try {
@@ -5309,7 +5330,8 @@ async function startLoopback(retried = false) {
                     created = { unsupported: true };
                 } else {
                     const payload = await resp.json().catch(() => ({}));
-                    if (!resp.ok || payload.code) throw new Error(payload.message || 'meeting start failed');
+                    if (!resp.ok || payload.code)
+                        throw httpStartError(payload.message || 'meeting start failed', resp, payload);
                     created = { data: payload.data || {} };
                 }
             }
@@ -5373,7 +5395,8 @@ async function startLoopback(retried = false) {
             } else {
                 const resp = await fetch('/api/host/start', options);
                 data = await resp.json().catch(() => ({}));
-                if (!resp.ok || data.code) throw new Error(data.message || 'start failed');
+                if (!resp.ok || data.code)
+                    throw httpStartError(data.message || 'start failed', resp, data);
             }
             meetingStarted = true;
             // 保留画面再开时，节目 sessionid 不变，但会议实例必须换新。
@@ -5404,7 +5427,7 @@ async function startLoopback(retried = false) {
             starting = false;
             return startLoopback(true);
         }
-        const detail = msg || '没能开始听会，请确认画面已连接、麦克风或电脑声音可用。';
+        const detail = startErrorDetail(e, '没能开始听会，请确认画面已连接、麦克风或电脑声音可用。');
         // 服务重启后旧的数字人会话已失效（sessionid not found）：重新打开画面
         // 拿到新会话后用同一手势外的重试，让用户不必手动判断该点什么。
         if (!retried && /sessionid not found|connect the web page first/i.test(detail)
@@ -5415,7 +5438,9 @@ async function startLoopback(retried = false) {
                 return startLoopback(true);
             }
         }
-        showError(detail + (cap && meetingStarted ? ' 会议仍在进行，请点击「恢复听会」重试。' : cap && startRequested ? ' 会议可能已启动，请查看状态后重试。' : ''));
+        const uncertain = !(e && e.fromServer);
+        showError(detail + (cap && meetingStarted ? ' 会议仍在进行，请点击「恢复听会」重试。'
+            : cap && startRequested && uncertain ? ' 会议可能已启动，请查看状态后重试。' : ''));
         refreshStatus();
     } finally {
         starting = false;
