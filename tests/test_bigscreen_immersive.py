@@ -160,6 +160,8 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
             const dot = badge.querySelector('.bigscreen-dot');
             const cs = getComputedStyle(cap), vs = getComputedStyle(video);
             const cr = cap.getBoundingClientRect(), vr = video.getBoundingClientRect();
+            const breakEl = q('bigscreenBreak');
+            const br = breakEl.getBoundingClientRect(), bcs = getComputedStyle(breakEl);
             const speaker = cap.querySelector('.bc-speaker');
             return {
                 theme: document.documentElement.dataset.theme,
@@ -182,7 +184,13 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
                 dotBg: getComputedStyle(dot).backgroundColor,
                 date: q('bigscreenDate').textContent,
                 hasEnglishEyebrow: big.textContent.includes('KUNYU · AI HOST'),
-                breakText: q('bigscreenBreak').innerText,
+                breakText: breakEl.innerText,
+                breakTop: br.top,
+                breakBottom: br.bottom,
+                breakCenterX: (br.left + br.right) / 2,
+                breakRow: bcs.flexDirection,
+                viewH: innerHeight,
+                viewW: innerWidth,
             };
         }""")
         self.assertEqual(info["theme"], "light")
@@ -211,6 +219,11 @@ class BigscreenImmersiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(info["date"], r"^\d{2}/\d{2} 周[一二三四五六日]$")
         self.assertTrue(info["hasEnglishEyebrow"] is False)
         self.assertIn("茶歇倒计时", info["breakText"])
+        # 6. 倒计时贴顶部居中横排，不再压在主持人胸口/字幕区。
+        self.assertEqual(info["breakRow"], "row")
+        self.assertLess(info["breakTop"], info["viewH"] * 0.2)
+        self.assertLess(info["breakBottom"], info["viewH"] * 0.3)
+        self.assertAlmostEqual(info["breakCenterX"], info["viewW"] / 2, delta=2)
         light = await page.evaluate("""() => {
             localStorage.setItem('kunyu_caption_theme_v1', 'light');
             applyCaptionSettings();

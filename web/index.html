@@ -1708,11 +1708,11 @@
             .bigscreen-video-wrap.has-graphic .bigscreen-caption { visibility: hidden; }
         }
         .bigscreen-break {
-            position: absolute; left: 50%; bottom: clamp(260px, 32vh, 370px);
+            position: absolute; left: 50%; top: clamp(84px, 11vh, 112px); bottom: auto;
             transform: translateX(-50%); z-index: 3;
-            display: flex; flex-direction: column; align-items: center; gap: 6px;
-            padding: clamp(12px, 1.4vw, 20px) clamp(22px, 2.6vw, 40px) clamp(14px, 1.6vw, 22px);
-            border: 1px solid rgba(255, 255, 255, .18); border-radius: 26px;
+            display: flex; flex-direction: row; align-items: center; gap: 14px;
+            padding: 10px 22px 10px 20px;
+            border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px;
             background: linear-gradient(180deg, rgba(255, 255, 255, .14) 0%,
                                         rgba(10, 12, 17, .56) 24%,
                                         rgba(8, 10, 14, .72) 100%);
@@ -1725,8 +1725,8 @@
         }
         .bigscreen-break[hidden] { display: none !important; }
         .bb-label {
-            display: inline-flex; align-items: center; gap: 8px;
-            font-size: clamp(12px, 1vw, 16px); font-weight: 600; letter-spacing: .12em;
+            display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+            font-size: clamp(12px, 1vw, 15px); font-weight: 600; letter-spacing: .08em;
             color: rgba(255, 255, 255, .80);
         }
         .bb-label i {
@@ -1734,7 +1734,7 @@
             box-shadow: 0 0 0 4px rgba(215, 0, 27, .16); flex: none;
         }
         .bb-clock {
-            font-size: clamp(40px, 6vw, 92px); font-weight: 650; line-height: 1;
+            font-size: clamp(32px, 3.4vw, 52px); font-weight: 650; line-height: 1;
             letter-spacing: .02em; font-variant-numeric: tabular-nums;
             color: #FFFFFF; text-shadow: 0 2px 18px rgba(0, 0, 0, .45);
         }
@@ -1966,8 +1966,8 @@
                 font-size: clamp(14px, 3.6vw, 20px);
                 padding: 8px 14px; border-radius: 10px;
             }
-            .bigscreen-break { bottom: 255px; padding: 12px 22px 14px; border-radius: 20px; }
-            .bigscreen-break .bb-clock { font-size: clamp(36px, 12vw, 58px); }
+            .bigscreen-break { top: 72px; bottom: auto; padding: 8px 16px 8px 14px; gap: 10px; }
+            .bigscreen-break .bb-clock { font-size: clamp(26px, 8vw, 38px); }
             .bigscreen-bottom { flex-direction: column; align-items: flex-start; gap: 10px; padding: 54px 14px 14px; }
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
