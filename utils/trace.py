@@ -30,6 +30,7 @@ _current_line: Optional[str] = None
 _current_turn: Optional[int] = None
 _meetings: Dict[str, Deque[Dict[str, Any]]] = {}
 _started_at: Dict[str, float] = {}
+_ended_at: Dict[str, float] = {}
 _meta: Dict[str, Dict[str, Any]] = {}
 
 _writer_queue: "queue.Queue[Optional[tuple]]" = queue.Queue(maxsize=5000)
@@ -91,6 +92,7 @@ def _prune_meetings_locked(current: str):
         oldest = victims[0]
         _meetings.pop(oldest, None)
         _started_at.pop(oldest, None)
+        _ended_at.pop(oldest, None)
         _meta.pop(oldest, None)
 
 
@@ -154,8 +156,15 @@ def end_meeting(run_id: Optional[str] = None, **fields):
         rid = run_id or _current_run
         if not rid:
             return
+        raw_t = fields.get("t")
+        try:
+            end_t = float(raw_t) if raw_t is not None else time.time()
+        except (TypeError, ValueError):
+            end_t = time.time()
         event("meeting_end", run_id=rid, **fields)
         with _lock:
+            # 第一次 meeting_end 才是真实散会时刻；后续 stop/重复 end 不改写。
+            _ended_at.setdefault(rid, end_t)
             if _current_run == rid:
                 _current_run = None
                 _current_line = None
@@ -273,6 +282,97 @@ def _ms(later: Optional[float], earlier: Optional[float]) -> Optional[float]:
     return round(value, 1) if value >= 0 else None
 
 
+def _window_locked(rid: str) -> Dict[str, Any]:
+    events = list(_meetings.get(rid) or ())
+    meta = dict(_meta.get(rid) or {})
+    started = None
+    ended = None
+    for item in events:
+        name = item.get("name")
+        value = item.get("t")
+        if not isinstance(value, (int, float)):
+            continue
+        if name == "meeting_start" and started is None:
+            started = float(value)
+        elif name == "meeting_end" and ended is None:
+            ended = float(value)
+    if started is None:
+        started = _started_at.get(rid)
+    if started is None:
+        try:
+            started = float(meta.get("started_at")) if meta.get("started_at") is not None else None
+        except (TypeError, ValueError):
+            started = None
+    if ended is None:
+        ended = _ended_at.get(rid)
+    return {
+        "run_id": rid,
+        "meeting_id": str(meta.get("meeting_id") or ""),
+        "started_at": started,
+        "ended_at": ended,
+        "has_end": ended is not None,
+    }
+
+
+def _resolve_run_id_locked(run_id: Optional[str], meeting_id: Optional[str]) -> Optional[str]:
+    if run_id:
+        rid = str(run_id)
+        if rid in _meetings or rid in _meta or rid in _started_at:
+            return rid
+        return None
+    if not meeting_id:
+        return None
+    wanted = str(meeting_id)
+    candidates = []
+    for rid, meta in _meta.items():
+        if str((meta or {}).get("meeting_id") or "") != wanted:
+            continue
+        started = _started_at.get(rid)
+        if started is None:
+            try:
+                started = float((meta or {}).get("started_at"))
+            except (TypeError, ValueError):
+                started = 0.0
+        candidates.append((started or 0.0, rid))
+    if not candidates:
+        return None
+    return max(candidates)[1]
+
+
+def meeting_window(run_id: Optional[str] = None,
+                   meeting_id: Optional[str] = None) -> Dict[str, Any]:
+    """返回一场会议的权威起止时刻（trace meeting_start / 首个 meeting_end）。
+
+    没给 run_id 时可按 meeting_id 找最近一场；两次同名 run 各自按 run_id 区分。
+    没有记录时返回 ``{"run_id": None, ...}``，不拿当前时间伪造结束时刻。
+    """
+    try:
+        with _lock:
+            rid = _resolve_run_id_locked(run_id, meeting_id)
+            if not rid:
+                return {"run_id": None, "meeting_id": str(meeting_id or ""),
+                        "started_at": None, "ended_at": None, "has_end": False}
+            return _window_locked(rid)
+    except Exception:
+        logger.debug("[TRACE] meeting window failed", exc_info=True)
+        return {"run_id": None, "meeting_id": str(meeting_id or ""),
+                "started_at": None, "ended_at": None, "has_end": False}
+
+
+def meeting_windows() -> List[Dict[str, Any]]:
+    """返回内存中所有会议窗口（按 started_at 升序），供指标补写短会/漏采会。"""
+    try:
+        with _lock:
+            rids = set(_meetings) | set(_meta) | set(_started_at)
+            windows = [_window_locked(rid) for rid in rids]
+        windows.sort(key=lambda item: (float(item.get("started_at") or 0.0),
+                                       str(item.get("run_id") or "")))
+        return windows
+    except Exception:
+        logger.debug("[TRACE] meeting windows failed", exc_info=True)
+        return []
+
+
 def summary(run_id: Optional[str] = None) -> Dict[str, Any]:
     """按 turn 汇总阶段延迟；给出 p50/p90 和开场首声。"""
     rid = run_id or _current_run
@@ -339,10 +439,18 @@ def summary(run_id: Optional[str] = None) -> Dict[str, Any]:
     if opening:
         ref = started or meta.get("started_at")
         opening_ms = _ms(opening.get("t"), ref)
+    window = _window_locked(rid)
+    started = window.get("started_at")
+    ended = window.get("ended_at")
+    duration = round(ended - started, 3) if (started is not None and ended is not None
+                                             and ended >= started) else None
     return {
         "available": True,
         "run_id": rid,
         "meeting_id": meta.get("meeting_id"),
+        "started_at": started,
+        "ended_at": ended,
+        "duration_sec": duration,
         "turn_count": len(rows),
         "opening_first_audio_ms": opening_ms,
         "turn_p50_ms": _pct(final_to_audio, 0.50),

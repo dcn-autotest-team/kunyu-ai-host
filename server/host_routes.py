@@ -111,6 +111,17 @@ async def _meeting_closed(app: web.Application, sessionid=None,
                 await rtc.close_program_session(target)
             except Exception:  # noqa: BLE001
                 logger.warning("[HOST] close_program_session failed: %s", target, exc_info=True)
+    if record is not None:
+        try:
+            from server import metrics_store  # noqa: PLC0415
+            brain_now = getattr(runner, "brain", None)
+            if (brain_now is not None
+                    and getattr(brain_now, "meeting_id", None) != record.get("instance_id")):
+                brain_now = None
+            await asyncio.to_thread(metrics_store.finalize_from_record, record,
+                                    brain=brain_now, reason="host_closed")
+        except Exception:  # noqa: BLE001
+            logger.debug("[HOST] finalize closed meeting metrics failed", exc_info=True)
     if record is not None and publish_state:
         try:
             from server.meeting_routes import _publish_meeting  # noqa: PLC0415
