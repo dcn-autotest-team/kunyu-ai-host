@@ -402,3 +402,11 @@ host.html 打开画面后用 wav 片源起真实听会；新版台完成接管�
 ### 连接中只换主持音色（2026-12-11）
 
 2026-12-11 现场反馈：首次上屏把数字人连上后，在「数字人主持」里换主持音色一直不生效。原因有两层：`/api/avatar/activate` 只要舞台保留连接（`avatar.desired=connected`，或 stage online 且 session `conn` 为 connected/connecting）就对**任何**形象/音色变更返回 409「数字人连接保留中」；编导台 `profileWouldInterrupt()` 也在 `!!f.voice` 时提前挡住「确认上屏」，操作员看不到请求、只看到按钮不可点。现在把「换形象」和「换音色」拆开：换音色只重绑媒体会话（服务端保存 `programme_voice` 后走 `_reconnect_stage_after_switch` → `avatar_reconnect`），形象与渲染进程不动，连接保留期间直接生效；换形象仍需先结束会议（409 文案同步改为「请先结束会议再切换形象」）。回归 `tests/test_avatar_programme_pair.py::AvatarProgrammePairTest::test_connected_stage_blocks_face_switch_but_allows_voice_rebind`、`tests/test_console_avatar_choice.py::AvatarChoiceTest::test_live_connection_applies_voice_only_with_stage_rebind`。
+
+### 固定缓存播报「一顿一顿」：音频时钟不能和视频工作共用渲染循环（2026-12-24）
+
+- 现象：固定话术缓存（小泰 `a924-glide-b` 的 audio-only 路径）播报明显变慢/卡顿；生产日志 3.68s 缓存句 notify start→end 拖到 4.988s，同场 live TTS 长句 14.24s→14.230s 正常。页面有声音、字幕正常，但听感一顿一顿。
+- 根因：`#843` 让小泰固定台词改走纯音频缓存后，`_run_audio_only` 把 20ms PCM 放进 `_frame_queue`；`#867` 为防止纯音频行没画面触发舞台 10s 看门狗，又在 `_render_audio_first_loop` 每轮循环加了 `_push_stall_video_frame()`。原循环仍用固定 `quit_event.wait(0.02)` 逐帧推音频且无预缓冲，于是 1080p 停顿帧转换、帧源 JPEG tap、队列深度统计等同步开销都叠加到每个 20ms 音频槽上；WebRTC 发送端按墙钟追赶、跳时间戳，表现为卡顿。live TTS 本来就走独立 `_af_pacer_loop` + 0.25s 预缓冲，所以正常。
+- 修复/约定：**任何 audio-only / 缓存 / 兜底 PCM 都必须经 `RemoteMuseAvatar.enqueue_audio_only_pcm()` 进入 `_af_pacer_loop`（墙钟 20ms + lookahead 预缓冲）；禁止在渲染循环里用固定 sleep 给音频定时，也禁止在音频 20ms 循环里做视频编码/解码/tap 等同步重活。** `_render_audio_first_loop` 仅负责视频/标记；残余旧队列路径用 legacy 同款绝对 deadline 纠偏。`_af_pacer_loop` 对 `_af_direct_audio` 跳过首帧渲染保留。
+- 证据与回归：生产部署 `1f3737a` 后 1.92s 缓存句实测 56.697→58.598=1.901s，3.68s 句 10.253→13.898=3.645s；隔离 Chromium 抓取对齐漂移 ±75ms→±10ms。回归 `tests/test_remote_m150.py::AudioOnlyPacerPacingTest`（慢视频 12ms/帧下仍按 pacer 预缓冲 ~0.75s 推完 1s 音频并保持 20ms 节奏）；静态规则 `scripts/rules_gate.py::check_audio_pacing` 防止 audio-only 回退到固定 `wait(0.02)` 或绕过 pacer。
+- 教训：`#867` 只测了“画面不断 + 有声音/音频能量”，没测“音频时长/节奏”，所以把音频拖慢 35% 也能全绿。以后改 `_render_audio_first_loop` / `_push_stall_video_frame` / 帧源 tap 时必须抓一段真实音频，断言 notify span ≈ clip 时长（≤1.05×）且音频队列有预缓冲，而不能只看有没有声音。

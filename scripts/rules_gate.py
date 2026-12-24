@@ -20,6 +20,8 @@
              标准库/本仓模块；GitHub workflow 真的读取这两份清单
   doc_budget §8/agent_text_gate：AGENTS.md 体积与 PITFALLS.md 体积、TODO 占位符
   forbidden  §3：可执行脚本不得包含 `docker restart prod-tts`
+  audio_pacing 2026-12-24：audio-only 缓存/兜底必须进 pacer（不得回退为
+             渲染循环固定 wait(0.02) 推音频），且回归用例存在
 
 改规则的正确顺序：先改这里的常量/判据，再改 AGENTS.md 的结论文字。
 """
@@ -67,6 +69,16 @@ def read(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def _method_source(src: str, name: str) -> str:
+    """Return one class method's source (4-space indent), or '' if absent."""
+    m = re.search(rf"^    def {re.escape(name)}\b", src, re.M)
+    if not m:
+        return ""
+    rest = src[m.start():]
+    nxt = re.search(r"\n    def |\nclass ", rest[1:])
+    return rest if not nxt else rest[:nxt.start() + 1]
 
 
 def env_file(path: Path) -> dict:
@@ -586,7 +598,44 @@ def check_deploy(root: Path = ROOT):
     return {"ok": not errs, "errors": errs, "detail": detail}
 
 
+def check_audio_pacing(root: Path = ROOT):
+    """2026-12-24 教训：audio-only 20ms PCM 只能由 pacer 定时。
+
+    #867 把停顿帧工作塞进 _render_audio_first_loop 后，固定 wait(0.02) 的
+    缓存音频被每帧视频开销拖慢/卡顿。守住三件事：缓存 audio-only 走
+    enqueue_audio_only_pcm；pacer 识别 _af_direct_audio；渲染循环不再出现
+    固定 20ms 音频 sleep；回归用例不能被删。
+    """
+    rmod = read(root / "avatars/remote_m150_avatar.py")
+    fcp = read(root / "avatars/fixed_cache_player.py")
+    tests = read(root / "tests/test_remote_m150.py")
+    run_audio = _method_source(fcp, "_run_audio_only")
+    enqueue = _method_source(rmod, "enqueue_audio_only_pcm")
+    loop = _method_source(rmod, "_render_audio_first_loop")
+    pacer = _method_source(rmod, "_af_pacer_loop")
+    detail = {
+        "audio_only_uses_pacer": "enqueue_audio_only_pcm" in run_audio,
+        "direct_pacer_queue": "_af_audio_queue.put" in enqueue,
+        "pacer_direct_audio": "_af_direct_audio" in pacer,
+        "no_fixed_20ms_audio_sleep": "quit_event.wait(0.02)" not in loop,
+        "pacing_regression_test": "class AudioOnlyPacerPacingTest" in tests,
+    }
+    errs = []
+    if not detail["audio_only_uses_pacer"]:
+        errs.append("fixed_cache_player._run_audio_only 未走 enqueue_audio_only_pcm")
+    if not detail["direct_pacer_queue"]:
+        errs.append("remote_m150_avatar.enqueue_audio_only_pcm 未把 PCM 交给 _af_audio_queue")
+    if not detail["pacer_direct_audio"]:
+        errs.append("_af_pacer_loop 未识别 _af_direct_audio（direct 音频需跳过首帧保留）")
+    if not detail["no_fixed_20ms_audio_sleep"]:
+        errs.append("_render_audio_first_loop 又出现固定 quit_event.wait(0.02) 音频节拍")
+    if not detail["pacing_regression_test"]:
+        errs.append("缺少 AudioOnlyPacerPacingTest 回归用例")
+    return {"ok": not errs, "errors": errs, "detail": detail}
+
+
 CHECKS = {
+    "audio_pacing": check_audio_pacing,
     "config": check_config,
     "baseline": check_baseline,
     "auth": check_auth,

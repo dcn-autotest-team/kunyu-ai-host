@@ -225,3 +225,51 @@ class CiManifestTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             rep = GATE.check_ci_manifest(self._root(td, "import json\nimport re\n"))
             self.assertTrue(rep["ok"], rep)
+
+
+class AudioPacingRuleTest(unittest.TestCase):
+    """2026-12-24 缓存播报卡顿回归：audio-only 不得退回渲染循环固定 20ms。"""
+
+    @staticmethod
+    def _root(td, *, loop_wait="", with_pacer=True, with_test=True):
+        root = Path(td)
+        (root / "avatars").mkdir()
+        (root / "tests").mkdir()
+        pacer = (
+            "    def _af_pacer_loop(self):\n"
+            "        meta = dict(meta)\n"
+            "        if meta.pop('_af_direct_audio', False):\n"
+            "            pass\n"
+            if with_pacer else "")
+        (root / "avatars/remote_m150_avatar.py").write_text(
+            "class RemoteMuseAvatar:\n"
+            "    def enqueue_audio_only_pcm(self):\n"
+            "        self._af_audio_queue.put(1)\n"
+            "    def _render_audio_first_loop(self):\n"
+            "        deadline = None\n"
+            + (f"        {loop_wait}\n" if loop_wait else "")
+            + pacer, encoding="utf-8")
+        (root / "avatars/fixed_cache_player.py").write_text(
+            "class CachedClipPlayer:\n"
+            "    def _run_audio_only(self):\n"
+            "        avatar.enqueue_audio_only_pcm()\n", encoding="utf-8")
+        (root / "tests/test_remote_m150.py").write_text(
+            "class AudioOnlyPacerPacingTest(unittest.TestCase):\n    pass\n"
+            if with_test else "", encoding="utf-8")
+        return root
+
+    def test_good_tree_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = GATE.check_audio_pacing(self._root(td))
+            self.assertTrue(rep["ok"], rep)
+
+    def test_fixed_sleep_and_missing_pacer_are_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = GATE.check_audio_pacing(
+                self._root(td, loop_wait="quit_event.wait(0.02)", with_pacer=False,
+                           with_test=False))
+            self.assertFalse(rep["ok"])
+            joined = "\n".join(rep["errors"])
+            self.assertIn("quit_event.wait(0.02)", joined)
+            self.assertIn("_af_direct_audio", joined)
+            self.assertIn("AudioOnlyPacerPacingTest", joined)
