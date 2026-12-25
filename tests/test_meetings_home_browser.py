@@ -326,7 +326,7 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已结束", await self.page.locator("#scheduleBody").inner_text())
         self.assertIn("有纪要", await self.page.locator("#scheduleBody").inner_text())
         self.assertEqual(
-            await self.page.locator('#scheduleBody .sched-links a[href="./host.html"]').count(),
+            await self.page.locator('#scheduleBody .sched-links a[href^="./host.html"]').count(),
             count, "每条排期都要能打开主持页")
         href = await self.page.locator(
             '#scheduleBody .sched-links a:has-text("查看纪要")').first.get_attribute("href")
@@ -584,7 +584,8 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
                 " return n ? (n.getAttribute('href') || n.getAttribute('aria-label')"
                 " || n.textContent.trim()) : ''; }"))
         self.assertEqual(walked, focusables[:len(walked)], "Tab 顺序必须是文档顺序")
-        self.assertIn("./host.html", walked)
+        self.assertTrue(any(href.startswith("./host.html") for href in walked),
+                        "Tab 顺序里必须包含主持页入口")
         self.assertEqual(self.errors, [])
 
     async def test_skeleton_visible_without_javascript(self):

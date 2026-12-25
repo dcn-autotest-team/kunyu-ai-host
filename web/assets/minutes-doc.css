@@ -242,7 +242,7 @@
 .md-summary-head h2 { margin: 0; font-size: 15px; font-weight: 750; }
 .md-summary-note { color: var(--md-zinc-400); font-size: 12px; }
 .md-summary-text { margin: 10px 0 0; color: var(--md-zinc-700); font-size: 14px; line-height: 1.85; }
-.md-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.md-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
 .md-stat { padding: 10px 12px; border: 1px solid var(--md-line); border-radius: 9px; background: #FFFFFF; }
 .md-stat-value { color: var(--md-ink); font-size: 19px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .md-stat-label { margin-top: 2px; color: var(--md-zinc-500); font-size: 12px; }

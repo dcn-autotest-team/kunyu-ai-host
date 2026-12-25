@@ -13,7 +13,7 @@
     <script defer src="/assets/js/meeting-flow.js?v=20261211-progress&amp;handoff=20261224"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>会议纪要</title>
-    <link rel="stylesheet" href="/assets/minutes-doc.css">
+    <link rel="stylesheet" href="assets/minutes-doc.css?v=20261225-audit1">
     <style>
         :root {
             --red: #D7001B; --ink: #18181B; --zinc-700: #3F3F46; --zinc-500: #71717A;
@@ -27,19 +27,19 @@
         }
         .topline { height: 3px; background: var(--red); }
         .bar {
-            display: flex; align-items: center; justify-content: space-between; gap: 16px;
-            padding: 14px 28px; background: var(--surface); border-bottom: 1px solid var(--line);
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line);
         }
-        .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-        .brand img { height: 32px; max-width: 100%; object-fit: contain; }
-        .brand-title { font-size: 16px; font-weight: 700; }
-        .brand-sub { color: var(--zinc-500); font-size: 12px; }
-        .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+        .brand { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
+        .brand img { height: 30px; max-width: 100%; object-fit: contain; flex: 0 0 auto; }
+        .brand-title { font-size: 16px; font-weight: 700; white-space: nowrap; }
+        .brand-sub { color: var(--zinc-500); font-size: 12px; white-space: nowrap; }
+        .actions { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
         .btn {
-            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
             border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
             color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer;
-            font-family: inherit;
+            font-family: inherit; white-space: nowrap;
         }
         .btn svg { display: block; flex: 0 0 auto; }
         .btn:hover { border-color: #D4D4D8; }

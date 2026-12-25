@@ -236,7 +236,8 @@ run_console_mirror_gate() {  # 参数直接传给 scripts/console_mirror_gate.py
 run_gates() {
   run_gate "门禁 dry-run" --dry-run
   run_gate "门禁 unit-only" --unit-only
-  run_gate "门禁 components(asr,tts,llm,render)" --components asr,tts,llm,render
+  # unit-only 已跑过同一批 46 个单测模块；components 用 --skip-unit 避免重复，省约 66s（gate_validate 仍校验四个组件证据）。
+  run_gate "门禁 components(asr,tts,llm,render)" --components asr,tts,llm,render --skip-unit
   # E2E-A 与 E2E-B 同走隔离实例（e2e_b_gate.py）：直连生产 8010 没有
   # --pcm-timing，final_to_audio 采到 None；且会和舞台页面会话争用。
   # --mode hit 保持全缓存、不删 clip。
