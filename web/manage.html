@@ -447,8 +447,8 @@
         /* ── 页头横幅：控制室主视觉 ───────────────────────────── */
         .manage-hero {
             position: relative;
-            margin: 0 0 20px;
-            border-radius: 18px;
+            margin: 0 0 14px;
+            border-radius: 16px;
             overflow: hidden;
             background: #0B0C0F;
             box-shadow: 0 18px 44px -30px rgba(9, 10, 13, .62);
@@ -456,7 +456,7 @@
         .manage-hero img {
             display: block;
             width: 104%;
-            height: clamp(120px, 23vw, 300px);
+            height: clamp(96px, 13vw, 168px);
             margin-left: -2%;
             object-fit: cover;
             object-position: center 42%;
@@ -2931,10 +2931,19 @@
         }
         #pane-settings .profile-choice-tech summary,
         #pane-settings .profile-details summary {
-            display: inline-flex; align-items: center; gap: 5px;
-            padding: 3px 8px; border-radius: 6px;
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 3px 8px; border-radius: 6px; list-style: none;
             transition: background .15s ease, color .15s ease;
         }
+        #pane-settings .profile-choice-tech summary::-webkit-details-marker,
+        #pane-settings .profile-details summary::-webkit-details-marker { display: none; }
+        #pane-settings .profile-choice-tech summary::before,
+        #pane-settings .profile-details summary::before {
+            content: '▸'; font-size: 11px; line-height: 1;
+            transition: transform .15s ease;
+        }
+        #pane-settings .profile-choice-tech[open] > summary::before,
+        #pane-settings .profile-details[open] > summary::before { transform: rotate(90deg); }
         #pane-settings .profile-choice-tech summary:hover,
         #pane-settings .profile-details summary:hover {
             background: var(--hover-bg); color: var(--text-1);
@@ -3241,7 +3250,7 @@
              ──────────────────────────────────────────────── -->
         <section class="kt-pane" id="pane-avatars" role="tabpanel" aria-labelledby="tab-avatars">
             <div class="pane-head">
-                <span class="toolbar-meta" id="avatarCount">形象数量待加载</span>
+                <span class="toolbar-meta" id="avatarCount">正在读取形象…</span>
                 <div class="pane-actions">
                     <button class="btn btn-outline-custom" id="avatarGuideButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="avatarGuidePanel">
                         <i class="bi bi-camera-video" aria-hidden="true"></i> 拍摄指南
@@ -3291,7 +3300,7 @@
             <div class="glass-card d-flex align-items-center gap-3 p-3 mb-4">
                 <img src="assets/a924-stage-poster.webp?v=20261216-tai-silver" width="128" height="72" class="rounded" alt="">
                 <div><strong>T·AI·小泰</strong><div class="small text-muted">默认主持画面</div></div>
-                <a class="ms-auto" href="console.html">打开编导台</a>
+                <a class="btn btn-sm btn-outline-custom ms-auto" href="console.html">打开编导台</a>
             </div>
             <div class="row g-4" id="avatarGrid"></div>
         </section>
@@ -4039,8 +4048,8 @@
         /* 竖向节奏：标题行 / 告警 / KPI / 卡片统一 18px */
         #pane-admin > .pane-head { padding-top: 18px; margin-bottom: 18px; align-items: center; }
         #pane-admin .pane-actions .btn {
-            width: 34px; height: 34px; padding: 0;
-            display: inline-grid; place-items: center;
+            width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
+            display: inline-flex; align-items: center; justify-content: center; overflow: visible;
         }
         #pane-admin .monitor-alerts { margin-bottom: 18px; }
         #pane-admin .monitor-alert { align-items: center; padding: 10px 14px; border-radius: 10px; }
@@ -4067,7 +4076,7 @@
         #pane-admin .monitor-kpi .kpi-label { gap: 6px; line-height: 16px; }
         #pane-admin .monitor-kpi .kpi-label i { width: 14px; text-align: center; font-size: 12px; }
         #pane-admin .monitor-kpi .kpi-value { margin-top: 4px; line-height: 1.16; }
-        #pane-admin .monitor-kpi .kpi-sub { margin-top: 3px; font-size: 12px; }
+        #pane-admin .monitor-kpi .kpi-sub { margin-top: 3px; font-size: 12px; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
 
         /* 链路行：状态点、标题、延迟同一基线；卡片被右侧撑高时，行均分剩余高度 */
         #pane-admin #linksContainer { display: flex; flex-direction: column; }
@@ -4179,6 +4188,7 @@
         .cover-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr); gap:clamp(18px,2vw,32px); margin:16px 0 0; }
         .cover-preview { position:relative; aspect-ratio:16/9; overflow:hidden; border-radius:10px; background:#17191d; }
         .cover-preview img { width:100%; height:100%; object-fit:contain; }
+        .cover-preview img:not([src]), .cover-preview img[src=""] { display:none; }
         .stage-cover-list { list-style:none; padding:0; margin:8px 0 14px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
         .cover-pick { position:relative; display:block; width:100%; padding:0; border:0; border-radius:6px; background:#18191d; }
         .cover-pick img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; border-radius:inherit; }
@@ -4531,7 +4541,6 @@
                         <div class="settings-kv"><span class="k">音频帧</span><span class="v" id="captureFramesValue">—</span></div>
                         <div class="settings-kv"><span class="k">当前会话</span><span class="v" id="captureSessionValue">—</span></div>
                         <div class="settings-hint" id="captureStatusHint">正在读取 /api/host/status…</div>
-                        <button type="button" class="btn btn-sm btn-outline-custom mt-2" onclick="fetchCaptureStatus()" title="刷新连接状态" aria-label="刷新连接状态"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                     </div>
                 </div>
             </div>
@@ -4891,6 +4900,10 @@
                 resumePendingPolls();
             } catch (e) {
                 console.error('加载形象失败', e);
+                const countEl = document.getElementById('avatarCount');
+                if (countEl && /待加载|正在读取/.test(countEl.textContent || '')) {
+                    countEl.textContent = '形象数量未知';
+                }
                 if (firstLoad) {
                     renderAvatarsError(e);
                 } else if (typeof showToast === 'function') {
@@ -5572,7 +5585,7 @@
                             kind.innerHTML = '<i class="bi bi-buildings"></i> 商汤 · 固定音色';
                         } else {
                             kind.className = 'tts-server-kind';
-                            kind.innerHTML = '<i class="bi bi-cloud-fill"></i> Qwen3-TTS · 支持克隆';
+                            kind.innerHTML = '<i class="bi bi-cloud-fill"></i> TTS 引擎 · 支持克隆';
                         }
                     }
                     updateCloneAvailability(!isSenseTimeServer(baseUrl));
@@ -10088,8 +10101,8 @@
 
             const cpu = server.cpu || {};
             setKpi('kpiCpu', fmtPct(cpu.percent),
-                    // 卡片标签已写明「CPU 负载」，副标题只留核数与 1/5/15 负载，避免被省略号截断。
-                    cpu.count ? `${cpu.count} 核 · ${(server.load || []).map(x => Number(x).toFixed(1)).join(' / ') || '—'}` : '—',
+                    // 卡片标签已写明「CPU 负载」，副标题紧凑展示核数与 1/5/15 负载，避免被省略号截断。
+                    cpu.count ? `${cpu.count} 核 · ${(server.load || []).map(x => Number(x).toFixed(1)).join('/') || '—'}` : '—',
                     pctTone(cpu.percent, 70, 90));
 
             const mem = server.memory || {};

@@ -99,6 +99,13 @@ def _eval(spec: dict, payload) -> tuple[bool, str]:
     if kind == "voices":
         voices = payload.get("voices") or []
         uploaded = payload.get("uploaded_voices") or []
+        voice_names = {v.get("name") if isinstance(v, dict) else str(v) for v in voices}
+        uploaded_names = {v.get("name") if isinstance(v, dict) else str(v) for v in uploaded}
+        if uploaded_names and uploaded_names.issubset(voice_names):
+            preset_count = max(0, len(voices) - len(uploaded))
+            if preset_count == 0 and len(voices) > 0:
+                return True, f"共 {len(voices)} 个音色（含 {len(uploaded)} 个克隆）"
+            return True, f"{preset_count} 个预设音色 · {len(uploaded)} 个克隆音色"
         return True, f"{len(voices)} 个预设音色 · {len(uploaded)} 个克隆音色"
     if kind == "render":
         return payload.get("ok") is not False, "渲染服务正常"

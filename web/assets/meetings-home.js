@@ -164,12 +164,20 @@
         return { label: '已结束', cls: 'is-closed' };
     }
 
+    function looksLikeRawId(value) {
+        var s = String(value || '').trim();
+        return /^[0-9a-f]{16,}$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+    }
+
     function meetingTitle(record, fallback) {
         var title = String((record && record.title) || '').trim();
-        if (title) return title;
+        if (title && !looksLikeRawId(title)) return title;
         var eventId = String((record && record.event_id) || '').trim();
-        if (eventId) return eventId;
-        return fallback || '未命名会议';
+        if (eventId && !looksLikeRawId(eventId)) return eventId;
+        var fb = String(fallback || '').trim();
+        if (fb && !looksLikeRawId(fb)) return fb;
+        var raw = title || eventId || fb;
+        return raw ? ('未命名会议 · #' + raw.slice(0, 6)) : '未命名会议';
     }
 
     /* ── 结论解析：纪要 Markdown 的「## 结论（decision）」段 ─── */
@@ -340,12 +348,12 @@
             when.appendChild(el('span', '', clockOf(new Date(entry.ts))));
             row.appendChild(when);
 
+            var mine = index[String(record.instance_id || '')];
             var main = el('div', 'sched-title');
-            main.appendChild(el('div', 'sched-name', meetingTitle(record, record.instance_id)));
+            main.appendChild(el('div', 'sched-name', meetingTitle(record, (mine && mine.title) || record.instance_id)));
             var chips = el('div', 'sched-chips');
             var state = stateOf(record);
             chips.appendChild(el('span', 'chip ' + state.cls, state.label));
-            var mine = index[String(record.instance_id || '')];
             if (mine) chips.appendChild(el('span', 'chip is-minutes', '有纪要'));
             main.appendChild(chips);
             row.appendChild(main);
@@ -359,7 +367,9 @@
                 links.appendChild(minutesLink);
             }
             var hostLink = el('a', 'btn btn-ghost', record.state === 'live' || record.state === 'closing' ? '进入主持页' : '主持页');
-            hostLink.href = './host.html';
+            hostLink.href = record.instance_id
+                ? './host.html?session=' + encodeURIComponent(record.instance_id)
+                : './host.html';
             hostLink.target = '_blank';
             hostLink.rel = 'noopener';
             links.appendChild(hostLink);
@@ -368,7 +378,12 @@
         });
 
         if (truncated) {
-            var note = el('div', 'note', '还有 ' + truncated + ' 场在本周，完整记录见会议历史。');
+            var note = el('div', 'note');
+            note.appendChild(document.createTextNode('还有 ' + truncated + ' 场在本周，完整记录见'));
+            var historyLink = el('a', 'note-link', '会议历史');
+            historyLink.href = './history.html';
+            note.appendChild(historyLink);
+            note.appendChild(document.createTextNode('。'));
             ui.scheduleBody.appendChild(note);
         }
     }

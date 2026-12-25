@@ -197,6 +197,11 @@ html[data-theme] .kt-kb-menu {
     color: var(--kt-text-1) !important;
     box-shadow: var(--kt-shadow-pop) !important;
 }
+html[data-theme="dark"] .nav-dropdown {
+    background: #14161B !important;
+    border-color: rgba(255, 255, 255, .18) !important;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, .75) !important;
+}
 html[data-theme] .nav-dropdown a,
 html[data-theme] .dropdown-item,
 html[data-theme] .kt-minutes-menu a,

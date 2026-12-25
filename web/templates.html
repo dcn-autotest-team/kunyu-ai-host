@@ -77,10 +77,28 @@
         .tpl-notice b { color: var(--kt-text-1, #18181B); font-weight: 600; }
         .meeting-hint { display: none; margin-top: 6px; color: var(--kt-red-ink, #B00016); }
         .tpl-notice a { display: inline-flex; align-items: center; min-height: 44px; }
+        .tpl-default-card {
+            display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+        }
+        .tpl-default-card img { border-radius: 6px; flex: 0 0 auto; object-fit: cover; }
+        .tpl-default-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .tpl-default-meta small { color: var(--kt-text-3, #71717A); font-size: 12px; }
+        .tpl-default-link {
+            margin-left: auto; padding: 0 14px; min-height: 36px; border-radius: 8px;
+            border: 1px solid var(--kt-border, #E4E4E7);
+            background: var(--kt-surface-solid, #14161B);
+            color: var(--kt-text-1, #E8E9EC); font-size: 13px; font-weight: 600;
+            text-decoration: none; white-space: nowrap;
+            transition: border-color .15s ease, color .15s ease, background .15s ease;
+        }
+        .tpl-default-link:hover {
+            border-color: var(--kt-red, #D7001B); color: var(--kt-red-ink, #FF6B78);
+            background: var(--kt-red-soft, rgba(225, 29, 46, .12));
+        }
 
         /* ── 首页横幅 ───────────────────────────────────────── */
         .tpl-hero {
-            position: relative; margin: 0 0 18px; aspect-ratio: 3 / 1;
+            position: relative; margin: 0 0 14px; height: clamp(104px, 14vw, 176px);
             border-radius: 14px; overflow: hidden; isolation: isolate;
             background: #08090C;
             border: 1px solid var(--kt-border, #E4E4E7);
@@ -416,10 +434,10 @@
             <div class="meeting-hint" id="meetingHint">会议进行中，只能预览。请在会议结束后切换形象。</div>
         </div>
 
-        <article class="tpl-notice" aria-label="默认主持画面">
-            <img src="assets/a924-stage-poster.webp?v=20261216-tai-silver" width="144" height="81" loading="lazy" alt="T·AI·小泰，鲲泰双翼主持" style="border-radius:6px;vertical-align:middle;margin-right:12px">
-            <b>T·AI·小泰</b> · 默认主持画面
-            <a href="console-next.html?rehearsal=1&amp;remote=1&amp;panel=avatar&amp;host_library=1">打开编导台</a>
+        <article class="tpl-notice tpl-default-card" aria-label="默认主持画面">
+            <img src="assets/a924-stage-poster.webp?v=20261216-tai-silver" width="128" height="72" loading="lazy" alt="T·AI·小泰，鲲泰双翼主持">
+            <div class="tpl-default-meta"><b>T·AI·小泰</b><small>默认主持画面</small></div>
+            <a class="tpl-default-link" href="console-next.html?rehearsal=1&amp;remote=1&amp;panel=avatar&amp;host_library=1">打开编导台</a>
         </article>
         <div class="tpl-grid" id="grid"></div>
 
