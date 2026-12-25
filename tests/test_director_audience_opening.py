@@ -392,7 +392,7 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.show.opening.wait(),10)
         self.assertEqual(self.show.writes,[('POST',START,'')])
         self.assertIn('a'*32,seen)
-        self.assertEqual(await p.evaluate('window.__focusCalls'),1)
+        self.assertEqual(await p.evaluate('window.__focusCalls'),0)
         self.show.allow_opening.set()
         await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
 

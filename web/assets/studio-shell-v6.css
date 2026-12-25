@@ -443,6 +443,19 @@ body[data-guide] #directorGuide #guideMore{
 }
 body[data-guide] #directorGuide #guideCueEdit:hover:not(:disabled),
 body[data-guide] #directorGuide #guideMore:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-strong);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide #guideEndLive{
+  height:28px;min-height:28px!important;min-width:0!important;padding:0 10px;border:1px solid var(--dg-red-border);border-radius:7px;
+  background:var(--dg-red-soft);color:var(--dg-red-ink);font-size:12px;font-weight:600;
+  transition:background .14s ease,border-color .14s ease,color .14s ease;
+}
+body[data-guide] #directorGuide #guideEndLive:hover:not(:disabled){background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF}
+body[data-guide] #directorGuide #guideEndLive:disabled{opacity:.45}
+body[data-guide] #directorGuide #guideNewMeeting{
+  height:36px;min-height:36px!important;padding:0 16px;border:0;border-radius:8px;
+  background:var(--dg-ink-primary);color:var(--dg-ink-on-solid);font-size:13px;font-weight:600;
+  transition:background .14s ease;
+}
+body[data-guide] #directorGuide #guideNewMeeting:hover:not(:disabled){background:color-mix(in srgb,var(--dg-ink-primary) 88%,#000);color:var(--dg-ink-on-solid)}
 body[data-guide] #directorGuide #guideMore{padding:0;letter-spacing:.08em}
 body[data-guide] #directorGuide .dg-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 body[data-guide] #directorGuide #guideTitle{

@@ -52,7 +52,7 @@
           '<div class="dg-mode-note dg-footer-caption" id="dgModeNote"><div class="dg-mode-note-left"><span class="dg-mode-note-dot" aria-hidden="true"></span><div class="dg-mode-note-text"><p id="guideNextHint" class="dg-next-hint" hidden></p><p id="guideStatus" role="status"></p></div></div><button id="guideOpeningSkip" type="button" hidden>跳过试听</button></div>'+
           '<div id="guideRenderWarning" class="dg-render-warning" role="alert" hidden><strong id="guideRenderTitle"></strong><span id="guideRenderDetail"></span></div>'+
           '<div id="guideSpeechWarning" class="dg-speech-warning" role="alert" hidden><strong id="guideSpeechTitle"></strong><div class="dg-speech-copy"><span id="guideSpeechDetail"></span></div><div class="dg-speech-actions"><button type="button" id="guideSpeechRetry">重试本句</button><button type="button" id="guideSpeechContinue" hidden>仍要继续下一项</button><button type="button" id="guideSpeechDiag">检查语音服务</button></div></div>'+
-          '<div class="dg-card"><div class="dg-panes"><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
+          '<div class="dg-card"><div class="dg-panes"><div class="dg-content"><div class="dg-hero"><div class="dg-hero-top"><button type="button" id="guidePosition" class="dg-position" aria-haspopup="dialog" aria-controls="guideAgendaDialog"></button><div class="dg-hero-actions"><button type="button" id="guideCueEdit" hidden>修改</button><button type="button" id="guideEndLive" class="dg-end-live-btn" hidden>结束会议</button><button type="button" id="guideMore" aria-label="更多操作" title="更多操作" aria-expanded="false">⋯</button></div></div><div class="dg-title-row"><h1 tabindex="-1" id="guideTitle" aria-live="polite"></h1><span id="guideEndBadge" class="dg-end-badge" hidden title="演练场次，不计入正式会议">演练</span></div><p id="guideOwner" hidden></p><p id="guideTiming" class="dg-timing" hidden></p></div>'+
       '<div class="tl" id="guideTimeline" aria-label="全场进度" hidden></div>'+
       '<section id="guideEndSummary" class="dg-end-summary" aria-label="会后摘要" hidden>'+
         '<div class="dg-end-top"><div class="dg-end-name-wrap"><span class="dg-end-kicker">会议名称</span><strong id="guideEndName"></strong></div>'+
@@ -62,7 +62,7 @@
           '<div class="dg-end-fact" id="guideEndDurationWrap"><dt>总时长</dt><dd id="guideEndDuration"></dd></div>'+
           '<div class="dg-end-fact" id="guideEndAgendaWrap"><dt>议程</dt><dd id="guideEndAgenda"></dd></div>'+
         '</dl>'+
-        '<div id="guideEndActions" class="dg-end-actions" hidden><button type="button" id="guideCopyMinutes" hidden>复制纪要链接</button></div>'+
+        '<div id="guideEndActions" class="dg-end-actions" hidden><button type="button" id="guideNewMeeting" class="primary" hidden>准备下一场</button><button type="button" id="guideCopyMinutes" hidden>复制纪要链接</button></div>'+
       '</section>'+
       '<div class="dg-main"><div class="dg-stage"><div id="guideDevice" hidden><div id="guideDeviceTools"><span>本页播放</span></div><div id="guideDeviceView"></div></div><div id="guideSurface" hidden><span id="guideSurfaceTag" hidden>计划画面</span><span id="guideFallback"></span><img id="guideArt" alt="" hidden>'+
           '<div id="guideDeckPager" hidden><button type="button" id="guideDeckPrev" aria-label="上一页">‹</button><span id="guideDeckPage" aria-live="polite"></span><button type="button" id="guideDeckNext" aria-label="下一页">›</button></div>'+
@@ -185,7 +185,7 @@
     '</dialog>'+
     '<dialog id="guideStageDialog" class="guide-next-dialog" aria-labelledby="guideStageTitle">'+
       '<h2 id="guideStageTitle">直播大屏还没打开</h2>'+
-      '<p class="guide-next-hint">打开直播大屏后，再点「开始会议」。</p>'+
+      '<p class="guide-next-hint">打开一次直播大屏（可放到观众投影或副屏），之后在编导台直接点「开始会议」即可，无需反复切屏。</p>'+
       '<div class="guide-next-actions"><button type="button" id="guideStageCancel">取消</button>'+
       '<button type="button" id="guideStageOpen" class="primary">打开直播大屏</button></div>'+
     '</dialog>'+
@@ -462,6 +462,7 @@
     show('guideEndSummary',true);
     show('guideEndBadge',rehearsal);
     show('guideEndActions',true);
+    show('guideNewMeeting',true);
     show('guideCopyMinutes',hasMinutes);
     const copy=$('guideCopyMinutes');
     if(copy&&!copy.dataset.label)copy.dataset.label=copy.textContent;
@@ -1555,10 +1556,11 @@
     let target;
     try{
       const w=Math.max(800,Number(screen.availWidth)||1280),h=Math.max(600,Number(screen.availHeight)||800);
-      // Reuse the named stage window without navigating it: window.open(href,name)
+      // Reuse an existing stage window without navigating it: window.open(href,name)
       // reloaded a stage that was already playing, dropping the digital human to
       // the standby cover until it reconnected.
-      target=window.KunyuAudienceOpening.take(href,rundownId||'',null,'popup=yes,width='+w+',height='+h+',left=0,top=0');
+      const existing=(stageWindow&&!stageWindow.closed)?stageWindow:(window.KunyuAudienceOpening?.find?.(rundownId||'')||null);
+      target=window.KunyuAudienceOpening.take(href,rundownId||'',existing,'popup=yes,width='+w+',height='+h+',left=0,top=0');
     }catch(err){scriptNotice(err?.message||'浏览器拦住了大屏，请允许本站弹窗后再点。');return;}
     const win=target.win;
     stageWindow=win;
@@ -1629,12 +1631,17 @@
     if(stageWindow?.closed)stageWindow=null;
     if(hadWindow&&!stageWindow){sync();openStageDialog();return;}
     const live=KunyuRehearsal.state||{};
-    const ready=!!stageWindow||!!(live.stage?.online&&!live.stage?.stale&&
-      ['index','index.html'].includes(live.stage?.page));
+    const existingStage=stageWindow||(window.KunyuAudienceOpening?.find?.(rundownId)||null);
+    if(existingStage)stageWindow=existingStage;
+    const ready=!!existingStage||!!(live.stage?.online&&!live.stage?.stale&&
+      ['index','index.html','/'].includes(live.stage?.page));
     if(!ready){sync();openStageDialog();return;}
     let target;
-    try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,stageWindow||null);}
+    try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,existingStage||null);}
     catch(e){audienceRetry=cues;recovery=e.message;sync();return;}
+    // Do not latch stageWindow until the audience actually opens: latching an
+    // adopted legacy window would make the next click after it closes hit the
+    // hadWindow reopen dialog instead of opening a fresh stage.
     // The user's click authorizes just this rundown, lease, window and short deadline.
     const st=authority(),duration=14000,t=audienceIntent={target,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
       until:performance.now()+duration,deadline:Date.now()+duration};
@@ -1642,47 +1649,42 @@
     t.timer=setTimeout(timeout,duration);
     tryResumeStageAudio(target);
     void prewarmLine('opening',playable()[0]?.content);
-    // Bring an already-open background stage tab to front inside this click's
-    // user gesture before the first await; the foreground proof then applies.
-    let earlyHidden=false;
-    try{earlyHidden=target.win.document?.hidden===true;}catch(_){}
-    if(earlyHidden||window.KunyuAudienceOpening.read(target,KunyuRehearsal.state||{}).background)focusAudience(t);
-    busy=true;recovery='';pending='正在打开观众大屏…';sync();
+    // Stay on the Director Console by default: a healthy background stage tab
+    // starts directly via its background receipt without yanking focus away.
+    // Focus the stage tab only as a last-resort fallback if it genuinely stalls.
+    busy=true;recovery='';pending='正在确认观众大屏状态…';sync();
     let replacedViewer=false;
     try{
       let lastRead=-Infinity;
       while(audienceScope(t)){
-        // The operator may be in the background after opening the audience window.
+        // The operator stays on the Director Console while the audience tab runs.
         if(performance.now()-lastRead>=950){
           await KunyuRehearsal.freshState();lastRead=performance.now();if(!audienceScope(t))break;
         }
         const s=KunyuRehearsal.state||{},r=window.KunyuAudienceOpening.read(target,s);
         if(r.fatal&&!replacedViewer&&/旁观屏/.test(r.reason||'')){
-          // An old/other stage page took the primary slot, turning our named
-          // window into a read-only viewer. A fresh visible window for this
-          // session may take over when the incumbent is hidden; never navigate
-          // the old window (it may belong to another session).
+          // Another stage tab already holds the primary slot, turning our opened
+          // window into a read-only viewer. If the primary stage is already live
+          // and healthy on another tab/screen, close the duplicate viewer instead
+          // of spawning a third tab and yanking focus.
           replacedViewer=true;
           const oldWin=target.win;
+          if(s.stage?.online&&!s.stage?.stale&&s.stage?.connected&&directorFrameFresh(s)){
+            try{if(oldWin&&!oldWin.closed&&oldWin.opener===window)oldWin.close();}catch(_){}
+            stageWindow=null;
+            throw Error('检测到已有观众大屏在播放，请从原大屏页面进入编导台，或关闭多余大屏标签后重试。');
+          }
           try{
             target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,null,'',
               'kunyu-flow-stage-'+Date.now().toString(36));
             t.target=target;stageWindow=target.win;
             try{if(oldWin&&!oldWin.closed)oldWin.close();}catch(_){}
-            try{target.win.focus?.();}catch(_){}
-            pending='正在重新打开本场大屏…';sync();
+            pending='正在重新连接本场大屏…';sync();
             await window.KunyuAudienceOpening.wait(220);
             continue;
           }catch(e){throw Error(e.message||r.reason);}
         }
         if(r.fatal)throw Error(r.reason);
-        if(r.background&&focusAudience(t)){
-          // A hidden/throttled tab may never produce a fresh background
-          // receipt. Focus it once, then re-read with the foreground proof.
-          await window.KunyuAudienceOpening.wait(60);
-          if(!audienceScope(t))break;
-          continue;
-        }
         const surface=directorSurfaceHint(s,!!(r.receiver||r.background),!r.background);
         if(r.ok&&!surface&&validScreen(s)&&(r.receiver||r.webrtc||r.lowband||directorFrameFresh(s))){
           if(!t.receipt)t.receipt=r.clock;
@@ -1719,6 +1721,13 @@
           if(!audienceReceipt(t,KunyuRehearsal.state||{}))
             throw Error('大屏播放状态已变化，本次未开会。请检查大屏画面和声音。');
           await start(t);return;
+        }
+        if(r.background_stalled&&focusAudience(t)){
+          // Only wake a genuinely stalled hidden tab once so it can produce a
+          // foreground receipt; never steal focus when background playback is healthy.
+          await window.KunyuAudienceOpening.wait(60);
+          if(!audienceScope(t))break;
+          continue;
         }
         const mediaAction=r.prepare?'avatar_start':r.reconnect?'avatar_reconnect':'';
         if(mediaAction&&!t.mediaAction&&!surface&&window.KunyuDirectorMediaBusy?.()===false){
@@ -2607,6 +2616,10 @@
     show('guideCueEdit',cueEditable||planEditable);
     text('guideCueEdit','改台词');
     $('guideCueEdit')?.setAttribute('aria-label',cueEditable?'修改本环节台词':'修改节目单');
+    const showEndLive=mode==='live'&&st.writable&&!blockedControls&&board?.action!=='finish';
+    show('guideEndLive',showEndLive);
+    const endLiveBtn=$('guideEndLive');
+    if(endLiveBtn)endLiveBtn.disabled=busy||endingMeeting;
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',false);
@@ -2811,6 +2824,33 @@
   $('guideMinutes').onclick=event=>{
     const href=agendaBoard?.guideView?.().minutes;
     if(full||phase!=='ended'||!href||new URL(href,location.href).href!==$('guideMinutes').href)event.preventDefault();
+  };
+  $('guideEndLive').onclick=async()=>{
+    if(full||busy||endingMeeting)return;
+    const btn=$('guideEndLive');
+    if(typeof window.endMeetingAndStage!=='function')return;
+    try{
+      await window.endMeetingAndStage(btn);
+      await readOnly();
+    }finally{
+      sync();
+    }
+  };
+  $('guideNewMeeting').onclick=async()=>{
+    if(full||busy)return;
+    busy=true;pending='正在准备下一场…';recovery='';sync();
+    try{
+      protect(null);opened=null;heldAudience=null;endingMeeting=false;
+      phase='idle';step=selected()?'ready':'preview';cursor=0;
+      resetOpeningProbe();
+      await readOnly();
+      if(typeof agendaBoard?.refresh==='function')await agendaBoard.refresh().catch(()=>null);
+      pending='';
+    }catch(_){
+      recovery='刷新状态失败，请重试。';
+    }finally{
+      busy=false;sync();
+    }
   };
   $('guideCopyMinutes').onclick=async()=>{
     const href=agendaBoard?.guideView?.().minutes||$('guideMinutes').getAttribute('href');
