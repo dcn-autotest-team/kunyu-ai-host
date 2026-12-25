@@ -194,6 +194,31 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         self.show.allow_opening.set()
         await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
 
+    async def test_independent_background_lowband_stage_starts_without_opening_window(self):
+        # Independent stage tab in background: WS connected, mode=lowband,
+        # viewport.visible=False, avatar.video.presented=False (frames arrive
+        # but Chrome drops presentation). Clicking start must still probe
+        # GET /api/show/rundown/start and proceed instead of failing silently
+        # in proof() with an empty availabilityReason.
+        original=self.show.state
+        def state():
+            s=original()
+            s['stage']['connected']=True
+            s['stage']['mode']='lowband'
+            s['stage']['viewport']['visible']=False
+            s['avatar']['video']['presented']=False
+            s['avatar']['video']['last_frame_age_ms']=41
+            return s
+        self.show.state=state
+        await self.page.evaluate('KunyuRehearsal.freshState()')
+        before=len(self.show.context.pages)
+        await self.show.click('#guideNext','开始会议')
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertEqual(len(self.show.context.pages),before)
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+
     async def test_start_when_stage_not_ready_opens_modal_and_does_not_auto_start(self):
         original = self.show.state
         ready = {'value': False}

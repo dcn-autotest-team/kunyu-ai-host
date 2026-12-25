@@ -1651,6 +1651,7 @@
         if(!online)throw Error('观众大屏已离线，请先确认大屏页面在线后再开始。');
         const surface=directorSurfaceHint(s,true,false);
         if(!surface&&validScreen(s)&&(s.stage?.mode==='lowband'||directorFrameFresh(s)||s.stage?.connected)){
+          if(loading){await window.KunyuAudienceOpening.wait(120);continue;}
           await capability();
           if(!audienceScope(t))break;
           if(!availability&&['stage_unready','no_frame_source'].includes(availabilityReason)){
@@ -1851,8 +1852,8 @@
       st.lastError||!st.writable||!st.leaseId||st.continuityPending||rehearsalSafe()||
       s.audio?.muted||s.stage?.output_local_muted===true||s.program?.scene==='blackout'||
       (audienceIntent?!audienceReceipt(audienceIntent,s):deviceIssue(s))||
-      directorSurfaceHint(s,!!(audienceIntent?.receiver||audienceIntent?.lowband||audienceIntent?.background),audienceIntent?.foreground===true)||!validScreen(s)||!soundKnown(s)||
-      (!audienceIntent?.receiver&&!audienceIntent?.webrtc&&!audienceIntent?.lowband&&!audienceIntent?.background&&!directorFrameFresh(s))||needsPreparedFace()||
+      directorSurfaceHint(s,!!(audienceIntent?.remote||audienceIntent?.receiver||audienceIntent?.lowband||audienceIntent?.background),audienceIntent?.foreground===true)||!validScreen(s)||!soundKnown(s)||
+      (!audienceIntent?.remote&&!audienceIntent?.receiver&&!audienceIntent?.webrtc&&!audienceIntent?.lowband&&!audienceIntent?.background&&!directorFrameFresh(s))||needsPreparedFace()||
       window.KunyuDirectorMeetingReturn?.initialSettled===false||window.KunyuRehearsalPlan?.unsynced()||
       !anchor?.hasAttribute('href')||anchor.getAttribute('aria-disabled')==='true')return null;
     const params=new URL(anchor.href,location.href).searchParams;
