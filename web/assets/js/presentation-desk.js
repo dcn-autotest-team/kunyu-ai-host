@@ -154,7 +154,9 @@
       }
       editor.append(img,strip);
     }else{
-      nav.append(prev,select,next);editor.append(img,nav,el('small',[d.cueTitle,d.speaker].filter(Boolean).join(' / ')||'未关联环节'));
+      const metaText=document.body.dataset.guide?[d.speaker].filter(Boolean).join(' · '):([d.cueTitle,d.speaker].filter(Boolean).join(' / ')||'未关联环节');
+      const metaEl=el('small',metaText);if(!metaText)metaEl.hidden=true;
+      nav.append(prev,select,next);editor.append(img,nav,metaEl);
     }
     apply.onclick=()=>{if(!current())return;ready();if(!apply.disabled)owner.stage({...d,page,url:url(d.id,page)})};
   }
@@ -179,7 +181,7 @@
           throw Error(errors[res.status]||'文稿上传失败（HTTP '+res.status+'）');
         }
         if(!valid(item))throw Error('文稿服务未返回页数，请确认已登录编导台后重试');
-        const d={...item,cueId:cue.id,cueTitle:cue.title,speaker:who.trim(),...(ownerRundown?{rundownId:ownerRundown}:{})};
+        const d={...item,cueId:cue.id||'',cueTitle:cue.title||'',speaker:who.trim(),...(!cue.id?{}:ownerRundown?{rundownId:ownerRundown}:{})};
         decks.push(d);if(view===owner&&(!view.preparedOnly||compact())&&(!view.inline||cueId===cue.id))selected=itemKey(d);
         persist();
       }catch(err){failed.push(file.name+'：'+(err instanceof TypeError?'网络连接中断，请重新添加':err.message))}
@@ -228,12 +230,14 @@
     const form=el('form');form.method='dialog';form.className='dg-deck-edit-form';
     const tLabel=el('label','标题');const tInput=el('input');tInput.type='text';tInput.maxLength=120;tInput.required=true;tInput.value=origTitle;tLabel.append(tInput);
     const sLabel=el('label','讲者（可选）');const sInput=el('input');sInput.type='text';sInput.maxLength=80;sInput.value=String(d.speaker||'');sLabel.append(sInput);
+    const standaloneEdit=!!(document.body.dataset.guide&&!owner?.inline);
     const cLabel=el('label','归属环节');const cSel=el('select');
     const cues=owner?.cues||[];
     cSel.add(new Option('未关联环节',''));
     for(const c of cues)cSel.add(new Option(c.title,c.id,false,c.id===d.cueId));
     if(d.cueId&&!cues.some(c=>c.id===d.cueId))cSel.add(new Option(d.cueTitle||'其他环节',d.cueId,false,true));
     cLabel.append(cSel);
+    if(standaloneEdit)cLabel.hidden=true;
     const msg=el('p','');msg.className='dg-deck-edit-msg';msg.setAttribute('role','status');
     const acts=el('div');acts.className='dg-deck-edit-actions';
     const cancel=btn('取消',()=>editDlg.close());cancel.type='button';
@@ -258,15 +262,17 @@
           d.title=nextTitle;
         }
         d.speaker=sInput.value.trim();
-        const cueId=cSel.value;
-        if(cueId){
-          const Cue=cues.find(c=>c.id===cueId);
-          if(Cue){
-            d.cueId=Cue.id;d.cueTitle=Cue.title;
-            if(owner?.rundownId)d.rundownId=owner.rundownId;
+        if(!standaloneEdit){
+          const cueId=cSel.value;
+          if(cueId){
+            const Cue=cues.find(c=>c.id===cueId);
+            if(Cue){
+              d.cueId=Cue.id;d.cueTitle=Cue.title;
+              if(owner?.rundownId)d.rundownId=owner.rundownId;
+            }
+          }else{
+            d.cueId='';d.cueTitle='';
           }
-        }else{
-          d.cueId='';d.cueTitle='';
         }
         persist();
         report='已更新《'+d.title+'》';
@@ -372,8 +378,12 @@
     const docs=available();
     const summary=el('div','');summary.className='doc-summary';
     const covered=choices.filter(c=>docs.some(d=>d.cueId===c.id)).length;
-    summary.append(el('span',(view.rundownId?'本场':'演示')+' · '+choices.length+' 个环节'),
-      el('span',docs.length+' 份文档'),el('span',covered+' 个环节已关联'));
+    if(document.body.dataset.guide&&!view.inline){
+      summary.append(el('span','共 '+docs.length+' 份文档'));
+    }else{
+      summary.append(el('span',(view.rundownId?'本场':'演示')+' · '+choices.length+' 个环节'),
+        el('span',docs.length+' 份文档'),el('span',covered+' 个环节已关联'));
+    }
     list.append(summary);
     const tools=el('div','');tools.className='deck-add';
     const filter=el('input','');filter.type='search';filter.className='doc-filter';
@@ -385,14 +395,21 @@
     cue.onchange=()=>{cueId=cue.value};
     const who=el('input');who.placeholder='讲者姓名';who.maxLength=80;who.setAttribute('aria-label','讲者姓名');who.value=speaker;
     const file=el('input');file.type='file';file.accept='.ppt,.pptx,.pdf';file.multiple=true;file.hidden=true;
-    const add=btn('添加文稿',()=>file.click());
-    who.oninput=()=>{speaker=who.value;add.disabled=busy||!speaker.trim()};
+    const standalone=!!(document.body.dataset.guide&&!view.inline);
+    const add=btn(standalone?'上传文档':'添加文稿',()=>file.click());
+    add.classList.add('doc-upload-btn');
+    who.placeholder=standalone?'讲者（可选）':'讲者姓名';
+    who.oninput=()=>{speaker=who.value;add.disabled=standalone?busy:(busy||!speaker.trim())};
     const known=el('datalist');known.id='deck-speakers';
     for(const name of new Set(available().map(d=>d.speaker)))known.append(new Option(name));
-    who.setAttribute('list',known.id);add.disabled=busy||!speaker.trim();who.disabled=cue.disabled=busy;
-    file.onchange=()=>{const files=Array.from(file.files);if(files.length)upload(files,choices.find(c=>c.id===cueId)||choices[0],speaker)};
+    who.setAttribute('list',known.id);add.disabled=standalone?busy:(busy||!speaker.trim());who.disabled=cue.disabled=busy;
+    const targetCue=()=>standalone?{id:'',title:''}:(choices.find(c=>c.id===cueId)||choices[0]);
+    file.onchange=()=>{const files=Array.from(file.files);if(files.length)upload(files,targetCue(),speaker);file.value='';};
+    tools.addEventListener('dragover',e=>{if(!busy){e.preventDefault();tools.classList.add('is-dragover');}});
+    tools.addEventListener('dragleave',()=>tools.classList.remove('is-dragover'));
+    tools.addEventListener('drop',e=>{tools.classList.remove('is-dragover');if(busy)return;e.preventDefault();const files=Array.from(e.dataTransfer?.files||[]).filter(f=>/\.(ppt|pptx|pdf)$/i.test(f.name));if(files.length)upload(files,targetCue(),speaker);});
     tools.append(cue,who,known,add,file);
-    const hint=el('small','PPT、PPTX 或 PDF · 每份最多 32 MB、50 页');tools.append(hint);
+    const hint=el('small',standalone?'支持点击或拖拽上传 PPT、PPTX、PDF · 每份最多 32 MB、50 页':'PPT、PPTX 或 PDF · 每份最多 32 MB、50 页');tools.append(hint);
     list.append(tools);
     const byCue=new Map();
     for(const d of docs){if(!byCue.has(d.cueId))byCue.set(d.cueId,[]);byCue.get(d.cueId).push(d)}

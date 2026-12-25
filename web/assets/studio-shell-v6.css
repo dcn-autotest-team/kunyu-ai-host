@@ -2652,3 +2652,45 @@ html[data-theme="dark"] .dg-deck-edit-actions button.is-primary{
   background:#F4F4F5;color:#111318;border-color:#F4F4F5;
 }
 body[data-guide] #directorGuide #dgDocsMount .doc-thumb{background:var(--dg-well)!important;border:1px solid var(--dg-line-subtle)!important}
+
+
+/* ==========================================================================
+   2026-12-26 资料文档独立库：去节目单关联、上传按钮常亮、支持拖拽上传
+   ========================================================================== */
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add select,
+body[data-guide] #directorGuide #dgDocsMount .doc-side .deck-relink,
+body[data-guide] #directorGuide #dgDocsMount .doc-group-head{
+  display:none!important;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-group{
+  border-top:0!important;padding-top:0!important;margin-top:0!important;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:10px!important;
+  border-style:dashed!important;
+  transition:border-color .15s ease,background .15s ease;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add .doc-filter{
+  grid-column:1 / -1;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add input[type="text"],
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add input:not([type]){
+  grid-column:1;min-width:0;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add .doc-upload-btn{
+  grid-column:2;height:36px;min-height:36px!important;padding:0 16px!important;
+  border-radius:10px!important;font-weight:600!important;white-space:nowrap;
+  background:var(--dg-go)!important;color:var(--dg-go-ink)!important;border-color:var(--dg-go)!important;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add .doc-upload-btn:hover:not(:disabled){
+  background:var(--dg-go-hover)!important;border-color:var(--dg-go-hover)!important;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add > small{
+  grid-column:1 / -1;margin:0;color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add.is-dragover{
+  border-color:var(--dg-red)!important;
+  background:var(--dg-red-soft)!important;
+}
