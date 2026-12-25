@@ -49,3 +49,66 @@ def is_audible_peak(peak) -> bool:
         return float(peak or 0.0) > SILENCE_PEAK_THRESHOLD
     except (TypeError, ValueError):
         return False
+
+import time as _time
+
+_last_fallback = None
+_audit_sink = None
+
+
+def set_audit_sink(sink):
+    """注册运行时审计回调：sink(action, *, message, status, degraded, args)。"""
+    global _audit_sink
+    _audit_sink = sink
+
+
+def last_fallback():
+    """返回最近一次降级/兜底记录（副本）；即使后续兜底成功也不会清空。"""
+    return dict(_last_fallback) if isinstance(_last_fallback, dict) else None
+
+
+def mark_fallback(action="tts_degrade", *, reason="", primary="", fallback="",
+                  requested_voice="", actual_voice="", status="degraded",
+                  degraded=True):
+    """记录 TTS 降级/切兜底事实并写入运行时审计（失败不影响播报）。"""
+    global _last_fallback
+    parts = [str(reason or "").strip() or "主语音不可用"]
+    if primary or fallback:
+        parts.append("%s → %s" % (primary or "-", fallback or "-"))
+    if actual_voice and requested_voice and actual_voice != requested_voice:
+        parts.append("音色 %s → %s" % (requested_voice, actual_voice))
+    elif actual_voice:
+        parts.append("音色 %s" % actual_voice)
+    message = "；".join(parts)
+    entry = {
+        "ts": int(_time.time() * 1000),
+        "action": str(action or "tts_degrade"),
+        "reason": str(reason or ""),
+        "primary": str(primary or ""),
+        "fallback": str(fallback or ""),
+        "requested_voice": str(requested_voice or ""),
+        "actual_voice": str(actual_voice or ""),
+        "message": message,
+        "status": str(status or "degraded"),
+        "degraded": bool(degraded),
+    }
+    _last_fallback = entry
+    sink = _audit_sink
+    if callable(sink):
+        try:
+            sink(
+                entry["action"],
+                message=message,
+                status=entry["status"],
+                degraded=entry["degraded"],
+                args={
+                    "reason": entry["reason"],
+                    "primary": entry["primary"],
+                    "fallback": entry["fallback"],
+                    "requested_voice": entry["requested_voice"],
+                    "actual_voice": entry["actual_voice"],
+                },
+            )
+        except Exception:
+            pass
+    return entry

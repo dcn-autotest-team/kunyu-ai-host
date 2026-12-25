@@ -629,10 +629,12 @@ class HostRunner:
         # tts_error 来自 tts.status（omnitts/kuntai 与兜底链共写同一份），
         # 主链+兜底全失败或只吐静音才置位，任一后端非静音成功即清空。
         try:
-            from tts.status import last_error as _tts_last_error
+            from tts.status import last_error as _tts_last_error, last_fallback as _tts_last_fallback
             tts_error = _tts_last_error()
+            tts_last_fallback = _tts_last_fallback()
         except Exception:
             tts_error = None
+            tts_last_fallback = None
         # render_* 来自当前会话的 remote_m150 头像（audio-only 兜底标志/最近错误）。
         render_audio_only, render_error, fixed_cache = False, None, None
         try:
@@ -677,6 +679,7 @@ class HostRunner:
             "error": self.error,
             "tts_error": tts_error,
             "tts_degraded": bool(tts_error),
+            "tts_last_fallback": tts_last_fallback,
             # 没有 brain 时不能把通用启动错误（如 ASR 不可达）冒名成「问答异常」。
             "llm_error": (brain or {}).get("error") if brain else None,
             "render_audio_only": render_audio_only,

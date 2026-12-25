@@ -1617,7 +1617,15 @@ async def show_audit_get(request: web.Request) -> web.Response:
         if before < 0:
             return _no_store({"code": "invalid",
                               "message": "before must be >= 0"}, 400)
-    page = await asyncio.to_thread(state.audit_page, limit, before)
+    raw_exclude = (request.query.get("exclude") or "").strip()
+    excluded = {x.strip() for x in raw_exclude.split(",") if x.strip()}
+    if not excluded:
+        page = await asyncio.to_thread(state.audit_page, limit, before)
+    else:
+        fetch_limit = min(500, max(limit * 5, 100)) if limit > 0 else 0
+        page = await asyncio.to_thread(state.audit_page, fetch_limit, before)
+        items = [r for r in (page.get("items") or []) if r.get("action") not in excluded]
+        page = {**page, "items": items[:limit] if limit > 0 else []}
     return _no_store({"code": 0, "data": page})
 
 
@@ -2184,6 +2192,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     state.render_health_provider = lambda: current_render_health(app)
     # 语音合成健康与渲染分开判据：#923 编导台/大屏必须如实说明本句未播。
     state.speech_health_provider = lambda: current_speech_health()
+    from tts import status as _tts_status
+    _tts_status.set_audit_sink(state.record_runtime_event)
     rtc = app.get("rtc_manager")
     if rtc is not None:
         rtc.stage_hold_marker = lambda sid: _stage_hold_marker(state, bridge, sid)

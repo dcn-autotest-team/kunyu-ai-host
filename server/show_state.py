@@ -1087,6 +1087,24 @@ class ShowState:
             logger.info("[SHOW] audit restored %d record(s) in %.1f ms (%s)",
                         len(records), (time.perf_counter() - started) * 1000, path)
 
+    def record_runtime_event(self, action: str, *, message: str,
+                             status: str = "degraded", degraded: bool = True,
+                             args: Optional[Dict[str, Any]] = None,
+                             actor: str = "system") -> None:
+        """记录非命令类运行时事件（TTS 降级/切兜底等）到同一审计流。"""
+        self._audit({
+            "command_id": "rt-" + uuid.uuid4().hex[:12],
+            "actor": str(actor or "system"),
+            "action": str(action or "runtime_event"),
+            "args": dict(args or {}),
+            "lease_id": None,
+            "status": str(status or "degraded"),
+            "duplicate": False,
+            "degraded": bool(degraded),
+            "message": str(message or ""),
+            "ack": {},
+        })
+
     def audit_page(self, limit: int = 100,
                    before: Optional[int] = None) -> Dict[str, Any]:
         """审计分页：内存优先，不足时从 JSONL 尾部流式回填更早记录。

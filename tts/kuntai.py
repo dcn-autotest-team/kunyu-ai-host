@@ -377,6 +377,17 @@ class KuntaiTTS(BaseTTS):
         if fb is not None and self._speak_with(fb, text, textevent) > 0:
             BACKEND = "sensetime"
             _mark_ok()
+            try:
+                from tts import status as _tts_status
+                from tts import sensetime as _st
+                req_v = str(((textevent or {}).get("tts") or {}).get("ref_file") or getattr(self.opt, "REF_FILE", "") or "")
+                act_v = req_v if req_v in _st.VOICES else _st.DEFAULT_VOICE
+                _tts_status.mark_fallback("tts_fallback", reason=self._degrade_reason(),
+                                          primary="kuntai", fallback="sensetime",
+                                          requested_voice=req_v, actual_voice=act_v,
+                                          status="degraded", degraded=True)
+            except Exception:
+                pass
             return True
 
         edge = self._edge()
@@ -394,6 +405,15 @@ class KuntaiTTS(BaseTTS):
                     self._edge_notice_logged = True
                 BACKEND = "edge"
                 _mark_ok()
+                try:
+                    from tts import status as _tts_status
+                    req_v = str(((textevent or {}).get("tts") or {}).get("ref_file") or getattr(self.opt, "REF_FILE", "") or "")
+                    _tts_status.mark_fallback("tts_fallback", reason=self._degrade_reason(),
+                                              primary="kuntai", fallback="edge",
+                                              requested_voice=req_v, actual_voice=EDGE_VOICE,
+                                              status="degraded", degraded=True)
+                except Exception:
+                    pass
                 return True
         logger.warning("[TTS] all fallbacks failed; no audio")
         _mark_error("主语音与兜底全部失败，未播出音频")

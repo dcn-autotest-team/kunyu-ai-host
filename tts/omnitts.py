@@ -592,11 +592,19 @@ class OmniTTS(BaseTTS):
         if msg[1].get("tts", {}).get("hold_opening_voice") is True:
             tts_status.mark_error("开场音色不可用，本句未播。请检查音色后再播。")
             return
-        if not voice_switch.get_gate().allow(self._voice_switch_reason()):
+        req_voice = str(msg[1].get("tts", {}).get("ref_file") or getattr(self.opt, "REF_FILE", "") or "")
+        reason = self._voice_switch_reason()
+        if not voice_switch.get_gate().allow(reason):
             logger.warning("[TTS] voice switch not allowed; sentence dropped (omni -> fallback blocked)")
             tts_status.mark_error("主音色不可用，按当前策略保持原音色，本句未播")
+            tts_status.mark_fallback("tts_voice_switch", reason=reason + "（已阻止换音色，本句未播）",
+                                     primary="omnitts", fallback="blocked",
+                                     requested_voice=req_voice, status="deny", degraded=True)
             return
         try:
+            tts_status.mark_fallback("tts_degrade", reason=reason,
+                                     primary="omnitts", fallback="kuntai_chain",
+                                     requested_voice=req_voice, status="degraded", degraded=True)
             if self.fallback is None:
                 from .kuntai import KuntaiTTS
                 self.fallback = KuntaiTTS(self.opt, self.parent)

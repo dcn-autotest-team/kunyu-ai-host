@@ -2269,14 +2269,15 @@ const ACTION_LABELS={lease_acquire:'接管播控',lease_takeover:'交接控制',
  audio_set:'声音开关',captions_set:'字幕',display_set:'大屏',record_start:'开始录制',record_stop:'停止录制',
  avatar_start:'连接画面',avatar_stop:'断开画面',avatar_reconnect:'重连画面',graphic_take:'资料上屏',
  graphic_preview:'资料预览',graphic_clear:'清屏',say_text:'播报',interrupt:'打断',
- stage_audio_play:'语音提醒',stage_audio_stop:'停止提醒'};
+ stage_audio_play:'语音提醒',stage_audio_stop:'停止提醒',
+ tts_degrade:'语音降级',tts_fallback:'语音切兜底',tts_voice_switch:'音色审批'};
 let auditTimer=null;
 async function loadAudit(meta,body){
  clearInterval(auditTimer);auditTimer=null;
  async function pull(){
    if(!body.isConnected){clearInterval(auditTimer);auditTimer=null;return}
    try{
-     const response=await fetch('./api/show/audit?limit=20',{cache:'no-store'});
+     const response=await fetch('./api/show/audit?limit=40&exclude=lease_renew',{cache:'no-store'});
      if(!response.ok)throw Error('HTTP '+response.status);
      const items=(await response.json()).data?.items||[];
      if(!body.isConnected)return;
