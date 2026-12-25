@@ -1908,13 +1908,19 @@ body[data-guide] #directorGuide #guideScript{
   padding:0 6px 0 0;
 }
 body[data-guide] #directorGuide .dg-script-wrap.is-scrollable #guideScript{
-  padding-bottom:44px;
+  padding-bottom:52px;
 }
 body[data-guide] #directorGuide #guideScriptFade{
-  left:0;right:0;bottom:0;height:52px;
+  left:0;right:0;bottom:0;height:64px;
   padding:0 16px 10px;
   border-radius:0 0 17px 17px;
-  background:linear-gradient(to bottom,transparent 0%,var(--dg-script-fade) 68%,var(--dg-script-fade) 100%);
+  background:linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb,var(--dg-script-fade) 68%,transparent) 38%,
+    var(--dg-script-fade) 64%,
+    var(--dg-script-fade) 100%
+  );
 }
 body[data-guide] #directorGuide #guideScriptFade span{
   padding:2px 11px;
@@ -2026,12 +2032,15 @@ body[data-guide] #directorGuide .dg-head #guideNext{
     padding:16px clamp(20px,2.5vw,38px) 36px;
   }
   body[data-guide] #directorGuide .dg-mode-note{
-    padding:7px 14px;
+    display:inline-flex;
+    width:fit-content;
+    max-width:100%;
+    padding:6px 14px;
     margin:0 0 12px;
-    min-height:32px;
+    min-height:30px;
     border:1px solid var(--dg-line-subtle);
-    border-radius:12px;
-    background:color-mix(in srgb,var(--dg-card-bg) 72%,transparent);
+    border-radius:999px;
+    background:color-mix(in srgb,var(--dg-card-bg) 76%,transparent);
   }
   body[data-guide] #directorGuide .dg-mode-note:has(#guideStatus[data-tone="warn"]){
     background:var(--dg-red-soft);
