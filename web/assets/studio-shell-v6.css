@@ -1084,6 +1084,8 @@ body[data-guide] #directorGuide .log-tag{
   font-size:12px;font-weight:600;padding:1.5px 7px;border-radius:4px;background:var(--dg-well);color:var(--dg-ink-secondary);
 }
 body[data-guide] #directorGuide .log-tag.is-hist-red{background:var(--dg-red-soft);color:var(--dg-red-ink);box-shadow:inset 0 0 0 1px var(--dg-red-border)}
+body[data-guide] #directorGuide .log-tag.is-warn{background:rgba(180,120,20,.14);color:#8a5a00;box-shadow:inset 0 0 0 1px rgba(180,120,20,.28)}
+html[data-theme="dark"] body[data-guide] #directorGuide .log-tag.is-warn{background:rgba(235,175,65,.14);color:#f0c46c;box-shadow:inset 0 0 0 1px rgba(235,175,65,.30)}
 body[data-guide] #directorGuide .log-actor{font-size:12px;color:var(--dg-ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body[data-guide] #directorGuide .log-msg{color:var(--dg-ink-body);padding-right:12px;overflow-wrap:anywhere}
 body[data-guide] #directorGuide .log-footer{
@@ -1203,7 +1205,7 @@ body[data-guide] #directorGuide #dgDocsMount #editorHome>.draft-heading h3{
 body[data-guide] #directorGuide #dgDocsMount .pane>h2{display:none!important}
 body[data-guide] #directorGuide #dgDocsMount #list>button:last-child{display:none!important}
 body[data-guide] #directorGuide #dgDocsMount .doc-optional-hint{display:none!important}
-body[data-guide] #directorGuide #dgDocsMount .doc-group:not(:has(.deck-file)){display:none!important}
+body[data-guide] #directorGuide #dgDocsMount .doc-group:not(:has(.deck-file,.doc-empty)){display:none!important}
 body[data-guide] #directorGuide #dgDocsMount #editorHome>.deck-card{
   display:block!important;margin-top:16px;padding:12px 0 0!important;border:0!important;border-top:1px solid var(--dg-line-default)!important;
   border-radius:0!important;background:transparent!important;
@@ -1689,7 +1691,7 @@ body[data-guide="live"] #directorGuide .dg-stage-tally::before{background:#FFFFF
 body[data-guide] #directorGuide .dg-graphic-bar{
   display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
   padding:10px 0 12px;margin-bottom:8px;border-bottom:1px solid var(--dg-line-subtle);
-  font-size:13px;color:var(--dg-ink-2);
+  font-size:13px;color:var(--dg-ink-secondary);
 }
 body[data-guide] #directorGuide .dg-graphic-bar[hidden]{display:none!important}
 body[data-guide] #directorGuide .dg-graphic-info{
@@ -1699,10 +1701,10 @@ body[data-guide] #directorGuide .dg-graphic-dot{
   width:6px;height:6px;border-radius:50%;background:var(--dg-red);flex:0 0 auto;
 }
 body[data-guide] #directorGuide .dg-graphic-label{
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dg-ink);font-weight:500;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dg-ink-primary);font-weight:500;
 }
 body[data-guide] #directorGuide .dg-graphic-page{
-  flex:0 0 auto;font-size:12px;color:var(--dg-ink-3);
+  flex:0 0 auto;font-size:12px;color:var(--dg-ink-muted);
 }
 body[data-guide] #directorGuide .dg-graphic-actions{
   display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:0 0 auto;
@@ -1751,3 +1753,11 @@ body[data-guide] #directorGuide .dg-props .seg-btn:hover:not(.active):not(:disab
 body[data-guide] #directorGuide .dg-rundown-list .dg-rd-time,
 body[data-guide] #directorGuide .dg-rundown-list .dg-rd-start,
 body[data-guide] #directorGuide .dg-rundown-list small{opacity:.68}
+
+/* —— 并发核查修复（2026-12-25） —— */
+/* 提升「字幕」标签对比度，满足可读性要求 */
+body[data-guide] #directorGuide .dg-props-label{color:var(--dg-ink-secondary)}
+/* 窄屏 #guidePosition 允许完整显示当前环节编号，不裁切 */
+@media (max-width:480px){
+  body[data-guide] #directorGuide #guidePosition{flex:0 0 auto;max-width:none;padding:0 8px}
+}

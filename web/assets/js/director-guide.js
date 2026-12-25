@@ -3738,7 +3738,8 @@
     graphic_preview:'资料预览',graphic_clear:'清屏',say_text:'播报',interrupt:'打断',
     rundown_take:'切换环节',rundown_advance:'推进环节',rundown_start:'开始会议',rundown_end:'结束会议',
     meeting_end_reset:'结束会议',end_with_stage:'结束会议',stage_audio_play:'语音提醒',stage_audio_stop:'停止提醒',
-    graphic_scene:'资料上屏',graphic_show:'资料展示',graphic_hide:'收起资料',avatar_ready:'画面就绪'
+    graphic_scene:'资料上屏',graphic_show:'资料展示',graphic_hide:'收起资料',avatar_ready:'画面就绪',
+    tts_degrade:'语音降级',tts_fallback:'语音切兜底',tts_voice_switch:'音色审批'
   };
   let dgView='stage';
   let dgDiagTimer=0,dgAgeTimer=0,dgMinutesTimer=0,dgMeetingTimer=0,dgLogsTimer=0,dgPfTimer=0;
@@ -4033,7 +4034,7 @@
     else if(dgLogsFilter==='ctrl')list=list.filter(r=>!r.hb&&r.cat==='ctrl');
     const visible=list.filter(r=>!r.hb);
     const shown=dgLogsFilter==='err'?list:visible;
-    const filtered=q?shown.filter(r=>[r.time,r.label,r.actor,r.msg,r.cat==='err'?'告警':'播控'].join(' ').toLowerCase().includes(q)):shown;
+    const filtered=q?shown.filter(r=>[r.time,r.label,r.actor,r.msg,r.bad?'告警':r.degraded?'降级':'播控'].join(' ').toLowerCase().includes(q)):shown;
     if(dgLogsError){
       rows.append(dgEl('div','log-empty','审计暂不可用：'+dgLogsError));
     }else if(!filtered.length){
@@ -4041,9 +4042,12 @@
     }else{
       filtered.forEach(r=>{
         const row=dgEl('div','log-row');
+        row.dataset.tone=r.tone;
         row.append(dgEl('span','log-time tabular',r.time));
         const tagWrap=dgEl('span','');
-        tagWrap.append(dgEl('span','log-tag'+(r.cat==='err'?' is-hist-red':''),r.cat==='err'?'告警':'播控'));
+        const tagCls=r.bad?' is-hist-red':r.degraded?' is-warn':'';
+        const tagTxt=r.bad?'告警':r.degraded?'降级':'播控';
+        tagWrap.append(dgEl('span','log-tag'+tagCls,tagTxt));
         row.append(tagWrap,dgEl('span','log-actor',r.actor),dgEl('span','log-msg',r.label+' · '+r.msg));
         rows.append(row);
       });
@@ -4056,7 +4060,7 @@
   async function dgLoadAudit(){
     if(dgLogsBusy)return;
     dgLogsBusy=true;
-    try{const data=await dgRead('./api/show/audit?limit=50');dgLogsItems=Array.isArray(data?.items)?data.items:[];dgLogsError='';}
+    try{const data=await dgRead('./api/show/audit?limit=50&exclude=lease_renew');dgLogsItems=Array.isArray(data?.items)?data.items:[];dgLogsError='';}
     catch(err){dgLogsError=err?.message||String(err);}
     finally{dgLogsBusy=false;}
     dgRenderLogs();
@@ -4168,6 +4172,7 @@
   function dgRestoreDocs(){
     if(!dgDocsMoved)return;
     dgDocsMoved=false;
+    $('editorHome')?.querySelectorAll(':scope > .deck-card').forEach(n=>n.remove());
     dgPutBack($('rundownFold'),dgDocsFoldHome);
     dgPutBack($('editorHome'),dgDocsEditorHome);
     // 资料视图借用议程 tab 的列表/编辑器容器，离开时必须切回议程并重建运行单；
