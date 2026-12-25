@@ -775,12 +775,17 @@
         const card = byId('guideCard');
 
         if (safety) {
+            try { window.KunyuRehearsalWings?.show(false); } catch (_) { /* ignore */ }
             setSafety(scene, data);
         } else if (deck) {
+            try { window.KunyuRehearsalWings?.show(false); } catch (_) { /* ignore */ }
+            if (stageNode) stageNode.hidden = true;
             setArt(deckSrc(graphic));
         } else if (fullGraphic) {
+            try { window.KunyuRehearsalWings?.show(false); } catch (_) { /* ignore */ }
             setGraphic(graphic);
         } else if (titleCard) {
+            try { window.KunyuRehearsalWings?.show(false); } catch (_) { /* ignore */ }
             setLower(data, true);
         } else {
             // avatar_live / lower_third

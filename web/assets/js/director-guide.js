@@ -8,7 +8,7 @@
     if(window.KunyuDirectorMirror)return;
     try{
       const script=document.createElement('script');
-      script.src='assets/js/director-mirror.js?v=20261225-state-mirror';
+      script.src='assets/js/director-mirror.js?v=20261226-mirror-deck-v9';
       script.async=false;script.dataset.directorMirror='1';
       script.onload=()=>{try{window.KunyuDirectorGuide?.sync?.()}catch(_){}};
       document.head.appendChild(script);
@@ -747,7 +747,12 @@
     const renderBad=mode==='live'&&!!renderIssue;
     const speechBad=mode==='live'&&!!speechIssueNow;
     const degraded=renderBad||speechBad;
-    if(mode==='live'){
+    const progG=s?.graphic?.program;
+    const progDeck=!!(progG&&progG.kind==='deck'&&progG.id);
+    const progMat=!!(progG&&progG.kind==='material'&&String(progG.text||'').trim());
+    const progActive=!full&&(progDeck||progMat)&&(mode==='live'||mode==='ready'||mode==='local');
+    if(surfaceNode)surfaceNode.dataset.graphicDeck=(mode==='live'?progDeck:progDeck&&progActive)?'1':'0';
+    if(mode==='live'||progActive){
       const visible=!full;
       const info=window.KunyuDirectorMirror?.render({
         active:visible,visible,surface:surfaceNode,state:s,full,avatarId:activeAvatar?.id||'',
@@ -755,11 +760,18 @@
       const onair=visible&&!degraded&&!!info.onair;
       const relation=degraded?'degraded':onair?'onair':'pending';
       if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
-      const tag=!visible?'计划画面 · 待切换':
-        renderBad&&speechBad?'当前环节 · 画面不可用 · 语音失败':
-        renderBad?'当前环节 · 仅语音（画面不可用）':
-        speechBad?'当前环节 · 语音失败（未播报）':
-        info.tag||'预览同步中…';
+      let tag='';
+      if(!visible)tag='计划画面 · 待切换';
+      else if(renderBad&&speechBad)tag='当前环节 · 画面不可用 · 语音失败';
+      else if(renderBad)tag='当前环节 · 仅语音（画面不可用）';
+      else if(speechBad)tag='当前环节 · 语音失败（未播报）';
+      else if(mode!=='live'&&progDeck){
+        const pg=Math.max(1,Number(KunyuRehearsal?.plannedProgramPage?.()||progG.page)||1);
+        const tot=Math.max(1,Number(progG.pages)||1);
+        tag='已投屏文稿'+(tot>1?' · 第 '+pg+' / '+tot+' 页':'');
+      }else if(mode!=='live'&&progMat){
+        tag='已投屏文字资料';
+      }else tag=info.tag||'预览同步中…';
       text('guideSurfaceTag',!visible?'':tag);
       show('guideSurfaceTag',visible);
       show('guideSurface',visible);
@@ -777,6 +789,7 @@
     const presenter=(mode!=='live'&&presenterDraft())||s.display?.presenter;
     const face=pair?.avatar_id||(presenter==='native'?activeAvatar?.id:'a924-glide-b');
     const deck=cue?.deck||null;
+    if(surfaceNode)surfaceNode.dataset.graphicDeck=deck?'1':'0';
     const page=deck?deckPageOf(cue):0;
     /* 会议进行中默认展示小泰画面；大屏若仍是旧标题卡，编导台也先显示小泰预览。 */
     const avatar=visible&&!deck&&(cue.kind==='fixed'||mode==='live');

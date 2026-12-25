@@ -2557,3 +2557,18 @@ body[data-guide] #directorGuide .dg-drawer-text-tip{
   body[data-guide] #directorGuide .dg-drawer-keyhint{display:none!important}
   body[data-guide] #directorGuide .dg-drawer-textarea{min-height:110px}
 }
+
+
+/* 2026-12-26 修复：投屏 PPT/PDF 文稿禁用音色滤镜（防偏黄/过饱和），保留原始清晰度 */
+body[data-guide] #directorGuide #guideSurface[data-graphic-deck="1"] #guideArt{
+  filter:none!important;
+  background:#111318;
+  z-index:2;
+}
+body[data-guide] #directorGuide #guideSurface[data-graphic-deck="1"] #guideSurfaceTag{
+  display:inline-flex!important;
+  z-index:6;
+}
+body[data-guide]:not([data-guide="live"]) #directorGuide #guideSurface :is(#guideMirrorCaption,#guideLiveAudio){
+  display:none!important;
+}
