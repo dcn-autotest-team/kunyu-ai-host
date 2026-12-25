@@ -161,6 +161,7 @@
         '</main>'+
       '</div>'+
     '</div>'+
+    '<div class="dg-drawer-backdrop" id="dgDocsDrawerBackdrop" hidden></div><aside class="dg-docs-drawer" id="dgQuickDocsDrawer" role="dialog" aria-modal="false" aria-labelledby="dgDocsDrawerTitle" hidden><div class="dg-drawer-head"><h2 class="dg-drawer-title" id="dgDocsDrawerTitle">资料播出</h2><span class="dg-drawer-type">文稿</span><span class="dg-drawer-sync-dot" id="dgDrawerLiveDot" hidden title="当前有资料正在播出"></span><button type="button" class="dg-drawer-close" id="dgDrawerClose" aria-label="关闭资料抽屉">×</button></div><div class="dg-drawer-now" id="dgDrawerNow"><div class="dg-drawer-now-info"><span id="dgDrawerNowLabel">当前无资料上屏</span><span class="dg-drawer-now-page tabular" id="dgDrawerNowPage" hidden></span></div><div class="dg-drawer-now-actions"><button type="button" class="dg-dock-btn" id="dgDrawerPrev" hidden>上一页</button><button type="button" class="dg-dock-btn" id="dgDrawerNext" hidden>下一页</button><button type="button" class="dg-dock-btn" id="dgDrawerClear" hidden>撤下</button></div></div><div class="dg-drawer-search-wrap"><input type="search" id="dgDrawerSearch" class="dg-drawer-search" placeholder="筛选本场文稿标题…" autocomplete="off"/></div><div class="dg-drawer-body" id="dgDrawerList"><div class="dg-drawer-empty">正在读取文稿列表…</div></div><div class="dg-drawer-foot"><span class="dg-drawer-status" id="dgDrawerStatus" role="status"></span><button type="button" class="dg-dock-btn" id="dgDrawerManageAll">管理全部资料…</button></div></aside>'+
     '<dialog id="guideNextDialog" class="guide-next-dialog" aria-labelledby="guideNextTitle">'+
       '<h2 id="guideNextTitle">下一步</h2>'+
       '<p class="guide-next-hint">确认后将立即切换观众画面并播报；可先修改本环节台词。</p>'+
@@ -2971,7 +2972,7 @@
       sync();
     }
   };
-  $('dgDockGraphic')?.addEventListener('click',()=>dgSetView('docs'));
+  $('dgDockGraphic')?.addEventListener('click',()=>dgOpenDocsDrawer());
   $('dgNextPreviewBtn')?.addEventListener('click',()=>{const b=$('guideNext');if(b&&!b.hidden&&!b.disabled)b.click();});
   let dgGraphicBusy=false;
   function dgGraphicTitle(item){
@@ -2988,6 +2989,7 @@
     const hasGraphic=mode!=='ended'&&(progIsGraphic||prevIsGraphic);
     show('dgGraphicBar',hasGraphic);
     show('dgDockGraphic',mode!=='ended'&&!hasGraphic);
+    if(dgDrawerOpen){dgSyncDrawerNow();dgRenderDrawerList();}
     if(!hasGraphic)return;
     const foreign=progIsGraphic&&!!(rundownId&&prog.rundown_id&&prog.rundown_id!==rundownId);
     const pages=progIsGraphic?(Number(prog.pages)||1):1;
@@ -3046,6 +3048,130 @@
   $('dgGraphicPrev')?.addEventListener('click',()=>void dgTurnGraphic(-1));
   $('dgGraphicNext')?.addEventListener('click',()=>void dgTurnGraphic(1));
   $('dgGraphicClear')?.addEventListener('click',()=>void dgClearGraphic());
+
+  let dgDrawerOpen=false,dgDrawerDecks=[],dgDrawerLoading=false,dgDrawerError='',dgDrawerQuery='',dgDrawerBusy=false;
+  function dgSyncDrawerNow(){
+    if(!dgDrawerOpen)return;
+    const s=KunyuRehearsal.state||{},st=authority(),prog=s.graphic?.program;
+    const live=!!(prog&&(prog.kind==='material'||prog.kind==='deck'));
+    const dot=$('dgDrawerLiveDot');if(dot)dot.hidden=!live;
+    const foreign=live&&!!(rundownId&&prog.rundown_id&&prog.rundown_id!==rundownId);
+    const pages=live?(Number(prog.pages)||1):1;
+    const planned=live?(KunyuRehearsal?.plannedProgramPage?.()||Number(prog.page)||1):1;
+    const canWrite=!!(st?.writable&&!dgGraphicBusy&&!dgDrawerBusy&&!rundownProblem&&!rehearsalSafe());
+    text('dgDrawerNowLabel',live?((prog.kind==='deck'?'播出中 · ':'资料中 · ')+dgGraphicTitle(prog)):'当前无资料上屏');
+    show('dgDrawerNowPage',live&&pages>1);
+    if(live&&pages>1)text('dgDrawerNowPage','第 '+planned+' / '+pages+' 页');
+    show('dgDrawerPrev',live&&pages>1);
+    show('dgDrawerNext',live&&pages>1);
+    show('dgDrawerClear',live&&!foreign);
+    if($('dgDrawerPrev'))$('dgDrawerPrev').disabled=!canWrite||foreign||planned<=1;
+    if($('dgDrawerNext'))$('dgDrawerNext').disabled=!canWrite||foreign||planned>=pages;
+    if($('dgDrawerClear'))$('dgDrawerClear').disabled=!canWrite||foreign;
+  }
+  function dgRenderDrawerList(){
+    const host=$('dgDrawerList');if(!host)return;
+    host.replaceChildren();
+    if(dgDrawerLoading){host.append(dgEl('div','dg-drawer-empty','正在读取文稿列表…'));return;}
+    if(dgDrawerError){host.append(dgEl('div','dg-drawer-empty','读取失败：'+dgDrawerError));return;}
+    const q=dgDrawerQuery.trim().toLowerCase();
+    const list=q?dgDrawerDecks.filter(d=>String(d.title||'').toLowerCase().includes(q)):dgDrawerDecks;
+    if(!list.length){
+      host.append(dgEl('div','dg-drawer-empty',q?'没有匹配的文稿。':'还没有上传文稿，点击下方「管理全部资料…」添加。'));
+      return;
+    }
+    const s=KunyuRehearsal.state||{},st=authority(),prog=s.graphic?.program;
+    const foreign=!!(prog&&(prog.kind==='material'||prog.kind==='deck')&&rundownId&&prog.rundown_id&&prog.rundown_id!==rundownId);
+    const canTake=!!(st?.writable&&!dgDrawerBusy&&!dgGraphicBusy&&!rundownProblem&&!rehearsalSafe()&&!foreign);
+    list.forEach(d=>{
+      const isLive=!!(prog&&prog.kind==='deck'&&prog.id===d.id);
+      const row=dgEl('div','dg-drawer-item'+(isLive?' is-live':''));
+      const thumb=document.createElement('img');
+      thumb.className='dg-drawer-thumb';
+      thumb.alt='';
+      thumb.loading='lazy';
+      thumb.src='./api/show/decks/'+encodeURIComponent(d.id)+'/1.jpg';
+      thumb.onerror=()=>{thumb.style.visibility='hidden';};
+      const meta=dgEl('div','dg-drawer-item-meta');
+      meta.append(dgEl('div','dg-drawer-item-title',d.title||'未命名文稿'));
+      const pages=Number(d.pages)||1;
+      meta.append(dgEl('div','dg-drawer-item-sub tabular',pages+' 页'));
+      const btn=dgEl('button','dg-dock-btn dg-drawer-take',isLive?'播出中':(canTake?'上屏':'只读'));
+      btn.type='button';
+      if(isLive){btn.disabled=true;btn.classList.add('is-live-badge');}
+      else if(!canTake){btn.disabled=true;btn.title=foreign?'另一场会议的资料正在上屏':'接管播控后可上屏';}
+      else{btn.onclick=()=>void dgDrawerPushDeck(d);}
+      row.append(thumb,meta,btn);
+      host.append(row);
+    });
+  }
+  async function dgLoadDrawerDecks(){
+    if(dgDrawerLoading)return;
+    dgDrawerLoading=true;dgDrawerError='';dgRenderDrawerList();
+    const c=new AbortController(),tm=setTimeout(()=>c.abort(),8000);
+    try{
+      const token=dgTok();
+      const r=await fetch('./api/show/decks',{cache:'no-store',redirect:'error',signal:c.signal,headers:token?{'X-Control-Token':token}:{}});
+      if(!r.ok)throw Error(r.status===401?'请在已授权的编导台重试。':'HTTP '+r.status);
+      const j=await r.json();
+      const list=Array.isArray(j?.decks)?j.decks:(Array.isArray(j?.data?.decks)?j.data.decks:[]);
+      dgDrawerDecks=list;
+    }catch(err){
+      dgDrawerError=err?.message||String(err);
+    }finally{
+      clearTimeout(tm);
+      dgDrawerLoading=false;dgRenderDrawerList();
+    }
+  }
+  async function dgDrawerPushDeck(d){
+    if(dgDrawerBusy||!d?.id)return;
+    const s=KunyuRehearsal.state||{},st=authority();
+    if(!st?.writable||rundownProblem||rehearsalSafe())return;
+    dgDrawerBusy=true;text('dgDrawerStatus','正在推上大屏…');dgRenderDrawerList();dgSyncDrawerNow();
+    try{
+      const payload={compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',page:1,pages:Number(d.pages)||1,title:d.title||'演示文稿',text:d.title||'演示文稿'};
+      const pRes=await checkedOutput('graphic_preview',payload,s,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      const nextState=pRes?.state||KunyuRehearsal.state||s;
+      const preview=nextState.graphic?.preview;
+      if(!preview)throw Error('未生成待播文稿');
+      const guard=typeof graphicTakeGuard==='function'?graphicTakeGuard(nextState,preview):{};
+      await checkedOutput('graphic_take',guard,nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      await KunyuRehearsal.freshState?.().catch(()=>{});
+      text('dgDrawerStatus','已上屏：'+(d.title||'演示文稿'));
+      try{note('文稿已上屏：'+(d.title||'演示文稿'),'stage');}catch(_){}
+    }catch(err){
+      text('dgDrawerStatus','上屏未生效：'+(err?.message||'请重试'));
+    }finally{
+      dgDrawerBusy=false;dgSyncDrawerNow();dgRenderDrawerList();sync();
+    }
+  }
+  function dgOpenDocsDrawer(){
+    const drawer=$('dgQuickDocsDrawer'),bd=$('dgDocsDrawerBackdrop');
+    if(!drawer)return dgSetView('docs');
+    dgDrawerOpen=true;
+    show('dgQuickDocsDrawer',true);show('dgDocsDrawerBackdrop',true);
+    requestAnimationFrame(()=>{drawer.classList.add('is-open');bd?.classList.add('is-open');});
+    text('dgDrawerStatus','');
+    dgSyncDrawerNow();
+    void dgLoadDrawerDecks();
+    try{$('dgDrawerSearch')?.focus({preventScroll:true});}catch(_){}
+  }
+  function dgCloseDocsDrawer(){
+    const drawer=$('dgQuickDocsDrawer'),bd=$('dgDocsDrawerBackdrop');
+    if(!dgDrawerOpen&&(!drawer||drawer.hidden))return;
+    dgDrawerOpen=false;
+    drawer?.classList.remove('is-open');bd?.classList.remove('is-open');
+    setTimeout(()=>{if(!dgDrawerOpen){show('dgQuickDocsDrawer',false);show('dgDocsDrawerBackdrop',false);}},200);
+  }
+  $('dgDrawerClose')?.addEventListener('click',dgCloseDocsDrawer);
+  $('dgDocsDrawerBackdrop')?.addEventListener('click',dgCloseDocsDrawer);
+  $('dgDrawerPrev')?.addEventListener('click',()=>void dgTurnGraphic(-1));
+  $('dgDrawerNext')?.addEventListener('click',()=>void dgTurnGraphic(1));
+  $('dgDrawerClear')?.addEventListener('click',()=>void dgClearGraphic());
+  $('dgDrawerSearch')?.addEventListener('input',e=>{dgDrawerQuery=e.target.value||'';dgRenderDrawerList();});
+  $('dgDrawerManageAll')?.addEventListener('click',()=>{dgCloseDocsDrawer();dgSetView('docs');});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dgDrawerOpen){e.preventDefault();dgCloseDocsDrawer();}});
+
   $('guideNewMeeting').onclick=async()=>{
     if(full||busy)return;
     busy=true;pending='正在准备下一场…';recovery='';sync();
@@ -4235,6 +4361,7 @@
   }
   function dgSetView(view){
     view=['stage','docs','diag','logs','preflight'].includes(view)?view:'stage';
+    if(view!=='stage')dgCloseDocsDrawer();
     if(view!=='docs')dgRestoreDocs();
     dgStopTimers();
     dgView=view;

@@ -165,15 +165,15 @@ class EventPreflightActionsBrowser(unittest.IsolatedAsyncioTestCase):
     async def test_failing_rows_each_offer_a_real_action(self):
         payload = {"status": "NO-GO", "checks": [
             self.check("stage", False, critical=True, detail="舞台页未连接",
-                       action={"kind": "open", "label": "打开舞台页", "href": "/index.html"}),
+                       action={"kind": "open", "label": "打开观众大屏", "href": "/index.html"}),
             self.check("avatar", False, critical=True, detail="等待首帧",
-                       action={"kind": "open", "label": "打开编导台接画面",
+                       action={"kind": "open", "label": "接通数字人画面",
                                "href": "/console.html?panel=avatar&host_library=1"}),
             self.check("frame", False, detail="尚未收到舞台缩略图",
-                       action={"kind": "open", "label": "打开舞台预览",
+                       action={"kind": "open", "label": "查看画面回传",
                                "href": "/event/stage-preview.html"}),
             self.check("lease", False, detail="无租约",
-                       action={"kind": "open", "label": "打开编导台接管播控",
+                       action={"kind": "open", "label": "接管播控",
                                "href": "/console-next.html"}),
             self.check("audio", True, detail="未静音"),
             self.check("captions", True, detail="字幕可见"),
@@ -229,7 +229,7 @@ class EventPreflightActionsBrowser(unittest.IsolatedAsyncioTestCase):
     async def test_narrow_viewport_keeps_rows_inside_the_screen(self):
         payload = {"status": "NO-GO", "checks": [
             self.check("stage", False, critical=True, detail="舞台页未连接，正在等待重连",
-                       action={"kind": "open", "label": "打开舞台页", "href": "/index.html"}),
+                       action={"kind": "open", "label": "打开观众大屏", "href": "/index.html"}),
             self.check("kb", False, detail="未选资料包，不会影响主持。", state="unselected",
                        action={"kind": "open", "label": "选择资料包",
                                "href": "/console.html?panel=materials"}),

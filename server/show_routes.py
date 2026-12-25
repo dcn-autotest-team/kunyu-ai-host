@@ -1496,13 +1496,13 @@ _ENGINE_LINKS = {
 # #329：诊断不能只说哪里不行。每项检查带一个静态动作入口，前端逐条渲染。
 # 只放真实页面/面板；未知检查与引擎探活默认「重新预检」，避免出现死链。
 _PREFLIGHT_ACTIONS = {
-    "stage": {"kind": "open", "label": "打开舞台页", "href": "/index.html"},
-    "avatar": {"kind": "open", "label": "打开编导台接画面",
+    "stage": {"kind": "open", "label": "打开观众大屏", "href": "/index.html"},
+    "avatar": {"kind": "open", "label": "接通数字人画面",
                "href": "/console.html?panel=avatar&host_library=1"},
-    "frame": {"kind": "open", "label": "打开舞台预览", "href": "/event/stage-preview.html"},
-    "lease": {"kind": "open", "label": "打开编导台接管播控", "href": "/console.html"},
-    "audio": {"kind": "open", "label": "打开编导台恢复声音", "href": "/console.html"},
-    "captions": {"kind": "open", "label": "打开编导台字幕设置", "href": "/console.html"},
+    "frame": {"kind": "open", "label": "查看画面回传", "href": "/event/stage-preview.html"},
+    "lease": {"kind": "open", "label": "接管播控", "href": "/console.html"},
+    "audio": {"kind": "open", "label": "检查声音开关", "href": "/console.html"},
+    "captions": {"kind": "open", "label": "检查字幕设置", "href": "/console.html"},
     "meeting": {"kind": "open", "label": "打开会议主持", "href": "/host.html"},
     "kb": {"kind": "open", "label": "选择资料包",
            "href": "/console.html?panel=materials"},
