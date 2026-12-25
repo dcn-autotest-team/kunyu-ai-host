@@ -1639,7 +1639,9 @@
     let target;
     try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,existingStage||null);}
     catch(e){audienceRetry=cues;recovery=e.message;sync();return;}
-    stageWindow=target.win;
+    // Do not latch stageWindow until the audience actually opens: latching an
+    // adopted legacy window would make the next click after it closes hit the
+    // hadWindow reopen dialog instead of opening a fresh stage.
     // The user's click authorizes just this rundown, lease, window and short deadline.
     const st=authority(),duration=14000,t=audienceIntent={target,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
       until:performance.now()+duration,deadline:Date.now()+duration};
