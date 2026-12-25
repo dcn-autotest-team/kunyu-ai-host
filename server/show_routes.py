@@ -654,6 +654,17 @@ class StageBridge:
         self._drop_viewers(dead)
         return sent
 
+    async def broadcast_viewer_state(self) -> int:
+        """Fan a fresh snapshot to read-only viewers without setting stage receipts.
+
+        Used for same-revision projection changes (live caption lifecycle, stage
+        bigscreen/visibility/applied revision, spoken state). Viewers include the
+        console program monitor; the stage socket is never re-messaged here.
+        """
+        if not self.viewers:
+            return 0
+        return await self.broadcast_state(self.state.snapshot())
+
     def _schedule_promote(self) -> None:
         if self._promote_task is not None and not self._promote_task.done():
             return
@@ -1615,11 +1626,21 @@ _FRAME_SOURCE = {"live": "render", "avatar-still": "still"}
 _FRAME_KIND = {value: key for key, value in _FRAME_SOURCE.items()}
 
 
+STAGE_FRAME_MAX_AGE_MS = 6000
+
+
 def pick_frame(app: web.Application):
-    """与 ``GET /api/show/frame`` 同优先级：舞台帧 → 渲染旁路 → 形象待机静帧。"""
+    """与 ``GET /api/show/frame`` 同优先级：舞台帧 → 渲染旁路 → 形象待机静帧。
+
+    舞台页在后台/最小化时浏览器可能回传黑帧或停止回传：此时（或舞台帧超过
+    6 秒）跳过舞台帧，改用渲染线程旁路的最新真实画面；不再把陈旧/黑帧当
+    作预览画面。
+    """
     state = get_show_state(app)
     blob, ts, size = state.frame()
-    if blob:
+    fresh = bool(blob and ts and int(time.time() * 1000) - int(ts)
+                 <= STAGE_FRAME_MAX_AGE_MS)
+    if fresh and not state.stage_viewport_hidden():
         return blob, ts, size, "stage"
     opt = app.get("opt")
     picked = frame_source.SOURCE.fallback(getattr(opt, "avatar_id", "") or "")
@@ -1976,13 +1997,21 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                     # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
                     # 计时（进宽限期或恢复可呈现时清零），比 5s 轮询更跟手。
                     bridge.note_stage_status(ws)
+                    await bridge.broadcast_viewer_state()
             elif kind == "status" and ws is bridge.stage_ws:
-                state.update_stage_status(data if isinstance(data, dict) else {})
+                changed = state.update_stage_status(
+                    data if isinstance(data, dict) else {})
                 bridge.note_opening_ack(ws, data)
                 bridge.note_stage_status(ws)
                 await bridge.reconcile_blackout(ws)
+                if changed:
+                    await bridge.broadcast_viewer_state()
             elif kind == "caption" and ws is bridge.stage_ws:
-                state.add_caption(data if isinstance(data, dict) else {})
+                if state.add_caption(data if isinstance(data, dict) else {}):
+                    await bridge.broadcast_viewer_state()
+            elif kind == "caption_live" and ws is bridge.stage_ws:
+                if state.set_caption_live(data if isinstance(data, dict) else {}):
+                    await bridge.broadcast_viewer_state()
             elif kind == "frame" and ws is bridge.stage_ws:
                 state.set_frame(data if isinstance(data, dict) else {})
             elif kind == "audio" and ws is bridge.stage_ws:

@@ -1,88 +1,68 @@
 {
-  "version": 1,
-  "scope": "console-live-mirror-functional-fixture",
+  "version": 2,
+  "scope": "console-program-mirror-state-projection-fixture",
   "entry_prefix": "/kunyu/",
-  "monitor_src": "./index.html?role=viewer&director_monitor=1",
+  "design": "director-mirror.js 只读投影（无第二舞台页/无 iframe/无 RTC）",
   "matrix": [
     {
-      "id": "live_stage_online_real_monitor",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_stage_online_shows_real_monitor_iframe",
-      "expect": "live preview mounts #guideLive iframe, hides schematic/pager, tag 当前环节 · 已上屏, no writes"
+      "id": "live_preview_state_projection",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_preview_is_state_projection_without_second_stage",
+      "expect": "live preview renders Xiaotai from authoritative state and shows 当前环节 · 已上屏 without writes"
     },
     {
-      "id": "live_deck_hides_private_pager",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_deck_mirror_hides_private_pager",
-      "expect": "live deck mirror uses real stage page and hides private pager"
+      "id": "live_preview_no_second_stage",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_preview_is_state_projection_without_second_stage",
+      "expect": "no #guideLive iframe, no second index.html, no RTC/display peer"
     },
     {
-      "id": "live_stage_offline_fallback_label",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_stage_offline_falls_back_and_never_claims_onair",
-      "expect": "stage offline shows 大屏离线 · 示意, no iframe, no 已上屏"
+      "id": "live_caption_current_projects_and_clears",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_current_caption_projects_and_clears_without_replaying_recent",
+      "expect": "captions.current projects exact text and current=null clears immediately; stale recent is never replayed"
     },
     {
-      "id": "stage_offline_teardown",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_stage_going_offline_tears_down_iframe",
-      "expect": "stage going offline destroys iframe and restores schematic"
+      "id": "caption_scope_and_visibility",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_caption_scope_and_visibility_rules",
+      "expect": "mode=off and host_only guest captions stay hidden"
     },
     {
-      "id": "local_stage_no_second_viewer",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_local_stage_iframe_blocks_second_viewer_iframe",
-      "expect": "same-tab #localStage blocks a second viewer iframe"
+      "id": "background_stage_preview_label",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_background_stage_keeps_real_preview_and_label",
+      "expect": "background stage keeps preview + 后台大屏 · 实况 label, never claims offline"
     },
     {
-      "id": "rollback_live_mirror_disable",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_mirror_can_be_disabled_for_rollback",
-      "expect": "live_mirror=0 disables iframe and keeps fallback label"
+      "id": "live_stage_offline_no_onair",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_stage_offline_never_claims_onair",
+      "expect": "stage offline shows 大屏离线 · 示意 and never 已上屏"
     },
     {
-      "id": "monitor_follows_stage_bigscreen",
-      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_monitor_follows_stage_bigscreen_and_projects_caption",
-      "expect": "monitor follows state.stage.bigscreen even when display.bigscreen differs"
+      "id": "bigscreen_and_scene_follow_state",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_live_preview_follows_bigscreen_and_scene_without_reload",
+      "expect": "same-revision bigscreen/graphic/blackout state changes update preview layers without reload"
     },
     {
-      "id": "monitor_projects_captions",
-      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_monitor_follows_stage_bigscreen_and_projects_caption",
-      "expect": "monitor projects state.captions.recent into bigscreen caption"
+      "id": "preview_audio_readonly_channel",
+      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_preview_audio_uses_readonly_audio_channel_not_rtc",
+      "expect": "preview audio toggles /api/show/audio only; no RTC /offer or viewer socket"
     },
     {
-      "id": "monitor_postmessage_ready",
-      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_monitor_follows_stage_bigscreen_and_projects_caption",
-      "expect": "same-origin postMessage ready reaches parent"
-    },
-    {
-      "id": "monitor_no_fullscreen_no_stage_slot",
-      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_monitor_follows_stage_bigscreen_and_projects_caption",
-      "expect": "monitor uses role=viewer only and never calls requestFullscreen"
+      "id": "stage_caption_live_relay",
+      "test": "tests.test_stage_live_caption.StageLiveCaptionRelay.test_stage_shows_and_clears_are_forwarded_to_state",
+      "expect": "stage captions show/clear send caption_live active/text/speaker/from_user"
     },
     {
       "id": "plain_viewer_unchanged",
-      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_plain_viewer_does_not_enter_bigscreen_or_project_caption",
-      "expect": "plain viewer does not enter bigscreen or project captions"
+      "test": "tests.test_stage_live_caption.StageLiveCaptionRelay.test_readonly_viewer_never_reports_caption_live",
+      "expect": "plain viewer never emits caption_live or takes stage behavior"
     },
     {
       "id": "kunyu_proxy_relative_paths",
-      "test": "tests.test_console_live_mirror",
-      "expect": "all console/iframe requests stay under /kunyu/ prefix with relative src"
+      "test": "tests.test_console_mirror_static.ConsoleMirrorStatic.test_console_uses_state_projection_not_a_second_stage_iframe",
+      "expect": "mirror module stays relative under /kunyu/ and uses state/frame/audio endpoints only"
     },
     {
       "id": "kunyu_proxy_real_relay",
-      "test": "tests.test_console_mirror_proxy.ConsoleMirrorProxy.test_monitor_iframe_loads_and_signals_ready_through_real_kunyu_proxy",
-      "expect": "real kunyu_path_proxy: iframe src and every request stay under /kunyu/, viewer accepted, ready emitted, no 4xx/errors"
-    },
-    {
-      "id": "preview_audio_button_toggle",
-      "test": "tests.test_console_live_mirror.ConsoleLiveMirror.test_preview_audio_button_defaults_off_and_toggles_iframe",
-      "expect": "preview audio button defaults off and toggles iframe via same-origin postMessage"
-    },
-    {
-      "id": "monitor_audio_parent_toggle",
-      "test": "tests.test_stage_monitor_mode.StageMonitorMode.test_monitor_audio_defaults_muted_and_parent_can_toggle",
-      "expect": "monitor audio hard-muted by default; iframe button no-op; parent postMessage enables/disables"
-    },
-    {
-      "id": "viewer_unbuffered_latest_frame",
-      "test": "tests.test_console_mirror_static.ConsoleMirrorStatic.test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag",
-      "expect": "viewer/display peers subscribe relay tracks with buffered=False to avoid queue lag"
+      "test": "tests.test_console_mirror_proxy.ConsoleMirrorProxy.test_mirror_module_loads_through_real_kunyu_proxy",
+      "expect": "real kunyu_path_proxy: console preview module and GET state stay under /kunyu/, no 4xx/errors"
     }
   ]
 }

@@ -328,14 +328,36 @@ class FrameSourceSemanticsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_stage_frame_wins_and_keeps_http_header(self):
         raw = _jpeg_blob((270, 480))
+        ts = int(time.time() * 1000)
         self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
-                              "w": 480, "h": 270, "ts": 1796550000123})
+                              "w": 480, "h": 270, "ts": ts})
         resp = await self.client.get("/api/show/frame")
         self.assertEqual(resp.status, 200)
         self.assertNotIn("X-Frame-Source", resp.headers)
         ws, hello = await self._hello()
         self.assertEqual(hello["source"], "stage")
         await ws.close()
+
+    async def test_stale_or_background_stage_frame_uses_render_live(self):
+        raw = _jpeg_blob((270, 480))
+        self.source.observe(_frame())
+        stale_ts = int(time.time() * 1000) - 10000
+        self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
+                              "w": 480, "h": 270, "ts": stale_ts})
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers["X-Frame-Source"], "live")
+        fresh_ts = int(time.time() * 1000)
+        self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
+                              "w": 480, "h": 270, "ts": fresh_ts})
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertNotIn("X-Frame-Source", resp.headers)
+        # 舞台页在后台/最小化：即使刚回传的帧也跳过（Chrome 可能回传黑帧）。
+        self.state.update_stage_status({"viewport": {"visible": False, "width": 1920, "height": 1080}})
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers["X-Frame-Source"], "live")
 
     async def test_still_frame_without_render_session(self):
         self._write_still()

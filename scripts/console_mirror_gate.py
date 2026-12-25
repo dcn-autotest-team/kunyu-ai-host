@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Console live-mirror functional + browser performance gate.
+"""Console program-mirror functional + browser performance gate.
 
-The director console embeds the real stage page as a read-only viewer during
-live meetings. This gate proves (1) the functional contract and (2) that the
-embedded monitor stays inside a measured browser resource envelope, never
-grabs the stage slot, and never asks for a second audio/render session.
+The live preview is a state-driven read-only projection (director-mirror.js):
+no second stage page, no iframe, no RTC/display peer. This gate proves
+(1) the functional contract (captions.current, scene/bigscreen follow, no RTC)
+and (2) that the projection polling stays inside a measured browser envelope.
 
 Modes
 -----
-  --functional-only   service-free Playwright functional regressions (paths are
-                      rewritten under /kunyu/ like the public proxy).
-  --perf              direct browser measurement of monitor-off (A) vs
-                      monitor-on (B) fixture rounds, compared with
+  --functional-only   service-free Playwright functional regressions.
+  --perf              direct browser measurement of idle (A) vs active mirror
+                      (B) fixture rounds, compared with
                       tests/baseline/20261224_console_mirror/perf.json.
                       --record-baseline writes measured centers/limits.
   both flags          run sequentially; any FAIL exits 1.
@@ -50,28 +49,25 @@ BASE = ORIGIN + "/kunyu"
 
 FUNCTIONAL_MODULES = (
     "tests.test_console_live_mirror",
-    "tests.test_stage_monitor_mode",
+    "tests.test_stage_live_caption",
     "tests.test_console_mirror_proxy",
+    "tests.test_console_mirror_static",
     "tests.test_director_guide_ux",
     "tests.test_show_state.ShowStateTest.test_stage_bigscreen_is_reported_and_reset_per_stage_page",
 )
 EXPECTED_FUNCTIONAL_IDS = [
-    "live_stage_online_real_monitor",
-    "live_deck_hides_private_pager",
-    "live_stage_offline_fallback_label",
-    "stage_offline_teardown",
-    "local_stage_no_second_viewer",
-    "rollback_live_mirror_disable",
-    "monitor_follows_stage_bigscreen",
-    "monitor_projects_captions",
-    "monitor_postmessage_ready",
-    "monitor_no_fullscreen_no_stage_slot",
+    "live_preview_state_projection",
+    "live_preview_no_second_stage",
+    "live_caption_current_projects_and_clears",
+    "caption_scope_and_visibility",
+    "background_stage_preview_label",
+    "live_stage_offline_no_onair",
+    "bigscreen_and_scene_follow_state",
+    "preview_audio_readonly_channel",
+    "stage_caption_live_relay",
     "plain_viewer_unchanged",
     "kunyu_proxy_relative_paths",
     "kunyu_proxy_real_relay",
-    "preview_audio_button_toggle",
-    "monitor_audio_parent_toggle",
-    "viewer_unbuffered_latest_frame",
 ]
 
 LIMIT_RULES = {
@@ -86,27 +82,27 @@ LIMIT_RULES = {
 
 PARENT = """<!doctype html><meta charset='utf-8'><title>mirror-perf</title>
 <body style="margin:0;background:#000">
+<div id='guideSurface' style='position:relative;width:640px;height:360px;background:#000'>
+  <img id='guideArt' hidden><div id='guideCard' class='kt-title-card' hidden><b></b></div>
+  <div id='guideDeckPager' hidden></div><div id='agendaProgrammeStage'></div>
+  <span id='guideFallback'></span><button id='guideImageRetry' hidden></button>
+  <button id='guideEnlarge'></button>
+</div>
+<script src='./assets/js/director-mirror.js?v=perf'></script>
 <script>
-window.__mirrorLoads = 0; window.__mirrorReadyAt = 0;
-addEventListener('message', e => {
-  if (e.origin === location.origin && e.data && e.data.source === 'kunyu-monitor' && e.data.type === 'ready')
-    window.__mirrorReadyAt = performance.now();
-});
-window.__make = function () {
-  const old = document.getElementById('monitor');
-  if (old) old.remove();
-  const f = document.createElement('iframe');
-  f.id = 'monitor';
-  f.src = './index.html?role=viewer&director_monitor=1&v=perf';
-  f.style.cssText = 'width:640px;height:360px;border:0';
-  window.__mirrorReadyAt = 0;
-  window.__mirrorLoads += 1;
-  document.body.append(f);
-};
-window.__drop = function () {
-  const f = document.getElementById('monitor');
-  if (f) f.remove();
-};
+window.__active = false;
+window.KunyuDirectorGuide = { sync: () => {
+  if (window.__active) {
+    window.__rendered = KunyuDirectorMirror.render({
+      active: true, visible: true, surface: document.getElementById('guideSurface'),
+      state: null, avatarId: '',
+    });
+  } else if (window.KunyuDirectorMirror) {
+    KunyuDirectorMirror.deactivate();
+  }
+}};
+window.__make = () => { window.__activatedAt = performance.now(); window.__active = true; window.KunyuDirectorGuide.sync(); };
+window.__drop = () => { window.__active = false; window.KunyuDirectorGuide.sync(); };
 if (new URLSearchParams(location.search).get('mirror') === '1') window.__make();
 </script></body>"""
 
@@ -123,41 +119,37 @@ try {
 def snapshot(revision=7):
     return {
         "revision": revision,
-        "program": {"scene": "lower_third", "data": {"name": "性能监视器", "title": ""}},
+        "program": {"scene": "avatar_live", "data": {}},
         "preview": {"scene": "avatar_live", "data": {}},
         "graphic": {"preview": None, "program": None},
-        "captions": {"visible": True, "mode": "all", "recent":
-                     [{"t": 1700000000000, "speaker": "host", "text": "大屏字幕投影性能样句"}]},
+        "captions": {"visible": True, "mode": "all",
+                     "current": {"text": "大屏字幕同步性能样句，请各位注意时间，稍后见。",
+                                 "speaker": "小泰", "from_user": False, "t": 1, "seq": 1},
+                     "recent": []},
         "audio": {"muted": False},
-        "display": {"bigscreen": False},
-        "avatar": {"desired": "disconnected", "sessionid": None, "conn": "idle",
-                   "video": {"presented": False}},
+        "display": {"presenter": "a924-glide-b", "bigscreen": False, "voice": "zh_meet_m01"},
+        "voice": "zh_meet_m01",
+        "voice_theme": "female",
+        "avatar": {"desired": "connected", "sessionid": "sid-perf", "conn": "connected",
+                   "speaking": False, "video": {"presented": True}},
         "meeting": {"running": True, "state": "discussing", "instance_id": "perf-instance"},
         "stage": {"online": True, "page": "index.html", "stale": False, "bigscreen": True,
+                  "applied_revision": revision,
                   "viewport": {"visible": True, "width": 1920, "height": 1080}},
     }
 
 
-def host_status():
-    return {"running": True, "started_at": 1700000000,
-            "brain": {"state": "discussing", "agenda": [{"title": "茶歇", "type": "break"}],
-                      "current": 0, "item_remaining_sec": 300}}
-
-
 class Fixture:
-    def __init__(self, *, mirror: bool, seconds: float, browser):
-        self.mirror = mirror
+    def __init__(self, *, active: bool, seconds: float, browser):
+        self.want_active = active
         self.seconds = seconds
         self.browser = browser
         self.state = snapshot()
         self.requests = []
-        self.ws_roles = []
-        self.offers = []
-        self.posts = []
-        self.outside = []
         self.errors = []
         self.context = None
         self.page = None
+        self.ready_ms = 0.0
 
     async def open(self):
         self.context = await self.browser.new_context(viewport={"width": 800, "height": 480})
@@ -166,63 +158,32 @@ class Fixture:
         self.page.set_default_timeout(8000)
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         await self.context.route("**/*", self.route)
-        await self.page.route_web_socket("**/api/show/ws*", self.open_socket)
-        url = BASE + "/perf-parent.html?mirror=" + ("1" if self.mirror else "0")
+        url = BASE + "/perf-parent.html?mirror=" + ("1" if self.want_active else "0")
         await self.page.goto(url)
-        if self.mirror:
-            await self.page.wait_for_function("window.__mirrorReadyAt > 0", timeout=8000)
-            frame = await self.monitor_frame()
-            await frame.wait_for_function(
-                "window.ShowAgent && ShowAgent.status().viewer && ShowAgent.status().applied_revision === 7")
-            await frame.wait_for_function(
-                "document.body.classList.contains('bigscreen-on') && "
-                "document.getElementById('bigscreenCaption').classList.contains('show')")
-        await self.page.wait_for_timeout(700)
-
-    async def monitor_frame(self):
-        for _ in range(160):
-            for frame in self.page.frames:
-                if frame is self.page.main_frame:
-                    continue
-                try:
-                    if await frame.evaluate("!!window.ShowAgent"):
-                        return frame
-                except Exception:
-                    pass
-            await asyncio.sleep(0.05)
-        raise RuntimeError("monitor iframe did not load")
+        if self.want_active:
+            await self.page.wait_for_function(
+                "!!(window.KunyuDirectorMirror && window.KunyuDirectorMirror.state())", timeout=8000)
+            self.ready_ms = max(0.0, float(await self.page.evaluate(
+                "performance.now() - (window.__activatedAt || 0)")))
+        await self.page.wait_for_timeout(350)
 
     async def route(self, route):
         req = route.request
         url = urlsplit(req.url)
         if url.hostname != "perf.test" or not url.path.startswith("/kunyu/"):
-            self.outside.append(req.url)
+            self.errors.append("outside:" + req.url)
             return await route.abort()
         key = url.path[len("/kunyu/"):]
         self.requests.append({"method": req.method, "path": key})
         if req.method != "GET":
-            body = None
-            try:
-                body = req.post_data_json
-            except Exception:
-                body = req.post_data
-            self.posts.append({"method": req.method, "path": key, "body": body})
-            if key == "offer":
-                self.offers.append(body if isinstance(body, dict) else {})
-                return await route.fulfill(status=400, json={"code": 400, "message": "perf fixture"})
-            if key == "api/rtc/viewer-leave":
-                return await route.fulfill(status=204, body="")
-            return await route.fulfill(status=200, json={"code": 0, "data": {}})
+            self.errors.append("unexpected method:" + req.method + ":" + key)
+            return await route.fulfill(status=405, body="")
         if key == "perf-parent.html":
             return await route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PARENT)
         if key == "api/show/state":
             return await route.fulfill(json={"code": 0, "data": self.state})
-        if key == "api/host/status":
-            return await route.fulfill(json={"code": 0, "data": host_status()})
-        if key == "api/show/meeting-session":
-            return await route.fulfill(json={"code": 0, "data": None})
         if key.startswith("api/"):
-            return await route.fulfill(json={"code": 0, "data": {}})
+            return await route.fulfill(status=404, json={"code": 404})
         path = (WEB / key).resolve()
         if WEB not in path.parents or not path.is_file():
             return await route.fulfill(status=404, body="missing")
@@ -232,37 +193,17 @@ class Fixture:
             body = rewrite_text(body, "/kunyu", mime, BASE)
         return await route.fulfill(status=200, content_type=mime, body=body)
 
-    async def open_socket(self, ws):
-        url = urlsplit(ws.url)
-        query = url.query or ""
-        role = "viewer" if "role=viewer" in query else "stage"
-        self.ws_roles.append(role)
-        ws.on_message(lambda text: None)
-        ws.send(json.dumps({"type": "hello", "data": {"state": self.state, "viewer": role == "viewer"}}))
-        # viewer sockets only subscribe; the fixture state is immutable.
-
     async def cdp_metrics(self, cdp):
         result = await cdp.send("Performance.getMetrics")
         return {row["name"]: row["value"] for row in result.get("metrics", [])}
 
     async def dom_nodes(self):
-        return await self.page.evaluate("""() => {
-          let n = document.getElementsByTagName('*').length;
-          const f = document.getElementById('monitor');
-          if (f && f.contentDocument) n += f.contentDocument.getElementsByTagName('*').length;
-          return n;
-        }""")
+        return await self.page.evaluate("() => document.getElementsByTagName('*').length")
 
     async def long_tasks(self):
-        total = 0
-        for frame in self.page.frames:
-            try:
-                total += await frame.evaluate("window.__longTasks ? window.__longTasks.length : 0")
-            except Exception:
-                pass
-        return total
+        return await self.page.evaluate("window.__longTasks ? window.__longTasks.length : 0")
 
-    async def measure(self):
+    async def measure(self, base_requests):
         cdp = await self.context.new_cdp_session(self.page)
         await cdp.send("Performance.enable")
         m0 = await self.cdp_metrics(cdp)
@@ -276,76 +217,66 @@ class Fixture:
             "heap_mb": m1.get("JSHeapUsedSize", 0.0) / (1024 * 1024),
             "nodes": n1,
             "task_ms_per_s": (m1.get("TaskDuration", 0.0) - m0.get("TaskDuration", 0.0)) * 1000.0 / self.seconds,
-            "layout_count": m1.get("LayoutCount", 0.0) - m0.get("LayoutCount", 0.0),
             "long_tasks": max(0, lt1 - lt0),
-            "requests": len(self.requests),
-            "dom_growth_nodes": n1 - n0,
+            "requests": len(self.requests) - base_requests,
         }
 
     async def lifecycle_cycles(self, cdp):
+        await self.page.evaluate("""() => {
+            const orig = window.fetch.bind(window);
+            window.__cycle = 0;
+            window.__origFetch = orig;
+        }""")
         for _ in range(3):
             await self.page.evaluate("window.__drop()")
             await self.page.wait_for_timeout(150)
             await self.page.evaluate("window.__make()")
-            await self.page.wait_for_function("window.__mirrorReadyAt > 0", timeout=8000)
             await self.page.wait_for_timeout(350)
         m = await self.cdp_metrics(cdp)
-        remaining = await self.page.evaluate("document.querySelectorAll('#monitor').length")
-        return m.get("JSHeapUsedSize", 0.0) / (1024 * 1024), remaining
+        return m.get("JSHeapUsedSize", 0.0) / (1024 * 1024)
 
     def protocol_issues(self):
         issues = []
-        if self.outside:
-            issues.append(f"requests outside /kunyu/: {self.outside[:3]}")
-        if self.mirror:
-            if any(role != "viewer" for role in self.ws_roles):
-                issues.append(f"non-viewer socket roles: {self.ws_roles}")
-            if not self.ws_roles:
-                issues.append("viewer socket missing")
-            if not self.offers:
-                issues.append("display offer missing")
-            for body in self.offers:
-                if not isinstance(body, dict) or body.get("role") != "display":
-                    issues.append(f"offer role mismatch: {body}")
-                if any(k in body for k in ("new_session", "resume", "refaudio")):
-                    issues.append(f"display offer carries session controls: {sorted(body)}")
-            for post in self.posts:
-                if post["path"] not in ("offer", "api/rtc/viewer-leave"):
-                    issues.append(f"unexpected POST {post['path']}")
-        else:
-            if self.ws_roles or self.offers:
-                issues.append(f"monitor-off scenario still used media: {self.ws_roles} {len(self.offers)}")
         if self.errors:
-            issues.append(f"page errors: {self.errors[:3]}")
+            issues.append("errors: %s" % self.errors[:3])
+        api = [r["path"] for r in self.requests if r["path"].startswith("api/")]
+        if self.want_active:
+            bad = [p for p in api if p != "api/show/state"]
+            if bad:
+                issues.append("unexpected api: %s" % sorted(set(bad)))
+        else:
+            if api:
+                issues.append("idle fixture polled api: %s" % sorted(set(api)))
+        for p in self.requests:
+            if any(x in p["path"] for x in ("offer", "viewer-leave", "show/ws", "show/audio")):
+                issues.append("media endpoint used: %s" % p["path"])
         return issues
 
 
 async def perf_rounds(browser, seconds, rounds):
     samples = []
     for i in range(rounds):
-        a = Fixture(mirror=False, seconds=seconds, browser=browser)
+        a = Fixture(active=False, seconds=seconds, browser=browser)
         await a.open()
+        base_a = len(a.requests)
         cdp_a = await a.context.new_cdp_session(a.page)
         await cdp_a.send("Performance.enable")
-        am = await a.measure()
+        am = await a.measure(base_a)
         await a.context.close()
-        b = Fixture(mirror=True, seconds=seconds, browser=browser)
+        b = Fixture(active=True, seconds=seconds, browser=browser)
         await b.open()
-        ready_ms = await b.page.evaluate("window.__mirrorReadyAt")
+        base_b = len(b.requests)
         cdp_b = await b.context.new_cdp_session(b.page)
         await cdp_b.send("Performance.enable")
-        bm = await b.measure()
-        cycle_heap, remaining = await b.lifecycle_cycles(cdp_b)
-        bm["cycle_heap_mb"] = cycle_heap
+        bm = await b.measure(base_b)
+        bm["cycle_heap_mb"] = await b.lifecycle_cycles(cdp_b)
         issues = a.protocol_issues() + b.protocol_issues()
-        if remaining != 1:
-            issues.append(f"expected one monitor after cycles, got {remaining}")
         await b.context.close()
         samples.append({
             "round": i + 1,
             "a": am,
             "b": bm,
-            "ready_ms": ready_ms,
+            "ready_ms": round(b.ready_ms, 3),
             "issues": issues,
         })
     return samples
@@ -393,7 +324,7 @@ async def measure_perf(seconds, rounds):
 
 def functional_checks():
     cmd = [sys.executable, "-m", "unittest", *FUNCTIONAL_MODULES]
-    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=900)
     output = (proc.stdout or "") + (proc.stderr or "")
     checks = [{"id": "functional_regressions", "status": "PASS" if proc.returncode == 0 and "skipped=" not in output
                and "Ran 0 tests" not in output else "FAIL", "detail": output[-1200:]}]
@@ -414,7 +345,7 @@ def functional_checks():
 def write_artifacts(run_id, status, checks, metrics, failures):
     GATES_DIR.mkdir(parents=True, exist_ok=True)
     data = {
-        "schema": "kunyu.console_mirror_gate.v1",
+        "schema": "kunyu.console_mirror_gate.v2",
         "run": run_id,
         "status": status,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -480,7 +411,7 @@ def main():
             metrics = measured
             issues = sorted({issue for row in samples for issue in row["issues"]})
             checks.append({"id": "protocol_invariants", "status": "PASS" if not issues else "FAIL",
-                           "detail": "; ".join(issues[:5]) or "viewer-only, no stage slot, display offer, teardown ok"})
+                           "detail": "; ".join(issues[:5]) or "state poll only, no iframe/ws/offer/audio"})
             if issues:
                 failures.extend(issues)
             if args.record_baseline:
@@ -490,8 +421,8 @@ def main():
                     limits[name] = {**rule, "center": center, "max": limit_max(center, rule)}
                 BASELINE_DIR.mkdir(parents=True, exist_ok=True)
                 PERF_FILE.write_text(json.dumps({
-                    "version": 1,
-                    "scope": "console-live-mirror-browser-fixture",
+                    "version": 2,
+                    "scope": "console-program-mirror-state-projection-fixture",
                     "measured_at": datetime.now(timezone.utc).isoformat(),
                     "sample_seconds": args.seconds,
                     "rounds": args.rounds,

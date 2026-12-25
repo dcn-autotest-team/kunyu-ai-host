@@ -1043,9 +1043,10 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def test_frame_endpoint_returns_jpeg(self):
         ws = await self._stage()
         raw = b"\xff\xd8\xff\xe0" + b"fake-jpeg" * 40
+        frame_ts = int(time.time() * 1000)
         await ws.send_json({"type": "frame", "data": {
             "jpeg": base64.b64encode(raw).decode("ascii"),
-            "w": 480, "h": 270, "ts": 1796550000123, "seq": 1,
+            "w": 480, "h": 270, "ts": frame_ts, "seq": 1,
         }})
         await asyncio.sleep(0.02)
         resp = await self.client.get("/api/show/frame")
@@ -1054,7 +1055,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.headers["Cache-Control"], "no-store")
         self.assertEqual(resp.headers["X-Frame-Width"], "480")
         self.assertEqual(resp.headers["X-Frame-Height"], "270")
-        self.assertEqual(resp.headers["X-Frame-Ts"], "1796550000123")
+        self.assertEqual(resp.headers["X-Frame-Ts"], str(frame_ts))
         self.assertEqual(await resp.read(), raw)
 
         await ws.send_json({"type": "caption", "data": {
@@ -1694,6 +1695,40 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["source"], "memory")
         finally:
             await client.close()
+
+
+    async def test_live_caption_and_stage_status_push_to_viewers_same_revision(self):
+        stage = await self._stage()
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&monitor=1",
+                                              headers=STAGE_WS_HEADERS)
+        self._websockets.append(viewer)
+        hello = await viewer.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        revision = hello["data"]["state"]["revision"]
+
+        async def next_state(predicate):
+            for _ in range(6):
+                msg = await viewer.receive_json(timeout=2)
+                if msg.get("type") == "state" and predicate(msg["data"]):
+                    return msg["data"]
+            self.fail("expected state push not received")
+
+        await stage.send_json({"type": "caption_live", "data": {
+            "active": True, "text": "舞台正在显示", "speaker": "鲲语", "from_user": False, "seq": 1,
+        }})
+        pushed = await next_state(lambda s: (s.get("captions") or {}).get("current") is not None)
+        self.assertEqual(pushed["revision"], revision)
+        self.assertEqual(pushed["captions"]["current"]["text"], "舞台正在显示")
+        self.assertEqual(pushed["captions"]["current"]["speaker"], "小泰")
+
+        await stage.send_json({"type": "caption_live", "data": {"active": False, "seq": 2}})
+        cleared = await next_state(lambda s: s.get("captions", {}).get("current") is None)
+        self.assertEqual(cleared["revision"], revision)
+
+        await stage.send_json({"type": "status", "data": {"bigscreen": True, "applied_revision": revision}})
+        big = await next_state(lambda s: (s.get("stage") or {}).get("bigscreen") is True)
+        self.assertEqual(big["revision"], revision)
+        self.assertTrue(big["stage"]["bigscreen"])
 
 
 class MonitorRelayFailureTest(unittest.IsolatedAsyncioTestCase):

@@ -1,3 +1,5 @@
+> 历史文档：本方案的 iframe 只读镜像已在 2026-12-25 被状态驱动投影取代，见 `deploy/docs/CONSOLE-MIRROR-BASELINE-20261225.md`。
+
 # 编导台直播实况预览 · 功能与性能基线（2026-12-24）
 
 > 范围：编导台 `#guideSurface` 直播预览从本地示意图升级为真实大屏画面（只读 viewer iframe）。

@@ -1027,6 +1027,51 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.state.set_stage_online(False)
         self.assertIsNone(self.state.snapshot()["stage"]["bigscreen"])
 
+    async def test_live_caption_current_is_tracked_and_cleared_per_meeting(self):
+        self.assertIsNone(self.state.snapshot()["captions"]["current"])
+        self.state.update_meeting({"running": True, "state": "discussing",
+                                   "instance_id": "cap-inst", "program_session_id": "cap-prog"})
+        self.assertTrue(self.state.set_caption_live({
+            "active": True, "text": "舞台正在显示的字幕", "speaker": "鲲语",
+            "from_user": False, "meeting_instance": "cap-inst", "seq": 1,
+        }))
+        current = self.state.snapshot()["captions"]["current"]
+        self.assertEqual(current["text"], "舞台正在显示的字幕")
+        self.assertEqual(current["speaker"], "小泰")
+        self.assertFalse(current["from_user"])
+        self.assertEqual(self.state.snapshot()["revision"], 0)
+        # 重复同一句不反复改动；旧场次迟到字幕被拒绝。
+        self.assertFalse(self.state.set_caption_live({
+            "active": True, "text": "舞台正在显示的字幕", "speaker": "鲲语", "meeting_instance": "cap-inst",
+        }))
+        self.assertFalse(self.state.set_caption_live({
+            "active": True, "text": "旧场字幕", "speaker": "小泰", "meeting_instance": "old-inst",
+        }))
+        self.assertEqual(self.state.snapshot()["captions"]["current"]["text"], "舞台正在显示的字幕")
+        self.assertTrue(self.state.set_caption_live({"active": False, "meeting_instance": "cap-inst"}))
+        self.assertIsNone(self.state.snapshot()["captions"]["current"])
+        # 会议收尾/换场也清除当前字幕，避免跨场残留。
+        self.assertTrue(self.state.set_caption_live({
+            "active": True, "text": "第二句", "speaker": "小泰", "meeting_instance": "cap-inst",
+        }))
+        self.state.update_meeting({"running": False, "state": "closed", "instance_id": "cap-inst"})
+        self.assertIsNone(self.state.snapshot()["captions"]["current"])
+
+    async def test_stage_status_reports_projection_changes_only(self):
+        self.state.update_stage_hello({"page": "index.html"})
+        self.state.update_stage_status({"applied_revision": 7, "bigscreen": False,
+                                        "viewport": {"visible": True, "width": 1920, "height": 1080},
+                                        "video": {"frames": 10, "dropped": 0}})
+        # 同样的投影字段、仅帧计数器变化：不需要广播给只读预览。
+        self.assertFalse(self.state.update_stage_status({
+            "applied_revision": 7, "bigscreen": False,
+            "viewport": {"visible": True, "width": 1920, "height": 1080},
+            "video": {"frames": 99, "dropped": 1, "last_frame_age_ms": 5},
+        }))
+        self.assertTrue(self.state.update_stage_status({"bigscreen": True}))
+        self.assertTrue(self.state.update_stage_status({"viewport": {"visible": False,
+                                                                     "width": 1920, "height": 1080}}))
+
     async def test_captions_set_rejection_is_atomic(self):
         lease = await self._acquire()
         before = self.state.snapshot()

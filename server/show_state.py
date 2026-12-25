@@ -796,6 +796,10 @@ class ShowState:
         self._preview: Dict[str, Any] = {"scene": "avatar_live", "data": {}}
         self._captions: Dict[str, Any] = {"visible": True, "mode": "all"}
         self._recent_captions: List[Dict[str, Any]] = []
+        # 舞台当前实际显示的字幕（含静音/展示生命周期）；只读预览与多屏共用，
+        # 与 recent（播完才上报的历史）分开，跨场清空、不落盘。
+        self._caption_current: Optional[Dict[str, Any]] = None
+        self._caption_live_seq = 0
         # live 字幕归属的场次作用域（instance:…/program:…）；仅内存。
         self._caption_scope: Optional[str] = None
         self._retired_captions: Deque[Dict[str, Any]] = deque(maxlen=MAX_RETIRED_CAPTIONS)
@@ -1546,7 +1550,9 @@ class ShowState:
                 "captions": {
                     "visible": bool(self._captions["visible"]),
                     "mode": self._captions["mode"],
-                    # 契约模型之外的附加字段：编导台可直接显示最近字幕。
+                    # current 是舞台此刻真实显示的字幕（show/clear 生命周期），
+                    # recent 是已结束的历史；两者都不跨场。
+                    "current": copy.deepcopy(self._caption_current),
                     "recent": copy.deepcopy(self._recent_captions[-MAX_RECENT_CAPTIONS:]),
                 },
                 "audio": copy.deepcopy(self._audio),
@@ -1641,11 +1647,28 @@ class ShowState:
             self._stage_last_seen_ms = now
             self._updated_at = now
 
-    def update_stage_status(self, data: Any, now_ms: Optional[int] = None) -> None:
+    def update_stage_status(self, data: Any, now_ms: Optional[int] = None) -> bool:
+        """Apply stage heartbeat; return True when preview-relevant fields changed.
+
+        Callers may fan the authoritative snapshot out to read-only viewers on a
+        same-revision change (bigscreen layout, visibility, applied revision,
+        speaking). High-frequency counters are intentionally excluded.
+        """
         if not isinstance(data, dict):
-            return
+            return False
         now = int(now_ms if now_ms is not None else self._clock())
         with self._lock:
+            def _projection():
+                viewport = self._stage_viewport if isinstance(self._stage_viewport, dict) else {}
+                video = self._avatar.get("video") if isinstance(self._avatar.get("video"), dict) else {}
+                return (
+                    self._stage_connected, self._stage_bigscreen,
+                    self._stage_applied_revision, self._stage_output_local_muted,
+                    viewport.get("visible"), viewport.get("width"), viewport.get("height"),
+                    self._avatar.get("speaking"), self._avatar.get("conn"),
+                    self._avatar.get("stalled"), video.get("presented"),
+                )
+            before = _projection()
             self._stage_connected = True
             if data.get("page"):
                 self._stage_page = _text(data.get("page"), 80)
@@ -1711,6 +1734,7 @@ class ShowState:
                 self.update_meeting(meeting, now_ms=now)
             self._stage_last_seen_ms = now
             self._updated_at = now
+            return before != _projection()
 
     # 一场会议已结束/被取消的终态：live 字幕随该边界退役。
     _MEETING_CLOSED_STATES = frozenset({"closed", "ended", "failed", "cancelled"})
@@ -1727,17 +1751,79 @@ class ShowState:
         return None
 
     def _clear_live_captions_locked(self) -> bool:
-        """只收 ShowState 的 live 最近字幕；不动审计、纪要或归档。
+        """只收 ShowState 的 live 最近字幕与当前字幕；不动审计、纪要或归档。
 
         清掉的条目只留有限内存墓碑，用来拒绝上一场迟到的译文/同时间戳
         重发；墓碑不进入 snapshot，也不落盘。调用方需持有 self._lock。
         """
-        if not self._recent_captions:
+        had = bool(self._recent_captions) or self._caption_current is not None
+        if not had:
             return False
         for item in self._recent_captions[-MAX_RECENT_CAPTIONS:]:
             self._retired_captions.append(copy.deepcopy(item))
         self._recent_captions.clear()
+        self._caption_current = None
         return True
+
+    def _live_caption_scope_ok_locked(self, data: Dict[str, Any]) -> bool:
+        """与 add_caption 相同的场次归属校验；旧场迟到的 live 字幕不得上屏。"""
+        explicit_instance = (_text(data.get("meeting_instance"), 300)
+                             or _text(data.get("instance_id"), 300))
+        explicit_program = _text(data.get("program_session_id"), 300)
+        if not (explicit_instance or explicit_program):
+            return True
+        current_instance = _text(self._meeting.get("instance_id"), 300)
+        current_program = _text(self._meeting.get("program_session_id"), 300)
+        scope_instance = ""
+        if self._caption_scope and self._caption_scope.startswith("instance:"):
+            scope_instance = self._caption_scope.split(":", 1)[1]
+        if explicit_instance and not (
+                (current_instance and explicit_instance == current_instance)
+                or (not current_instance and explicit_instance == scope_instance)):
+            return False
+        if explicit_program and not (
+                (current_program and explicit_program == current_program)
+                or (not current_program and explicit_program == scope_instance)):
+            return False
+        return True
+
+    def set_caption_live(self, data: Any, now_ms: Optional[int] = None) -> bool:
+        """舞台上报“当前正在显示的字幕”开始/清除（不改 revision，不落盘）。
+
+        真舞台本来就在本地按 DataChannel/播放时钟渲染字幕；这里只把同一份
+        起止状态抄送给只读预览/多屏，避免再拿 recent 历史去猜时间窗。
+        """
+        if not isinstance(data, dict):
+            return False
+        now = int(now_ms if now_ms is not None else self._clock())
+        active_raw = data.get("active")
+        active = _as_bool(active_raw)
+        text = _text(data.get("text"), 2000)
+        if active is None:
+            active = bool(text)
+        with self._lock:
+            if not active or not text:
+                changed = self._caption_current is not None
+                self._caption_current = None
+                return changed
+            if not self._live_caption_scope_ok_locked(data):
+                return False
+            speaker = caption_speaker(_text(data.get("speaker"), 40))
+            from_user = bool(_as_bool(data.get("from_user")))
+            current = self._caption_current
+            if (current is not None and current.get("text") == text
+                    and current.get("speaker") == speaker
+                    and bool(current.get("from_user")) == from_user):
+                return False
+            self._caption_live_seq += 1
+            self._caption_current = {
+                "text": text,
+                "speaker": speaker,
+                "from_user": from_user,
+                "t": now,
+                "seq": self._caption_live_seq,
+            }
+            return True
 
     def update_meeting(self, data: Any, now_ms: Optional[int] = None) -> None:
         if not isinstance(data, dict):

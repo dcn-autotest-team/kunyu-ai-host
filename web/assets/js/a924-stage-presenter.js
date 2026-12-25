@@ -359,7 +359,8 @@
         if(!canvas)return;
         if(element!==rehearsalAudio||clip!==rehearsalClip)releaseMeter();
         rehearsalAudio=element;rehearsalClip=clip;
-        spoken=state==='reply'&&element?'rehearsal':null;
+        // 直播只读预览没有本机试听音轨：仍按 state/avatar.speaking 进入说话态。
+        spoken=state==='reply'?(element?'rehearsal':'live'):null;
         preparing=state==='prepare';
         force=true;request();
       }

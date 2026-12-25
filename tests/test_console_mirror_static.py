@@ -1,4 +1,4 @@
-"""Static contract for the console live-mirror preview and its gate inputs."""
+"""Static contract for the state-driven console program mirror and its gate inputs."""
 import json
 import unittest
 from pathlib import Path
@@ -7,96 +7,73 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ConsoleMirrorStatic(unittest.TestCase):
-    def test_console_uses_relative_viewer_monitor_src(self):
-        src = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
-        self.assertIn("./index.html?role=viewer&director_monitor=1", src)
-        self.assertIn("live_mirror", src)
-        self.assertNotIn("'/index.html?role=viewer", src)
+    def test_console_uses_state_projection_not_a_second_stage_iframe(self):
+        guide = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
+        mirror = (ROOT / "web/assets/js/director-mirror.js").read_text(encoding="utf-8")
+        self.assertIn("director-mirror.js", guide)
+        self.assertIn("KunyuDirectorMirror?.render", guide)
+        self.assertNotIn("index.html?role=viewer", guide)
+        self.assertNotIn("frame.id='guideLive'", guide)
+        self.assertIn("./api/show/state", mirror)
+        self.assertIn("caps.current", mirror)
+        self.assertIn("./api/show/frame", mirror)
+        self.assertIn("api/show/audio", mirror)
+        for forbidden in ("new RTCPeerConnection", "'/offer'", "/api/rtc/viewer-leave",
+                          "index.html?role=viewer", "sendBeacon"):
+            self.assertNotIn(forbidden, mirror)
+        # 预览必须独立于小泰渲染器与 ShowState 轮询，不写任何播控。
+        self.assertIn("KunyuRehearsalWings", mirror)
 
-    def test_monitor_mode_stays_read_only_and_visible_only(self):
-        src = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
-        self.assertIn("function liveMirrorEligible", src)
-        self.assertIn("document.getElementById('localStage')", src)
-        self.assertIn("document.hidden", src)
-        self.assertIn("source!=='kunyu-monitor'", src)
-
-    def test_stage_monitor_mode_guards_fullscreen_and_window_name(self):
+    def test_stage_monitor_projection_code_removed(self):
         index = (ROOT / "web/index.html").read_text(encoding="utf-8")
         agent = (ROOT / "web/assets/js/show-agent.js").read_text(encoding="utf-8")
-        self.assertIn("window.KUNYU_DIRECTOR_MONITOR", index)
-        self.assertIn("director_monitor", index)
-        self.assertIn("director_monitor", agent)
-        self.assertIn("isDirectorMonitor", agent)
-        self.assertIn("stage.bigscreen", agent)
-        # Monitor iframe must not register the stage window name for window.open.
-        self.assertIn("q0.get('director_monitor')==='1'", index)
+        self.assertNotIn("KUNYU_DIRECTOR_MONITOR", index)
+        self.assertNotIn("kunyuDirectorMonitor", index)
+        self.assertNotIn("director_monitor", index)
+        self.assertNotIn("kunyuDirectorMonitor", agent)
+        self.assertNotIn("isDirectorMonitor", agent)
+        # 旧 URL 仍可声明 monitor=1，服务端据此不把只读页当接班候选。
+        self.assertIn("monitor=1", agent)
 
-    def test_monitor_audio_is_hard_muted_by_default_until_parent_toggle(self):
+    def test_stage_reports_live_caption_lifecycle(self):
         index = (ROOT / "web/index.html").read_text(encoding="utf-8")
-        guide = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
-        self.assertIn("monitorAudioOverride", index)
-        self.assertIn("if (window.KUNYU_DIRECTOR_MONITOR) return !monitorAudioOverride", index)
-        self.assertIn("if (window.KUNYU_DIRECTOR_MONITOR) return; // 只能由编导台父页 postMessage 打开", index)
-        self.assertIn("type:'monitor-audio'", guide)
-        self.assertIn("source:'kunyu-director'", guide)
-        self.assertIn("guideLiveAudio", guide)
-        self.assertIn("开启预览声音", guide)
+        agent = (ROOT / "web/assets/js/show-agent.js").read_text(encoding="utf-8")
+        self.assertIn("kunyu-stage-caption-live", index)
+        self.assertIn("reportCaptionLive(true", index)
+        self.assertIn("reportCaptionLive(false)", index)
+        self.assertIn("caption_live", agent)
+        self.assertIn("installCaptionLiveRelay", agent)
 
-    def test_stage_opening_clears_inherited_console_viewer_id(self):
-        # window.open copies sessionStorage; stage would share the console
-        # preview iframe's viewer_id and a display refresh would evict the
-        # stage RTC peer (frozen picture / no sound). New stage windows must
-        # drop the inherited ID before navigation.
-        src = (ROOT / "web/assets/js/director-audience-opening.js").read_text(encoding="utf-8")
-        self.assertIn("removeItem('kunyu_viewer_id_v1')", src)
-
-    def test_preopening_reconnects_stage_media_in_place_and_resumes_audio(self):
-        # Reloading the stage tab drops autoplay activation and leaves #audio
-        # paused; the next start click reports “大屏声音尚未播放”. Reconnect
-        # media in place and let the console start gesture resume stage audio.
-        opening = (ROOT / "web/assets/js/director-audience-opening.js").read_text(encoding="utf-8")
-        guide = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
-        index = (ROOT / "web/index.html").read_text(encoding="utf-8")
-        self.assertIn("win.kunyuReconnectStageMedia||win.start", opening)
-        self.assertIn("reconnect.call(win)", opening)
-        self.assertIn("function tryResumeStageAudio(target)", guide)
-        self.assertIn("tryResumeStageAudio(target)", guide)
-        self.assertIn("window.kunyuResumeStageAudio = resumeStageAudio", index)
-        self.assertIn("window.kunyuReconnectStageMedia = function () { return start(); }", index)
-        self.assertIn("window.addEventListener('pointerdown', () => { resumeStageAudio(); }, true)", index)
-        self.assertIn("window.addEventListener('keydown', () => { resumeStageAudio(); }, true)", index)
-
-    def test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag(self):
-        src = (ROOT / "server/rtc_manager.py").read_text(encoding="utf-8")
-        self.assertIn('viewer = self._viewer_roles.get(pc) == "viewer"', src)
-        self.assertIn("relay.subscribe(player.video, buffered=latest)", src)
-        self.assertIn("relay.subscribe(player.audio, buffered=latest)", src)
-
-    def test_show_state_exposes_stage_bigscreen(self):
-        src = (ROOT / "server/show_state.py").read_text(encoding="utf-8")
-        self.assertIn("_stage_bigscreen", src)
-        self.assertIn('"bigscreen": self._stage_bigscreen if online and not stale else None', src)
+    def test_server_tracks_current_caption_and_pushes_projection(self):
+        state = (ROOT / "server/show_state.py").read_text(encoding="utf-8")
+        routes = (ROOT / "server/show_routes.py").read_text(encoding="utf-8")
+        self.assertIn("_caption_current", state)
+        self.assertIn("def set_caption_live", state)
+        self.assertIn('"current": copy.deepcopy(self._caption_current)', state)
+        self.assertIn("def update_stage_status(self, data: Any, now_ms: Optional[int] = None) -> bool",
+                      state)
+        self.assertIn("broadcast_viewer_state", routes)
+        self.assertIn('kind == "caption_live"', routes)
+        self.assertIn("STAGE_FRAME_MAX_AGE_MS", routes)
 
     def test_functional_baseline_matrix_and_gate_inputs_exist(self):
         baseline = json.loads((ROOT / "tests/baseline/20261224_console_mirror/functional.json").read_text(encoding="utf-8"))
         ids = {row["id"] for row in baseline["matrix"]}
         expected = {
-            "live_stage_online_real_monitor", "live_deck_hides_private_pager",
-            "live_stage_offline_fallback_label", "stage_offline_teardown",
-            "local_stage_no_second_viewer", "rollback_live_mirror_disable",
-            "monitor_follows_stage_bigscreen", "monitor_projects_captions",
-            "monitor_postmessage_ready", "monitor_no_fullscreen_no_stage_slot",
-            "plain_viewer_unchanged", "kunyu_proxy_relative_paths",
-            "kunyu_proxy_real_relay",
-            "preview_audio_button_toggle", "monitor_audio_parent_toggle",
-            "viewer_unbuffered_latest_frame",
+            "live_preview_state_projection", "live_preview_no_second_stage",
+            "live_caption_current_projects_and_clears", "caption_scope_and_visibility",
+            "background_stage_preview_label", "live_stage_offline_no_onair",
+            "bigscreen_and_scene_follow_state", "preview_audio_readonly_channel",
+            "stage_caption_live_relay", "plain_viewer_unchanged",
+            "kunyu_proxy_relative_paths", "kunyu_proxy_real_relay",
         }
         self.assertEqual(ids, expected)
         self.assertTrue((ROOT / "scripts/console_mirror_gate.py").is_file())
 
     def test_new_browser_modules_registered(self):
         manifest = (ROOT / "scripts/ci_browser_modules.txt").read_text(encoding="utf-8")
-        for module in ("tests.test_console_live_mirror", "tests.test_stage_monitor_mode", "tests.test_console_mirror_proxy"):
+        for module in ("tests.test_console_live_mirror", "tests.test_stage_live_caption",
+                       "tests.test_console_mirror_proxy"):
             self.assertIn(module, manifest)
 
 

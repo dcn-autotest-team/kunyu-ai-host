@@ -12,7 +12,7 @@
     <script src="/assets/theme.js?v=20261222-home-entry"></script>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <!-- 2026-12-11 用户要求：大屏页不再挂会议主线流程条；仍占窗口名，供编导台/纪要页「打开或聚焦舞台页」复用已有标签页。 -->
-    <script>try{var q0=new URLSearchParams(location.search);if(window.self!==window.top&&(q0.get('director_screen')==='1'||q0.get('director_monitor')==='1')){if(q0.get('director_screen')==='1')document.documentElement.classList.add('director-screen')}else window.name='kunyu-flow-stage'}catch(_){}</script>
+    <script>try{var q0=new URLSearchParams(location.search);if(window.self!==window.top&&q0.get('director_screen')==='1'){document.documentElement.classList.add('director-screen')}else window.name='kunyu-flow-stage'}catch(_){}</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
@@ -2122,7 +2122,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
 <link rel="stylesheet" href="/assets/touch-baseline.css?v=20261215-t458">
 </head>
 <body class="captions-off" data-caption-owner="pending">
-<script>try{var sp=new URLSearchParams(location.search);var standaloneStage=sp.get('show_control')==='0';if(standaloneStage)document.body.classList.add('standalone-stage');var stageRole=String(sp.get('role')||'').toLowerCase();var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud&&!standaloneStage)document.body.classList.add('audience-page');}var dm=sp.get('director_monitor')==='1'&&(stageRole==='viewer'||stageRole==='display'||sp.get('viewer')==='1');window.KUNYU_DIRECTOR_MONITOR=dm;var viewerOnly=sp.has('viewer')||sp.get('viewer')==='1'||sp.get('director_screen')==='1'||stageRole==='viewer'||stageRole==='display'||dm;if((sp.has('show_control')||sp.has('rundown_id')||sp.has('session'))&&!standaloneStage&&!viewerOnly&&window.self===window.top)document.body.classList.add('stage-operator-page');}catch(_){}</script>
+<script>try{var sp=new URLSearchParams(location.search);var standaloneStage=sp.get('show_control')==='0';if(standaloneStage)document.body.classList.add('standalone-stage');var stageRole=String(sp.get('role')||'').toLowerCase();var aud=sp.has('rundown_id')||sp.has('viewer')||sp.get('role')||sp.has('director_screen')||sp.has('session');if(sp.has('show_control')||aud||document.documentElement.classList.contains('director-screen')){document.body.classList.add('stage-page');if(aud&&!standaloneStage)document.body.classList.add('audience-page');}var viewerOnly=sp.has('viewer')||sp.get('viewer')==='1'||sp.get('director_screen')==='1'||stageRole==='viewer'||stageRole==='display';if((sp.has('show_control')||sp.has('rundown_id')||sp.has('session'))&&!standaloneStage&&!viewerOnly&&window.self===window.top)document.body.classList.add('stage-operator-page');}catch(_){}</script>
 <div class="topline"></div>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -2738,7 +2738,7 @@ function restoreAudienceStandby() {
         if (el?.srcObject) el.srcObject = null;
     }
     // 待机画面不留上一场的字幕与发言人；编导台监视器的字幕由 ShowState 投影，不受媒体重试影响。
-    if (!window.KUNYU_DIRECTOR_MONITOR && typeof clearSubtitles === 'function') clearSubtitles();
+    if (typeof clearSubtitles === 'function') clearSubtitles();
     document.body.classList.add('audience-standby');
     showStageStandby();
     syncBigscreenVideo();
@@ -2919,7 +2919,6 @@ let viewerInstance = null;
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
 // 否则原生静音按钮看起来“无效”。
 let pageAudioMuted = false;
-let monitorAudioOverride = false; // 编导台监视器声音：仅父页显式开启，默认静音。
 let lastLocalAudibleVolume = 0.5; // Explicit local recovery only; never raise a zero on a state push.
 let audioNeedsGesture = false;
 let legacyProgramMuted = false;
@@ -2936,9 +2935,7 @@ function programAudioMuted() {
 }
 
 function viewerAudioSilent(serverMuted = programAudioMuted()) {
-    // 编导台监视器默认硬静音，只有控制台里的手动开关可临时打开；
-    // 其它 display 大屏只做画面订阅，永不制造第二路声音。
-    if (window.KUNYU_DIRECTOR_MONITOR) return !monitorAudioOverride || pageAudioMuted || serverMuted;
+    // display 大屏只做画面订阅，永不制造第二路声音。
     return displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
 }
 
@@ -2950,9 +2947,6 @@ function applyViewerAudio(legacyMuted) {
     const previousSilent = window.__kunyuViewerAudio?.silent;
     const serverMuted = programAudioMuted();
     const silent = viewerAudioSilent(serverMuted);
-    if (window.KUNYU_DIRECTOR_MONITOR && monitorAudioOverride && !silent && audio.srcObject && !(audio.volume > 0)) {
-        audio.volume = lastLocalAudibleVolume || 0.5;
-    }
     window.__kunyuViewerAudio = {
         // RTC ownership silences only the avatar stream on an operator page,
         // not its separately authorized stage reminders. Never exempt display.
@@ -3459,16 +3453,6 @@ function netErrText(e) {
 }
 
 function renderAudioPrompt(serverMuted = programAudioMuted()) {
-    if (window.KUNYU_DIRECTOR_MONITOR) {
-        // 监视器声音统一由编导台预览上的开关控制，iframe 内不再显示第二颗「开启声音」。
-        const localBtn = document.getElementById('btnAudio');
-        if (localBtn) localBtn.style.display = 'none';
-        const bigAudio = document.getElementById('bigscreenAudio');
-        if (bigAudio) bigAudio.hidden = true;
-        const hint = document.getElementById('audioHint');
-        if (hint) hint.textContent = '';
-        return;
-    }
     const audio = document.getElementById('audio');
     const video = document.getElementById('video');
     const big = document.getElementById('bigscreen');
@@ -3503,7 +3487,7 @@ function showAudioHint() {
 function resumeStageAudio() {
     const audio = document.getElementById('audio');
     if (!audio || !audio.srcObject || !audio.paused || audio.ended) return false;
-    if (displayMode || window.KUNYU_DIRECTOR_MONITOR || programAudioMuted() || pageAudioMuted) return false;
+    if (displayMode || programAudioMuted() || pageAudioMuted) return false;
     if (holdVoiceForPausedPreview(audio)) return false;
     if (!viewerAudioOwner && !viewerAudioOverride) return false;
     if (audio.muted || !(audio.volume > 0)) return false;
@@ -3549,7 +3533,6 @@ function restoreDirectorStageOutput() {
 }
 
 function enableAudio(restoreLocalVolume = false) {
-    if (window.KUNYU_DIRECTOR_MONITOR) return; // 只能由编导台父页 postMessage 打开
     const audioEl = document.getElementById('audio');
     if (programAudioMuted() || holdVoiceForPausedPreview(audioEl)) return;
     const video = document.getElementById('video');
@@ -5679,7 +5662,7 @@ function spokenText(text) {
 // 导播隐藏只影响本机画面。恢复时仍在播的段落可继续显示；已结束的
 // 末句不应在历史停留期内重新冒上大屏。草稿/历史及音量均不触碰。
 new MutationObserver(changes => {
-    if (!window.KUNYU_DIRECTOR_MONITOR && !document.body.classList.contains('captions-off') && !_activeCue && _subBuf
+    if (!document.body.classList.contains('captions-off') && !_activeCue && _subBuf
         && changes.some(x => (x.oldValue || '').split(/\s+/).includes('captions-off'))) {
         _subBuf = '';
         _subVisible = 0;
@@ -5696,7 +5679,32 @@ function captionEls() {
     };
 }
 
+// 编导台只读节目预览用：把舞台此刻真正显示的字幕起止同步到 ShowState，
+// 不再让旁观页拿 recent 历史猜时间窗。只发事件，不改变本地渲染。
+let _liveCaptionOpen = false, _liveCaptionSeq = 0;
+function reportCaptionLive(active, text, speaker, fromUser) {
+    try {
+        if (active) {
+            const clean = String(text || '').trim();
+            if (!clean) return reportCaptionLive(false);
+            _liveCaptionOpen = true;
+            _liveCaptionSeq += 1;
+            window.dispatchEvent(new CustomEvent('kunyu-stage-caption-live', {
+                detail: {active: true, text: clean, speaker: String(speaker || ''),
+                         from_user: !!fromUser, seq: _liveCaptionSeq},
+            }));
+        } else if (_liveCaptionOpen) {
+            _liveCaptionOpen = false;
+            _liveCaptionSeq += 1;
+            window.dispatchEvent(new CustomEvent('kunyu-stage-caption-live', {
+                detail: {active: false, seq: _liveCaptionSeq},
+            }));
+        }
+    } catch (_) { /* 上报失败不影响字幕显示 */ }
+}
+
 function clearSubtitles() {
+    reportCaptionLive(false);
     const stopped = _activeCue;
     clearTimeout(_capTimer);
     _capTimer = null;
@@ -5795,6 +5803,7 @@ function appendSubtitleCue(text, speaker, key) {
     _subBuf = _subChunkRaw = text;
     _subStops = KunyuCaption.revealStops(text);
     _subVisible = _subStops[0] || 0;
+    reportCaptionLive(true, text, speaker, false);
     finishSubtitleReveal();
     startSubtitleReveal();
 }
@@ -5806,6 +5815,7 @@ function showSubtitleCue(text, speaker, fromUser = false) {
     _subFromUser = fromUser;
     _subBuf = text;
     _subVisible = text.length;
+    reportCaptionLive(true, text, speaker, fromUser);
     finishSubtitleReveal();
 }
 
@@ -7532,11 +7542,10 @@ async function enterBigScreen() {
     if (_subBuf) {
         finishSubtitleReveal();
         renderBigscreenSubtitle();
-    } else if (!window.KUNYU_DIRECTOR_MONITOR) {
+    } else {
         const cap = document.getElementById('bigscreenCaption');
         if (cap) { cap.textContent = ''; cap.classList.remove('show'); }
     }
-    if (window.KUNYU_DIRECTOR_MONITOR) return;
     try {
         // Program overlays (blackout / emergency / Q&A / lower third) are siblings
         // of #bigscreen. Fullscreen the document so the browser can paint them.
@@ -8245,79 +8254,6 @@ initCaptionUi();
         entry.hidden = !internal;
     });
 })();
-// 编导台直播预览的只读监视器：由 ShowAgent 的 viewer 状态驱动，不写播控、
-// 不抢舞台位。字幕/画面都来自同一份 ShowState，嵌入式 iframe 只负责显示。
-window.kunyuDirectorMonitor = (function () {
-    const enabled = !!window.KUNYU_DIRECTOR_MONITOR;
-    let ready = false, capKey = '', capTimer = null;
-    function post(type, detail) {
-        if (!enabled) return;
-        try {
-            if (window.parent && window.parent !== window) {
-                window.parent.postMessage(Object.assign({ source: 'kunyu-monitor', type: type }, detail || {}), location.origin);
-            }
-        } catch (_) { /* parent unavailable */ }
-    }
-    function clearProjectedCaption() {
-        clearTimeout(capTimer); capTimer = null; capKey = '';
-        try { clearSubtitles(); } catch (_) { /* ignore */ }
-    }
-    function applyProjectedCaption(caps) {
-        const visible = !!caps && caps.visible !== false && String(caps.mode || 'all') !== 'off';
-        if (!visible) {
-            if (capKey || capTimer) clearProjectedCaption();
-            return;
-        }
-        const recent = Array.isArray(caps.recent) ? caps.recent : [];
-        const last = recent.length ? recent[recent.length - 1] : null;
-        const text = last && String(last.text || '').trim();
-        if (!text) return;
-        const key = [last.t, last.speaker || '', text].join('|');
-        if (key === capKey) return;
-        capKey = key;
-        try { showSubtitleCue(text, String(last.speaker || '')); } catch (_) { /* ignore */ }
-        clearTimeout(capTimer);
-        capTimer = setTimeout(function () {
-            capKey = ''; capTimer = null;
-            try { clearSubtitles(); } catch (_) { /* ignore */ }
-        }, 3500);
-    }
-    function setMonitorAudio(on) {
-        if (!enabled) return;
-        monitorAudioOverride = !!on;
-        if (monitorAudioOverride) { pageAudioMuted = false; viewerAudioOverride = true; }
-        else { viewerAudioOverride = false; }
-        const audio = document.getElementById('audio');
-        applyViewerAudio();
-        if (!audio) return;
-        if (!monitorAudioOverride) {
-            try { audio.pause(); } catch (_) { /* ignore */ }
-            return;
-        }
-        if (!audio.srcObject) return;
-        if (!(audio.volume > 0)) audio.volume = lastLocalAudibleVolume || 0.5;
-        const source = audio.srcObject;
-        audio.play().then(function () { if (monitorAudioOverride && audio.srcObject === source) hideAudioHint(); })
-            .catch(function () { /* 保留开关状态，等下一次手势/重连 */ });
-    }
-    window.addEventListener('message', function (event) {
-        if (!enabled || event.origin !== location.origin || event.source !== window.parent) return;
-        const data = event.data;
-        if (!data || data.source !== 'kunyu-director' || data.type !== 'monitor-audio') return;
-        setMonitorAudio(!!data.on);
-    });
-    window.addEventListener('pagehide', function () { post('closed'); });
-    if (enabled) { try { applyViewerAudio(); } catch (_) { /* ignore */ } }
-    return {
-        enabled: enabled,
-        onState: function (state, opts) {
-            if (!enabled) return;
-            if (!ready && opts && opts.accepted === true) { ready = true; post('ready'); }
-            try { applyProjectedCaption(state && state.captions); } catch (_) { /* ignore */ }
-        },
-        error: function (message) { post('error', { message: String(message || '') }); },
-    };
-})();
 // 舞台页 URL 带了 control_token 时，把令牌带到编导台入口，免得再手动粘贴
 (function syncConsoleLinks() {
     const q = new URLSearchParams(location.search);
@@ -8337,7 +8273,7 @@ window.kunyuDirectorMonitor = (function () {
 
 </script>
 
-<script src="assets/js/a924-stage-presenter.js?v=20261219-programme-receipt&amp;first_paint=20261223&amp;voice_theme=20261222&amp;asset_theme=20261222&amp;motion_fx=20261222&amp;pro=20261222&amp;v10=20261222&amp;bigscreen_fix=20261222&amp;reconnect_cover=20261224&amp;cover_first=20261224"></script>
+<script src="assets/js/a924-stage-presenter.js?v=20261225-state-mirror&amp;20261219-programme-receipt&amp;first_paint=20261223&amp;voice_theme=20261222&amp;asset_theme=20261222&amp;motion_fx=20261222&amp;pro=20261222&amp;v10=20261222&amp;bigscreen_fix=20261222&amp;reconnect_cover=20261224&amp;cover_first=20261224"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
@@ -8408,7 +8344,7 @@ window.kunyuDirectorMonitor = (function () {
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222&director_monitor=20261224&idle_audio=20261224&hidden_media=20261225b&stage_plan=20261225&stage_candidates=20261225b';
+    var show = '/assets/js/show-agent.js?v=20261225-caption-live&20261222-titlecardhome&notice_paging=1&display_intent=1&title_cards=1&xiaotai=1&background_cue=1&premeeting_proof=20261222&idle_audio=20261224&hidden_media=20261225b&stage_plan=20261225&stage_candidates=20261225b';
     if (forced === '0') { markLoad('legacy', legacy, 'forced', 0); return load(legacy); }
     if (forced === '1') {
         load(show);

@@ -3,6 +3,17 @@
 (() => {
   'use strict';
   if(!guidedEntry)return;
+  /* 直播预览改为状态驱动只读投影：按需加载独立模块，避免把第二份舞台页嵌进编导台。 */
+  (()=>{
+    if(window.KunyuDirectorMirror)return;
+    try{
+      const script=document.createElement('script');
+      script.src='assets/js/director-mirror.js?v=20261225-state-mirror';
+      script.async=false;script.dataset.directorMirror='1';
+      script.onload=()=>{try{window.KunyuDirectorGuide?.sync?.()}catch(_){}};
+      document.head.appendChild(script);
+    }catch(_){/* 脚本被阻断时只保留状态标签，不抛错 */}
+  })();
   /* v6 纸面演播室：无显式主题偏好时沿用原型的纸面浅色，顶栏可一键切控制室深色。 */
   const preferPaperTheme=()=>{try{const tp=new URLSearchParams(location.search);if(tp.get('theme')||localStorage.getItem('kunyu_theme'))return;
     if(window.KunyuTheme?.apply)window.KunyuTheme.apply('light',{silent:true});else document.documentElement.setAttribute('data-theme','light');}catch(_){}};
@@ -713,136 +724,38 @@
     deckPages.set(deckKey(cue),next);
     sync();
   }
-  const liveMirrorEnabled=new URLSearchParams(location.search).get('live_mirror')!=='0';
-  let liveMirrorFrame=null,liveMirrorReady=false,liveMirrorFailed=false,liveMirrorTimer=0,liveMirrorRetryAt=0,liveMirrorAudio=false;
-  function paintMirrorAudioButton(showIt){
-    const b=$('guideLiveAudio');if(!b)return;
-    b.hidden=!showIt;if(!showIt)return;
-    b.textContent=liveMirrorAudio?'预览声音：开':'开启预览声音';
-    b.setAttribute('aria-pressed',String(liveMirrorAudio));
-    b.title=liveMirrorAudio?'点击关闭编导台预览声音':'默认静音；点击只在本机打开预览声音';
-  }
-  function mirrorAudioButton(){
-    let b=$('guideLiveAudio');
-    if(b)return b;
-    b=document.createElement('button');b.type='button';b.id='guideLiveAudio';b.className='dg-mirror-audio';b.hidden=true;
-    b.setAttribute('aria-pressed','false');
-    b.addEventListener('click',()=>{
-      if(!liveMirrorFrame){liveMirrorAudio=false;paintMirrorAudioButton(false);return;}
-      liveMirrorAudio=!liveMirrorAudio;
-      try{liveMirrorFrame.contentWindow?.postMessage({source:'kunyu-director',type:'monitor-audio',on:liveMirrorAudio},location.origin)}catch(_){}
-      paintMirrorAudioButton(true);
-    });
-    const surface=$('guideSurface'),anchor=$('guideEnlarge');
-    if(anchor&&anchor.parentNode===surface)surface.insertBefore(b,anchor);else surface?.append(b);
-    return b;
-  }
-  function mirrorStagePage(stage){
-    const page=String(stage?.page||'index').toLowerCase();
-    return page==='index'||page==='index.html'||page.endsWith('/index')||page.endsWith('/index.html');
-  }
-  function liveMirrorEligible(mode,s){
-    if(!liveMirrorEnabled||mode!=='live'||full||document.hidden)return false;
-    if(document.getElementById('localStage'))return false;
-    const dev=$('guideDevice');if(dev&&!dev.hidden)return false;
-    const stage=s?.stage||{};
-    // 舞台页在后台/最小化时仍在线：编导台在另一个标签查看时，预览用只读 viewer iframe
-    // 继续显示实况，不把“在后台”误报成“大屏离线 · 示意”。
-    return !!(stage.online&&!stage.stale&&mirrorStagePage(stage));
-  }
-  function teardownLiveMirror(){
-    clearTimeout(liveMirrorTimer);liveMirrorTimer=0;
-    liveMirrorAudio=false;paintMirrorAudioButton(false);
-    if(liveMirrorFrame){
-      const frame=liveMirrorFrame;liveMirrorFrame=null;
-      try{frame.src='about:blank'}catch(_){}
-      try{frame.remove()}catch(_){}
-    }
-    liveMirrorReady=false;liveMirrorFailed=false;
-  }
-  function updateLiveMirror(mode,s){
-    const eligible=liveMirrorEligible(mode,s);
-    if(!eligible){teardownLiveMirror();return{eligible:false,ready:false,failed:false};}
-    if(liveMirrorFailed&&Date.now()>=liveMirrorRetryAt){liveMirrorFailed=false;liveMirrorReady=false;}
-    if(!liveMirrorFrame&&!liveMirrorFailed){
-      const frame=document.createElement('iframe');
-      frame.id='guideLive';frame.title='大屏实况';frame.setAttribute('aria-hidden','true');
-      frame.tabIndex=-1;frame.allow='autoplay';
-      frame.src='./index.html?role=viewer&director_monitor=1&v=20261224-monitor2';
-      const surface=$('guideSurface'),anchor=$('guideEnlarge');
-      if(anchor&&anchor.parentNode===surface)surface.insertBefore(frame,anchor);else surface.append(frame);
-      mirrorAudioButton();
-      liveMirrorFrame=frame;liveMirrorReady=false;liveMirrorFailed=false;liveMirrorAudio=false;paintMirrorAudioButton(false);
-      clearTimeout(liveMirrorTimer);
-      liveMirrorTimer=setTimeout(()=>{
-        if(liveMirrorFrame!==frame||liveMirrorReady)return;
-        liveMirrorFailed=true;liveMirrorRetryAt=Date.now()+15000;
-        liveMirrorFrame=null;try{frame.src='about:blank'}catch(_){}try{frame.remove()}catch(_){}
-        try{window.KunyuDirectorGuide?.sync()}catch(_){}
-      },8000);
-      frame.addEventListener('load',()=>{/* ready 通过同源 postMessage 到达，load 只代表文档已载入 */});
-      frame.addEventListener('error',()=>{
-        if(liveMirrorFrame!==frame)return;
-        liveMirrorFailed=true;liveMirrorReady=false;liveMirrorRetryAt=Date.now()+15000;
-        clearTimeout(liveMirrorTimer);liveMirrorTimer=0;
-        liveMirrorFrame=null;try{frame.remove()}catch(_){}
-        try{window.KunyuDirectorGuide?.sync()}catch(_){}
-      });
-    }
-    return{eligible:true,ready:liveMirrorReady,failed:liveMirrorFailed};
-  }
-  window.addEventListener('message',event=>{
-    if(event.origin!==location.origin)return;
-    const frame=liveMirrorFrame;
-    if(!frame||event.source!==frame.contentWindow)return;
-    const data=event.data;
-    if(!data||data.source!=='kunyu-monitor')return;
-    if(data.type==='ready'){
-      liveMirrorReady=true;liveMirrorFailed=false;
-      clearTimeout(liveMirrorTimer);liveMirrorTimer=0;
-      if(document.body.dataset.guide==='live')sync();
-    }else if(data.type==='error'){
-      liveMirrorReady=false;liveMirrorFailed=true;liveMirrorRetryAt=Date.now()+15000;
-      clearTimeout(liveMirrorTimer);liveMirrorTimer=0;
-      liveMirrorFrame=null;try{frame.remove()}catch(_){}
-      if(document.body.dataset.guide==='live')sync();
-    }
-  });
+  // 直播预览改由 director-mirror.js 按权威 ShowState 只读投影，不再嵌入第二份舞台页。
   function previewSurface(mode,cue,s,picture,renderIssue=null,speechIssueNow=null){
     const image=$('guideArt'),card=$('guideCard');
-    const mirror=updateLiveMirror(mode,s);
-    const showMirror=mirror.eligible&&!mirror.failed;
-    const visible=(showMirror||!!cue)&&!full&&(mode==='local'||mode==='ready'||mode==='live'||picture===true);
+    const surfaceNode=$('guideSurface');
     const renderBad=mode==='live'&&!!renderIssue;
     const speechBad=mode==='live'&&!!speechIssueNow;
     const degraded=renderBad||speechBad;
-    const onair=mode==='live'&&!degraded&&!mirror.failed&&picture&&(showMirror?mirror.ready:true);
-    const relation=mode==='live'?(degraded?'degraded':onair?'onair':'pending'):'pending';
-    const surfaceNode=$('guideSurface');
-    if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
-    const stageBg=mode==='live'&&s?.stage?.viewport?.visible===false;
-    const tag=!visible||mode!=='live'?'计划画面 · 待切换':
-      renderBad&&speechBad?'当前环节 · 画面不可用 · 语音失败':
-      renderBad?'当前环节 · 仅语音（画面不可用）':
-      speechBad?'当前环节 · 语音失败（未播报）':
-      showMirror?(mirror.ready?(picture?'当前环节 · 已上屏':stageBg?'后台大屏 · 实况':'当前环节 · 待确认'):'大屏实况连接中…'):
-      (mirror.eligible&&mirror.failed?'实况未就绪 · 示意':'大屏离线 · 示意');
-    text('guideSurfaceTag',!visible?'':tag);
-    show('guideSurfaceTag',visible);
-    if(showMirror){
-      // 真实大屏已在 iframe 内渲染；隐藏示意图层，并停掉预览 canvas 的动画循环。
-      show('guideArt',false);show('guideCard',false);show('guideDeckPager',false);
-      show('guideImageRetry',false);show('guideFallback',false);
-      const stageNode=$('agendaProgrammeStage');if(stageNode)stageNode.hidden=true;
-      window.KunyuRehearsalWings?.show(false);
-      surfaceNode?.removeAttribute('data-theme');
-      clearTimeout(artTimer);artGap='';image.onload=image.onerror=null;
-      image.removeAttribute('src');image.hidden=true;
-      paintMirrorAudioButton(mirror.ready);
+    if(mode==='live'){
+      const visible=!full;
+      const info=window.KunyuDirectorMirror?.render({
+        active:visible,visible,surface:surfaceNode,state:s,full,avatarId:activeAvatar?.id||'',
+      })||{};
+      const onair=visible&&!degraded&&!!info.onair;
+      const relation=degraded?'degraded':onair?'onair':'pending';
+      if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
+      const tag=!visible?'计划画面 · 待切换':
+        renderBad&&speechBad?'当前环节 · 画面不可用 · 语音失败':
+        renderBad?'当前环节 · 仅语音（画面不可用）':
+        speechBad?'当前环节 · 语音失败（未播报）':
+        info.tag||'预览同步中…';
+      text('guideSurfaceTag',!visible?'':tag);
+      show('guideSurfaceTag',visible);
       show('guideSurface',visible);
       return;
     }
-    paintMirrorAudioButton(false);
+    window.KunyuDirectorMirror?.deactivate?.();
+    const visible=!!cue&&!full&&(mode==='local'||mode==='ready'||picture===true);
+    const relation='pending';
+    if(surfaceNode&&surfaceNode.dataset.relation!==relation)surfaceNode.dataset.relation=relation;
+    const tag='计划画面 · 待切换';
+    text('guideSurfaceTag',!visible?'':tag);
+    show('guideSurfaceTag',visible);
     const stageNode=$('agendaProgrammeStage');if(stageNode)stageNode.hidden=false;
     const pair=mode==='live'?null:preparedHost();
     const presenter=(mode!=='live'&&presenterDraft())||s.display?.presenter;
@@ -2574,7 +2487,7 @@
     if(full){
       show('guideRenderWarning',false);
       show('guideSpeechWarning',false);
-      teardownLiveMirror();
+      window.KunyuDirectorMirror?.deactivate?.();
       window.KunyuRehearsalWings?.show(false);return;
     }
     const renderIssue=renderDegraded(s);
@@ -4104,10 +4017,10 @@
   timingTimer=setInterval(()=>{if(!document.hidden)paintTiming();},1000);
   window.addEventListener('resize',()=>{sync();paintScriptFade();});
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){teardownLiveMirror();return;}
+    if(document.hidden){window.KunyuDirectorMirror?.deactivate?.();return;}
     sync();
   });
-  window.addEventListener('pagehide',()=>{clearInterval(timingTimer);timingTimer=0;teardownLiveMirror();});
+  window.addEventListener('pagehide',()=>{clearInterval(timingTimer);timingTimer=0;window.KunyuDirectorMirror?.deactivate?.();});
   window.KunyuDirectorGuide={sync,mayConnect:(frame,s)=>
     !full&&frame===mounted&&!deviceIssue(s)&&['live','ready'].includes(document.body.dataset.guide)};
   sync();

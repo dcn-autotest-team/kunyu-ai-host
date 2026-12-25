@@ -1,20 +1,17 @@
-"""Consolidated console live-preview mirror regressions.
+"""Console read-only program-mirror regressions.
 
-The live preview must show the real stage page through the read-only viewer
-channel, and must never pretend a schematic is on air when the stage is gone.
+The live preview is a pure projection of authoritative ShowState: no second
+stage page, no iframe, no RTC/display peer and no viewer-leave beacon. Live
+captions come from ``captions.current`` (show/clear lifecycle) instead of the
+historical ``captions.recent`` list, and stage layout/status follow the same
+snapshot at the same revision.
 """
-import asyncio
 import os
 import unittest
 
 from playwright.async_api import async_playwright, expect
 
-from tests.test_director_guide import Show, PLAN
-
-
-def deck_plan():
-    deck = dict(id='c' * 32, title='年度工作简报', startPage=1, pages=3)
-    return {**PLAN, 'cues': [{**PLAN['cues'][0], 'deck': deck}, *PLAN['cues'][1:]]}
+from tests.test_director_guide import Show
 
 
 class ConsoleLiveMirror(unittest.IsolatedAsyncioTestCase):
@@ -31,148 +28,185 @@ class ConsoleLiveMirror(unittest.IsolatedAsyncioTestCase):
         if hasattr(show, 'context'):
             await show.context.close()
 
-    async def test_live_stage_online_shows_real_monitor_iframe(self):
+    def with_state(self, show, mutate):
+        original = show.state
+
+        def state():
+            snapshot = original()
+            mutate(snapshot)
+            return snapshot
+
+        show.state = state
+
+    async def test_live_preview_is_state_projection_without_second_stage(self):
         show = Show(owner='me', saved=True, live=True)
         try:
             page = await show.open(self.browser, (1440, 900))
             show.release.set()
             await expect(page.locator('#guideMode')).to_have_text('会议进行中')
-            frame = page.locator('#guideLive')
-            await expect(frame).to_be_visible()
+            await expect(page.locator('#guideSurface')).to_be_visible()
             await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 已上屏')
-            src = await frame.evaluate('e => e.src')
-            self.assertRegex(src, r'^https://novice\.test/kunyu/index\.html\?role=viewer&director_monitor=1')
-            # 示意层与私有翻页在真实画面激活时让位。
-            await expect(page.locator('#guideArt')).to_be_hidden()
-            await expect(page.locator('#guideCard')).to_be_hidden()
-            await expect(page.locator('#agendaProgrammeStage')).to_be_hidden()
-            await expect(page.locator('#guideDeckPager')).to_be_hidden()
+            # 不再挂第二份 index.html；当前小泰由同一套本地渲染器直接投影。
+            self.assertEqual(await page.locator('#guideLive').count(), 0)
+            self.assertEqual(await page.locator('#guideSurface iframe').count(), 0)
+            await expect(page.locator('#agendaProgrammeStage canvas[data-tai]')).to_be_visible()
+            await expect(page.locator('#guideLiveAudio')).to_be_visible()
+            await expect(page.locator('#guideLiveAudio')).to_have_text('开启预览声音')
             self.assertEqual(show.writes, [])
             self.assertEqual([e for e in show.errors if e != ('unmapped request', 'api/show/rehearsal-plan')], [])
         finally:
             await self.close(show)
 
-    async def test_live_background_stage_keeps_real_mirror(self):
+    async def test_current_caption_projects_and_clears_without_replaying_recent(self):
         show = Show(owner='me', saved=True, live=True)
-        original = show.state
 
-        def background():
-            state = original()
-            state['stage'] = dict(state['stage'], viewport=dict(visible=False, width=1920, height=1080))
-            return state
-
-        show.state = background
+        def cap_state(snapshot):
+            snapshot['captions'] = {
+                'visible': True, 'mode': 'all',
+                'current': {'text': '各位嘉宾，精彩的分享暂告一段落，现在是茶歇时间。请各位注意时间，稍后见。',
+                            'speaker': '鲲语', 'from_user': False, 't': 1, 'seq': 1},
+                'recent': [{'t': 1, 'speaker': '鲲语', 'text': '上一环节已经说完的旧句', 'final': True}],
+            }
+        self.with_state(show, cap_state)
         try:
             page = await show.open(self.browser, (1440, 900))
             show.release.set()
-            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
-            await expect(page.locator('#guideLive')).to_be_visible()
+            caption = page.locator('#guideMirrorCaption')
+            await expect(caption).to_be_visible()
+            await expect(caption).to_contain_text('小泰')
+            await expect(caption).to_contain_text('请各位注意时间')
+            await expect(caption).to_contain_text('稍后见')
+            await expect(caption).not_to_contain_text('上一环节')
+
+            def cleared(snapshot):
+                cap_state(snapshot)
+                snapshot['captions']['current'] = None
+            self.with_state(show, cleared)
+            await expect(caption).to_be_hidden(timeout=3000)
+            # recent 仍保留旧句，但 current=null 表示舞台已清除，不得复活历史字幕。
+            await page.wait_for_timeout(400)
+            await expect(caption).to_be_hidden()
+        finally:
+            await self.close(show)
+
+    async def test_caption_scope_and_visibility_rules(self):
+        show = Show(owner='me', saved=True, live=True)
+
+        def host_only_guest(snapshot):
+            snapshot['captions'] = {
+                'visible': True, 'mode': 'host_only',
+                'current': {'text': '嘉宾的现场发言', 'speaker': '会场', 'from_user': True, 't': 2, 'seq': 1},
+            }
+        self.with_state(show, host_only_guest)
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            show.release.set()
+            await expect(page.locator('#guideMirrorCaption')).to_be_hidden()
+
+            def off(snapshot):
+                snapshot['captions'] = {
+                    'visible': True, 'mode': 'off',
+                    'current': {'text': '不该显示', 'speaker': '小泰', 'from_user': False, 't': 3, 'seq': 2},
+                }
+            self.with_state(show, off)
+            await page.wait_for_timeout(500)
+            await expect(page.locator('#guideMirrorCaption')).to_be_hidden()
+        finally:
+            await self.close(show)
+
+    async def test_background_stage_keeps_real_preview_and_label(self):
+        show = Show(owner='me', saved=True, live=True)
+
+        def background(snapshot):
+            snapshot['stage'] = dict(snapshot.get('stage') or {},
+                                     viewport=dict(visible=False, width=1920, height=1080))
+        self.with_state(show, background)
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            show.release.set()
+            await expect(page.locator('#guideSurface')).to_be_visible()
             await expect(page.locator('#guideSurfaceTag')).to_have_text('后台大屏 · 实况')
+            await expect(page.locator('#agendaProgrammeStage canvas[data-tai]')).to_be_visible()
             self.assertNotIn('大屏离线', await page.locator('#guideSurfaceTag').text_content())
         finally:
             await self.close(show)
 
-    async def test_live_deck_mirror_hides_private_pager(self):
-        show = Show(owner='me', saved=True, live=True, custom=deck_plan())
-        try:
-            page = await show.open(self.browser, (1440, 900))
-            show.release.set()
-            await expect(page.locator('#guideLive')).to_be_visible()
-            await expect(page.locator('#guideDeckPager')).to_be_hidden()
-            self.assertEqual(show.writes, [])
-        finally:
-            await self.close(show)
-
-    async def test_live_stage_offline_falls_back_and_never_claims_onair(self):
+    async def test_live_stage_offline_never_claims_onair(self):
         show = Show(owner='me', saved=True, live=True)
-        original = show.state
 
-        def offline():
-            state = original()
-            state['stage'] = dict(state['stage'], online=False, stale=True)
-            return state
-
-        show.state = offline
+        def offline(snapshot):
+            snapshot['stage'] = dict(snapshot.get('stage') or {}, online=False, stale=True)
+        self.with_state(show, offline)
         try:
             page = await show.open(self.browser, (1440, 900))
             show.release.set()
             await expect(page.locator('#guideMode')).to_have_text('会议进行中')
             await expect(page.locator('#guideSurfaceTag')).to_have_text('大屏离线 · 示意')
-            await expect(page.locator('#guideLive')).to_have_count(0)
+            await expect(page.locator('#guideSurface')).to_be_visible()
             self.assertNotIn('已上屏', await page.locator('#guideSurfaceTag').text_content())
         finally:
             await self.close(show)
 
-    async def test_stage_going_offline_tears_down_iframe(self):
+    async def test_live_preview_follows_bigscreen_and_scene_without_reload(self):
         show = Show(owner='me', saved=True, live=True)
-        original = show.state
         try:
             page = await show.open(self.browser, (1440, 900))
             show.release.set()
-            await expect(page.locator('#guideLive')).to_be_visible()
             await expect(page.locator('#guideSurfaceTag')).to_have_text('当前环节 · 已上屏')
 
-            def offline():
-                state = original()
-                state['stage'] = dict(state['stage'], online=False, stale=True)
-                return state
+            def bigscreen_material(snapshot):
+                snapshot['stage'] = dict(snapshot.get('stage') or {}, bigscreen=True)
+                snapshot['graphic'] = {
+                    'preview': None,
+                    'program': {'id': 'g' * 12, 'title': '年度经营数据', 'kind': 'material',
+                                'layout': 'full', 'text': '第一行\n第二行', 'page': 1, 'pages': 2},
+                }
+            self.with_state(show, bigscreen_material)
+            await expect(page.locator('#guideSurface')).to_have_attribute('data-bigscreen', '1', timeout=3000)
+            await expect(page.locator('#guideMirrorGraphic')).to_be_visible()
+            await expect(page.locator('#guideMirrorGraphic')).to_contain_text('年度经营数据')
+            await expect(page.locator('#guideMirrorGraphic')).to_contain_text('第一行')
 
-            show.state = offline
-            await page.evaluate('KunyuRehearsal.freshState()')
-            await expect(page.locator('#guideLive')).to_have_count(0)
-            await expect(page.locator('#guideSurfaceTag')).to_have_text('大屏离线 · 示意')
-            await expect(page.locator('#guideSurface')).to_be_visible()
+            def blackout(snapshot):
+                snapshot['graphic'] = {'preview': None, 'program': None}
+                snapshot['program'] = {'scene': 'blackout', 'data': {'note': '现场调整中'}}
+            self.with_state(show, blackout)
+            await expect(page.locator('#guideMirrorSafety')).to_be_visible(timeout=3000)
+            await expect(page.locator('#guideMirrorSafety')).to_contain_text('现场调整中')
+            await expect(page.locator('#guideMirrorGraphic')).to_be_hidden()
+            self.assertEqual(show.writes, [])
         finally:
             await self.close(show)
 
-    async def test_local_stage_iframe_blocks_second_viewer_iframe(self):
+    async def test_preview_audio_uses_readonly_audio_channel_not_rtc(self):
         show = Show(owner='me', saved=True, live=True)
         try:
             page = await show.open(self.browser, (1440, 900))
             show.release.set()
-            await expect(page.locator('#guideLive')).to_be_visible()
+            await expect(page.locator('#guideLiveAudio')).to_be_visible()
             await page.evaluate("""() => {
-                const f = document.createElement('iframe');
-                f.id = 'localStage';
-                document.body.append(f);
-                window.KunyuDirectorGuide.sync();
+                window.__previewSockets = [];
+                window.WebSocket = class {
+                    constructor(url) {
+                        window.__previewSockets.push(String(url));
+                        this.url = String(url); this.readyState = 1;
+                        setTimeout(() => { this.onopen && this.onopen(); }, 0);
+                    }
+                    close() { this.readyState = 3; this.onclose && this.onclose(); }
+                };
             }""")
-            await expect(page.locator('#guideLive')).to_have_count(0)
-        finally:
-            await self.close(show)
-
-    async def test_preview_audio_button_defaults_off_and_toggles_iframe(self):
-        show = Show(owner='me', saved=True, live=True)
-        try:
-            page = await show.open(self.browser, (1440, 900))
-            show.release.set()
-            await expect(page.locator('#guideLive')).to_be_visible()
             btn = page.locator('#guideLiveAudio')
-            await expect(btn).to_be_visible()
-            await expect(btn).to_have_text('开启预览声音')
-            await expect(btn).to_have_attribute('aria-pressed', 'false')
             await btn.click()
             await expect(btn).to_have_text('预览声音：开')
             await expect(btn).to_have_attribute('aria-pressed', 'true')
-            await expect(btn).to_have_attribute('title', '点击关闭编导台预览声音')
-            frame = await (await page.query_selector('#guideLive')).content_frame()
-            await frame.wait_for_function("window.__directorMsgs.some(m => m.type === 'monitor-audio' && m.on === true)")
+            sockets = await page.evaluate('window.__previewSockets')
+            self.assertEqual(len(sockets), 1)
+            self.assertIn('/api/show/audio', sockets[0])
+            self.assertNotIn('role=viewer', sockets[0])
             await btn.click()
             await expect(btn).to_have_text('开启预览声音')
             await expect(btn).to_have_attribute('aria-pressed', 'false')
-            await frame.wait_for_function("window.__directorMsgs.some(m => m.type === 'monitor-audio' && m.on === false)")
-        finally:
-            await self.close(show)
-
-    async def test_live_mirror_can_be_disabled_for_rollback(self):
-        show = Show(owner='me', saved=True, live=True)
-        try:
-            page = await show.open(self.browser, (1440, 900),
-                                    entry='https://novice.test/kunyu/console-next.html?rehearsal=1&remote=1&output=local&live_mirror=0')
-            show.release.set()
-            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
-            await expect(page.locator('#guideLive')).to_have_count(0)
-            await expect(page.locator('#guideSurfaceTag')).to_have_text('大屏离线 · 示意')
+            self.assertEqual(show.writes, [])
         finally:
             await self.close(show)
 
