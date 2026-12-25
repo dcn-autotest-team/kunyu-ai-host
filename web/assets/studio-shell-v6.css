@@ -1718,3 +1718,36 @@ body[data-guide] #directorGuide .dg-safe-frame{display:none!important}
 }
 /* 主卡右上角「⋯」已负责展开/收起 #guideDetails，收起态隐藏底部重复的「更多操作」折叠框 */
 body[data-guide] #directorGuide #guideDetails:not([open]){display:none!important}
+
+/* —— 界面二次精简与节奏收紧（2026-12-25） —— */
+/* 1. 隐藏顶栏系统时钟（与任务栏重复，不占视觉重心） */
+body[data-guide] #directorGuide #dgClock{display:none!important}
+/* 2. 侧栏品牌副标收敛：只留「鲲 编导台」 */
+body[data-guide] #directorGuide .dg-brand-sub{display:none!important}
+/* 3. 状态提示条紧贴主卡，避免上下飘空 */
+@media (min-width:900px){
+  body[data-guide] #directorGuide .dg-canvas{padding-top:12px}
+  body[data-guide] #directorGuide .dg-mode-note{padding:4px 4px 6px;margin:0 0 8px;min-height:26px;border-bottom:0}
+  body[data-guide] #directorGuide .dg-mode-note:has(#guideStatus[data-tone="warn"]){border-bottom:1px dashed var(--dg-red-border);padding-bottom:6px;margin-bottom:10px}
+  /* 4. 主卡头部节奏收紧，腾出更多呼吸感给预览画面 */
+  body[data-guide] #directorGuide .dg-card{padding-top:18px}
+  body[data-guide] #directorGuide .dg-hero{gap:5px;margin-bottom:10px}
+  body[data-guide] #directorGuide .dg-title-row{padding-bottom:8px}
+}
+/* 5. 播控坞字幕分段降噪：去掉外框，减轻“按钮墙”感 */
+body[data-guide] #directorGuide .dg-props .seg{
+  background:transparent;border-color:transparent;box-shadow:none;padding:0;gap:2px;
+}
+body[data-guide] #directorGuide .dg-props .seg-btn{
+  border:0;background:transparent;color:var(--dg-ink-muted);padding:0 9px;border-radius:7px;font-weight:500;
+}
+body[data-guide] #directorGuide .dg-props .seg-btn.active{
+  background:var(--dg-well);color:var(--dg-ink-primary);box-shadow:none;font-weight:600;
+}
+body[data-guide] #directorGuide .dg-props .seg-btn:hover:not(.active):not(:disabled){
+  background:var(--dg-hover);color:var(--dg-ink-primary);
+}
+/* 6. 侧栏环节起止时刻弱化，突出环节标题与时长 */
+body[data-guide] #directorGuide .dg-rundown-list .dg-rd-time,
+body[data-guide] #directorGuide .dg-rundown-list .dg-rd-start,
+body[data-guide] #directorGuide .dg-rundown-list small{opacity:.68}
