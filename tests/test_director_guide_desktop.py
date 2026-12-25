@@ -153,6 +153,7 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
         }
         try:
             page = await show.open(self.browser, (1440, 900))
+            await page.locator('#dgSbOps > summary').click()
             await page.locator('[data-dg-nav="diag"]').click()
             diag = page.locator('#dgDiagView')
             await expect(diag.locator('.doc-title')).to_have_text('系统与算力诊断')

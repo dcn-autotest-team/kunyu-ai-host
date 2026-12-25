@@ -1305,3 +1305,352 @@ body[data-guide] #directorGuide #guideEditDialog .guide-next-actions button.prim
   background:color-mix(in srgb,var(--dg-ink-primary) 88%,#000);color:var(--dg-ink-on-solid);border-color:transparent;
 }
 body[data-guide] #directorGuide #guideEditDialog .guide-next-actions button.primary:disabled{opacity:.5;cursor:default}
+
+/* ==========================================================================
+   2026-12-25 极简磨砂 / OpenViking 控制台重设计
+   - 一区一心：监看 + 台词 + 播控坞；低频运维折叠进「运维与预检」
+   - 浮层/面板：烟熏玻璃 0.65/0.68 + 16px 模糊、26px 圆角、1px 发丝边、上沿镜面高光、大而软投影
+   - 品牌红只留给直播/危险/当前项同步点与标题下 16×2px 短线；其余走中性墨色与发丝线
+   - 动效沿用 OpenViking 节奏：200ms cubic-bezier(.22,1,.36,1)，只做颜色/透明度/轻微位移
+   ========================================================================== */
+body[data-guide]{
+  --dg-canvas:#F2F2EF;
+  --dg-sidebar:rgba(250,250,248,.72);
+  --dg-well:rgba(238,238,234,.72);
+  --dg-hover:rgba(232,232,227,.72);
+  --dg-active:rgba(224,224,218,.82);
+  --dg-raised:rgba(255,255,255,.86);
+  --dg-raised-2:rgba(248,248,245,.80);
+  --dg-line-subtle:rgba(34,33,30,.075);
+  --dg-line-default:rgba(34,33,30,.12);
+  --dg-line-strong:rgba(34,33,30,.24);
+  --dg-shadow-card:0 30px 72px -38px rgba(24,24,20,.38),0 2px 10px rgba(24,24,20,.05);
+  --dg-glass-blur:blur(16px) saturate(135%);
+  --dg-motion:cubic-bezier(.22,1,.36,1);
+  --dg-topbar-h:56px;
+}
+html[data-theme="dark"] body[data-guide]{
+  --dg-canvas:#101113;
+  --dg-sidebar:rgba(18,19,22,.72);
+  --dg-well:rgba(38,39,43,.62);
+  --dg-hover:rgba(46,47,52,.68);
+  --dg-active:rgba(56,57,62,.82);
+  --dg-raised:rgba(30,31,35,.84);
+  --dg-raised-2:rgba(24,25,28,.80);
+  --dg-line-subtle:rgba(255,255,255,.065);
+  --dg-line-default:rgba(255,255,255,.115);
+  --dg-line-strong:rgba(255,255,255,.22);
+  --dg-shadow-card:0 34px 84px -38px rgba(0,0,0,.88),0 2px 12px rgba(0,0,0,.35);
+}
+html[data-theme] body[data-guide]{
+  background:
+    radial-gradient(1100px 520px at 12% -12%, color-mix(in srgb,var(--dg-ink-primary) 5%,transparent), transparent 65%),
+    radial-gradient(900px 520px at 96% 0%, color-mix(in srgb,var(--dg-red) 4%,transparent), transparent 62%),
+    var(--dg-canvas)!important;
+}
+html[data-theme] body[data-guide] #directorGuide{background:transparent!important}
+
+/* —— 侧栏：烟熏玻璃 + 低频运维折叠 —— */
+body[data-guide] #directorGuide .dg-sidebar{
+  background:var(--dg-sidebar);
+  backdrop-filter:var(--dg-glass-blur);-webkit-backdrop-filter:var(--dg-glass-blur);
+  border-right:1px solid var(--dg-line-default);
+  box-shadow:inset 1px 0 0 rgba(255,255,255,.22);
+}
+html[data-theme="dark"] body[data-guide] #directorGuide .dg-sidebar{box-shadow:inset 1px 0 0 rgba(255,255,255,.05)}
+body[data-guide] #directorGuide .dg-sb-head{padding:16px 12px 12px 16px}
+body[data-guide] #directorGuide .dg-brand-mark{border-radius:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 3px 10px -4px rgba(200,30,43,.5)}
+body[data-guide] #directorGuide .dg-sb-nav{gap:2px;padding:4px 8px 8px}
+body[data-guide] #directorGuide .dg-sb-nav-item{
+  height:34px;min-height:34px!important;border-radius:10px;font-size:13px;
+  transition:background .2s var(--dg-motion),color .2s var(--dg-motion),box-shadow .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-sb-nav-item.is-active{
+  background:var(--dg-raised);border-color:var(--dg-line-subtle);box-shadow:var(--dg-shadow-xs);font-weight:600;
+}
+body[data-guide] #directorGuide .dg-sb-divider{height:1px;margin:2px 14px 12px;background:var(--dg-line-subtle)}
+body[data-guide] #directorGuide .dg-sb-ops{display:block;margin:2px 0 0;padding:0}
+body[data-guide] #directorGuide .dg-sb-ops-head{
+  display:flex;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 9px;border-radius:10px;
+  list-style:none;cursor:pointer;user-select:none;font-size:12.5px;font-weight:550;color:var(--dg-ink-muted);
+  transition:background .2s var(--dg-motion),color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-sb-ops-head::-webkit-details-marker{display:none}
+body[data-guide] #directorGuide .dg-sb-ops-head:hover{background:var(--dg-hover);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-sb-ops-title{flex:1 1 auto;min-width:0;white-space:nowrap}
+body[data-guide] #directorGuide .dg-sb-ops-dot{
+  display:none;flex:none;width:5px;height:5px;border-radius:50%;background:var(--dg-red);
+}
+body[data-guide] #directorGuide .dg-sb-ops:has(.dg-sb-nav-badge.is-alert:not([hidden]),.dg-sb-nav-badge.is-solid-red:not([hidden])) .dg-sb-ops-dot{display:inline-block}
+body[data-guide] #directorGuide .dg-sb-ops-head::after{
+  content:"";flex:none;width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg);opacity:.65;transition:transform .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-sb-ops[open] .dg-sb-ops-head::after{transform:rotate(-135deg)}
+body[data-guide] #directorGuide .dg-sb-ops[open] .dg-sb-ops-list{display:flex;flex-direction:column;gap:2px;padding:2px 0 0}
+body[data-guide] #directorGuide .dg-sb-ops-list .dg-sb-nav-item{height:32px;min-height:32px!important;font-size:12.5px}
+
+body[data-guide] #directorGuide .dg-rundown{padding:0 8px 12px}
+body[data-guide] #directorGuide .dg-rundown-title{padding:2px 8px 8px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--dg-ink-subtle)}
+body[data-guide] #directorGuide .dg-rundown-row{
+  min-height:38px!important;gap:9px;padding:8px 10px;border-radius:10px;
+  transition:background .2s var(--dg-motion),color .2s var(--dg-motion),box-shadow .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-rundown-row[aria-current]{
+  background:var(--dg-raised);border-color:var(--dg-line-subtle);border-radius:10px;
+  box-shadow:var(--dg-shadow-xs);color:var(--dg-ink-primary);
+}
+body[data-guide] #directorGuide .dg-rundown-row[aria-current] .dg-cue-num{color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-rundown-row[aria-current] .dg-cue-num::before{
+  content:"";display:inline-block;width:5px;height:5px;margin-right:5px;border-radius:50%;background:var(--dg-red);vertical-align:middle;
+}
+body[data-guide] #directorGuide .dg-rundown-row.is-next .dg-cue-state{
+  background:var(--dg-raised);border-color:var(--dg-line-subtle);color:var(--dg-ink-muted);font-weight:500;
+}
+
+/* —— 顶栏：磨砂、去面包屑、收敛到状态 + 工具 + 主操作 —— */
+body[data-guide] #directorGuide .dg-head{
+  height:var(--dg-topbar-h);min-height:var(--dg-topbar-h);
+  padding:0 clamp(18px,2.2vw,30px);gap:12px;
+  background:color-mix(in srgb,var(--dg-canvas) 72%,transparent);
+  backdrop-filter:var(--dg-glass-blur);-webkit-backdrop-filter:var(--dg-glass-blur);
+  border-bottom:1px solid var(--dg-line-default);
+}
+body[data-guide] #directorGuide .dg-breadcrumb{display:none!important}
+body[data-guide] #directorGuide .dg-status{gap:10px}
+body[data-guide] #directorGuide #guideMode{
+  height:28px;padding:0 10px;border-style:solid;border-color:var(--dg-line-default);background:transparent;
+  color:var(--dg-ink-primary);font-size:12px;font-weight:550;transition:background .2s var(--dg-motion),border-color .2s var(--dg-motion),color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide #guideMode::before{width:5px;height:5px}
+body[data-guide] #directorGuide #guidePlan{
+  height:auto;padding:0;border:0;border-radius:0;background:transparent;
+  font:500 12px/1.5 var(--dg-sans);color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide #guideStage{font-size:12px;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide .dg-head button:not(.dg-icon-btn),
+body[data-guide] #directorGuide .dg-head .primary{
+  border-radius:10px;transition:background .2s var(--dg-motion),border-color .2s var(--dg-motion),color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-head #guideStageLink{
+  border-color:var(--dg-red-border);background:transparent;color:var(--dg-red-ink);border-radius:999px;padding:0 14px;
+}
+body[data-guide] #directorGuide .dg-head #guideStageLink:hover:not(:disabled){background:var(--dg-red-soft);border-color:var(--dg-red)}
+body[data-guide] #directorGuide .dg-head .dg-theme-btn,
+body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher{background:transparent;border-color:transparent!important}
+body[data-guide] #directorGuide .dg-head .dg-theme-btn:hover:not(:disabled),
+body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher:hover{background:var(--dg-hover)!important;border-color:var(--dg-line-subtle)!important}
+body[data-guide] #directorGuide .dg-head .dg-clock{color:var(--dg-ink-subtle)}
+body[data-guide] #directorGuide .dg-head #guideNext{
+  border-radius:12px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 8px 22px -12px rgba(15,15,15,.45);
+  transition:background .2s var(--dg-motion),transform .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide #guideHome,
+body[data-guide] #directorGuide #guideMinutes{border-radius:12px!important}
+
+/* —— 模式提示条：不做整块卡片，一条安静的状态线 —— */
+body[data-guide] #directorGuide .dg-mode-note{
+  padding:8px 0;margin:0 0 14px;min-height:34px;
+  border:0;border-bottom:1px solid var(--dg-line-subtle);border-radius:0;background:transparent;
+  transition:border-color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-mode-note:has(#guideStatus[data-tone="warn"]){
+  background:transparent;border-bottom:1px dashed var(--dg-red-border);color:var(--dg-red-ink);
+}
+body[data-guide] #directorGuide .dg-mode-note-dot{width:5px;height:5px;background:var(--dg-ink-muted);box-shadow:none}
+
+/* —— 主工作区：一张极简磨砂大面板，监看 + 台词共用一条网格线 —— */
+body[data-guide] #directorGuide .dg-canvas{
+  padding:20px clamp(20px,2.5vw,36px) 48px;
+}
+body[data-guide] #directorGuide .dg-card{
+  position:relative;isolation:isolate;overflow:visible;
+  padding:24px clamp(20px,2.1vw,30px) 20px;
+  border:1px solid var(--dg-line-default);border-radius:26px;
+  background:color-mix(in srgb,var(--dg-raised) 62%,transparent);
+  box-shadow:var(--dg-shadow-card);
+}
+body[data-guide] #directorGuide .dg-card::before{
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+  background:color-mix(in srgb,var(--dg-raised) 74%,transparent);
+  backdrop-filter:var(--dg-glass-blur);-webkit-backdrop-filter:var(--dg-glass-blur);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.62),inset 0 0 0 1px rgba(255,255,255,.16);
+}
+html[data-theme="dark"] body[data-guide] #directorGuide .dg-card::before{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px rgba(255,255,255,.04);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  body[data-guide] #directorGuide .dg-card{background:var(--dg-raised)}
+  body[data-guide] #directorGuide .dg-card::before{display:none}
+}
+
+/* 文档头 */
+body[data-guide] #directorGuide .dg-hero{gap:10px;margin:0 0 16px}
+body[data-guide] #directorGuide #guidePosition{
+  height:30px;min-height:30px!important;padding:0 11px;border-radius:10px;border-color:var(--dg-line-subtle);
+  background:transparent;color:var(--dg-ink-muted);font-size:12px;font-weight:500;
+  transition:background .2s var(--dg-motion),border-color .2s var(--dg-motion),color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide #guidePosition:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-subtle);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide #guideCueEdit,
+body[data-guide] #directorGuide #guideMore,
+body[data-guide] #directorGuide #guideEndLive{
+  height:30px;min-height:30px!important;border-radius:8px;
+  transition:background .2s var(--dg-motion),border-color .2s var(--dg-motion),color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide #guideCueEdit,
+body[data-guide] #directorGuide #guideMore{background:transparent;border-color:transparent;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide #guideCueEdit:hover:not(:disabled),
+body[data-guide] #directorGuide #guideMore:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-subtle);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide #guideEndLive{background:transparent;border-color:var(--dg-red-border);color:var(--dg-red-ink)}
+body[data-guide] #directorGuide .dg-title-row{position:relative;padding-bottom:12px}
+body[data-guide] #directorGuide .dg-title-row::after{
+  content:"";position:absolute;left:0;bottom:0;width:16px;height:2px;border-radius:1px;background:var(--dg-red);
+}
+body[data-guide] #directorGuide #guideTitle{font-size:32px;line-height:1.16;letter-spacing:-.03em}
+body[data-guide] #directorGuide #guideOwner{font-size:12.5px;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide #guideTiming{
+  padding:0;border:0;border-radius:0;background:transparent;font-size:12.5px;color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide #guideTiming.is-over{background:transparent;border:0;color:var(--dg-red-ink);padding:0}
+body[data-guide] #directorGuide .tl{gap:3px;margin:0 0 18px}
+body[data-guide] #directorGuide .tl-seg{border-radius:2px;transition:background .2s var(--dg-motion)}
+
+/* 监看 + 台词：共用一张面板，右侧台词卡收薄 */
+body[data-guide] #directorGuide .dg-main{gap:22px;margin:0 0 16px}
+body[data-guide] #directorGuide #guideSurface{
+  border-radius:18px;
+  box-shadow:var(--dg-shadow-stage),inset 0 1px 0 rgba(255,255,255,.10),inset 0 0 0 1px rgba(255,255,255,.08);
+}
+body[data-guide] #directorGuide .dg-stage-tally{
+  border:1px solid rgba(255,255,255,.12);border-radius:999px;background:rgba(10,11,14,.58);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);letter-spacing:.03em;
+}
+body[data-guide] #directorGuide #guideSurfaceTag{
+  border-radius:999px;border:1px solid rgba(255,255,255,.10);background:rgba(10,11,14,.58);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:rgba(239,239,236,.9);
+}
+body[data-guide] #directorGuide .dg-safe-frame i{border-color:rgba(255,255,255,.12)}
+body[data-guide] #directorGuide .dg-copy{
+  border:1px solid var(--dg-line-subtle);border-radius:18px;
+  background:color-mix(in srgb,var(--dg-well) 78%,transparent);
+  box-shadow:none;
+}
+body[data-guide] #directorGuide .dg-script-header{
+  min-height:44px;padding:10px 18px;border-bottom:1px solid var(--dg-line-subtle);background:transparent;
+}
+body[data-guide] #directorGuide #guideScriptTitle{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide #guideVoiceState:not(:empty){
+  border-color:var(--dg-line-subtle);background:transparent;color:var(--dg-ink-muted);font-size:12px;font-weight:500;
+}
+body[data-guide] #directorGuide #guideVoiceState:not(:empty)::before{width:5px;height:5px;background:var(--dg-ink-subtle)}
+body[data-guide] #directorGuide .dg-script-wrap{padding:18px 20px}
+body[data-guide] #directorGuide #guideScript{font-size:15px;line-height:1.9;color:var(--dg-ink-body)}
+body[data-guide] #directorGuide #guideScriptFade{background:linear-gradient(to bottom,transparent,var(--dg-raised-2) 76%)}
+body[data-guide] #directorGuide #guideScriptFade span{border-radius:999px;background:var(--dg-raised);box-shadow:var(--dg-shadow-xs)}
+body[data-guide] #directorGuide #guideCaption{padding:10px 18px 12px;border-top:1px solid var(--dg-line-subtle);font-size:13px;color:var(--dg-ink-muted)}
+
+/* 播控坞：一条安静的发丝线分隔，输出 / 字幕范围 / 录制 */
+body[data-guide] #directorGuide .dg-props{
+  gap:8px;padding:14px 0 2px;margin:0 0 12px;
+  border:0;border-top:1px solid var(--dg-line-subtle);border-radius:0;background:transparent;
+}
+body[data-guide] #directorGuide .dg-prop{
+  height:30px;min-height:30px!important;padding:0 11px;border-radius:999px;border-color:var(--dg-line-subtle);
+  background:transparent;color:var(--dg-ink-muted);font-size:12px;font-weight:500;
+  transition:background .2s var(--dg-motion),border-color .2s var(--dg-motion),color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide .dg-prop:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-subtle);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-prop.is-on{
+  background:var(--dg-raised);border-color:var(--dg-line-default);color:var(--dg-ink-primary);font-weight:550;box-shadow:var(--dg-shadow-xs);
+}
+body[data-guide] #directorGuide .dg-prop-dot{width:5px;height:5px;border:0;background:var(--dg-ink-subtle)}
+body[data-guide] #directorGuide .dg-prop.is-on .dg-prop-dot{background:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-prop.is-on.is-rec{background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF;box-shadow:none}
+body[data-guide] #directorGuide .dg-props-label{font-size:12px;color:var(--dg-ink-subtle)}
+body[data-guide] #directorGuide .dg-props .seg{height:30px;padding:2px;border:1px solid var(--dg-line-subtle);border-radius:999px;background:transparent}
+body[data-guide] #directorGuide .dg-props .seg-btn{min-height:24px!important;height:24px;border-radius:999px;padding:0 10px}
+
+/* 下一项 / 更多操作：从卡片降为一行安静信息 */
+body[data-guide] #directorGuide #guideFollowing{
+  display:flex;gap:8px;align-items:baseline;width:auto;margin:0 0 6px;padding:0;border:0;border-radius:0;background:transparent;min-width:0;
+}
+body[data-guide] #directorGuide #guideFollowing>span{
+  padding:0;border:0;border-radius:0;background:transparent;font-size:12px;font-weight:500;color:var(--dg-ink-subtle);
+}
+body[data-guide] #directorGuide #guideFollowing>span::after{content:"·";margin-left:6px;color:var(--dg-line-strong)}
+body[data-guide] #directorGuide #guideFollowing strong{font-size:12.5px;font-weight:550;color:var(--dg-ink-secondary)}
+body[data-guide] #directorGuide #guideDetails{
+  margin:0;padding:0;border:0;border-top:1px solid var(--dg-line-subtle);border-radius:0;background:transparent;
+}
+body[data-guide] #directorGuide #guideDetails summary{
+  min-height:44px;padding:12px 0;color:var(--dg-ink-muted);font-size:12.5px;font-weight:550;
+  transition:color .2s var(--dg-motion);
+}
+body[data-guide] #directorGuide #guideDetails summary:hover{color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide #guideDetails summary::before{width:5px;height:5px;transition:transform .2s var(--dg-motion)}
+body[data-guide] #directorGuide .dg-end-summary{
+  border:1px solid var(--dg-line-subtle);border-radius:18px;background:color-mix(in srgb,var(--dg-well) 72%,transparent);
+}
+body[data-guide] #directorGuide :is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog).guide-next-dialog,
+body[data-guide] #directorGuide #guideEditDialog.guide-next-dialog{
+  border-radius:26px;
+}
+body[data-guide] #directorGuide :is(#guideNextDialog,#guideInterruptDialog,#guideStageDialog,#guideAgendaDialog)::backdrop,
+body[data-guide] #directorGuide #guideEditDialog::backdrop{background:rgba(12,12,14,.38);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+
+/* —— 移动端：保留横向环节条与底部拇指主操作，卡片/间距收紧 —— */
+@media (max-width:899px){
+  body[data-guide] #directorGuide .dg-sidebar{
+    background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+    box-shadow:none!important;border-right:0!important;
+  }
+  body[data-guide] #directorGuide .dg-sb-ops{display:contents}
+  body[data-guide] #directorGuide .dg-sb-ops-head{display:none!important}
+  body[data-guide] #directorGuide .dg-sb-ops[open] .dg-sb-ops-list,
+  body[data-guide] #directorGuide .dg-sb-ops .dg-sb-ops-list{
+    display:flex!important;flex-direction:row!important;flex-wrap:nowrap;align-items:center;gap:4px;flex:0 0 auto;padding:0;
+  }
+  body[data-guide] #directorGuide .dg-sb-nav .dg-sb-ops-list .dg-sb-nav-item{
+    flex:0 0 auto;width:auto;height:44px;min-height:44px!important;padding:0 10px;gap:6px;
+    border:1px solid var(--dg-line-subtle);background:var(--dg-sidebar);white-space:nowrap;
+  }
+  body[data-guide] #directorGuide .dg-sb-nav .dg-sb-ops-list .dg-sb-nav-item.is-active{
+    background:var(--dg-raised);border-color:var(--dg-line-default);box-shadow:var(--dg-shadow-xs);
+  }
+  body[data-guide] #directorGuide .dg-head{
+    height:auto;min-height:48px;padding:4px 12px;
+    background:var(--dg-canvas);
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+    border-bottom:1px solid var(--dg-line-subtle);
+  }
+  body[data-guide] #directorGuide .dg-canvas{padding:12px 14px 108px}
+  body[data-guide] #directorGuide .dg-card{padding:16px 14px 14px;border-radius:22px}
+  body[data-guide] #directorGuide .dg-hero{gap:8px;margin-bottom:12px}
+  body[data-guide] #directorGuide .dg-title-row{padding-bottom:10px}
+  body[data-guide] #directorGuide #guideTitle{font-size:24px}
+  body[data-guide] #directorGuide .dg-main{margin:12px 0}
+  body[data-guide] #directorGuide .dg-copy{border-radius:16px}
+  body[data-guide] #directorGuide .dg-script-wrap{padding:12px 14px}
+  body[data-guide] #directorGuide .dg-props{padding:12px 0 0;gap:6px;margin-bottom:10px;border-top:1px solid var(--dg-line-subtle)}
+  body[data-guide] #directorGuide .dg-prop{height:38px;min-height:38px!important;padding:0 10px}
+  body[data-guide] #directorGuide .dg-props .seg{height:38px}
+  body[data-guide] #directorGuide .dg-props .seg-btn{height:32px;min-height:32px!important}
+  body[data-guide] #directorGuide .dg-mode-note{padding:8px 0;margin-bottom:12px}
+  body[data-guide] #directorGuide #guideFollowing{margin-bottom:4px}
+  body[data-guide] #directorGuide #guideDetails summary{min-height:44px;padding:12px 0}
+}
+@media (max-width:420px){
+  body[data-guide] #directorGuide .dg-canvas{padding:10px 12px 104px}
+  body[data-guide] #directorGuide .dg-card{padding:14px 12px 12px;border-radius:20px}
+  body[data-guide] #directorGuide .dg-head{padding:4px 10px}
+}
+/* 直播态必须保留红：模式灯与 ON AIR 标是现场唯一的危险/正在发生信号 */
+body[data-guide="live"] #directorGuide #guideMode{
+  background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF;
+  box-shadow:0 2px 10px -2px rgba(200,30,43,.42);
+}
+body[data-guide="live"] #directorGuide #guideMode::before{background:#FFFFFF;box-shadow:none}
+body[data-guide="live"] #directorGuide .dg-stage-tally{background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF}
+body[data-guide="live"] #directorGuide .dg-stage-tally::before{background:#FFFFFF;box-shadow:none}

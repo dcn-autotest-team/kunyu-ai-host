@@ -31,9 +31,11 @@
         '<nav class="dg-sb-nav" aria-label="工作区导航">'+
           '<button type="button" class="dg-sb-nav-item is-active" data-dg-nav="stage" aria-current="page"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>播控台</span></span></button>'+
           '<button type="button" class="dg-sb-nav-item" data-dg-nav="docs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8m-8 3h5"/></svg><span>资料和文档</span></span></button>'+
-          '<button type="button" class="dg-sb-nav-item" data-dg-nav="diag"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系统诊断</span></span><span class="dg-sb-nav-badge" id="dgNavDiagBadge" hidden></span></button>'+
-          '<button type="button" class="dg-sb-nav-item" data-dg-nav="logs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>事件日志</span></span><span class="dg-sb-nav-badge" id="dgNavLogBadge" hidden></span></button>'+
-          '<button type="button" class="dg-sb-nav-item" data-dg-nav="preflight"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>上线预检</span></span><span class="dg-sb-nav-badge" id="dgNavPfBadge" hidden></span></button>'+
+          '<details class="dg-sb-ops" id="dgSbOps"><summary class="dg-sb-ops-head"><span class="dg-sb-ops-title">运维与预检</span><span class="dg-sb-ops-dot" aria-hidden="true"></span></summary><div class="dg-sb-ops-list">'+
+            '<button type="button" class="dg-sb-nav-item" data-dg-nav="diag"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系统诊断</span></span><span class="dg-sb-nav-badge" id="dgNavDiagBadge" hidden></span></button>'+
+            '<button type="button" class="dg-sb-nav-item" data-dg-nav="logs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>事件日志</span></span><span class="dg-sb-nav-badge" id="dgNavLogBadge" hidden></span></button>'+
+            '<button type="button" class="dg-sb-nav-item" data-dg-nav="preflight"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>上线预检</span></span><span class="dg-sb-nav-badge" id="dgNavPfBadge" hidden></span></button>'+
+          '</div></details>'+
         '</nav>'+
         '<div class="dg-sb-divider"></div>'+
         '<aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>节目环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside>'+
@@ -4143,6 +4145,10 @@
   };
   $('dgSidebarToggle')?.addEventListener('click',()=>setSidebarCollapsed(true));
   $('dgExpandSb')?.addEventListener('click',()=>setSidebarCollapsed(false));
+  /* 低频运维组：桌面折叠，窄屏横向条保持可直达。 */
+  const opsGroup=$('dgSbOps'),opsMq=window.matchMedia?.('(max-width:899px)');
+  const syncOpsOpen=()=>{if(opsGroup&&opsMq)opsGroup.open=!!opsMq.matches;};
+  syncOpsOpen();opsMq?.addEventListener?.('change',syncOpsOpen);
   $('dgThemeBtn')?.addEventListener('click',()=>window.KunyuTheme?.toggle?.());
   desk.querySelectorAll('[data-dg-nav]').forEach(btn=>{
     btn.addEventListener('click',()=>{
