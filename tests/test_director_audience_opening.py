@@ -176,6 +176,24 @@ class TwoTab(unittest.IsolatedAsyncioTestCase):
         async with self.show.context.expect_page() as new:
             await self.show.click('#guideNext','开始会议')
         p=await new.value;await p.bring_to_front();await p.wait_for_load_state('domcontentloaded');return p
+    async def test_independent_connected_stage_starts_without_opening_window(self):
+        # #968: an already-online big screen (server reports connected=true)
+        # starts through server verification with no popup / focus steal.
+        original=self.show.state
+        def state():
+            s=original()
+            s['stage']['connected']=True
+            return s
+        self.show.state=state
+        await self.page.evaluate('KunyuRehearsal.freshState()')
+        before=len(self.show.context.pages)
+        await self.show.click('#guideNext','开始会议')
+        await asyncio.wait_for(self.show.opening.wait(),10)
+        self.assertEqual(self.show.writes,[('POST',START,'')])
+        self.assertEqual(len(self.show.context.pages),before)
+        self.show.allow_opening.set()
+        await expect(self.page.locator('#guideMode')).to_have_text('会议进行中',timeout=10000)
+
     async def test_start_when_stage_not_ready_opens_modal_and_does_not_auto_start(self):
         original = self.show.state
         ready = {'value': False}

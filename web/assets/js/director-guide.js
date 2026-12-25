@@ -1510,11 +1510,21 @@
   }
   // A long opening prewarm can outlive the receiver clock's freshness window.
   // Accept a fresh clock only for the exact same media objects and receiver.
+  function remoteStageHealthy(s){
+    return !!(s?.stage?.online&&s.stage.connected===true&&!s.stage.stale&&
+      ['index','index.html','/'].includes(s.stage.page)&&
+      validScreen(s)&&!directorSurfaceHint(s,true,false));
+  }
   async function reconfirmAudienceReceipt(intent){
     const deadline=performance.now()+Math.min(4000,Math.max(0,intent.until-performance.now()));
     while(audienceScope(intent)&&performance.now()<deadline){
       await KunyuRehearsal.freshState().catch(()=>{});
       if(!audienceScope(intent))break;
+      if(intent.remote){
+        if(remoteStageHealthy(KunyuRehearsal.state||{}))return true;
+        await window.KunyuAudienceOpening.wait(160);
+        continue;
+      }
       const r=window.KunyuAudienceOpening.read(intent.target,KunyuRehearsal.state||{});
       if(r.ok&&r.receiver===intent.receiver&&!!r.webrtc===!!intent.webrtc&&!!r.lowband===!!intent.lowband&&
          sameAudienceClock(intent.receipt,r.clock)){
@@ -1536,6 +1546,7 @@
   window.addEventListener('pagehide',()=>{const t=audienceIntent;if(t)releaseAudience(t,'本次开场已取消，请重新开始。');});
   function audienceReceipt(t,s){
     if(!audienceScope(t))return false;
+    if(t.remote)return remoteStageHealthy(s);
     const r=window.KunyuAudienceOpening.read(t.target,s);
     return r.ok&&t.receipt===r.clock&&t.receiver===r.receiver;
   }
@@ -1620,17 +1631,91 @@
       if(audio&&audio.paused&&typeof win.enableAudio==='function')win.enableAudio(true);
     }catch(_){/* cross-origin or still loading; read() reports the real state */}
   }
+  async function beginRemoteStage(st){
+    const duration=14000,t=audienceIntent={remote:true,target:null,id:rundownId,plan:cues,lease:st.leaseId,run:st.lease?.control_run,
+      until:performance.now()+duration,deadline:Date.now()+duration};
+    const timeout=()=>releaseAudience(t,audienceTimeoutMessage(t));
+    t.timer=setTimeout(timeout,duration);
+    void prewarmLine('opening',playable()[0]?.content);
+    busy=true;recovery='';pending='正在确认观众大屏状态…';sync();
+    try{
+      let lastRead=-Infinity;
+      while(audienceScope(t)){
+        if(performance.now()-lastRead>=950){
+          await KunyuRehearsal.freshState();lastRead=performance.now();if(!audienceScope(t))break;
+        }
+        const s=KunyuRehearsal.state||{};
+        const online=!!(s.stage?.online&&s.stage?.connected===true&&!s.stage?.stale&&['index','index.html','/'].includes(s.stage?.page));
+        if(!online)throw Error('观众大屏已离线，请先确认大屏页面在线后再开始。');
+        const surface=directorSurfaceHint(s,true,false);
+        if(!surface&&validScreen(s)&&(s.stage?.mode==='lowband'||directorFrameFresh(s)||s.stage?.connected)){
+          await capability();
+          if(!audienceScope(t))break;
+          if(!availability&&['stage_unready','no_frame_source'].includes(availabilityReason)){
+            t.last='正在等待服务器确认大屏画面与声音…';pending=t.last;sync();
+            await window.KunyuAudienceOpening.wait(700);continue;
+          }
+          if(!availability){
+            const why=({no_frame_source:'没有主持人画面，待机图不能开会。请恢复大屏连接。',
+              stage_unready:'节目播放通道还没就绪。请检查大屏画面和声音。',
+              first_cue:'请核对第一项的内容和物料。',
+              voice_restricted:'本场音色不能用于正式主持，请在主持设置中更换。',
+              voice_unverified:'开场服务还不能确认本场音色，请检查主持设置。',
+              voice_service_unavailable:TTS_UNAVAILABLE_COPY,
+              host_changed:'当前主持人或音色与节目单不同，请核对主持设置。',
+              plan_changed:'节目单已更新，请核对本场版本。',
+              meeting_changed:'可能已有会议在进行，请先核对当前会议。',
+              lease_changed:'编导权限已转交，请核对当前控制人。',
+              transport:'没有收到开场服务回复，请检查网络。',
+              deadline:'开场服务检查超时，请检查网络。'})[availabilityReason]||
+              '大屏或开场服务尚未确认。请核对大屏后重试。';
+            throw Error(why+' 本次未开会。');
+          }
+          if(!audienceReceipt(t,KunyuRehearsal.state||{}))
+            throw Error('大屏播放状态已变化，本次未开会。请检查大屏画面和声音。');
+          await start(t);return;
+        }
+        const entry=directorStageEntry(authority(),s,true,false);
+        const mediaAction=entry.prepare?'avatar_start':entry.reconnect?'avatar_reconnect':'';
+        if(mediaAction&&!t.mediaAction&&!surface&&window.KunyuDirectorMediaBusy?.()===false){
+          const valid=now=>window.KunyuDirectorMediaBusy?.()===false&&audienceScope(t)&&!directorSurfaceHint(now,true,false)&&
+            now.stage?.output_local_muted!==true&&!!(mediaAction==='avatar_start'?directorStageEntry(authority(),now,true,false).prepare:directorStageEntry(authority(),now,true,false).reconnect);
+          if(valid(s)){
+            t.mediaAction=mediaAction;
+            pending=mediaAction==='avatar_start'?'正在连接小泰…':'正在恢复大屏实时连接…';sync();
+            await checkedOutput(mediaAction,{},s,t.lease,valid);
+          }
+          if(!audienceScope(t))break;
+        }
+        t.last=surface?surface+'。请检查观众大屏和网络连接。':'正在等待观众大屏准备就绪…';
+        pending=t.last;sync();
+        await window.KunyuAudienceOpening.wait(260);
+      }
+      if(audienceIntent===t){
+        if(performance.now()>=t.until||Date.now()>=t.deadline)timeout();
+        else throw Error('节目单、控制权或开场条件已变，本次未开会。请核对后重试。');
+      }
+    }catch(e){releaseAudience(t,e.message||'未收到大屏回应，本次未开会。');}
+  }
   async function beginAudience(event){
     if(busy||!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||active!=='audienceStart'||openGuard)return;
     const hadWindow=!!stageWindow;
     if(stageWindow?.closed)stageWindow=null;
-    if(hadWindow&&!stageWindow){sync();openStageDialog();return;}
     const live=KunyuRehearsal.state||{};
+    const serverStageOnline=!!(live.stage?.online&&!live.stage?.stale&&
+      ['index','index.html','/'].includes(live.stage?.page));
+    // An independent big screen proves it is really connected (WS attached):
+    // only then skip the window/popup and drive it remotely. A stage that only
+    // reports `online` keeps the legacy adopt/open-window path below.
+    const independentStage=serverStageOnline&&live.stage?.connected===true;
+    if(hadWindow&&!stageWindow&&!independentStage){sync();openStageDialog();return;}
     const existingStage=stageWindow||(window.KunyuAudienceOpening?.find?.(rundownId)||null);
     if(existingStage)stageWindow=existingStage;
-    const ready=!!existingStage||!!(live.stage?.online&&!live.stage?.stale&&
-      ['index','index.html','/'].includes(live.stage?.page));
-    if(!ready){sync();openStageDialog();return;}
+    if(!existingStage&&!serverStageOnline){sync();openStageDialog();return;}
+    // When an audience stage is already online independently (another monitor,
+    // projection PC, or separately opened homepage tab), start directly via
+    // server verification without opening a duplicate window or stealing focus.
+    if(!existingStage&&independentStage)return beginRemoteStage(authority());
     let target;
     try{target=window.KunyuAudienceOpening.take($('rbStageOpen').href,rundownId,existingStage||null);}
     catch(e){audienceRetry=cues;recovery=e.message;sync();return;}
@@ -3046,7 +3131,7 @@
       if(!matchesOpening(report,posted))throw Error('尚未确认开场。');
       try{if(rundownId)window.KunyuMeetingSession?.markStarted?.(localStorage,rundownId);}catch(_){/* 隐私模式 */}
       clearTimeout(openingSettleTimer);openingSettleTimer=0;openingSettleSince=0;
-      opened=report;if(intent)heldAudience=intent.target;
+      opened=report;if(intent&&intent.target)heldAudience=intent.target;
       if(intent&&audienceIntent!==intent)return;
       // The current cue can arrive one read after an acknowledged opening.
       // This one-time focus request is only for this tab's accepted action.
