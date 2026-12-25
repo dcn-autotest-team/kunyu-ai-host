@@ -1667,6 +1667,25 @@
       if(tries>25)clearInterval(timer);
     },150);
   }
+  // The start click is a trusted gesture for the console; use it to resume a
+  // paused stage #audio as well. Reloaded/reconnected stage pages can otherwise
+  // sit paused on the browser autoplay policy until the operator clicks that
+  // tab, and the pre-opening receipt would keep rejecting every retry.
+  function tryResumeStageAudio(target){
+    const win=target?.win;
+    if(!win||win.closed)return;
+    try{
+      const doc=win.document;
+      const audio=doc?.getElementById('audio');
+      const who=win.__kunyuViewerAudio||{};
+      const localIssue=who.avatarOwnerMuted||who.localMuted||
+        (who.owner===false&&!who.override)||
+        (audio&&(audio.muted||!(audio.volume>0)));
+      if(localIssue&&typeof win.enableAudio==='function'){win.enableAudio(true);return;}
+      if(typeof win.kunyuResumeStageAudio==='function'){win.kunyuResumeStageAudio();return;}
+      if(audio&&audio.paused&&typeof win.enableAudio==='function')win.enableAudio(true);
+    }catch(_){/* cross-origin or still loading; read() reports the real state */}
+  }
   async function beginAudience(event){
     if(busy||!event.isTrusted||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||active!=='audienceStart'||openGuard)return;
     const hadWindow=!!stageWindow;
@@ -1684,6 +1703,7 @@
       until:performance.now()+duration,deadline:Date.now()+duration};
     const timeout=()=>releaseAudience(t,audienceTimeoutMessage(t));
     t.timer=setTimeout(timeout,duration);
+    tryResumeStageAudio(target);
     void prewarmLine('opening',playable()[0]?.content);
     // Bring an already-open background stage tab to front inside this click's
     // user gesture before the first await; the foreground proof then applies.
@@ -1781,6 +1801,11 @@
             await checkedOutput(mediaAction,{},s,t.lease,valid);
           }
           if(!audienceScope(t))break;
+        }
+        if(!r.ok&&/大屏声音尚未播放/.test(r.reason||'')&&
+           (!t.audioRetryAt||performance.now()-t.audioRetryAt>=1200)){
+          t.audioRetryAt=performance.now();
+          tryResumeStageAudio(target);
         }
         t.last=r.reason||(surface?surface+'。请检查观众大屏和网络连接。':
           '还没有本场主持人画面的确认回执，请检查观众大屏。');pending=t.last;sync();

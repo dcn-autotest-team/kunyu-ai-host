@@ -3504,6 +3504,33 @@ function showAudioHint() {
     renderAudioPrompt();
 }
 
+// A reload or a media reconnect can leave #audio paused on a page that already
+// decoded sound (browser autoplay policy). Resume on the next real gesture and
+// expose the same check to the director console, whose start click runs before
+// the audience opening receipt is checked.
+function resumeStageAudio() {
+    const audio = document.getElementById('audio');
+    if (!audio || !audio.srcObject || !audio.paused || audio.ended) return false;
+    if (displayMode || window.KUNYU_DIRECTOR_MONITOR || programAudioMuted() || pageAudioMuted) return false;
+    if (holdVoiceForPausedPreview(audio)) return false;
+    if (!viewerAudioOwner && !viewerAudioOverride) return false;
+    if (audio.muted || !(audio.volume > 0)) return false;
+    const source = audio.srcObject;
+    audio.play().then(() => {
+        if (audio.srcObject === source) hideAudioHint();
+    }).catch(() => {
+        if (audio.srcObject === source) showAudioHint();
+    });
+    return true;
+}
+window.kunyuResumeStageAudio = resumeStageAudio;
+window.kunyuReconnectStageMedia = function () { return start(); };
+window.addEventListener('pointerdown', () => { resumeStageAudio(); }, true);
+window.addEventListener('keydown', () => { resumeStageAudio(); }, true);
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) resumeStageAudio();
+});
+
 function hideAudioHint() {
     audioNeedsGesture = false;
     renderAudioPrompt();

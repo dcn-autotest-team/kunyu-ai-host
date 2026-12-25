@@ -50,6 +50,22 @@ class ConsoleMirrorStatic(unittest.TestCase):
         src = (ROOT / "web/assets/js/director-audience-opening.js").read_text(encoding="utf-8")
         self.assertIn("removeItem('kunyu_viewer_id_v1')", src)
 
+    def test_preopening_reconnects_stage_media_in_place_and_resumes_audio(self):
+        # Reloading the stage tab drops autoplay activation and leaves #audio
+        # paused; the next start click reports “大屏声音尚未播放”. Reconnect
+        # media in place and let the console start gesture resume stage audio.
+        opening = (ROOT / "web/assets/js/director-audience-opening.js").read_text(encoding="utf-8")
+        guide = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
+        index = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        self.assertIn("win.kunyuReconnectStageMedia||win.start", opening)
+        self.assertIn("reconnect.call(win)", opening)
+        self.assertIn("function tryResumeStageAudio(target)", guide)
+        self.assertIn("tryResumeStageAudio(target)", guide)
+        self.assertIn("window.kunyuResumeStageAudio = resumeStageAudio", index)
+        self.assertIn("window.kunyuReconnectStageMedia = function () { return start(); }", index)
+        self.assertIn("window.addEventListener('pointerdown', () => { resumeStageAudio(); }, true)", index)
+        self.assertIn("window.addEventListener('keydown', () => { resumeStageAudio(); }, true)", index)
+
     def test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag(self):
         src = (ROOT / "server/rtc_manager.py").read_text(encoding="utf-8")
         self.assertIn('viewer = self._viewer_roles.get(pc) == "viewer"', src)

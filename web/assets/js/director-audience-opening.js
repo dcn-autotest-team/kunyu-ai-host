@@ -167,17 +167,33 @@
         return reject('大屏画面通道未确认：既没有低带宽新鲜帧/音频，也没有实时回执。请检查大屏画面和声音。');
       if(r.sessionid&&avatar.sessionid&&r.sessionid!==avatar.sessionid){
         // The stage page is still attached to a previous programme session (for
-        // example after a meeting ended/restarted). Reload the existing stage
-        // window once so it reconnects to the current avatar session instead of
-        // leaving the operator stuck on "请稍候…" until the 14s opening timeout.
-        if(!s.meeting?.running&&!target.sessionReloaded){
-          target.sessionReloaded=true;
-          try{
-            target.reloading=doc;target.document=null;target.clock=null;target.preMeeting=null;
-            target.lowbandClock=null;target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
-            win.location.reload();
-            return {reason:'大屏仍连接上一场节目，正在刷新大屏并重连…',background};
-          }catch(_){/* cross-origin or closed; report below */}
+        // example after a meeting ended/restarted). Reconnect its media in
+        // place first: reloading the document drops the user's autoplay
+        // permission and leaves #audio paused on the new page, so the next
+        // 「开始会议」 fails with “大屏声音尚未播放”.
+        if(!s.meeting?.running){
+          const now=Date.now();
+          if(!target.sessionSyncAt||now-target.sessionSyncAt>=1500){
+            const reconnect=win.kunyuReconnectStageMedia||win.start;
+            if(typeof reconnect==='function'){
+              try{
+                target.sessionSyncAt=now;target.clock=null;target.preMeeting=null;
+                target.lowbandClock=null;target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
+                reconnect.call(win);
+                return {reason:'大屏正在切换到本场节目会话…',background};
+              }catch(_){/* fall back to one reload below */}
+            }
+            if(typeof reconnect!=='function'&&!target.sessionReloaded){
+              target.sessionReloaded=true;
+              try{
+                target.reloading=doc;target.document=null;target.clock=null;target.preMeeting=null;
+                target.lowbandClock=null;target.waitingBackgroundAt=null;target.waitingBackgroundKey=null;
+                win.location.reload();
+                return {reason:'大屏仍连接上一场节目，正在刷新大屏并重连…',background};
+              }catch(_){/* cross-origin or closed; report below */}
+            }
+          }
+          return {reason:'大屏正在切换到本场节目会话…',background};
         }
         return reject('大屏已连接到别的节目会话，未开会。请刷新大屏。',true);
       }
