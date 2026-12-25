@@ -96,21 +96,16 @@
           '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">会议资料 · 检索 / 文档 / 屏幕资料</span></div><h1 class="doc-title">资料和文档</h1><p class="doc-meta">资料检索、屏幕文字与演示文稿（PPT / PDF）</p></div>'+
           '<div class="dg-docs-mount" id="dgDocsMount"></div>'+
         '</section>'+
-        '<section class="dg-page" id="dgDiagView" hidden aria-label="系统诊断">'+
-          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker tabular" id="dgDiagKicker">运行诊断 · 服务器指标每 5 秒刷新</span></div><h1 class="doc-title">系统诊断</h1><p class="doc-meta" id="dgDiagMeta">正在读取服务器与链路状态…</p></div>'+
+        '<section class="dg-page" id="dgDiagView" hidden aria-label="系统与算力诊断">'+
+          '<div class="dg-page-head dg-diag-head"><div class="dg-diag-head-copy"><div class="doc-kicker-row"><span class="doc-kicker tabular" id="dgDiagKicker">实时状态 · 硬件遥测</span></div><h1 class="doc-title">系统与算力诊断</h1><p class="doc-meta" id="dgDiagMeta">只看异常：正在读取链路与显存水位…</p></div><button type="button" class="btn dg-diag-refresh" id="dgDiagRefresh">刷新采样</button></div>'+
           '<div class="diag-kpi-strip" id="dgDiagKpis">'+
-            '<div class="kpi-card" data-dg-kpi="cpu"><div><div class="kpi-label">主机 CPU</div><div class="kpi-val tabular" id="dgKpiCpu">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="cpu" d="M2 20 L14 17 L26 19 L38 11 L50 14 L66 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="cpu" cx="66" cy="10" r="2.2" fill="currentColor"/></svg></div>'+
-            '<div class="kpi-card" data-dg-kpi="memory"><div><div class="kpi-label">系统内存</div><div class="kpi-val tabular" id="dgKpiMemory">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="memory" d="M2 16 L16 14 L30 14 L44 12 L56 13 L66 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="memory" cx="66" cy="11" r="2.2" fill="currentColor"/></svg></div>'+
-            '<div class="kpi-card" data-dg-kpi="disk" id="dgDiskKpi"><div><div class="kpi-label">系统磁盘</div><div class="kpi-val tabular" id="dgKpiDisk">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="disk" d="M2 20 L16 17 L30 14 L44 10 L56 7 L66 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="disk" cx="66" cy="4" r="2.2" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="cpu"><div><div class="kpi-label">主机 CPU</div><div class="kpi-val tabular" id="dgKpiCpu">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="cpu" d="M2 20 L14 17 L26 19 L38 11 L50 14 L66 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="cpu" cx="66" cy="10" r="2.1" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="memory"><div><div class="kpi-label">系统内存</div><div class="kpi-val tabular" id="dgKpiMemory">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="memory" d="M2 16 L16 14 L30 14 L44 12 L56 13 L66 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="memory" cx="66" cy="11" r="2.1" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="disk" id="dgDiskKpi"><div><div class="kpi-label">系统磁盘</div><div class="kpi-val tabular" id="dgKpiDisk">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="disk" d="M2 20 L16 17 L30 14 L44 10 L56 7 L66 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="disk" cx="66" cy="4" r="2.1" fill="currentColor"/></svg></div>'+
           '</div>'+
           '<div class="diag-grid"><div class="diag-side">'+
-            '<div><div class="sub-head"><span>服务链路</span><span class="tabular" id="dgSvcMeta"></span></div><div class="svc-list" id="dgSvcList"></div></div>'+
-            '<div class="host-bars"><div class="sub-head"><span>资源水位</span><span></span></div>'+
-              '<div class="hb-row"><span class="lbl">CPU</span><div class="bar-track"><div class="bar-fill" id="dgBarCpu"></div></div><span class="val tabular" id="dgValCpu">—</span></div>'+
-              '<div class="hb-row"><span class="lbl">内存</span><div class="bar-track"><div class="bar-fill is-muted" id="dgBarMem"></div></div><span class="val tabular" id="dgValMem">—</span></div>'+
-              '<div class="hb-row" id="dgDiskRow"><span class="lbl">磁盘</span><div class="bar-track"><div class="bar-fill" id="dgBarDisk"></div></div><span class="val tabular" id="dgValDisk">—</span></div>'+
-            '</div>'+
-          '</div><div class="npu-matrix-wrap"><div class="sub-head"><span>NPU 算力</span><span id="dgNpuMeta"></span></div><div class="npu-grid" id="dgNpuGrid"></div><div class="npu-detail" id="dgNpuDetail">等待设备读数…</div></div></div>'+
+            '<div><div class="sub-head"><span>服务链路</span><span class="tabular" id="dgSvcMeta">—</span></div><div class="svc-list" id="dgSvcList"></div></div>'+
+          '</div><div class="npu-matrix-wrap"><div class="sub-head"><span id="dgNpuTitle">NPU 算力</span><span id="dgNpuMeta"></span></div><div class="npu-grid" id="dgNpuGrid"></div><div class="npu-detail" id="dgNpuDetail">等待设备读数…</div></div></div>'+
           '<h3 class="diag-section-title">本机编导状态</h3>'+
           '<div class="kpis" id="dgLocalKpis">'+
             '<div class="kpi"><div class="kpi-label">舞台连接</div><div class="kpi-value" id="dgKpiStage">—</div><div class="kpi-sub" id="dgKpiStageSub">等待状态</div></div>'+
@@ -3611,14 +3606,6 @@
     dgSpark(elId==='dgKpiCpu'?'cpu':elId==='dgKpiMemory'?'memory':'disk',Number.isFinite(percent)?percent:null);
     return percent;
   }
-  function dgBar(kind,percent,warn,bad){
-    const map={cpu:['dgBarCpu','dgValCpu'],memory:['dgBarMem','dgValMem'],disk:['dgBarDisk','dgValDisk']};
-    const [barId,valId]=map[kind];const bar=$(barId),val=$(valId);
-    if(bar)bar.style.width=Math.max(0,Math.min(100,Number.isFinite(percent)?percent:0))+'%';
-    if(val)val.textContent=Number.isFinite(percent)?Math.round(percent)+'%':'—';
-    const row=bar?.closest('.hb-row');
-    if(row)row.classList.toggle('is-crit',Number.isFinite(percent)&&percent>=(bad||100));
-  }
   function dgNpuDetail(cards,idx){
     const box=$('dgNpuDetail');if(!box)return;
     const c=cards[idx];if(!c){box.textContent='等待设备读数…';return;}
@@ -3635,24 +3622,33 @@
       grid.append(dgEl('div','npu-empty',npu?.loading?'正在读取设备…':'暂无设备读数'));
       if(meta)meta.textContent='';dgNpuDetail([],0);return;
     }
-    if(dgDiagNpuSel===null||!cards.some(c=>c.id===dgDiagNpuSel))dgDiagNpuSel=cards[0].id;
-    const maxHbm=Math.max(...cards.map(c=>Number(c.hbm_percent)||0));
-    if(meta){meta.textContent=`${cards.length} 卡 · 最高显存 ${Math.round(maxHbm)}%`;meta.style.color=maxHbm>=85?'var(--dg-red-ink)':'';}
+    const hbmOf=c=>Number(c.hbm_percent)||0,tempOf=c=>Number(c.temp_c)||0;
+    const hbmAlert=cards.slice().sort((a,b)=>hbmOf(b)-hbmOf(a)).find(c=>hbmOf(c)>=85);
+    const hotAlert=cards.slice().sort((a,b)=>tempOf(b)-tempOf(a)).find(c=>tempOf(c)>=75);
+    if(dgDiagNpuSel===null||!cards.some(c=>c.id===dgDiagNpuSel))dgDiagNpuSel=(hbmAlert||hotAlert||cards[0]).id;
+    const maxHbm=Math.max(...cards.map(hbmOf));
+    const npuTitle=$('dgNpuTitle');if(npuTitle)npuTitle.textContent=`NPU 算力 · ${cards.length} 卡`;
+    if(meta){
+      if(hbmAlert){meta.textContent=`卡 ${hbmAlert.id} 显存告警`;meta.style.color='var(--dg-red-ink)';meta.style.fontWeight='600';}
+      else if(hotAlert){meta.textContent=`卡 ${hotAlert.id} 温度告警`;meta.style.color='var(--dg-red-ink)';meta.style.fontWeight='600';}
+      else{meta.textContent=`最高显存 ${Math.round(maxHbm)}%`;meta.style.color='';meta.style.fontWeight='';}
+    }
     cards.forEach((c,idx)=>{
-      const crit=(Number(c.hbm_percent)>=85)||(Number(c.temp_c)>=75)||(String(c.health||'').toUpperCase()!=='OK'&&c.health);
+      const hbm=hbmOf(c),temp=tempOf(c),health=String(c.health||'');
+      const crit=(hbm>=85)||(temp>=75)||(!!health&&health.toUpperCase()!=='OK');
       const tile=dgEl('button','npu-tile'+(crit?' is-crit':'')+(c.id===dgDiagNpuSel?' selected':''));
       tile.type='button';tile.dataset.dgNpu=c.id??idx;
       const top=dgEl('div','npu-top');
       const name=dgEl('span','npu-name',`卡 ${c.id??idx}`);
-      if(crit)name.append(' ',dgEl('span','npu-flag','热'));
+      if(crit)name.append(' ',dgEl('span','npu-flag',hbm>=85?'高显存':temp>=75?'过热':'异常'));
       top.append(name,dgEl('span','npu-temp',Number.isFinite(c.temp_c)?Math.round(c.temp_c)+'°C':'—'));
       const mk=(label,pct,cls)=>{
         const line=dgEl('div','npu-line');
         const track=dgEl('div','bar-track');const fill=dgEl('div','bar-fill'+(cls?' '+cls:''));fill.style.width=Math.max(0,Math.min(100,Number.isFinite(pct)?pct:0))+'%';track.append(fill);
         const val=dgEl('span','pct'+(cls?' '+cls:''),Number.isFinite(pct)?Math.round(pct)+'%':'—');
-        line.append(dgEl('span','',label),track,val);return line;
+        line.append(dgEl('span','npu-line-label',label),track,val);return line;
       };
-      tile.append(top,mk('显存',Number(c.hbm_percent),'pct-vram'),mk('算力',Number(c.aicore_percent)));
+      tile.append(top,mk('显存',Number(c.hbm_percent),'vram'),mk('算力',Number(c.aicore_percent),'compute'));
       tile.addEventListener('click',()=>{dgDiagNpuSel=c.id;grid.querySelectorAll('.npu-tile').forEach(t=>t.classList.toggle('selected',t===tile));dgNpuDetail(cards,cards.findIndex(x=>x.id===c.id));});
       grid.append(tile);
     });
@@ -3667,30 +3663,41 @@
     dgApplyKpi('dgKpiCpu',null,cpu,70,90);
     dgApplyKpi('dgKpiMemory',null,mem,80,92);
     dgApplyKpi('dgKpiDisk',null,disk,85,90);
-    dgBar('cpu',cpu,70,90);dgBar('memory',mem,80,92);dgBar('disk',disk,85,90);
     const links=Array.isArray(data?.links)?data.links:[];
+    const svcNames={app:'控制面',render:'舞台渲染',tts:'TTS 语音',asr:'ASR 转写',llm:'LLM 大模型'};
     const svc=$('dgSvcList');
     if(svc){
       svc.replaceChildren();
       if(!links.length){svc.append(dgEl('div','svc-row',data?'暂无探活结果':'监控数据不可用'));}
       else{
         links.forEach(l=>{
-          const row=dgEl('div','svc-row'+(l.status==='down'?' is-err':''));
+          const down=l.status==='down';
+          const row=dgEl('div','svc-row'+(down?' is-err':''));
           const name=dgEl('span','svc-name');
-          const dot=dgEl('span','svc-dot '+(l.status==='up'?'ok':l.status==='down'||l.status==='degraded'?'err':'idle'));
-          name.append(dot,dgEl('span','',l.name||'—'));
-          const states={up:'在线',down:'离线',degraded:'降级'};
-          const status=dgEl('span','svc-status',(states[l.status]||'未知')+(Number.isFinite(l.latency_ms)?' · '+Math.round(l.latency_ms)+' ms':''));
+          const dot=dgEl('span','svc-dot '+(l.status==='up'?'ok':down?'err':'idle'));
+          name.append(dot,dgEl('span','',svcNames[l.key]||l.name||'—'));
+          const states={up:'在线',down:'未连接',degraded:'待命'};
+          const status=dgEl('span','svc-status',states[l.status]||'待命');
+          const tip=[l.hint,l.name,l.detail,Number.isFinite(l.latency_ms)?Math.round(l.latency_ms)+' ms':''].filter(Boolean).join(' · ');
+          if(tip)row.title=tip;
           row.append(name,status);svc.append(row);
         });
       }
     }
     const up=links.filter(l=>l.status==='up').length;
-    const svcMeta=$('dgSvcMeta');if(svcMeta)svcMeta.textContent=links.length?`${up}/${links.length} 在线`:(error?'不可用':'');
+    const down=links.filter(l=>l.status==='down').length;
+    const rest=links.length-up-down;
+    const svcMeta=$('dgSvcMeta');
+    if(svcMeta){
+      svcMeta.textContent=links.length?[up?`${up} 在线`:'',rest?`${rest} 待命`:'',down?`${down} 未连`:''].filter(Boolean).join(' · '):(error?'不可用':'—');
+    }
     const npu=server.npu;dgRenderNpu(npu);
+    const cards=Array.isArray(npu?.cards)?npu.cards:[];
     const diagMeta=$('dgDiagMeta');
     if(diagMeta)diagMeta.textContent=(error||!data)?'监控数据不可用，稍后自动重试。':
-      `最近更新 ${dgClockText(Date.now())}${server.hostname?' · '+server.hostname:''}`;
+      `只看异常：${links.length} 条链路与 ${cards.length} 张卡的显存水位。`;
+    const refreshBtn=$('dgDiagRefresh');
+    if(refreshBtn&&!error&&data)refreshBtn.title=`最近更新 ${dgClockText(Date.now())}${server.hostname?' · '+server.hostname:''}`;
     dgDiagBadgeFromMetrics(data);
     const speechBody=$('dgSpeechBody'),speechMeta=$('dgSpeechMeta');
     if(speechBody){
@@ -3765,12 +3772,13 @@
       });
     }
   }
-  async function dgLoadMetrics(){
+  async function dgLoadMetrics(force){
     if(dgDiagBusy)return;
     dgDiagBusy=true;
-    try{const data=await dgRead('./api/admin/metrics');dgRenderMetrics(data,false);}
+    const btn=$('dgDiagRefresh');if(btn)btn.disabled=true;
+    try{const data=await dgRead(force?'./api/admin/metrics?refresh=1':'./api/admin/metrics');dgRenderMetrics(data,false);}
     catch(_){dgRenderMetrics(null,true);}
-    finally{dgDiagBusy=false;}
+    finally{dgDiagBusy=false;if(btn)btn.disabled=false;}
   }
   async function dgLoadMinutes(){
     const meta=$('dgMinutesMeta'),body=$('dgMinutesBody');if(!body)return;
@@ -4007,6 +4015,7 @@
   function dgInitDiagEvents(){
     const scope=$('dgDiagView');
     if(scope){
+      $('dgDiagRefresh')?.addEventListener('click',()=>dgLoadMetrics(true));
       $('dgTokenSave')?.addEventListener('click',()=>{
         try{localStorage.setItem('kunyu_control_token_v1',($('dgTokenInput')?.value||'').trim())}catch(_){}
         try{sessionStorage.setItem('kunyu_show_actor_v1',($('dgActorName')?.value||'').trim())}catch(_){}

@@ -83,6 +83,8 @@ class Show:
         self.plan_saves=[]
         self.plan_saved=asyncio.Event()
         self.host_timing={}
+        self.metrics=None
+        self.metrics_calls=[]
 
     def state(self):
         active = self.live and not self.done
@@ -132,6 +134,12 @@ class Show:
             await route.fulfill(status=status, json={'code': 0 if status == 200 else status, 'data': data},
                                 headers=headers)
 
+        if key == 'api/admin/metrics':
+            self.metrics_calls.append(url.query or '')
+            return await reply(self.metrics or dict(
+                server=dict(hostname='kuntai', cpu=dict(percent=24), memory=dict(percent=58),
+                            disk=dict(percent=93), npu=dict(cards=[])),
+                links=[], meeting=dict(host=dict(last_text=''))))
         # Track speculative cache requests separately from meeting commands.
         if key == 'api/show/fixed-cache/line' and request.method == 'POST':
             self.warmed_lines.append(request.post_data_json)

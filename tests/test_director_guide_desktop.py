@@ -127,6 +127,75 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.close(show)
 
+    async def test_diag_page_matches_prototype_layout(self):
+        show = Show(owner='me', saved=False)
+        show.metrics = {
+            'server': {'hostname': 'kuntai', 'cpu': {'percent': 24}, 'memory': {'percent': 58},
+                       'disk': {'percent': 93},
+                       'npu': {'cards': [
+                           {'id': 0, 'name': '910B4-1', 'health': 'OK', 'temp_c': 42, 'hbm_percent': 28, 'aicore_percent': 0},
+                           {'id': 1, 'name': '910B4-1', 'health': 'OK', 'temp_c': 41, 'hbm_percent': 22, 'aicore_percent': 0},
+                           {'id': 2, 'name': '910B4-1', 'health': 'OK', 'temp_c': 44, 'hbm_percent': 34, 'aicore_percent': 18},
+                           {'id': 3, 'name': '910B4-1', 'health': 'OK', 'temp_c': 43, 'hbm_percent': 31, 'aicore_percent': 2},
+                           {'id': 4, 'name': '910B4-1', 'health': 'OK', 'temp_c': 58, 'hbm_percent': 88, 'aicore_percent': 46},
+                           {'id': 5, 'name': '910B4-1', 'health': 'OK', 'temp_c': 45, 'hbm_percent': 42, 'aicore_percent': 12},
+                           {'id': 6, 'name': '910B4-1', 'health': 'OK', 'temp_c': 40, 'hbm_percent': 19, 'aicore_percent': 0},
+                           {'id': 7, 'name': '910B4-1', 'health': 'OK', 'temp_c': 41, 'hbm_percent': 21, 'aicore_percent': 0},
+                       ]}},
+            'links': [
+                {'key': 'app', 'name': '应用服务', 'status': 'up', 'latency_ms': 14},
+                {'key': 'render', 'name': '数字人渲染', 'status': 'up', 'latency_ms': 5},
+                {'key': 'tts', 'name': 'TTS 语音合成', 'status': 'up', 'latency_ms': 6},
+                {'key': 'asr', 'name': 'ASR 语音识别', 'status': 'degraded', 'latency_ms': 5},
+                {'key': 'llm', 'name': 'LLM 大模型', 'status': 'down', 'latency_ms': None},
+            ],
+            'meeting': {'host': {'last_text': ''}},
+        }
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            await page.locator('[data-dg-nav="diag"]').click()
+            diag = page.locator('#dgDiagView')
+            await expect(diag.locator('.doc-title')).to_have_text('系统与算力诊断')
+            await expect(page.locator('#dgDiagKicker')).to_have_text('实时状态 · 硬件遥测')
+            await expect(page.locator('#dgDiagMeta')).to_have_text('只看异常：5 条链路与 8 张卡的显存水位。')
+            await expect(page.locator('#dgDiagRefresh')).to_be_visible()
+            await expect(page.locator('#dgSvcMeta')).to_have_text('3 在线 · 1 待命 · 1 未连')
+            await expect(page.locator('#dgSvcList')).to_contain_text('控制面')
+            await expect(page.locator('#dgSvcList')).to_contain_text('未连接')
+            await expect(page.locator('#dgNpuTitle')).to_have_text('NPU 算力 · 8 卡')
+            await expect(page.locator('#dgNpuMeta')).to_have_text('卡 4 显存告警')
+            self.assertEqual(await page.locator('#directorGuide .host-bars').count(), 0)
+            layout = await page.evaluate("""() => {
+              const tile=document.querySelector('.npu-tile');
+              const line=tile.querySelector('.npu-line');
+              const track=line.querySelector('.bar-track');
+              const top=tile.querySelector('.npu-top');
+              const ts=getComputedStyle(tile);
+              return {tileW:tile.getBoundingClientRect().width,
+                      lineW:line.getBoundingClientRect().width,
+                      trackW:track.getBoundingClientRect().width,
+                      align:ts.alignItems, justify:ts.justifyContent,
+                      topJustify:getComputedStyle(top).justifyContent,
+                      cols:getComputedStyle(document.querySelector('#dgNpuGrid')).gridTemplateColumns.split(' ').length};
+            }""")
+            self.assertEqual(layout['cols'], 4, layout)
+            self.assertEqual(layout['align'], 'stretch', layout)
+            self.assertEqual(layout['topJustify'], 'space-between', layout)
+            self.assertLess(layout['tileW'], layout['lineW'] + 40, layout)
+            self.assertGreater(layout['trackW'], 24, layout)
+            tile4 = page.locator('.npu-tile[data-dg-npu="4"]')
+            await expect(tile4.locator('.npu-flag')).to_have_text('高显存')
+            await expect(tile4).to_have_class(re.compile(r'\bis-crit\b'))
+            before = len(show.metrics_calls)
+            await page.locator('#dgDiagRefresh').click()
+            for _ in range(20):
+                if len(show.metrics_calls) > before:
+                    break
+                await asyncio.sleep(0.1)
+            self.assertGreater(len(show.metrics_calls), before)
+            self.assertIn('refresh=1', show.metrics_calls[-1])
+        finally:
+            await self.close(show)
 
 if __name__ == '__main__':
     unittest.main()
