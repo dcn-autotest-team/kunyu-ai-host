@@ -2572,3 +2572,83 @@ body[data-guide] #directorGuide #guideSurface[data-graphic-deck="1"] #guideSurfa
 body[data-guide]:not([data-guide="live"]) #directorGuide #guideSurface :is(#guideMirrorCaption,#guideLiveAudio){
   display:none!important;
 }
+
+
+/* ==========================================================================
+   2026-12-26 资料和文档页极简收口：仅保留 上传 / 管理 / 查看 / 编辑 / 删除
+   （仅在 #dgDocsView 内隐藏检索、文字资料、重复播出条与空环节，不删 DOM）
+   ========================================================================== */
+body[data-guide] #directorGuide #dgDocsMount .kb-search,
+body[data-guide] #directorGuide #dgDocsMount .material-text.text-card,
+body[data-guide] #directorGuide #dgDocsMount #editorHome > .deck-card,
+body[data-guide] #directorGuide #dgDocsMount #editorHome > :is(#apply,#applyHint,.draft-actions),
+body[data-guide] #directorGuide #dgDocsMount .doc-group:not(:has(.deck-file)){
+  display:none!important;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .doc-summary{
+  margin-bottom:4px!important;padding:0!important;border:0!important;background:transparent!important;
+  font-size:12px;color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add{
+  margin-top:0!important;padding:12px 14px!important;
+  border:1px solid var(--dg-line-default)!important;border-radius:16px!important;
+  background:var(--dg-card-bg);box-shadow:var(--dg-shadow-xs);
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-side{
+  display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-edit{
+  height:28px;min-height:28px!important;padding:0 10px;font-size:12px;
+  border:1px solid var(--dg-line-default);border-radius:8px;
+  background:var(--dg-raised);color:var(--dg-ink-primary);cursor:pointer;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-edit:hover{
+  background:var(--dg-hover);border-color:var(--dg-line-strong);
+}
+
+/* 极简磨砂文档编辑弹窗 */
+dialog.dg-deck-edit-dialog{
+  width:min(420px,calc(100vw - 32px));
+  padding:22px 24px 20px;
+  border:1px solid rgba(15,15,15,.08);
+  border-radius:24px;
+  background:rgba(250,250,248,.90);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),0 28px 64px -22px rgba(15,15,15,.28);
+  color:#18181B;font-family:var(--dg-sans,system-ui,sans-serif);
+}
+dialog.dg-deck-edit-dialog::backdrop{background:rgba(12,13,16,.28);backdrop-filter:blur(3px)}
+html[data-theme="dark"] dialog.dg-deck-edit-dialog{
+  border-color:rgba(255,255,255,.10);
+  background:rgba(22,25,32,.90);color:#F4F4F5;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 32px 72px -24px rgba(0,0,0,.85);
+}
+dialog.dg-deck-edit-dialog h3{
+  margin:0 0 16px;font-size:16px;font-weight:650;position:relative;
+}
+dialog.dg-deck-edit-dialog h3::after{
+  content:"";position:absolute;left:0;bottom:-6px;width:16px;height:2px;border-radius:1px;background:#D7001B;
+}
+.dg-deck-edit-form{display:flex;flex-direction:column;gap:12px}
+.dg-deck-edit-form label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:#52525B}
+html[data-theme="dark"] .dg-deck-edit-form label{color:#A1A1AA}
+.dg-deck-edit-form :is(input,select){
+  height:36px;padding:0 11px;border-radius:10px;border:1px solid rgba(15,15,15,.14);
+  background:rgba(255,255,255,.85);color:#18181B;font-size:13.5px;outline:none;
+}
+html[data-theme="dark"] .dg-deck-edit-form :is(input,select){
+  border-color:rgba(255,255,255,.14);background:rgba(12,14,18,.65);color:#F4F4F5;
+}
+.dg-deck-edit-msg{margin:0;min-height:16px;font-size:12px;color:#D7001B}
+.dg-deck-edit-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+.dg-deck-edit-actions button{
+  height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(15,15,15,.14);
+  background:transparent;color:inherit;font-size:13px;cursor:pointer;
+}
+.dg-deck-edit-actions button.is-primary{
+  background:#18181B;color:#FFFFFF;border-color:#18181B;font-weight:600;
+}
+html[data-theme="dark"] .dg-deck-edit-actions button.is-primary{
+  background:#F4F4F5;color:#111318;border-color:#F4F4F5;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-thumb{background:var(--dg-well)!important;border:1px solid var(--dg-line-subtle)!important}

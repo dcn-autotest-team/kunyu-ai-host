@@ -452,4 +452,36 @@ def setup_deck_routes(app, authorized, root=None, deck_in_use=None,
     app.router.add_get("/api/show/decks",decks_list)
     app.router.add_get("/api/show/decks/{deck}/{page}.jpg",image)
     # 删除按 id；DELETE /api/show/decks（无 id）仍 405。
+    async def update(req):
+        if not authorized(req):
+            raise web.HTTPUnauthorized()
+        deck = req.match_info["deck"]
+        if not DECK_ID.fullmatch(deck):
+            return web.json_response({"code":"not_found","message":"找不到这份演示文稿。"},status=404)
+        try:
+            payload = await req.json()
+        except Exception:
+            return web.json_response({"code":"bad_request","message":"请求格式不正确。"},status=400)
+        raw_title = str(payload.get("title") or "").strip() if isinstance(payload, dict) else ""
+        title = " ".join(raw_title.split())[:120]
+        if not title:
+            return web.json_response({"code":"bad_request","message":"标题不能为空。"},status=400)
+        def _rename():
+            meta = root / deck / "meta.json"
+            if not meta.is_file():
+                return None
+            data = json.loads(meta.read_text(encoding="utf-8"))
+            data["title"] = title
+            tmp = meta.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, meta)
+            return _deck_entry(meta)
+        async with delete_lock:
+            entry = await _disk(_rename)
+        if entry is None:
+            return web.json_response({"code":"not_found","message":"找不到这份演示文稿，可能已被删除。"},status=404)
+        logger.info("[DECK] phase=update deck=%s title=%s", deck, title)
+        return web.json_response({"code":0,"deck":entry},headers={"Cache-Control":"no-store"})
+
+    app.router.add_patch("/api/show/decks/{deck}",update)
     app.router.add_delete("/api/show/decks/{deck}",delete)

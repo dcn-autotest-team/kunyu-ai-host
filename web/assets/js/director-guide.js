@@ -112,7 +112,7 @@
           '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
        '</details></div></div></div>'+
         '<section class="dg-page" id="dgDocsView" hidden aria-label="资料和文档">'+
-          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">会议资料 · 检索 / 文档 / 屏幕资料</span></div><h1 class="doc-title">资料和文档</h1><p class="doc-meta">资料检索、屏幕文字与演示文稿（PPT / PDF）</p></div>'+
+          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">文档管理 · 上传 / 查看 / 编辑 / 删除</span></div><h1 class="doc-title">资料和文档</h1><p class="doc-meta">管理本场演示文稿（PPT / PPTX / PDF），点击即可在右侧查看。</p></div>'+
           '<div class="dg-docs-mount" id="dgDocsMount"></div>'+
         '</section>'+
         '<section class="dg-page" id="dgDiagView" hidden aria-label="系统与算力诊断">'+

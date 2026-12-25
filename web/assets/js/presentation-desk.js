@@ -212,6 +212,76 @@
     }catch{report='网络连接中断，未能删除，请重试'}
     busy=false;renderList();renderEditor();
   }
+
+  let editDlg=null;
+  function editDeck(d){
+    if(busy||!d)return;
+    const owner=view,info=labels.get(d)||{},origTitle=String(d.title||'');
+    if(!editDlg){
+      editDlg=document.createElement('dialog');
+      editDlg.className='dg-deck-edit-dialog';
+      editDlg.setAttribute('aria-labelledby','dgDeckEditTitle');
+      document.body.append(editDlg);
+    }
+    editDlg.replaceChildren();
+    const h=el('h3','编辑文档');h.id='dgDeckEditTitle';
+    const form=el('form');form.method='dialog';form.className='dg-deck-edit-form';
+    const tLabel=el('label','标题');const tInput=el('input');tInput.type='text';tInput.maxLength=120;tInput.required=true;tInput.value=origTitle;tLabel.append(tInput);
+    const sLabel=el('label','讲者（可选）');const sInput=el('input');sInput.type='text';sInput.maxLength=80;sInput.value=String(d.speaker||'');sLabel.append(sInput);
+    const cLabel=el('label','归属环节');const cSel=el('select');
+    const cues=owner?.cues||[];
+    cSel.add(new Option('未关联环节',''));
+    for(const c of cues)cSel.add(new Option(c.title,c.id,false,c.id===d.cueId));
+    if(d.cueId&&!cues.some(c=>c.id===d.cueId))cSel.add(new Option(d.cueTitle||'其他环节',d.cueId,false,true));
+    cLabel.append(cSel);
+    const msg=el('p','');msg.className='dg-deck-edit-msg';msg.setAttribute('role','status');
+    const acts=el('div');acts.className='dg-deck-edit-actions';
+    const cancel=btn('取消',()=>editDlg.close());cancel.type='button';
+    const save=el('button','保存');save.type='submit';save.className='is-primary';
+    acts.append(cancel,save);
+    form.append(tLabel,sLabel,cLabel,msg,acts);
+    editDlg.append(h,form);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const nextTitle=tInput.value.trim().replace(/\s+/g,' ').slice(0,120);
+      if(!nextTitle){msg.textContent='标题不能为空';tInput.focus();return;}
+      save.disabled=cancel.disabled=true;msg.textContent='保存中…';
+      try{
+        if(!d.prepared&&nextTitle!==origTitle){
+          const token=(()=>{try{return localStorage.getItem('kunyu_control_token_v1')||''}catch{return ''}})();
+          const headers={'Content-Type':'application/json'};if(token)headers['X-Control-Token']=token;
+          const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),{method:'PATCH',headers,body:JSON.stringify({title:nextTitle})});
+          let body=null;try{body=await res.json()}catch{}
+          if(!res.ok)throw Error(String(body?.message||('保存失败（HTTP '+res.status+'）')));
+          d.title=body?.deck?.title||nextTitle;
+        }else if(d.prepared){
+          d.title=nextTitle;
+        }
+        d.speaker=sInput.value.trim();
+        const cueId=cSel.value;
+        if(cueId){
+          const Cue=cues.find(c=>c.id===cueId);
+          if(Cue){
+            d.cueId=Cue.id;d.cueTitle=Cue.title;
+            if(owner?.rundownId)d.rundownId=owner.rundownId;
+          }
+        }else{
+          d.cueId='';d.cueTitle='';
+        }
+        persist();
+        report='已更新《'+d.title+'》';
+        editDlg.close();
+        renderList();renderEditor();
+      }catch(err){
+        msg.textContent=err?.message||'保存失败，请重试';
+      }finally{
+        save.disabled=cancel.disabled=false;
+      }
+    };
+    editDlg.showModal();
+    tInput.focus();tInput.select();
+  }
+
   function relink(key, Cue){
     const d=decks.find(x=>itemKey(x)===key);
     if(!d||!Cue)return;
@@ -280,9 +350,11 @@
       sel.onchange=()=>{const Cue=view.cues.find(c=>c.id===sel.value);if(Cue)relink(itemKey(d),Cue)};
       side.append(sel);
     }
+    const edt=btn('编辑',()=>editDeck(d));edt.className='doc-edit';
+    edt.setAttribute('aria-label','编辑 '+info.title);
     const del=btn('删除',()=>deleteDeck(d));del.className='doc-delete';
     del.setAttribute('aria-label','删除 '+info.title);
-    side.append(del);
+    side.append(edt,del);
     row.append(side);
     return row;
   }
