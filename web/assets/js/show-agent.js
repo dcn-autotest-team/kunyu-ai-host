@@ -2724,7 +2724,12 @@
         }
     }
 
+    function markStageHere() {
+        try { localStorage.setItem('kunyu_stage_here_v1', String(Date.now())); } catch (e) { /* 隐私模式 */ }
+    }
+
     function tickStatus() {
+        markStageHere();
         installCaptionHook();
         ensureOverlays();
         if (st.monitorActive && !st.audioTap && !st.audioTapAttempted) ensureAudioTap();
@@ -2807,6 +2812,7 @@
     function markAccepted() {
         st.accepted = true;
         st.everConnected = true;
+        markStageHere();
         st.retry = 0;
         st.controlError = '';
         st.controlCloseCode = 0;

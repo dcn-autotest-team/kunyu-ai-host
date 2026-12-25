@@ -243,6 +243,30 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 1)
 
+    async def test_reloaded_console_resumes_paused_stage_audio_via_named_window(self):
+        # 编导台整页刷新后不再持有大屏 window 句柄；仍需通过具名窗口恢复被
+        # 浏览器暂停的大屏声音，否则后台回执会一直拒绝“下一步”。
+        await self.screen.locator("#audio").evaluate("a => a.pause()")
+        self.assertTrue(await self.screen.locator("#audio").evaluate("a => a.paused"))
+        await self.page.reload()
+        await self.page.wait_for_load_state("domcontentloaded")
+        for _ in range(40):
+            if await self.page.locator("#rbAcquire").is_visible():
+                await self.page.locator("#rbAcquire").click()
+                break
+            if await self.page.locator("#list [data-a=advance]").is_visible():
+                break
+            await self.page.wait_for_timeout(250)
+        if not await self.page.locator("#list [data-a=advance]").is_visible():
+            await self.page.locator("#guideDetailTitle").click()
+            await self.page.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
+        self.advance = self.page.locator("#list [data-a=advance]")
+        await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=15000)
+        await expect(self.advance).to_be_enabled(timeout=15000)
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+        self.assertFalse(await self.screen.locator("#audio").evaluate("a => a.paused"))
+
     async def test_stage_closed_then_reopened_from_console_advances(self):
         ctx = self.screen.context
         await self.screen.close()
@@ -276,6 +300,21 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         async with self.page.expect_response("**/api/show/rundown/advance") as pending:
             await self.advance.click()
         return (await pending.value).status
+
+    async def test_reloaded_stage_paused_audio_resumes_on_live_advance(self):
+        # 真实浏览器刷新大屏后会丢失自动播放授权，#audio 停在 paused；
+        # 后台回执必须失败，但用户点“下一步”应能用这次手势恢复声音并推进。
+        await self.screen.reload()
+        await self.hide_page(self.screen)
+        await self.wait_show(lambda s: (
+            s["stage"]["online"] and s["stage"].get("applied_revision") == s["revision"]
+            and s["avatar"]["conn"] == "connected"))
+        await self.wait_console_state()
+        await self.screen.locator("#audio").evaluate("a => a.pause()")
+        self.assertTrue(await self.screen.locator("#audio").evaluate("a => a.paused"))
+        self.assertEqual(await self.click_advance(), 200)
+        self.assertEqual(self.runner.brain.current, 1)
+        self.assertFalse(await self.screen.locator("#audio").evaluate("a => a.paused"))
 
     async def test_guest_and_host_cues_without_animation_frames(self):
         self.assertEqual(await self.click_advance(), 200)

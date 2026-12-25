@@ -74,6 +74,36 @@
       ['rundown_id','rundown'].every(k=>!url.searchParams.has(k)||url.searchParams.get(k)===plan)&&
       !url.searchParams.has('meeting_key')&&!url.searchParams.has('director_screen');
   }
+  let stageFindMissingUntil=0;
+  function stageHere(){
+    try{
+      const ts=Number(localStorage.getItem('kunyu_stage_here_v1')||0);
+      return Number.isFinite(ts)&&ts>0&&Date.now()-ts<180000;
+    }catch(_){return false}
+  }
+  // Locate an already-open stage window in this browser without navigating it.
+  // Only probes the named window while that page reports itself in this browser
+  // (another device's stage must not cause a blank popup on every advance).
+  function find(plan,name='kunyu-flow-stage'){
+    if(Date.now()<stageFindMissingUntil||!stageHere())return null;
+    let win;
+    try{win=window.open('',name);}catch(_){return null;}
+    if(!win||win===window)return null;
+    try{
+      if(win.closed)return null;
+      const href=String(win.location.href||'');
+      if(href==='about:blank'){
+        try{if(win.opener===window&&!win.document.body?.childElementCount)win.close();}catch(_){}
+        stageFindMissingUntil=Date.now()+60000;
+        return null;
+      }
+      const url=new URL(href);
+      if(url.origin!==location.origin||!url.pathname.endsWith('/index.html'))return null;
+      if(plan&&['rundown_id','rundown'].some(k=>url.searchParams.has(k)&&url.searchParams.get(k)!==plan))return null;
+      if(url.searchParams.has('meeting_key')||url.searchParams.has('director_screen'))return null;
+      return win;
+    }catch(_){return null;}
+  }
   function loadState(win){
     try{const v=win.__kunyuShowAgentLoad;return v&&typeof v==='object'?v:null;}catch(_){return null;}
   }
@@ -311,5 +341,5 @@
   }
   wireStageLink();
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wireStageLink,{once:true});
-  window.KunyuAudienceOpening={take,read,wait};
+  window.KunyuAudienceOpening={take,read,wait,find};
 })();

@@ -1587,6 +1587,27 @@
   // paused stage #audio as well. Reloaded/reconnected stage pages can otherwise
   // sit paused on the browser autoplay policy until the operator clicks that
   // tab, and the pre-opening receipt would keep rejecting every retry.
+  function liveStageWindow(){
+    try{if(stageWindow&&!stageWindow.closed)return stageWindow}catch(_){}
+    try{const w=heldAudience?.target?.win;if(w&&!w.closed)return w}catch(_){}
+    try{
+      const w=window.KunyuAudienceOpening?.find?.(rundownId);
+      if(w&&!w.closed){stageWindow=w;return w;}
+    }catch(_){}
+    return null;
+  }
+  function resumeLiveStageAudio(){
+    const win=liveStageWindow();
+    if(!win)return false;
+    tryResumeStageAudio({win});
+    return true;
+  }
+  function stageAudioPaused(win){
+    try{
+      const audio=win?.document?.getElementById('audio');
+      return !!audio&&!!audio.srcObject&&audio.paused&&!audio.ended;
+    }catch(_){return false}
+  }
   function tryResumeStageAudio(target){
     const win=target?.win;
     if(!win||win.closed)return;
@@ -3169,6 +3190,9 @@
     const next=pending.cue, btn=$('guideNextConfirm'), status=$('guideNextStatus'), dialog=$('guideNextDialog');
     const token=nextPrepToken;
     if(btn?.disabled||nextConfirmBusy)return;
+    // 用户点「确认并播报」是可信手势：先恢复被浏览器暂停/静音的大屏声音，
+    // 后台回执依赖它；恢复失败时给出可操作提示，不再白等 2 秒报“未确认画面”。
+    resumeLiveStageAudio();
     nextConfirmBusy=true;
     if(btn)btn.disabled=true;
     if(nextAiController){nextAiController.abort();nextAiController=null;}
@@ -3204,6 +3228,15 @@
         if(stale())return;
         if(contextStale()){abandon();return;}
         if(status)status.textContent='';
+      }
+      const liveWin=liveStageWindow();
+      if(liveWin){
+        try{resumeLiveStageAudio();}catch(_){}
+        await new Promise(resolve=>setTimeout(resolve,80));
+        if(stageAudioPaused(liveWin)&&!stale()&&!contextStale()){
+          if(status)status.textContent='大屏声音尚未播放：请到观众大屏点一下页面或「开启声音」后再试。';
+          return;
+        }
       }
       let fresh;
       try{fresh=await agendaBoard?.refresh?.();}catch(_){fresh=false;}
@@ -3243,6 +3276,11 @@
   const rememberPress=()=>({target:pressTarget(),screen:mounted,track:['deviceSound','deviceAudioResume'].includes(active)?devicePlayer()?.track:
     active==='deviceResume'?pausedPicture()?.track:null,audio:active==='deviceAudioResume'?devicePlayer()?.audio:null,opening:active==='start'?availability:null,
     cue:document.body.dataset.guide==='local'?currentCue():null});
+  document.addEventListener('click',event=>{
+    if(!event.isTrusted||!onAir())return;
+    const target=event.target?.closest?.('#guideNext,#guideNextConfirm,#list [data-a=advance]');
+    if(target)resumeLiveStageAudio();
+  },true);
   $('guideNext').addEventListener('pointerdown',event=>{
     if(event.isTrusted&&event.isPrimary&&event.button===0)pointerPress=rememberPress();
   });
@@ -3379,6 +3417,7 @@
     if(active==='board'){
       const view=agendaBoard?.guideView?.(),instance=KunyuRehearsal.state?.meeting?.instance_id;
       if(document.body.dataset.guide==='live'&&view?.action==='advance'&&view.next){
+        resumeLiveStageAudio();
         if(openNextPrep(view))return;
       }
       view?.run?.(()=>{
