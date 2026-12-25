@@ -3,6 +3,9 @@
   'use strict';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const validView=v=>Number.isFinite(v?.width)&&v.width>0&&Number.isFinite(v?.height)&&v.height>0;
+  function isStagePath(pathname){
+    return pathname==='/'||pathname.endsWith('/index.html');
+  }
   function samePlan(win,target,plan){
     try{return matches(win,target,plan)}catch(_){return false}
   }
@@ -12,7 +15,7 @@
   }
   function take(href,plan,existing=null,features='',name='kunyu-flow-stage'){
     const target=new URL(href,location.href);
-    if(target.origin!==location.origin||!target.pathname.endsWith('/index.html'))throw Error('大屏入口不正确，未开会。');
+    if(target.origin!==location.origin||!isStagePath(target.pathname))throw Error('大屏入口不正确，未开会。');
     let win=existing;
     if(win && !samePlan(win,target,plan)){
       // Never navigate a window that belongs to another plan; open a fresh
@@ -70,7 +73,7 @@
   }
   function matches(win,target,plan){
     const url=new URL(win.location.href);
-    return url.origin===target.origin&&url.pathname===target.pathname&&
+    return url.origin===target.origin&&isStagePath(url.pathname)&&isStagePath(target.pathname)&&
       ['rundown_id','rundown'].every(k=>!url.searchParams.has(k)||url.searchParams.get(k)===plan)&&
       !url.searchParams.has('meeting_key')&&!url.searchParams.has('director_screen');
   }
@@ -81,10 +84,28 @@
       return Number.isFinite(ts)&&ts>0&&Date.now()-ts<180000;
     }catch(_){return false}
   }
+  function isReusableStageWin(win,plan){
+    if(!win||win===window)return false;
+    try{
+      if(win.closed)return false;
+      const href=String(win.location.href||'');
+      if(!href||href==='about:blank')return false;
+      const url=new URL(href);
+      if(url.origin!==location.origin||!isStagePath(url.pathname))return false;
+      if(plan&&['rundown_id','rundown'].some(k=>url.searchParams.has(k)&&url.searchParams.get(k)!==plan))return false;
+      if(url.searchParams.has('meeting_key')||url.searchParams.has('director_screen'))return false;
+      return true;
+    }catch(_){return false;}
+  }
   // Locate an already-open stage window in this browser without navigating it.
-  // Only probes the named window while that page reports itself in this browser
-  // (another device's stage must not cause a blank popup on every advance).
+  // First reuse window.opener if the console was launched from the audience
+  // homepage (/ or /index.html), then probe the named window only while that
+  // page reports itself in this browser (another device's stage must not cause
+  // a blank popup on every advance).
   function find(plan,name='kunyu-flow-stage'){
+    try{
+      if(isReusableStageWin(window.opener,plan))return window.opener;
+    }catch(_){}
     if(Date.now()<stageFindMissingUntil||!stageHere())return null;
     let win;
     try{win=window.open('',name);}catch(_){return null;}
@@ -97,11 +118,7 @@
         stageFindMissingUntil=Date.now()+60000;
         return null;
       }
-      const url=new URL(href);
-      if(url.origin!==location.origin||!url.pathname.endsWith('/index.html'))return null;
-      if(plan&&['rundown_id','rundown'].some(k=>url.searchParams.has(k)&&url.searchParams.get(k)!==plan))return null;
-      if(url.searchParams.has('meeting_key')||url.searchParams.has('director_screen'))return null;
-      return win;
+      return isReusableStageWin(win,plan)?win:null;
     }catch(_){return null;}
   }
   function loadState(win){
