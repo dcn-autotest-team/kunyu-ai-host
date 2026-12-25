@@ -95,7 +95,7 @@ class KickoffPersistenceTest(unittest.TestCase):
         js = page("assets/js/kickoff-app.js")
         self.assertIn("runtimeSnapshot()", js)
         self.assertIn("restoredRuntime(cached.runtime", js)
-        self.assertIn("已恢复本场彩排状态", js)
+        self.assertIn("已恢复本场预览状态", js)
         snapshot = js.split("function runtimeSnapshot()", 1)[1].split("}", 1)[0]
         self.assertNotIn("approvedAnswer", snapshot)
         self.assertNotIn("stagedAnswer", snapshot)

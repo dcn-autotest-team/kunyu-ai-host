@@ -276,7 +276,10 @@ class ShareAssetManifestTests(unittest.TestCase):
     """白名单必须与 web/after-meeting.html 的实际 /assets 引用一致（防漂移）。"""
 
     def test_whitelist_matches_the_page_references(self):
-        refs = set(asset_refs((ROOT / "web" / "after-meeting.html").read_bytes()))
+        # 页面资源可带 ?v= 版本串（relay 按 urlsplit().path 匹配白名单）；
+        # 这里比对路径本身，避免版本号变化把白名单校验误报成红。
+        refs = {ref.split("?", 1)[0] for ref in
+                asset_refs((ROOT / "web" / "after-meeting.html").read_bytes())}
         self.assertEqual(refs, set(_SHARE_ASSET_PATHS))
         for ref in refs:
             with self.subTest(ref=ref):
