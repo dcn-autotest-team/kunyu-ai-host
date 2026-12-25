@@ -92,6 +92,19 @@
             '<button type="button" id="dgDockEnd" class="dg-dock-btn is-danger" hidden>结束会议</button>'+
           '</div>'+
         '</div>'+
+        '<div class="dg-graphic-bar" id="dgGraphicBar" role="group" aria-label="资料播出快捷控制">'+
+          '<div class="dg-graphic-info">'+
+            '<span class="dg-graphic-dot" id="dgGraphicDot" aria-hidden="true" hidden></span>'+
+            '<span class="dg-graphic-label" id="dgGraphicLabel">当前无资料上屏</span>'+
+            '<span class="dg-graphic-page tabular" id="dgGraphicPage" hidden></span>'+
+          '</div>'+
+          '<div class="dg-graphic-actions">'+
+            '<button type="button" id="dgGraphicPrev" class="dg-dock-btn" aria-label="资料上一页" hidden>上一页</button>'+
+            '<button type="button" id="dgGraphicNext" class="dg-dock-btn" aria-label="资料下一页" hidden>下一页</button>'+
+            '<button type="button" id="dgGraphicClear" class="dg-dock-btn" hidden>撤下</button>'+
+            '<button type="button" id="dgGraphicOpen" class="dg-dock-btn">推送资料…</button>'+
+          '</div>'+
+        '</div>'+
         '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
         '<details id="guideDetails"><summary id="guideDetailTitle">更多操作</summary><p id="guideFullTitle" hidden></p><p id="guideMaterial" hidden></p>'+
           '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
@@ -2718,6 +2731,7 @@
       show('dgDockEnd',showEndLive);
       dockEnd.disabled=busy||endingMeeting;
     }
+    dgSyncGraphicBar(s,st,mode);
     const opsDot=$('dgSbOpsDot');
     if(opsDot){
       const hasAlert=!!((!$('dgNavDiagBadge')?.hidden&&$('dgNavDiagBadge')?.textContent?.trim())||(!$('dgNavPfBadge')?.hidden&&$('dgNavPfBadge')?.textContent?.trim()));
@@ -2941,6 +2955,84 @@
   };
   $('dgDockInterrupt')?.addEventListener('click',()=>{$('guideInterrupt')?.click();});
   $('dgDockEnd')?.addEventListener('click',()=>{$('guideEndLive')?.click();});
+  let dgGraphicBusy=false;
+  function dgGraphicTitle(item){
+    const raw=String(item?.kind==='deck'?(item.title||item.text||'演示文稿'):(item?.title||item?.text||'屏幕资料')).trim();
+    const chars=Array.from(raw.replace(/\s+/g,' '));
+    return chars.length>24?chars.slice(0,24).join('')+'…':chars.join('');
+  }
+  function dgSyncGraphicBar(s,st,mode){
+    const bar=$('dgGraphicBar');
+    if(!bar)return;
+    show('dgGraphicBar',mode!=='ended');
+    if(mode==='ended')return;
+    const g=s?.graphic||{},prog=g.program,prev=g.preview;
+    const progIsGraphic=!!(prog&&(prog.kind==='material'||prog.kind==='deck'));
+    const prevIsGraphic=!!(!progIsGraphic&&prev&&(prev.kind==='material'||prev.kind==='deck'));
+    const foreign=progIsGraphic&&!!(rundownId&&prog.rundown_id&&prog.rundown_id!==rundownId);
+    const pages=progIsGraphic?(Number(prog.pages)||1):1;
+    const planned=progIsGraphic?(KunyuRehearsal?.plannedProgramPage?.()||Number(prog.page)||1):1;
+    const canWrite=!!(st?.writable&&!dgGraphicBusy&&!rundownProblem&&!rehearsalSafe());
+    show('dgGraphicDot',progIsGraphic);
+    if(progIsGraphic){
+      text('dgGraphicLabel',(prog.kind==='deck'?'文稿 · ':'资料 · ')+dgGraphicTitle(prog));
+      show('dgGraphicPage',pages>1);
+      if(pages>1)text('dgGraphicPage','第 '+planned+' / '+pages+' 页');
+      show('dgGraphicPrev',pages>1);
+      show('dgGraphicNext',pages>1);
+      show('dgGraphicClear',!foreign);
+      const prevBtn=$('dgGraphicPrev'),nextBtn=$('dgGraphicNext'),clearBtn=$('dgGraphicClear');
+      if(prevBtn)prevBtn.disabled=!canWrite||foreign||planned<=1;
+      if(nextBtn)nextBtn.disabled=!canWrite||foreign||planned>=pages;
+      if(clearBtn)clearBtn.disabled=!canWrite||foreign;
+      text('dgGraphicOpen','切换资料');
+    }else if(prevIsGraphic){
+      text('dgGraphicLabel','待播'+(prev.kind==='deck'?'文稿 · ':'资料 · ')+dgGraphicTitle(prev));
+      show('dgGraphicPage',false);
+      show('dgGraphicPrev',false);
+      show('dgGraphicNext',false);
+      show('dgGraphicClear',false);
+      text('dgGraphicOpen','去上屏…');
+    }else{
+      text('dgGraphicLabel','当前无资料上屏');
+      show('dgGraphicPage',false);
+      show('dgGraphicPrev',false);
+      show('dgGraphicNext',false);
+      show('dgGraphicClear',false);
+      text('dgGraphicOpen','推送资料…');
+    }
+  }
+  async function dgTurnGraphic(step){
+    const s=KunyuRehearsal.state||{},st=authority(),prog=s.graphic?.program;
+    if(dgGraphicBusy||!st.writable||rundownProblem||rehearsalSafe()||!prog||!['material','deck'].includes(prog.kind))return;
+    dgGraphicBusy=true;sync();
+    try{
+      await KunyuRehearsal.turnProgramPage(step);
+      await KunyuRehearsal.freshState?.().catch(()=>{});
+    }catch(err){
+      recovery='翻页未生效：'+(err?.message||'请重试');
+    }finally{dgGraphicBusy=false;sync();}
+  }
+  async function dgClearGraphic(){
+    const s=KunyuRehearsal.state||{},st=authority(),prog=s.graphic?.program;
+    if(dgGraphicBusy||!st.writable||rundownProblem||rehearsalSafe()||!prog||!['material','deck'].includes(prog.kind))return;
+    if(rundownId&&prog.rundown_id&&prog.rundown_id!==rundownId)return;
+    const expectedId=prog.id,expectedKind=prog.kind;
+    dgGraphicBusy=true;sync();
+    try{
+      await checkedOutput('graphic_clear',{target:'program'},s,st.leaseId,()=>{
+        const cur=KunyuRehearsal.state?.graphic?.program;
+        return !!cur&&cur.id===expectedId&&cur.kind===expectedKind&&!rehearsalSafe()&&!rundownProblem;
+      });
+      await KunyuRehearsal.freshState?.().catch(()=>{});
+    }catch(err){
+      recovery='撤下资料未生效：'+(err?.message||'请重试');
+    }finally{dgGraphicBusy=false;sync();}
+  }
+  $('dgGraphicOpen')?.addEventListener('click',()=>dgSetView('docs'));
+  $('dgGraphicPrev')?.addEventListener('click',()=>void dgTurnGraphic(-1));
+  $('dgGraphicNext')?.addEventListener('click',()=>void dgTurnGraphic(1));
+  $('dgGraphicClear')?.addEventListener('click',()=>void dgClearGraphic());
   $('guideNewMeeting').onclick=async()=>{
     if(full||busy)return;
     busy=true;pending='正在准备下一场…';recovery='';sync();

@@ -198,5 +198,42 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.close(show)
 
+    async def test_graphic_quick_bar_states_and_open_docs(self):
+        show = Show(owner='me', saved=False)
+        page = await show.open(self.browser, (1440, 900))
+        try:
+            bar = page.locator('#dgGraphicBar')
+            await expect(bar).to_be_visible()
+            await expect(page.locator('#dgGraphicLabel')).to_have_text('当前无资料上屏')
+            await expect(page.locator('#dgGraphicOpen')).to_have_text('推送资料…')
+            await expect(page.locator('#dgGraphicDot')).to_be_hidden()
+
+            original = show.state
+            def with_live_deck():
+                s = original()
+                s['graphic'] = {
+                    'preview': None,
+                    'program': {
+                        'id': 'deck-1', 'kind': 'deck', 'title': '年度规划汇报',
+                        'page': 2, 'pages': 5, 'rundown_id': s.get('lease', {}).get('rundown_id') or '',
+                    },
+                }
+                return s
+            show.state = with_live_deck
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(page.locator('#dgGraphicDot')).to_be_visible()
+            await expect(page.locator('#dgGraphicLabel')).to_contain_text('文稿 · 年度规划汇报')
+            await expect(page.locator('#dgGraphicPage')).to_have_text('第 2 / 5 页')
+            await expect(page.locator('#dgGraphicPrev')).to_be_visible()
+            await expect(page.locator('#dgGraphicNext')).to_be_visible()
+            await expect(page.locator('#dgGraphicClear')).to_be_visible()
+            await expect(page.locator('#dgGraphicOpen')).to_have_text('切换资料')
+
+            # Clicking 切换资料 opens the existing docs view cleanly.
+            await page.locator('#dgGraphicOpen').click()
+            await expect(page.locator('#dgDocsView')).to_be_visible()
+        finally:
+            await self.close(show)
+
 if __name__ == '__main__':
     unittest.main()

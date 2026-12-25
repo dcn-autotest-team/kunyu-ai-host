@@ -1684,3 +1684,26 @@ body[data-guide="live"] #directorGuide #guideMode{
 body[data-guide="live"] #directorGuide #guideMode::before{background:#FFFFFF;box-shadow:none}
 body[data-guide="live"] #directorGuide .dg-stage-tally{background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF}
 body[data-guide="live"] #directorGuide .dg-stage-tally::before{background:#FFFFFF;box-shadow:none}
+
+/* —— 播控台轻量「资料播出」快捷控制条（方案 A：不搬动 DOM、不切 tab） —— */
+body[data-guide] #directorGuide .dg-graphic-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:10px 0 12px;margin-bottom:8px;border-bottom:1px solid var(--dg-line-subtle);
+  font-size:13px;color:var(--dg-ink-2);
+}
+body[data-guide] #directorGuide .dg-graphic-bar[hidden]{display:none!important}
+body[data-guide] #directorGuide .dg-graphic-info{
+  display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 200px;
+}
+body[data-guide] #directorGuide .dg-graphic-dot{
+  width:6px;height:6px;border-radius:50%;background:var(--dg-red);flex:0 0 auto;
+}
+body[data-guide] #directorGuide .dg-graphic-label{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dg-ink);font-weight:500;
+}
+body[data-guide] #directorGuide .dg-graphic-page{
+  flex:0 0 auto;font-size:12px;color:var(--dg-ink-3);
+}
+body[data-guide] #directorGuide .dg-graphic-actions{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:0 0 auto;
+}
