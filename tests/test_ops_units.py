@@ -105,6 +105,12 @@ class AppLogUnitTest(unittest.TestCase):
             "/root/kunyu-app/logs/app.log {", "daily", "maxsize 40M", "rotate 14",
             "maxage 14", "compress", "nodelaycompress", "nodateext", "notifempty",
             "nomissingok", "copytruncate", "}",
+            "/root/kunyu-app/logs/monitor.log {", "daily", "maxsize 20M", "rotate 7",
+            "maxage 7", "compress", "nodelaycompress", "nodateext", "notifempty",
+            "nomissingok", "copytruncate", "}",
+            "/root/kunyu-app/logs/voice-auth-audit.log {", "daily", "maxsize 20M",
+            "rotate 14", "maxage 14", "compress", "nodelaycompress", "nodateext",
+            "notifempty", "nomissingok", "copytruncate", "}",
         ])
         name = "kunyu-app-logrotate"
         self.assertNotIn(name, INSTALLER.read_text(encoding="utf-8"))
