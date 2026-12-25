@@ -917,3 +917,28 @@ test('#909-12 stage-control ignores cancelled subtitles and does not ACK on an o
         ws.sent.filter(msg => msg.type === 'ack' && msg.id === 'stale'));
     assert.deepEqual(staleAcks, [], 'old socket command must not ACK on the successor socket');
 });
+
+// ─── #909-13 viewer WS distinguishes standby stage from readonly display ────
+test('#909-13 monitor/display viewers advertise capacity for stage candidates', () => {
+    const monitor = loadAgent({search: '?role=viewer&director_monitor=1'});
+    monitor.agent.connect();
+    const mws = monitor.wsInstances[monitor.wsInstances.length - 1];
+    assert.ok(mws && mws.url.includes('role=viewer'), 'monitor connects read-only');
+    assert.ok(mws.url.includes('standby=0'), 'monitor never takes the stage slot');
+    assert.ok(mws.url.includes('monitor=1'), 'server can exclude the read-only monitor');
+
+    const display = loadAgent({search: '?role=viewer'});
+    display.agent.connect();
+    const dws = display.wsInstances[display.wsInstances.length - 1];
+    assert.ok(dws && dws.url.includes('role=viewer'));
+    assert.ok(dws.url.includes('standby=0'), 'explicit display page never takes the stage slot');
+    assert.ok(!dws.url.includes('monitor=1'), 'plain viewer is not the director monitor');
+
+    const standby = loadAgent();
+    standby.agent.st.standby = true;
+    standby.agent.connect('viewer');
+    const sws = standby.wsInstances[standby.wsInstances.length - 1];
+    assert.ok(sws && sws.url.includes('role=viewer'));
+    assert.ok(sws.url.includes('standby=1'), 'demoted stage page advertises that it can take over');
+    assert.ok(!sws.url.includes('monitor=1'));
+});

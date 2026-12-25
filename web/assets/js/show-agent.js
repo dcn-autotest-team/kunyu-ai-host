@@ -500,6 +500,12 @@
             + '&page=index'
             + '&owner=' + encodeURIComponent(stageOwnerId())
             + '&visible=' + (document.visibilityState === 'hidden' ? '0' : '1');
+        if (viewerMode) {
+            // 只有因 4008/4009 待命的舞台页能接回舞台位；显式观众页和编导台
+            // 监视器是永久只读，不能算作“有人接班”而让服务端收回舞台页。
+            url += '&standby=' + (st.standby ? '1' : '0');
+            if (isDirectorMonitor()) url += '&monitor=1';
+        }
         const plan = params.get('rundown_id') || params.get('rundown') || '';
         if (plan) url += '&plan=' + encodeURIComponent(plan);
         if (token) url += '&token=' + encodeURIComponent(token);

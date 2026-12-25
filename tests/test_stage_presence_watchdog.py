@@ -104,8 +104,8 @@ class StagePresenceWatchdogTest(unittest.IsolatedAsyncioTestCase):
             "conn": "connected", "viewport": viewport}})
         await self._wait(lambda: self._viewport() == viewport)
 
-    async def _viewer(self):
-        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index",
+    async def _viewer(self, query="&standby=1"):
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index" + query,
                                               headers={"X-Kunyu-Stage": "1"})
         self._websockets.append(viewer)
         hello = await viewer.receive_json(timeout=2)
@@ -200,6 +200,91 @@ class StagePresenceWatchdogTest(unittest.IsolatedAsyncioTestCase):
         close = await ws.receive()
         self.assertEqual(close.data, 4009)
         self.assertFalse(self.state.stage_online())
+
+    async def test_legacy_viewer_without_standby_flag_does_not_evict_hidden_stage(self):
+        # 旧缓存页不会声明 standby/monitor；不能仅凭“有个可见 viewer”就
+        # 推断它能接班并把正在出画/出声的舞台页 4009 踢掉。
+        ws = await self._stage(owner="pg-a")
+        await self._viewer("")
+        await self._status(ws, HIDDEN)
+        self.assertTrue(self.bridge.stage_unpresentable())
+        with patch.object(self.bridge, "_schedule_promote") as promote:
+            with patch("server.show_routes.STAGE_UNPRESENTABLE_GRACE_SEC", FAST_GRACE):
+                self.assertFalse(await self.bridge.check_stage_presence())
+                await asyncio.sleep(FAST_GRACE * 1.4)
+                self.assertFalse(await self.bridge.check_stage_presence())
+            self.assertFalse(promote.called)
+        self.assertFalse(ws.closed)
+        self.assertTrue(self.state.stage_online())
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+
+    async def test_monitor_viewer_does_not_evict_hidden_stage(self):
+        # 2026-12-25 生产：编导台内嵌的只读监视器 iframe（director_monitor）
+        # 作为可见 viewer 连上后，被隐藏/遮挡的大屏舞台每 12s 被看护器当成
+        # “有人接班”4009 踢掉，RTC 随之关闭、声音断、编导台反复要求打开大屏。
+        # 永久只读监视器/观众页不能触发让位。
+        ws = await self._stage(owner="pg-a")
+        await self._viewer("&standby=0&monitor=1")
+        await self._status(ws, HIDDEN)
+        self.assertTrue(self.bridge.stage_unpresentable())
+        with patch.object(self.bridge, "_schedule_promote") as promote:
+            with patch("server.show_routes.STAGE_UNPRESENTABLE_GRACE_SEC", FAST_GRACE):
+                self.assertFalse(await self.bridge.check_stage_presence())
+                await asyncio.sleep(FAST_GRACE * 1.4)
+                self.assertFalse(await self.bridge.check_stage_presence())
+            self.assertFalse(promote.called)
+        self.assertFalse(ws.closed)
+        self.assertTrue(self.state.stage_online())
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+
+    async def test_explicit_display_viewer_does_not_evict_hidden_stage(self):
+        # 显式观众页同样是永久只读，不会接舞台位。
+        ws = await self._stage(owner="pg-a")
+        await self._viewer("&standby=0")
+        await self._status(ws, HIDDEN)
+        with patch.object(self.bridge, "_schedule_promote") as promote:
+            with patch("server.show_routes.STAGE_UNPRESENTABLE_GRACE_SEC", FAST_GRACE):
+                self.assertFalse(await self.bridge.check_stage_presence())
+                await asyncio.sleep(FAST_GRACE * 1.4)
+                self.assertFalse(await self.bridge.check_stage_presence())
+            self.assertFalse(promote.called)
+        self.assertFalse(ws.closed)
+        self.assertTrue(self.state.stage_online())
+
+    async def test_standby_stage_viewer_still_takes_hidden_stage(self):
+        # 因 4008/4009 待命并可接班的舞台页仍能在宽限期后接位。
+        ws = await self._stage(owner="pg-a")
+        await self._viewer("&standby=1")
+        await self._status(ws, HIDDEN)
+        with patch.object(self.bridge, "_schedule_promote") as promote:
+            first, second = await self._fire()
+            self.assertFalse(first)
+            self.assertTrue(second)
+            self.assertTrue(promote.called)
+        close = await ws.receive()
+        self.assertEqual(close.data, 4009)
+        self.assertFalse(self.state.stage_online())
+
+    async def test_promote_skips_readonly_monitor_viewers(self):
+        # 舞台离场时只通知待命舞台页，不向永久只读监视器发 promote。
+        ws = await self._stage(owner="pg-a")
+        monitor = await self._viewer("&standby=0&monitor=1")
+        standby = await self._viewer("&standby=1")
+        with patch("server.show_routes.VIEWER_PROMOTE_DELAY_SEC", 0.05):
+            await ws.close()
+            state_msg = await standby.receive_json(timeout=2)
+            self.assertEqual(state_msg["type"], "state")
+            promote = await standby.receive_json(timeout=2)
+            self.assertEqual(promote["type"], "promote")
+            # 监视器只收到状态广播（state），不会收到 promote。
+            seen = []
+            while True:
+                try:
+                    msg = await monitor.receive_json(timeout=0.15)
+                except asyncio.TimeoutError:
+                    break
+                seen.append(msg["type"])
+            self.assertNotIn("promote", seen)
 
     async def test_presentable_stage_survives_many_cycles(self):
         # 正常大屏页跨多个巡检周期不被关闭：宽限期只对“不可呈现”计时。

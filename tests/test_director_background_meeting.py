@@ -148,6 +148,23 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
                      window.KunyuRehearsal?.state?.revision""", timeout=8000)
 
 
+    async def test_hidden_stage_survives_watchdog_while_console_mirror_visible(self):
+        # 2026-12-25 生产回归：新版编导台直播预览把只读监视器 iframe 作为
+        # 可见 viewer 连上控制面。若看护器把只读监视器当成“有人接班”，后台
+        # 大屏每 ~12s 被 4009 踢一次，RTC 关闭导致播报无声、编导台反复要求
+        # 打开大屏。真实 ShowState/WS 下等过宽限期仍必须保持同一主舞台。
+        ws_before = self.show_bridge.stage_ws
+        self.assertIsNotNone(ws_before)
+        self.assertFalse(self.state.snapshot()["stage"]["viewport"]["visible"])
+        await self.page.evaluate("document.getElementById('guideAdvanced')?.click()")
+        await expect(self.page.locator("#guideLive")).to_be_visible(timeout=8000)
+        await self.page.wait_for_timeout(16000)
+        snap = self.state.snapshot()
+        self.assertTrue(snap["stage"]["online"])
+        self.assertFalse(snap["stage"]["viewport"]["visible"])
+        self.assertIs(self.show_bridge.stage_ws, ws_before)
+        self.assertEqual(self.runner.brain.current, 0)
+
     async def test_hidden_frozen_audio_clock_still_advances(self):
         await self.screen.locator("#audio").evaluate("""a => {
             Object.defineProperty(a, 'currentTime', {configurable: true, get: () => 0});

@@ -301,6 +301,11 @@ class StageBridge:
         # 不能作为“把现役舞台页让出去”的理由，否则两个后台页会互相顶成
         # 10s 一次的乒乓。缺省 None 视为未知（旧客户端按可见处理）。
         self.viewer_visible: Dict[Any, Optional[bool]] = {}
+        # 只有因 4008/4009 待命的舞台页会接回舞台位；显式观众页/编导台
+        # 监视器永远是只读，不能作为“有人接班”而赶走现役舞台页。
+        # 缺省 None 视为旧客户端（仍按候选处理，保持向后兼容）。
+        self.viewer_standby: Dict[Any, Optional[bool]] = {}
+        self.viewer_monitor: set = set()
         self._promote_task: Optional[asyncio.Task] = None
         # 现役页“连得上但上不了屏”（零尺寸/后台）的起点（monotonic）。只在
         # 现役页身份下有效：attach 换人、页面离开、视口恢复可呈现都清零。
@@ -576,18 +581,53 @@ class StageBridge:
 
     # ─── 观众屏（只读广播）──────────────────────────────────────────
     async def add_viewer(self, ws: web.WebSocketResponse,
-                         visible: Optional[bool] = None) -> None:
+                         visible: Optional[bool] = None,
+                         standby: Optional[bool] = None,
+                         monitor: bool = False) -> None:
         self.viewers.add(ws)
         self.viewer_visible[ws] = visible
+        self.viewer_standby[ws] = standby
+        if monitor:
+            self.viewer_monitor.add(ws)
+        else:
+            self.viewer_monitor.discard(ws)
+
+    def _forget_viewer(self, ws) -> None:
+        self.viewer_visible.pop(ws, None)
+        self.viewer_standby.pop(ws, None)
+        self.viewer_monitor.discard(ws)
 
     async def remove_viewer(self, ws: web.WebSocketResponse) -> None:
         self.viewers.discard(ws)
-        self.viewer_visible.pop(ws, None)
+        self._forget_viewer(ws)
 
     def _drop_viewers(self, viewers) -> None:
         for viewer in viewers:
             self.viewers.discard(viewer)
-            self.viewer_visible.pop(viewer, None)
+            self._forget_viewer(viewer)
+
+    def _stage_candidates(self, *, require_standby: bool = False):
+        """观众屏里真正能在舞台让位后接班的页面。
+
+        显式观众页（role=viewer/display、viewer=1）和编导台内嵌监视器只读，
+        收到 promote 也不会抢舞台位；把它们算成“有人接班”会在舞台页切到
+        后台/被编导台窗口遮挡时每 12s 被 4009 踢一次，白白打断 RTC 音视频。
+        看护器（require_standby=True）只接受明确声明 standby=1 的待命舞台页：
+        旧客户端/旧缓存页缺字段时不推断能力，宁可不赶走正在播的舞台页。
+        promote 广播仍兼容缺字段的旧待命页，只排除明确 standby=0/监视器。
+        """
+        candidates = []
+        for v in self.viewers:
+            if v.closed or self.viewer_visible.get(v) is False or v in self.viewer_monitor:
+                continue
+            standby = self.viewer_standby.get(v)
+            if require_standby:
+                if standby is not True:
+                    continue
+            elif standby is False:
+                continue
+            candidates.append(v)
+        return candidates
 
     async def broadcast_state(self, payload: Optional[Dict[str, Any]] = None) -> int:
         """把同一份 ShowState 发给所有观众屏：多屏显示一致，但都不执行命令。
@@ -633,19 +673,17 @@ class StageBridge:
             payload = self.state.snapshot()
             message = {"type": "promote",
                        "data": {"reason": "stage offline", "state": payload}}
+            candidates = self._stage_candidates()
             dead = []
-            for viewer in list(self.viewers):
-                if viewer.closed:
-                    dead.append(viewer)
-                    continue
+            for viewer in candidates:
                 try:
                     await _send_json_bounded(viewer, message)
                 except Exception:  # noqa: BLE001
                     dead.append(viewer)
             self._drop_viewers(dead)
-            if self.viewers:
+            if candidates:
                 logger.info("[SHOW] stage offline: asked %d viewer page(s) to take over",
-                            len(self.viewers))
+                            len(candidates))
         except asyncio.CancelledError:
             pass
 
@@ -757,8 +795,7 @@ class StageBridge:
         # 没有“真正在屏幕前”的接班页就不赶人：后台/最小化的观众屏不会去
         # 接舞台位，把它们算进来只会让两个后台页每 10s 互顶一次。
         # 缺省 None（旧客户端不报 visibility）按可见处理，保持旧行为。
-        viewers = [v for v in self.viewers if not v.closed
-                   and self.viewer_visible.get(v) is not False]
+        viewers = self._stage_candidates(require_standby=True)
         if not viewers:
             return False
         owner = self.stage_owner
@@ -1986,8 +2023,12 @@ async def show_viewer_ws(request: web.Request, *, display: bool = False) -> web.
     visible_param = str(request.query.get("visible") or "").strip().lower()
     visible = True if visible_param in {"1", "true", "yes"} else (
         False if visible_param in {"0", "false", "no"} else None)
+    standby_param = str(request.query.get("standby") or "").strip().lower()
+    standby = True if standby_param in {"1", "true", "yes"} else (
+        False if standby_param in {"0", "false", "no"} else None)
+    monitor = str(request.query.get("monitor") or "").strip().lower() in {"1", "true", "yes"}
     try:
-        await bridge.add_viewer(ws, visible=visible)
+        await bridge.add_viewer(ws, visible=visible, standby=standby, monitor=monitor)
         hello = {"state": state.snapshot(), "viewer": True}
         if display:
             hello["display"] = True
