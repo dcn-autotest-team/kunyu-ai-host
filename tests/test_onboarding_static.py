@@ -25,7 +25,7 @@ class OnboardingStaticTest(unittest.TestCase):
         for page in ("kickoff.html", "meeting-agenda.html", "host.html", "minutes.html"):
             self.assertNotIn("'%s'" % page, js.split("var KON_PAGES", 1)[1].split("]", 1)[0])
         self.assertIn("loadOnboarding", js)
-        self.assertIn("/assets/js/onboarding.js?v=20261224-home-tour", js)
+        self.assertIn("/assets/js/onboarding.js?v=20261225-header-utils", js)
         self.assertIn("/assets/onboarding.css?v=20261222-light-theme", js)
         self.assertIn("script.onerror = function () {", js)
         self.assertIn("script.onload = function ()", js)

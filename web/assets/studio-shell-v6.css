@@ -295,7 +295,10 @@ body[data-guide] #directorGuide #guideStage{font-size:12px;line-height:1.5;color
 body[data-guide] #directorGuide #guideStage:empty{display:none}
 
 body[data-guide] #directorGuide .dg-head-tools{display:flex;align-items:center;gap:6px;flex:none;margin-left:auto}
-body[data-guide] #directorGuide .dg-tb-right{display:flex;align-items:center;gap:8px;flex:none}
+body[data-guide] #directorGuide .dg-head-sep{flex:none;width:1px;height:16px;border-radius:1px;background:var(--dg-line-default)}
+body[data-guide] #directorGuide .dg-head-tools:not(:has(> button:not([hidden])))+.dg-head-sep{display:none}
+body[data-guide] #directorGuide .dg-head-utils{display:flex;align-items:center;gap:4px;flex:none}
+body[data-guide] #directorGuide .dg-tb-right{display:flex;align-items:center;gap:8px;flex:none;margin-left:6px}
 body[data-guide] #directorGuide .dg-clock{
   font-family:var(--dg-mono);font-size:12px;letter-spacing:.02em;color:var(--dg-ink-muted);
   font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 2px;
@@ -321,8 +324,8 @@ body[data-guide] #directorGuide .dg-head .dg-theme-btn:hover:not(:disabled){back
 body[data-guide] #directorGuide .dg-head button:not(.dg-icon-btn),
 body[data-guide] #directorGuide .dg-head .primary{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  height:44px;min-height:44px!important;padding:0 12px;border:1px solid var(--dg-line-default);border-radius:8px;
-  background:var(--dg-raised);color:var(--dg-ink-body);font-size:13px;font-weight:550;line-height:1.35;
+  height:32px;min-height:32px!important;padding:0 10px;border:1px solid var(--dg-line-default);border-radius:8px;
+  background:var(--dg-raised);color:var(--dg-ink-body);font-size:12px;font-weight:550;line-height:1.35;
   text-align:center;white-space:nowrap;text-decoration:none;cursor:pointer;
   transition:background .14s ease,border-color .14s ease,color .14s ease;
 }
@@ -332,7 +335,7 @@ body[data-guide] #directorGuide .dg-head #guideStageLink{
 }
 body[data-guide] #directorGuide .dg-head #guideStageLink:hover:not(:disabled){background:var(--dg-red-soft);border-color:var(--dg-red);color:var(--dg-red-ink)}
 body[data-guide] #directorGuide .dg-head #guideInterrupt{
-  border-color:var(--dg-red-border);background:var(--dg-raised);color:var(--dg-red);padding:0 12px;
+  border-color:var(--dg-red-border);background:var(--dg-raised);color:var(--dg-red);padding:0 10px;
 }
 body[data-guide] #directorGuide .dg-head #guideInterrupt:hover:not(:disabled){background:var(--dg-red-soft);border-color:var(--dg-red)}
 body[data-guide] #directorGuide .dg-head #guideInterrupt svg{flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -351,11 +354,14 @@ body[data-guide] #directorGuide .dg-footer{
 }
 body[data-guide] #directorGuide .dg-footer .primary,
 body[data-guide] #directorGuide #guideNext{
-  flex:0 0 auto;width:auto!important;min-width:112px!important;max-width:none;height:44px;min-height:44px!important;padding:0 18px!important;
+  flex:0 1 auto;width:auto!important;min-width:112px!important;max-width:260px;height:44px;min-height:44px!important;padding:0 18px!important;
   border:1px solid transparent!important;border-radius:8px!important;
   background:var(--dg-ink-primary)!important;color:var(--dg-ink-on-solid)!important;
   font-size:13px!important;font-weight:600!important;letter-spacing:.01em;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 1px 2px rgba(15,15,15,.18);
+}
+body[data-guide] #directorGuide #guideNext .dg-next-label{
+  display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 body[data-guide] #directorGuide #guideNext:hover:not(:disabled){background:color-mix(in srgb,var(--dg-ink-primary) 88%,#000)!important;border-color:transparent!important}
 body[data-guide] #directorGuide #guideNext:disabled{opacity:.38;cursor:not-allowed}
@@ -700,8 +706,15 @@ body[data-guide] #directorGuide .dg-agenda-name{font-size:13px;font-weight:600;l
 body[data-guide] #directorGuide .dg-agenda-row.is-done .dg-agenda-name{color:var(--dg-ink-muted);font-weight:500}
 body[data-guide] #directorGuide .dg-agenda-meta{font-size:12px;line-height:1.4;color:var(--dg-ink-muted)}
 
-/* 顶部引导问号（若页面注入）保持顶栏不溢出 */
-body[data-guide] #directorGuide .kon-launcher{height:32px!important;min-height:32px!important;font-size:12px}
+/* 右侧工具区：帮助与主题统一为 28px 图标按钮，不再夹在播报工具中间 */
+body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher{
+  width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;
+  display:inline-grid;place-items:center;border:1px solid var(--dg-line-default)!important;border-radius:6px!important;
+  background:var(--dg-raised)!important;color:var(--dg-ink-secondary);font-size:13px;font-weight:600;line-height:1;
+}
+body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher:hover{
+  background:var(--dg-hover)!important;border-color:var(--dg-line-strong)!important;color:var(--dg-ink-primary)!important;
+}
 
 @media (max-width:1180px){
   body[data-guide] #directorGuide .dg-head{padding:0 16px;gap:8px}
@@ -752,7 +765,11 @@ body[data-guide] #directorGuide .kon-launcher{height:32px!important;min-height:3
   body[data-guide] #directorGuide .dg-tb-left{gap:6px}
   body[data-guide] #directorGuide .dg-head :is(.dg-breadcrumb,.dg-clock,.dg-theme-btn){display:none!important}
   body[data-guide] #directorGuide .dg-head-tools{gap:4px}
-  body[data-guide] #directorGuide .dg-tb-right{gap:4px}
+  body[data-guide] #directorGuide .dg-head-sep{display:none}
+  body[data-guide] #directorGuide .dg-head-utils{gap:4px}
+  body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher{width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important}
+  body[data-guide] #directorGuide .dg-tb-right{gap:4px;margin-left:0}
+  body[data-guide] #directorGuide #guideNext{max-width:none!important}
   body[data-guide] #directorGuide #guideStage{display:none}
   body[data-guide] #directorGuide #guidePlan{display:none}
   body[data-guide] #directorGuide .dg-head button,

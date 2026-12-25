@@ -220,6 +220,14 @@
         try {
             var desk = document.getElementById('directorGuide');
             if (desk && !desk.classList.contains('dg-full')) {
+                var utils = desk.querySelector('.dg-head-utils');
+                if (utils) {
+                    var theme = desk.querySelector('#dgThemeBtn');
+                    if (launcher.parentNode !== utils || (theme && launcher.nextSibling !== theme)) {
+                        utils.insertBefore(launcher, theme || null);
+                    }
+                    return;
+                }
                 var tools = desk.querySelector('.dg-head-tools');
                 if (tools) {
                     if (launcher.parentNode !== tools) tools.appendChild(launcher);

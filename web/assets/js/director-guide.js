@@ -31,9 +31,10 @@
         '<header class="dg-head" id="dgTopbar"><div class="dg-tb-left"><button type="button" class="dg-icon-btn dg-expand-sb" id="dgExpandSb" title="展开侧栏" aria-label="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button><div class="dg-breadcrumb"><span>鲲语编导台</span><span class="sep">/</span><strong id="dgCrumb"></strong></div>'+
           '<div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div></div>'+
           '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div>'+
-          '<div class="dg-tb-right"><span class="dg-clock tabular" id="dgClock">--:--:--</span>'+
-            '<button type="button" class="dg-icon-btn dg-theme-btn" id="dgThemeBtn" title="切换浅色 / 控制室深色" aria-label="切换主题"><svg class="dg-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="dg-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>'+
-            '<div class="dg-footer"><button type="button" id="guideNext" class="primary"></button>'+
+          '<span class="dg-head-sep" aria-hidden="true"></span>'+
+          '<div class="dg-head-utils"><span class="dg-clock tabular" id="dgClock">--:--:--</span>'+
+            '<button type="button" class="dg-icon-btn dg-theme-btn" id="dgThemeBtn" title="切换浅色 / 控制室深色" aria-label="切换主题"><svg class="dg-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="dg-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>'+
+          '<div class="dg-tb-right"><div class="dg-footer"><button type="button" id="guideNext" class="primary"><span class="dg-next-label"></span></button>'+
               '<a id="guideHome" class="secondary" href="./index.html" hidden>返回主页</a>'+
               '<a id="guideMinutes" class="primary" hidden>查看本场纪要</a></div></div></header>'+
         '<main class="dg-canvas">'+
@@ -2748,8 +2749,11 @@
       active==='start'?'开始会议':label;
     const speechRetryPending=active==='speechRetry'&&speechRetrying;
     const nextLabel=busy?checking?.[0]||'请稍候…':speechRetryPending?'正在重试…':long?short:label;
-    text('guideNext',nextLabel);
+    const nextLabelNode=$('guideNext').querySelector('.dg-next-label');
+    if(nextLabelNode){if(nextLabelNode.textContent!==nextLabel)nextLabelNode.textContent=nextLabel;}
+    else text('guideNext',nextLabel);
     $('guideNext').setAttribute('aria-label',nextLabel);
+    $('guideNext').title=nextLabel;
     const forwarded=active==='device'?$('localStageButton'):active.startsWith('rb')&&$(active);
     const settling=(active==='preview'||active==='ready'||active==='listen')&&performance.now()<localUntil;
     $('guideNext').disabled=busy||settling||speechRetryPending||active==='wait'||active==='blocked'||active==='acquiring'||

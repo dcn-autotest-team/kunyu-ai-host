@@ -58,6 +58,25 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(gap['captionBottom'], gap['cardTop'] + 1, gap)
             self.assertGreaterEqual(gap['statusLeft'], gap['captionLeft'], gap)
 
+            # Top bar right side: live tools, hairline, compact utility icons, primary action.
+            header = await page.evaluate("""() => {
+              const q=s=>document.querySelector(s), r=e=>e.getBoundingClientRect();
+              const tools=q('.dg-head-tools'), utils=q('.dg-head-utils'), help=q('.kon-launcher'),
+                clock=q('#dgClock'), theme=q('#dgThemeBtn'), next=q('#guideNext');
+              return {helpInUtils:!!help&&help.parentElement===utils, helpInTools:!!help&&!!help.closest('.dg-head-tools'),
+                helpW:help?r(help).width:0, helpH:help?r(help).height:0, sep:!!q('.dg-head-sep'),
+                order:r(clock).left<r(help).left&&r(help).left<r(theme).left&&r(theme).right<=r(next).left,
+                toolsH:r(tools).height, nextH:r(next).height};
+            }""")
+            self.assertTrue(header['helpInUtils'], header)
+            self.assertFalse(header['helpInTools'], header)
+            self.assertLessEqual(header['helpW'], 28.5, header)
+            self.assertLessEqual(header['helpH'], 28.5, header)
+            self.assertTrue(header['sep'], header)
+            self.assertTrue(header['order'], header)
+            self.assertLessEqual(header['toolsH'], 34, header)
+            self.assertGreaterEqual(header['nextH'], 44, header)
+
             # Wide left rail and slightly wider script column; no horizontal overflow.
             layout = await page.evaluate("""() => {
               const list=document.querySelector('#directorGuide .dg-rundown').getBoundingClientRect();
@@ -82,6 +101,22 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
             await page.keyboard.press('Escape')
             await expect(page.locator('#guideEnlarge')).to_have_attribute('aria-pressed', 'false')
             self.assertNotIn('is-expanded', await surface.get_attribute('class') or '')
+
+            # Long next-step titles clamp inside the top bar instead of pushing it off-screen.
+            long_next = await page.evaluate("""() => {
+              const label=document.querySelector('#guideNext .dg-next-label');
+              if (label) label.textContent='下一步：'+'很长的环节名称'.repeat(6);
+              const next=document.querySelector('#guideNext').getBoundingClientRect();
+              const head=document.querySelector('#dgTopbar').getBoundingClientRect();
+              const l=document.querySelector('#guideNext .dg-next-label');
+              return {w:next.width, right:next.right, headRight:head.right,
+                clipped:!!l&&l.scrollWidth>l.clientWidth,
+                overflow:document.documentElement.scrollWidth-innerWidth};
+            }""")
+            self.assertLessEqual(long_next['w'], 261, long_next)
+            self.assertLessEqual(long_next['right'], long_next['headRight'], long_next)
+            self.assertTrue(long_next['clipped'], long_next)
+            self.assertLessEqual(long_next['overflow'], 1, long_next)
 
             # Narrow view still hides the timeline metadata without overflow.
             await page.set_viewport_size({'width': 390, 'height': 844})

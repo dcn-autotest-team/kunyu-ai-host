@@ -226,7 +226,7 @@
             }
             if (document.querySelector('script[data-kon-js]')) return;
             var script = document.createElement('script');
-            script.src = '/assets/js/onboarding.js?v=20261224-home-tour';
+            script.src = '/assets/js/onboarding.js?v=20261225-header-utils';
             script.defer = true;
             script.setAttribute('data-kon-js', '1');
             script.onload = function () {
