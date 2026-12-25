@@ -43,7 +43,7 @@ class DirectorGuideUx(unittest.IsolatedAsyncioTestCase):
             cap_track = await page.locator('#guideCaptions').evaluate(
                 "e => getComputedStyle(e, '::before').backgroundImage")
             self.assertIn('radial-gradient', cap_track)
-            await expect(page.locator('#guideInterrupt')).to_have_text('打断输入')
+            await expect(page.locator('#guideInterrupt')).to_have_text('打断播报')
             await expect(page.locator('#guideInterrupt svg')).to_have_count(1)
             await expect(page.locator('#guideCueEdit')).to_be_visible()
             await expect(page.locator('#guideCueEdit')).to_have_text('改台词')

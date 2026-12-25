@@ -712,7 +712,7 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
             ai_status = page.locator('#guideInterruptAiStatus')
             candidates = page.locator('#guideInterruptAiCandidates [data-interrupt-ai-candidate]')
             await expect(trigger).to_be_visible()
-            await expect(trigger).to_have_text('打断输入')
+            await expect(trigger).to_have_text('打断播报')
             await expect(trigger).to_be_enabled()
             self.assertEqual(await page.locator('#guideSafety').count(), 0)
             self.assertEqual(await page.locator('#directorGuide #panic').count(), 0)

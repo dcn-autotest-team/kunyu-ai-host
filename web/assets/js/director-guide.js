@@ -43,7 +43,7 @@
       '<div class="dg-workspace">'+
         '<header class="dg-head" id="dgTopbar"><div class="dg-tb-left"><button type="button" class="dg-icon-btn dg-expand-sb" id="dgExpandSb" title="展开侧栏" aria-label="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button><div class="dg-breadcrumb"><span>编导台</span><span class="sep">/</span><strong id="dgCrumb"></strong></div>'+
           '<div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div></div>'+
-          '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div>'+
+          '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断播报</span></button></div>'+
           '<span class="dg-head-sep" aria-hidden="true"></span>'+
           '<div class="dg-head-utils"><span class="dg-clock tabular" id="dgClock">--:--:--</span>'+
             '<button type="button" class="dg-icon-btn dg-theme-btn" id="dgThemeBtn" title="切换浅色 / 控制室深色" aria-label="切换主题"><svg class="dg-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="dg-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button></div>'+
@@ -73,11 +73,11 @@
         '<div class="dg-safe-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div><span class="dg-stage-tally" id="dgStageTally" aria-hidden="true"></span></div>'+
         '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
           '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
-        '<div class="dg-script-wrap"><p id="guideScript" tabindex="0"></p><div id="guideScriptFade" class="dg-script-fade" aria-hidden="true" hidden><span>继续向下滑动查看全文</span></div></div><p id="guideCaption" hidden></p></div></div>'+
+        '<div class="dg-script-wrap"><p id="guideScript" tabindex="0"></p><div id="guideScriptFade" class="dg-script-fade" aria-hidden="true" hidden><span>继续向下滑动查看全文</span></div></div><div class="dg-next-preview" id="dgNextPreview" hidden><div class="dg-next-preview-head"><span class="dg-next-kicker">下一项预告</span><span class="dg-next-dur tabular" id="dgNextPreviewDur"></span></div><div class="dg-next-preview-title" id="dgNextPreviewTitle"></div><p class="dg-next-preview-line" id="dgNextPreviewLine"></p><div class="dg-next-preview-foot"><span class="dg-next-preview-state" id="dgNextPreviewState"></span><button type="button" id="dgNextPreviewBtn" class="dg-dock-btn dg-next-preview-btn" hidden>切到下一项 →</button></div></div><p id="guideCaption" hidden></p></div></div>'+
         '<div class="dg-props" id="dgProps" role="group" aria-label="导播控制坞">'+
           '<div class="dg-dock-outputs">'+
             '<button type="button" class="dg-prop is-on" data-dg-output="舞台声音" aria-pressed="true" title="开关观众大屏声音"><span class="dg-prop-dot"></span><span>舞台声音</span></button>'+
-            '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true" title="切换观众大屏正常出画或黑屏安全垫，不关闭大屏页面"><span class="dg-prop-dot"></span><span>大屏输出</span></button>'+
+            '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true" title="切换正常出画或黑屏安全垫片（不关闭大屏页面）"><span class="dg-prop-dot"></span><span>正常出画</span></button>'+
             '<button type="button" class="dg-prop" data-dg-output="录制" aria-pressed="false" title="开关本地录制"><span class="dg-prop-dot"></span><span>录制</span></button>'+
             '<span class="dg-props-sep" aria-hidden="true"></span>'+
             '<span class="dg-props-label">字幕</span>'+
@@ -118,9 +118,9 @@
         '<section class="dg-page" id="dgDiagView" hidden aria-label="系统与算力诊断">'+
           '<div class="dg-page-head dg-diag-head"><div class="dg-diag-head-copy"><div class="doc-kicker-row"><span class="doc-kicker tabular" id="dgDiagKicker">实时状态 · 硬件遥测</span></div><h1 class="doc-title">系统与算力诊断</h1><p class="doc-meta" id="dgDiagMeta">只看异常：正在读取链路与显存水位…</p></div><button type="button" class="btn dg-diag-refresh" id="dgDiagRefresh">刷新采样</button></div>'+
           '<div class="diag-kpi-strip" id="dgDiagKpis">'+
-            '<div class="kpi-card" data-dg-kpi="cpu"><div><div class="kpi-label">主机 CPU</div><div class="kpi-val tabular" id="dgKpiCpu">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="cpu" d="M2 20 L14 17 L26 19 L38 11 L50 14 L66 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="cpu" cx="66" cy="10" r="2.1" fill="currentColor"/></svg></div>'+
-            '<div class="kpi-card" data-dg-kpi="memory"><div><div class="kpi-label">系统内存</div><div class="kpi-val tabular" id="dgKpiMemory">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="memory" d="M2 16 L16 14 L30 14 L44 12 L56 13 L66 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="memory" cx="66" cy="11" r="2.1" fill="currentColor"/></svg></div>'+
-            '<div class="kpi-card" data-dg-kpi="disk" id="dgDiskKpi"><div><div class="kpi-label">系统磁盘</div><div class="kpi-val tabular" id="dgKpiDisk">—</div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="disk" d="M2 20 L16 17 L30 14 L44 10 L56 7 L66 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="disk" cx="66" cy="4" r="2.1" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="cpu"><div><div class="kpi-label">主机 CPU</div><div class="kpi-val tabular" id="dgKpiCpu">—</div><div class="kpi-bar-track" data-kpi-bar="cpu"><i class="kpi-bar-fill" data-kpi-fill="cpu"></i></div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="cpu" d="M2 20 L14 17 L26 19 L38 11 L50 14 L66 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="cpu" cx="66" cy="10" r="2.1" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="memory"><div><div class="kpi-label">系统内存</div><div class="kpi-val tabular" id="dgKpiMemory">—</div><div class="kpi-bar-track" data-kpi-bar="memory"><i class="kpi-bar-fill" data-kpi-fill="memory"></i></div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="memory" d="M2 16 L16 14 L30 14 L44 12 L56 13 L66 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="memory" cx="66" cy="11" r="2.1" fill="currentColor"/></svg></div>'+
+            '<div class="kpi-card" data-dg-kpi="disk" id="dgDiskKpi"><div><div class="kpi-label">系统磁盘</div><div class="kpi-val tabular" id="dgKpiDisk">—</div><div class="kpi-bar-track" data-kpi-bar="disk"><i class="kpi-bar-fill" data-kpi-fill="disk"></i></div></div><svg class="kpi-spark" viewBox="0 0 68 26" fill="none" aria-hidden="true"><path data-spark="disk" d="M2 20 L16 17 L30 14 L44 10 L56 7 L66 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle data-spark-dot="disk" cx="66" cy="4" r="2.1" fill="currentColor"/></svg></div>'+
           '</div>'+
           '<div class="diag-grid"><div class="diag-side">'+
             '<div><div class="sub-head"><span>服务链路</span><span class="tabular" id="dgSvcMeta">—</span></div><div class="svc-list" id="dgSvcList"></div></div>'+
@@ -148,14 +148,14 @@
         '</section>'+
         '<section class="dg-page" id="dgLogsView" hidden aria-label="事件日志">'+
           '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">播控审计 · 最近操作</span><span class="doc-meta-inline" id="dgLogsMeta"></span></div><h1 class="doc-title">事件日志</h1></div>'+
-          '<div class="log-toolbar"><div class="log-toolbar-left"><div class="seg" id="dgLogSeg" role="group" aria-label="日志筛选"><button type="button" class="seg-btn active" data-dg-log-filter="all">全部</button><button type="button" class="seg-btn" data-dg-log-filter="ctrl">播控</button><button type="button" class="seg-btn" data-dg-log-filter="err">告警</button></div><input type="text" class="log-search" id="dgLogSearch" placeholder="搜事件、来源或时间"/></div></div>'+
+          '<div class="log-toolbar"><div class="log-toolbar-left"><div class="seg" id="dgLogSeg" role="group" aria-label="日志筛选"><button type="button" class="seg-btn active" data-dg-log-filter="all">全部</button><button type="button" class="seg-btn" data-dg-log-filter="ctrl">播控</button><button type="button" class="seg-btn" data-dg-log-filter="warn">降级</button><button type="button" class="seg-btn" data-dg-log-filter="err">告警</button></div><input type="text" class="log-search" id="dgLogSearch" placeholder="搜事件、来源或时间"/></div></div>'+
           '<div class="log-card"><div class="log-table-head"><span>时间</span><span>类别</span><span class="col-actor">来源</span><span>详情</span></div><div class="log-scroll" id="dgLogRows"></div><div class="log-footer"><span class="tabular" id="dgLogFoot"></span><span>每 5 秒刷新</span></div></div>'+
         '</section>'+
         '<section class="dg-page" id="dgPreflightView" hidden aria-label="上线预检">'+
-          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">上线前检查 · 单一可信结论</span><button type="button" class="btn btn-outline btn-sm" id="dgPfRefresh">重新预检</button></div><h1 class="doc-title">上线预检</h1></div>'+
+          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">上线前检查 · 单一可信结论</span><button type="button" class="btn btn-outline btn-sm" id="dgPfRefresh">重新检查</button></div><h1 class="doc-title">上线预检</h1></div>'+
           '<div class="pf-hero"><div class="pf-ring-wrap"><svg class="pf-ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="26"/><circle class="prog" id="dgPfRing" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"/></svg><span class="pf-ring-pct tabular" id="dgPfPct">—</span></div>'+
             '<div class="pf-hero-copy"><div class="pf-hero-heading" id="dgPfHeading">读取中…</div><div class="pf-hero-desc" id="dgPfDesc"></div></div>'+
-            '<div class="pf-hero-actions"><button type="button" class="btn btn-ink btn-sm" id="dgPfRetryAll">全部重试</button><button type="button" class="btn btn-outline btn-sm" id="dgPfCopy">复制诊断清单</button></div></div>'+
+            '<div class="pf-hero-actions"><button type="button" class="btn btn-ink btn-sm" id="dgPfRetryAll" hidden>全部重试</button><button type="button" class="btn btn-outline btn-sm" id="dgPfCopy">复制诊断清单</button></div></div>'+
           '<div class="check-list" id="dgPfList"></div>'+
         '</section>'+
         '</main>'+
@@ -181,7 +181,7 @@
       '<button type="button" id="guideEditConfirm" class="primary">保存台词</button></div>'+
     '</dialog>'+
     '<dialog id="guideInterruptDialog" class="guide-next-dialog" aria-labelledby="guideInterruptTitle">'+
-      '<h2 id="guideInterruptTitle">打断输入</h2>'+
+      '<h2 id="guideInterruptTitle">打断播报</h2>'+
       '<p id="guideInterruptHint" class="guide-next-hint">当前没有播报：可直接发送台词，或先用 AI 生成候选。</p>'+
       '<div class="guide-interrupt-presets" id="guideInterruptPresets" role="group" aria-label="预设打断台词">'+
         '<button type="button" data-interrupt-preset="打断一下，这里需要补充说明。">打断一下，这里需要补充说明。</button>'+
@@ -1117,7 +1117,7 @@
       if(full||!authority().writable){interruptStatus.textContent='请先接管播控';return;}
       let fresh=await readInterruptContext();
       if(action!==interruptActionToken)return;
-      if(!fresh){interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+'会议状态未确认';return;}
+      if(!fresh){interruptStatus.textContent=(playing?'打断播报未生效：':'发送未生效：')+'会议状态未确认';return;}
       if(!interruptContextValid(expected)){closeInterrupt();return;}
       playing=interruptPlaying();
       interruptStatus.textContent=playing?'正在打断并播报…':'正在发送播报…';
@@ -1125,7 +1125,7 @@
       if(action!==interruptActionToken)return;
       fresh=await readInterruptContext();
       if(action!==interruptActionToken)return;
-      if(!fresh){interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+'会议状态未确认';return;}
+      if(!fresh){interruptStatus.textContent=(playing?'打断播报未生效：':'发送未生效：')+'会议状态未确认';return;}
       if(!interruptContextValid(expected)){closeInterrupt();return;}
       await KunyuRehearsal.post('/api/host/speak',{text,kind:'manual',interrupt:true});
       if(action!==interruptActionToken)return;
@@ -1133,7 +1133,7 @@
       note(playing?'已打断当前播报并发送新台词':'已发送新台词','stage');
     }catch(err){
       if(action===interruptActionToken)
-        interruptStatus.textContent=(playing?'打断输入未生效：':'发送未生效：')+interruptError(err);
+        interruptStatus.textContent=(playing?'打断播报未生效：':'发送未生效：')+interruptError(err);
     }finally{setInterruptBusy(false,action);}
   }
   $('guideInterruptDirect').onclick=()=>void interruptOnly();
@@ -2574,10 +2574,10 @@
     const interruptBtn=$('guideInterrupt');
     if(interruptBtn){
       const interCtx=interruptContext();
-      const stopReason=!st.writable?'接管播控后才能打断输入':
+      const stopReason=!st.writable?'接管播控后才能打断播报':
         blockedControls?'当前节目单或会议尚未核对':
-        !interCtx.live?'会议开始后才能打断输入':
-        interCtx.safe?'安全画面或静音中，恢复后才能打断输入':'';
+        !interCtx.live?'会议开始后才能打断播报':
+        interCtx.safe?'安全画面或静音中，恢复后才能打断播报':'';
       interruptBtn.disabled=!!stopReason;
       interruptBtn.title=stopReason||'打断当前播报或立即播报新台词';
     }
@@ -2688,6 +2688,28 @@
     paintTiming();
     show('guideFollowing',!!cue&&mode!=='ended');
     text('guideFollowingName',next?title(next)+owner(next):mode==='live'&&board?.action!=='finish'?'等待确认':'已是最后一项');
+    const npBox=$('dgNextPreview'),npTitle=$('dgNextPreviewTitle'),npDur=$('dgNextPreviewDur'),npLine=$('dgNextPreviewLine'),npState=$('dgNextPreviewState'),npBtn=$('dgNextPreviewBtn');
+    if(npBox){
+      const showNp=mode!=='ended'&&!!next&&phaseNow!=='error'&&phaseNow!=='loading';
+      show('dgNextPreview',showNp);
+      if(showNp){
+        const ni=list.indexOf(next);
+        text('dgNextPreviewTitle',(ni>=0?String(ni+1).padStart(2,'0')+' · ':'')+title(next));
+        const mins=Number(next.minutes)||0;
+        text('dgNextPreviewDur',mins?mins+' 分钟':'');
+        const rawLine=String(next.content||'').trim().replace(/\s+/g,' ');
+        const snippet=rawLine?rawLine.slice(0,88)+(Array.from(rawLine).length>88?'…':''):'（本项未配置台词）';
+        text('dgNextPreviewLine',snippet);
+        const canAdvance=mode==='live'&&!!st?.writable&&!blockedControls&&board?.action==='advance'&&!busy;
+        if(npBtn)show('dgNextPreviewBtn',canAdvance);
+        if(npBtn)npBtn.disabled=!canAdvance;
+        text('dgNextPreviewState',canAdvance?'确认后切屏并播报':mode==='live'?(st?.writable?'核对后可推进':'只读预览'):'预演下一项');
+      }
+    }
+    const stageOnlineNow=!!(s?.stage?.online&&!s?.stage?.stale);
+    const stageLiveNow=mode==='live'&&stageOnlineNow&&s?.stage?.connected!==false;
+    desk.dataset.stageOnline=stageOnlineNow?'1':'0';
+    desk.dataset.stageLive=stageLiveNow?'1':'0';
     const clipped=id=>{const el=$(id);return el.scrollHeight>el.clientHeight+1;};
     const fullTitles=[cue&&clipped('guideTitle')?'当前：'+title(cue):'',
       next&&clipped('guideFollowingName')?'下一项：'+title(next)+owner(next):''].filter(Boolean);
@@ -2784,6 +2806,13 @@
     const warning=!busy&&!!statusText&&(active==='edit'||active==='blocked'||active==='retry'||active==='compare'||
       /(还没有确认|未确认|未同步|尚未同步|尚未确认|暂不能|仅保存到本机|只保存到本机|未覆盖|请先|渲染服务不可用|仅语音|语音合成（TTS）服务不可用|语音合成失败|语音只输出|语音失败|当前无声)/.test(statusText));
     if(warning)$('guideStatus').dataset.tone='warn';else delete $('guideStatus').dataset.tone;
+    const leaseOwnerRaw=String(s?.lease?.owner||st?.owner||'').trim();
+    const leaseShort=leaseOwnerRaw?dgShortActor(leaseOwnerRaw):'';
+    const isReadonlyOther=statusText.trim()==='另一位编导正在控制';
+    desk.dataset.redundantLeaseNote=(isReadonlyOther&&!warning&&!busy&&!localHint&&!pending&&!recovery)?'1':'0';
+    if(isReadonlyOther&&leaseShort&&$('guidePlan')&&!$('guidePlan').textContent.includes(leaseShort)){
+      text('guidePlan','只读 · '+leaseShort);
+    }
     const nextHint=showSpeechWarning
       ?(speechRetrying?'正在重试本句播报…':'当前现场无声：先重试本句，或检查语音合成服务（8002/8004）后重试。')
       :active==='board'&&board?.action==='advance'?'下一步会先打开确认，确认后才切换观众画面':
@@ -2943,6 +2972,7 @@
     }
   };
   $('dgDockGraphic')?.addEventListener('click',()=>dgSetView('docs'));
+  $('dgNextPreviewBtn')?.addEventListener('click',()=>{const b=$('guideNext');if(b&&!b.hidden&&!b.disabled)b.click();});
   let dgGraphicBusy=false;
   function dgGraphicTitle(item){
     const raw=String(item?.kind==='deck'?(item.title||item.text||'演示文稿'):(item?.title||item?.text||'屏幕资料')).trim();
@@ -3739,7 +3769,10 @@
     rundown_take:'切换环节',rundown_advance:'推进环节',rundown_start:'开始会议',rundown_end:'结束会议',
     meeting_end_reset:'结束会议',end_with_stage:'结束会议',stage_audio_play:'语音提醒',stage_audio_stop:'停止提醒',
     graphic_scene:'资料上屏',graphic_show:'资料展示',graphic_hide:'收起资料',avatar_ready:'画面就绪',
-    tts_degrade:'语音降级',tts_fallback:'语音切兜底',tts_voice_switch:'音色审批'
+    tts_degrade:'语音降级',tts_fallback:'语音切兜底',tts_voice_switch:'音色审批',
+    lease_resume:'恢复控场',lease_expire:'租约过期',graphic_clear_all:'清屏',
+    stage_reconnect:'重连舞台',meeting_start:'开始会议',caption_set:'字幕',
+    voice_switch:'切换音色',avatar_switch:'切换形象'
   };
   let dgView='stage';
   let dgDiagTimer=0,dgAgeTimer=0,dgMinutesTimer=0,dgMeetingTimer=0,dgLogsTimer=0,dgPfTimer=0;
@@ -3765,15 +3798,24 @@
     if(ms<60000)return Math.round(ms/1000)+' 秒前';
     return Math.round(ms/60000)+' 分钟前';
   }
-  function dgClockText(d){const t=d instanceof Date?d:new Date(d);return isNaN(t.getTime())?'—':[t.getHours(),t.getMinutes(),t.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');}
+  const dgTimeFmt=(()=>{try{return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}catch(_){return null;}})();
+  function dgClockText(d){const t=d instanceof Date?d:new Date(d);if(isNaN(t.getTime()))return '—';if(dgTimeFmt){try{return dgTimeFmt.format(t);}catch(_){}}return [t.getHours(),t.getMinutes(),t.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');}
+  function dgShortActor(a){const raw=String(a||'').trim();if(!raw)return '—';const m=raw.match(/^console-next-([a-z0-9]{4,})$/i);if(m)return m[1];return raw.length>14?raw.slice(-10):raw;}
   function dgSpark(kind,value){
     const h=dgDiagHistory[kind]||(dgDiagHistory[kind]=[]);
     if(Number.isFinite(value))h.push(value);
     if(h.length>16)h.shift();
+    const bar=desk.querySelector(`[data-kpi-bar="${kind}"]`),fill=desk.querySelector(`[data-kpi-fill="${kind}"]`);
     const path=desk.querySelector(`[data-spark="${kind}"]`),dot=desk.querySelector(`[data-spark-dot="${kind}"]`);
-    if(!path)return;
-    const vals=h.length?h:[0],max=Math.max(...vals),min=Math.min(...vals),span=Math.max(2,max-min);
-    const coords=vals.length===1?[[2,12],[66,12]]:vals.map((v,i)=>{const x=2+(64*(i/Math.max(1,vals.length-1))),y=22-(18*((v-min)/span));return [x,y];});
+    const svg=path?.closest('svg');
+    const pct=Number.isFinite(value)?Math.max(0,Math.min(100,value)):0;
+    if(fill)fill.style.width=pct+'%';
+    const multi=h.length>=4;
+    if(bar)bar.hidden=multi;
+    if(svg)svg.style.display=multi?'':'none';
+    if(!path||!multi)return;
+    const vals=h,max=Math.max(...vals),min=Math.min(...vals),span=Math.max(2,max-min);
+    const coords=vals.map((v,i)=>{const x=2+(64*(i/Math.max(1,vals.length-1))),y=22-(18*((v-min)/span));return [x,y];});
     path.setAttribute('d',coords.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '));
     if(dot&&coords.length){dot.setAttribute('cx',coords.at(-1)[0].toFixed(1));dot.setAttribute('cy',coords.at(-1)[1].toFixed(1));}
   }
@@ -3796,8 +3838,8 @@
     const box=$('dgNpuDetail');if(!box)return;
     const c=cards[idx];if(!c){box.textContent='等待设备读数…';return;}
     box.replaceChildren();
-    const name=dgEl('span','',`卡 ${c.id??idx} · ${c.name||'NPU'}`);
-    const strong=dgEl('strong','',` · ${Number.isFinite(c.hbm_percent)?Math.round(c.hbm_percent)+'%':'—'} 显存 · ${Number.isFinite(c.temp_c)?Math.round(c.temp_c)+'°C':'—'} · ${Number.isFinite(c.power_w)?Math.round(c.power_w)+' W':'—'} · ${c.health||'—'}`);
+    const name=dgEl('span','npu-detail-name',`卡 ${c.id??idx} · ${c.name||'NPU'}`);
+    const strong=dgEl('strong','npu-detail-metrics tabular',`${Number.isFinite(c.hbm_percent)?Math.round(c.hbm_percent)+'%':'—'} 显存 · ${Number.isFinite(c.temp_c)?Math.round(c.temp_c)+'°C':'—'} · ${Number.isFinite(c.power_w)?Math.round(c.power_w)+' W':'—'} · ${c.health||'—'}`);
     box.append(name,strong);
   }
   function dgRenderNpu(npu){
@@ -3918,23 +3960,32 @@
     if(dgView!=='diag')return;
     const s=KunyuRehearsal.state||{},st=KunyuRehearsal.status?.()||{};
     const online=!!s.stage?.online&&!s.stage?.stale;
-    const stageEl=$('dgKpiStage');if(stageEl)stageEl.textContent=online?'在线':s.stage?.online?'过期':'离线';
+    const connected=online&&s.stage?.connected!==false;
+    const stageEl=$('dgKpiStage');if(stageEl)stageEl.textContent=connected?'在线':(online?'待确认':(s.stage?.online?'过期':'离线'));
     const stageSub=$('dgKpiStageSub');if(stageSub)stageSub.textContent=s.stage?.page?('页面 '+s.stage.page):'等待连接';
     const v=s.avatar?.video||{},presented=!!v.presented;
     const frameEl=$('dgKpiFrame');if(frameEl)frameEl.textContent=presented?'正常':(online?'等待帧':'未连接');
     const frameSub=$('dgKpiFrameSub');if(frameSub)frameSub.textContent=Number.isFinite(v.last_frame_age_ms)?('最近帧 '+dgAgeText(v.last_frame_age_ms)):(presented?'模拟输出':'等待回传');
     const revEl=$('dgKpiRev');if(revEl)revEl.textContent='v'+(s.revision??0);
     const ageEl=$('dgKpiAge');if(ageEl)ageEl.textContent=dgAgeText(Date.now()-(typeof frameAt!=='undefined'?frameAt:Date.now()));
-    const list=playable(),cur=currentCue(),totalMin=list.reduce((n,c)=>n+(Number(c.minutes)||0),0);
+    const modeNow=document.body.dataset.guide||'';
+    const isLive=modeNow==='live'||!!s.meeting?.running;
+    const list=playable(),liveCue=isLive?agendaBoard?.guideView?.()?.cue:null;
+    const cur=liveCue?list.find(c=>c.id===liveCue.id)||liveCue:currentCue();
+    const curIdx=cur?list.findIndex(c=>c===cur||c.id===cur.id):-1;
+    const totalMin=list.reduce((n,c)=>n+(Number(c.minutes)||0),0);
     const agendaMeta=$('dgAgendaMeta');if(agendaMeta)agendaMeta.textContent=list.length?`${list.length} 环节 · ${totalMin} 分钟`:'暂无环节';
     const agenda=$('dgDiagAgenda');
     if(agenda){
       agenda.replaceChildren();
       if(!list.length)agenda.append(dgEl('li','diag-empty','当前没有可播环节。'));
       list.forEach((c,i)=>{
-        const li=dgEl('li',c===cur?'is-current':'');
+        const isCur=i===curIdx,isDone=isLive&&curIdx>0&&i<curIdx,isNext=curIdx>=0&&i===curIdx+1;
+        const li=dgEl('li',isCur?'is-current':(isDone?'is-done':''));
         li.append(dgEl('span','idx',String(i+1).padStart(2,'0')),dgEl('span','name',title(c)));
-        if(c===cur){li.append(dgEl('em','','准备中'));}
+        if(isCur){li.append(dgEl('em','',isLive?'进行中':'准备中'));}
+        else if(isDone){li.append(dgEl('small','is-muted','已完成'));}
+        else if(isNext){li.append(dgEl('small','is-next','下一项'));}
         else li.append(dgEl('small','',(Number(c.minutes)||0)+' 分钟'));
         agenda.append(li);
       });
@@ -3943,7 +3994,7 @@
     const safe=typeof rehearsalSafe==='function'?rehearsalSafe():false;
     const capOn=!!s.captions?.visible&&s.captions?.mode!=='off';
     if(outMeta)outMeta.textContent=safe?'安全画面 · 静音':(s.audio?.muted?'已静音':'正常播出');
-    if(outDesc)outDesc.textContent='当前画面：'+(cur?title(cur):(s.program?.scene||'—'));
+    if(outDesc)outDesc.textContent=safe?'当前画面：安全垫片（已遮蔽观众大屏）':'当前画面：'+(cur?title(cur):(s.program?.scene||'—'));
     if(chips){
       chips.replaceChildren();
       const defs=[
@@ -4030,10 +4081,11 @@
     });
     const heartbeats=all.filter(r=>r.hb).length;
     let list=all;
-    if(dgLogsFilter==='err')list=list.filter(r=>r.cat==='err');
+    if(dgLogsFilter==='err')list=list.filter(r=>r.bad);
+    else if(dgLogsFilter==='warn')list=list.filter(r=>r.degraded);
     else if(dgLogsFilter==='ctrl')list=list.filter(r=>!r.hb&&r.cat==='ctrl');
     const visible=list.filter(r=>!r.hb);
-    const shown=dgLogsFilter==='err'?list:visible;
+    const shown=(dgLogsFilter==='err'||dgLogsFilter==='warn')?list:visible;
     const filtered=q?shown.filter(r=>[r.time,r.label,r.actor,r.msg,r.bad?'告警':r.degraded?'降级':'播控'].join(' ').toLowerCase().includes(q)):shown;
     if(dgLogsError){
       rows.append(dgEl('div','log-empty','审计暂不可用：'+dgLogsError));
@@ -4048,7 +4100,7 @@
         const tagCls=r.bad?' is-hist-red':r.degraded?' is-warn':'';
         const tagTxt=r.bad?'告警':r.degraded?'降级':'播控';
         tagWrap.append(dgEl('span','log-tag'+tagCls,tagTxt));
-        row.append(tagWrap,dgEl('span','log-actor',r.actor),dgEl('span','log-msg',r.label+' · '+r.msg));
+        const actorEl=dgEl('span','log-actor',dgShortActor(r.actor));if(r.actor)actorEl.title=r.actor;row.append(tagWrap,actorEl,dgEl('span','log-msg',r.label+' · '+r.msg));
         rows.append(row);
       });
     }
@@ -4096,7 +4148,8 @@
       ring.classList.toggle('is-go',status==='GO');
     }
     if(pctEl)pctEl.textContent=total?pct+'%':'—';
-    if(heading)heading.textContent=error?'预检未确认':total?(status==='GO'?'可以上线':'存在阻塞项，暂不可以上线'):'等待预检';
+    const liveNow=!!(document.body.dataset.guide==='live'||KunyuRehearsal?.state?.meeting?.running);
+    if(heading)heading.textContent=error?'预检未确认':total?(status==='GO'?(liveNow?'会议中巡检 · 全部正常':'可以上线'):(liveNow?'会议中巡检 · 存在未就绪项':'存在阻塞项，暂不可以上线')):'等待预检';
     if(desc)desc.textContent=error?error:total?(`${pass}/${total} 项通过`+(criticalFail.length?' · 必需项未过：'+criticalFail.map(c=>c.label||c.id).join('、'):'')):'预检服务未返回检查项。';
     if(list){
       list.replaceChildren();
@@ -4314,4 +4367,5 @@
   window.KunyuDirectorGuide={sync,mayConnect:(frame,s)=>
     !full&&frame===mounted&&!deviceIssue(s)&&['live','ready'].includes(document.body.dataset.guide)};
   sync();
+  setTimeout(()=>{if(document.hidden||dgView!=='stage')return;dgLoadMetrics(false);dgLoadPreflight(false);},1800);
 })();
