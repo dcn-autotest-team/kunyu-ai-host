@@ -346,8 +346,8 @@ class LiveSurface(unittest.TestCase):
             }""", [x0, y0, x1, y1])
 
         female_wing = wing_mean()
-        # Restrained composition: small accessory centred directly below the wordmark.
-        female_center = region_mean(.46, .575, .54, .65)
+        # Restrained composition: female bow centred directly above the wordmark.
+        female_center = region_mean(.46, .40, .54, .49)
         female_top = region_mean(.45, .03, .55, .09)
         female_corner = region_mean(.55, .30, .60, .36)
         p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_m_yunyang',theme:'male'})")
@@ -364,7 +364,7 @@ class LiveSurface(unittest.TestCase):
         self.assertGreater(male_wing[0], male_wing[2])
         self.assertLess(max(female_wing), 120)
         self.assertLess(max(male_wing), 120)
-        # Female bow is cool pearl, male tie is champagne gold; both sit below the mark.
+        # Female bow is cool pearl above the mark; male tie is champagne gold below it.
         self.assertGreater(female_center[2], female_center[0])
         self.assertGreater(male_center[0], male_center[2] + 5)
         self.assertGreater(female_center[0], male_center[0] + 25)
@@ -459,13 +459,18 @@ class LiveSurface(unittest.TestCase):
             self.assertAlmostEqual(result['sampleEnds'][i][0], result['firstLast'][i][0], places=6)
             self.assertAlmostEqual(result['sampleEnds'][i][1], result['firstLast'][i][1], places=6)
         lf, lm = result['layoutF'], result['layoutM']
-        # Centred below the mark: bow ~92px high, tie ~186px high (thicker) at 1080p.
-        for box, lo, hi, max_w in ((lf, 85, 100, 1920 * .15), (lm, 175, 195, 1920 * .04)):
-            self.assertEqual(box['cx'], 960)
-            self.assertGreaterEqual(box['h'], lo)
-            self.assertLessEqual(box['h'], hi)
-            self.assertLessEqual(box['w'], max_w)
-            self.assertGreater(box['top'], 542)
+        # Female bow centred above the mark (~76px high); male tie below (~186px high).
+        self.assertEqual(lf['cx'], 960)
+        self.assertEqual(lm['cx'], 960)
+        self.assertGreaterEqual(lf['h'], 70)
+        self.assertLessEqual(lf['h'], 80)
+        self.assertLessEqual(lf['w'], 1920 * .15)
+        self.assertLess(lf['top'], 460)
+        self.assertLess(lf['top'] + lf['h'], 540)
+        self.assertGreaterEqual(lm['h'], 175)
+        self.assertLessEqual(lm['h'], 195)
+        self.assertLessEqual(lm['w'], 1920 * .04)
+        self.assertGreater(lm['top'], 542)
         # Spectrum sits below the accessory, clear of wordmark/wings/bow/tie.
         self.assertTrue(result['animDiff'])
         self.assertTrue(result['stillSame'])

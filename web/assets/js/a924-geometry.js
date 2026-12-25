@@ -305,11 +305,12 @@ function accessoryLayout(theme,img){
   const h=186, top=540+78, w=h*(img?img.naturalWidth/img.naturalHeight:244/1457)*1.38;
    return {cx:960,cy:top+h/2,w,h,top};
  }
- const h=92, top=540+82, w=h*(img?img.naturalWidth/img.naturalHeight:1335/506);
- return {cx:960,cy:top+h/2,w,h,top};
+ // Final 2026-12-25 female layout: centred directly above the wordmark.
+ const h=76, cy=482, w=h*(img?img.naturalWidth/img.naturalHeight:1335/506);
+ return {cx:960,cy,w,h,top:cy-h/2};
 }
 function spectrumY(theme,img){
- // Sit clear below the accessory (bow bottom ~714 / tie bottom ~804).
+ // Sit clear below the accessory (bow bottom ~520 / tie bottom ~804).
  return theme==='male'?540+296:540+206;
 }
 const SPECTRUM={n:41,span:(41-1)*12/2,bw:5};
@@ -622,11 +623,11 @@ function drawWave(c,theme,a,warm,still,time){
   c.restore();
 }
  function drawBow(c,time,still,rms){
-   // A refined multi-color hair bow on Xiaotai's right side.
-  const cx=1150, cy=446, s=1;
+   // Fallback multi-color hair bow, matching the final centred layout above the mark.
+  const cx=960, cy=482, s=.74;
    c.save();
    c.translate(cx,cy);
-   c.rotate(-.16+ (still?0:sin((time||0)*1.3)*.025));
+   c.rotate(still?0:sin((time||0)*1.3)*.025);
    c.scale(s,s);
    c.shadowColor='rgba(230,120,220,.55)';
    c.shadowBlur=still?12:14+10*rms;
