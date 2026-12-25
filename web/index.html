@@ -272,42 +272,64 @@
         body.audience-page .stage-card[data-connection="idle"] { --cover-controls-h: 0px; }
         body.audience-page #videoEmpty .cover-slide { inset: 0; }
         body.audience-page .cover-controls { display: none !important; }
-        /* 从编导台「直播大屏」打开的舞台页隐藏了页头菜单，仍在右上角保留
-           一个可点击的会议纪要入口（新标签打开纪要页）。只给从编导台打开的
-           舞台窗口用：普通首页、standalone 舞台页、观众副屏与 console 镜像不显示。 */
-        .stage-minutes-link { display: none; }
-        body.stage-operator-page .stage-minutes-link {
-            display: inline-flex; align-items: center; gap: 8px;
-            position: fixed;
-            top: max(14px, env(safe-area-inset-top));
-            right: max(14px, env(safe-area-inset-right));
-            z-index: 45;
-            min-height: 44px; min-width: 44px; padding: 0 16px;
-            box-sizing: border-box;
-            border: 1px solid rgba(255, 255, 255, .16);
-            border-radius: 999px;
-            background: rgba(8, 10, 14, .65);
-            -webkit-backdrop-filter: blur(16px) saturate(1.2);
-            backdrop-filter: blur(16px) saturate(1.2);
-            color: #F2F3F5;
-            font-size: 13px; font-weight: 550; line-height: 1; letter-spacing: .01em;
-            text-decoration: none; white-space: nowrap;
-            box-shadow: 0 1px 0 rgba(255, 255, 255, .18) inset,
-                        0 18px 44px -22px rgba(0, 0, 0, .78);
-            transition: color .15s ease, border-color .15s ease, background .15s ease;
+        /* 2026-12-25 用户要求：从编导台「直播大屏」或观众页打开的舞台页
+           就是一块全幅大屏——画面铺满视口、不留黑边/白底控制条，也不放会议纪要入口。
+           独立舞台页（show_control=0）保留原监看布局与控件。 */
+        body.stage-page:not(.standalone-stage) {
+            background: #050506 !important;
+            overflow: hidden;
         }
-        body.stage-operator-page .stage-minutes-link .icon { width: 16px; height: 16px; opacity: .88; }
-        body.stage-operator-page .stage-minutes-link .sm-arrow { font-size: 12px; color: rgba(255, 255, 255, .62); }
-        body.stage-operator-page .stage-minutes-link:hover,
-        body.stage-operator-page .stage-minutes-link:focus-visible {
-            color: #FFFFFF;
-            border-color: rgba(215, 0, 27, .55);
-            background: rgba(215, 0, 27, .16);
+        body.stage-page:not(.standalone-stage) .page {
+            position: fixed; inset: 0;
+            display: block;
+            max-width: none; width: 100vw;
+            height: 100vh; height: 100dvh;
+            min-height: 0; padding: 0;
         }
-        body.stage-operator-page .stage-minutes-link:hover .sm-arrow,
-        body.stage-operator-page .stage-minutes-link:focus-visible .sm-arrow { color: #FFE3E6; }
-        body.stage-operator-page .stage-minutes-link:focus-visible { outline: 2px solid #FF8A99; outline-offset: 2px; }
-        body.directed-projection .stage-minutes-link { visibility: hidden; pointer-events: none; }
+        body.stage-page:not(.standalone-stage) .stage-layout {
+            display: block; width: 100%; height: 100%;
+        }
+        body.stage-page:not(.standalone-stage) .stage-card {
+            position: fixed; inset: 0;
+            display: block;
+            width: 100vw; height: 100vh; height: 100dvh;
+            border: 0 !important; border-radius: 0 !important;
+            background: #050506 !important;
+            box-shadow: none !important;
+            overflow: hidden;
+        }
+        body.stage-page:not(.standalone-stage) .stage-monitor {
+            width: 100%; height: 100%; background: #050506;
+        }
+        body.stage-page:not(.standalone-stage) .kt-video-frame {
+            position: absolute; inset: 0;
+            width: 100%; height: 100%;
+            aspect-ratio: auto; max-height: none; min-height: 0;
+            border-radius: 0;
+            background: #050506;
+        }
+        body.stage-page:not(.standalone-stage) #video {
+            object-fit: cover;
+            pointer-events: none;
+        }
+        body.stage-page:not(.standalone-stage) #videoFrame.has-graphic.graphic-side #video {
+            object-fit: contain;
+        }
+        body.stage-page:not(.standalone-stage) #videoFrame.has-graphic.graphic-side {
+            background-image: none;
+        }
+        body.stage-page:not(.standalone-stage) .video-empty {
+            background: #050506; color: #FFFFFF;
+        }
+        body.stage-page:not(.standalone-stage) .video-empty .cover-slide {
+            inset: 0; background-color: #050506;
+        }
+        body.stage-page:not(.standalone-stage) .video-empty .cover-controls,
+        body.stage-page:not(.standalone-stage) .stage-card > .stage-controls,
+        body.stage-page:not(.standalone-stage) .stage-card > .console-hint,
+        body.stage-page:not(.standalone-stage) .kt-video-frame > .player-actions {
+            display: none !important;
+        }
         #btnStageSidebar { width: auto; min-width: 44px; padding-inline: 10px; white-space: nowrap; }
         #btnStageSidebar[hidden] { display: none; }
         /* 手机普通窗口把资料接在画面下方，宽表只在卡片内部滚动。
@@ -1752,7 +1774,7 @@
             text-shadow: none;
         }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-light .bc-speaker { color: #3F444D; background: none; border: 0; }
-        body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit,.bigscreen-minutes),
+        body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit),
         body.directed-projection :is(#captionDrawer,#captionBackdrop) { display: none !important; }
         body.directed-projection #bigscreenSidebar { pointer-events: none; }
         body.captions-host-only [data-caption-source="user"] { display: none !important; }
@@ -1818,25 +1840,6 @@
             transition: opacity .22s ease, transform .22s ease, border-color .15s ease, background .15s ease, color .15s ease;
         }
         .bigscreen-exit:hover { border-color: #D7001B; color: #FFFFFF; background: rgba(215, 0, 27, .18); }
-        /* 大屏全屏时页头菜单不可见：底部信息栏保留会议纪要入口（投屏态仍隐藏）。 */
-        .bigscreen-minutes {
-            display: inline-flex; align-items: center; gap: 6px;
-            min-height: 44px; padding: 0 16px; box-sizing: border-box;
-            border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px;
-            background: rgba(8, 10, 14, .58); color: #E4E4E7;
-            font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
-            text-decoration: none;
-            -webkit-backdrop-filter: blur(16px) saturate(1.2);
-            backdrop-filter: blur(16px) saturate(1.2);
-            box-shadow: 0 1px 0 rgba(255, 255, 255, .16) inset;
-            transition: border-color .15s ease, background .15s ease, color .15s ease;
-        }
-        .bigscreen-minutes .icon { width: 14px; height: 14px; opacity: .85; }
-        .bigscreen-minutes .sm-arrow { font-size: 11px; color: rgba(255, 255, 255, .6); }
-        .bigscreen-minutes:hover, .bigscreen-minutes:focus-visible {
-            border-color: #D7001B; color: #FFFFFF; background: rgba(215, 0, 27, .18);
-        }
-        .bigscreen-minutes:focus-visible { outline: 2px solid #FF8A99; outline-offset: 2px; }
         #bigscreen .bigscreen-exit { opacity: 0; transform: translateY(4px); }
         #bigscreen.ui-active .bigscreen-exit,
         #bigscreen .bigscreen-exit:focus-visible { opacity: 1; transform: none; }
@@ -2130,7 +2133,6 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
     <symbol id="i-record" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="14" height="13" rx="3.5" fill="currentColor" fill-opacity=".18"/><path d="m16.5 10 4-2.4a.6.6 0 0 1 1 .5v7.8a.6.6 0 0 1-1 .5l-4-2.4Z"/><circle cx="9.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
     <symbol id="i-transcript" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H9l-4.5 3v-3H4A1.5 1.5 0 0 1 2.5 16V6A1.5 1.5 0 0 1 4 4.5Z" fill="currentColor" fill-opacity=".16"/><circle cx="8" cy="9" r="1.8" fill="currentColor" stroke="none"/><path d="M5.5 14a2.6 2.6 0 0 1 5 0M13 9h5m-5 4h3.5"/></symbol>
-    <symbol id="i-document" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></symbol>
     <symbol id="i-captions" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="14" rx="3" fill="currentColor" fill-opacity=".16"/><path d="M8 21h8M12 18v3M6 11h5m4 0h3"/><circle cx="13" cy="11" r="2" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/></symbol>
@@ -2184,11 +2186,6 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
 </header>
 
 <main class="page">
-    <a class="stage-minutes-link" id="stageMinutesLink" href="./minutes.html" target="_blank" rel="noopener"
-       aria-label="会议纪要（新标签打开）" title="在新标签打开会议纪要">
-        <svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>
-        <span>会议纪要</span><span class="sm-arrow" aria-hidden="true">↗</span>
-    </a>
     <section class="stage-layout" aria-label="鲲语 · 舞台监看">
         <article class="card stage-card fade-up" data-connection="idle">
             <div class="stage-monitor">
@@ -2521,11 +2518,6 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
         </div>
         <div class="bigscreen-meta">
             <div class="bigscreen-clock"><span id="bigscreenDate"></span><span id="bigscreenClock">--:--</span></div>
-            <a class="bigscreen-minutes" id="bigscreenMinutes" href="./minutes.html" target="_blank" rel="noopener"
-               aria-label="会议纪要（新标签打开）" title="在新标签打开会议纪要">
-                <svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>
-                <span>会议纪要</span><span class="sm-arrow" aria-hidden="true">↗</span>
-            </a>
             <button class="bigscreen-exit" onclick="exitBigScreen()">退出大屏 · Esc</button>
         </div>
     </div>
@@ -8234,7 +8226,7 @@ initCaptionUi();
     if (!nav) return;
     const baseMeta = document.querySelector('meta[name="kunyu-base-path"]');
     const base = nav.basePath(baseMeta && baseMeta.content);
-    document.querySelectorAll('#manageDropdown a[role="menuitem"], #stageMinutesLink, #bigscreenMinutes').forEach((link) => {
+    document.querySelectorAll('#manageDropdown a[role="menuitem"]').forEach((link) => {
         const href = link.getAttribute('href');
         if (href) link.setAttribute('href', nav.resolveHref(href, base));
     });
