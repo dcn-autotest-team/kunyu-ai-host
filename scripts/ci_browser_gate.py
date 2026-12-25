@@ -14,8 +14,10 @@
 用法：
   python scripts/ci_browser_gate.py                   # 预检 + 清单全部模块
   python scripts/ci_browser_gate.py --preflight-only  # 只预检（workflow 单列一步）
-  python scripts/ci_browser_gate.py --shard-index 2 --shard-total 4
-                                                      # 只跑第 2/4 片（workflow 并行分片）
+  python scripts/ci_browser_gate.py --shard-index 2 --shard-total 12
+                                                      # 只跑第 2/12 个用例级分片（workflow 并行分片）
+  python scripts/ci_browser_gate.py --shard-index 2 --shard-total 4 --shard-level module
+                                                      # 按模块级分片（旧模式，保留对照）
 
 退出码：0 全绿；1 有用例失败/跳过；2 预检失败（缺 Playwright/Chromium/系统依赖）。
 """
@@ -86,21 +88,32 @@ def select_shard(names: list[str], index: int, total: int) -> list[str]:
     return picked
 
 
-def run(names: list[str]) -> int:
+def iter_cases(suite: unittest.TestSuite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from iter_cases(item)
+        else:
+            yield item
+
+
+def load_suites(names: list[str]) -> list[unittest.TestSuite] | None:
     sys.path.insert(0, str(ROOT))
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite()
+    suites: list[unittest.TestSuite] = []
     for name in names:
         try:
             loaded = loader.loadTestsFromName(name)
         except Exception as exc:  # import 失败（少依赖/语法错）也算红
             print(f"FAIL  无法加载 {name}：{exc}")
-            return 1
+            return None
         if not loaded.countTestCases():
             print(f"FAIL  {name} 没有任何用例")
-            return 1
-        suite.addTests(loaded)
+            return None
+        suites.append(loaded)
+    return suites
 
+
+def execute(suite: unittest.TestSuite) -> int:
     result = unittest.TextTestRunner(verbosity=2, stream=sys.stdout).run(suite)
     if result.skipped:
         # CI 里 skip 等于“没测”——点出来，不让 job 变绿。
@@ -116,6 +129,41 @@ def run(names: list[str]) -> int:
     return 0
 
 
+def run(names: list[str]) -> int:
+    suites = load_suites(names)
+    if suites is None:
+        return 1
+    suite = unittest.TestSuite()
+    for loaded in suites:
+        suite.addTests(loaded)
+    return execute(suite)
+
+
+def pick_test_shard(cases: list, index: int, total: int) -> list:
+    """用例级轮转：第 index 片取 pos % total == index-1 的用例。"""
+    return [case for pos, case in enumerate(cases) if pos % total == index - 1]
+
+
+def run_test_shard(names: list[str], index: int, total: int) -> int:
+    """用例级轮转分片：把全部模块摊平成用例后按 pos % total 分发。
+
+    重模块（如 reconnect 13 个用例、cover_entry 10 个）能拆到多个分片，
+    避免模块级分片时单个重模块独占一个分片的最长尾。
+    """
+    suites = load_suites(names)
+    if suites is None:
+        return 1
+    cases = [case for loaded in suites for case in iter_cases(loaded)]
+    picked = pick_test_shard(cases, index, total)
+    if not picked:
+        print(f"FAIL  分片 {index}/{total} 没有分到用例（共 {len(cases)} 个）")
+        return 1
+    modules = list(dict.fromkeys(type(case).__module__ for case in picked))
+    print(f"分片 {index}/{total}（用例级）: {len(picked)}/{len(cases)} 个用例，"
+          f"{len(modules)} 个模块")
+    return execute(unittest.TestSuite(picked))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--preflight-only", action="store_true",
@@ -124,16 +172,22 @@ def main(argv: list[str] | None = None) -> int:
                         help="分片序号（1 起，默认 1）")
     parser.add_argument("--shard-total", type=int, default=1,
                         help="分片总数（默认 1 = 跑全部模块）")
+    parser.add_argument("--shard-level", choices=("test", "module"), default="test",
+                        help="分片粒度：test=用例级轮转（默认），module=按模块轮转")
     args = parser.parse_args(argv)
     if args.shard_total < 1 or not 1 <= args.shard_index <= args.shard_total:
         parser.error("--shard-index 必须在 1..--shard-total 之间")
     rc = preflight()
     if rc or args.preflight_only:
         return rc
-    names = select_shard(modules(), args.shard_index, args.shard_total)
-    if args.shard_total > 1:
-        print(f"分片 {args.shard_index}/{args.shard_total}: {len(names)} 个模块")
-    return run(names)
+    all_names = modules()
+    if args.shard_total == 1:
+        return run(all_names)
+    if args.shard_level == "module":
+        names = select_shard(all_names, args.shard_index, args.shard_total)
+        print(f"分片 {args.shard_index}/{args.shard_total}（模块级）: {len(names)} 个模块")
+        return run(names)
+    return run_test_shard(all_names, args.shard_index, args.shard_total)
 
 
 if __name__ == "__main__":

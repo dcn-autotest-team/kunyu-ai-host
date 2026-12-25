@@ -8,7 +8,7 @@ name: ci
 #     合入前 PR 已用三门覆盖，合入后再跑一遍纯属重复消耗。
 #   - push 里的纯文档提交（*.md、deploy/docs/**、docs/**）跳过整个 workflow。
 #     PR 不设路径过滤：任何 PR 仍然三门全跑，不是放宽检查。
-#   - browser job 按 ci_browser_modules.txt 轮转分 4 片并行并缓存 Chromium 下载。
+#   - browser job 按 ci_browser_modules.txt 摊平成用例后轮转分 12 片并行并缓存 Chromium 下载。
 on:
   push:
     branches: [main]
@@ -67,8 +67,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 23 个模块按清单轮转分 4 片并行；单片约 6 个模块，避免串行 ~3 分钟。
-        shard: [1, 2, 3, 4]
+        # 23 个模块摊平成用例后轮转分 12 片并行：重模块（reconnect/cover_entry）
+        # 被拆开，避免模块级分片时某一片独占 3 分钟以上。
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -88,7 +89,7 @@ jobs:
       - name: 浏览器预检（真的启动一次 Chromium，缺浏览器直接失败）
         run: python scripts/ci_browser_gate.py --preflight-only
       - name: 首页真浏览器回归（脚本见 scripts/ci_browser_modules.txt，不允许 skip）
-        run: python scripts/ci_browser_gate.py --shard-index ${{ matrix.shard }} --shard-total 4
+        run: python scripts/ci_browser_gate.py --shard-index ${{ matrix.shard }} --shard-total 12 --shard-level test
       - name: 失败时上传截图现场
         if: failure()
         uses: actions/upload-artifact@v4
