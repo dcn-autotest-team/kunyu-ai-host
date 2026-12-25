@@ -599,3 +599,24 @@ class LiveSurface(unittest.TestCase):
         self.assertTrue(result['different'])
         self.assertFalse(result['fallback'])
         self.assertFalse(self.events)
+
+    def test_stage_canvas_renders_at_device_resolution_up_to_2560x1440(self):
+        # 大屏/高分屏：画布按物理像素渲染（上限 2560×1440），避免 1080p 画布被放大发虚。
+        ctx = self.b.new_context(viewport={'width': 2100, 'height': 900}, device_scale_factor=1.25)
+        self.addCleanup(ctx.close)
+        pg = ctx.new_page()
+        events = []
+        pg.on('pageerror', lambda e: events.append(str(e)))
+        pg.route(URL + '**', self.route)
+        pg.goto(URL)
+        pg.wait_for_function("document.querySelector('#video').readyState>=2")
+        pg.add_style_tag(content="#videoFrame{width:2048px!important;height:695px!important}")
+        pg.evaluate("apply()")
+        pg.wait_for_function("document.querySelector('.a924-programme-plane')?.width===2560")
+        self.assertEqual(pg.evaluate("(()=>{const c=document.querySelector('.a924-programme-plane');return [c.width,c.height]})()"),
+                         [2560, 869])
+        pg.add_style_tag(content="#videoFrame{width:3840px!important;height:2160px!important}")
+        pg.wait_for_function("document.querySelector('.a924-programme-plane')?.width===2560&&document.querySelector('.a924-programme-plane')?.height===1440")
+        self.assertEqual(pg.evaluate("(()=>{const c=document.querySelector('.a924-programme-plane');return [c.width,c.height]})()"),
+                         [2560, 1440])
+        self.assertFalse(events)

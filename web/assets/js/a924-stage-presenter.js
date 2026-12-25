@@ -321,7 +321,7 @@
       if(!canvas)return;
       const b=surface.getBoundingClientRect();
       if(!b.width||!b.height)return;
-      const scale=Math.min(2,devicePixelRatio||1,1280/b.width,720/b.height);
+      const scale=Math.min(2,devicePixelRatio||1,1920/Math.max(1,b.width),1080/Math.max(1,b.height));
       const w=Math.max(1,Math.round(b.width*scale)),h=Math.max(1,Math.round(b.height*scale));
       if(canvas.width===w&&canvas.height===h)return;
       canvas.width=w;canvas.height=h;force=true;request();
@@ -390,7 +390,10 @@
       activeSurface=true;force=true;
     }
     const css=canvas.style;css.left=(b.left-parent.left)+'px';css.top=(b.top-parent.top)+'px';css.width=b.width+'px';css.height=b.height+'px';
-    const ratio=Math.min(devicePixelRatio||1,1.5,1920/b.width,1080/b.height);
+    // Canvas 按物理像素渲染（最高 2560×1440），避免大屏/高分屏把 1080p 画布放大发虚，
+    // 同时控制 2D 每帧填充成本；4K 屏由浏览器等比放大到 1.5×，比原先 1080p 清晰。
+    const dpr=Math.max(1,Math.min(Number(devicePixelRatio)||1,2));
+    const ratio=Math.min(dpr,2560/Math.max(1,b.width),1440/Math.max(1,b.height));
     const w=Math.max(1,Math.round(b.width*ratio)),h=Math.max(1,Math.round(b.height*ratio));
     if(w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h;force=true;painted=false;}
     // 重连撤掉待机封面后先在当前任务内画出小泰，不能等下一帧 rAF：
