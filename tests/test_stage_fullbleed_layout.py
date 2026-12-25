@@ -67,6 +67,14 @@ class StageFullbleedStatic(unittest.TestCase):
         self.assertNotIn("bigscreen-minutes", html)
         # 仍未退回整条页头
         self.assertIn("body.stage-page .site-header", html)
+        # 会议进行中的全幅大屏补品牌/时间信息条（只在 is-live 时显示，不压待机封面）
+        self.assertIn('id="stageChrome"', html)
+        self.assertIn("body.stage-page:not(.standalone-stage) .kt-video-frame.is-live .stage-chrome", html)
+        self.assertIn('id="stageChromeDate"', html)
+        self.assertIn('id="stageChromeClock"', html)
+        self.assertIn("退出大屏 · Esc", html)
+        self.assertIn("function exitStageFullscreen()", html)
+        self.assertIn("body.stage-page:not(.standalone-stage) .video-caption", html)
 
 
 @unittest.skipIf(async_playwright is None, "Playwright is required for stage layout checks")
@@ -142,6 +150,7 @@ class StageFullbleedBrowser(unittest.IsolatedAsyncioTestCase):
                         controls: r('.stage-card > .stage-controls'),
                         actions: r('.kt-video-frame > .player-actions'),
                         header: r('.site-header'),
+                        chrome: getComputedStyle(document.getElementById('stageChrome')).display,
                         minutes: !!document.getElementById('stageMinutesLink'),
                         bigMinutes: !!document.getElementById('bigscreenMinutes'),
                         scrollX: document.documentElement.scrollWidth - innerWidth,
@@ -163,6 +172,7 @@ class StageFullbleedBrowser(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(info["controls"]["display"], "none")
                 self.assertEqual(info["actions"]["display"], "none")
                 self.assertEqual(info["header"]["display"], "none")
+                self.assertEqual(info["chrome"], "none")  # 待机封面不再叠一层品牌标
                 self.assertFalse(info["minutes"])
                 self.assertFalse(info["bigMinutes"])
                 self.assertEqual(info["scrollX"], 0)
@@ -190,6 +200,63 @@ class StageFullbleedBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["pointer"], "none")
         self.assertEqual(info["radius"], "0px")
         self.assertEqual(info["controls"], "none")
+        self.assertEqual(self.errors, [])
+
+    async def test_live_fullscreen_adds_brand_clock_and_exit_chrome(self):
+        self.live = True
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                await self.page.set_viewport_size({"width": width, "height": height})
+                await self.page.goto(self.base + STAGE_URL, wait_until="domcontentloaded")
+                await expect(self.page.locator("#videoEmpty")).to_be_hidden()
+                # 无真实媒体流时手动画上首帧态，确认全屏直播态的品牌/时间信息条。
+                info = await self.page.evaluate("""() => {
+                    const frame = document.getElementById('videoFrame');
+                    frame.classList.remove('is-error', 'is-opening');
+                    frame.classList.add('is-live');
+                    const r = s => {
+                        const e = document.querySelector(s);
+                        if (!e) return null;
+                        const b = e.getBoundingClientRect();
+                        return {x: b.x, y: b.y, w: b.width, h: b.height,
+                                bottom: b.bottom, right: b.right,
+                                display: getComputedStyle(e).display};
+                    };
+                    return {
+                        chrome: getComputedStyle(document.getElementById('stageChrome')).display,
+                        brand: r('.stage-chrome-brand img'),
+                        bar: r('.stage-chrome-bar'),
+                        exit: r('.stage-chrome-exit'),
+                        title: document.querySelector('.stage-chrome-bar .bigscreen-title').textContent.trim(),
+                        eyebrow: document.querySelector('.stage-chrome-bar .bigscreen-eyebrow').textContent.trim(),
+                        date: document.getElementById('stageChromeDate').textContent.trim(),
+                        clock: document.getElementById('stageChromeClock').textContent.trim(),
+                        exitText: document.querySelector('.stage-chrome-exit').textContent.trim(),
+                        captionBottom: parseFloat(getComputedStyle(document.querySelector('.video-caption')).bottom),
+                        scrollX: document.documentElement.scrollWidth - innerWidth,
+                        scrollY: document.documentElement.scrollHeight - innerHeight,
+                    };
+                }""")
+                self.assertEqual(info["chrome"], "block")
+                self.assertEqual(info["title"], "小泰")
+                self.assertIn("神州鲲泰 · 智算神州 鲲泰领航", info["eyebrow"])
+                self.assertRegex(info["date"], r"^\d{2}/\d{2} 周.$")
+                self.assertRegex(info["clock"], r"^\d{2}:\d{2}$")
+                self.assertEqual(info["exitText"], "退出大屏 · Esc")
+                # 左上品牌胶囊与底部信息条都在视口内，不产生滚动
+                self.assertGreaterEqual(info["brand"]["x"], 0)
+                self.assertGreaterEqual(info["brand"]["y"], 0)
+                self.assertLessEqual(info["brand"]["right"], width)
+                self.assertEqual(round(info["bar"]["w"]), width)
+                self.assertEqual(round(info["bar"]["bottom"]), height)
+                self.assertGreaterEqual(info["captionBottom"], 88)
+                self.assertLess(info["captionBottom"], info["bar"]["h"])
+                self.assertLessEqual(info["exit"]["right"], width)
+                self.assertLessEqual(info["exit"]["bottom"], height)
+                if width < 640:
+                    self.assertGreaterEqual(info["exit"]["h"], 44)
+                self.assertEqual(info["scrollX"], 0)
+                self.assertEqual(info["scrollY"], 0)
         self.assertEqual(self.errors, [])
 
     async def test_standalone_stage_keeps_original_monitor_layout(self):

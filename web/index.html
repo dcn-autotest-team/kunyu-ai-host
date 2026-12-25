@@ -312,6 +312,10 @@
             object-fit: cover;
             pointer-events: none;
         }
+        body.stage-page:not(.standalone-stage) #video::-webkit-media-controls,
+        body.stage-page:not(.standalone-stage) #video::-webkit-media-controls-enclosure {
+            display: none !important;
+        }
         body.stage-page:not(.standalone-stage) #videoFrame.has-graphic.graphic-side #video {
             object-fit: contain;
         }
@@ -329,6 +333,59 @@
         body.stage-page:not(.standalone-stage) .stage-card > .console-hint,
         body.stage-page:not(.standalone-stage) .kt-video-frame > .player-actions {
             display: none !important;
+        }
+        /* 2026-12-25 用户要求：开会时的全幅大屏补上品牌与时间信息——
+           左上角品牌胶囊、底部「小泰」信息条（品牌 / 日期时间 / 退出大屏）。
+           只用于全幅舞台页，独立舞台页 show_control=0、整屏资料与覆盖层不显示。 */
+        .stage-chrome { display: none; }
+        body.stage-page:not(.standalone-stage) .kt-video-frame.is-live .stage-chrome { display: block; }
+        body.bigscreen-on .stage-chrome,
+        body.directed-projection .stage-chrome,
+        body.graphic-full .stage-chrome,
+        body.stage-page:not(.standalone-stage) #videoFrame.has-graphic.graphic-full .stage-chrome {
+            display: none !important;
+        }
+        .stage-chrome-brand {
+            position: absolute; top: clamp(14px, 2vw, 30px); left: clamp(16px, 2.6vw, 44px);
+            z-index: 2; pointer-events: none;
+        }
+        .stage-chrome-brand img {
+            display: block; height: clamp(32px, 3vw, 46px); width: auto;
+            padding: 7px 12px; box-sizing: border-box;
+            border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px;
+            background: rgba(6, 9, 14, .55); object-fit: contain; opacity: .95;
+            -webkit-backdrop-filter: blur(14px) saturate(1.2);
+            backdrop-filter: blur(14px) saturate(1.2);
+        }
+        .stage-chrome-bar {
+            position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+            display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+            padding: clamp(64px, 10vh, 120px) clamp(20px, 2.6vw, 44px) clamp(16px, 2vw, 30px);
+            background: linear-gradient(0deg, rgba(4, 6, 10, .84) 0%, rgba(4, 6, 10, .44) 52%, transparent 100%);
+            pointer-events: none;
+        }
+        .stage-chrome-bar > * { pointer-events: auto; }
+        .stage-chrome-date {
+            display: block; font-size: 12px; color: rgba(255, 255, 255, .68);
+            font-variant-numeric: tabular-nums; letter-spacing: .02em;
+        }
+        .stage-chrome-clock {
+            font-size: clamp(26px, 3vw, 44px); font-weight: 600; line-height: 1.1;
+            color: #FFFFFF; font-variant-numeric: tabular-nums;
+        }
+        .stage-chrome-exit {
+            border: 1px solid rgba(255, 255, 255, .22); background: rgba(8, 10, 14, .28);
+            color: #E4E4E7; border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 12px;
+            line-height: 1.35; cursor: pointer; white-space: nowrap;
+            -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+            transition: border-color .15s ease, background .15s ease, color .15s ease;
+        }
+        .stage-chrome-exit:hover { border-color: #D7001B; color: #FFFFFF; background: rgba(215, 0, 27, .18); }
+        .stage-chrome-exit:focus-visible { outline: 2px solid #FF8A99; outline-offset: 2px; }
+        /* 字幕上移到信息条上方，避免压住品牌字标、日期时间与退出按钮。 */
+        body.stage-page:not(.standalone-stage) .video-caption {
+            bottom: clamp(92px, 11vh, 132px);
+            z-index: 3;
         }
         #btnStageSidebar { width: auto; min-width: 44px; padding-inline: 10px; white-space: nowrap; }
         #btnStageSidebar[hidden] { display: none; }
@@ -2034,6 +2091,11 @@
             .bigscreen-stage { padding: 0; }
             .bigscreen-top { padding: 14px 14px 34px; }
             .bigscreen-top img { height: 22px; }
+            .stage-chrome-brand { top: 14px; left: 14px; }
+            .stage-chrome-brand img { height: 28px; padding: 5px 9px; border-radius: 10px; }
+            .stage-chrome-bar { flex-direction: column; align-items: flex-start; gap: 10px; padding: 54px 14px 14px; }
+            .stage-chrome-bar .bigscreen-meta { width: 100%; justify-content: space-between; }
+            .stage-chrome-exit { min-height: 44px; }
             .video-caption, .vc-line { padding-inline: 8px; }
             .vc-line { max-width: 96%; }
             .vc-text, .bc-text { white-space: normal; }
@@ -2191,6 +2253,26 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
             <div class="stage-monitor">
                 <div class="kt-video-frame" id="videoFrame">
                     <video id="video" autoplay playsinline muted controls></video>
+                    <div class="stage-chrome" id="stageChrome">
+                        <div class="stage-chrome-brand">
+                            <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
+                        </div>
+                        <div class="stage-chrome-bar">
+                            <div>
+                                <div class="bigscreen-eyebrow">
+                                    <span>神州鲲泰 · 智算神州 鲲泰领航</span>
+                                </div>
+                                <div class="bigscreen-title">小泰</div>
+                            </div>
+                            <div class="bigscreen-meta">
+                                <div class="bigscreen-clock">
+                                    <span class="stage-chrome-date" id="stageChromeDate"></span>
+                                    <span class="stage-chrome-clock" id="stageChromeClock">--:--</span>
+                                </div>
+                                <button type="button" class="stage-chrome-exit" onclick="exitStageFullscreen()">退出大屏 · Esc</button>
+                            </div>
+                        </div>
+                    </div>
 
                     <div class="stage-controls player-actions" role="group" aria-label="舞台操作">
                         <button class="stage-btn" id="btnStop" onclick="stop()" style="display:none;" aria-label="断开连接" title="断开连接">
@@ -7485,6 +7567,25 @@ function _updateBigscreenClock() {
     const dateEl = document.getElementById('bigscreenDate');
     if (clock) clock.textContent = time;
     if (dateEl) dateEl.textContent = date;
+    const stageClock = document.getElementById('stageChromeClock');
+    const stageDate = document.getElementById('stageChromeDate');
+    if (stageClock) stageClock.textContent = time;
+    if (stageDate) stageDate.textContent = date;
+}
+
+// 全幅舞台页（观众大屏 / 编导台直播大屏）在会议进行中也需要顶部品牌与底部信息条，
+// 时钟不依赖进入大屏覆盖层，页面加载后自行走秒。
+let _stageChromeTimer = 0;
+function syncStageChromeClock() {
+    if (!document.body?.classList.contains('stage-page') ||
+        document.body.classList.contains('standalone-stage')) return;
+    _updateBigscreenClock();
+    if (!_stageChromeTimer) _stageChromeTimer = setInterval(_updateBigscreenClock, 1000);
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', syncStageChromeClock, { once: true });
+} else {
+    syncStageChromeClock();
 }
 
 // 大屏字幕与画面字幕共用同一份累积文本，只换排版宽度；不显示抖动中的 partial
@@ -7611,7 +7712,25 @@ document.addEventListener('keydown', (e) => {
     const side = document.getElementById('stageSidebar');
     if (document.querySelector('#manageDropdown:not([hidden]), dialog[open], #guestStandby:not([hidden])')) return;
     if (side && !side.hidden) closeStageSidebar();
+    else exitStageFullscreen();
 }, true);
+function exitStageFullscreen() {
+    const stage = document.getElementById('bigscreen');
+    if (stage && !stage.hidden) { exitBigScreen(); return; }
+    if (!document.body.classList.contains('stage-page') ||
+        document.body.classList.contains('standalone-stage')) return;
+    const leave = () => {
+        try { window.close(); } catch (_) { /* 非脚本打开的窗口 */ }
+        if (!window.closed) {
+            try { location.assign('./console.html'); } catch (_) { /* ignore */ }
+        }
+    };
+    if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {}).finally(leave);
+    } else {
+        leave();
+    }
+}
 // 客屏待机是编导台远程控制的；控制通道断掉时，现场可用 Esc 兜底退出，
 // 不允许一块“请稍候”把大会画面永久盖住。
 document.addEventListener('keydown', (e) => {
