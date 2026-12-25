@@ -24,6 +24,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 
 from aiohttp import web, ClientSession, ClientTimeout
 
@@ -69,8 +70,45 @@ def sanitize_speech_request(payload: dict, default_voice: str) -> tuple[dict, li
     return body, notes
 
 
+_in_flight_speech = 0
+
+
 def _log(msg: str) -> None:
     print(msg, flush=True)
+
+
+def _client_ip(request: web.Request) -> str:
+    xff = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return xff or str(request.remote or "-")
+
+
+def _text_preview(text: str, limit: int = 24) -> str:
+    compact = " ".join(str(text or "").split())
+    if len(compact) <= limit:
+        return compact
+    return compact[:limit] + "…"
+
+
+def format_speech_log(remote: str, *, voice: str, stream: bool, text: str,
+                      conc: int, status: int | None, elapsed_ms: int,
+                      first_ms: int | None = None, cancelled: bool = False,
+                      error: str = "") -> str:
+    """格式化 8004 /v1/audio/speech 单行访问日志（便于定位并发争抢）。"""
+    parts = [
+        f"[voice-proxy] speech remote={remote}",
+        f"voice={voice or '-'}",
+        f"stream={str(bool(stream)).lower()}",
+        f"conc={conc}",
+        f"chars={len(str(text or ''))}",
+        f"status={status if status is not None else '-'}",
+        f"first_ms={first_ms if first_ms is not None else '-'}",
+        f"total_ms={elapsed_ms}",
+        f"cancelled={str(bool(cancelled)).lower()}",
+    ]
+    if error:
+        parts.append(f"err={error}")
+    parts.append(f"text={_text_preview(text)!r}")
+    return " ".join(parts)
 
 
 async def _proxy(request: web.Request) -> web.StreamResponse:
@@ -78,6 +116,7 @@ async def _proxy(request: web.Request) -> web.StreamResponse:
 
     body_bytes = None
     streaming_speech = False
+    speech_meta = None
     if is_speech:
         try:
             raw = await request.read()
@@ -86,6 +125,12 @@ async def _proxy(request: web.Request) -> web.StreamResponse:
             payload = json.loads(raw.decode("utf-8") or "{}")
             fixed, notes = sanitize_speech_request(payload, DEFAULT_VOICE)
             streaming_speech = fixed.get("stream") is True
+            speech_meta = {
+                "remote": _client_ip(request),
+                "voice": str(fixed.get("voice") or ""),
+                "stream": streaming_speech,
+                "text": str(fixed.get("input") or ""),
+            }
             body_bytes = json.dumps(fixed, ensure_ascii=False).encode("utf-8")
             for note in notes:
                 _log(f"[voice-proxy] {request.remote} {note}")
@@ -98,13 +143,13 @@ async def _proxy(request: web.Request) -> web.StreamResponse:
         body_bytes = await request.read()
 
     if not streaming_speech:
-        return await _forward(request, body_bytes)
+        return await _forward(request, body_bytes, speech_meta)
 
     # web.run_app does not cancel handlers on disconnect by default. While
     # awaiting a first byte (or a stalled stream), no write notices that the
     # next turn has superseded this one. Close only this speech connection;
     # leave all unrelated requests, including non-idempotent routes, alone.
-    job = asyncio.create_task(_forward(request, body_bytes))
+    job = asyncio.create_task(_forward(request, body_bytes, speech_meta))
     try:
         while not job.done():
             transport = request.transport
@@ -118,25 +163,62 @@ async def _proxy(request: web.Request) -> web.StreamResponse:
         await asyncio.gather(job, return_exceptions=True)
 
 
-async def _forward(request: web.Request, body_bytes: bytes | None) -> web.StreamResponse:
+async def _forward(request: web.Request, body_bytes: bytes | None,
+                   speech_meta: dict | None = None) -> web.StreamResponse:
+    global _in_flight_speech
     headers = {k: v for k, v in request.headers.items()
                if k.lower() not in ("host", "content-length")}
     downstream = f"{UPSTREAM}{request.path_qs}"
     timeout = ClientTimeout(total=None, sock_connect=10, sock_read=300)
 
-    async with ClientSession(timeout=timeout) as session:
-        async with session.request(request.method, downstream,
-                                   headers=headers, data=body_bytes) as up:
-            resp = web.StreamResponse(status=up.status, reason=up.reason)
-            for k, v in up.headers.items():
-                if k.lower() in ("transfer-encoding", "connection", "content-length"):
-                    continue
-                resp.headers[k] = v
-            await resp.prepare(request)
-            async for chunk in up.content.iter_chunked(16 * 1024):
-                await resp.write(chunk)
-            await resp.write_eof()
-            return resp
+    started = time.monotonic()
+    first_ms: int | None = None
+    status: int | None = None
+    cancelled = False
+    error = ""
+    conc = 0
+    if speech_meta is not None:
+        _in_flight_speech += 1
+        conc = _in_flight_speech
+    try:
+        async with ClientSession(timeout=timeout) as session:
+            async with session.request(request.method, downstream,
+                                       headers=headers, data=body_bytes) as up:
+                status = up.status
+                resp = web.StreamResponse(status=up.status, reason=up.reason)
+                for k, v in up.headers.items():
+                    if k.lower() in ("transfer-encoding", "connection", "content-length"):
+                        continue
+                    resp.headers[k] = v
+                await resp.prepare(request)
+                async for chunk in up.content.iter_chunked(16 * 1024):
+                    if first_ms is None:
+                        first_ms = int((time.monotonic() - started) * 1000)
+                    await resp.write(chunk)
+                await resp.write_eof()
+                return resp
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        if speech_meta is not None:
+            _in_flight_speech = max(0, _in_flight_speech - 1)
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            _log(format_speech_log(
+                speech_meta["remote"],
+                voice=speech_meta["voice"],
+                stream=speech_meta["stream"],
+                text=speech_meta["text"],
+                conc=conc,
+                status=status,
+                elapsed_ms=elapsed_ms,
+                first_ms=first_ms,
+                cancelled=cancelled,
+                error=error,
+            ))
 
 
 async def _health(request: web.Request) -> web.Response:

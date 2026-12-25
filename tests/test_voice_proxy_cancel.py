@@ -107,3 +107,22 @@ class VoiceProxyCancel(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((response.status, await response.read()), (202, b"test"))
         async with self.client.get(self.proxy.make_url("/health")) as response:
             self.assertEqual((await response.json())["upstream_status"], 202)
+
+    async def test_speech_access_log_records_completed_and_cancelled(self):
+        logs = []
+        self.release.set()
+        with patch.object(voice_proxy, "_log", side_effect=logs.append):
+            async with await self.speech("other", stream=False) as response:
+                self.assertEqual(await response.read(), b"other")
+            self.release.clear()
+            async with await self.speech("chunk", stream=True) as response:
+                self.assertEqual(await response.content.readexactly(5), b"first")
+            await asyncio.wait_for(self.abandoned.wait(), 2)
+        self.assertEqual(len(logs), 2)
+        self.assertIn("voice=zh_meet_m01", logs[0])
+        self.assertIn("conc=1", logs[0])
+        self.assertIn("status=200", logs[0])
+        self.assertIn("cancelled=false", logs[0])
+        self.assertIn("text='other'", logs[0])
+        self.assertIn("cancelled=true", logs[1])
+        self.assertIn("text='chunk'", logs[1])
