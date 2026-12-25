@@ -26,7 +26,7 @@
   desk.innerHTML=
     '<div class="dg-shell" id="dgShell">'+
       '<aside class="dg-sidebar" aria-label="工作区导航"><div class="dg-sb-inner">'+
-        '<div class="dg-sb-head"><div class="dg-brand"><div class="dg-brand-mark" aria-hidden="true">鲲</div><div class="dg-brand-text"><span class="dg-brand-title">鲲语编导台</span><span class="dg-brand-sub">神州鲲泰 · 播控工作区</span></div></div>'+
+        '<div class="dg-sb-head"><div class="dg-brand"><div class="dg-brand-mark" aria-hidden="true">鲲</div><div class="dg-brand-text"><span class="dg-brand-title">编导台</span><span class="dg-brand-sub">神州鲲泰 · 播控工作区</span></div></div>'+
           '<button type="button" class="dg-icon-btn dg-sb-toggle" id="dgSidebarToggle" title="收起侧栏" aria-label="收起侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div>'+
         '<nav class="dg-sb-nav" aria-label="工作区导航">'+
           '<button type="button" class="dg-sb-nav-item is-active" data-dg-nav="stage" aria-current="page"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>播控台</span></span></button>'+
@@ -41,7 +41,7 @@
         '<aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>节目环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside>'+
       '</div></aside>'+
       '<div class="dg-workspace">'+
-        '<header class="dg-head" id="dgTopbar"><div class="dg-tb-left"><button type="button" class="dg-icon-btn dg-expand-sb" id="dgExpandSb" title="展开侧栏" aria-label="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button><div class="dg-breadcrumb"><span>鲲语编导台</span><span class="sep">/</span><strong id="dgCrumb"></strong></div>'+
+        '<header class="dg-head" id="dgTopbar"><div class="dg-tb-left"><button type="button" class="dg-icon-btn dg-expand-sb" id="dgExpandSb" title="展开侧栏" aria-label="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button><div class="dg-breadcrumb"><span>编导台</span><span class="sep">/</span><strong id="dgCrumb"></strong></div>'+
           '<div class="dg-status"><strong id="guideMode"></strong><span id="guidePlan"></span><span id="guideStage" hidden></span></div></div>'+
           '<div class="dg-head-tools"><button type="button" id="guideStageLink" hidden>直播大屏</button><button type="button" id="guideCaptions" aria-pressed="true" title="点击关闭字幕">字幕 开</button><button type="button" id="guideInterrupt" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>打断输入</span></button></div>'+
           '<span class="dg-head-sep" aria-hidden="true"></span>'+

@@ -1090,7 +1090,7 @@ def _default_config() -> CaptureConfig:
 def build_arg_parser() -> argparse.ArgumentParser:
     defaults = _default_config()
     parser = argparse.ArgumentParser(
-        description="鲲语外挂音频采集器：麦克风 + 系统回放，AEC/VAD 后送 16k PCM",
+        description="外挂音频采集器：麦克风 + 系统回放，AEC/VAD 后送 16k PCM",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("--server", default=defaults.server,
@@ -1228,7 +1228,7 @@ class CaptureAppUI:
         self.inventory = list_devices()
         self._closing = False
         self.root = tk.Tk()
-        self.root.title("鲲语外挂音频采集器")
+        self.root.title("外挂音频采集器")
         self.root.geometry("640x420")
         self.root.resizable(False, False)
         self._build()

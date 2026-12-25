@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = ROOT / "web"
-GATE_TEXT = "你好，欢迎使用鲲语 AI 会议主持。"
+GATE_TEXT = "你好，欢迎使用AI 会议主持。"
 ASR_TEXT = GATE_TEXT
 
 

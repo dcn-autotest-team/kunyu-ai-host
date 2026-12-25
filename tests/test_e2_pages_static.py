@@ -52,7 +52,7 @@ class EnglishEntryTest(unittest.TestCase):
         for endpoint in ("/human", "/humanaudio", "/record", "/set_audiotype"):
             self.assertNotIn(endpoint, html)
         self.assertNotIn("LiveTalking", html)
-        self.assertIn("Kunyu AI Meeting Host", html)
+        self.assertIn("AI Meeting Host", html)
         self.assertIn('href="/console.html"', html)
         self.assertIn('href="/manage.html"', html)
 
@@ -73,7 +73,7 @@ class EnglishEntryTest(unittest.TestCase):
         self.assertIn("中文管理台", manager)
         self.assertNotIn("LiveTalking", manager)
         tts = page("tts/index-en.html")
-        self.assertIn("Kunyu TTS Voice Manager", tts)
+        self.assertIn("TTS Voice Manager", tts)
         self.assertNotIn("LiveTalking", tts)
 
 

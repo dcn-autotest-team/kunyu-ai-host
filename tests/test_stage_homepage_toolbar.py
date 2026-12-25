@@ -270,7 +270,7 @@ class StageEntryBrowser(unittest.TestCase):
                 p.goto("http://stage.test/index.html?show_control=0")
                 start = p.get_by_role("button", name="开始连接", exact=True)
                 tip = p.locator("#stageFirstStep")
-                self.assertEqual(p.locator("section.stage-layout").get_attribute("aria-label"), "鲲语 · 舞台监看")
+                self.assertEqual(p.locator("section.stage-layout").get_attribute("aria-label"), "舞台监看")
                 self.assertTrue(tip.is_hidden())
                 self.assertIsNone(start.get_attribute("aria-describedby"))
                 self.assertTrue(start.is_visible())

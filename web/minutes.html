@@ -12,7 +12,7 @@
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <script defer src="/assets/js/meeting-flow.js?v=20261211-progress&amp;handoff=20261224"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>会议纪要 · 鲲语</title>
+    <title>会议纪要</title>
     <link rel="stylesheet" href="/assets/minutes-doc.css">
     <style>
         :root {
@@ -427,8 +427,8 @@
     <div class="brand">
         <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
         <div>
-            <div class="brand-title">鲲语 · 会议纪要</div>
-            <div class="brand-sub">KunVoice · AI Host</div>
+            <div class="brand-title">会议纪要</div>
+            <div class="brand-sub">神州鲲泰 · AI Host</div>
         </div>
     </div>
     <div class="actions kt-header-actions">
@@ -1010,7 +1010,7 @@
                 setDocReady(false);
                 resetActions('');
                 setArchiveMeeting('');
-                document.title = '会议纪要 · 鲲语';
+                document.title = '会议纪要';
                 showFilterEmpty('筛选没有命中',
                     '筛选「' + query + '」没有命中纪要。清空搜索或换关键词；筛选不会删除或改变原有纪要。');
             } else if (!items.some(item => item.file === currentFile)) {
@@ -1018,7 +1018,7 @@
                 setDocReady(false);
                 resetActions('');
                 setArchiveMeeting('');
-                document.title = '会议纪要 · 鲲语';
+                document.title = '会议纪要';
                 showFilterEmpty('当前正文不在筛选结果',
                     '筛选「' + query + '」命中 ' + items.length + ' 份，但当前正文不在结果中。点左侧任一结果查看；清空搜索可回到原纪要。');
 
@@ -1610,7 +1610,7 @@
         });
         const railItem = currentFile ? railItemFor(currentFile) : null;
         const clock = railItem ? clockOf(railItem) : '';
-        document.title = VIEW_TITLES[view] + (clock ? ' · ' + clock : '') + ' · 鲲语';
+        document.title = VIEW_TITLES[view] + (clock ? ' · ' + clock : '');
     }
 
     window.showMinutesView = function (next) {
@@ -1703,7 +1703,7 @@
         resetActions(meetingIdOf(requested));
         setArchiveMeeting(meetingIdOf(requested));
         hideArchiveState();
-        document.title = '会议纪要 · 鲲语';
+        document.title = '会议纪要';
         paper.classList.add('is-busy');
         paper.setAttribute('aria-busy', 'true');
         paperBody.textContent = '正在读取纪要…';
@@ -1727,7 +1727,7 @@
                         '结束会议后，小泰会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
                         '纪要生成后，这里会显示摘要、待办与文字记录。',
                         requested);
-                    document.title = '会议纪要 · 鲲语';
+                    document.title = '会议纪要';
                     return;
                 }
                 throw new Error(response.status === 404
@@ -1767,7 +1767,7 @@
                     ? '重新读取不会切换会议。'
                     : '结束会议后，小泰会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
                 requested);
-            document.title = '会议纪要 · 鲲语';
+            document.title = '会议纪要';
         } finally {
             if (token === seq) {
                 paper.classList.remove('is-busy');

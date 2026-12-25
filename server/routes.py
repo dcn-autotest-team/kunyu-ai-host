@@ -806,7 +806,7 @@ def _error_page_response(status: int, code: str, message: str,
                          hint: str) -> web.Response:
     """页面类错误统一给可读 HTML：跟随主题、有明确下一步（#563）。"""
     html = (_ERROR_PAGE_HTML
-            .replace("__TITLE__", f"{code} · 鲲语")
+            .replace("__TITLE__", f"{code} · 神州鲲泰")
             .replace("__CODE__", code)
             .replace("__MESSAGE__", message)
             .replace("__HINT__", hint))

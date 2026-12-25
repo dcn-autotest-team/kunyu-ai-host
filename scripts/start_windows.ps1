@@ -21,7 +21,7 @@ foreach ($entry in @("192.168.41.150", "192.168.0.0/16", "10.0.0.0/8", "172.16.0
 }
 $env:NO_PROXY = ($noProxy -join ",")
 $env:no_proxy = $env:NO_PROXY
-Write-Host "启动鲲语 AI 会议主持：avatar=$AvatarId port=$Port model=$Model" -ForegroundColor Cyan
+Write-Host "启动AI 会议主持：avatar=$AvatarId port=$Port model=$Model" -ForegroundColor Cyan
 & ".\.venv\Scripts\python.exe" app.py `
     --transport webrtc `
     --model $Model `

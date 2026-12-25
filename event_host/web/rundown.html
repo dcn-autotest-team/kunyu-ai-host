@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>导演台本 / 流程单 | 鲲语 AI 会议主持</title>
+<title>导演台本 / 流程单 | AI 会议主持</title>
 <link rel="icon" href="/assets/kutai-logo.png">
 <style>
     :root {
@@ -351,8 +351,8 @@ html[data-theme="dark"] {
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="rd-brand-divider"></span>
                 <span class="rd-brand-text">
-                    <span class="rd-brand-eyebrow">KunVoice · Director Rundown</span>
-                    <span class="rd-brand-title">鲲语 · AI 会议主持</span>
+                    <span class="rd-brand-eyebrow">Director Rundown</span>
+                    <span class="rd-brand-title">AI 会议主持</span>
                 </span>
             </a>
             <div class="rd-nav-actions">
@@ -465,7 +465,7 @@ html[data-theme="dark"] {
 
     <footer class="rd-footer">
         <div>
-            <strong>鲲语 · 导演台本</strong> · 事件包 <span id="footerPack">—</span><br>
+            <strong>导演台本</strong> · 事件包 <span id="footerPack">—</span><br>
             <span id="footerNote">模拟数据仅用于演练，姓名、机构、流程以会务最终版为准。</span>
         </div>
         <div class="rd-footer-side">
@@ -1069,7 +1069,7 @@ html[data-theme="dark"] {
             chipTiming.title = timingParts.length ? '仅展示，不改变主持计时' : '';
         }
         if (footerPack) footerPack.textContent = pack.id || '—';
-        document.title = (pack.title || '导演台本') + ' · 流程单 | 鲲语 AI 会议主持';
+        document.title = (pack.title || '导演台本') + ' · 流程单 | AI 会议主持';
         renderFallbackNote();
         rewireLinks();
     }
@@ -1262,7 +1262,7 @@ html[data-theme="dark"] {
             }
         }
         if (curScript) {
-            curScript.textContent = item.script || '（本环节无鲲语台本）';
+            curScript.textContent = item.script || '（本环节无小泰台本）';
             curScript.title = item.script || '';
             curScript.style.webkitLineClamp = '';
         }

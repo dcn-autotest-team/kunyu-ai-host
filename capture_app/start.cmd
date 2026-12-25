@@ -3,7 +3,7 @@ setlocal EnableExtensions
 chcp 65001 >nul
 cd /d "%~dp0"
 
-echo [capture] 鲲语外挂音频采集器（Windows 麦克风 + 系统回放）
+echo [capture] 外挂音频采集器（Windows 麦克风 + 系统回放）
 echo [capture] 目录：%~dp0
 echo [capture] 说明：只安装 Python 依赖，不安装虚拟声卡驱动，不修改系统声音设置。
 

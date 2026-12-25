@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>会前预检 | 鲲语 AI 会议主持</title>
+<title>会前预检 | AI 会议主持</title>
 <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
 <link rel="icon" href="/assets/kutai-logo.png">
 <style>
@@ -231,8 +231,8 @@ html[data-theme="dark"] {
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="pf-brand-divider"></span>
                 <span class="pf-brand-text">
-                    <span class="pf-brand-eyebrow">KunVoice · Preflight Check</span>
-                    <span class="pf-brand-title">鲲语 · AI 会议主持</span>
+                    <span class="pf-brand-eyebrow">Preflight Check</span>
+                    <span class="pf-brand-title">AI 会议主持</span>
                 </span>
             </a>
             <div class="pf-nav-actions">
@@ -1295,7 +1295,7 @@ html[data-theme="dark"] {
         var lines = [];
         var pre = state.preflight;
         var pack = (pre && pre.pack) || {};
-        lines.push('鲲语会前预检 · ' + textOf(pack.title, state.packId));
+        lines.push('会前预检 · ' + textOf(pack.title, state.packId));
         if (pack.date) lines.push('日期：' + pack.date);
         if (pack.venue) lines.push('场地：' + pack.venue);
         lines.push('检查时间：' + new Date().toLocaleString('zh-CN', { hour12: false }));

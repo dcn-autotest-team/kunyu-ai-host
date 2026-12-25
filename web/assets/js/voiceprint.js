@@ -1,5 +1,5 @@
 /**
- * 浏览器端 CAM++ 声纹引擎（鲲语会议说话人识别）
+ * 浏览器端 CAM++ 声纹引擎（会议说话人识别）
  *
  * 输入：16 kHz 单声道 Float32 PCM（[-1, 1]）
  * 模型：/assets/models/campplus_cn_common.onnx

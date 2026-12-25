@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>事件包编辑器 | 鲲语 AI 会议主持</title>
+<title>事件包编辑器 | AI 会议主持</title>
 <link rel="icon" href="/assets/kutai-logo.png">
 <style>
     :root {
@@ -307,7 +307,7 @@
             <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
             <span class="ed-brand-divider"></span>
             <span class="ed-brand-text">
-                <span class="ed-eyebrow">KunVoice · Event Pack</span>
+                <span class="ed-eyebrow">Event Pack</span>
                 <span class="ed-title">事件包编辑器</span>
                 <span class="ed-subtitle">编辑大会议程、主持台本与舞台显示，保存后供主持页读取</span>
             </span>
@@ -466,8 +466,8 @@
                     </div>
                     <label class="ed-field ed-span-2">
                         <span class="ed-label">开场白 <span class="ed-counter" id="openingCount">0 字</span></span>
-                        <textarea class="ed-textarea" rows="5" data-bind="opening" data-path="opening" placeholder="鲲语的开场白：欢迎、主题、议程总览、手机静音提示"></textarea>
-                        <span class="ed-hint">建议 150–250 字，短句、口语化，鲲语可直接朗读。</span>
+                        <textarea class="ed-textarea" rows="5" data-bind="opening" data-path="opening" placeholder="小泰的开场白：欢迎、主题、议程总览、手机静音提示"></textarea>
+                        <span class="ed-hint">建议 150–250 字，短句、口语化，小泰可直接朗读。</span>
                     </label>
                     <label class="ed-field ed-span-2">
                         <span class="ed-label">收尾词 <span class="ed-counter" id="closingCount">0 字</span></span>
@@ -486,7 +486,7 @@
                         <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-play"/></svg></span>
                         <div>
                             <div class="ed-card-title">舞台与主持设置</div>
-                            <div class="ed-card-sub">控制舞台预览显示、时间缓冲与鲲语的语音操作边界</div>
+                            <div class="ed-card-sub">控制舞台预览显示、时间缓冲与小泰的语音操作边界</div>
                         </div>
                     </div>
                 </div>
@@ -514,7 +514,7 @@
                     <summary>主持操作设置</summary>
                     <div class="ed-fold-body">
                         <div class="ed-check-grid">
-                            <label class="ed-check"><input type="checkbox" data-bind="operator.wake_word_required"><span><strong>需要唤醒词</strong>先叫“鲲语”再说指令</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="operator.wake_word_required"><span><strong>需要唤醒词</strong>先叫“小泰”再说指令</span></label>
                             <label class="ed-check"><input type="checkbox" data-bind="operator.allow_voice_advance"><span><strong>允许语音推进</strong>听到“下一项”切到下一环节</span></label>
                             <label class="ed-check"><input type="checkbox" data-bind="operator.allow_voice_close"><span><strong>允许语音收尾（默认关闭）</strong>大会模式不让“散会”触发结束；由控制台按钮 + 二次确认负责</span></label>
                             <label class="ed-check"><input type="checkbox" data-bind="operator.confirm_close"><span><strong>收尾前二次确认</strong>避免误触发结束</span></label>
@@ -566,7 +566,7 @@
                             <label class="ed-field">
                                 <span class="ed-label">敏感话题</span>
                                 <textarea class="ed-textarea" rows="4" data-bind="qa.sensitive_topics" data-kind="lines" placeholder="每行一条，例如：价格"></textarea>
-                                <span class="ed-hint">每行一条；命中后鲲语会礼貌拒绝并转交真人主持。</span>
+                                <span class="ed-hint">每行一条；命中后小泰会礼貌拒绝并转交真人主持。</span>
                             </label>
                         </div>
                         <div class="ed-check-grid" style="margin-top:12px">
@@ -1066,7 +1066,7 @@
             ? ('事件包 ' + idText + ' · ' + sourceText)
             : '请选择事件包或导入 JSON';
 
-        document.title = (state.dirty ? '* ' : '') + '事件包编辑器 | 鲲语 AI 会议主持';
+        document.title = (state.dirty ? '* ' : '') + '事件包编辑器 | AI 会议主持';
     }
 
     function updateButtons() {
@@ -1390,8 +1390,8 @@
             + '<textarea class="ed-textarea" rows="2" data-key="goal" placeholder="这一项要完成什么">' + esc(item.goal) + '</textarea></label>'
             + '<label class="ed-field ed-span-2"><span class="ed-label">完成条件 <span class="ed-optional">（每行一条）</span></span>'
             + '<textarea class="ed-textarea" rows="3" data-key="done_when" data-kind="lines" placeholder="每行一条完成条件">' + esc((item.done_when || []).join('\n')) + '</textarea></label>'
-            + '<label class="ed-field ed-span-2"><span class="ed-label">鲲语台本</span>'
-            + '<textarea class="ed-textarea ed-script" rows="5" data-key="script" placeholder="口语中文，短句，鲲语可直接朗读">' + esc(item.script) + '</textarea></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">小泰台本</span>'
+            + '<textarea class="ed-textarea ed-script" rows="5" data-key="script" placeholder="口语中文，短句，小泰可直接朗读">' + esc(item.script) + '</textarea></label>'
             + '<label class="ed-field ed-span-2"><span class="ed-label">舞台提示 cue</span>'
             + '<textarea class="ed-textarea" rows="2" data-key="cue" placeholder="灯光、视频、话筒、上下台提示">' + esc(item.cue) + '</textarea></label>'
             + '<label class="ed-field ed-span-2"><span class="ed-label">AV cue <span class="ed-optional">（视频 / 音乐 / 灯光 / 大屏）</span></span>'

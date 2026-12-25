@@ -15,7 +15,7 @@ function Check($name, $ok, $detail) {
     else { Write-Host ("[FAIL] {0}  {1}" -f $name, $detail) -ForegroundColor Red; $script:fail++ }
 }
 
-Write-Host "== 鲲语上线预检 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==" -ForegroundColor Cyan
+Write-Host "== 上线预检 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==" -ForegroundColor Cyan
 
 # 1) 应用进程与端口：未启动属正常（预检在启动前跑）；多于 1 个监听者才失败
 $listeners = @(Get-NetTCPConnection -LocalPort 8010 -State Listen -ErrorAction SilentlyContinue)

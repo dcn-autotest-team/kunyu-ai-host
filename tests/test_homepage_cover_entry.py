@@ -210,7 +210,7 @@ class CoverEntryBrowser(unittest.TestCase):
         p.route(BASE + "/assets/templates/stage-covers/*.webp", lambda r: r.fulfill(status=404))
         p.goto(BASE + "/index.html")
         p.locator("#videoEmpty .cover-fallback").wait_for()
-        self.assertIn("鲲语", p.locator("#videoEmpty .cover-fallback").inner_text())
+        self.assertIn("AI 会议主持", p.locator("#videoEmpty .cover-fallback").inner_text())
         self.assertEqual(p.locator("[data-cover-host] .is-active").count(), 0)
         self.assertTrue(p.locator("#coverDots").is_hidden())
         self.assertTrue(p.locator("#showBlackout").is_hidden())

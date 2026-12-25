@@ -799,10 +799,10 @@
         var started = meeting && (meeting.started_at || meeting.startedAt);
         var ended = meeting && (meeting.ended_at || meeting.endedAt);
         titleNode.textContent = title;
-        // 标题本身已是通用“会议纪要 …”时只拼一次，避免“会议纪要 · 会议纪要 · 鲲语”。
+        // 标题本身已是通用“会议纪要 …”时只拼一次，避免“会议纪要 · 会议纪要”。
         document.title = title.indexOf('会议纪要') === 0
-            ? title + ' · 鲲语'
-            : title + ' · 会议纪要 · 鲲语';
+            ? title
+            : title + ' · 会议纪要';
         var range = rangeText(started, ended);
         live.whenRange = range;
         when.textContent = range || '会议时间未记录';

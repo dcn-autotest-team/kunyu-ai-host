@@ -700,7 +700,7 @@ class ManagePageTest(unittest.TestCase):
         routes = self.manage_routes() + [
             ("**/v1/audio/voices", voices), ("**/api/tts/design", speech),
             ("**/v1/audio/speech", speech), ("**/api/host/status", json_route(HOST_STATUS_IDLE)),
-            ("**/api/tts/transcribe", json_route({"code": 0, "data": {"text": "你好，欢迎使用鲲语 AI 会议主持。"}})),
+            ("**/api/tts/transcribe", json_route({"code": 0, "data": {"text": "你好，欢迎使用AI 会议主持。"}})),
         ]
         ctx, page, errors, _ = self.open_page("/manage.html#tts", routes, width=390)
         self.addCleanup(ctx.close)
@@ -775,7 +775,7 @@ class ManagePageTest(unittest.TestCase):
         def transcribe_handler(route):
             body = route.request.post_data or ""
             gate = "clone-gate.wav" in body
-            text = ("你好，欢迎使用鲲语 AI 会议主持。" if gate
+            text = ("你好，欢迎使用AI 会议主持。" if gate
                     else "大家好，欢迎参加今天的会议。")
             route.fulfill(status=200, json={
                 "code": 0,

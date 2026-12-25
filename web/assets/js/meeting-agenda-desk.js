@@ -219,7 +219,7 @@
     }
     function download(){
       const data=core.exportPlan(plan.cues), url=URL.createObjectURL(new Blob([data],{type:'application/json;charset=utf-8'}));
-      const a=document.createElement('a');a.href=url;a.download='鲲语会议节目单.json';host.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      const a=document.createElement('a');a.href=url;a.download='会议节目单.json';host.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }
     const choose=el('choose'),file=el('file');
     let draftEpoch=0;

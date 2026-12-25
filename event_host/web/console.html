@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#D7001B">
-<title>鲲语 · 大会控制台 | 神州鲲泰 FDE</title>
+<title>大会控制台 | 神州鲲泰 FDE</title>
 <link rel="icon" href="/assets/kutai-logo.png">
 <style>
     /* ── 品牌变量：与 host.html / brand.css 同一套红白灰 ───────────── */
@@ -658,12 +658,12 @@
 <header class="console-header">
     <div class="shell">
         <div class="hdr-row">
-            <a class="brand" href="/index.html" title="返回鲲语主页面">
+            <a class="brand" href="/index.html" title="返回主页面">
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="brand-divider"></span>
                 <span class="brand-text">
-                    <span class="brand-eyebrow">KunVoice · Event Console</span>
-                    <span class="brand-title">鲲语 · 大会控制台</span>
+                    <span class="brand-eyebrow">Event Console</span>
+                    <span class="brand-title">大会控制台</span>
                     <span class="brand-sub">只做控制与监看 · 不启动会议、不连接数字人</span>
                 </span>
             </a>
@@ -733,7 +733,7 @@
             <div class="cur-head">
                 <span class="cur-index">第 <b id="curNo">0</b><span class="sep">/</span><b id="curTotal">0</b> 项</span>
                 <span id="curState" class="pill is-off">读取中</span>
-                <span id="curSpeaking" class="pill is-speaking" hidden>鲲语播报中</span>
+                <span id="curSpeaking" class="pill is-speaking" hidden>小泰播报中</span>
                 <span id="curMuteFlag" class="pill is-warn" hidden>已静音</span>
                 <span id="curStandbyFlag" class="pill is-warn" hidden>待命中</span>
             </div>
@@ -803,7 +803,7 @@
                 <div class="ctrl-group">
                     <div class="group-label">主持播报</div>
                     <div class="btn-grid">
-                        <button id="btnTimeCheck" class="action-btn" type="button" aria-keyshortcuts="T" title="让鲲语播报当前时间进度（T）">
+                        <button id="btnTimeCheck" class="action-btn" type="button" aria-keyshortcuts="T" title="让小泰播报当前时间进度（T）">
                             <svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>
                             <span>时间提醒</span><kbd>T</kbd>
                         </button>
@@ -1472,7 +1472,7 @@
         setText(el.eventTheme, info.theme || (state.packId ? '未填写主题' : '选择事件包后开始监看'));
         setText(el.eventDate, info.date || (state.packId ? '日期未填写' : '—'));
         setText(el.eventVenue, info.venue || (state.packId ? '场地未填写' : '—'));
-        document.title = (info.title ? info.title + ' · ' : '') + '鲲语大会控制台 | 神州鲲泰 FDE';
+        document.title = (info.title ? info.title + ' · ' : '') + '大会控制台 | 神州鲲泰 FDE';
     }
 
     function renderConnection() {
@@ -1745,7 +1745,7 @@
         var discussing = hasLive && available && st === 'discussing';
         el.curSpeaking.hidden = !discussing;
         if (discussing) {
-            setText(el.curSpeaking, live.speaking ? '鲲语播报中' : '待播');
+            setText(el.curSpeaking, live.speaking ? '小泰播报中' : '待播');
             el.curSpeaking.className = 'pill ' + (live.speaking ? 'is-speaking' : 'is-off');
         }
 

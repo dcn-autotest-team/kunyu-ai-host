@@ -58,7 +58,7 @@
     function paintMeetingTitle(syncInput = true) {
       text(el('meetingTitleLabel'), shownMeetingTitle());
       text(el('mastMeetingTitle'), shownMeetingTitle() + '节目编排');
-      document.title = shownMeetingTitle() + '节目编排 · 鲲语';
+      document.title = shownMeetingTitle() + '节目编排';
       if (syncInput && titleInput && titleInput.value !== meetingTitle) titleInput.value = meetingTitle;
     }
     function setMeetingTitle(value) {
@@ -1090,7 +1090,7 @@
         const blob=new Blob([text],{type:'application/json;charset=utf-8'});
         if (exportURL) URL.revokeObjectURL(exportURL);
         exportURL=URL.createObjectURL(blob);
-        const link=make('a');link.href=exportURL;link.download='鲲语-节目单.json';
+        const link=make('a');link.href=exportURL;link.download='节目单.json';
         document.body.append(link);link.click();link.remove();
         say(compactDesk?'已导出本机节目单，不会替换已同步版本。':'已生成节目单文件，只含已保存的安排，不含本场问答或操作记录。');
       } catch(error) {say('未能导出节目单：'+error.message);}

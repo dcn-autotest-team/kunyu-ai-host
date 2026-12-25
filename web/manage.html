@@ -10,7 +10,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>管理工作台 · 鲲语</title>
+    <title>管理工作台</title>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <script>
         // 主题引导：与全站共用 key kunyu_theme（默认深色，theme.js 读取 URL ?theme= > 本机存储 > dark）。
@@ -3835,7 +3835,7 @@
                     <small role="status">单次最多 6000 字、10 分钟。仅生成音轨，不修改会议音色。</small>
                     <button class="btn btn-primary-custom" type="submit">生成音轨</button>
                     <audio hidden controls></audio>
-                    <a hidden download="鲲语配音.wav">下载 WAV 音轨</a>
+                    <a hidden download="配音.wav">下载 WAV 音轨</a>
                 </form>
             </dialog>
             <dialog id="cloneDialog" class="tts-clone-dialog" aria-label="新建克隆音色">
@@ -6536,7 +6536,7 @@
             const CLONE_MAX_SEC = 10;
             const CLONE_REC_RECOMMENDED = '3–5';
             const CLONE_REC_MAX_SEC = 10;
-            const CLONE_GATE_TEXT = '你好，欢迎使用鲲语 AI 会议主持。';
+            const CLONE_GATE_TEXT = '你好，欢迎使用AI 会议主持。';
             const CLONE_GATE_MIN_RATIO = 0.4;
             const CLONE_GATE_MAX_RATIO = 2.5;
             const CLONE_GATE_MAX_CER = 0.25;

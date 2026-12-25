@@ -1,4 +1,4 @@
-"""Generate the 鲲语/KUNTAI browser icon set.
+"""Generate the KUTAI browser icon set.
 
 The wordmark (``assets/kutai-logo.png``) is 1194×435, so browsers squash it into
 a 16px square tab slot and the result is an illegible smear. This script derives
@@ -36,8 +36,8 @@ K_RECT = (0, 4, 251, 226)
 K_HEIGHT_RATIO = 0.6875  # K height / tile side
 TILE_RADIUS_RATIO = 0.203  # 13 / 64
 
-SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="鲲语">
-  <title>鲲语 KUNTAI</title>
+SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="神州鲲泰">
+  <title>神州鲲泰 KUNTAI</title>
   <defs>
     <linearGradient id="brand-red" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#E4172B"/>
