@@ -38,9 +38,9 @@ body[data-guide]{
   --dg-shadow-float:0 24px 60px -18px rgba(15,15,15,.24),0 0 0 1px rgba(15,15,15,.08);
   --dg-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   --dg-mono:"SFMono-Regular","JetBrains Mono","Cascadia Mono",Consolas,"Liberation Mono",monospace;
-  --dg-sidebar-w:248px;
-  --dg-topbar-h:52px;
-  --dg-canvas-max:1080px;
+  --dg-sidebar-w:264px;
+  --dg-topbar-h:58px;
+  --dg-canvas-max:1360px;
 
   /* 与既有 --kt-* 组件（弹窗、引导等）共用纸面/控制室两套色板 */
   --kt-page-bg:var(--dg-canvas);
@@ -201,15 +201,15 @@ body[data-guide] #directorGuide .dg-rundown-list{
   max-height:none;overflow:visible;overscroll-behavior:auto;scrollbar-width:thin;
 }
 body[data-guide] #directorGuide .dg-rundown-row{
-  display:flex;align-items:flex-start;justify-content:flex-start;gap:6px;width:100%;min-width:0;
-  height:auto;min-height:34px!important;padding:5px 7px 5px 10px;border:0;border-radius:6px;background:transparent;
+  display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;width:100%;min-width:0;
+  height:auto;min-height:36px!important;padding:7px 9px 7px 10px;border:0;border-radius:8px;background:transparent;
   color:var(--dg-ink-secondary);text-align:left;font-size:12.5px;font-weight:500;line-height:1.35;
   transition:background .14s ease,color .14s ease,box-shadow .14s ease;
 }
 body[data-guide] #directorGuide .dg-rundown-row:hover:not(:disabled){background:var(--dg-hover);border-color:transparent;color:var(--dg-ink-primary)}
 body[data-guide] #directorGuide .dg-rundown-row[aria-current]{
-  background:var(--dg-active);box-shadow:inset 3px 0 var(--dg-red);color:var(--dg-ink-primary);
-  border-color:transparent;border-radius:0 6px 6px 0;
+  background:var(--dg-raised);box-shadow:var(--dg-shadow-xs),inset 3px 0 0 var(--dg-red);color:var(--dg-ink-primary);
+  border-color:transparent;border-radius:8px;
 }
 body[data-guide] #directorGuide .dg-cue-num{
   flex:none;display:inline-flex;align-items:center;justify-content:flex-end;min-width:20px;
@@ -244,10 +244,10 @@ body[data-guide="ended"] #directorGuide .dg-rundown{display:none}
 body[data-guide] #directorGuide .dg-workspace{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;background:var(--dg-canvas)}
 body[data-guide] #directorGuide .dg-head{
   width:100%;max-width:none;margin:0;
-  height:var(--dg-topbar-h);min-height:var(--dg-topbar-h);padding:0 24px;gap:12px;flex-wrap:nowrap;
+  height:var(--dg-topbar-h);min-height:var(--dg-topbar-h);padding:0 clamp(16px,2vw,28px);gap:12px;flex-wrap:nowrap;
   display:flex!important;align-items:center;justify-content:flex-start;position:sticky;top:0;z-index:30;
-  border-bottom:1px solid var(--dg-line-subtle);
-  background:color-mix(in srgb,var(--dg-canvas) 88%,transparent);
+  border-bottom:1px solid var(--dg-line-default);
+  background:color-mix(in srgb,var(--dg-canvas) 90%,transparent);
   backdrop-filter:saturate(180%) blur(14px);-webkit-backdrop-filter:saturate(180%) blur(14px);
 }
 body[data-guide] #directorGuide .dg-tb-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto;overflow:hidden}
@@ -383,13 +383,13 @@ body[data-guide] #directorGuide #guideMinutes{
    ========================================================================== */
 body[data-guide] #directorGuide .dg-canvas{
   flex:1 1 auto;width:100%;max-width:var(--dg-canvas-max);margin:0 auto;
-  padding:24px 44px 64px;box-sizing:border-box;min-width:0;
+  padding:18px clamp(20px,2.5vw,36px) 44px;box-sizing:border-box;min-width:0;
 }
 body[data-guide] #directorGuide .dg-mode-note{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:7px 12px;margin:0 0 22px;border-radius:8px;
-  background:var(--dg-sidebar);border:1px dashed var(--dg-line-strong);
-  font-size:12px;line-height:1.5;color:var(--dg-ink-secondary);min-height:36px;
+  padding:6px 12px;margin:0 0 14px;border-radius:10px;
+  background:var(--dg-sidebar);border:1px solid var(--dg-line-subtle);
+  font-size:12px;line-height:1.45;color:var(--dg-ink-secondary);min-height:34px;
   animation:none;
 }
 body[data-guide] #directorGuide .dg-mode-note:has(#guideStatus[data-tone="warn"]){
@@ -419,54 +419,62 @@ body[data-guide] #directorGuide .dg-card{
 }
 body[data-guide] #directorGuide .dg-panes{display:block;min-width:0;padding:0;border:0}
 body[data-guide] #directorGuide .dg-content{min-width:0}
-body[data-guide] #directorGuide .dg-hero{display:block;margin:0 0 16px}
-body[data-guide] #directorGuide .dg-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin:0 0 2px}
-body[data-guide] #directorGuide .dg-hero-actions{display:flex;align-items:center;gap:2px;flex:none}
-body[data-guide] #directorGuide #guidePosition{
-  display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;flex:0 1 auto;min-width:0;max-width:100%;
-  margin:0 0 0 -8px;padding:2px 8px;height:28px;min-height:28px!important;border:0;border-radius:6px;background:transparent;
-  color:var(--dg-ink-muted);font-size:12px;font-weight:500;line-height:1.4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;text-align:left;
+body[data-guide] #directorGuide .dg-hero{
+  display:flex;flex-direction:column;gap:8px;margin:0 0 12px;
 }
-body[data-guide] #directorGuide #guidePosition:hover:not(:disabled){background:var(--dg-hover);color:var(--dg-ink-primary);border-color:transparent}
+body[data-guide] #directorGuide .dg-hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;margin:0}
+body[data-guide] #directorGuide .dg-hero-actions{display:flex;align-items:center;gap:6px;flex:none}
+body[data-guide] #directorGuide #guidePosition{
+  display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;flex:0 1 auto;min-width:0;max-width:100%;
+  margin:0;padding:0 10px;height:28px;min-height:28px!important;border:1px solid var(--dg-line-subtle);border-radius:999px;background:var(--dg-sidebar);
+  color:var(--dg-ink-secondary);font-size:12px;font-weight:550;line-height:1.4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;text-align:left;
+  transition:background .14s ease,border-color .14s ease,color .14s ease;
+}
+body[data-guide] #directorGuide #guidePosition:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-default);color:var(--dg-ink-primary)}
 body[data-guide] #directorGuide #guidePosition::after{
-  content:"";flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
-  transform:rotate(45deg);margin-left:2px;opacity:.7;
+  content:"";flex:none;width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg);margin:-2px 0 0 2px;opacity:.7;
 }
 body[data-guide] #directorGuide #guideCueEdit,
 body[data-guide] #directorGuide #guideMore{
-  height:28px;min-height:28px!important;min-width:28px!important;padding:0 8px;border:0;border-radius:6px;
-  background:transparent;color:var(--dg-ink-muted);font-size:12px;font-weight:500;
+  height:28px;min-height:28px!important;min-width:28px!important;padding:0 10px;border:1px solid var(--dg-line-default);border-radius:7px;
+  background:var(--dg-raised);color:var(--dg-ink-secondary);font-size:12px;font-weight:550;
+  transition:background .14s ease,border-color .14s ease,color .14s ease;
 }
 body[data-guide] #directorGuide #guideCueEdit:hover:not(:disabled),
-body[data-guide] #directorGuide #guideMore:hover:not(:disabled){background:var(--dg-hover);color:var(--dg-ink-primary);border-color:transparent}
-body[data-guide] #directorGuide #guideMore{letter-spacing:.08em}
+body[data-guide] #directorGuide #guideMore:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-strong);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide #guideMore{padding:0;letter-spacing:.08em}
 body[data-guide] #directorGuide .dg-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 body[data-guide] #directorGuide #guideTitle{
-  margin:0;font-size:32px;font-weight:700;line-height:1.18;letter-spacing:-.028em;color:var(--dg-ink-primary);
+  margin:0;font-size:28px;font-weight:700;line-height:1.2;letter-spacing:-.026em;color:var(--dg-ink-primary);
 }
-body[data-guide] #directorGuide #guideOwner{margin:6px 0 0;font-size:13px;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide #guideOwner{margin:0;font-size:13px;color:var(--dg-ink-muted)}
 body[data-guide] #directorGuide #guideTiming{
-  margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--dg-ink-muted);
+  display:inline-flex;align-items:center;width:fit-content;max-width:100%;
+  margin:0;padding:4px 11px;border-radius:8px;border:1px solid var(--dg-line-subtle);background:var(--dg-sidebar);
+  font-size:12.5px;line-height:1.45;color:var(--dg-ink-secondary);
   font-variant-numeric:tabular-nums;white-space:pre-wrap;
 }
-body[data-guide] #directorGuide #guideTiming.is-over{color:var(--dg-red-ink)}
+body[data-guide] #directorGuide #guideTiming.is-over{
+  background:var(--dg-red-soft);border-color:var(--dg-red-border);color:var(--dg-red-ink);font-weight:600;
+}
 body[data-guide] #directorGuide .dg-end-badge{
   display:inline-flex;align-items:center;padding:2px 9px;border:1px solid var(--dg-line-default);border-radius:999px;
   background:var(--dg-sidebar);font-size:12px;font-weight:600;line-height:1.5;color:var(--dg-ink-secondary);white-space:nowrap;
 }
 
 /* 全场时间轴 */
-body[data-guide] #directorGuide .tl{display:flex;align-items:center;gap:3px;margin:-2px 0 22px;min-height:44px}
+body[data-guide] #directorGuide .tl{display:flex;align-items:center;gap:4px;margin:0 0 16px;min-height:24px}
 body[data-guide] #directorGuide .tl-seg{
-  appearance:none;border:0;padding:20px 0!important;height:44px!important;min-height:0!important;min-width:8px!important;
-  background:var(--dg-line-strong);background-clip:content-box;border-radius:2px;cursor:pointer;
+  appearance:none;border:0;padding:9px 0!important;height:24px!important;min-height:0!important;min-width:8px!important;
+  background:var(--dg-line-default);background-clip:content-box;border-radius:3px;cursor:pointer;
   transition:background .2s ease;
 }
 body[data-guide] #directorGuide .tl-seg:hover:not(:disabled){background:var(--dg-ink-muted);background-clip:content-box}
 body[data-guide] #directorGuide .tl-seg.is-done{background:var(--dg-ink-secondary);background-clip:content-box}
 body[data-guide] #directorGuide .tl-seg.is-current{background:var(--dg-red);background-clip:content-box}
 body[data-guide] #directorGuide .tl-seg:disabled{opacity:1;cursor:default}
-body[data-guide] #directorGuide .tl-seg:focus-visible{outline:2px solid var(--dg-red);outline-offset:-6px}
+body[data-guide] #directorGuide .tl-seg:focus-visible{outline:2px solid var(--dg-red);outline-offset:-3px}
 
 /* ==========================================================================
    舞台监视器 + 台词列（唯一墨色块）
@@ -475,13 +483,13 @@ body[data-guide="local"] #directorGuide .dg-main,
 body[data-guide="ready"] #directorGuide .dg-main,
 body[data-guide="live"] #directorGuide .dg-main,
 body[data-guide] #directorGuide .dg-main{
-  display:grid;grid-template-columns:minmax(0,1.38fr) minmax(260px,1fr);gap:30px;align-items:start;
-  margin:0 0 10px;min-width:0;
+  display:grid;grid-template-columns:minmax(0,1.48fr) minmax(320px,1fr);gap:20px;align-items:stretch;
+  margin:0 0 16px;min-width:0;
 }
 body[data-guide] #directorGuide .dg-stage{position:relative;min-width:0;display:flex;flex-direction:column;gap:9px}
 body[data-guide] #directorGuide #guideSurface{
   position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;
-  width:100%;aspect-ratio:16/9;border:0;border-radius:12px;
+  width:100%;aspect-ratio:16/9;border:0;border-radius:14px;
   background:radial-gradient(circle at 50% 46%,#1E1D1D 0%,var(--dg-stage-bg) 76%);color:#B4B9C2;
   box-shadow:var(--dg-shadow-stage),inset 0 1px 0 rgba(255,255,255,.10),inset 0 0 0 1px rgba(255,255,255,.08);
 }
@@ -494,22 +502,31 @@ body[data-guide] #directorGuide #guideSurface.is-expanded{
   border:0;border-radius:0;background:#000;box-shadow:none;
 }
 body[data-guide] #directorGuide #guideSurfaceTag{
-  position:absolute;z-index:4;bottom:12px;left:13px;padding:3px 10px;border-radius:4px;
-  font-size:12px;line-height:1.5;background:rgba(10,11,14,.72);color:#EFEFEC;backdrop-filter:blur(6px);
+  position:absolute;z-index:4;bottom:12px;left:12px;padding:4px 10px;border-radius:6px;
+  border:1px solid rgba(255,255,255,.10);
+  font-size:12px;line-height:1.45;background:rgba(10,11,14,.74);color:#EFEFEC;backdrop-filter:blur(8px);
 }
 body[data-guide] #directorGuide #guideSurface[data-relation="onair"] #guideSurfaceTag::before{
-  content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:var(--dg-red);vertical-align:middle;
+  content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--dg-red);vertical-align:middle;
 }
+body[data-guide] #directorGuide #guideSurface #guideLiveAudio{
+  position:absolute;z-index:5;top:10px;right:50px;height:32px;min-height:32px!important;padding:0 12px;
+  border:1px solid rgba(255,255,255,.16);border-radius:999px;background:rgba(10,11,14,.62);
+  color:#F2F3F5;font-size:12px;font-weight:550;line-height:1;backdrop-filter:blur(8px);
+  transition:background .15s ease,border-color .15s ease;
+}
+body[data-guide] #directorGuide #guideSurface #guideLiveAudio:hover:not(:disabled){background:rgba(10,11,14,.84);border-color:rgba(255,255,255,.28)}
+body[data-guide] #directorGuide #guideSurface #guideLiveAudio[aria-pressed="true"]{background:var(--dg-red);border-color:transparent;color:#FFFFFF}
 body[data-guide] #directorGuide #guideSurface #guideEnlarge{
   position:absolute;z-index:5;top:4px;right:4px;min-width:44px!important;min-height:44px!important;padding:0;border:0;border-radius:999px;
   background:transparent;color:#F2F3F5;
 }
 body[data-guide] #directorGuide #guideSurface #guideEnlarge::before{
-  content:"";position:absolute;inset:6px;border-radius:999px;border:1px solid rgba(255,255,255,.14);
-  background:rgba(10,11,14,.56);backdrop-filter:blur(6px);transition:background .15s ease;
+  content:"";position:absolute;inset:6px;border-radius:999px;border:1px solid rgba(255,255,255,.16);
+  background:rgba(10,11,14,.62);backdrop-filter:blur(8px);transition:background .15s ease,border-color .15s ease;
 }
 body[data-guide] #directorGuide #guideSurface #guideEnlarge:hover:not(:disabled){background:transparent;border-color:transparent;color:#FFF}
-body[data-guide] #directorGuide #guideSurface #guideEnlarge:hover:not(:disabled)::before{background:rgba(10,11,14,.82)}
+body[data-guide] #directorGuide #guideSurface #guideEnlarge:hover:not(:disabled)::before{background:rgba(10,11,14,.84);border-color:rgba(255,255,255,.28)}
 body[data-guide] #directorGuide #guideSurface #guideEnlarge svg{position:relative;z-index:1;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 body[data-guide] #directorGuide #guideImageRetry{
   position:absolute;z-index:5;min-height:32px!important;padding:0 12px;border-radius:6px;border:1px solid rgba(255,255,255,.28);
@@ -537,9 +554,9 @@ body[data-guide] #directorGuide .dg-safe-frame i:nth-child(4){right:0;bottom:0;b
 body[data-guide] #directorGuide .dg-stage:has(#guideSurface[hidden]) .dg-safe-frame,
 body[data-guide] #directorGuide .dg-stage:has(#guideDevice:not([hidden])) .dg-safe-frame{display:none}
 body[data-guide] #directorGuide .dg-stage-tally{
-  position:absolute;top:13px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:7px;
-  height:24px;padding:0 10px;border-radius:4px;background:rgba(255,255,255,.13);color:#EFEFEC;
-  font:600 12px/1 var(--dg-mono);letter-spacing:.04em;backdrop-filter:blur(6px);pointer-events:none;white-space:nowrap;
+  position:absolute;top:12px;left:12px;z-index:4;display:inline-flex;align-items:center;gap:7px;
+  height:26px;padding:0 10px;border-radius:6px;background:rgba(255,255,255,.14);color:#EFEFEC;
+  font:600 12px/1 var(--dg-mono);letter-spacing:.04em;backdrop-filter:blur(8px);pointer-events:none;white-space:nowrap;
 }
 body[data-guide] #directorGuide .dg-stage-tally::before{
   content:"";width:7px;height:7px;border-radius:50%;background:transparent;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7);
@@ -558,49 +575,65 @@ body[data-guide] #directorGuide #guideDeviceTools{display:flex;align-items:cente
 body[data-guide] #directorGuide #guideDeviceTools #localStageButton{margin:0;flex:none}
 body[data-guide] #directorGuide #guideDeviceView #localStage{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#0D0D0E;box-shadow:var(--dg-shadow-stage)}
 
-/* 台词列 */
-body[data-guide] #directorGuide .dg-copy{display:flex;flex-direction:column;min-width:0;gap:12px;padding-top:2px}
+/* 台词列（提词器卡片，与 16:9 舞台等高对齐） */
+body[data-guide] #directorGuide .dg-copy{
+  display:flex;flex-direction:column;min-width:0;gap:0;padding:0;
+  height:0;min-height:100%;overflow:hidden;
+  border:1px solid var(--dg-line-default);border-radius:14px;background:var(--dg-raised-2);
+  box-shadow:var(--dg-shadow-xs);
+}
 body[data-guide] #directorGuide .dg-script-header{
-  display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;min-height:28px;margin:0;padding:0;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin:0;padding:8px 16px;
+  border-bottom:1px solid var(--dg-line-subtle);background:var(--dg-sidebar);flex-shrink:0;
   font-size:12px;line-height:1.45;color:var(--dg-ink-muted);
 }
 body[data-guide] #directorGuide .dg-script-header:empty{display:none}
-body[data-guide] #directorGuide #guideScriptTitle{font-size:12px;font-weight:500;color:var(--dg-ink-muted)}
-body[data-guide] #directorGuide #guideVoiceState:not(:empty){color:var(--dg-ink-primary);font-size:12px}
+body[data-guide] #directorGuide #guideScriptTitle{font-size:12.5px;font-weight:650;color:var(--dg-ink-primary);letter-spacing:.01em}
+body[data-guide] #directorGuide #guideVoiceState:not(:empty){
+  display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;
+  border:1px solid var(--dg-line-default);background:var(--dg-raised);
+  color:var(--dg-ink-secondary);font-size:12px;font-weight:550;line-height:1.4;
+}
+body[data-guide] #directorGuide #guideVoiceState:not(:empty)::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:var(--dg-ink-primary);flex:none;
+}
 body[data-guide] #directorGuide #guideScriptNotice{font-size:12px;line-height:1.5;color:var(--dg-ink-muted)}
 body[data-guide] #directorGuide #guideScriptNotice:empty{display:none}
 body[data-guide] #directorGuide .dg-script-header>button{
-  margin-left:auto;height:32px;min-height:32px!important;padding:0 10px;border-radius:6px;border:1px solid var(--dg-line-default);
-  background:var(--dg-raised);color:var(--dg-ink-body);font-size:12px;font-weight:500;
+  margin-left:auto;height:30px;min-height:30px!important;padding:0 10px;border-radius:7px;border:1px solid var(--dg-line-default);
+  background:var(--dg-raised);color:var(--dg-ink-body);font-size:12px;font-weight:550;
 }
-body[data-guide] #directorGuide .dg-script-header>button:hover:not(:disabled){background:var(--dg-sidebar);border-color:var(--dg-line-strong);color:var(--dg-ink-primary)}
-body[data-guide] #directorGuide .dg-script-wrap{position:relative;min-width:0;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+body[data-guide] #directorGuide .dg-script-header>button:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-strong);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-script-wrap{position:relative;min-width:0;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:14px 16px 16px}
 body[data-guide] #directorGuide #guideScript{
-  margin:0;max-width:42ch;max-height:12em;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
-  padding:2px 0 6px;border:0;border-radius:0;background:transparent;color:var(--dg-ink-body);
-  font-size:15px;line-height:1.75;letter-spacing:.002em;white-space:pre-wrap;flex:0 1 auto;
+  margin:0;max-width:none;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  padding:0 6px 0 0;border:0;border-radius:0;background:transparent;color:var(--dg-ink-body);
+  font-size:15px;line-height:1.8;letter-spacing:.002em;white-space:pre-wrap;flex:1 1 auto;min-height:0;
 }
-body[data-guide] #directorGuide #guideScript.is-empty{font-size:13px;line-height:1.7;color:var(--dg-ink-muted);padding:2px 0 4px}
+body[data-guide] #directorGuide #guideScript.is-empty{font-size:13px;line-height:1.7;color:var(--dg-ink-muted);padding:0}
 body[data-guide] #directorGuide #guideScriptFade{
-  position:absolute;left:0;right:0;bottom:0;display:flex;align-items:flex-end;justify-content:center;
-  height:44px;padding-bottom:2px;pointer-events:none;font-size:12px;line-height:1.4;color:var(--dg-ink-muted);
-  background:linear-gradient(to bottom,transparent,var(--dg-canvas) 78%);
+  position:absolute;left:16px;right:16px;bottom:10px;display:flex;align-items:flex-end;justify-content:center;
+  height:44px;padding-bottom:4px;pointer-events:none;font-size:12px;line-height:1.4;color:var(--dg-ink-muted);
+  background:linear-gradient(to bottom,transparent,var(--dg-raised-2) 78%);
 }
-body[data-guide] #directorGuide #guideScriptFade span{padding:0 8px;border:1px solid var(--dg-line-default);border-radius:999px;background:var(--dg-canvas)}
-body[data-guide] #directorGuide #guideCaption{margin:0;font-size:13px;line-height:1.8;white-space:pre-wrap;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide #guideScriptFade span{padding:2px 10px;border:1px solid var(--dg-line-default);border-radius:999px;background:var(--dg-raised);box-shadow:var(--dg-shadow-xs)}
+body[data-guide] #directorGuide #guideCaption{margin:0;padding:10px 16px 12px;border-top:1px solid var(--dg-line-subtle);font-size:13px;line-height:1.65;white-space:pre-wrap;color:var(--dg-ink-muted);flex-shrink:0}
 
 body[data-guide] #directorGuide #guideFollowing{
-  display:flex;gap:10px;align-items:baseline;width:100%;margin:20px 0 0;padding-top:14px;
-  border-top:1px solid var(--dg-line-subtle);min-width:0;
+  display:flex;gap:10px;align-items:center;width:100%;margin:0 0 10px;padding:10px 14px;
+  border:1px solid var(--dg-line-subtle);border-radius:10px;background:var(--dg-raised-2);min-width:0;
 }
-body[data-guide] #directorGuide #guideFollowing>span{flex:none;margin:0;font-size:12px;letter-spacing:0;color:var(--dg-ink-muted)}
-body[data-guide] #directorGuide #guideFollowing strong{min-width:0;font-size:13px;font-weight:600;color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide #guideFollowing>span{
+  flex:none;margin:0;padding:2px 8px;border-radius:6px;background:var(--dg-well);
+  font-size:12px;font-weight:600;letter-spacing:0;color:var(--dg-ink-secondary);
+}
+body[data-guide] #directorGuide #guideFollowing strong{min-width:0;font-size:13.5px;font-weight:600;color:var(--dg-ink-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* 更多操作：与原型一致的折叠区 */
-body[data-guide] #directorGuide #guideDetails{margin:18px 0 0;border-top:1px solid var(--dg-line-subtle)}
+/* 更多操作：折叠抽屉 */
+body[data-guide] #directorGuide #guideDetails{margin:0;padding:0 14px;border:1px solid var(--dg-line-subtle);border-radius:10px;background:transparent}
 body[data-guide] #directorGuide #guideDetails summary{
-  display:flex;align-items:center;gap:8px;box-sizing:border-box;min-height:44px;padding:11px 0;
-  list-style:none;color:var(--dg-ink-muted);cursor:pointer;font-size:13px;line-height:1.45;
+  display:flex;align-items:center;gap:8px;box-sizing:border-box;min-height:42px;padding:10px 0;
+  list-style:none;color:var(--dg-ink-secondary);cursor:pointer;font-size:13px;font-weight:550;line-height:1.45;
 }
 body[data-guide] #directorGuide #guideDetails summary::-webkit-details-marker{display:none}
 body[data-guide] #directorGuide #guideDetails summary::before{
@@ -789,16 +822,18 @@ body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher:hove
   body[data-guide="ended"] #directorGuide .dg-footer #guideHome{order:2;align-self:center}
 
   body[data-guide] #directorGuide .dg-canvas{padding:14px 16px 108px;max-width:none}
-  body[data-guide] #directorGuide .dg-mode-note{margin-bottom:14px;padding:7px 10px}
+  body[data-guide] #directorGuide .dg-mode-note{margin-bottom:12px;padding:7px 10px}
   body[data-guide] #directorGuide #guideTitle{font-size:24px}
-  body[data-guide] #directorGuide .tl{margin:0 0 16px}
-  body[data-guide] #directorGuide .tl-seg{pointer-events:none;cursor:default;padding:12px 0!important;height:28px!important}
+  body[data-guide] #directorGuide .tl{margin:0 0 14px}
+  body[data-guide] #directorGuide .tl-seg{pointer-events:none;cursor:default;padding:10px 0!important;height:24px!important}
   body[data-guide="local"] #directorGuide .dg-main,
   body[data-guide="ready"] #directorGuide .dg-main,
   body[data-guide="live"] #directorGuide .dg-main,
-  body[data-guide] #directorGuide .dg-main{display:block;margin:14px 0 0}
+  body[data-guide] #directorGuide .dg-main{display:block;margin:14px 0 14px}
   body[data-guide] #directorGuide .dg-stage{margin-bottom:14px}
-  body[data-guide] #directorGuide #guideScript{max-height:8em;max-width:none}
+  body[data-guide] #directorGuide .dg-copy{height:auto;min-height:0}
+  body[data-guide] #directorGuide .dg-script-wrap{padding:12px 14px}
+  body[data-guide] #directorGuide #guideScript{max-height:9em;max-width:none}
   body[data-guide] #directorGuide .dg-footer-caption{justify-content:space-between}
 }
 @media (max-width:420px){
@@ -1180,35 +1215,38 @@ body[data-guide] #directorGuide #dgDocsMount small{color:var(--dg-ink-muted)}
    播控台 · 输出与字幕条（原型 props-bar）
    ========================================================================== */
 body[data-guide] #directorGuide .dg-props{
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 0;
-  border-top:1px solid var(--dg-line-subtle);border-bottom:1px solid var(--dg-line-subtle);margin:0 0 18px;
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;
+  border:1px solid var(--dg-line-default);border-radius:12px;background:var(--dg-sidebar);margin:0 0 14px;
 }
 body[data-guide] #directorGuide .dg-prop{
   display:inline-flex;align-items:center;gap:8px;height:32px;min-height:32px!important;min-width:0!important;
-  padding:0 12px;border-radius:8px;border:1px solid var(--dg-line-default);background:var(--dg-raised);
+  padding:0 12px;border-radius:8px;border:1px solid var(--dg-line-default);background:transparent;
   color:var(--dg-ink-secondary);font-size:12px;font-weight:500;line-height:1.3;cursor:pointer;user-select:none;
-  transition:background .14s,border-color .14s,color .14s;
+  transition:background .14s,border-color .14s,color .14s,box-shadow .14s;
 }
-body[data-guide] #directorGuide .dg-prop:hover:not(:disabled){background:var(--dg-sidebar);border-color:var(--dg-line-strong);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-prop:hover:not(:disabled){background:var(--dg-raised);border-color:var(--dg-line-strong);color:var(--dg-ink-primary)}
 body[data-guide] #directorGuide .dg-prop:disabled{opacity:.42;cursor:not-allowed}
 body[data-guide] #directorGuide .dg-prop-dot{
   width:7px;height:7px;border-radius:50%;border:1.5px solid var(--dg-ink-muted);background:transparent;flex:none;
   transition:background .18s,border-color .18s;
 }
-body[data-guide] #directorGuide .dg-prop.is-on{background:var(--dg-sidebar);border-color:var(--dg-line-strong);color:var(--dg-ink-primary);font-weight:550}
+body[data-guide] #directorGuide .dg-prop.is-on{
+  background:var(--dg-raised);border-color:var(--dg-line-strong);color:var(--dg-ink-primary);font-weight:600;
+  box-shadow:var(--dg-shadow-xs);
+}
 body[data-guide] #directorGuide .dg-prop.is-on .dg-prop-dot{background:var(--dg-ink-primary);border-color:var(--dg-ink-primary)}
 body[data-guide] #directorGuide .dg-prop.is-on.is-rec{
   background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF;
   box-shadow:0 2px 8px -2px rgba(200,30,43,.5);
 }
 body[data-guide] #directorGuide .dg-prop.is-on.is-rec .dg-prop-dot{background:#FFFFFF;border-color:#FFFFFF}
-body[data-guide] #directorGuide .dg-props-sep{width:1px;height:20px;background:var(--dg-line-default);margin:0 4px}
-body[data-guide] #directorGuide .dg-props-label{font-size:12px;color:var(--dg-ink-muted)}
-body[data-guide] #directorGuide .dg-props .seg{height:32px}
+body[data-guide] #directorGuide .dg-props-sep{width:1px;height:20px;background:var(--dg-line-default);margin:0 4px 0 auto}
+body[data-guide] #directorGuide .dg-props-label{font-size:12px;font-weight:550;color:var(--dg-ink-muted)}
+body[data-guide] #directorGuide .dg-props .seg{height:32px;background:var(--dg-well)}
 body[data-guide] #directorGuide .dg-props .seg-btn{min-height:26px!important}
 
 @media (max-width:899px){
-  body[data-guide] #directorGuide .dg-props{gap:6px;padding:12px 0;margin-bottom:14px}
+  body[data-guide] #directorGuide .dg-props{gap:6px;padding:10px 12px;margin-bottom:12px}
   body[data-guide] #directorGuide .dg-prop{height:38px;min-height:38px!important;padding:0 10px}
   body[data-guide] #directorGuide .dg-props-sep{display:none}
   body[data-guide] #directorGuide .dg-props .seg{height:38px}
