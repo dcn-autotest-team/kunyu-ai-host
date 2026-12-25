@@ -101,7 +101,7 @@
             '<button type="button" id="dgGraphicPrev" class="dg-dock-btn" aria-label="资料上一页" hidden>上一页</button>'+
             '<button type="button" id="dgGraphicNext" class="dg-dock-btn" aria-label="资料下一页" hidden>下一页</button>'+
             '<button type="button" id="dgGraphicClear" class="dg-dock-btn" hidden>撤下</button>'+
-            '<button type="button" id="dgGraphicOpen" class="dg-dock-btn">推送资料…</button>'+
+            '<button type="button" id="dgGraphicDrawer" class="dg-dock-btn">快选资料…</button>'+'<button type="button" id="dgGraphicOpen" class="dg-dock-btn">推送资料…</button>'+
           '</div>'+
         '</div>'+
         '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
@@ -161,7 +161,7 @@
         '</main>'+
       '</div>'+
     '</div>'+
-    '<div class="dg-drawer-backdrop" id="dgDocsDrawerBackdrop" hidden></div><aside class="dg-docs-drawer" id="dgQuickDocsDrawer" role="dialog" aria-modal="false" aria-labelledby="dgDocsDrawerTitle" hidden><div class="dg-drawer-head"><h2 class="dg-drawer-title" id="dgDocsDrawerTitle">资料播出</h2><span class="dg-drawer-type">文稿</span><span class="dg-drawer-sync-dot" id="dgDrawerLiveDot" hidden title="当前有资料正在播出"></span><button type="button" class="dg-drawer-close" id="dgDrawerClose" aria-label="关闭资料抽屉">×</button></div><div class="dg-drawer-now" id="dgDrawerNow"><div class="dg-drawer-now-info"><span id="dgDrawerNowLabel">当前无资料上屏</span><span class="dg-drawer-now-page tabular" id="dgDrawerNowPage" hidden></span></div><div class="dg-drawer-now-actions"><button type="button" class="dg-dock-btn" id="dgDrawerPrev" hidden>上一页</button><button type="button" class="dg-dock-btn" id="dgDrawerNext" hidden>下一页</button><button type="button" class="dg-dock-btn" id="dgDrawerClear" hidden>撤下</button></div></div><div class="dg-drawer-search-wrap"><input type="search" id="dgDrawerSearch" class="dg-drawer-search" placeholder="筛选本场文稿标题…" autocomplete="off"/></div><div class="dg-drawer-body" id="dgDrawerList"><div class="dg-drawer-empty">正在读取文稿列表…</div></div><div class="dg-drawer-foot"><span class="dg-drawer-status" id="dgDrawerStatus" role="status"></span><button type="button" class="dg-dock-btn" id="dgDrawerManageAll">管理全部资料…</button></div></aside>'+
+    '<div class="dg-drawer-backdrop" id="dgDocsDrawerBackdrop" hidden></div><aside class="dg-docs-drawer" id="dgQuickDocsDrawer" role="dialog" aria-modal="false" aria-labelledby="dgDocsDrawerTitle" hidden><div class="dg-drawer-head"><h2 class="dg-drawer-title" id="dgDocsDrawerTitle">资料播出</h2><div class="dg-drawer-tabs" role="tablist" aria-label="推送类型"><button type="button" class="dg-drawer-tab is-active" data-dg-drawer-tab="decks" role="tab" aria-selected="true">文稿</button><button type="button" class="dg-drawer-tab" data-dg-drawer-tab="text" role="tab" aria-selected="false">投字</button></div><span class="dg-drawer-sync-dot" id="dgDrawerLiveDot" hidden title="当前有资料正在播出"></span><button type="button" class="dg-drawer-close" id="dgDrawerClose" aria-label="关闭资料抽屉">×</button></div><div class="dg-drawer-now" id="dgDrawerNow"><div class="dg-drawer-now-info"><span id="dgDrawerNowLabel">当前无资料上屏</span><span class="dg-drawer-now-page tabular" id="dgDrawerNowPage" hidden></span><span class="dg-drawer-keyhint" id="dgDrawerKeyHint" hidden>← / → 翻页</span></div><div class="dg-drawer-now-actions"><button type="button" class="dg-dock-btn" id="dgDrawerTakeControl" hidden>接管播控</button><button type="button" class="dg-dock-btn" id="dgDrawerPrev" hidden>上一页</button><button type="button" class="dg-dock-btn" id="dgDrawerNext" hidden>下一页</button><button type="button" class="dg-dock-btn" id="dgDrawerClear" hidden>撤下</button></div></div><div class="dg-drawer-pane" id="dgDrawerDecksPane"><div class="dg-drawer-search-wrap"><input type="search" id="dgDrawerSearch" class="dg-drawer-search" placeholder="筛选本场文稿标题…" autocomplete="off"/></div><div class="dg-drawer-body" id="dgDrawerList"><div class="dg-drawer-empty">正在读取文稿列表…</div></div></div><div class="dg-drawer-pane" id="dgDrawerTextPane" hidden><div class="dg-drawer-text-wrap"><textarea id="dgDrawerTextInput" class="dg-drawer-textarea" rows="6" maxlength="6000" placeholder="输入要立即投上大屏的提示、金句或说明…"></textarea><div class="dg-drawer-text-foot"><span class="dg-drawer-text-count tabular" id="dgDrawerTextCount">0 / 6000</span><div class="dg-drawer-text-actions"><button type="button" class="dg-dock-btn" id="dgDrawerTextClearInput">清空</button><button type="button" class="dg-dock-btn is-primary" id="dgDrawerTextPush" disabled>直接上屏</button></div></div><p class="dg-drawer-text-tip">侧栏展示，不影响数字人口型；支持多页自动切分。</p></div></div><div class="dg-drawer-foot"><span class="dg-drawer-status" id="dgDrawerStatus" role="status"></span><button type="button" class="dg-dock-btn" id="dgDrawerManageAll">管理全部资料…</button></div></aside>'+
     '<dialog id="guideNextDialog" class="guide-next-dialog" aria-labelledby="guideNextTitle">'+
       '<h2 id="guideNextTitle">下一步</h2>'+
       '<p class="guide-next-hint">确认后将立即切换观众画面并播报；可先修改本环节台词。</p>'+
@@ -2997,6 +2997,7 @@
     const canWrite=!!(st?.writable&&!dgGraphicBusy&&!rundownProblem&&!rehearsalSafe());
     show('dgGraphicDot',progIsGraphic);
     if(progIsGraphic){
+      if(prog.kind==='deck'&&prog.id)dgSaveDeckPage(prog.id,planned);
       text('dgGraphicLabel',(prog.kind==='deck'?'文稿 · ':'资料 · ')+dgGraphicTitle(prog));
       show('dgGraphicPage',pages>1);
       if(pages>1)text('dgGraphicPage','第 '+planned+' / '+pages+' 页');
@@ -3044,12 +3045,21 @@
       recovery='撤下资料未生效：'+(err?.message||'请重试');
     }finally{dgGraphicBusy=false;sync();}
   }
+  $('dgGraphicDrawer')?.addEventListener('click',()=>dgOpenDocsDrawer());
   $('dgGraphicOpen')?.addEventListener('click',()=>dgSetView('docs'));
   $('dgGraphicPrev')?.addEventListener('click',()=>void dgTurnGraphic(-1));
   $('dgGraphicNext')?.addEventListener('click',()=>void dgTurnGraphic(1));
   $('dgGraphicClear')?.addEventListener('click',()=>void dgClearGraphic());
 
-  let dgDrawerOpen=false,dgDrawerDecks=[],dgDrawerLoading=false,dgDrawerError='',dgDrawerQuery='',dgDrawerBusy=false;
+  let dgDrawerOpen=false,dgDrawerDecks=[],dgDrawerLoading=false,dgDrawerError='',dgDrawerQuery='',dgDrawerBusy=false,dgDrawerTab='decks';
+  const DG_DECK_PAGE_KEY='kunyu_deck_last_page_v1';
+  const dgDateFmt=(()=>{try{return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});}catch(_){return null;}})();
+  function dgFmtDeckTime(raw){if(!raw)return '';const d=new Date(raw);if(isNaN(d.getTime()))return '';if(dgDateFmt){try{return dgDateFmt.format(d).replace(/\//g,'-');}catch(_){}}return String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+  function dgReadDeckPages(){try{return JSON.parse(sessionStorage.getItem(DG_DECK_PAGE_KEY)||'{}')||{};}catch(_){return {};}}
+  function dgSaveDeckPage(id,page){if(!id)return;const n=Math.max(1,Number(page)||1);try{const m=dgReadDeckPages();if(m[id]===n)return;m[id]=n;sessionStorage.setItem(DG_DECK_PAGE_KEY,JSON.stringify(m));}catch(_){}}
+  function dgLastPageOf(id,total){const n=Number(dgReadDeckPages()[id])||1;return Math.max(1,Math.min(Math.max(1,Number(total)||1),n));}
+  function dgSetDrawerTab(tabName){dgDrawerTab=tabName==='text'?'text':'decks';desk.querySelectorAll('[data-dg-drawer-tab]').forEach(b=>{const on=b.dataset.dgDrawerTab===dgDrawerTab;b.classList.toggle('is-active',on);b.setAttribute('aria-selected',String(on));});show('dgDrawerDecksPane',dgDrawerTab==='decks');show('dgDrawerTextPane',dgDrawerTab==='text');if(dgDrawerTab==='text')dgSyncDrawerTextBtn();try{if(dgDrawerTab==='text')$('dgDrawerTextInput')?.focus({preventScroll:true});else $('dgDrawerSearch')?.focus({preventScroll:true});}catch(_){}}
+  function dgSyncDrawerTextBtn(){const inp=$('dgDrawerTextInput'),cnt=$('dgDrawerTextCount'),btn=$('dgDrawerTextPush');const val=String(inp?.value||'');const len=Array.from(val).length;if(cnt)cnt.textContent=len+' / 6000';const st=authority();if(btn){btn.disabled=!val.trim()||!st?.writable||dgDrawerBusy||dgGraphicBusy||!!rundownProblem||rehearsalSafe();btn.title=!st?.writable?'请先点上方「接管播控」':'';}}
   function dgSyncDrawerNow(){
     if(!dgDrawerOpen)return;
     const s=KunyuRehearsal.state||{},st=authority(),prog=s.graphic?.program;
@@ -3059,15 +3069,19 @@
     const pages=live?(Number(prog.pages)||1):1;
     const planned=live?(KunyuRehearsal?.plannedProgramPage?.()||Number(prog.page)||1):1;
     const canWrite=!!(st?.writable&&!dgGraphicBusy&&!dgDrawerBusy&&!rundownProblem&&!rehearsalSafe());
-    text('dgDrawerNowLabel',live?((prog.kind==='deck'?'播出中 · ':'资料中 · ')+dgGraphicTitle(prog)):'当前无资料上屏');
+    if(live&&prog.kind==='deck'&&prog.id)dgSaveDeckPage(prog.id,planned);
+    text('dgDrawerNowLabel',live?((prog.kind==='deck'?'播出中 · ':'资料中 · ')+dgGraphicTitle(prog)):(st?.writable?'当前无资料上屏':'当前只读'));
     show('dgDrawerNowPage',live&&pages>1);
     if(live&&pages>1)text('dgDrawerNowPage','第 '+planned+' / '+pages+' 页');
+    show('dgDrawerKeyHint',live&&pages>1&&canWrite&&!foreign);
+    show('dgDrawerTakeControl',!st?.writable&&!dgDrawerBusy);
     show('dgDrawerPrev',live&&pages>1);
     show('dgDrawerNext',live&&pages>1);
     show('dgDrawerClear',live&&!foreign);
     if($('dgDrawerPrev'))$('dgDrawerPrev').disabled=!canWrite||foreign||planned<=1;
     if($('dgDrawerNext'))$('dgDrawerNext').disabled=!canWrite||foreign||planned>=pages;
     if($('dgDrawerClear'))$('dgDrawerClear').disabled=!canWrite||foreign;
+    dgSyncDrawerTextBtn();
   }
   function dgRenderDrawerList(){
     const host=$('dgDrawerList');if(!host)return;
@@ -3095,13 +3109,26 @@
       const meta=dgEl('div','dg-drawer-item-meta');
       meta.append(dgEl('div','dg-drawer-item-title',d.title||'未命名文稿'));
       const pages=Number(d.pages)||1;
-      meta.append(dgEl('div','dg-drawer-item-sub tabular',pages+' 页'));
-      const btn=dgEl('button','dg-dock-btn dg-drawer-take',isLive?'播出中':(canTake?'上屏':'只读'));
+      const savedPage=dgLastPageOf(d.id,pages);
+      const stamp=dgFmtDeckTime(d.created_at);
+      const subParts=[pages+' 页'];
+      if(stamp)subParts.push(stamp);
+      if(!isLive&&savedPage>1)subParts.push('上次第 '+savedPage+' 页');
+      meta.append(dgEl('div','dg-drawer-item-sub tabular',subParts.join(' · ')));
+      const actions=dgEl('div','dg-drawer-item-actions');
+      if(!isLive&&canTake&&savedPage>1){
+        const p1=dgEl('button','dg-dock-btn dg-drawer-p1','从头');
+        p1.type='button';p1.title='从第 1 页开始上屏';
+        p1.onclick=()=>void dgDrawerPushDeck(d,1);
+        actions.append(p1);
+      }
+      const btn=dgEl('button','dg-dock-btn dg-drawer-take'+(canTake&&!isLive?' is-primary':''),isLive?'播出中':(canTake?(savedPage>1?'续第'+savedPage+'页':'上屏'):'只读'));
       btn.type='button';
       if(isLive){btn.disabled=true;btn.classList.add('is-live-badge');}
-      else if(!canTake){btn.disabled=true;btn.title=foreign?'另一场会议的资料正在上屏':'接管播控后可上屏';}
-      else{btn.onclick=()=>void dgDrawerPushDeck(d);}
-      row.append(thumb,meta,btn);
+      else if(!canTake){btn.disabled=true;btn.title=foreign?'另一场会议的资料正在上屏':'点上方「接管播控」后可上屏';}
+      else{btn.onclick=()=>void dgDrawerPushDeck(d,savedPage);}
+      actions.append(btn);
+      row.append(thumb,meta,actions);
       host.append(row);
     });
   }
@@ -3123,26 +3150,71 @@
       dgDrawerLoading=false;dgRenderDrawerList();
     }
   }
-  async function dgDrawerPushDeck(d){
+  async function dgDrawerPushDeck(d,startPage=1){
     if(dgDrawerBusy||!d?.id)return;
     const s=KunyuRehearsal.state||{},st=authority();
     if(!st?.writable||rundownProblem||rehearsalSafe())return;
-    dgDrawerBusy=true;text('dgDrawerStatus','正在推上大屏…');dgRenderDrawerList();dgSyncDrawerNow();
+    const total=Number(d.pages)||1;
+    const page=Math.max(1,Math.min(total,Number(startPage)||1));
+    dgDrawerBusy=true;text('dgDrawerStatus','正在推上第 '+page+' 页…');dgRenderDrawerList();dgSyncDrawerNow();
     try{
-      const payload={compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',page:1,pages:Number(d.pages)||1,title:d.title||'演示文稿',text:d.title||'演示文稿'};
+      const payload={compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',page,pages:total,title:d.title||'演示文稿',text:d.title||'演示文稿'};
       const pRes=await checkedOutput('graphic_preview',payload,s,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
       const nextState=pRes?.state||KunyuRehearsal.state||s;
       const preview=nextState.graphic?.preview;
       if(!preview)throw Error('未生成待播文稿');
       const guard=typeof graphicTakeGuard==='function'?graphicTakeGuard(nextState,preview):{};
       await checkedOutput('graphic_take',guard,nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      dgSaveDeckPage(d.id,page);
       await KunyuRehearsal.freshState?.().catch(()=>{});
-      text('dgDrawerStatus','已上屏：'+(d.title||'演示文稿'));
+      text('dgDrawerStatus','已上屏：'+(d.title||'演示文稿')+'（第 '+page+' 页）');
       try{note('文稿已上屏：'+(d.title||'演示文稿'),'stage');}catch(_){}
     }catch(err){
       text('dgDrawerStatus','上屏未生效：'+(err?.message||'请重试'));
     }finally{
       dgDrawerBusy=false;dgSyncDrawerNow();dgRenderDrawerList();sync();
+    }
+  }
+  async function dgDrawerPushText(){
+    const inp=$('dgDrawerTextInput');
+    const raw=String(inp?.value||'').trim();
+    if(dgDrawerBusy||!raw)return;
+    const s=KunyuRehearsal.state||{},st=authority();
+    if(!st?.writable||rundownProblem||rehearsalSafe())return;
+    dgDrawerBusy=true;text('dgDrawerStatus','正在投字上屏…');dgSyncDrawerNow();
+    try{
+      const pageOpts=typeof graphicPageOptions==='function'?graphicPageOptions():{maxRows:6};
+      const pages=typeof graphicPageCount==='function'?graphicPageCount(raw):1;
+      const payload={text:raw,title:'屏幕资料',kind:'material',layout:'side',source:'console',page:1,pages,page_rows:pageOpts.maxRows,citations:[]};
+      const pRes=await checkedOutput('graphic_preview',payload,s,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      const nextState=pRes?.state||KunyuRehearsal.state||s;
+      const preview=nextState.graphic?.preview;
+      if(!preview)throw Error('未生成待播资料');
+      await checkedOutput('graphic_take',{},nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      await KunyuRehearsal.freshState?.().catch(()=>{});
+      text('dgDrawerStatus','文字已上屏');
+      try{note('资料已直接上屏','stage');}catch(_){}
+    }catch(err){
+      text('dgDrawerStatus','投字未生效：'+(err?.message||'请重试'));
+    }finally{
+      dgDrawerBusy=false;dgSyncDrawerNow();dgRenderDrawerList();sync();
+    }
+  }
+  async function dgDrawerTakeControl(){
+    const btn=$('dgDrawerTakeControl');
+    if(btn)btn.disabled=true;
+    text('dgDrawerStatus','正在接管播控…');
+    try{
+      const s=KunyuRehearsal.state||{},st=authority();
+      const hasOther=!!(s?.lease?.actor&&!st?.writable);
+      await (hasOther?KunyuRehearsal.takeover():KunyuRehearsal.acquire());
+      await KunyuRehearsal.freshState?.().catch(()=>{});
+      text('dgDrawerStatus','已接管播控，可直接上屏');
+    }catch(err){
+      text('dgDrawerStatus','接管未成功：'+(err?.message||'请重试'));
+    }finally{
+      if(btn)btn.disabled=false;
+      dgSyncDrawerNow();dgRenderDrawerList();sync();
     }
   }
   function dgOpenDocsDrawer(){
@@ -3170,7 +3242,27 @@
   $('dgDrawerClear')?.addEventListener('click',()=>void dgClearGraphic());
   $('dgDrawerSearch')?.addEventListener('input',e=>{dgDrawerQuery=e.target.value||'';dgRenderDrawerList();});
   $('dgDrawerManageAll')?.addEventListener('click',()=>{dgCloseDocsDrawer();dgSetView('docs');});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dgDrawerOpen){e.preventDefault();dgCloseDocsDrawer();}});
+  desk.querySelectorAll('[data-dg-drawer-tab]').forEach(b=>b.addEventListener('click',()=>dgSetDrawerTab(b.dataset.dgDrawerTab)));
+  $('dgDrawerTakeControl')?.addEventListener('click',()=>void dgDrawerTakeControl());
+  $('dgDrawerTextInput')?.addEventListener('input',dgSyncDrawerTextBtn);
+  $('dgDrawerTextClearInput')?.addEventListener('click',()=>{const i=$('dgDrawerTextInput');if(i){i.value='';dgSyncDrawerTextBtn();i.focus();}});
+  $('dgDrawerTextPush')?.addEventListener('click',()=>void dgDrawerPushText());
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&dgDrawerOpen){e.preventDefault();dgCloseDocsDrawer();return;}
+    const tag=(e.target?.tagName||'').toLowerCase();
+    if(['input','textarea','select'].includes(tag)||e.target?.isContentEditable||document.querySelector('dialog[open]'))return;
+    if(e.metaKey||e.ctrlKey||e.altKey)return;
+    const step=(e.key==='PageUp'||(dgDrawerOpen&&e.key==='ArrowLeft'))?-1:(e.key==='PageDown'||(dgDrawerOpen&&e.key==='ArrowRight'))?1:0;
+    if(!step||dgView!=='stage')return;
+    const s=KunyuRehearsal.state||{},st=authority(),prog=s.graphic?.program;
+    if(!st?.writable||dgGraphicBusy||rundownProblem||rehearsalSafe()||!prog||!['material','deck'].includes(prog.kind))return;
+    const pages=Number(prog.pages)||1;
+    if(pages<=1)return;
+    const cur=KunyuRehearsal?.plannedProgramPage?.()||Number(prog.page)||1;
+    if((step<0&&cur<=1)||(step>0&&cur>=pages))return;
+    e.preventDefault();
+    void dgTurnGraphic(step);
+  });
 
   $('guideNewMeeting').onclick=async()=>{
     if(full||busy)return;

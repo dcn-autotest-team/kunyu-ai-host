@@ -2397,7 +2397,7 @@ body[data-guide] #directorGuide .dg-drawer-now{
 body[data-guide] #directorGuide .dg-drawer-now-info{
   display:flex;align-items:center;gap:8px;min-width:0;font-size:12.5px;color:var(--dg-ink-secondary);
 }
-body[data-guide] #directorGuide .dg-drawer-now-page{
+body[data-guide] #directorGuide .dg-drawer-now-page{white-space:nowrap;flex:none;
   font-size:11.5px;color:var(--dg-ink-muted);
 }
 body[data-guide] #directorGuide .dg-drawer-now-actions{
@@ -2470,4 +2470,90 @@ body[data-guide] #directorGuide .dg-drawer-status{
     transform:translateY(100%);
   }
   body[data-guide] #directorGuide .dg-docs-drawer.is-open{transform:translateY(0)}
+}
+
+
+/* ==========================================================================
+   2026-12-26 资料文档极速上屏：有文档组置顶 + 抽屉双标签/投字/一键接管/续页/快捷键
+   ========================================================================== */
+
+body[data-guide] #directorGuide #dgDocsMount .doc-hub{
+  display:flex!important;flex-direction:column!important;gap:10px;
+}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .doc-summary{order:-3}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add{order:-2}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .doc-group:has(.deck-file){order:-1}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > .doc-group{order:1}
+body[data-guide] #directorGuide #dgDocsMount .doc-hub > :is(.doc-empty,.doc-filter-empty,small[role="status"]){order:2}
+body[data-guide] #directorGuide #dgDocsMount .dg-quick-take-btn:not(:disabled){
+  background:var(--dg-go)!important;color:var(--dg-go-ink)!important;border-color:var(--dg-go)!important;font-weight:600;
+}
+
+body[data-guide] #directorGuide .dg-drawer-tabs{
+  display:inline-flex;align-items:center;gap:2px;padding:2px;
+  border:1px solid var(--dg-line-default);border-radius:999px;
+  background:color-mix(in srgb,var(--dg-well) 70%,transparent);
+}
+body[data-guide] #directorGuide .dg-drawer-tab{
+  height:24px;min-height:24px!important;padding:0 10px;border:0;border-radius:999px;
+  background:transparent;color:var(--dg-ink-secondary);font-size:12px;font-weight:500;cursor:pointer;
+}
+body[data-guide] #directorGuide .dg-drawer-tab.is-active{
+  background:var(--dg-raised);color:var(--dg-ink-primary);font-weight:600;
+  box-shadow:0 1px 3px rgba(0,0,0,.12);
+}
+
+body[data-guide] #directorGuide .dg-drawer-keyhint{
+  font-size:10.5px;color:var(--dg-ink-muted);padding:1px 6px;border-radius:5px;
+  border:1px solid var(--dg-line-default);background:var(--dg-raised);white-space:nowrap;
+}
+body[data-guide] #directorGuide .dg-drawer-pane{
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;
+}
+body[data-guide] #directorGuide .dg-drawer-pane[hidden]{display:none!important}
+body[data-guide] #directorGuide .dg-drawer-item-actions{
+  display:flex;align-items:center;gap:5px;flex:none;
+}
+body[data-guide] #directorGuide .dg-drawer-p1{
+  flex:none;height:28px;min-height:28px!important;padding:0 8px;font-size:11.5px;border-radius:8px;
+  color:var(--dg-ink-secondary);
+}
+body[data-guide] #directorGuide .dg-dock-btn.is-primary:not(:disabled){
+  background:var(--dg-go);color:var(--dg-go-ink);border-color:var(--dg-go);font-weight:600;
+}
+body[data-guide] #directorGuide .dg-dock-btn.is-primary:hover:not(:disabled){
+  background:var(--dg-go-hover);border-color:var(--dg-go-hover);
+}
+body[data-guide] #directorGuide #dgDrawerTakeControl{
+  height:26px;min-height:26px!important;padding:0 10px;font-size:11.5px;border-radius:8px;
+  background:var(--dg-go);color:var(--dg-go-ink);border-color:var(--dg-go);font-weight:600;
+}
+
+body[data-guide] #directorGuide .dg-drawer-text-wrap{
+  padding:14px 18px;display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;
+}
+body[data-guide] #directorGuide .dg-drawer-textarea{
+  width:100%;flex:1 1 auto;min-height:140px;max-height:360px;padding:12px 14px;box-sizing:border-box;
+  border:1px solid var(--dg-line-default);border-radius:14px;resize:vertical;
+  background:color-mix(in srgb,var(--dg-raised) 82%,transparent);
+  color:var(--dg-ink-primary);font-size:13.5px!important;line-height:1.6;font-family:var(--dg-sans);outline:none;
+}
+body[data-guide] #directorGuide .dg-drawer-textarea:focus{
+  border-color:var(--dg-line-strong);
+}
+body[data-guide] #directorGuide .dg-drawer-text-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;
+}
+body[data-guide] #directorGuide .dg-drawer-text-count{
+  font-size:11.5px;color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide .dg-drawer-text-actions{
+  display:flex;align-items:center;gap:8px;
+}
+body[data-guide] #directorGuide .dg-drawer-text-tip{
+  margin:0;font-size:11.5px;color:var(--dg-ink-muted);line-height:1.45;
+}
+@media (max-width:600px){
+  body[data-guide] #directorGuide .dg-drawer-keyhint{display:none!important}
+  body[data-guide] #directorGuide .dg-drawer-textarea{min-height:110px}
 }

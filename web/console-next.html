@@ -575,7 +575,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 </style>
 <link rel="stylesheet" href="assets/touch-baseline.css?v=20261215-t458">
 <link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&studio_v6=20261224-proto1&amp;caption_toggle=20261222&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;notion_hierarchy=20261223&amp;same_stage_layout=20261223&amp;simple_visual=20261223&amp;mobile_chips=20261223&amp;next_dialog=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223&amp;fast_readonly=20261223&amp;prewarm_lines=20261223&amp;stage_link=20261223&amp;replay_rewrite=20261223&amp;ai_labels=20261223&amp;voice_truth=20261223&amp;verify_copy=20261223&amp;plain_status=20261223&amp;fullscreen_link=20261223&amp;no_popup_start=20261223&amp;next_edit=20261223&amp;visual_v2=20261223&amp;interrupt_input=20261223&amp;interrupt_choices=20261223&amp;interrupt_ai=20261223&amp;stage_entry=20261224&amp;ended_summary=20261224&amp;ui_polish=20261224&amp;live_mirror=20261224b&amp;mirror_audio=20261225">
-<link rel="stylesheet" href="assets/studio-shell-v6.css?v=20261225-drawer-v5">
+<link rel="stylesheet" href="assets/studio-shell-v6.css?v=20261226-quickpush-v8">
 <style id="kt-rail-labels">
 /* #691：三个主干入口保留图标，补可见文字；竖栏图标在上，手机横条三等分铺满。 */
 .rail button{flex-direction:column;gap:4px;width:62px!important;height:auto!important;min-height:52px;padding:5px 0;justify-content:center}
@@ -1599,8 +1599,9 @@ if(tab==='materials'){
    const materialHead=el('div','');materialHead.className='material-head';
    materialHead.append(el('strong','屏幕资料（文字）'),materialCount);
    const row=el('div','');row.className='actions';
-   const preview=button('送入资料预览'),take=button('资料上屏'),clear=button('撤下资料');
-   const status=el('small','');row.append(preview,take,clear);
+   const preview=button('送入资料预览'),take=button('资料上屏'),quickTake=button('直接上屏'),clear=button('撤下资料');
+   quickTake.className='dg-quick-take-btn';
+   const status=el('small','');row.append(quickTake,preview,take,clear);
    const pager=el('div','');pager.className='deck-pages material-pages';pager.id='materialPages';pager.hidden=true;
    const pageLabel=el('span','');pageLabel.id='materialPageLabel';
    const prevPage=button('上一页',()=>turnDeckPage(-1)),nextPage=button('下一页',()=>turnDeckPage(1));
@@ -1716,6 +1717,12 @@ if(tab==='materials'){
      });
    }
    take.onclick=()=>liveAction('material',false);
+   quickTake.onclick=async()=>{
+     if(!canStage()||!text()||graphicBusy)return;
+     await stageText();
+     const p=liveGraphic().preview;
+     if(p?.kind==='material'&&canTake(p,'material'))await liveAction('material',false);
+   };
    clear.onclick=()=>liveAction('material',true);
    // 演示文稿的库/上传已并入上方「本场文档」，这里只保留播出控制。
    const deckBox=el('div','');deckBox.className='material-text deck-card';
@@ -1740,6 +1747,7 @@ if(tab==='materials'){
        (graphicTakeReady(pending,program)?'已在资料预览，等待上屏':''):'请先送入资料预览';
      status.textContent=!KunyuRehearsal.status().writable?'接管后才能改资料':[liveText,draft].filter(Boolean).join(' · ');
      preview.disabled=!enabled||!text();
+     quickTake.disabled=!enabled||!text();
      take.disabled=!enabled||!canTake(pending,'material');
      clear.disabled=!enabled||!canClear(program,'material');
      useHit.disabled=checkingHit||!enabled;
@@ -5696,5 +5704,5 @@ async function entryTakeover(){
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261225-dual-screen-flow"></script>
 <script src="assets/js/director-mirror.js?v=20261225-state-mirror"></script>
-<script src="assets/js/director-guide.js?v=20261225-drawer-v5"></script>
+<script src="assets/js/director-guide.js?v=20261226-quickpush-v8"></script>
 </body></html>
