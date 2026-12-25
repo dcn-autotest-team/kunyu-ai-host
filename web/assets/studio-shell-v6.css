@@ -1761,3 +1761,295 @@ body[data-guide] #directorGuide .dg-props-label{color:var(--dg-ink-secondary)}
 @media (max-width:480px){
   body[data-guide] #directorGuide #guidePosition{flex:0 0 auto;max-width:none;padding:0 8px}
 }
+
+/* ==========================================================================
+   2026-12-25 UI 精修 v1（极简磨砂 · 可读性 · 暗色卡片 · 红预算 · 纵向节奏）
+   ========================================================================== */
+
+/* 1. 色板微调：抬高 muted 文字对比度至 WCAG AA，并显式定义烟熏玻璃卡片/台词底色 */
+body[data-guide]{
+  --dg-ink-muted:#615F59;
+  --dg-ink-subtle:#716F68;
+  --dg-card-bg:rgba(255,255,255,.72);
+  --dg-card-border:rgba(34,33,30,.11);
+  --dg-card-specular:rgba(255,255,255,.82);
+  --dg-script-bg:rgba(244,244,240,.88);
+  --dg-script-fade:#F4F4F0;
+  --dg-sb-solid:#F7F7F5;
+  --dg-topbar-h:60px;
+  --dg-canvas-max:1480px;
+}
+html[data-theme="dark"] body[data-guide]{
+  --dg-canvas:#0E0F12;
+  --dg-sidebar:rgba(17,18,22,.78);
+  --dg-ink-muted:#A3A19A;
+  --dg-ink-subtle:#8C8A83;
+  --dg-card-bg:rgba(26,28,33,.76);
+  --dg-card-border:rgba(255,255,255,.13);
+  --dg-card-specular:rgba(255,255,255,.14);
+  --dg-script-bg:rgba(19,21,25,.88);
+  --dg-script-fade:#131519;
+  --dg-sb-solid:#121317;
+  --dg-shadow-card:0 34px 84px -38px rgba(0,0,0,.92),0 2px 14px rgba(0,0,0,.42);
+}
+
+/* 2. 暗色/亮色主卡：真实非透明烟熏玻璃底 + 1px 发丝边 + 上沿高光
+   backdrop-filter 继续留在 ::before，避免影响 #guideSurface.is-expanded 的 fixed 全屏 */
+body[data-guide] #directorGuide .dg-card{
+  background:var(--dg-card-bg);
+  border:1px solid var(--dg-card-border);
+  box-shadow:inset 0 1px 0 var(--dg-card-specular),var(--dg-shadow-card);
+}
+body[data-guide] #directorGuide .dg-card::before{
+  background:transparent;
+  backdrop-filter:var(--dg-glass-blur);-webkit-backdrop-filter:var(--dg-glass-blur);
+  box-shadow:inset 0 1px 0 var(--dg-card-specular);
+}
+html[data-theme="dark"] body[data-guide] #directorGuide .dg-card::before{
+  background:transparent;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  body[data-guide] #directorGuide .dg-card{background:var(--dg-raised)}
+}
+
+/* 3. 红预算收敛（§6）：直播态 #guideMode 与 .dg-stage-tally 改为克制磨砂红韵 + 发光圆点 */
+body[data-guide="live"] #directorGuide #guideMode{
+  background:rgba(200,30,43,.09);
+  border-color:rgba(200,30,43,.28);
+  color:#A31621;
+  box-shadow:none;
+}
+body[data-guide="live"] #directorGuide #guideMode::before{
+  background:#C81E2B;
+  box-shadow:0 0 0 3px rgba(200,30,43,.16);
+}
+html[data-theme="dark"] body[data-guide="live"] #directorGuide #guideMode{
+  background:rgba(224,56,69,.14);
+  border-color:rgba(224,56,69,.36);
+  color:#FF9A9F;
+  box-shadow:none;
+}
+html[data-theme="dark"] body[data-guide="live"] #directorGuide #guideMode::before{
+  background:#F04856;
+  box-shadow:0 0 0 3px rgba(224,56,69,.24);
+}
+body[data-guide="live"] #directorGuide .dg-stage-tally{
+  background:rgba(12,13,16,.68);
+  border:1px solid rgba(255,255,255,.18);
+  color:#F5F5F2;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+body[data-guide="live"] #directorGuide .dg-stage-tally::before{
+  background:#F04452;
+  box-shadow:0 0 8px rgba(240,68,82,.78);
+}
+
+/* 亮色模式下舞台黑框外沿更柔和 */
+html[data-theme="light"] body[data-guide] #directorGuide #guideSurface{
+  box-shadow:0 16px 36px -22px rgba(15,15,15,.36),0 2px 8px rgba(15,15,15,.08),0 0 0 1px rgba(34,33,30,.12);
+}
+
+/* 4. 侧栏节目环节：去掉整行 opacity 压暗，用语义色保证 WCAG AA 对比度 + 溢出底部滚动淡出提示 */
+body[data-guide] #directorGuide .dg-rundown-row:disabled{
+  opacity:1;
+  color:var(--dg-ink-secondary);
+  background:transparent;
+  cursor:default;
+}
+body[data-guide] #directorGuide .dg-rundown-row.is-done .dg-cue-name{
+  color:var(--dg-ink-muted);
+  font-weight:450;
+}
+body[data-guide] #directorGuide .dg-rundown-row.is-done .dg-cue-num{
+  opacity:1;
+  color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide .dg-rundown-row.is-next .dg-cue-state{
+  color:var(--dg-ink-secondary);
+  background:var(--dg-raised);
+  border:1px solid var(--dg-line-default);
+}
+body[data-guide] #directorGuide .dg-rundown-list .dg-rd-time,
+body[data-guide] #directorGuide .dg-rundown-list .dg-rd-start,
+body[data-guide] #directorGuide .dg-rundown-list small{
+  opacity:1;
+  color:var(--dg-ink-muted);
+}
+@media (min-width:900px){
+  /* 纯 CSS local/scroll 阴影：仅在 .dg-rundown 真正纵向溢出时显现底部提示 */
+  body[data-guide] #directorGuide .dg-rundown{
+    background:
+      linear-gradient(var(--dg-sb-solid) 35%,transparent) top / 100% 18px no-repeat local,
+      linear-gradient(transparent,var(--dg-sb-solid) 68%) bottom / 100% 34px no-repeat local,
+      radial-gradient(farthest-side at 50% 0,rgba(15,15,15,.08),transparent) top / 100% 8px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%,rgba(15,15,15,.16),transparent) bottom / 100% 14px no-repeat scroll;
+  }
+  html[data-theme="dark"] body[data-guide] #directorGuide .dg-rundown{
+    background:
+      linear-gradient(var(--dg-sb-solid) 35%,transparent) top / 100% 18px no-repeat local,
+      linear-gradient(transparent,var(--dg-sb-solid) 68%) bottom / 100% 34px no-repeat local,
+      radial-gradient(farthest-side at 50% 0,rgba(0,0,0,.32),transparent) top / 100% 8px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%,rgba(0,0,0,.55),transparent) bottom / 100% 16px no-repeat scroll;
+  }
+}
+
+/* 5. 台词面板与 #guideScriptFade：底色无缝融合、滚动到底完全让开提示胶囊、减少 1920 无谓溢出 */
+body[data-guide] #directorGuide .dg-copy{
+  background:var(--dg-script-bg);
+  border-color:var(--dg-line-default);
+}
+body[data-guide] #directorGuide .dg-script-wrap{
+  padding:16px 18px;
+}
+body[data-guide] #directorGuide #guideScript{
+  font-size:15px;
+  line-height:1.72;
+  padding:0 6px 0 0;
+}
+body[data-guide] #directorGuide .dg-script-wrap.is-scrollable #guideScript{
+  padding-bottom:44px;
+}
+body[data-guide] #directorGuide #guideScriptFade{
+  left:0;right:0;bottom:0;height:52px;
+  padding:0 16px 10px;
+  border-radius:0 0 17px 17px;
+  background:linear-gradient(to bottom,transparent 0%,var(--dg-script-fade) 68%,var(--dg-script-fade) 100%);
+}
+body[data-guide] #directorGuide #guideScriptFade span{
+  padding:2px 11px;
+  border:1px solid var(--dg-line-default);
+  border-radius:999px;
+  background:var(--dg-raised);
+  color:var(--dg-ink-secondary);
+  font-size:12px;
+  box-shadow:0 4px 12px -4px rgba(15,15,15,.16);
+}
+
+/* 6. 底部导播控制坞：禁用态不洗白，清晰区分“只读但当前开启”与“关闭” */
+body[data-guide] #directorGuide .dg-prop:disabled{
+  opacity:1;
+  cursor:not-allowed;
+  background:transparent;
+  border-color:var(--dg-line-default);
+  color:var(--dg-ink-muted);
+  box-shadow:none;
+}
+body[data-guide] #directorGuide .dg-prop:disabled .dg-prop-dot{
+  background:transparent;
+  border:1.5px solid var(--dg-ink-muted);
+  opacity:.8;
+}
+body[data-guide] #directorGuide .dg-prop.is-on:disabled{
+  background:var(--dg-well);
+  border-color:var(--dg-line-default);
+  color:var(--dg-ink-secondary);
+  font-weight:550;
+  box-shadow:none;
+}
+body[data-guide] #directorGuide .dg-prop.is-on:disabled .dg-prop-dot{
+  background:var(--dg-ink-secondary);
+  border:0;
+  opacity:1;
+}
+body[data-guide] #directorGuide .dg-dock-btn:disabled{
+  opacity:1;
+  cursor:not-allowed;
+  background:var(--dg-well);
+  border-color:var(--dg-line-default);
+  color:var(--dg-ink-secondary);
+  box-shadow:none;
+}
+body[data-guide] #directorGuide .dg-props .seg-btn{
+  color:var(--dg-ink-secondary);
+}
+body[data-guide] #directorGuide .dg-props .seg-btn:disabled{
+  opacity:1;
+  cursor:not-allowed;
+  color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide .dg-props .seg-btn.active:disabled{
+  background:var(--dg-well);
+  color:var(--dg-ink-primary);
+  font-weight:600;
+}
+
+/* 7. 顶栏对齐、圆角族统一、状态分隔与 #guideInterrupt 禁用态可读性（严守桌面测试高度契约） */
+body[data-guide] #directorGuide .dg-status{gap:10px}
+body[data-guide] #directorGuide #guidePlan:not(:empty){
+  position:relative;
+  padding-left:10px;
+  color:var(--dg-ink-secondary);
+}
+body[data-guide] #directorGuide #guidePlan:not(:empty)::before{
+  content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:1px;height:12px;background:var(--dg-line-default);
+}
+body[data-guide] #directorGuide #guideStage:not([hidden]):not(:empty){
+  position:relative;
+  display:inline-flex;align-items:center;gap:6px;
+  padding-left:10px;
+  color:var(--dg-ink-secondary);
+}
+body[data-guide] #directorGuide #guideStage:not([hidden]):not(:empty)::before{
+  content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:1px;height:12px;background:var(--dg-line-default);
+}
+body[data-guide] #directorGuide #guideStage:not([hidden]):not(:empty)::after{
+  content:"";order:-1;flex:none;width:6px;height:6px;border-radius:50%;
+  background:var(--dg-ink-secondary);
+}
+body[data-guide] #directorGuide #guideStage[data-tone="warn"]:not([hidden]):not(:empty)::after{
+  background:var(--dg-red);box-shadow:0 0 0 3px var(--dg-red-wash);
+}
+body[data-guide] #directorGuide .dg-head #guideInterrupt{
+  border-radius:8px;
+}
+body[data-guide] #directorGuide .dg-head #guideInterrupt:disabled{
+  opacity:1;
+  cursor:not-allowed;
+  background:transparent;
+  border-color:var(--dg-line-default);
+  color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide .dg-head .dg-theme-btn,
+body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher{
+  border-radius:8px!important;
+}
+body[data-guide] #directorGuide .dg-head #guideNext{
+  border-radius:10px!important;
+}
+
+/* 8. 纵向节奏、#dgModeNote 融合成柔和内联条、#guideTiming 呼吸间距 */
+@media (min-width:900px){
+  body[data-guide] #directorGuide .dg-canvas{
+    padding:16px clamp(20px,2.5vw,38px) 36px;
+  }
+  body[data-guide] #directorGuide .dg-mode-note{
+    padding:7px 14px;
+    margin:0 0 12px;
+    min-height:32px;
+    border:1px solid var(--dg-line-subtle);
+    border-radius:12px;
+    background:color-mix(in srgb,var(--dg-card-bg) 72%,transparent);
+  }
+  body[data-guide] #directorGuide .dg-mode-note:has(#guideStatus[data-tone="warn"]){
+    background:var(--dg-red-soft);
+    border:1px solid var(--dg-red-border);
+  }
+  body[data-guide] #directorGuide .dg-hero{gap:8px;margin-bottom:14px}
+  body[data-guide] #directorGuide .dg-title-row{padding-bottom:11px}
+}
+body[data-guide] #directorGuide #guideTiming{
+  margin-top:2px;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.005em;
+}
+
+/* 移动端确保顶栏高度不被桌面 token 撑高 */
+@media (max-width:899px){
+  body[data-guide] #directorGuide .dg-head{height:auto;min-height:48px}
+  body[data-guide] #directorGuide .dg-card{background:var(--dg-card-bg);border-color:var(--dg-card-border)}
+  body[data-guide] #directorGuide .dg-script-wrap{padding:12px 14px}
+  body[data-guide] #directorGuide #guideScriptFade{border-radius:0 0 15px 15px}
+}
