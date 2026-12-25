@@ -243,11 +243,25 @@
   }
   function paintStates(){
     if(!view||view.inline)return;
+    const canEdit=!view.canMutate||!!view.canMutate();
     for(const row of view.list.querySelectorAll('[data-doc-row]')){
       const d=row.__doc;if(!d)continue;
       const state=view.docState?.(d)||'',chip=row.querySelector('.doc-state');
       row.dataset.state=state;
-      if(chip){chip.hidden=!state;chip.textContent=state==='program'?'播出':state==='preview'?'待播':'';chip.dataset.state=state}
+      if(chip){chip.hidden=!state;chip.textContent=state==='program'?'投屏中':state==='preview'?'待播':'';chip.dataset.state=state}
+      const sel=row.querySelector('.deck-relink'),del=row.querySelector('.doc-delete');
+      if(sel)sel.disabled=busy||!canEdit;
+      if(del)del.disabled=busy||!canEdit;
+    }
+    const drawer=view.list.querySelector('.doc-upload-drawer');
+    if(drawer){
+      drawer.dataset.locked=String(!canEdit);
+      drawer.querySelectorAll('select,input:not([type="file"])').forEach(n=>{n.disabled=busy||!canEdit});
+      const addBtn=drawer.querySelector('[data-doc-add]');
+      if(addBtn){
+        const who=drawer.querySelector('[data-doc-speaker]');
+        addBtn.disabled=busy||!canEdit||!(who&&who.value.trim());
+      }
     }
   }
   function docRow(d){
@@ -269,14 +283,15 @@
     if(info.time)main.append(el('small',info.time));
     const badges=el('span','');badges.className='doc-badges';
     if(d.prepared){const plan=el('span','节目单');plan.className='doc-chip';plan.dataset.kind='plan';badges.append(plan)}
+    if(d.__dup){const dup=el('span','重复');dup.className='doc-chip';dup.dataset.kind='dup';badges.append(dup)}
     const state=el('span','');state.className='doc-state';state.hidden=true;badges.append(state);
     file.append(thumb,main,badges);
     row.append(file);
     const side=el('span','');side.className='doc-side';
     if(view.grouped&&!d.prepared&&view.cues.length){
-      const sel=el('select');sel.className='deck-relink';sel.setAttribute('aria-label','关联到环节：'+info.title);sel.title='归属环节';
+      const sel=el('select');sel.className='deck-relink';sel.setAttribute('aria-label','关联到环节：'+info.title);sel.title='绑定环节';
       for(const c of view.cues)sel.add(new Option(c.title,c.id,false,c.id===d.cueId));
-      if(!view.cues.some(c=>c.id===d.cueId))sel.add(new Option(d.cueTitle||'其他环节','',false,true));
+      if(!view.cues.some(c=>c.id===d.cueId))sel.add(new Option(d.cueTitle||'未绑环节','',false,true));
       sel.onchange=()=>{const Cue=view.cues.find(c=>c.id===sel.value);if(Cue)relink(itemKey(d),Cue)};
       side.append(sel);
     }
@@ -298,29 +313,35 @@
     list.replaceChildren();
     if(!choices.some(c=>c.id===cueId))cueId=choices[0].id;
     const docs=available();
+    const dupCounts=new Map();
+    for(const d of docs){const k=(d.title||'')+'|'+(d.pages||0);dupCounts.set(k,(dupCounts.get(k)||0)+1)}
+    for(const d of docs){const k=(d.title||'')+'|'+(d.pages||0);d.__dup=(dupCounts.get(k)||0)>1}
     const summary=el('div','');summary.className='doc-summary';
     const covered=choices.filter(c=>docs.some(d=>d.cueId===c.id)).length;
-    summary.append(el('span',(view.rundownId?'本场':'演示')+' · '+choices.length+' 个环节'),
-      el('span',docs.length+' 份文档'),el('span',covered+' 个环节已关联'));
+    summary.append(el('span',docs.length+' 份文稿'),el('span','已绑 '+covered+'/'+choices.length+' 环节'));
     list.append(summary);
-    const tools=el('div','');tools.className='deck-add';
+    const tools=el('div','');tools.className='deck-add doc-toolbar';
     const filter=el('input','');filter.type='search';filter.className='doc-filter';
-    filter.placeholder='搜索标题、讲者、环节或编号';filter.setAttribute('aria-label','过滤文档');filter.value=query;
+    filter.placeholder='搜文稿名称、讲者或环节…';filter.setAttribute('aria-label','过滤文档');filter.value=query;
     filter.oninput=()=>{query=filter.value.trim();applyFilter()};
-    tools.append(filter);
+    const drawer=el('details','');drawer.className='doc-upload-drawer';
+    const trigger=el('summary','+ 上传文稿');trigger.className='doc-upload-trigger';
+    const body=el('div','');body.className='doc-upload-body';
     const cue=el('select');cue.setAttribute('aria-label','所属环节');
     for(const c of choices)cue.add(new Option(c.title,c.id,false,c.id===cueId));
     cue.onchange=()=>{cueId=cue.value};
-    const who=el('input');who.placeholder='讲者姓名';who.maxLength=80;who.setAttribute('aria-label','讲者姓名');who.value=speaker;
+    const who=el('input');who.placeholder='讲者姓名';who.maxLength=80;who.setAttribute('aria-label','讲者姓名');who.dataset.docSpeaker='1';who.value=speaker;
     const file=el('input');file.type='file';file.accept='.ppt,.pptx,.pdf';file.multiple=true;file.hidden=true;
-    const add=btn('添加文稿',()=>file.click());
-    who.oninput=()=>{speaker=who.value;add.disabled=busy||!speaker.trim()};
+    const add=btn('选择文件上传',()=>file.click());add.dataset.docAdd='1';
+    who.oninput=()=>{speaker=who.value;const canEdit=!view.canMutate||!!view.canMutate();add.disabled=busy||!canEdit||!speaker.trim()};
     const known=el('datalist');known.id='deck-speakers';
     for(const name of new Set(available().map(d=>d.speaker)))known.append(new Option(name));
     who.setAttribute('list',known.id);add.disabled=busy||!speaker.trim();who.disabled=cue.disabled=busy;
     file.onchange=()=>{const files=Array.from(file.files);if(files.length)upload(files,choices.find(c=>c.id===cueId)||choices[0],speaker)};
-    tools.append(cue,who,known,add,file);
-    const hint=el('small','PPT、PPTX 或 PDF · 每份最多 32 MB、50 页');tools.append(hint);
+    const hint=el('small','支持 PPT / PPTX / PDF，单份不超过 32 MB、50 页');
+    body.append(cue,who,known,add,file,hint);
+    drawer.append(trigger,body);
+    tools.append(filter,drawer);
     list.append(tools);
     const byCue=new Map();
     for(const d of docs){if(!byCue.has(d.cueId))byCue.set(d.cueId,[]);byCue.get(d.cueId).push(d)}

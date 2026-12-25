@@ -99,8 +99,8 @@
           '<button type="button" id="guideRehearse">返回编辑</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
           '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
        '</details></div></div></div>'+
-        '<section class="dg-page" id="dgDocsView" hidden aria-label="资料和文档">'+
-          '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">会议资料 · 检索 / 文档 / 屏幕资料</span></div><h1 class="doc-title">资料和文档</h1><p class="doc-meta">资料检索、屏幕文字与演示文稿（PPT / PDF）</p></div>'+
+        '<section class="dg-page" id="dgDocsView" data-docs-tab="docs" hidden aria-label="资料和文档">'+
+          '<div class="dg-page-head dg-docs-head"><h1 class="doc-title">资料和文档</h1><div class="seg" id="dgDocsSeg" role="tablist" aria-label="资料类型"><button type="button" role="tab" class="seg-btn active" data-dg-docs-tab="docs" aria-selected="true">文稿</button><button type="button" role="tab" class="seg-btn" data-dg-docs-tab="text" aria-selected="false">大屏文字</button><button type="button" role="tab" class="seg-btn" data-dg-docs-tab="search" aria-selected="false">搜资料</button></div></div>'+
           '<div class="dg-docs-mount" id="dgDocsMount"></div>'+
         '</section>'+
         '<section class="dg-page" id="dgDiagView" hidden aria-label="系统与算力诊断">'+
@@ -4141,6 +4141,17 @@
         else if(typeof note==='function')note('结束会议不可用','error');
       });
     }
+    const docsSeg=$('dgDocsSeg');
+    if(docsSeg)docsSeg.addEventListener('click',event=>{
+      const btn=event.target.closest?.('[data-dg-docs-tab]');if(!btn)return;
+      const tabName=btn.dataset.dgDocsTab||'docs';
+      const view=$('dgDocsView');if(view)view.dataset.docsTab=tabName;
+      docsSeg.querySelectorAll('[data-dg-docs-tab]').forEach(b=>{
+        const active=b===btn;
+        b.classList.toggle('active',active);
+        b.setAttribute('aria-selected',String(active));
+      });
+    });
     const seg=$('dgLogSeg');
     if(seg)seg.addEventListener('click',event=>{
       const btn=event.target.closest?.('[data-dg-log-filter]');if(!btn)return;

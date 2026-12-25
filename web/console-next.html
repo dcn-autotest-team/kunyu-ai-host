@@ -575,7 +575,7 @@ label[for] { display: inline-flex; align-items: center; min-width: 44px; min-hei
 </style>
 <link rel="stylesheet" href="assets/touch-baseline.css?v=20261215-t458">
 <link rel="stylesheet" href="assets/director-guide.css?v=20261218-entry-type-scale&studio_v6=20261224-proto1&amp;caption_toggle=20261222&amp;local_trial=1&amp;full_nav=1&amp;foolproof=20261221&amp;notion=20261222&amp;deck_ai=20261222&amp;rundown_list=20261222&amp;voice_theme=20261222&amp;live_layout=20261223&amp;panic_ux=20261223&amp;wide_preview=20261223&amp;session_guard=20261223c&amp;first_paint=20261223&amp;notion_hierarchy=20261223&amp;same_stage_layout=20261223&amp;simple_visual=20261223&amp;mobile_chips=20261223&amp;next_dialog=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223&amp;fast_readonly=20261223&amp;prewarm_lines=20261223&amp;stage_link=20261223&amp;replay_rewrite=20261223&amp;ai_labels=20261223&amp;voice_truth=20261223&amp;verify_copy=20261223&amp;plain_status=20261223&amp;fullscreen_link=20261223&amp;no_popup_start=20261223&amp;next_edit=20261223&amp;next_ai=20261223&amp;next_ai_ui=20261223&amp;visual_v2=20261223&amp;interrupt_input=20261223&amp;interrupt_choices=20261223&amp;interrupt_ai=20261223&amp;stage_entry=20261224&amp;ended_summary=20261224&amp;ui_polish=20261224&amp;live_mirror=20261224b&amp;mirror_audio=20261225">
-<link rel="stylesheet" href="assets/studio-shell-v6.css?v=20261225-streamlined-dock">
+<link rel="stylesheet" href="assets/studio-shell-v6.css?v=20261225-docs-ui">
 <style id="kt-rail-labels">
 /* #691：三个主干入口保留图标，补可见文字；竖栏图标在上，手机横条三等分铺满。 */
 .rail button{flex-direction:column;gap:4px;width:62px!important;height:auto!important;min-height:52px;padding:5px 0;justify-content:center}
@@ -783,7 +783,7 @@ compactView.addEventListener('change',foldDesktop);
 <script src="assets/js/title-card.js?v=20261213-1"></script>
 <script src="vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="assets/js/stage-sidebar.js?v=20261210d"></script>
-<script src="assets/js/director-phase-clock.js?v=20261224-tone"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1&amp;validation=20261224"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224&amp;handback=20261224&amp;stage_plan=20261225"></script><script src="assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223&amp;explicit_409=20261224"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=20261224-tone"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="assets/js/meeting-agenda-entry.js?v=20261215-wings&amp;saved-templates=2"></script><script src="assets/js/presentation-desk.js?v=20261225-docs-ui&amp;materials=1"></script><script src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1&amp;xiaotai=1&amp;validation=20261224"></script><script src="assets/js/host-rundown.js?v=20261216-tai-silver&amp;pair=1"></script><script src="assets/js/rehearsal-plan-client.js?v=20261218-meeting-title&amp;pair=1&amp;guide=1&amp;mobile_save=1&amp;latest=20261222"></script><script src="assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1&amp;safe_priority=1&amp;opening_actor=1&amp;background_cue=1&amp;hidden_lease=20261222&amp;close_release=20261223&amp;fast_poll=20261223&amp;line_warm=1&amp;notice_warm=20261224&amp;handback=20261224&amp;stage_plan=20261225"></script><script src="assets/js/director-agenda-board.js?v=20261217-listen-desk-layout-align&amp;review_feedback=1&amp;row_duration=1&amp;reviewed_copy=20261223&amp;auto_check=20261223&amp;faster_click=20261223&amp;plain_status=20261223&amp;explicit_409=20261224"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -1496,7 +1496,7 @@ if(tab==='materials'){
    notice.className='kb-notice';indexInfo.setAttribute('role','status');
    const recheck=button('复查',()=>readContext());
    notice.append(indexInfo,recheck);
-   search.append(el('strong','资料检索'),picker,notice,question,searchRow,searchStatus);
+   search.append(el('strong','搜资料'),picker,notice,question,searchRow,searchStatus);
    root.append(search);
    function materialMeeting(){return showMeetingSnapshot()}
    function materialRun(){return JSON.stringify([meetingWorkspaceKey,rundownId,materialMeeting()])}
@@ -1597,9 +1597,9 @@ if(tab==='materials'){
    if(enforceMaterialLimit())showMaterialLimit('资料超过 '+MATERIAL_MAX_TEXT+' 字，已保留前 '+MATERIAL_MAX_TEXT+' 字');
    renderMaterialCount();
    const materialHead=el('div','');materialHead.className='material-head';
-   materialHead.append(el('strong','屏幕资料（文字）'),materialCount);
+   materialHead.append(el('strong','大屏文字'),materialCount);
    const row=el('div','');row.className='actions';
-   const preview=button('送入资料预览'),take=button('资料上屏'),clear=button('撤下资料');
+   const preview=button('送入预览'),take=button('投到大屏'),clear=button('退出投屏');
    const status=el('small','');row.append(preview,take,clear);
    const pager=el('div','');pager.className='deck-pages material-pages';pager.id='materialPages';pager.hidden=true;
    const pageLabel=el('span','');pageLabel.id='materialPageLabel';
@@ -1720,8 +1720,8 @@ if(tab==='materials'){
    // 演示文稿的库/上传已并入上方「本场文档」，这里只保留播出控制。
    const deckBox=el('div','');deckBox.className='material-text deck-card';
    const deckRow=el('div','');deckRow.className='actions';
-   const deckTake=button('文稿上屏'),deckPrev=button('上一页'),deckNext=button('下一页'),
-     deckBack=button('回切上份'),deckOff=button('撤下文稿');
+   const deckTake=button('投到大屏'),deckPrev=button('上一页'),deckNext=button('下一页'),
+     deckBack=button('切回上一份'),deckOff=button('退出投屏');
    const deckStatus=el('small','');
    deckRow.append(deckTake,deckPrev,deckNext,deckBack,deckOff);
    deckBox.append(el('strong','文稿播出'),deckRow,deckStatus);
@@ -1736,9 +1736,11 @@ if(tab==='materials'){
      shown={preview:stamp(pending),program:stamp(program)};
      if(shown.preview!==approved)approved=null;
      const liveText=program?.kind==='material'?'播出：'+program.text.slice(0,24):'';
-     const draft=!text()?'先填写资料文字':pending?.kind==='material'&&reviewed(pending)?
-       (graphicTakeReady(pending,program)?'已在资料预览，等待上屏':''):'请先送入资料预览';
-     status.textContent=!KunyuRehearsal.status().writable?'接管后才能改资料':[liveText,draft].filter(Boolean).join(' · ');
+     const writable=KunyuRehearsal.status().writable;
+     area.readOnly=!writable;
+     const draft=!text()?'先填写大屏文字':pending?.kind==='material'&&reviewed(pending)?
+       (graphicTakeReady(pending,program)?'已送入预览，可投到大屏':''):'点击「送入预览」后可投到大屏';
+     status.textContent=!writable?'接管控制后可修改':[liveText,draft].filter(Boolean).join(' · ');
      preview.disabled=!enabled||!text();
      take.disabled=!enabled||!canTake(pending,'material');
      clear.disabled=!enabled||!canClear(program,'material');
@@ -1762,7 +1764,7 @@ if(tab==='materials'){
      const nextDeck=isDeck(pending)&&graphicTakeReady(pending,program)?
        (reviewed(pending)?'资料预览：'+deckLabel(pending):'文稿已变化，请重新预览'):'';
      const deckHint=selectedDeckBlocked()?'未关联环节：请先在左侧选择「归属环节」':nextDeck;
-     deckStatus.textContent=!KunyuRehearsal.status().writable?'接管后才能上屏':
+     deckStatus.textContent=!KunyuRehearsal.status().writable?'接管控制后可投屏':
        [liveDeckLabel,deckHint].filter(Boolean).join(' · ')||'当前无演示文稿';
      if(selectedPage)$('applyHint').textContent=selectedDeckBlocked()?
        '未关联环节：请先在左侧选择「归属环节」，再送入待播':'将这一页送入待播，再确认上屏';
@@ -1785,6 +1787,7 @@ if(tab==='materials'){
        if(p&&p.kind==='deck'&&p.id===d.id)return 'program';
        if(pv&&pv.kind==='deck'&&pv.id===d.id)return 'preview';return ''},
      canStage:()=>canStage()&&!selectedDeckBlocked(),
+     canMutate:()=>KunyuRehearsal.status().writable,
      changed:(d,page)=>{selectedPage={...d,page};
        if(deckUnlinked(d)&&!deckLinkFor(d).cue_id)
          $('applyHint').textContent='未关联环节：请先在左侧选择「归属环节」，再送入待播';
@@ -5695,5 +5698,5 @@ async function entryTakeover(){
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261225-dual-screen-flow"></script>
 <script src="assets/js/director-mirror.js?v=20261225-state-mirror"></script>
-<script src="assets/js/director-guide.js?v=20261225-streamlined-dock"></script>
+<script src="assets/js/director-guide.js?v=20261225-docs-ui"></script>
 </body></html>
