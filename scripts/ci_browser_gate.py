@@ -14,6 +14,8 @@
 用法：
   python scripts/ci_browser_gate.py                   # 预检 + 清单全部模块
   python scripts/ci_browser_gate.py --preflight-only  # 只预检（workflow 单列一步）
+  python scripts/ci_browser_gate.py --shard-index 2 --shard-total 4
+                                                      # 只跑第 2/4 片（workflow 并行分片）
 
 退出码：0 全绿；1 有用例失败/跳过；2 预检失败（缺 Playwright/Chromium/系统依赖）。
 """
@@ -68,6 +70,22 @@ def modules() -> list[str]:
     return entries
 
 
+def select_shard(names: list[str], index: int, total: int) -> list[str]:
+    """确定性轮转分片：第 index 片（1 起）取清单中 pos % total == index-1 的模块。"""
+    if total < 1:
+        raise SystemExit(f"FAIL  --shard-total 必须 ≥1，收到 {total}")
+    if not 1 <= index <= total:
+        raise SystemExit(f"FAIL  --shard-index 必须在 1..{total}，收到 {index}")
+    if total == 1:
+        return names
+    picked = [name for pos, name in enumerate(names) if pos % total == index - 1]
+    if not picked:
+        raise SystemExit(
+            f"FAIL  分片 {index}/{total} 为空（清单只有 {len(names)} 个模块）"
+        )
+    return picked
+
+
 def run(names: list[str]) -> int:
     sys.path.insert(0, str(ROOT))
     loader = unittest.TestLoader()
@@ -102,11 +120,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--preflight-only", action="store_true",
                         help="只做 Chromium 预检，不跑用例")
+    parser.add_argument("--shard-index", type=int, default=1,
+                        help="分片序号（1 起，默认 1）")
+    parser.add_argument("--shard-total", type=int, default=1,
+                        help="分片总数（默认 1 = 跑全部模块）")
     args = parser.parse_args(argv)
+    if args.shard_total < 1 or not 1 <= args.shard_index <= args.shard_total:
+        parser.error("--shard-index 必须在 1..--shard-total 之间")
     rc = preflight()
     if rc or args.preflight_only:
         return rc
-    return run(modules())
+    names = select_shard(modules(), args.shard_index, args.shard_total)
+    if args.shard_total > 1:
+        print(f"分片 {args.shard_index}/{args.shard_total}: {len(names)} 个模块")
+    return run(names)
 
 
 if __name__ == "__main__":
