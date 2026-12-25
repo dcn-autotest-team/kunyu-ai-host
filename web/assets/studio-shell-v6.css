@@ -180,11 +180,30 @@ body[data-guide] #directorGuide .dg-sb-nav-item:disabled{opacity:.42;cursor:not-
 body[data-guide] #directorGuide .dg-sb-nav-left{display:flex;align-items:center;gap:9px;min-width:0}
 body[data-guide] #directorGuide .dg-sb-nav-left svg{width:16px;height:16px;flex-shrink:0;opacity:.7;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 body[data-guide] #directorGuide .dg-sb-nav-item.is-active .dg-sb-nav-left svg{opacity:1}
-body[data-guide] #directorGuide .dg-sb-divider{height:1px;background:var(--dg-line-default);margin:2px 12px 12px;flex-shrink:0}
+body[data-guide] #directorGuide .dg-sb-divider{height:1px;background:var(--dg-line-default);margin:2px 12px 10px;flex-shrink:0}
 body[data-guide] #directorGuide .dg-sb-nav-badge{
   margin-left:auto;font:600 12px/18px var(--dg-mono);font-variant-numeric:tabular-nums;
   padding:0 6px;border-radius:999px;background:var(--dg-active);color:var(--dg-ink-secondary);
 }
+body[data-guide] #directorGuide .dg-sb-ops{
+  flex:none;border-top:1px solid var(--dg-line-default);padding:6px 8px 10px;background:var(--dg-sidebar);
+}
+body[data-guide] #directorGuide .dg-sb-ops-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;cursor:pointer;
+  padding:6px 9px;border-radius:6px;font-size:12px;font-weight:600;color:var(--dg-ink-muted);user-select:none;
+  transition:background .14s ease,color .14s ease;
+}
+body[data-guide] #directorGuide .dg-sb-ops-head::-webkit-details-marker{display:none}
+body[data-guide] #directorGuide .dg-sb-ops-head:hover{background:var(--dg-hover);color:var(--dg-ink-primary)}
+body[data-guide] #directorGuide .dg-sb-ops-head::after{
+  content:"";width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg);margin-left:auto;opacity:.7;transition:transform .16s ease;
+}
+body[data-guide] #directorGuide .dg-sb-ops[open] .dg-sb-ops-head::after{transform:rotate(-135deg)}
+body[data-guide] #directorGuide .dg-sb-ops-dot{
+  width:7px;height:7px;border-radius:50%;background:var(--dg-red);margin-left:4px;flex:none;
+}
+body[data-guide] #directorGuide .dg-sb-ops-list{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 
 /* 节目环节（原议程列迁入侧栏） */
 body[data-guide] #directorGuide .dg-rundown{
@@ -251,10 +270,7 @@ body[data-guide] #directorGuide .dg-head{
   backdrop-filter:saturate(180%) blur(14px);-webkit-backdrop-filter:saturate(180%) blur(14px);
 }
 body[data-guide] #directorGuide .dg-tb-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto;overflow:hidden}
-body[data-guide] #directorGuide .dg-breadcrumb{
-  display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dg-ink-muted);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;
-}
+body[data-guide] #directorGuide .dg-breadcrumb{display:none}
 body[data-guide] #directorGuide .dg-breadcrumb span:first-child{flex:none}
 body[data-guide] #directorGuide .dg-breadcrumb .sep{opacity:.4;flex:none}
 body[data-guide] #directorGuide .dg-breadcrumb strong{color:var(--dg-ink-primary);font-weight:600;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -339,10 +355,8 @@ body[data-guide] #directorGuide .dg-head #guideInterrupt{
 }
 body[data-guide] #directorGuide .dg-head #guideInterrupt:hover:not(:disabled){background:var(--dg-red-soft);border-color:var(--dg-red)}
 body[data-guide] #directorGuide .dg-head #guideInterrupt svg{flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-body[data-guide] #directorGuide .dg-head #guideCaptions{
-  display:inline-flex;align-items:center;gap:7px;padding:0 11px;border-radius:999px;border:1px solid var(--dg-line-default);
-  background:var(--dg-raised);color:var(--dg-ink-body);font-size:12px;font-weight:550;white-space:nowrap;
-}
+/* 字幕统一收口到底部控制坞的分段控件，避免顶栏与底栏三处重复 */
+body[data-guide] #directorGuide .dg-head #guideCaptions{display:none!important}
 body[data-guide] #directorGuide .dg-head #guideCaptions:hover:not(:disabled){background:var(--dg-sidebar);border-color:var(--dg-line-default);color:var(--dg-ink-primary)}
 body[data-guide] #directorGuide .dg-head #guideCaptions:disabled::before{opacity:.55}
 
@@ -514,11 +528,8 @@ body[data-guide] #directorGuide #guideSurface.is-expanded{
   position:fixed;inset:0;z-index:120;width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;
   border:0;border-radius:0;background:#000;box-shadow:none;
 }
-body[data-guide] #directorGuide #guideSurfaceTag{
-  position:absolute;z-index:4;bottom:12px;left:12px;padding:4px 10px;border-radius:6px;
-  border:1px solid rgba(255,255,255,.10);
-  font-size:12px;line-height:1.45;background:rgba(10,11,14,.74);color:#EFEFEC;backdrop-filter:blur(8px);
-}
+/* 监视器仅保留左上角信号灯与右上角声音/全屏，移除左下角冗余文字浮标 */
+body[data-guide] #directorGuide #guideSurfaceTag{display:none!important}
 body[data-guide] #directorGuide #guideSurface[data-relation="onair"] #guideSurfaceTag::before{
   content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--dg-red);vertical-align:middle;
 }
@@ -632,10 +643,8 @@ body[data-guide] #directorGuide #guideScriptFade{
 body[data-guide] #directorGuide #guideScriptFade span{padding:2px 10px;border:1px solid var(--dg-line-default);border-radius:999px;background:var(--dg-raised);box-shadow:var(--dg-shadow-xs)}
 body[data-guide] #directorGuide #guideCaption{margin:0;padding:10px 16px 12px;border-top:1px solid var(--dg-line-subtle);font-size:13px;line-height:1.65;white-space:pre-wrap;color:var(--dg-ink-muted);flex-shrink:0}
 
-body[data-guide] #directorGuide #guideFollowing{
-  display:flex;gap:10px;align-items:center;width:100%;margin:0 0 10px;padding:10px 14px;
-  border:1px solid var(--dg-line-subtle);border-radius:10px;background:var(--dg-raised-2);min-width:0;
-}
+/* 桌面端左侧节目单与主按钮均已标明下一项，移除底部重复横条 */
+body[data-guide] #directorGuide #guideFollowing{display:none!important}
 body[data-guide] #directorGuide #guideFollowing>span{
   flex:none;margin:0;padding:2px 8px;border-radius:6px;background:var(--dg-well);
   font-size:12px;font-weight:600;letter-spacing:0;color:var(--dg-ink-secondary);
@@ -1225,15 +1234,34 @@ body[data-guide] #directorGuide #dgDocsMount small{color:var(--dg-ink-muted)}
 }
 
 /* ==========================================================================
-   播控台 · 输出与字幕条（原型 props-bar）
+   播控台 · 底部统一导播控制坞（左输出去重 + 右会中快捷播控）
    ========================================================================== */
 body[data-guide] #directorGuide .dg-props{
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;
-  border:1px solid var(--dg-line-default);border-radius:12px;background:var(--dg-sidebar);margin:0 0 14px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 12px;padding:10px 14px;
+  border:1px solid var(--dg-line-default);border-radius:12px;background:var(--dg-sidebar);margin:0 0 12px;
 }
+body[data-guide] #directorGuide .dg-dock-outputs{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;
+}
+body[data-guide] #directorGuide .dg-dock-actions{
+  display:flex;align-items:center;gap:8px;margin-left:auto;flex:none;
+}
+body[data-guide] #directorGuide .dg-dock-actions:not(:has(> button:not([hidden]))){display:none}
+body[data-guide] #directorGuide .dg-dock-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-height:32px!important;
+  padding:0 12px;border:1px solid var(--dg-line-default);border-radius:8px;background:var(--dg-raised);
+  color:var(--dg-ink-primary);font-size:12px;font-weight:600;cursor:pointer;
+  transition:background .14s ease,border-color .14s ease,color .14s ease;
+}
+body[data-guide] #directorGuide .dg-dock-btn:hover:not(:disabled){background:var(--dg-hover);border-color:var(--dg-line-strong)}
+body[data-guide] #directorGuide .dg-dock-btn:disabled{opacity:.42;cursor:not-allowed}
+body[data-guide] #directorGuide .dg-dock-btn.is-danger{
+  border-color:var(--dg-red-border);background:var(--dg-red-soft);color:var(--dg-red-ink);
+}
+body[data-guide] #directorGuide .dg-dock-btn.is-danger:hover:not(:disabled){background:var(--dg-red);border-color:var(--dg-red);color:#FFFFFF}
 body[data-guide] #directorGuide .dg-prop{
-  display:inline-flex;align-items:center;gap:8px;height:32px;min-height:32px!important;min-width:0!important;
-  padding:0 12px;border-radius:8px;border:1px solid var(--dg-line-default);background:transparent;
+  display:inline-flex;align-items:center;gap:7px;height:32px;min-height:32px!important;min-width:0!important;
+  padding:0 11px;border-radius:8px;border:1px solid var(--dg-line-default);background:transparent;
   color:var(--dg-ink-secondary);font-size:12px;font-weight:500;line-height:1.3;cursor:pointer;user-select:none;
   transition:background .14s,border-color .14s,color .14s,box-shadow .14s;
 }
@@ -1253,7 +1281,7 @@ body[data-guide] #directorGuide .dg-prop.is-on.is-rec{
   box-shadow:0 2px 8px -2px rgba(200,30,43,.5);
 }
 body[data-guide] #directorGuide .dg-prop.is-on.is-rec .dg-prop-dot{background:#FFFFFF;border-color:#FFFFFF}
-body[data-guide] #directorGuide .dg-props-sep{width:1px;height:20px;background:var(--dg-line-default);margin:0 4px 0 auto}
+body[data-guide] #directorGuide .dg-props-sep{width:1px;height:20px;background:var(--dg-line-default);margin:0 4px}
 body[data-guide] #directorGuide .dg-props-label{font-size:12px;font-weight:550;color:var(--dg-ink-muted)}
 body[data-guide] #directorGuide .dg-props .seg{height:32px;background:var(--dg-well)}
 body[data-guide] #directorGuide .dg-props .seg-btn{min-height:26px!important}
@@ -1261,6 +1289,8 @@ body[data-guide] #directorGuide .dg-props .seg-btn{min-height:26px!important}
 @media (max-width:899px){
   body[data-guide] #directorGuide .dg-props{gap:6px;padding:10px 12px;margin-bottom:12px}
   body[data-guide] #directorGuide .dg-prop{height:38px;min-height:38px!important;padding:0 10px}
+  body[data-guide] #directorGuide .dg-dock-actions{margin-left:0;width:100%;justify-content:flex-end}
+  body[data-guide] #directorGuide .dg-dock-btn{height:38px;min-height:38px!important}
   body[data-guide] #directorGuide .dg-props-sep{display:none}
   body[data-guide] #directorGuide .dg-props .seg{height:38px}
   body[data-guide] #directorGuide .dg-props .seg-btn{min-height:38px!important;height:38px}
