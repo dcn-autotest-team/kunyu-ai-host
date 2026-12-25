@@ -63,9 +63,11 @@ class MeetingsHomeEntryTest(unittest.TestCase):
 
     def test_page_assets_are_page_local(self):
         html = text("web/meetings.html")
-        self.assertIn('/assets/meetings-home.css', html)
-        self.assertIn('/assets/meetings-home.js', html)
+        self.assertIn('href="assets/meetings-home.css', html)
+        self.assertIn('src="assets/meetings-home.js', html)
         self.assertIn('/assets/js/control-token.js', html)
+        self.assertNotIn('href="/assets/meetings-home.css', html)
+        self.assertNotIn('src="/assets/meetings-home.js', html)
 
     def test_page_links_are_page_relative(self):
         """#429：返回管理工作台与主持/纪要入口都要按页相对，公网 /kunyu 前缀才不 404。"""
@@ -87,9 +89,9 @@ class MeetingsHomeThemeTest(unittest.TestCase):
         html = text("web/meetings.html")
         self.assertIn('<html lang="zh-CN" data-theme="dark">', html,
                       "首屏必须是深色，避免白闪")
-        self.assertLess(html.index('/assets/theme.js'), html.index('/assets/meetings-home.css'),
+        self.assertLess(html.index('/assets/theme.js'), html.index('assets/meetings-home.css'),
                         "theme.js 要在页面样式前同步执行")
-        self.assertIn('/assets/theme.css', html)
+        self.assertIn('href="assets/theme.css"', html)
         self.assertIn('kunyu_theme', text("web/assets/theme.js"),
                       "主题来源必须是全站共用 key")
         self.assertNotIn('name="theme-color" content="#FAFAFA"', html,

@@ -3,7 +3,7 @@
 .agenda-embedded [data-a=saveLocal],.agenda-embedded [data-a=loadLocal]{display:none}
 .agenda-programme{display:flex;gap:14px;align-items:center;margin:0 0 11px;padding:8px 10px;border:1px solid var(--kt-border);border-radius:10px;background:linear-gradient(90deg,rgba(5,6,9,.95) 0,rgba(5,6,9,.87) 28%,rgba(5,6,9,.77) 56%,rgba(5,6,9,.70) 100%),url("./agenda/agenda-banner.webp") center/cover no-repeat,var(--kt-surface-2);animation:agendaProgrammeIn .6s ease-out both}
 .agenda-programme-stage{position:relative;flex:0 0 clamp(248px,34vw,420px);width:clamp(248px,34vw,420px);aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:1px solid var(--kt-border);background:linear-gradient(rgba(6,7,9,.42),rgba(6,7,9,.74)),#000 url("./agenda/rehearsal-stage.webp") center/cover no-repeat;display:grid;place-items:center;animation:agendaStageSlowZoom 24s ease-in-out infinite alternate}
-.agenda-programme-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.agenda-programme-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover!important;object-position:center 20%;display:block}
 #agendaProgrammeImage:not([src]),#agendaProgrammeImage[src=""]{display:none}
 .agenda-programme-stage img[hidden]{display:none}
 #agendaProgrammeEmpty{position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:12px;line-height:1.4;color:#D9DCE3;text-shadow:0 1px 3px rgba(0,0,0,.8)}

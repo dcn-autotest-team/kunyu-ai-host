@@ -31,14 +31,14 @@
         '<nav class="dg-sb-nav" aria-label="工作区导航">'+
           '<button type="button" class="dg-sb-nav-item is-active" data-dg-nav="stage" aria-current="page"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>播控台</span></span></button>'+
           '<button type="button" class="dg-sb-nav-item" data-dg-nav="docs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 12h8m-8 3h5"/></svg><span>资料和文档</span></span></button>'+
-          '<details class="dg-sb-ops" id="dgSbOps"><summary class="dg-sb-ops-head"><span class="dg-sb-ops-title">运维与预检</span><span class="dg-sb-ops-dot" aria-hidden="true"></span></summary><div class="dg-sb-ops-list">'+
-            '<button type="button" class="dg-sb-nav-item" data-dg-nav="diag"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系统诊断</span></span><span class="dg-sb-nav-badge" id="dgNavDiagBadge" hidden></span></button>'+
-            '<button type="button" class="dg-sb-nav-item" data-dg-nav="logs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>事件日志</span></span><span class="dg-sb-nav-badge" id="dgNavLogBadge" hidden></span></button>'+
-            '<button type="button" class="dg-sb-nav-item" data-dg-nav="preflight"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>上线预检</span></span><span class="dg-sb-nav-badge" id="dgNavPfBadge" hidden></span></button>'+
-          '</div></details>'+
         '</nav>'+
         '<div class="dg-sb-divider"></div>'+
         '<aside class="dg-rundown" aria-label="会议环节"><h2 class="dg-rundown-title"><span>节目环节</span><span id="guideRundownTotal"></span></h2><ol id="guideRundown" class="dg-rundown-list"></ol></aside>'+
+        '<details class="dg-sb-ops" id="dgSbOps"><summary class="dg-sb-ops-head"><span>运维与预检</span><span class="dg-sb-ops-dot" id="dgSbOpsDot" hidden></span></summary><div class="dg-sb-ops-list">'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="diag"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系统诊断</span></span><span class="dg-sb-nav-badge" id="dgNavDiagBadge" hidden></span></button>'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="logs"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>事件日志</span></span><span class="dg-sb-nav-badge" id="dgNavLogBadge" hidden></span></button>'+
+          '<button type="button" class="dg-sb-nav-item" data-dg-nav="preflight"><span class="dg-sb-nav-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>上线预检</span></span><span class="dg-sb-nav-badge" id="dgNavPfBadge" hidden></span></button>'+
+        '</div></details>'+
       '</div></aside>'+
       '<div class="dg-workspace">'+
         '<header class="dg-head" id="dgTopbar"><div class="dg-tb-left"><button type="button" class="dg-icon-btn dg-expand-sb" id="dgExpandSb" title="展开侧栏" aria-label="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button><div class="dg-breadcrumb"><span>编导台</span><span class="sep">/</span><strong id="dgCrumb"></strong></div>'+
@@ -74,17 +74,22 @@
         '<div class="dg-copy"><div class="dg-script-header"><span id="guideScriptTitle"></span><span id="guideVoiceState" role="status"></span><span id="guideScriptNotice" role="status"></span>'+
           '<button type="button" id="guideAudioOnly" hidden>仅听台词</button><button type="button" id="guideSkip" hidden>跳过试听</button><button type="button" id="guideReplay" hidden>重听</button></div>'+
         '<div class="dg-script-wrap"><p id="guideScript" tabindex="0"></p><div id="guideScriptFade" class="dg-script-fade" aria-hidden="true" hidden><span>继续向下滑动查看全文</span></div></div><p id="guideCaption" hidden></p></div></div>'+
-        '<div class="dg-props" id="dgProps" role="group" aria-label="播出状态控制">'+
-          '<button type="button" class="dg-prop is-on" data-dg-output="舞台声音" aria-pressed="true"><span class="dg-prop-dot"></span><span>舞台声音</span></button>'+
-          '<button type="button" class="dg-prop is-on" data-dg-output="字幕" aria-pressed="true"><span class="dg-prop-dot"></span><span>字幕叠加</span></button>'+
-          '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true"><span class="dg-prop-dot"></span><span>舞台大屏</span></button>'+
-          '<button type="button" class="dg-prop" data-dg-output="录制" aria-pressed="false"><span class="dg-prop-dot"></span><span>本地录制</span></button>'+
-          '<span class="dg-props-sep" aria-hidden="true"></span>'+
-          '<span class="dg-props-label">字幕</span>'+
-          '<div class="seg dg-scope-seg" id="dgSubScope" role="group" aria-label="字幕范围">'+
-            '<button type="button" class="seg-btn active" data-dg-scope="all">全部</button>'+
-            '<button type="button" class="seg-btn" data-dg-scope="host_only">仅主持</button>'+
-            '<button type="button" class="seg-btn" data-dg-scope="off">关闭</button>'+
+        '<div class="dg-props" id="dgProps" role="group" aria-label="导播控制坞">'+
+          '<div class="dg-dock-outputs">'+
+            '<button type="button" class="dg-prop is-on" data-dg-output="舞台声音" aria-pressed="true" title="开关观众大屏声音"><span class="dg-prop-dot"></span><span>舞台声音</span></button>'+
+            '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true" title="切换观众大屏正常出画或黑屏安全垫，不关闭大屏页面"><span class="dg-prop-dot"></span><span>大屏输出</span></button>'+
+            '<button type="button" class="dg-prop" data-dg-output="录制" aria-pressed="false" title="开关本地录制"><span class="dg-prop-dot"></span><span>录制</span></button>'+
+            '<span class="dg-props-sep" aria-hidden="true"></span>'+
+            '<span class="dg-props-label">字幕</span>'+
+            '<div class="seg dg-scope-seg" id="dgSubScope" role="group" aria-label="字幕显示范围">'+
+              '<button type="button" class="seg-btn active" data-dg-scope="all">全部</button>'+
+              '<button type="button" class="seg-btn" data-dg-scope="host_only">仅主持</button>'+
+              '<button type="button" class="seg-btn" data-dg-scope="off">关闭</button>'+
+            '</div>'+
+          '</div>'+
+          '<div class="dg-dock-actions" id="dgDockActions">'+
+            '<button type="button" id="dgDockInterrupt" class="dg-dock-btn" hidden>打断播报</button>'+
+            '<button type="button" id="dgDockEnd" class="dg-dock-btn is-danger" hidden>结束会议</button>'+
           '</div>'+
         '</div>'+
         '<div id="guideFollowing"><span>下一项</span><strong id="guideFollowingName"></strong></div>'+
@@ -2703,6 +2708,21 @@
     show('guideEndLive',showEndLive);
     const endLiveBtn=$('guideEndLive');
     if(endLiveBtn)endLiveBtn.disabled=busy||endingMeeting;
+    const dockInt=$('dgDockInterrupt'),dockEnd=$('dgDockEnd');
+    if(dockInt){
+      show('dgDockInterrupt',mode==='live');
+      dockInt.disabled=!!$('guideInterrupt')?.disabled;
+      dockInt.title=$('guideInterrupt')?.title||'';
+    }
+    if(dockEnd){
+      show('dgDockEnd',showEndLive);
+      dockEnd.disabled=busy||endingMeeting;
+    }
+    const opsDot=$('dgSbOpsDot');
+    if(opsDot){
+      const hasAlert=!!((!$('dgNavDiagBadge')?.hidden&&$('dgNavDiagBadge')?.textContent?.trim())||(!$('dgNavPfBadge')?.hidden&&$('dgNavPfBadge')?.textContent?.trim()));
+      opsDot.hidden=!hasAlert;
+    }
     const localStatus=mode==='local'?compactPlanFor()?.status:'';
     show('guideRetrySync',localStatus==='error');show('guideReviewSync',localStatus==='conflict');
     show('guideBack',false);
@@ -2919,6 +2939,8 @@
       sync();
     }
   };
+  $('dgDockInterrupt')?.addEventListener('click',()=>{$('guideInterrupt')?.click();});
+  $('dgDockEnd')?.addEventListener('click',()=>{$('guideEndLive')?.click();});
   $('guideNewMeeting').onclick=async()=>{
     if(full||busy)return;
     busy=true;pending='正在准备下一场…';recovery='';sync();
