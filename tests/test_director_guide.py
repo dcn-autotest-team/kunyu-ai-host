@@ -285,6 +285,8 @@ class Show:
                     'api/host/status': host, 'api/avatar': {'avatars': []}, 'api/show/decks': {'decks': []},
                     'api/host/voices': {'voices':['zh_meet_f01'],'default':'zh_meet_f01'},
                     'api/programme': {'voice':'zh_meet_f01'},
+                    'api/show/materials': {'items': [], 'materials': []},
+                    'api/show/preflight': {'status': 'ready', 'checks': []},
                     'api/templates': {'templates': [], 'count': 0}}
             if key not in data:
                 self.errors.append(('unmapped request', key))
@@ -766,11 +768,61 @@ class DirectorGuide(unittest.IsolatedAsyncioTestCase):
                 show.state=incomplete
                 await page.evaluate("KunyuRehearsal.freshState()")
                 await show.click('#guideNext','刷新大屏状态' if missing=='viewport' else '刷新大屏声音状态')
+                # 核对成功的结果必须替换“请稍候”占位；否则同一动作会永久卡在核对提示。
+                await expect(page.locator('#guideStatus')).not_to_contain_text('正在核对状态')
                 self.assertEqual(show.writes,[])
             show.state=original
             await page.evaluate("KunyuRehearsal.freshState()")
             await expect(page.locator('#guideNext')).to_have_text('下一步：季度回顾')
         await self.matrix(walk,owner='me',live=True)
+
+    async def test_background_stage_voice_and_docs_roundtrip_keep_live_agenda(self):
+        async def walk(show, page):
+            original = show.state
+            def background():
+                s = original()
+                s['stage']['viewport']['visible'] = False
+                s['stage']['output_local_muted'] = False
+                s['avatar']['video']['presented'] = False
+                return s
+            show.state = background
+            show.release.set()
+            await page.evaluate('KunyuRehearsal.freshState()')
+            primary, voice = page.locator('#guideNext'), page.locator('#guideVoiceState')
+            await expect(page.locator('#guideMode')).to_have_text('会议进行中')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guideSurfaceTag')).to_have_text('后台大屏 · 实况')
+            # 后台大屏仍是已确认的会场播报端，不能同时显示“大屏已连接”和“声音未确认”。
+            await expect(page.locator('#guideStage')).to_contain_text('大屏已连接')
+            await expect(voice).to_have_text('会场未静音')
+            await expect(primary).to_have_text('下一步：季度回顾')
+
+            def incomplete():
+                s = background()
+                s['stage']['viewport'].pop('width')
+                return s
+            show.state = incomplete
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await show.click('#guideNext', '刷新大屏状态')
+            await expect(page.locator('#guideStatus')).not_to_contain_text('正在核对状态')
+            show.state = background
+            await page.evaluate('KunyuRehearsal.freshState()')
+            await expect(primary).to_have_text('下一步：季度回顾')
+
+            # 资料页借用议程容器；往返后必须重建运行单，不能退化成“核对当前环节”。
+            await page.locator('[data-dg-nav="docs"]').click()
+            await expect(page.locator('#dgDocsView')).to_be_visible()
+            await page.locator('[data-dg-nav="stage"]').click()
+            await expect(page.locator('#dgDocsView')).to_be_hidden()
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#guidePosition')).to_contain_text('01／03')
+            await expect(primary).to_have_text('下一步：季度回顾')
+            await expect(page.locator('#guideStatus')).not_to_contain_text('还没确认当前环节')
+            self.assertEqual(await page.locator('.director-agenda').count(), 1)
+            self.assertIn('进入：季度回顾',
+                          await page.locator('#list [data-a=advance]').text_content())
+            self.assertEqual(show.writes, [])
+        await self.matrix(walk, saved=True, owner='me', live=True)
 
     async def test_live_stage_playout_holds_advance_without_claiming_completed_speech(self):
         async def check(show, page):

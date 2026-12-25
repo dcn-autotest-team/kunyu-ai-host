@@ -1367,8 +1367,10 @@
       return {label:'已静音',playing:false,degraded};
     let playing=false,ready=false;
     const avatar=s.avatar||{};
+    // 后台大屏（最小化/被遮挡）仍是已确认的会场播报端，不能按“待确认”丢掉声音状态。
+    const background=!mounted&&directorBackgroundStage(s);
     if(st.connected&&!st.lastError&&!st.continuityPending&&s.meeting?.running===true&&
-      soundKnown(s)&&!directorSurfaceHint(s)&&validScreen(s)&&
+      soundKnown(s)&&!directorSurfaceHint(s,background)&&validScreen(s)&&
       ['avatar_live','lower_third'].includes(s.program?.scene)){
       if(mounted){
         const report=deviceStatus();
@@ -3460,7 +3462,7 @@
     if(active==='availability')return checkOpeningService();
     if(active==='check'||active==='review'||active==='syncing'||active==='continue'){
       busy=true;pending='正在核对状态，请稍候…';sync();
-      try{await readOnly();if(old==='review')await inspectOpening();}
+      try{await readOnly();pending='';if(old==='review')await inspectOpening();}
       catch(_){pending='暂时无法核对，请检查连接后重试。';}
       finally{busy=false;sync();}
     }
@@ -3893,11 +3895,17 @@
   }
   function dgRestoreDocs(){
     if(!dgDocsMoved)return;
+    dgDocsMoved=false;
     dgPutBack($('rundownFold'),dgDocsFoldHome);
     dgPutBack($('editorHome'),dgDocsEditorHome);
+    // 资料视图借用议程 tab 的列表/编辑器容器，离开时必须切回议程并重建运行单；
+    // 否则 agendaBoard 已被 list() 销毁，直播状态会退化成“核对当前环节”。
+    const agendaTab=document.querySelector('[data-tab="agenda"]');
+    if(agendaTab&&(!agendaBoard||tab!=='agenda'))agendaTab.click();
   }
   function dgSetView(view){
     view=['stage','docs','diag','logs','preflight'].includes(view)?view:'stage';
+    if(view!=='docs')dgRestoreDocs();
     dgStopTimers();
     dgView=view;
     desk.dataset.view=view;
