@@ -42,6 +42,14 @@ class ConsoleMirrorStatic(unittest.TestCase):
         self.assertIn("guideLiveAudio", guide)
         self.assertIn("开启预览声音", guide)
 
+    def test_stage_opening_clears_inherited_console_viewer_id(self):
+        # window.open copies sessionStorage; stage would share the console
+        # preview iframe's viewer_id and a display refresh would evict the
+        # stage RTC peer (frozen picture / no sound). New stage windows must
+        # drop the inherited ID before navigation.
+        src = (ROOT / "web/assets/js/director-audience-opening.js").read_text(encoding="utf-8")
+        self.assertIn("removeItem('kunyu_viewer_id_v1')", src)
+
     def test_viewer_peers_use_latest_frame_video_to_avoid_queue_lag(self):
         src = (ROOT / "server/rtc_manager.py").read_text(encoding="utf-8")
         self.assertIn('viewer = self._viewer_roles.get(pc) == "viewer"', src)

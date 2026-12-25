@@ -124,6 +124,38 @@ class ViewerResumeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await r.json()).get("detached"), 1)
         self.assertEqual(len(self.rtc.pcs_by_session[sid]), 1)
 
+    async def test_display_with_colliding_viewer_id_never_evicts_stage(self):
+        # Real-browser sessionStorage inheritance: a stage window opened from the
+        # console can carry the same kunyu_viewer_id_v1 as the console's preview
+        # iframe. A display join must never replace the primary stage peer, or
+        # the big screen's RTC media dies silently (frozen picture / no sound).
+        stage, ans_stage = await self._offer(viewer_id="shared-viewer", role="stage")
+        sid = ans_stage["sessionid"]
+        self.assertTrue(ans_stage.get("audio_owner"))
+        monitor, ans_monitor = await self._offer(viewer_id="shared-viewer", role="viewer")
+        self.assertEqual(ans_monitor["sessionid"], sid)
+        self.assertFalse(ans_monitor.get("audio_owner"))
+        self.assertTrue(await self._wait_connected(stage))
+        self.assertTrue(await self._wait_connected(monitor))
+        pcs = self.rtc.pcs_by_session[sid]
+        self.assertEqual(len(pcs), 2)
+        self.assertEqual({self.rtc._viewer_roles.get(pc) for pc in pcs}, {"stage", "viewer"})
+        self.assertNotIn(stage.connectionState, ("closed", "failed", "disconnected"))
+        self.assertEqual(self.rtc._viewer_roles.get(self.rtc._audio_owner_pc(sid)), "stage")
+        # A display refresh with the same viewer_id replaces the old display
+        # peer only; the stage peer still survives.
+        monitor2, ans_monitor2 = await self._offer(viewer_id="shared-viewer", role="viewer")
+        self.assertEqual(ans_monitor2["sessionid"], sid)
+        self.assertTrue(await self._wait_connected(monitor2))
+        pcs = self.rtc.pcs_by_session[sid]
+        self.assertEqual(len(pcs), 2)
+        self.assertEqual({self.rtc._viewer_roles.get(pc) for pc in pcs}, {"stage", "viewer"})
+        stage_pc = next(pc for pc in pcs if self.rtc._viewer_roles.get(pc) == "stage")
+        self.assertNotIn(stage_pc.connectionState, ("closed", "failed"))
+        await asyncio.sleep(0.2)
+        self.assertIn(monitor.connectionState, ("closed", "failed", "disconnected"))
+        self.assertNotIn(stage.connectionState, ("closed", "failed", "disconnected"))
+
     async def test_new_stage_takeover_owns_audio_over_standby_stage(self):
         old_stage, ans_old = await self._offer(viewer_id="stage-a", role="stage")
         self.assertTrue(ans_old.get("audio_owner"))

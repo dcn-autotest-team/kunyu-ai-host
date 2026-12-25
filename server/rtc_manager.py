@@ -508,16 +508,22 @@ class RTCManager:
             except Exception:
                 logger.exception("[RTC] meeting rebind failed:")
 
-    async def _replace_browser_peers(self, sessionid, viewer_id=None):
+    async def _replace_browser_peers(self, sessionid, viewer_id=None, *, role=None):
         """刷新页面的旧连接让位给新连接；节目和其他观众保持不动。
 
         只关闭同一个 viewer_id 的旧 pc。没有 viewer_id 时什么都不关：
         宁可让旧连接自行掉线，也不能把另一个屏幕踢黑。
+
+        role='viewer'（编导台预览/只读观众）只能替换同 viewer_id 的只读连接，
+        绝不能关掉主舞台的 RTC peer；否则同一浏览器标签继承/复制了相同
+        sessionStorage viewer_id 时，console 预览一挂载就会把大屏媒体连接
+        踢掉（画面冻结、播报无声，但控制面仍显示已连接）。
         """
         if not viewer_id:
             return
         pcs = self.pcs_by_session.get(sessionid, set())
-        stale = [pc for pc in pcs if self._viewer_ids.get(pc) == viewer_id]
+        stale = [pc for pc in pcs if self._viewer_ids.get(pc) == viewer_id
+                 and not (role == "viewer" and self._viewer_roles.get(pc) in ("stage", "host"))]
         for pc in stale:
             pcs.discard(pc)
             self.pcs.discard(pc)
@@ -630,7 +636,7 @@ class RTCManager:
         self._cancel_release(target)
         if viewer_id:
             # 同一标签页刷新：只替换它自己的旧连接，其他 display 不受影响。
-            await self._replace_browser_peers(target, viewer_id)
+            await self._replace_browser_peers(target, viewer_id, role="viewer")
         logger.info("[RTC] display joins programme session=%s", target)
         return target, False
 
@@ -683,8 +689,8 @@ class RTCManager:
                     # 的旧 pc 从旧会话上摘掉，避免旧连接与新连接并存（双音轨/残留
                     # 帧）。节目和其它观众不受影响——只动同一 viewer_id 的 peer。
                     if viewer_id:
-                        await self._replace_browser_peers(resume, viewer_id)
-                        await self._replace_browser_peers(active, viewer_id)
+                        await self._replace_browser_peers(resume, viewer_id, role=role)
+                        await self._replace_browser_peers(active, viewer_id, role=role)
                     return active, False
             resumed = None
             if resume and session_manager.get_session(resume) is not None:
@@ -698,7 +704,7 @@ class RTCManager:
             target = None if force_new else (
                 current if prefer_current else (resumed or current))
             if prefer_current and viewer_id:
-                await self._replace_browser_peers(resumed, viewer_id)
+                await self._replace_browser_peers(resumed, viewer_id, role=role)
                 logger.info("[RTC] stage resumes current programme %s instead of stale %s",
                             current, resumed)
             if force_new:
@@ -723,7 +729,7 @@ class RTCManager:
             if target:
                 self._cancel_release(target)
                 if target == resumed:
-                    await self._replace_browser_peers(target, viewer_id)
+                    await self._replace_browser_peers(target, viewer_id, role=role)
                 else:
                     logger.info("[RTC] viewer joins program session=%s", target)
                 self._sync_brain_session(target)

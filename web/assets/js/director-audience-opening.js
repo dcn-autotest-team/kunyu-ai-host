@@ -44,6 +44,10 @@
     if(!win||win.closed)throw Error('浏览器拦住了大屏。允许本站弹窗后再点开始。');
     try{
       if(win.location.href==='about:blank'&&win.opener===window&&!win.document.body?.childElementCount){
+        // window.open 会复制 opener 的 sessionStorage；清掉从编导台继承的
+        // 观众 ID，否则大屏与编导台预览 iframe 共用 viewer_id，预览刷新会
+        // 把大屏的 RTC 连接当成旧观众连接关掉（画面冻结、播报无声）。
+        try{win.sessionStorage.removeItem('kunyu_viewer_id_v1');}catch(_){}
         target.searchParams.set('show_control','1');if(plan)target.searchParams.set('rundown_id',plan);
         win.location.replace(target.href);
       }else if(!matches(win,target,plan)){
