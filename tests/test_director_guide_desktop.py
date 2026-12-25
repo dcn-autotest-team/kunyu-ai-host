@@ -203,10 +203,9 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
         page = await show.open(self.browser, (1440, 900))
         try:
             bar = page.locator('#dgGraphicBar')
-            await expect(bar).to_be_visible()
-            await expect(page.locator('#dgGraphicLabel')).to_have_text('当前无资料上屏')
-            await expect(page.locator('#dgGraphicOpen')).to_have_text('推送资料…')
-            await expect(page.locator('#dgGraphicDot')).to_be_hidden()
+            await expect(bar).to_be_hidden()
+            await expect(page.locator('#dgDockGraphic')).to_be_visible()
+            await expect(page.locator('#dgDockGraphic')).to_have_text('推送资料…')
 
             original = show.state
             def with_live_deck():

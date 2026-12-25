@@ -88,8 +88,7 @@
             '</div>'+
           '</div>'+
           '<div class="dg-dock-actions" id="dgDockActions">'+
-            '<button type="button" id="dgDockInterrupt" class="dg-dock-btn" hidden>打断播报</button>'+
-            '<button type="button" id="dgDockEnd" class="dg-dock-btn is-danger" hidden>结束会议</button>'+
+            '<button type="button" id="dgDockGraphic" class="dg-dock-btn">推送资料…</button>'+
           '</div>'+
         '</div>'+
         '<div class="dg-graphic-bar" id="dgGraphicBar" role="group" aria-label="资料播出快捷控制">'+
@@ -2721,16 +2720,6 @@
     show('guideEndLive',showEndLive);
     const endLiveBtn=$('guideEndLive');
     if(endLiveBtn)endLiveBtn.disabled=busy||endingMeeting;
-    const dockInt=$('dgDockInterrupt'),dockEnd=$('dgDockEnd');
-    if(dockInt){
-      show('dgDockInterrupt',mode==='live');
-      dockInt.disabled=!!$('guideInterrupt')?.disabled;
-      dockInt.title=$('guideInterrupt')?.title||'';
-    }
-    if(dockEnd){
-      show('dgDockEnd',showEndLive);
-      dockEnd.disabled=busy||endingMeeting;
-    }
     dgSyncGraphicBar(s,st,mode);
     const opsDot=$('dgSbOpsDot');
     if(opsDot){
@@ -2953,8 +2942,7 @@
       sync();
     }
   };
-  $('dgDockInterrupt')?.addEventListener('click',()=>{$('guideInterrupt')?.click();});
-  $('dgDockEnd')?.addEventListener('click',()=>{$('guideEndLive')?.click();});
+  $('dgDockGraphic')?.addEventListener('click',()=>dgSetView('docs'));
   let dgGraphicBusy=false;
   function dgGraphicTitle(item){
     const raw=String(item?.kind==='deck'?(item.title||item.text||'演示文稿'):(item?.title||item?.text||'屏幕资料')).trim();
@@ -2964,11 +2952,13 @@
   function dgSyncGraphicBar(s,st,mode){
     const bar=$('dgGraphicBar');
     if(!bar)return;
-    show('dgGraphicBar',mode!=='ended');
-    if(mode==='ended')return;
     const g=s?.graphic||{},prog=g.program,prev=g.preview;
     const progIsGraphic=!!(prog&&(prog.kind==='material'||prog.kind==='deck'));
     const prevIsGraphic=!!(!progIsGraphic&&prev&&(prev.kind==='material'||prev.kind==='deck'));
+    const hasGraphic=mode!=='ended'&&(progIsGraphic||prevIsGraphic);
+    show('dgGraphicBar',hasGraphic);
+    show('dgDockGraphic',mode!=='ended'&&!hasGraphic);
+    if(!hasGraphic)return;
     const foreign=progIsGraphic&&!!(rundownId&&prog.rundown_id&&prog.rundown_id!==rundownId);
     const pages=progIsGraphic?(Number(prog.pages)||1):1;
     const planned=progIsGraphic?(KunyuRehearsal?.plannedProgramPage?.()||Number(prog.page)||1):1;
@@ -2986,20 +2976,13 @@
       if(nextBtn)nextBtn.disabled=!canWrite||foreign||planned>=pages;
       if(clearBtn)clearBtn.disabled=!canWrite||foreign;
       text('dgGraphicOpen','切换资料');
-    }else if(prevIsGraphic){
+    }else{
       text('dgGraphicLabel','待播'+(prev.kind==='deck'?'文稿 · ':'资料 · ')+dgGraphicTitle(prev));
       show('dgGraphicPage',false);
       show('dgGraphicPrev',false);
       show('dgGraphicNext',false);
       show('dgGraphicClear',false);
       text('dgGraphicOpen','去上屏…');
-    }else{
-      text('dgGraphicLabel','当前无资料上屏');
-      show('dgGraphicPage',false);
-      show('dgGraphicPrev',false);
-      show('dgGraphicNext',false);
-      show('dgGraphicClear',false);
-      text('dgGraphicOpen','推送资料…');
     }
   }
   async function dgTurnGraphic(step){

@@ -1707,3 +1707,14 @@ body[data-guide] #directorGuide .dg-graphic-page{
 body[data-guide] #directorGuide .dg-graphic-actions{
   display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:0 0 auto;
 }
+
+/* —— 播控台精简去重（2026-12-25） —— */
+/* 纯装饰四角安全框：移除视觉噪音 */
+body[data-guide] #directorGuide .dg-safe-frame{display:none!important}
+/* 桌面侧栏已完整展示节目环节时，隐藏主卡内重复的 #guideTimeline 点阵条；
+   窄屏或侧栏收起时自动保留 */
+@media (min-width:900px){
+  body[data-guide] #directorGuide .dg-shell:not(.is-collapsed) #guideTimeline{display:none!important}
+}
+/* 主卡右上角「⋯」已负责展开/收起 #guideDetails，收起态隐藏底部重复的「更多操作」折叠框 */
+body[data-guide] #directorGuide #guideDetails:not([open]){display:none!important}
