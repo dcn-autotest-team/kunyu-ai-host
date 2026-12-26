@@ -9218,9 +9218,15 @@ window.addEventListener('pageshow', function (event) {
         const p = n => String(n).padStart(2, '0');
         return h > 0 ? p(h) + ':' + p(m) + ':' + p(s) : p(m) + ':' + p(s);
     }
+    let renderTimer = 0;
+    function syncRenderTimer() {
+        if (active && !renderTimer) renderTimer = setInterval(render, 250);
+        else if (!active && renderTimer) { clearInterval(renderTimer); renderTimer = 0; }
+    }
     function render() {
         if (!active || remaining === null) {
             if (!box.hidden) box.hidden = true;
+            syncRenderTimer();
             return;
         }
         const elapsed = Math.max(0, (performance.now() - at) / 1000);
@@ -9237,6 +9243,7 @@ window.addEventListener('pageshow', function (event) {
     function stop() {
         active = false; remaining = null; lastText = '';
         box.hidden = true;
+        syncRenderTimer();
     }
     function applyHost(payload) {
         const data = payload && payload.data ? payload.data : payload;
@@ -9260,11 +9267,14 @@ window.addEventListener('pageshow', function (event) {
             if (labelEl.textContent !== label) labelEl.textContent = label;
         }
         render();
+        syncRenderTimer();
     }
     let seq = 0, busy = false;
     async function poll() {
         if (busy || document.hidden) return;
         if (window.__kunyuHomeNeutral) { stop(); return; }
+        const big = document.getElementById('bigscreen');
+        if (big && big.hidden && !active) return;
         busy = true; const mine = ++seq;
         try {
             const res = await fetch('/api/host/status', {
@@ -9279,7 +9289,6 @@ window.addEventListener('pageshow', function (event) {
             if (++failures >= 2) stop();
         } finally { busy = false; }
     }
-    setInterval(render, 250);
     setInterval(poll, 2000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
     const big = document.getElementById('bigscreen');

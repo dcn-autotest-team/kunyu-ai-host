@@ -88,16 +88,24 @@
     decks=decks.filter(d=>!seen.has(d.id)&&seen.add(d.id));
     persist();
   }
+  let loadingLibrary=null;
   async function loadLibrary(){
-    try{
-      const headers={};
-      try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token}catch{}
-      const res=await fetch('./api/show/decks',{cache:'no-store',headers});
-      if(!res.ok)return;
-      const data=await res.json();
-      mergeLibrary(data&&data.decks);
-      if(view&&!busy){renderList();renderEditor()}
-    }catch{/* offline/older server: keep the session-only library */}
+    if(loadingLibrary)return loadingLibrary;
+    loadingLibrary=(async()=>{
+      try{
+        const headers={};
+        try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token}catch{}
+        const opts={cache:'no-store',headers};
+        if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)opts.signal=AbortSignal.timeout(8000);
+        const res=await fetch('./api/show/decks',opts);
+        if(!res.ok)return;
+        const data=await res.json();
+        mergeLibrary(data&&data.decks);
+        if(view&&!busy){renderList();renderEditor()}
+      }catch{/* offline/older server: keep the session-only library */}
+      finally{loadingLibrary=null}
+    })();
+    return loadingLibrary;
   }
   function renderEditor(){
     if(!view)return;
@@ -170,7 +178,9 @@
         if(file.size>32*1024**2)throw Error('超过 32 MB，请压缩或拆分后再添加');
         const form=new FormData();form.append('file',file);const headers={};
         try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token}catch{}
-        const res=await fetch('./api/show/decks',{method:'POST',headers,body:form});
+        const opts={method:'POST',headers,body:form};
+        if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)opts.signal=AbortSignal.timeout(120000);
+        const res=await fetch('./api/show/decks',opts);
         if([404,405].includes(res.status))throw Error('文稿服务尚未启用');
         if(res.status===401)throw Error('请设置编导控制令牌');
         let item=null;try{item=await res.json()}catch{/* relay errors may be HTML */}
@@ -184,7 +194,7 @@
         const d={...item,cueId:cue.id||'',cueTitle:cue.title||'',speaker:who.trim(),...(!cue.id?{}:ownerRundown?{rundownId:ownerRundown}:{})};
         decks.push(d);if(view===owner&&(!view.preparedOnly||compact())&&(!view.inline||cueId===cue.id))selected=itemKey(d);
         persist();
-      }catch(err){failed.push(file.name+'：'+(err instanceof TypeError?'网络连接中断，请重新添加':err.message))}
+      }catch(err){failed.push(file.name+'：'+(err?.name==='TimeoutError'?'上传转换超时，请稍后重试':err instanceof TypeError?'网络连接中断，请重新添加':err.message))}
     }
     busy=false;report=view===owner?(failed.length?failed.join('；'):'文档已添加，尚未上屏。'):'';renderList();renderEditor();
   }
@@ -203,7 +213,9 @@
       persist();
     };
     try{
-      const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),{method:'DELETE',headers});
+      const opts={method:'DELETE',headers};
+      if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)opts.signal=AbortSignal.timeout(15000);
+      const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),opts);
       let body=null;try{body=await res.json()}catch{}
       if(res.status===200){drop();report='已删除《'+title+'》'}
       else if(res.status===404){drop();report='这份文稿已被删除，列表已刷新'}
@@ -211,7 +223,7 @@
       else if(res.status===503){report='暂时无法确认该文稿是否正在使用，请稍后重试。'}
       else if(res.status===401){report='请设置编导控制令牌后再删除'}
       else {report=String(body?.message||('删除失败（HTTP '+res.status+'）'))}
-    }catch{report='网络连接中断，未能删除，请重试'}
+    }catch(err){report=err?.name==='TimeoutError'?'删除请求超时，请稍后重试':'网络连接中断，未能删除，请重试'}
     busy=false;renderList();renderEditor();
   }
 
@@ -254,7 +266,9 @@
         if(!d.prepared&&nextTitle!==origTitle){
           const token=(()=>{try{return localStorage.getItem('kunyu_control_token_v1')||''}catch{return ''}})();
           const headers={'Content-Type':'application/json'};if(token)headers['X-Control-Token']=token;
-          const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),{method:'PATCH',headers,body:JSON.stringify({title:nextTitle})});
+          const opts={method:'PATCH',headers,body:JSON.stringify({title:nextTitle})};
+          if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)opts.signal=AbortSignal.timeout(15000);
+          const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),opts);
           let body=null;try{body=await res.json()}catch{}
           if(!res.ok)throw Error(String(body?.message||('保存失败（HTTP '+res.status+'）')));
           d.title=body?.deck?.title||nextTitle;
@@ -317,18 +331,30 @@
     const empty=view.list.querySelector('.doc-filter-empty');
     if(empty)empty.hidden=!query||visible>0;
   }
+  function syncSelection(){
+    if(!view||!view.list)return;
+    for(const row of view.list.querySelectorAll('[data-doc-row]')){
+      const d=row.__doc;if(!d)continue;
+      const file=row.querySelector('.deck-file');
+      if(!file)continue;
+      const next=String(selected===itemKey(d));
+      if(file.getAttribute('aria-pressed')!==next)file.setAttribute('aria-pressed',next);
+    }
+  }
   function paintStates(){
     if(!view||view.inline)return;
     for(const row of view.list.querySelectorAll('[data-doc-row]')){
       const d=row.__doc;if(!d)continue;
-      const state=view.docState?.(d)||'',chip=row.querySelector('.doc-state');
+      const state=view.docState?.(d)||'';
+      if(row.dataset.state===state)continue;
       row.dataset.state=state;
+      const chip=row.querySelector('.doc-state');
       if(chip){chip.hidden=!state;chip.textContent=state==='program'?'播出':state==='preview'?'待播':'';chip.dataset.state=state}
     }
   }
   function docRow(d){
     const row=el('div','');row.className='doc-row';row.dataset.docRow='1';row.__doc=d;
-    const file=btn('',()=>{selected=itemKey(d);renderList();renderEditor()});
+    const file=btn('',()=>{const key=itemKey(d);if(selected===key)return;selected=key;syncSelection();renderEditor()});
     file.className='deck-file';file.setAttribute('aria-pressed',String(selected===itemKey(d)));
     const info=labels.get(d);
     file.setAttribute('aria-label',info.accessible);
@@ -376,8 +402,10 @@
     list.replaceChildren();
     if(!choices.some(c=>c.id===cueId))cueId=choices[0].id;
     const docs=available();
+    const byCue=new Map();
+    for(const d of docs){if(!byCue.has(d.cueId))byCue.set(d.cueId,[]);byCue.get(d.cueId).push(d)}
     const summary=el('div','');summary.className='doc-summary';
-    const covered=choices.filter(c=>docs.some(d=>d.cueId===c.id)).length;
+    const covered=choices.filter(c=>byCue.has(c.id)).length;
     if(document.body.dataset.guide&&!view.inline){
       summary.append(el('span','共 '+docs.length+' 份文档'));
     }else{
@@ -401,7 +429,7 @@
     who.placeholder=standalone?'讲者（可选）':'讲者姓名';
     who.oninput=()=>{speaker=who.value;add.disabled=standalone?busy:(busy||!speaker.trim())};
     const known=el('datalist');known.id='deck-speakers';
-    for(const name of new Set(available().map(d=>d.speaker)))known.append(new Option(name));
+    for(const name of new Set(docs.map(d=>d.speaker)))if(name)known.append(new Option(name));
     who.setAttribute('list',known.id);add.disabled=standalone?busy:(busy||!speaker.trim());who.disabled=cue.disabled=busy;
     const targetCue=()=>standalone?{id:'',title:''}:(choices.find(c=>c.id===cueId)||choices[0]);
     file.onchange=()=>{const files=Array.from(file.files);if(files.length)upload(files,targetCue(),speaker);file.value='';};
@@ -411,8 +439,6 @@
     tools.append(cue,who,known,add,file);
     const hint=el('small',standalone?'支持点击或拖拽上传 PPT、PPTX、PDF · 每份最多 32 MB、50 页':'PPT、PPTX 或 PDF · 每份最多 32 MB、50 页');tools.append(hint);
     list.append(tools);
-    const byCue=new Map();
-    for(const d of docs){if(!byCue.has(d.cueId))byCue.set(d.cueId,[]);byCue.get(d.cueId).push(d)}
     for(const [i,Cue] of choices.entries()){
       const group=el('section','');group.className='doc-group';
       const items=byCue.get(Cue.id)||[];

@@ -1276,7 +1276,7 @@ async function pollProgramFrame(){
    if(!programInViewport||document.hidden||!programLive()){URL.revokeObjectURL(url);return}
    const img=ensureLiveImg(),prev=frameBlobUrl;
    img.src=url;img.hidden=false;frameBlobUrl=url;frameTs=ts;$('program').classList.add('has-live');
-   if(prev)setTimeout(()=>{try{URL.revokeObjectURL(prev)}catch{}},2000);
+   if(prev)requestAnimationFrame(()=>requestAnimationFrame(()=>{try{URL.revokeObjectURL(prev)}catch{}}));
  }catch{/* 舞台离线/超时：保持上一帧 */}finally{frameBusy=false}
 }
 /* recent 是可跨场保留的历史记录。只在大屏末句的保留期内显示，不因状态轮询重新计时。 */
@@ -2809,8 +2809,8 @@ function openDiag(){
  side='check';
  $('studioHead').hidden=true;$('studioLayout').hidden=true;$('diagView').hidden=false;
  markRail('check');buildDiagPage();
- clearInterval(metricsTimer);pollServerMetrics();metricsTimer=setInterval(pollServerMetrics,5000);
- clearInterval(diagTimer);diagTimer=setInterval(refreshDiag,1000);
+ clearInterval(metricsTimer);pollServerMetrics();metricsTimer=setInterval(()=>{if(!document.hidden)pollServerMetrics()},5000);
+ clearInterval(diagTimer);diagTimer=setInterval(()=>{if(!document.hidden)refreshDiag()},1000);
  window.scrollTo({top:0});
  $('diagView').querySelector('.diag-back').focus();
 }
