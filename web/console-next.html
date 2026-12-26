@@ -1262,8 +1262,10 @@ async function pollProgramFrame(){
  frameBusy=true;
  try{
    let token='';try{token=localStorage.getItem('kunyu_control_token_v1')||''}catch{}
-   const res=await fetch('./api/show/frame?ts='+Date.now(),{cache:'no-store',
+   const q=frameTs?('?ts='+Date.now()+'&since_ts='+frameTs):('?ts='+Date.now());
+   const res=await fetch('./api/show/frame'+q,{cache:'no-store',
      headers:token?{'X-Control-Token':token}:{},signal:AbortSignal.timeout(1500)});
+   if(res.status===204)return;
    const ts=Number(res.headers.get('X-Frame-Ts')||0);
    const fw=Number(res.headers.get('X-Frame-Width')||0),fh=Number(res.headers.get('X-Frame-Height')||0);
    // 404/同帧/占位小图都不重画：没有可用新帧就保留上一帧，别闪回静态图。

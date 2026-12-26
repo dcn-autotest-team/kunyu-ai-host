@@ -111,10 +111,12 @@
     if(!view)return;
     refreshAction=null;
     const {editor,apply,title,hint,actions}=view, d=active();
+    const stripKey=d&&view.inline&&!compact()?itemKey(d):'';
+    const existingStrip=stripKey&&editor.__stripKey===stripKey&&editor.__stripPages===d.pages?editor.querySelector('.slide-strip'):null;
     editor.replaceChildren();if(actions)actions.hidden=!d;apply.hidden=false;apply.disabled=true;
     if(hint)hint.textContent=compact()?'':d?'将这一页送入待播，再确认上屏':'先添加或选择一份演示文稿';
     title.textContent=d?labels.get(d)?.title||d.title:'文稿预览';
-    if(!d){apply.onclick=null;if(!compact())editor.append(el('small','按节目单查看或检索资料，选中文档后在这里预览。'));return}
+    if(!d){editor.__stripKey='';editor.__stripPages=0;apply.onclick=null;if(!compact())editor.append(el('small','按节目单查看或检索资料，选中文档后在这里预览。'));return}
     const page=pageOf(d), img=el('img');
     view.changed?.(d,page);img.className='deck-page-image';img.alt=d.title+' · 第 '+page+' 页';
     let loaded=false;
@@ -154,12 +156,22 @@
       nav.append(el('small','预览'),prev,select,next);editor.append(img);
       if(d.pages>1)editor.append(nav);
     }else if(view.inline){
-      const strip=el('div');strip.className='slide-strip';
-      for(let i=1;i<=d.pages;i++){
-        const pick=btn(String(i),()=>{turn(i);editor.querySelector('[aria-pressed="true"]')?.focus()});
-        pick.setAttribute('aria-label','预览第 '+i+' 页');pick.setAttribute('aria-pressed',String(i===page));
-        const thumb=el('img');thumb.loading='lazy';thumb.alt='';thumb.src=url(d.id,i);pick.prepend(thumb);strip.append(pick);
+      let strip=existingStrip;
+      if(!strip){
+        strip=el('div');strip.className='slide-strip';
+        for(let i=1;i<=d.pages;i++){
+          const pick=el('button',String(i));pick.type='button';pick.dataset.slidePage=String(i);
+          pick.setAttribute('aria-label','预览第 '+i+' 页');pick.setAttribute('aria-pressed',String(i===page));
+          const thumb=el('img');thumb.loading='lazy';thumb.alt='';thumb.src=url(d.id,i);pick.prepend(thumb);strip.append(pick);
+        }
+        editor.__stripKey=stripKey;editor.__stripPages=d.pages;
+      }else{
+        for(const pick of strip.querySelectorAll('button[data-slide-page]')){
+          const activePage=String(Number(pick.dataset.slidePage)===page);
+          if(pick.getAttribute('aria-pressed')!==activePage)pick.setAttribute('aria-pressed',activePage);
+        }
       }
+      strip.onclick=e=>{const b=e.target.closest?.('button[data-slide-page]');if(!b)return;turn(Number(b.dataset.slidePage));editor.querySelector('[aria-pressed="true"]')?.focus()};
       editor.append(img,strip);
     }else{
       const metaText=document.body.dataset.guide?[d.speaker].filter(Boolean).join(' · '):([d.cueTitle,d.speaker].filter(Boolean).join(' / ')||'未关联环节');
