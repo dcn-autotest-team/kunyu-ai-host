@@ -1,6 +1,6 @@
 # 鲲语 AI 会议主持 — Agent 交接说明
 
-> 最后核对 2026-12-11；当前发布 **v0.2.0**（tag `v0.2.0`，说明 `deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md`，发布前准备 `deploy/docs/RELEASE-PREP-20261208.md`）。模块地图 `docs/MODULE-MAP.md`；排障先按 `docs/AGENT-TROUBLESHOOTING.md` 记录反例/判据/放行证据。
+> 最后核对 2026-12-26；当前发布 **v0.3.0**（tag `v0.3.0`，说明 `deploy/docs/RELEASE-0.3.0-STAGE-20261226.md`；上一版 `v0.2.0` `deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md`）。模块地图 `docs/MODULE-MAP.md`；排障先按 `docs/AGENT-TROUBLESHOOTING.md` 记录反例/判据/放行证据。
 
 ## 1. 部署拓扑
 
