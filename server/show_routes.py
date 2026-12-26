@@ -1673,6 +1673,13 @@ async def show_frame_get(request: web.Request) -> web.Response:
     }
     if source != "stage":
         headers["X-Frame-Source"] = _FRAME_KIND.get(source, source)
+    since_raw = (request.query.get("since_ts") or "").strip()
+    if since_raw and ts:
+        try:
+            if int(since_raw) == int(ts):
+                return web.Response(status=204, headers=headers)
+        except ValueError:
+            pass
     return web.Response(body=blob, content_type="image/jpeg", headers=headers)
 
 
