@@ -28,6 +28,7 @@
     let frameTimer = null;
     let frameBusy = false;
     let frameTs = 0;
+    let frameHash = '';
     let frameGen = 0;
     let frameHas = false;
     let frameAbort = null;
@@ -318,6 +319,8 @@
         if (frameAbort) { try { frameAbort.abort(); } catch (_) { /* ignore */ } frameAbort = null; }
         if (hideCanvas) {
             frameHas = false;
+            frameTs = 0;
+            frameHash = '';
             if (els?.frame) els.frame.hidden = true;
         }
     }
@@ -339,16 +342,21 @@
             const headers = {};
             const token = controlToken();
             if (token) headers['X-Control-Token'] = token;
-            const response = await fetch('./api/show/frame?ts=' + Date.now(), {
+            let frameUrl = './api/show/frame?ts=' + Date.now();
+            if (frameTs) frameUrl += '&since_ts=' + frameTs;
+            if (frameHash) frameUrl += '&since_hash=' + encodeURIComponent(frameHash);
+            const response = await fetch(frameUrl, {
                 cache: 'no-store', headers, signal: controller?.signal,
             });
             if (!frameActive || gen !== frameGen) return;
+            if (response.status === 204) return;
             if (!response.ok) return;
             const ts = Number(response.headers.get('X-Frame-Ts') || 0);
+            const hash = String(response.headers.get('X-Frame-Hash') || '');
             const fw = Number(response.headers.get('X-Frame-Width') || 0);
             const fh = Number(response.headers.get('X-Frame-Height') || 0);
             if ((fw && fw < 64) || (fh && fh < 64)) return;
-            if (!ts || ts === frameTs) return;
+            if (!ts || ts === frameTs || (hash && hash === frameHash)) return;
             const source = String(response.headers.get('X-Frame-Source') || '');
             // 旧服务端可能在后台回传黑帧；本端再按当前状态兜底拒绝。
             if (!source && lastFrameState?.stage?.viewport?.visible === false) return;
@@ -365,6 +373,7 @@
             ctx.drawImage(bitmap, 0, 0);
             bitmap.close?.();
             frameTs = ts;
+            frameHash = hash;
             frameHas = true;
             canvas.hidden = false;
             const art = byId('guideArt');

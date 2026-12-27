@@ -1231,7 +1231,7 @@ for(const b of outputButtons)b.onclick=()=>{const name=b.dataset.output;signals[
  * 只贴当前形象的静态展示图时，发送播报看不见口型；这里在“在播数字人 +
  * 本页可见 + 没有安全覆盖”时改放真实舞台帧，拿不到帧就回落到静态图
  * （与原行为一致，不改变非数字人画面）。 */
-let frameTimer=null,frameBusy=false,frameTs=0,frameBlobUrl='',programInViewport=!window.IntersectionObserver;
+let frameTimer=null,frameBusy=false,frameTs=0,frameHash='',frameBlobUrl='',programInViewport=!window.IntersectionObserver;
 function liveFrameUsable(){
  const stage=window.KunyuRehearsal?.state?.stage||{};
  // 舞台页在后台/被遮挡时 Chrome 回传的是黑帧，贴到播出窗会周期性闪黑。
@@ -1246,7 +1246,7 @@ function dropLiveFrame(){
  if(img){img.hidden=true;img.removeAttribute('src')}
  n.classList.remove('has-live');
  if(frameBlobUrl){URL.revokeObjectURL(frameBlobUrl);frameBlobUrl=''}
- frameTs=0;
+ frameTs=0;frameHash='';
 }
 function ensureLiveImg(){
  const n=$('program');let img=n.querySelector('.prog-live');
@@ -1262,22 +1262,25 @@ async function pollProgramFrame(){
  frameBusy=true;
  try{
    let token='';try{token=localStorage.getItem('kunyu_control_token_v1')||''}catch{}
-   const q=frameTs?('?ts='+Date.now()+'&since_ts='+frameTs):('?ts='+Date.now());
+   let q='?ts='+Date.now();
+   if(frameTs)q+='&since_ts='+frameTs;
+   if(frameHash)q+='&since_hash='+encodeURIComponent(frameHash);
    const res=await fetch('./api/show/frame'+q,{cache:'no-store',
      headers:token?{'X-Control-Token':token}:{},signal:AbortSignal.timeout(1500)});
    if(res.status===204)return;
    const ts=Number(res.headers.get('X-Frame-Ts')||0);
+   const hash=String(res.headers.get('X-Frame-Hash')||'');
    const fw=Number(res.headers.get('X-Frame-Width')||0),fh=Number(res.headers.get('X-Frame-Height')||0);
    // 404/同帧/占位小图都不重画：没有可用新帧就保留上一帧，别闪回静态图。
    if(!res.ok||!ts||(fw&&fw<64)||(fh&&fh<64))return;
-   if(ts===frameTs||!programInViewport||!programLive())return;
+   if(ts===frameTs||(hash&&hash===frameHash)||!programInViewport||!programLive())return;
    const blob=await res.blob(),url=URL.createObjectURL(blob);
    // 先解码再换图：直接改 src 会在新帧解码完成前露出底色，形成闪黑。
    const probe=new Image();probe.src=url;
    try{await probe.decode()}catch{URL.revokeObjectURL(url);return}
    if(!programInViewport||document.hidden||!programLive()){URL.revokeObjectURL(url);return}
    const img=ensureLiveImg(),prev=frameBlobUrl;
-   img.src=url;img.hidden=false;frameBlobUrl=url;frameTs=ts;$('program').classList.add('has-live');
+   img.src=url;img.hidden=false;frameBlobUrl=url;frameTs=ts;frameHash=hash;$('program').classList.add('has-live');
    if(prev)requestAnimationFrame(()=>requestAnimationFrame(()=>{try{URL.revokeObjectURL(prev)}catch{}}));
  }catch{/* 舞台离线/超时：保持上一帧 */}finally{frameBusy=false}
 }
@@ -2312,7 +2315,7 @@ async function loadAudit(meta,body){
    }
  }
  await pull();
- auditTimer=setInterval(pull,5000);
+ auditTimer=setInterval(()=>{if(!document.hidden)pull()},5000);
 }
 let paintDeckControls=null,preflightTimer=null,meetingTimer=null,minutesTimer=null;
 // /api/host/status 的 running 是“ASR 在听”，会议结束后收音还没关时会误报；
@@ -2480,7 +2483,7 @@ async function loadPreflight(meta,body){
    }
  }
  await pull();
- if(body.isConnected&&!$('diagView').hidden)preflightTimer=setInterval(pull,10000);
+ if(body.isConnected&&!$('diagView').hidden)preflightTimer=setInterval(()=>{if(!document.hidden)pull()},10000);
 }
 async function loadMinutes(meta,body){
  clearInterval(minutesTimer);minutesTimer=null;
@@ -2505,7 +2508,7 @@ async function loadMinutes(meta,body){
      body.append(list);
    }catch(err){if(body.isConnected)body.replaceChildren(el('p','纪要不可用：'+err.message))}
  }
- await pull();minutesTimer=setInterval(pull,10000);
+ await pull();minutesTimer=setInterval(()=>{if(!document.hidden)pull()},10000);
 }
 let endingMeeting=false;
 async function liveMeetingInstance(){
@@ -2601,7 +2604,7 @@ async function loadMeetingState(meta,body,card){
      note.textContent='会议状态读取失败：'+err.message;
    }
  }
- await pull();meetingTimer=setInterval(pull,10000);
+ await pull();meetingTimer=setInterval(()=>{if(!document.hidden)pull()},10000);
 }
 
 function refreshDiag(){
