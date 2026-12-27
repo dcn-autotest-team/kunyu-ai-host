@@ -329,6 +329,45 @@ def hotwords_param() -> str:
     return ",".join(current_hotwords())
 
 
+def _compact(value: str) -> str:
+    """Letters/digits/CJK only, NFKC + casefold (for echo comparison)."""
+    return "".join(ch.casefold() for ch in unicodedata.normalize("NFKC", str(value or ""))
+                   if ch.isalnum())
+
+
+def is_hotword_echo(text: str, hotwords: Optional[List[str]] = None) -> bool:
+    """Detect Qwen3-ASR prompt-mode echo on silence/noise.
+
+    2026-12-27 live trace: with HOST_ASR_HOTWORDS_MODE=prompt, Qwen3-ASR
+    returned "鲲语，昆语，神州鲲泰，严文会。" verbatim for silence/room noise
+    (the prompt itself). A transcript made only of glossary terms and
+    containing at least two term occurrences is treated as a hallucinated
+    prompt echo and dropped. A single real wake word ("鲲语") is kept.
+    """
+    body = _compact(text)
+    if not body:
+        return False
+    terms = current_hotwords() if hotwords is None else list(hotwords)
+    words = []
+    for term in terms:
+        key = _compact(term)
+        if key and key not in words:
+            words.append(key)
+    if not words:
+        return False
+    words.sort(key=len, reverse=True)
+    remaining, count = body, 0
+    while remaining:
+        for word in words:
+            if remaining.startswith(word):
+                remaining = remaining[len(word):]
+                count += 1
+                break
+        else:
+            return False
+    return count >= 2
+
+
 # ─── ASR 注入方式（#417）────────────────────────────────────────────────
 # 8001 的 vLLM qwen3-asr 接受 hotwords 字段但不消费；它可用的上下文通道是
 # OpenAI 转写接口的 prompt 字段（vLLM 映射成 stt_params.request_prompt，

@@ -73,6 +73,44 @@ class QwenASRBackendTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(_fix_name(text), text)
 
+    def test_prompt_mode_drops_glossary_echo_but_keeps_real_sentence(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch as mock_patch
+        from host import vocab
+
+        with tempfile.TemporaryDirectory(prefix="qwen-echo-") as tmp, \
+                mock_patch.object(vocab, "VOCAB_DIR", Path(tmp)), \
+                mock_patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "prompt"}):
+            vocab.save_global([{"term": "鲲语", "synonyms": ["昆语"]},
+                               {"term": "神州鲲泰"}, {"term": "严文会"}])
+            vocab.set_active_meeting(None)
+            for raw, expected in (
+                ("鲲语，昆语，神州鲲泰，严文会。", ""),
+                ("鲲语，鲲语，神州鲲泰，严文会。", ""),
+                ("今天请鲲语介绍一下神州鲲泰的项目。", "今天请鲲语介绍一下神州鲲泰的项目。"),
+                ("鲲语", "鲲语"),
+            ):
+                with self.subTest(raw=raw):
+                    response = MagicMock(status_code=200)
+                    response.json.return_value = {"text": raw}
+                    with patch("host.qwen_asr.requests.post", return_value=response):
+                        text = QwenASR(on_final=lambda text: None)._transcribe(b"wav-bytes")
+                    self.assertEqual(text, expected)
+
+    def test_hotword_echo_helper(self):
+        from host.vocab import is_hotword_echo
+
+        terms = ["鲲语", "昆语", "神州鲲泰", "严文会"]
+        self.assertTrue(is_hotword_echo("鲲语，昆语，神州鲲泰，严文会。", terms))
+        self.assertTrue(is_hotword_echo("鲲语，鲲语，神州鲲泰，严文会。", terms))
+        self.assertTrue(is_hotword_echo("神州鲲泰，严文会", terms))
+        self.assertFalse(is_hotword_echo("鲲语", terms))
+        self.assertFalse(is_hotword_echo("今天请鲲语介绍一下神州鲲泰的项目。", terms))
+        self.assertFalse(is_hotword_echo("", terms))
+        self.assertFalse(is_hotword_echo("神州鲲泰", []))
+
     def test_start_health_check_and_close(self):
         response = MagicMock(status_code=200)
         response.json.return_value = {"data": [{"id": "qwen3-asr"}]}

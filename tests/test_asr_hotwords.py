@@ -44,10 +44,12 @@ class RecordingBackend:
     def __init__(self):
         self.calls = []
 
+    qwen_text = "测试文本"
+
     async def transcriptions(self, request):
         form = await request.post()
         self.calls.append(("qwen", dict(form), _wav_len(form)))
-        return web.json_response({"text": "测试文本"})
+        return web.json_response({"text": self.qwen_text})
 
     async def sensevoice(self, request):
         form = await request.post()
@@ -252,12 +254,58 @@ class AsrHotwordsTest(unittest.IsolatedAsyncioTestCase):
         await client.start_server()
         self.addAsyncCleanup(client.close)
         async with client.ws_connect("/asr") as ws:
-            await ws.send_json({"is_speaking": True, "wav_name": "home-chat"})
+            await ws.send_json({"is_speaking": True, "wav_name": "live"})
             await ws.send_bytes(bytes(641))
             await ws.send_json({"is_speaking": False})
             result = await ws.receive_json(timeout=2)
         self.assertEqual(result["text"], "测试文本")
         self.assertEqual(self.backend.calls[-1][1].get("hotwords"), "鲲泰")
+
+    async def test_server_home_chat_never_gets_the_meeting_glossary(self):
+        self._glossary([{"term": "鲲泰"}])
+        module = load_asr_server()
+        module.ASR_URL = str(self.server.make_url("")).rstrip("/")
+        app = web.Application()
+        app.router.add_get("/asr", module.asr_websocket_handler)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "prompt"}):
+            async with client.ws_connect("/asr") as ws:
+                await ws.send_json({"is_speaking": True, "wav_name": "home-chat"})
+                await ws.send_bytes(bytes(641))
+                await ws.send_json({"is_speaking": False})
+                result = await ws.receive_json(timeout=2)
+        self.assertEqual(result["text"], "测试文本")
+        form = self.backend.calls[-1][1]
+        self.assertNotIn("hotwords", form)
+        self.assertNotIn("prompt", form)
+        self.assertEqual(set(form), {"model", "language", "file"})
+
+    async def test_server_prompt_echo_is_dropped_but_normal_sentence_kept(self):
+        self._glossary([{"term": "鲲语", "synonyms": ["昆语"]},
+                        {"term": "神州鲲泰"}, {"term": "严文会"}])
+        module = load_asr_server()
+        module.ASR_URL = str(self.server.make_url("")).rstrip("/")
+        app = web.Application()
+        app.router.add_get("/asr", module.asr_websocket_handler)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        with mock.patch.dict(os.environ, {"HOST_ASR_HOTWORDS_MODE": "prompt"}):
+            for text, expected in (
+                ("鲲语，昆语，神州鲲泰，严文会。", ""),
+                ("鲲语，鲲语，神州鲲泰，严文会。", ""),
+                ("今天请鲲语介绍一下神州鲲泰的项目。", "今天请鲲语介绍一下神州鲲泰的项目。"),
+            ):
+                self.backend.qwen_text = text
+                async with client.ws_connect("/asr") as ws:
+                    await ws.send_json({"is_speaking": True, "wav_name": "live"})
+                    await ws.send_bytes(bytes(641))
+                    await ws.send_json({"is_speaking": False})
+                    result = await ws.receive_json(timeout=2)
+                self.assertEqual(result["text"], expected, text)
+        self.backend.qwen_text = "测试文本"
 
     async def test_server_uses_client_hotwords_and_dedupes_them(self):
         module = load_asr_server()

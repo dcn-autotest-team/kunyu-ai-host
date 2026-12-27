@@ -26,7 +26,7 @@ import wave
 import numpy as np
 from aiohttp import web
 
-from host.vocab import MAX_TERM_CHARS, MAX_TERMS, current_hotwords, hotwords_mode
+from host.vocab import MAX_TERM_CHARS, MAX_TERMS, current_hotwords, hotwords_mode, is_hotword_echo
 from utils.logger import logger
 
 
@@ -135,6 +135,12 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool,
                 raise RuntimeError(f"ASR HTTP {resp.status_code}: {resp.text[:200]}")
             payload = resp.json()
             text = (payload.get("text") or "").strip()
+            # 2026-12-27: prompt 模式在静音/底噪上会把词表原样吐回来（鲲语，
+            # 昆语，神州鲲泰，严文会。）。只丢“整句只由词条组成且至少两次”的
+            # 回显，保留真实提到词条的正常句子与单个唤醒词。
+            if mode == "prompt" and hotwords and is_hotword_echo(text, hotwords.split(",")):
+                logger.warning("[ASR] dropped prompt-hotword echo (chars=%d)", len(text))
+                text = ""
             # use_itn：Qwen3-ASR 默认已做数字/标点归一化，这里保持兼容不做额外处理
             # A home-chat probe can be rejected as speaker leakage. Never log
             # its transcript, raw provider error or playback correlation fields.
@@ -221,9 +227,12 @@ async def asr_websocket_handler(request):
                     candidate_fields = (gate.candidate_fields(gate_key, config)
                                         if home_chat and gate is not None and
                                         config.get("barge_candidate") is True else {})
-                    # 客户端带词表就用客户端的，没带就用本进程术语表（全局 +
-                    # 正在开的会）。空表时不多传字段，请求体与改动前一致。
-                    hotwords = _split_hotwords(data.get("hotwords")) or current_hotwords()
+                    # 首页私人对话不注入会议术语表（prompt 模式会在静音/底噪
+                    # 上回显整张词表）；会议侧仍按客户端词表或进程术语表。
+                    if home_chat:
+                        hotwords = []
+                    else:
+                        hotwords = _split_hotwords(data.get("hotwords")) or current_hotwords()
                     audio_buffer = bytearray()
                     chunks_received = 0
                     session_start = time.perf_counter()

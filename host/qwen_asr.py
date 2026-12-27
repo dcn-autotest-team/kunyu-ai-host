@@ -119,7 +119,14 @@ class QwenASR(KuntaiASR):
             raise RuntimeError("Qwen3 returned non-JSON") from e
         if not isinstance(data, dict) or not isinstance(data.get("text"), str):
             raise RuntimeError("Qwen3 response missing string text")
-        text = _fix_name(data["text"].strip())
+        raw_text = data["text"].strip()
+        if mode == "prompt" and hotwords and vocab.is_hotword_echo(raw_text):
+            logger.warning(
+                "[%s] dropped prompt-hotword echo on non-speech audio (chars=%d)",
+                self.name, len(raw_text),
+            )
+            return ""
+        text = _fix_name(raw_text)
         logger.info(
             "[%s] qwen3 inference %.3fs chars=%d",
             self.name, time.perf_counter() - started, len(text),

@@ -88,3 +88,15 @@ TTS 是 18802 MeloTTS（`POST /tts/wav`，`sid=0`，`speed=1.0`）。
 - 非本段专名误插入：两模式均 **0**。
 - 探索性难句：相似度相同（0.737），但文本不同。
 - 默认值仍为 `field`；是否切 `prompt` 由协调方/老板按上述数字决定。
+
+## 2026-12-27 线上反例：prompt 模式在静音/底噪上回显词表
+
+- 现象：150 会议正在 `HOST_ASR_HOTWORDS_MODE=prompt`、全局词表 `鲲语 / 昆语 / 神州鲲泰 / 严文会` 时，
+  用户没有发声，转写反复出现「鲲语，鲲语，神州鲲泰，严文会。」（或「鲲语，昆语，神州鲲泰，严文会。」）；
+  `meeting_host/traces/32091a4d-...jsonl` 连续多条 `asr_final` 即此文本；8001 对 1.2s 纯静音/低白噪直接返回
+  `{"text":"鲲语，昆语，神州鲲泰，严文会。"}`（`prompt` 原样回显），`prompt` 改成自然句也照样原样回显，`off` 只回「嗯。」。
+- 结论：**Qwen3-ASR 的 prompt 通道不能用于常驻服务**（静音/噪声上会复述 prompt）。150 的 systemd drop-in
+  `kunyu-app.service.d/entry-origins.conf` 已改回 `HOST_ASR_HOTWORDS_MODE=field`（默认值，8001 不消费该字段）。
+- 代码兜底：`server/asr_server.py` 的首页对话（`wav_name=home-chat`）不再注入会议术语表；
+  `host/qwen_asr.py` 与 `server/asr_server.py` 对 `prompt` 模式输出做“仅由词条组成且≥2 次”的回显过滤
+  （`host/vocab.py::is_hotword_echo`），正常句子和单个唤醒词保留；回归 `tests/test_asr_hotwords.py`、`tests/test_qwen_asr.py`。
