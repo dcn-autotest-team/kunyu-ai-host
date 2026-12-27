@@ -11,8 +11,8 @@
   let assetsSettled=0,assetsExpected=0,posterReady=false;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
   let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
-  let assets=null,animatable=null,lastMoving=false;
-  const FRAME_MS=33,IDLE_FRAME_MS=125;
+  let assets=null,animatable=null,lastMoving=false,idleTimer=0,paintSeq=0,lastPhase='listen';
+  const FRAME_MS=33,IDLE_FRAME_MS=250;
   const voiceOf=state=>String(state?.voice||state?.display?.voice||'').trim();
   const themeOf=state=>{
     const given=String(state?.voice_theme||state?.display?.voice_theme||'').toLowerCase();
@@ -90,13 +90,22 @@
     return b.width>0&&b.height>0&&s.display!=='none'&&s.visibility==='visible'&&(+s.opacity>.97||liveFrame)&&
       v.readyState>=2&&v.videoWidth>=16&&v.videoHeight>=16;
   }
-  function sleep(){cancelAnimationFrame(frame);frame=0;last=0}
+  function sleep(){cancelAnimationFrame(frame);frame=0;clearTimeout(idleTimer);idleTimer=0;last=0}
   function detach(){
     sleep();releaseMeter();observer?.disconnect();observer=null;
     if(canvas){canvas.remove();canvas.width=canvas.height=1;}
     ctx=canvas=video=null;painted=activeSurface=false;paintLevel=-1;
   }
-  function request(){if(activeSurface&&!frame)frame=requestAnimationFrame(paint)}
+  function request(delay){
+    if(!activeSurface)return;
+    if(delay>20&&!force){
+      if(frame||idleTimer)return;
+      idleTimer=setTimeout(()=>{idleTimer=0;if(activeSurface&&!frame)frame=requestAnimationFrame(paint)},delay);
+      return;
+    }
+    if(idleTimer){clearTimeout(idleTimer);idleTimer=0}
+    if(!frame)frame=requestAnimationFrame(paint);
+  }
   // Read existing programme audio only. No microphone, AudioContext, media rerouting,
   // or extra playback. Missing/suspended sources leave the halo at its neutral height.
   let meter=null, rehearsalAudio=null, rehearsalClip=null;
@@ -267,9 +276,10 @@
     if(!activeSurface||!ctx||document.hidden)return;
     if(video&&(sourceTrack?.readyState!=='live'||video.srcObject!==sourceStream)){align();return}
     const phase=reduce.matches?'still':spoken!==null?'reply':preparing?'think':'listen';
+    lastPhase=phase;
     const ambient=!reduce.matches;
     const interval=ambient?(phase==='listen'&&!lastMoving?IDLE_FRAME_MS:FRAME_MS):15;
-    if(!force&&last&&now-last<interval){request();return}
+    if(!force&&last&&now-last<interval){request(interval-(now-last));return}
     const dt=last?(now-last)/1000:0;last=now;
     const rms=phase==='reply'?readLevel(now):0;
     const bands=(phase==='reply'&&meter?.bandsNow&&now-(meter.bandsAt||0)<180)?meter.bandsNow:null;
@@ -299,6 +309,7 @@
       }
       animatable=ready;
       painted=ready||fallback;
+      paintSeq+=1;
       const visibleNow=painted||cover;
       canvas.style.visibility=visibleNow?'visible':'hidden';
       canvas.toggleAttribute('data-tai',painted);
@@ -307,12 +318,16 @@
       if((canvas.dataset.voice||'')!==voice)canvas.dataset.voice=voice;
       const layer=!ready?'poster':(geometry.layer?geometry.layer(opts):'vector');
       if(canvas.dataset.layer!==layer)canvas.dataset.layer=layer;
+      canvas.dataset.paints=String(paintSeq);
     }
     lastMoving=!!shot.moving;
+    if(canvas.dataset.phase!==phase)canvas.dataset.phase=phase;
     if(canvas.dataset.motion!==shot.kind)canvas.dataset.motion=shot.kind;
     // Keep sampling for actual programme speech and ambient effects. Pause on
     // the background tab, on reduced motion and when a static poster is shown.
-    if(shot.moving||phase==='reply'||(ambient&&animatable!==false))request();else last=0;
+    if(shot.moving||phase==='reply'||(ambient&&animatable!==false)){
+      request(ambient&&phase==='listen'&&!lastMoving&&!force?IDLE_FRAME_MS:0);
+    }else last=0;
   }
   // Preview-only surfaces have no stage API, no ACK path and never read stage audio.
   const director=document.currentScript.hasAttribute('data-director-preview');
@@ -476,6 +491,8 @@
       if(!canvas)return want===id&&selected()&&typeof stagePresentedFrameAgeMs==='function'&&liveProgramme(v);
       if(want!==id||!selected()||!painted||!canvas?.isConnected||!activeSurface||video!==currentVideo())return false;
       const b=canvas.getBoundingClientRect(); return b.width>0&&b.height>0;},
+    phase(){return lastPhase},
+    paintSeq(){return paintSeq},
     copyFrame(c,w,h){if(!api.ready(id))return false;c.drawImage(canvas||currentVideo(),0,0,w,h);return true;}
   };
   window.KunyuStagePresenter=Object.freeze(api);
