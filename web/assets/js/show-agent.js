@@ -2301,18 +2301,30 @@
         if (video.videoWidth < 16 || video.videoHeight < 16) return;
         if (!video.srcObject && !video.src) return;
 
+        const now = Date.now();
+        const isA924 = st.state?.display?.presenter === 'a924-glide-b';
+        const presenterPhase = isA924 ? (window.KunyuStagePresenter?.phase?.() || '') : '';
+        const idle = isA924
+            ? (presenterPhase === 'listen' && !st.state?.avatar?.speaking)
+            : (!st.state?.avatar?.speaking && !st.state?.meeting?.running);
+        // 待机态按 1fps 推帧（远低于服务端 6s 新鲜度阈值），播报/会议态保持 5fps（200ms）。
+        if (idle && st.lastFrameAt && now - st.lastFrameAt < 1000) return;
+
         const targetHeight = Math.min(480, Number(video.videoHeight));
         if (!targetHeight) return;
         const width = Math.max(2, Math.round(Number(video.videoWidth) * targetHeight / Number(video.videoHeight)));
         const height = Math.max(2, Math.round(targetHeight));
 
         try {
-            if (!st.canvas) st.canvas = document.createElement('canvas');
-            st.canvas.width = width;
-            st.canvas.height = height;
-            const ctx = st.canvas.getContext('2d');
+            if (!st.canvas) {
+                st.canvas = document.createElement('canvas');
+                st.canvasCtx = null;
+            }
+            if (st.canvas.width !== width) st.canvas.width = width;
+            if (st.canvas.height !== height) st.canvas.height = height;
+            const ctx = st.canvasCtx || (st.canvasCtx = st.canvas.getContext('2d'));
             if (!ctx) return;
-            if (st.state?.display?.presenter === 'a924-glide-b') {
+            if (isA924) {
                 if (!window.KunyuStagePresenter?.copyFrame(ctx, width, height)) return;
             } else ctx.drawImage(video, 0, 0, width, height);
             const dataUrl = st.canvas.toDataURL('image/jpeg', 0.5);
@@ -2324,16 +2336,18 @@
                     jpeg: jpeg,
                     w: width,
                     h: height,
-                    ts: Date.now(),
+                    ts: now,
                     seq: st.frameSeq + 1,
                 },
             }, 1500000)) {
                 return;
             }
             st.frameSeq += 1;
+            st.lastFrameAt = now;
         } catch (e) {
             // 跨域/解码异常时停止推图重试，不影响媒体。
             st.canvas = null;
+            st.canvasCtx = null;
         }
     }
 
