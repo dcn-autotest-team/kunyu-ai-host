@@ -66,6 +66,7 @@ class WingInteraction(unittest.IsolatedAsyncioTestCase):
     async def test_surface_draws_both_sides_and_releases_on_close(self):
         surface = self.page.locator('canvas.hv-rig[data-ready]')
         await surface.wait_for()
+        self.assertEqual(await surface.get_attribute('data-layer'), 'assets')
         painted = await surface.evaluate("""el => {
           const w=el.width,h=el.height,p=el.getContext('2d').getImageData(0,0,w,h).data;
           let left=0,right=0,edge=0;
