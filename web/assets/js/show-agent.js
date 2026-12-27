@@ -1731,6 +1731,7 @@
             presenterContext(state) === probe.context;
         if (!audition) finishPresenter(false);
         st.state = state;
+        try { window.dispatchEvent(new CustomEvent('kunyu-show-state', {detail: state})); } catch (e) { /* ignore */ }
         if (stageClip?.pendingDeck) refreshStageClip();
 
         // 会议实例/状态：display 媒体用 meeting.instance_id 加入当前节目；
@@ -3238,6 +3239,7 @@
         meetingState: function () { return st.meetingState || ''; },
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
+        wsOpen: () => st.ws?.readyState === WebSocket.OPEN,
         mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
         mediaGrantEpoch: () => mediaGrantEpoch,  // Opaque local generation; never expose the key.
         supportsMediaResume: true,

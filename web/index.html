@@ -9123,9 +9123,18 @@ window.addEventListener('pageshow', function (event) {
         // idle：保留已冻结的结束卡，避免 reset_after_meeting 后闪回待机。
         if (closedInfo) showClosed(closedInfo); else hide();
     }
-    let pollSeq = 0, pollAbort = null;
-    function poll() {
+    let pollSeq = 0, pollAbort = null, lastWsStateAt = 0, lastHttpPollAt = 0;
+    window.addEventListener('kunyu-show-state', function (e) {
+        if (!e || !e.detail) return;
+        lastWsStateAt = Date.now();
+        apply(e.detail);
+    });
+    function poll(force) {
         if (window.__kunyuStandalone || document.hidden) return;
+        // 舞台 WS 在线且已同步过状态时，退避至 15s 兜底轮询，消除每 1.5s 的冗余 HTTP 请求。
+        const now = Date.now();
+        if (!force && lastWsStateAt && window.ShowAgent?.wsOpen?.() && now - lastHttpPollAt < 15000) return;
+        lastHttpPollAt = now;
         const seq = ++pollSeq;
         if (pollAbort) { try { pollAbort.abort(); } catch (_) { /* ignore */ } }
         const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -9196,8 +9205,8 @@ window.addEventListener('pageshow', function (event) {
     window.addEventListener('kunyu-local-output-changed', syncMeetingPhaseBgmAudio);
     window.addEventListener('kunyu-output-silent-changed', syncMeetingPhaseBgmAudio);
     window.addEventListener('pagehide', function () { bgmStop(true); });
-    setInterval(poll, 1500);
-    poll();
+    setInterval(function () { poll(false); }, 1500);
+    poll(true);
 })();
 </script>
 <script>

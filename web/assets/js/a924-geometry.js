@@ -78,7 +78,8 @@ function palCol(pal,t){
  return mix(pal[i],pal[i+1],f-i);
 }
 function rotEllipse(c,x,y,rx,ry,ang,n){
- // Rotated ellipse as a polygon: works even where ctx.ellipse is unavailable.
+ if(c.ellipse){c.beginPath();c.ellipse(x,y,rx,ry,ang,0,PI*2);c.fill();return}
+ // Fallback polygon where ctx.ellipse is unavailable.
  n=n||16;const ca=cos(ang),sa=sin(ang);
  c.beginPath();
  for(let k=0;k<n;k++){
@@ -285,7 +286,7 @@ function drawWingFx(c,theme,assets,time,still,energy,warm){
      const per=5.0, prog=(time%per)/per, u0=max(0,prog-.42), u1=min(1,prog+.02);
      const op=.32*pow(sin(PI*cap(prog)),.55);
      if(u1-u0>.02&&op>.03){
-       const mm=36;c.lineCap='round';
+       const mm=14;c.lineCap='round';
        for(let s=0;s<mm-1;s++){
          const tt=s/(mm-1), ua=u0+(u1-u0)*tt, ub2=u0+(u1-u0)*(tt+1/mm);
          const p0=sampleCurve(edge,ua), p1=sampleCurve(edge,ub2);if(!p0||!p1)continue;
@@ -402,7 +403,29 @@ function accessoryOverlay(img,theme,time,still,rms){
    return cv;
  }catch(_){return null}
 }
+const assetBgCache={};
 function drawAssetBackground(c,theme,time,still,warm){
+ if(hasCanvas()){
+   let bg=assetBgCache[theme];
+   if(!bg){
+     bg=document.createElement('canvas');bg.width=960;bg.height=540;
+     const x=bg.getContext('2d',{alpha:false});
+     if(x){
+       const male=theme==='male';
+       x.fillStyle='#050608';x.fillRect(0,0,960,540);
+       x.save();x.globalCompositeOperation='lighter';
+       x.translate(480,270);x.scale(1,.5);
+       const g=x.createRadialGradient(0,0,0,0,0,360);
+       g.addColorStop(0,rgba(male?[16,10,5]:[16,10,26],1));
+       g.addColorStop(.45,rgba(male?[8,5,3]:[7,5,11],1));
+       g.addColorStop(1,'rgba(0,0,0,0)');
+       x.fillStyle=g;x.fillRect(-360,-360,720,720);
+       x.restore();
+       assetBgCache[theme]=bg;
+     }
+   }
+   if(assetBgCache[theme]){c.drawImage(assetBgCache[theme],0,0,1920,1080);return}
+ }
  const male=theme==='male';
  c.fillStyle='#050608';
  c.fillRect(0,0,1920,1080);
@@ -420,11 +443,15 @@ const flowCache=new WeakMap();
 function drawAssetFlow(c,theme,img,time,still,energy,warm){
  if(still||!hasCanvas()||!readyImage(img))return;
  try{
-   const bx=300,by=465,bw=1320,bh=145;
-   let cv=flowCache.get(img);
-   if(!cv){cv=document.createElement('canvas');cv.width=bw;cv.height=bh;flowCache.set(img,cv);}
-   const x=cv.getContext('2d');if(!x)return;
-   x.globalCompositeOperation='source-over';x.clearRect(0,0,bw,bh);
+   const bx=300,by=465,bw=1320,bh=145,cw=660,ch=73;
+   let entry=flowCache.get(img);
+   if(!entry){
+     const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+     entry={cv,x:cv.getContext('2d')};flowCache.set(img,entry);
+   }
+   const x=entry.x;if(!x)return;
+   x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.clearRect(0,0,cw,ch);
+   x.setTransform(cw/bw,0,0,ch/bh,0,0);
    const lx=960-bx,cy=538-by,gain=.78+.26*min(1.2,max(0,energy));
    const stream=(dir,phase,amp,spread)=>{
      const prog=(time/4.4+phase)%1, envp=pow(sin(PI*min(1,prog)),.5);
@@ -441,13 +468,14 @@ function drawAssetFlow(c,theme,img,time,still,energy,warm){
    };
    stream(-1,0,.50,150);stream(1,.06,.50,150);
    stream(-1,.52,.26,190);stream(1,.58,.26,190);
+   x.setTransform(1,0,0,1,0,0);
    x.globalCompositeOperation='destination-in';
    const sx=(img.naturalWidth||img.width)/1920, sy=(img.naturalHeight||img.height)/1080;
-   x.drawImage(img,bx*sx,by*sy,bw*sx,bh*sy,0,0,bw,bh);
+   x.drawImage(img,bx*sx,by*sy,bw*sx,bh*sy,0,0,cw,ch);
    x.globalCompositeOperation='source-over';
    const bob=sin((time||0)*1.15)*2*(.35+warm);
    c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.9;
-   c.drawImage(cv,bx,by+bob,bw,bh);
+   c.drawImage(entry.cv,bx,by+bob,bw,bh);
    c.restore();
  }catch(_){}
 }
@@ -701,7 +729,7 @@ function draw(c,art,o={}){
   const assets=assetLayer(theme,o.assets),artReady=readyImage(art);
   if(!assets&&!artReady)return false;
   c.save();
-  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='medium';
   c.translate(w/2,h/2);c.scale(scale,scale);c.translate(-960,-540);
   if(o.background!==false){
     if(assets)drawAssetBackground(c,theme,time,still,warm);
