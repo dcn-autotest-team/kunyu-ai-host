@@ -6,6 +6,11 @@
   if (!entry || !dlg) return;
   const status = dlg.querySelector('[role=status]'), log = dlg.querySelector('[role=log]');
   const caption = dlg.querySelector('[data-caption]');
+  const composer = dlg.querySelector('[data-composer]');
+  const textInput = dlg.querySelector('[data-text-input]');
+  const sendBtn = dlg.querySelector('[data-send]');
+  const countBadge = dlg.querySelector('[data-count]');
+  const suggestionButtons = Array.from(dlg.querySelectorAll?.('[data-suggestions] button') || []);
   const retry = dlg.querySelector('[data-retry]'), stopBtn = dlg.querySelector('[data-stop]');
   const closeBtn = dlg.querySelector('[data-close]'), home = entry.parentElement;
   const retryClause = dlg.querySelector('[data-retry-tts-clause]');
@@ -58,7 +63,7 @@
   const turnDemo = q.get('voice_turn_demo') === '1';
   const previewEarly = q.get('voice_prefetch_test') === '1';
   const nextTurn = dlg.querySelector('[data-next-turn]');
-  let session = null, viewer = false, granted = false, meetingRunning = false;
+  let session = null, viewer = false, granted = false, meetingRunning = false, textSending = false;
   // 入口只在确认可用后才允许打开弹窗：未配置的设备显示禁用态，不弹死白框。
   let availability = 'checking', accessProbe = null, entryBusy = false, restoreFocus = false, noticeTimer = 0;
   const notice = document.getElementById('homeVoiceNotice');
@@ -176,12 +181,25 @@
       entryBusy = false; renderEntry();
     }
   }
+  function syncComposer() {
+    const busy = session && ['start', 'access', 'permission', 'audio', 'connect'].includes(session.phase);
+    const locked = !eligible() || !!busy || textSending;
+    if (sendBtn) sendBtn.disabled = locked || !String(textInput?.value || '').trim();
+    for (const button of suggestionButtons) button.disabled = locked;
+  }
   function syncControls() {
     const active = session !== null;
     if (stopBtn) stopBtn.disabled = !active;
     if (retryClause) retryClause.hidden = !session?.retryClause || !!session.turn;
     // Restart only exists as the recovery action after a failed attempt.
     if (retry) retry.disabled = !active && retry.hidden;
+    syncComposer();
+  }
+  function updateTranscriptCount() {
+    if (!countBadge) return;
+    const n = log.children ? log.children.length : 0;
+    countBadge.textContent = n ? String(n) : '';
+    countBadge.hidden = !n;
   }
   // 会议进行中首页不提供私有对话入口：事实源 /api/host/status.running。
   // 只在带会议阶段浮层的真实首页/舞台页轮询；抽出的纯对话页没有会议上下文，
@@ -251,6 +269,8 @@
     stop();
     clearVoiceDiagnostic();
     log.replaceChildren();
+    updateTranscriptCount();
+    if (textInput) textInput.value = '';
     if (caption) caption.textContent = '';
     delete dlg.dataset?.callPhase;
     if (dlg.open) { restoreFocus = returnFocus; dlg.close(); }
@@ -279,7 +299,7 @@
     stop();
     if (dlg.dataset) dlg.dataset.callPhase = 'error';
     status.textContent = reason;
-    retry.hidden = false;
+    retry.hidden = !!s.textOnly;
     syncControls();
   }
   function phase(s, key, label, deadline = 0, timeoutText = '') {
@@ -291,6 +311,7 @@
     if (nextTurn) nextTurn.hidden = !turnDemo || key !== 'ready';
     if (key !== 'reply') wings(0);
     syncControls();
+    syncComposer();
     if (deadline) s.timer = setTimeout(() => fail(s, timeoutText), deadline);
   }
   const BAD_REPLY = '（回复格式异常）';
@@ -327,6 +348,7 @@
   function line(who, text) {
     const item = document.createElement('p'), speaker = document.createElement('b'), body = document.createElement('span');
     item.className = 'home-voice-line';
+    item.dataset.role = who === '你' ? 'user' : 'assistant';
     speaker.className = 'home-voice-speaker'; speaker.textContent = who;
     body.className = 'home-voice-text'; body.textContent = text;
     item.append(speaker, body);
@@ -334,6 +356,7 @@
     log.append(item);
     while (log.children.length > 16) log.firstChild.remove();
     if (follow) log.scrollTop = log.scrollHeight;
+    updateTranscriptCount();
     return {item, body};
   }
   function say(turn, text) {
@@ -395,6 +418,7 @@
     s.timer = setTimeout(() => afterPlayout(s, show), Math.max(16, Math.ceil(wait)));
   }
   function handoff(s, label) {
+    if (s.textOnly) return phase(s, 'idle', s.history.length ? '可以继续输入问题' : '请输入你的问题');
     if (s.candidate) return phase(s, 'recognize', s.candidate.waiting ? '正在识别…' : '正在听，请说话…');
     if (!turnDemo) return listen(s);
     // No mic data or voice detector can reopen the listener. Even a tap
@@ -894,7 +918,7 @@
   function connectAnswer(s, node) {
     if (!s.playbackId) {
       node.connect(s.ctx.destination);
-      node.connect(s.input, 0, 1);
+      if (s.input) node.connect(s.input, 0, 1);
       return;
     }
     // Keep the output and acoustic reference on one stable bus. A candidate
@@ -902,7 +926,7 @@
     if (!s.replyGain) {
       const gain = s.replyGain = s.ctx.createGain();
       gain.connect(s.ctx.destination);
-      gain.connect(s.input, 0, 1);
+      if (s.input) gain.connect(s.input, 0, 1);
     }
     node.connect(s.replyGain);
   }
@@ -1276,7 +1300,10 @@
     out.buffer = audio; connectAnswer(s, out);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
-    phase(s, 'reply', turnDemo ? '正在回答，结束后点一下继续' : s.tapOnly ? presenterName + '正在回答，点按打断' : presenterName + '正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
+    phase(s, 'reply', s.textOnly ? presenterName + '正在回答…'
+      : turnDemo ? '正在回答，结束后点一下继续'
+      : s.tapOnly ? presenterName + '正在回答，点按打断'
+      : presenterName + '正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
     say(turn, text);
     s.reference = {audio, start:s.ctx.currentTime, offset:0, rms:0};
     const ended = new Promise(resolve => {
@@ -1890,6 +1917,70 @@
       if (s.abort.signal.aborted) aborted(); else changed();
     });
   }
+  async function sendText(raw) {
+    const text = String(raw || '').trim();
+    if (!text || turnDemo || !eligible()) return false;
+    if (session) {
+      const s = session;
+      if (!s.ctx || ['start', 'access', 'permission', 'audio', 'connect'].includes(s.phase))
+        return false;
+      if (s.turn) cancelAnswer(s, true);
+      if (session !== s || !eligible()) return false;
+      retry.hidden = true;
+      answer(s, text);
+      return true;
+    }
+    const s = {abort:new AbortController(), history:[], rendered:[], attempts:0, textOnly:true};
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) throw Error('audio unavailable');
+      s.ctx = new Ctx({sampleRate:16000});
+      if (s.ctx.resume) await s.ctx.resume();
+      if (!s.ctx || (s.ctx.state && s.ctx.state !== 'running')) throw Error('audio blocked');
+    } catch (_) {
+      if (dlg.dataset) dlg.dataset.callPhase = 'error';
+      status.textContent = '无法播放语音，请检查浏览器声音设置后重试。';
+      retry.hidden = false; retry.disabled = false;
+      syncControls();
+      return false;
+    }
+    clearVoiceDiagnostic();
+    if (!dlg.open) dlg.showModal();
+    session = s;
+    if (caption) caption.textContent = '';
+    retry.hidden = true;
+    syncControls();
+    phase(s, 'idle', '正在准备回答…');
+    answer(s, text);
+    return true;
+  }
+  async function submitComposer(event) {
+    event?.preventDefault?.();
+    if (textSending) return;
+    const text = textInput?.value || '';
+    if (!text.trim()) return;
+    textSending = true;
+    try {
+      const sent = await sendText(text);
+      if (sent && textInput) textInput.value = '';
+    } finally {
+      textSending = false;
+      syncControls();
+    }
+  }
+  composer?.addEventListener('submit', submitComposer);
+  textInput?.addEventListener('input', syncComposer);
+  for (const button of suggestionButtons) {
+    button.addEventListener('click', event => {
+      if (!event.isTrusted || turnDemo || textSending) return;
+      textSending = true;
+      Promise.resolve(sendText(button.textContent || '')).finally(() => {
+        textSending = false;
+        syncControls();
+      });
+    });
+  }
+
   async function start(event) {
     if (turnDemo && !event?.isTrusted) return;
     if (session || !eligible() || entry.disabled || entryBusy) return;
@@ -1900,6 +1991,8 @@
     if (!dlg.open) {
       if (!await ensureAvailable() || session || !eligible()) return;
       log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
+      updateTranscriptCount();
+      if (textInput) textInput.value = '';
       dlg.showModal();
       syncControls();
     }
