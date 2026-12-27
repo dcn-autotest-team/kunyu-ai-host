@@ -11,8 +11,8 @@
   let assetsSettled=0,assetsExpected=0,posterReady=false;
   let activeSurface=false,painted=false,force=true,watch=null,expiry=0,observer=null;
   let step=geometry.motion(),paintLevel=-1,paintTheme='',paintVoice='',previewTheme='',previewVoice='';
-  let assets=null,animatable=null;
-  const FRAME_MS=33;
+  let assets=null,animatable=null,lastMoving=false;
+  const FRAME_MS=33,IDLE_FRAME_MS=125;
   const voiceOf=state=>String(state?.voice||state?.display?.voice||'').trim();
   const themeOf=state=>{
     const given=String(state?.voice_theme||state?.display?.voice_theme||'').toLowerCase();
@@ -268,7 +268,8 @@
     if(video&&(sourceTrack?.readyState!=='live'||video.srcObject!==sourceStream)){align();return}
     const phase=reduce.matches?'still':spoken!==null?'reply':preparing?'think':'listen';
     const ambient=!reduce.matches;
-    if(!force&&last&&now-last<(ambient?FRAME_MS:15)){request();return}
+    const interval=ambient?(phase==='listen'&&!lastMoving?IDLE_FRAME_MS:FRAME_MS):15;
+    if(!force&&last&&now-last<interval){request();return}
     const dt=last?(now-last)/1000:0;last=now;
     const rms=phase==='reply'?readLevel(now):0;
     const bands=(phase==='reply'&&meter?.bandsNow&&now-(meter.bandsAt||0)<180)?meter.bandsNow:null;
@@ -307,6 +308,7 @@
       const layer=!ready?'poster':(geometry.layer?geometry.layer(opts):'vector');
       if(canvas.dataset.layer!==layer)canvas.dataset.layer=layer;
     }
+    lastMoving=!!shot.moving;
     if(canvas.dataset.motion!==shot.kind)canvas.dataset.motion=shot.kind;
     // Keep sampling for actual programme speech and ambient effects. Pause on
     // the background tab, on reduced motion and when a static poster is shown.

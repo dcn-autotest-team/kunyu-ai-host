@@ -1658,6 +1658,21 @@ def pick_frame(app: web.Application):
     return blob, ts, size, _FRAME_SOURCE.get(kind, kind)
 
 
+_LAST_FRAME_HASH_BLOB: bytes | None = None
+_LAST_FRAME_HASH_VAL: str = ""
+
+
+def _frame_hash(blob: bytes) -> str:
+    """Fast 64-bit content digest for frame dedupe (cached on latest bytes obj)."""
+    global _LAST_FRAME_HASH_BLOB, _LAST_FRAME_HASH_VAL
+    if blob is _LAST_FRAME_HASH_BLOB and _LAST_FRAME_HASH_VAL:
+        return _LAST_FRAME_HASH_VAL
+    digest = hashlib.blake2b(blob, digest_size=8).hexdigest()
+    _LAST_FRAME_HASH_BLOB = blob
+    _LAST_FRAME_HASH_VAL = digest
+    return digest
+
+
 async def show_frame_get(request: web.Request) -> web.Response:
     picked = pick_frame(request.app)
     if picked is None:
@@ -1665,11 +1680,13 @@ async def show_frame_get(request: web.Request) -> web.Response:
                             headers={"Cache-Control": "no-store",
                                      "X-Frame-Source": "none"})
     blob, ts, size, source = picked
+    frame_hash = _frame_hash(blob)
     headers = {
         "Cache-Control": "no-store",
         "X-Frame-Ts": str(ts or 0),
         "X-Frame-Width": str(size[0]),
         "X-Frame-Height": str(size[1]),
+        "X-Frame-Hash": frame_hash,
     }
     if source != "stage":
         headers["X-Frame-Source"] = _FRAME_KIND.get(source, source)
@@ -1680,6 +1697,9 @@ async def show_frame_get(request: web.Request) -> web.Response:
                 return web.Response(status=204, headers=headers)
         except ValueError:
             pass
+    since_hash = (request.query.get("since_hash") or "").strip()
+    if since_hash and since_hash == frame_hash:
+        return web.Response(status=204, headers=headers)
     return web.Response(body=blob, content_type="image/jpeg", headers=headers)
 
 
