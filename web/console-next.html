@@ -1263,8 +1263,8 @@ async function pollProgramFrame(){
  try{
    let token='';try{token=localStorage.getItem('kunyu_control_token_v1')||''}catch{}
    let q='?ts='+Date.now();
-   if(frameTs)q+='&since_ts='+frameTs;
    if(frameHash)q+='&since_hash='+encodeURIComponent(frameHash);
+   else if(frameTs)q+='&since_ts='+frameTs;
    const res=await fetch('./api/show/frame'+q,{cache:'no-store',
      headers:token?{'X-Control-Token':token}:{},signal:AbortSignal.timeout(1500)});
    if(res.status===204)return;
@@ -1273,7 +1273,7 @@ async function pollProgramFrame(){
    const fw=Number(res.headers.get('X-Frame-Width')||0),fh=Number(res.headers.get('X-Frame-Height')||0);
    // 404/同帧/占位小图都不重画：没有可用新帧就保留上一帧，别闪回静态图。
    if(!res.ok||!ts||(fw&&fw<64)||(fh&&fh<64))return;
-   if(ts===frameTs||(hash&&hash===frameHash)||!programInViewport||!programLive())return;
+   if((hash?hash===frameHash:ts===frameTs)||!programInViewport||!programLive())return;
    const blob=await res.blob(),url=URL.createObjectURL(blob);
    // 先解码再换图：直接改 src 会在新帧解码完成前露出底色，形成闪黑。
    const probe=new Image();probe.src=url;
@@ -2284,16 +2284,30 @@ const ACTION_LABELS={lease_acquire:'接管播控',lease_takeover:'交接控制',
  graphic_preview:'资料预览',graphic_clear:'清屏',say_text:'播报',interrupt:'打断',
  stage_audio_play:'语音提醒',stage_audio_stop:'停止提醒',
  tts_degrade:'语音降级',tts_fallback:'语音切兜底',tts_voice_switch:'音色审批'};
-let auditTimer=null;
+// 快速返回或重进诊断页时，旧卡片的首次响应可能比新页面更晚到达。
+const diagCardTimers=[];
+function diagCardActive(body){return body.isConnected&&!$('diagView').hidden}
+function stopDiagCards(){
+ diagCardTimers.splice(0).forEach(id=>clearInterval(id));
+}
+async function pollDiagCard(body,pull,ms){
+ await pull();
+ if(!diagCardActive(body))return;
+ let busy=false;
+ diagCardTimers.push(setInterval(async()=>{
+   if(busy||document.hidden||!diagCardActive(body))return;
+   busy=true;
+   try{await pull()}finally{busy=false}
+ },ms));
+}
 async function loadAudit(meta,body){
- clearInterval(auditTimer);auditTimer=null;
  async function pull(){
-   if(!body.isConnected){clearInterval(auditTimer);auditTimer=null;return}
+   if(!diagCardActive(body))return;
    try{
-     const response=await fetch('./api/show/audit?limit=40&exclude=lease_renew',{cache:'no-store'});
+     const response=await fetch('./api/show/audit?limit=40&exclude=lease_renew',{cache:'no-store',signal:AbortSignal.timeout(10000)});
      if(!response.ok)throw Error('HTTP '+response.status);
      const items=(await response.json()).data?.items||[];
-     if(!body.isConnected)return;
+     if(!diagCardActive(body))return;
      meta.textContent=items.length?items.length+' 条':'尚无操作';
      if(!items.length){body.replaceChildren(el('p','还没有播控操作。'))}
      else{
@@ -2311,13 +2325,12 @@ async function loadAudit(meta,body){
        body.replaceChildren(ol);
      }
    }catch(err){
-     if(body.isConnected)body.replaceChildren(el('p','审计暂不可用：'+err.message));
+     if(diagCardActive(body))body.replaceChildren(el('p','审计暂不可用：'+err.message));
    }
  }
- await pull();
- auditTimer=setInterval(()=>{if(!document.hidden)pull()},5000);
+ await pollDiagCard(body,pull,5000);
 }
-let paintDeckControls=null,preflightTimer=null,meetingTimer=null,minutesTimer=null;
+let paintDeckControls=null;
 // /api/host/status 的 running 是“ASR 在听”，会议结束后收音还没关时会误报；
 // 会议是否真的在开只看 brain.state（与 /api/host/speak 的可用条件一致）。
 function meetingIsLive(data){
@@ -2408,7 +2421,6 @@ function copyDiagnosis(text){
  try{document.execCommand('copy')?done():failed(Error('copy failed'))}catch(err){failed(err)}finally{area.remove()}
 }
 async function loadPreflight(meta,body){
- clearInterval(preflightTimer);preflightTimer=null;
  let previous=null;
  meta.classList.add('pf-status');
  function render(data,checks){
@@ -2468,32 +2480,30 @@ async function loadPreflight(meta,body){
    checks.forEach(check=>{if(check.id)previous[check.id]={ok:!!check.ok,state:check.state,detail:check.detail}});
  }
  async function pull(manual){
-   if(!body.isConnected){clearInterval(preflightTimer);preflightTimer=null;return}
+   if(!diagCardActive(body))return;
    try{
      const started=Date.now();
      const data=await deskPreflight(),checks=Array.isArray(data.checks)?data.checks:[];
-     if(!body.isConnected)return;
+     if(!diagCardActive(body))return;
      render(data,checks);
      if(manual){
        const ms=Date.now()-started;
        note(checks.length?'预检已刷新 · 舞台 '+(data.status||'—')+' · '+ms+'ms':'预检服务未返回检查项','stage');
      }
    }catch(err){
-     if(body.isConnected){meta.textContent='未确认';meta.classList.remove('kb-warning','engine-warning');body.replaceChildren(el('p','预检不可用，请稍后复查。'))}
+     if(diagCardActive(body)){meta.textContent='未确认';meta.classList.remove('kb-warning','engine-warning');body.replaceChildren(el('p','预检不可用，请稍后复查。'))}
    }
  }
- await pull();
- if(body.isConnected&&!$('diagView').hidden)preflightTimer=setInterval(()=>{if(!document.hidden)pull()},10000);
+ await pollDiagCard(body,pull,10000);
 }
 async function loadMinutes(meta,body){
- clearInterval(minutesTimer);minutesTimer=null;
  async function pull(){
-   if(!body.isConnected){clearInterval(minutesTimer);minutesTimer=null;return}
+   if(!diagCardActive(body))return;
    try{
-     const response=await fetch('./api/host/minutes/list',{cache:'no-store'});
+     const response=await fetch('./api/host/minutes/list',{cache:'no-store',signal:AbortSignal.timeout(10000)});
      if(!response.ok)throw Error('HTTP '+response.status);
      const items=(await response.json()).data?.items||[];
-     if(!body.isConnected)return;
+     if(!diagCardActive(body))return;
      meta.textContent=items.length?items.length+' 场':'暂无纪要';
      body.replaceChildren();
      const latest=items.find(i=>i.latest)||items[0];
@@ -2506,19 +2516,19 @@ async function loadMinutes(meta,body){
      const list=document.createElement('a');list.href='/minutes.html';list.target='_blank';
      list.rel='noopener';list.textContent='纪要列表';list.style.marginLeft='12px';
      body.append(list);
-   }catch(err){if(body.isConnected)body.replaceChildren(el('p','纪要不可用：'+err.message))}
+   }catch(err){if(diagCardActive(body))body.replaceChildren(el('p','纪要不可用：'+err.message))}
  }
- await pull();minutesTimer=setInterval(()=>{if(!document.hidden)pull()},10000);
+ await pollDiagCard(body,pull,10000);
 }
 let endingMeeting=false;
-async function liveMeetingInstance(){
+async function liveMeetingInstance(signal){
  // 会议实例：优先服务端已下发的 KunyuRehearsal.state，其次 /api/meeting/list 的最新 live。
  try{
    const st=KunyuRehearsal&&KunyuRehearsal.state&&KunyuRehearsal.state.meeting;
    if(st&&st.instance_id)return String(st.instance_id);
  }catch(e){}
  try{
-   const response=await fetch('./api/meeting/list',{cache:'no-store'});
+   const response=await fetch('./api/meeting/list',{cache:'no-store',signal});
    const payload=await response.json().catch(()=>({}));
    const list=(payload&&payload.data&&payload.data.meetings)||[];
    const live=list.find(m=>m&&m.state==='live');
@@ -2565,16 +2575,16 @@ async function endMeetingAndStage(button,sameCue){
  finally{endingMeeting=false;if(button.isConnected)button.disabled=!KunyuRehearsal.status().writable}
 }
 async function loadMeetingState(meta,body,card){
- clearInterval(meetingTimer);meetingTimer=null;
  const line=body.querySelector('a');
  async function pull(){
-   if(!body.isConnected){clearInterval(meetingTimer);meetingTimer=null;return}
+   if(!diagCardActive(body))return;
    try{
-     const response=await fetch('./api/host/status',{cache:'no-store'});
+     const response=await fetch('./api/host/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
      if(!response.ok)throw Error('HTTP '+response.status);
      const data=(await response.json()).data||{};
-     const inst=await liveMeetingInstance();
-     if(!body.isConnected)return;
+     if(!diagCardActive(body))return;
+     const inst=await liveMeetingInstance(AbortSignal.timeout(10000));
+     if(!diagCardActive(body))return;
      const live=meetingIsLive(data);
      meta.textContent=live?'会议进行中':'未开会';
      if(card&&card.isConnected){
@@ -2597,14 +2607,14 @@ async function loadMeetingState(meta,body,card){
        rec.textContent='录制回放 ↗';
      }
    }catch(err){
-     if(!body.isConnected)return;
+     if(!diagCardActive(body))return;
      meta.textContent='状态不可用';
      let note=body.querySelector('p');
      if(!note){note=el('p','');note.className='diag-empty';body.insertBefore(note,body.firstChild)}
      note.textContent='会议状态读取失败：'+err.message;
    }
  }
- await pull();meetingTimer=setInterval(()=>{if(!document.hidden)pull()},10000);
+ await pollDiagCard(body,pull,10000);
 }
 
 function refreshDiag(){
@@ -2813,7 +2823,7 @@ function openDiag(){
  diagReturnSide=side;
  side='check';
  $('studioHead').hidden=true;$('studioLayout').hidden=true;$('diagView').hidden=false;
- markRail('check');buildDiagPage();
+ stopDiagCards();markRail('check');buildDiagPage();
  clearInterval(metricsTimer);pollServerMetrics();metricsTimer=setInterval(()=>{if(!document.hidden)pollServerMetrics()},5000);
  clearInterval(diagTimer);diagTimer=setInterval(()=>{if(!document.hidden)refreshDiag()},1000);
  window.scrollTo({top:0});
@@ -2821,9 +2831,7 @@ function openDiag(){
 }
 /* 诊断页是覆盖层：离开时必须恢复编导台骨架，否则左侧工具换页后仍停在诊断页。 */
 function exitDiagView(){
- clearInterval(metricsTimer);metricsTimer=null;clearInterval(auditTimer);auditTimer=null;
- clearInterval(preflightTimer);preflightTimer=null;clearInterval(meetingTimer);meetingTimer=null;
- clearInterval(minutesTimer);minutesTimer=null;
+ clearInterval(metricsTimer);metricsTimer=null;stopDiagCards();
  clearInterval(diagTimer);diagTimer=null;
  $('diagView').hidden=true;$('studioHead').hidden=false;$('studioLayout').hidden=false;
 }
@@ -5708,6 +5716,6 @@ async function entryTakeover(){
 </script>
 <script src="assets/js/tts-preview.js?v=20261217-cue"></script>
 <script src="assets/js/director-audience-opening.js?v=20261225-dual-screen-flow"></script>
-<script src="assets/js/director-mirror.js?v=20261225-state-mirror"></script>
+<script src="assets/js/director-mirror.js?v=20261228-frame-hash"></script>
 <script src="assets/js/director-guide.js?v=20261226-docs-lib-v13"></script>
 </body></html>

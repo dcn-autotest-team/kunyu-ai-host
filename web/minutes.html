@@ -11,6 +11,15 @@
     <script src="/assets/theme.js?v=20261222-home-entry"></script>
     <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <script defer src="/assets/js/meeting-flow.js?v=20261211-progress&amp;handoff=20261224"></script>
+    <script>
+    // 令牌已就绪，目录和指定正文可与样式、渲染脚本同时加载。
+    const initialFile = new URLSearchParams(location.search).get('file') || '';
+    const docUrl = file => '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
+    let initialDirectory = fetch('/api/host/minutes/list', { cache: 'no-store' }).catch(() => null);
+    let initialDocument = initialFile
+        ? fetch(docUrl(initialFile), { cache: 'no-store' }).catch(error => ({ error }))
+        : null;
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>会议纪要</title>
     <link rel="stylesheet" href="assets/minutes-doc.css?v=20261225-audit1">
@@ -530,7 +539,6 @@
     const translation = window.createMinutesTranslation?.({
         download: triggerArchiveDownload, clearFeedback: clearCopyFeedback
     });
-    const initialFile = new URLSearchParams(location.search).get('file') || '';
 
     const SEARCH_LIMIT = 500;
     const SEARCH_MAX_QUERY = 200;
@@ -563,10 +571,6 @@
     // #340 归档包：当前这场会的 meeting_id（列表没有时取自纪要响应头）。
     let archiveMeetingId = '';
     let archiveBusy = false;
-
-    function docUrl(file) {
-        return '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
-    }
 
     // ── #340 归档包：404/缺件语义见 docs/MEETING-ARCHIVE-340.md ─────
     function archiveFallbackName(meetingId) {
@@ -1546,7 +1550,8 @@
             actionRows = Array.isArray(payload.data.actions) ? payload.data.actions : [];
             actionState = 'ready';
             renderActionsPanel();
-            renderView(view);  // 表格接管后，正文里的只读待办卡片不再重复且不会互相矛盾
+            // 表格接管后只撤掉只读待办，不重新解析全文或重建当前阅读视图。
+            paperBody.querySelector('.md-todos')?.remove();
         } catch (err) {
             if (token !== actionToken) return;
             actionSpeakers = namesFromLabels(await speakersRequest);
@@ -1608,6 +1613,10 @@
             tab.classList.toggle('is-active', active);
             tab.setAttribute('aria-selected', active ? 'true' : 'false');
         });
+        updateViewTitle();
+    }
+
+    function updateViewTitle() {
         const railItem = currentFile ? railItemFor(currentFile) : null;
         const clock = railItem ? clockOf(railItem) : '';
         document.title = VIEW_TITLES[view] + (clock ? ' · ' + clock : '');
@@ -1689,7 +1698,7 @@
         }
     }
 
-    async function openFile(file) {
+    async function openFile(file, directory, pendingDocument) {
         const requested = file || '';
         const token = ++seq;
         clearCopyFeedback();
@@ -1712,12 +1721,14 @@
         }
         try {
             syncUrl(requested);
-            const response = await fetch(docUrl(requested), { cache: 'no-store' });
+            const response = await (pendingDocument || fetch(docUrl(requested), { cache: 'no-store' }));
+            if (response.error) throw response.error;
             if (!response.ok) {
                 // #345：无参/缺省纪要的 404 minutes_not_found 是空态，不是错误；
                 // 显式 file 的 404 与其它状态仍然按读取失败处理。
                 if (response.status === 404
                         && await minutesErrorCode(response) === 'minutes_not_found') {
+                    if (directory) await directory;
                     if (token !== seq) return;
                     markdown = '';
                     resetActions('');
@@ -1742,7 +1753,12 @@
             if (!text.trim()) throw new Error('这份纪要暂无正文，请稍后重试。');
             // 列表缺 meeting_id 时（无参纪要），响应头标明正文属于哪一场会。
             const headerMeetingId = (response.headers.get('X-Minutes-Meeting-Id') || '').trim();
-            if (headerMeetingId) setArchiveMeeting(headerMeetingId);
+            // 直达链接与目录并行加载。旧服务缺少来源头时仍等目录确认会议身份。
+            if (directory && !headerMeetingId) {
+                await directory;
+                if (token !== seq) return;
+            }
+            setArchiveMeeting(headerMeetingId || meetingIdOf(requested));
             markdown = text;
             // 缺省入口也固定到本次正文的文件名，不在翻译时重取“最新一场”。
             const sourceFile = requested || response.headers.get('X-Minutes-File') || '';
@@ -1752,8 +1768,23 @@
             });
             renderView(view);
             setDocReady(true);
-            if (actionMeetingId) loadActions(actionMeetingId);
+            // 可编辑待办只沿用目录关联，不能根据 URL 或响应头推断写入对象。
+            function bindActions() {
+                if (token !== seq || !markdown) return;
+                if (directory) updateViewTitle();
+                const meetingId = meetingIdOf(requested);
+                // 目录和正文不属于同一场时，只展示正文，避免修改另一场的待办。
+                if (!meetingId || (headerMeetingId && String(meetingId) !== headerMeetingId)) {
+                    resetActions('');
+                    return;
+                }
+                loadActions(meetingId);
+            }
+            if (directory) directory.then(bindActions);
+            else bindActions();
         } catch (err) {
+            // 空态的「打开最新纪要」依赖目录，不能因正文先失败而丢失。
+            if (directory) await directory;
             if (token !== seq) return;
             markdown = '';
             const hasDoc = Boolean(requested);
@@ -1800,22 +1831,29 @@
         }
     });
 
-    async function boot() {
+    async function loadDirectory() {
         try {
-            const response = await fetch('/api/host/minutes/list', { cache: 'no-store' });
-            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const response = await initialDirectory;
+            if (!response?.ok) throw new Error('纪要目录读取失败');
             const payload = (await response.json()).data || {};
             defaultItems = (payload.items || []).filter(item => item && item.file);
-            items = defaultItems;
         } catch (err) {
             listFailed = true;
             defaultItems = [];
-            items = [];
         }
-        renderRail();
-        const fromUrl = items.some(item => item.file === initialFile) ? initialFile : '';
-        const wanted = fromUrl || initialFile || (items.length ? items[0].file : '');
-        await openFile(wanted);
+        if (searchState === 'idle') {
+            items = defaultItems;
+            renderRail();
+        }
+    }
+
+    async function boot() {
+        const directory = loadDirectory();
+        const pendingDocument = initialDocument;
+        initialDocument = initialDirectory = null;
+        if (initialFile) return openFile(initialFile, directory, pendingDocument);
+        await directory;
+        if (!seq) await openFile(defaultItems[0]?.file || '');
     }
 
     boot();

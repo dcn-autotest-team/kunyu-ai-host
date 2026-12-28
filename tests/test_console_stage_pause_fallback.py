@@ -114,7 +114,8 @@ class StagePauseFallback(unittest.IsolatedAsyncioTestCase):
                 page = await browser.new_page(viewport={"width": 1600, "height": 1000})
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
-                await page.goto(self.server.base + "/console-next.html?rehearsal=1&remote=1")
+                # #program 是完整编导台的播出窗。默认简洁模式另由 test_console_live_mirror 覆盖。
+                await page.goto(self.server.base + "/console-next.html?rehearsal=1&remote=1&workspace=full")
                 await self._wait_true(
                     page, "!!(window.KunyuRehearsal && window.KunyuRehearsal.state)", 10)
                 # 正常：真实帧贴到播出窗。
