@@ -214,7 +214,7 @@ html[data-theme] #homeVoiceChat .home-voice-composer input::placeholder {
   #homeVoiceChat .home-voice-header-actions > span {font-size:11px}
   #homeVoiceChat .home-voice-suggestions {display:none}
   #homeVoiceChat .home-voice-composer {margin-top:6px;padding-left:10px}
-  #homeVoiceChat .home-voice-composer input {height:32px;font-size:13px}
+  #homeVoiceChat .home-voice-composer input {height:32px;font-size:16px}
   #homeVoiceChat .home-voice-composer button {width:32px;height:32px}
 }
 @media (max-height:625px) {
@@ -229,7 +229,7 @@ html[data-theme] #homeVoiceChat .home-voice-composer input::placeholder {
   #homeVoiceChat .home-voice-transcript {margin-top:2px}
   #homeVoiceChat summary {min-height:38px}
   #homeVoiceChat .home-voice-composer {margin-top:6px}
-  #homeVoiceChat .home-voice-composer input {height:32px;font-size:13px}
+  #homeVoiceChat .home-voice-composer input {height:32px;font-size:16px}
   #homeVoiceChat .home-voice-composer button {width:32px;height:32px}
   #homeVoiceChat footer {margin-top:4px;padding-top:6px}
   #homeVoiceChat footer button {min-height:40px}
