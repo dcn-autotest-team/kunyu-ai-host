@@ -2694,3 +2694,13 @@ body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add.is-dragover{
   border-color:var(--dg-red)!important;
   background:var(--dg-red-soft)!important;
 }
+
+/* 首屏同步门：在节目单/播控状态/会议阶段就绪前只显示中性等待层，
+   避免先画出示例节目单或 PVW 待机封面再跳到最终页面。 */
+body[data-guide="boot"] #directorGuide{display:none!important}
+body[data-guide="boot"]::after{
+  content:"正在同步会议状态…";
+  position:fixed;inset:0;z-index:40;display:grid;place-items:center;
+  background:var(--dg-canvas);color:var(--dg-ink-muted);
+  font:13px/1.5 var(--dg-sans,system-ui,sans-serif);letter-spacing:.02em;
+}

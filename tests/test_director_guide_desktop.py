@@ -4,6 +4,22 @@ from playwright.async_api import async_playwright, expect
 from tests.test_director_guide import Show
 
 
+class SlowPlanShow(Show):
+    """Hold the server rehearsal plan so the initial sync gate is observable."""
+
+    def __init__(self, *args, plan_delay=2.5, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.plan_delay = plan_delay
+        self.plan_requested = asyncio.Event()
+
+    async def serve(self, route):
+        url = route.request.url
+        if 'api/show/rehearsal-plan' in url and route.request.method == 'GET':
+            self.plan_requested.set()
+            await asyncio.sleep(self.plan_delay)
+        return await super().serve(route)
+
+
 class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.pw = await async_playwright().start()
@@ -231,6 +247,25 @@ class DirectorGuideDesktop(unittest.IsolatedAsyncioTestCase):
             # Clicking 切换资料 opens the existing docs view cleanly.
             await page.locator('#dgGraphicOpen').click()
             await expect(page.locator('#dgDocsView')).to_be_visible()
+        finally:
+            await self.close(show)
+
+    async def test_initial_load_waits_for_plan_instead_of_flashing_sample_page(self):
+        show = SlowPlanShow(owner='me', saved=True)
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            await asyncio.wait_for(show.plan_requested.wait(), 5)
+            # 节目单还没回来：保持中性等待层，不能先画出示例节目单或 PVW 封面。
+            await expect(page.locator('body')).to_have_attribute('data-guide', 'boot')
+            await expect(page.locator('#directorGuide')).to_be_hidden()
+            self.assertIn('正在同步会议状态', await page.evaluate(
+                "getComputedStyle(document.body, '::after').content"))
+            self.assertEqual(await page.locator('#guideRundown button[data-guide-cue]').count(), 0)
+            # 服务端节目单返回后直接进入最终页面，期间不出现示例节目单标题。
+            await expect(page.locator('body')).not_to_have_attribute('data-guide', 'boot')
+            await expect(page.locator('#guideTitle')).to_have_text('开场致辞')
+            await expect(page.locator('#directorGuide')).to_be_visible()
+            self.assertEqual(show.writes, [])
         finally:
             await self.close(show)
 

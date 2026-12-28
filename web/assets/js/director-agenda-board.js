@@ -28,6 +28,7 @@
       speaking:false, muted:false, ttsError:'', script:''};
     let timer = 0, destroyed = false, problem = '', readId = 0, unlockTimer = 0;
     let activePoll = null, queuedPoll = null;
+    let polledOnce = false;
     let autoChecked = null;
     const nodes = new Map();
     // A reload may cancel the response after the server has already spoken.
@@ -326,7 +327,7 @@
       text('notice', notice || (!busy && snap.live ? problem : ''));
 
       // The guided view follows the same identity-checked poll and transaction as the full desk.
-      opts.onPhase?.(!snap.ok?(snap.live?'uncertain':'unknown'):ended?'ended':snap.live?snap.state:'idle');
+      opts.onPhase?.(!snap.ok?(snap.live?'uncertain':'unknown'):ended?'ended':snap.live?snap.state:'idle', polledOnce);
       if(opts.inlineEditor)return;
       asideBtn.hidden=false;
       const collapsed = asideCollapsed();
@@ -383,6 +384,7 @@
         if (destroyed || request!==readId) return false;
         snap.ok = false;
       }
+      polledOnce = true;
       render();
       return snap.ok;
     }
