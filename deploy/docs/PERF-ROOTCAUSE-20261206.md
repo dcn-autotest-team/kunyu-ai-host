@@ -823,7 +823,7 @@ python3 scripts/optimization_gate.py --e2e --target-final-audio 3.2 --target-ope
 
 现网参数 8 场中 5 场超过 2.5 秒，可闻首帧中位数 2.641 秒，最慢 3.939 秒。仅预热本地重采样消除了约 0.7 秒的新进程首块开销，4 场对照仍有 3 场超过目标，且有断档。按本次发送和接收耗时，留给已预热链路的 TTS 首块预算约 1.6 秒。共享 8002 的首块等待和后续供给仍制约验收。正式判定沿用 [§8 门禁复核](../../tests/baseline/gates/PERF-20261206/GATE.md)。
 
-- 原始逐帧接收与逐块 TTS 时刻。[现网参数](../evidence/perf-20261206/live-opening-trace/current/aligned.json) · [新进程对照](../evidence/perf-20261206/live-opening-trace/cold-resampler/aligned.json) · [预热本地重采样](../evidence/perf-20261206/live-opening-trace/warmed-resampler/aligned.json) · [后台请求关联](../evidence/perf-20261206/live-opening-trace/backend-correlation.json)
+- 原始逐帧接收与逐块 TTS 时刻（证据归档在 150 部署机 `deploy/evidence/perf-20261206/`，不入库）：`live-opening-trace/current/aligned.json` · `live-opening-trace/cold-resampler/aligned.json` · `live-opening-trace/warmed-resampler/aligned.json` · `live-opening-trace/backend-correlation.json`
 - 使用隔离目录启动脚本 `serve <dir>`，依次执行 `receive <dir> --count 8` 和 `summarize <dir>`。新进程对照以 `serve <dir> --warm-resampler` 启动，保持 IC16 和 0.75 秒保留期。[采集脚本](../../tests/tools/perf_e2e_20261206/trace_live_opening.py)
 
 ## 13. 独立 TTS 预热并发对照（2026-12-06 13:30–13:55 UTC）
