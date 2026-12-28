@@ -525,7 +525,8 @@ class LiveSurface(unittest.TestCase):
             a = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
             p.wait_for_timeout(200)
             b = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
-            self.assertNotEqual(a, b, 'preview should animate at %d' % width)
+            # 2026-12-26 空闲 rAF 收口后，无播放/无语音能量的预览保持静止，不再空转呼吸动画。
+            self.assertEqual(a, b, 'idle preview should stay static at %d' % width)
             p.evaluate("KunyuRehearsalWings.theme({voice:'zh_xt_m_yunyang',theme:'male'})")
             p.wait_for_function("document.querySelector('#agendaProgrammeStage canvas').dataset.theme==='male'")
             male = p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()")
@@ -542,7 +543,8 @@ class LiveSurface(unittest.TestCase):
                              'reduced motion must hold one static frame at %d' % width)
             p.emulate_media(reduced_motion='no-preference')
             p.wait_for_timeout(250)
-            self.assertNotEqual(s1, p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()"))
+            self.assertNotEqual(s1, p.evaluate("document.querySelector('#agendaProgrammeStage canvas').toDataURL()"),
+                              'motion preference restored should resume animation')
             p.evaluate("KunyuRehearsalWings.show(false)")
         self.assertFalse(self.events)
     def _preview(self, path, theme='female', voice='zh_xt_f_doubao'):

@@ -356,7 +356,11 @@ async function talk(turn, {playbackMs = 1} = {}) {
       return {duration:length / rate, sampleRate:rate, numberOfChannels:channels,
         getChannelData() {return new Float32Array(length);}};
     }
-    decodeAudioData() {return Promise.resolve({duration:.5, sampleRate:16000, numberOfChannels:1});}
+    decodeAudioData() {
+      const samples = new Float32Array(8000);
+      return Promise.resolve({duration:.5, sampleRate:16000, numberOfChannels:1,
+        length:samples.length, getChannelData:() => samples});
+    }
   }
   const later = (fn, ms) => {const timer = setTimeout(fn, ms); timer.unref?.(); return timer;};
   Object.assign(win, {isSecureContext:true, AudioWorkletNode:FakeNode});
@@ -372,9 +376,18 @@ async function talk(turn, {playbackMs = 1} = {}) {
   entry.dispatchEvent(new Event('click'));
   await until(() => sockets.length > 0 && dialog.open);
   await flush(10);
-  const loud = new Float32Array(1024); loud.fill(.6);
-  worklets[0].port.onmessage({data:{samples:loud}});
-  for (let i = 0; i < 12; i++) worklets[0].port.onmessage({data:{samples:new Float32Array(1024)}});
+  // 与 web/assets/js/home-voice-input.js 的 paired 协议对齐：每帧带 AEC 参考与 at 时间戳；
+  // 用 300Hz 正弦而不是 DC：voiceLike 会拒绝直流/平滑哼声，80ms 起音需要两个 1024 帧。
+  const loud = new Float32Array(1024);
+  for (let i = 0; i < loud.length; i++) loud[i] = .6 * Math.sin(2 * Math.PI * 300 * i / 16000);
+  for (let f = 1; f <= 2; f++) {
+    worklets[0].port.onmessage({data:{samples:new Float32Array(loud),
+      output:new Float32Array(1024), at:1 + f * 0.064}});
+  }
+  for (let i = 0; i < 12; i++) {
+    worklets[0].port.onmessage({data:{samples:new Float32Array(1024),
+      output:new Float32Array(1024), at:1 + (i + 3) * 0.064}});
+  }
   await until(() => status.textContent.includes('正在识别'));
   sockets[0].onmessage?.({data:JSON.stringify({is_final:true, text:'测试问题？'})});
   return {entry, dialog, status, log, interrupt, tts, sockets,

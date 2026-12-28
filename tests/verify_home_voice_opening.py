@@ -109,10 +109,13 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
 
     async def test_proxy_changed_mime_cannot_turn_missing_done_into_success(self):
         await self.speak(frame('sentence', text='只收到一句。'), 'application/json')
-        self.assertEqual(await self.settled(), 'error')
+        # 已完整播出的句子允许安全交还麦克风，但必须明确提示回答中途断开，不能冒充成功。
+        self.assertEqual(await self.settled(), 'listen')
+        self.assertIn('回答中途断开', await self.page.locator('[role=status]').inner_text())
         self.assertEqual(self.synth, ['只收到一句。'])
         self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
-        self.assertTrue(await self.page.evaluate("tracks.every(t=>t.readyState==='ended')"))
+        # 已安全交还麦克风继续下一轮，而不是报错把轨道关掉。
+        self.assertTrue(await self.page.evaluate("tracks.length===1 && tracks[0].readyState==='live'"))
 
     async def test_decoded_wave_queues_on_same_clock_and_never_reports_unheard_words(self):
         await self.page.evaluate("""() => {

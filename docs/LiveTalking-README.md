@@ -2,7 +2,7 @@
     <img src="./assets/LiveTalking-logo.png" align="middle" width="600"/>
 </p>
 
-中文版 ｜ [English](./README-EN.md)
+中文版 ｜ [English](../README-EN.md)
 
 
 <p align="center">
@@ -125,7 +125,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 | 方式 | 说明 |
 |------|------|
 | 浏览器 | 打开 `http://serverip:8010/index.html`，点击"开始连接"播放数字人视频，在文本框输入文字提交即可 |
-| API 调用 | 参考 [API 文档](docs/api.md) 通过 HTTP 接口驱动 |
+| API 调用 | 参考 [API 文档](api.md) 通过 HTTP 接口驱动 |
 | 语音对话客户端 | 下载地址: <https://github.com/lipku/LiveChat/releases> |
 
 ### 2.4 Web 页面
@@ -180,7 +180,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 - **虚拟摄像头**: 输出为系统摄像头设备
 
 **插件系统**
-- 基于 [registry.py](registry.py) 的去中心化注册机制，开发者可自行扩展 TTS、Avatar、Output 模块
+- 基于 [registry.py](../registry.py) 的去中心化注册机制，开发者可自行扩展 TTS、Avatar、Output 模块
 
 ---
 
@@ -188,9 +188,9 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 
 | 文档 | 说明 |
 |------|------|
-| [docs/api.md](docs/api.md) | 通用业务 API — WebRTC、文本/音频驱动、录制、动作编排 |
-| [docs/avatar_api.md](docs/avatar_api.md) | Avatar 生成 API — 创建任务、查询进度、删除任务 |
-| [docs/admin_api.md](docs/admin_api.md) | Admin 管理 API — 全局配置、会话监控、强制停止 |
+| [docs/api.md](api.md) | 通用业务 API — WebRTC、文本/音频驱动、录制、动作编排 |
+| [docs/avatar_api.md](avatar_api.md) | Avatar 生成 API — 创建任务、查询进度、删除任务 |
+| [docs/admin_api.md](admin_api.md) | Admin 管理 API — 全局配置、会话监控、强制停止 |
 
 ---
 
