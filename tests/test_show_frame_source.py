@@ -135,14 +135,41 @@ class ShowFrameFallbackTest(unittest.IsolatedAsyncioTestCase):
     async def test_stage_frame_still_wins(self):
         raw = b"\xff\xd8\xff\xe0" + b"stage-jpeg" * 20
         import base64
+        stamp = int(time.time() * 1000)
         self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
-                              "w": 480, "h": 270, "ts": 1796550000123})
+                              "w": 480, "h": 270, "ts": stamp})
         self.source.observe(_frame())
         resp = await self.client.get("/api/show/frame")
         self.assertEqual(resp.status, 200)
         self.assertEqual(await resp.read(), raw)
-        self.assertEqual(resp.headers["X-Frame-Ts"], "1796550000123")
+        self.assertEqual(resp.headers["X-Frame-Ts"], str(stamp))
         self.assertNotIn("X-Frame-Source", resp.headers)
+
+    async def test_mirror_revalidates_jpeg_bytes_even_at_the_same_timestamp(self):
+        import base64
+        url = "/api/show/frame"
+        stamp = int(time.time() * 1000)
+
+        def push(raw):
+            self.assertTrue(self.state.set_frame({
+                "jpeg": base64.b64encode(raw).decode("ascii"), "ts": stamp, "w": 640, "h": 360,
+            }))
+
+        raw = b"\xff\xd8" + b"frame" * 64
+        push(raw)
+        first = await self.client.get(url)
+        self.assertEqual(await first.read(), raw)
+        params = {"since_hash": first.headers["X-Frame-Hash"]}
+        same = await self.client.get(url, params=params)
+        self.assertEqual(same.status, 204)
+        self.assertEqual(await same.read(), b"")
+        self.assertEqual(same.headers["X-Frame-Ts"], str(stamp))
+        push(raw + b"new")
+        changed = await self.client.get(url, params=params)
+        self.assertEqual(await changed.read(), raw + b"new")
+        self.assertNotEqual(changed.headers["X-Frame-Hash"], first.headers["X-Frame-Hash"])
+        legacy = await self.client.get("/api/show/frame")
+        self.assertEqual(await legacy.read(), raw + b"new")
 
     async def test_live_frame_fallback_advances_ts(self):
         self.assertTrue(self.source.observe(_frame(), now=0.0))

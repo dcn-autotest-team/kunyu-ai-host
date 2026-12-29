@@ -1535,7 +1535,7 @@ class ShowState:
             self._control_live_run = live
             return self._control_run
 
-    def snapshot(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
+    def snapshot(self, now_ms: Optional[int] = None, *, mirror: bool = False) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
         with self._lock:
             # 展示/下发用“连接态”：页面被浏览器遮挡/冻结时 JS 心跳会停，但
@@ -1548,17 +1548,41 @@ class ShowState:
                 age = round(max(0.0, (now - self._stage_last_seen_ms) / 1000.0), 2)
             stale = bool(connected and age is not None
                          and age > STAGE_STALE_SEC)
-            lease = self.active_lease(now)
-            # lease 字段保留最近一次租约（可能已过期），编导台据此显示“租约已过期”；
-            # 命令/续租只看 active_lease(now)，过期租约不能写。
-            lease_view = copy.deepcopy(self._lease) if self._lease else None
             run_stamp = self._control_run_stamp()
-            if lease_view is not None:
-                lease_view["control_run"] = run_stamp
             voice = str(self._display.get("voice") or "")
             theme = self._display.get("voice_theme") or cue_voice.voice_theme(voice)
             render = self._render_health()
             speech = self._speech_health()
+            if mirror:
+                # 与 director-mirror.js 的 projectionSig 对齐。字幕、心跳和上屏回执
+                # 可以在同一 revision 内变化，不能按 revision 跳过采样。
+                return {
+                    "revision": self._revision,
+                    # 每次心跳都会写 updated_at，镜像只关心 stale 等实际显示状态。
+                    "program": {k: copy.deepcopy(self._program.get(k))
+                                for k in ("scene", "data", "since")},
+                    "graphic": {"program": copy.deepcopy(self._graphic.get("program"))},
+                    "captions": {"visible": bool(self._captions["visible"]),
+                                 "mode": self._captions["mode"],
+                                 "current": copy.deepcopy(self._caption_current)},
+                    "voice": voice,
+                    "voice_theme": theme,
+                    "display": {"presenter": "a924-glide-b", **copy.deepcopy(self._display)},
+                    "avatar": {k: self._avatar.get(k) for k in ("speaking", "conn", "desired")},
+                    "meeting": {k: self._meeting.get(k) for k in ("running", "title", "instance_id")},
+                    "stage": {
+                        "online": online, "stale": stale,
+                        "bigscreen": self._stage_bigscreen if online and not stale else None,
+                        "applied_revision": self._stage_applied_revision,
+                        "viewport": {"visible": (self._stage_viewport or {}).get("visible")},
+                    },
+                    "render": {"degraded": render.get("degraded")},
+                    "speech": {"degraded": speech.get("degraded")},
+                }
+            # 编导台根据最近一次租约显示过期提示，写操作仍由 active_lease 判定。
+            lease_view = copy.deepcopy(self._lease) if self._lease else None
+            if lease_view is not None:
+                lease_view["control_run"] = run_stamp
             snapshot = {
                 "revision": self._revision,
                 "updated_at": self._updated_at,

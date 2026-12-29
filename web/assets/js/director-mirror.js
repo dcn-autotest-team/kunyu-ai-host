@@ -22,6 +22,7 @@
     let stateAbort = null;
     let stateGen = 0;
     let stateSig = '';
+    let stateTag = '';
     let liveState = null;
     let lastRender = null;
     let syncQueued = false;
@@ -262,7 +263,8 @@
             const token = controlToken();
             if (token) headers['X-Control-Token'] = token;
             // 只读 HTTP 快照：不注册观众位、不建媒体连接、不改变任何播控状态。
-            const response = await fetch('./api/show/state', {
+            if (stateTag && liveState) headers['If-None-Match'] = stateTag;
+            const response = await fetch('./api/show/state?view=mirror', {
                 cache: 'no-store', headers, credentials: 'same-origin', signal: controller?.signal,
             });
             if (!active || gen !== stateGen) return;
@@ -272,6 +274,7 @@
             const state = extractState(body && body.data);
             if (!state) return;
             liveState = state;
+            stateTag = response.headers.get('ETag') || '';
             const sig = projectionSig(state);
             if (sig !== stateSig) {
                 stateSig = sig;
