@@ -202,6 +202,37 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         return await resp.json()
 
     # ─── 基础 HTTP ─────────────────────────────────────────────────
+    async def test_mirror_revalidates_same_revision_without_history_or_preflight(self):
+        url = "/api/show/state?view=mirror"
+        now = 1800000000000
+        self.state.update_stage_hello({"viewport": {"visible": True}}, now_ms=now)
+        with patch.object(self.state, "_clock", return_value=now) as clock:
+            first = await self.client.get(url)
+            data = (await first.json())["data"]
+            self.assertNotIn("recent", data["captions"])
+            self.assertNotIn("preflight", data)
+            self.assertNotIn("lease", data)
+            self.assertTrue(data["stage"]["viewport"]["visible"])
+            headers = {"If-None-Match": first.headers["ETag"]}
+            clock.return_value += 1000
+            self.state.update_stage_status({"video": {"frames": 80}})
+            same = await self.client.get(url, headers=headers)
+            self.assertEqual(same.status, 304)
+            self.assertEqual(await same.read(), b"")
+            self.state.set_caption_live({"active": True, "text": "字幕"})
+            caption = await self.client.get(url, headers=headers)
+            shown = (await caption.json())["data"]
+            self.assertEqual(shown["revision"], data["revision"])
+            self.assertEqual(shown["captions"]["current"]["text"], "字幕")
+            self.state.set_caption_live({"active": False})
+            cleared = await self.client.get(url, headers={"If-None-Match": caption.headers["ETag"]})
+            self.assertIsNone((await cleared.json())["data"]["captions"]["current"])
+            clock.return_value += 13000
+            stale = await self.client.get(url, headers=headers)
+            self.assertTrue((await stale.json())["data"]["stage"]["stale"])
+            full = await self.client.get("/api/show/state", headers=headers)
+            self.assertIn("preflight", (await full.json())["data"])
+
     async def test_state_preflight_audit_frame_defaults(self):
         resp = await self.client.get("/api/show/state")
         self.assertEqual(resp.status, 200)
@@ -1584,16 +1615,21 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
             await client1.close()
 
         app2 = web.Application()
-        state2 = setup_show_routes(app2, state_path=str(state_path),
-                                   audit_path=str(audit_path))
+        state2 = ShowState(state_path=str(state_path), audit_path=str(audit_path))
+        # 磁盘恢复保留原状态。没有正在进行的会议时，启动清场另产生一个版本，
+        # 不应把上一场的问题或回滚栈带到新舞台。
+        restored = state2.snapshot()
+        self.assertEqual(restored["revision"], 5)
+        self.assertEqual(restored["program"]["scene"], "qa_card")
+        self.assertEqual(restored["program"]["data"]["question"], "重启前的问题")
+        setup_show_routes(app2, state=state2)
         server2 = TestServer(app2)
         client2 = TestClient(server2)
         await client2.start_server()
         try:
-            self.assertEqual(state2.snapshot()["revision"], 5)
-            self.assertEqual(state2.snapshot()["program"]["scene"], "qa_card")
-            self.assertEqual(state2.snapshot()["program"]["data"]["question"],
-                             "重启前的问题")
+            self.assertEqual(state2.snapshot()["revision"], 6)
+            self.assertEqual(state2.snapshot()["program"]["scene"], "avatar_live")
+            self.assertEqual(state2.snapshot()["program"]["prev"], [])
             self.assertTrue(state2.snapshot()["audio"]["muted"])
             self.assertFalse(state2.snapshot()["captions"]["visible"])
             self.assertEqual(state2.snapshot()["captions"]["mode"], "off")
@@ -1603,20 +1639,20 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
 
             stage = await self._stage(sessionid="sid-restarted", client=client2)
             hello_state = state2.snapshot()
-            self.assertEqual(hello_state["revision"], 5)
-            self.assertEqual(hello_state["program"]["scene"], "qa_card")
+            self.assertEqual(hello_state["revision"], 6)
+            self.assertEqual(hello_state["program"]["scene"], "avatar_live")
 
-            resp, body = await self._post("take", lease=lease, revision=5,
+            resp, body = await self._post("take", lease=lease, revision=6,
                                           client=client2)
             self.assertEqual(resp.status, 403)
             self.assertEqual(body["code"], "lease_required")
             lease2 = await self._acquire(client=client2)
-            resp, body = await self._post("rollback", lease=lease2, revision=5,
+            resp, body = await self._post("rollback", lease=lease2, revision=6,
                                            client=client2)
-            self.assertEqual(resp.status, 200, body)
-            self.assertEqual(body["data"]["revision"], 6)
-            self.assertEqual(body["data"]["state"]["program"]["scene"],
-                             "avatar_live")
+            self.assertEqual(resp.status, 400, body)
+            self.assertEqual(body["code"], "invalid")
+            self.assertEqual(state2.snapshot()["revision"], 6)
+            self.assertEqual(state2.snapshot()["program"]["scene"], "avatar_live")
         finally:
             await client2.close()
 

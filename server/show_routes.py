@@ -1460,8 +1460,26 @@ def _make_effect_executor(request: web.Request):
 
 
 # ─── HTTP handlers ──────────────────────────────────────────────────
+def _mirror_state_response(request, body: bytes) -> web.Response:
+    # Only a client holding the last successfully applied representation sends its tag.
+    # Heartbeats and subtitles can change independently of the show revision.
+    digest = hashlib.sha256(body).hexdigest()
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Kunyu-Server-Time-Ms": str(time.time_ns() // 1_000_000),
+        "ETag": f'"{digest}"',
+    }
+    if any(tag.value in (digest, "*") for tag in request.if_none_match or ()):
+        return web.Response(status=304, headers=headers)
+    return web.Response(body=body, content_type="application/json", headers=headers)
+
+
 async def show_state_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
+    if request.query.get("view") == "mirror":
+        payload = {"code": 0, "data": state.snapshot(mirror=True)}
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        return _mirror_state_response(request, body)
     return _no_store({"code": 0, "data": state.snapshot()})
 
 
