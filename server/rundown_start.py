@@ -38,6 +38,21 @@ MAX_SAFE = 2**53 - 1
 class Refused(Exception):
     """A definite refusal, before publication or speech."""
 
+    def __init__(self, reason, detail=""):
+        super().__init__(reason)
+        self.detail = detail
+
+
+def _first_cue_detail(cue):
+    """Classify why the first enabled cue is not an approved fixed opening."""
+    if cue["kind"] != "fixed":
+        return "not_fixed"
+    if cue.get("deck"):
+        return "has_deck"
+    if not cue["content"].strip():
+        return "empty_script"
+    return ""
+
 
 def identity(values):
     rid, version, digest = (values.get(k) for k in ("rundown_id", "plan_version", "plan_sha256"))
@@ -71,11 +86,11 @@ def read_plan(record, expected, *, fixed_opening=True):
         raise Refused("plan_changed") from exc
     active = [cue for cue in portable["cues"] if cue["minutes"] > 0]
     if not active:
-        raise Refused("first_cue")
-    approved = (active[0]["kind"] == "fixed" and not active[0].get("deck")
-                and bool(active[0]["content"].strip()))
+        raise Refused("first_cue", "no_active_cue")
+    first_detail = _first_cue_detail(active[0])
+    approved = not first_detail
     if fixed_opening and not approved:
-        raise Refused("first_cue")
+        raise Refused("first_cue", first_detail)
     agenda = [dict(id=c["id"], title=c["title"], minutes=c["minutes"], type=c["kind"],
                    owner=c["owner"], speaker=c["owner"], script=c["content"],
                    voice=c.get("voice", "")) for c in active]
@@ -414,7 +429,7 @@ def observe(app, owner, expected, plan, first, *, dispatch=False, receiver=None)
                 and view.get("scene") == "lower_third")
     if not leftover and (binding.get("rundown_id", expected["rundown_id"]) != expected["rundown_id"]
             or binding.get("cue_id", first) != first):
-        raise Refused("first_cue")
+        raise Refused("first_cue", "binding_mismatch")
     presenter = snap["display"]["presenter"]
     pair = plan.get("stage_host")
     opt = getattr(current, "opt", None)
@@ -517,7 +532,8 @@ def setup(app):
             raise Refused("meeting_changed")
         proof = observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver)
         if proof[-3] == "webrtc" and not approved:
-            raise Refused("first_cue")
+            first_raw = next(c for c in plan["cues"] if c["minutes"] > 0)
+            raise Refused("first_cue", _first_cue_detail(first_raw))
         prior = state._host_meeting_stamp()
         source = await check_voice(proof, agenda)
         if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver) != proof:
@@ -691,7 +707,8 @@ def setup(app):
             task.add_done_callback(running.discard)
             return await asyncio.shield(task)
         except Refused as exc:
-            return reply(supported=str(exc) != "unsupported", ready=False, reason=str(exc))
+            extra = {"detail": exc.detail} if exc.detail else {}
+            return reply(supported=str(exc) != "unsupported", ready=False, reason=str(exc), **extra)
         except (ValueError, RecursionError, PlanCorrupt):
             return denied("invalid", 400)
 

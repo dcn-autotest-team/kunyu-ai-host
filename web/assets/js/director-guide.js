@@ -307,7 +307,7 @@
     [document.body,$('guideNext')].includes(document.activeElement);
   document.addEventListener('focusin',()=>{if(openingFocus&&!focusAvailable())openingFocus=null;});
   let autoOpening=null,autoOpeningTimer=0;
-  let availability=null,loading=false,availabilityReason='',openGuard=null,opened=null,replacement=false,recovery='',localUntil=0;
+  let availability=null,loading=false,availabilityReason='',availabilityDetail='',openGuard=null,opened=null,replacement=false,recovery='',localUntil=0;
   let openingSettleTimer=0,openingSettleSince=0;
   let syncBusy=false,syncAt=0,syncTimer=0,syncingSince=0;
   let acquireBusy=false,acquireTimer=0,acquireFailures=0,acquireBlocked=false,acquireRetryAt=0;
@@ -1712,7 +1712,7 @@
           if(!availability){
             const why=({no_frame_source:'没有主持人画面，待机图不能开会。请恢复大屏连接。',
               stage_unready:'节目播放通道还没就绪。请检查大屏画面和声音。',
-              first_cue:'请核对第一项的内容和物料。',
+              first_cue:firstCueMessage(),
               voice_restricted:'本场音色不能用于正式主持，请在主持设置中更换。',
               voice_unverified:'开场服务还不能确认本场音色，请检查主持设置。',
               voice_service_unavailable:TTS_UNAVAILABLE_COPY,
@@ -1839,7 +1839,7 @@
           if(!availability){
             const why=({no_frame_source:'没有主持人画面，待机图不能开会。请恢复大屏连接。',
               stage_unready:'节目播放通道还没就绪。请检查大屏画面和声音。',
-              first_cue:'请核对第一项的内容和物料。',
+              first_cue:firstCueMessage(),
               voice_restricted:'本场音色不能用于正式主持，请在主持设置中更换。',
               voice_unverified:'开场服务还不能确认本场音色，请检查主持设置。',
               voice_service_unavailable:TTS_UNAVAILABLE_COPY,
@@ -1914,9 +1914,25 @@
     return {rundown_id:rundownId,plan_sha256:hash,lease_id:st.leaseId,expected_revision:s.revision,actor};
   }
   function same(a,b){return !!a&&!!b&&Object.keys(a).every(k=>a[k]===b[k]);}
+  function firstCueMessage(){
+    const map={
+      empty_script:'第一项台词为空，请先填写开场台词后再开始。',
+      not_fixed:'请先将第一项设为「固定开场」类型。',
+      has_deck:'请先移除第一项挂的资料/PPT，再开始会议。',
+      no_active_cue:'没有启用的环节（时长全为 0），请先设置第一项时长。',
+      binding_mismatch:'请先核对当前播出画面与本场第一项是否一致。'
+    };
+    if(map[availabilityDetail])return map[availabilityDetail];
+    const first=playable()[0];
+    if(!first)return map.no_active_cue;
+    if(first.kind!=='fixed')return map.not_fixed;
+    if(first.deck)return map.has_deck;
+    if(!String(first.content||'').trim())return map.empty_script;
+    return '请核对第一项的内容和物料。';
+  }
   function resetOpeningProbe(){
     clearTimeout(autoOpeningTimer);autoOpeningTimer=0;autoOpening=null;
-    availability=null;availabilityReason='';openingCheckIssue='';
+    availability=null;availabilityReason='';availabilityDetail='';openingCheckIssue='';
   }
   async function capability(attempt=null){
     const expected=proof(authority(),KunyuRehearsal.state||{});
@@ -1926,7 +1942,7 @@
       same(expected,proof(authority(),KunyuRehearsal.state||{}));
     if(!expected||!current()||loading)return;
     loading=true;
-    availability=null;availabilityReason='';
+    availability=null;availabilityReason='';availabilityDetail='';
     const token=window.KunyuControlToken?.get()||'';
     const headers=token?{'X-Control-Token':token}:{};
     const get=async (url,auth=headers)=>{
@@ -1962,6 +1978,7 @@
         'X-Show-Actor':encodeURIComponent(expected.actor),...(receiver?{'X-Show-Opening-Receiver':receiver}:{})}))?.data;
       if(!current()||!sameProof())return;
       availabilityReason=data?.reason||'';
+      availabilityDetail=data?.detail||'';
       if(receiver&&data?.ready===true&&(data.opening_receiver!==receiver||data.reason==='lowband_stage_ok')){availabilityReason='stage_unready';return;}
       if(data?.supported===true&&data.ready===true&&data.expected_revision===expected.expected_revision&&typeof data.start_token==='string'&&data.start_token&&
         Array.isArray(data.capture)&&data.capture.includes('none'))
@@ -1979,7 +1996,7 @@
     if(!same(expected,autoOpening?.proof)||autoOpening.screen!==mounted){
       clearTimeout(autoOpeningTimer);autoOpeningTimer=0;
       autoOpening={proof:expected,screen:mounted,tries:0,retryAt:0};
-      availabilityReason='';openingCheckIssue='';
+      availabilityReason='';availabilityDetail='';openingCheckIssue='';
     }
     const auto=autoOpening;
     if(loading)return true;
@@ -2266,7 +2283,7 @@
     if(!expected)return ['check','核对开场准备','正在核对节目单和播出画面。'];
     if(!same(expected,availability)){
       if(openingProbe(expected))return ['wait','正在核对开场…','只核对节目单、画面和开会服务，不会开会。'];
-      if(availabilityReason==='first_cue')return ['edit','编辑第一项','第一项需要是固定开场并填写台词。'];
+      if(availabilityReason==='first_cue')return ['edit','编辑第一项',firstCueMessage()];
       if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色，请稍后重试。'];
       if(availabilityReason==='voice_service_unavailable')return ['availability','重试核对开场',TTS_UNAVAILABLE_COPY];
       if(availabilityReason==='voice_restricted')return ['blocked','开始会议','当前音色不能用于正式会议，请在「更多操作」打开完整编导台更换。'];
@@ -3388,7 +3405,7 @@
   async function checkOpeningService(){
     if(busy||loading)return;
     const attempt={part:'state',slow:false,abort:new AbortController(),until:performance.now()+OPENING_CHECK_LIMIT};
-    openingCheck=attempt;openingCheckIssue='';availability=null;availabilityReason='';
+    openingCheck=attempt;openingCheckIssue='';availability=null;availabilityReason='';availabilityDetail='';
     busy=true;pending='';sync();
     const timedOut='本次检查未及时收到回应。可重试，不会启动会议。';
     const fail='未能确认开会服务。请检查连接后重试。';

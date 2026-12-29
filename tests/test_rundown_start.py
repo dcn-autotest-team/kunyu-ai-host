@@ -244,8 +244,10 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
     async def test_bad_first_cue_is_not_silently_replaced(self):
         self.plan["cues"][1]["kind"] = "human"
         await self.save(1)
-        self.assertEqual((await self.check(params=dict(self.params, plan_version="2",
-            plan_sha256=digest(self.plan))))["reason"], "first_cue")
+        d = await self.check(params=dict(self.params, plan_version="2",
+            plan_sha256=digest(self.plan)))
+        self.assertEqual(d["reason"], "first_cue")
+        self.assertEqual(d["detail"], "not_fixed")
         self.assert_idle()
 
     async def test_stale_or_missing_output_proof(self):
@@ -396,6 +398,26 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
             plan_sha256=digest(self.plan)))
         self.assertFalse(d["ready"])
         self.assertEqual(d["reason"], "first_cue")
+        self.assertEqual(d["detail"], "empty_script")
+        self.assert_idle()
+
+    async def test_first_cue_detail_distinguishes_deck_and_no_active_cue(self):
+        self.plan["cues"][1]["deck"] = {"id": "a" * 32, "title": "slides", "pages": 3, "startPage": 1}
+        await self.save(1)
+        d = await self.check(params=dict(self.params, plan_version="2",
+            plan_sha256=digest(self.plan)))
+        self.assertFalse(d["ready"])
+        self.assertEqual(d["reason"], "first_cue")
+        self.assertEqual(d["detail"], "has_deck")
+        self.plan["cues"][1].pop("deck", None)
+        for cue in self.plan["cues"]:
+            cue["minutes"] = 0
+        await self.save(2)
+        d = await self.check(params=dict(self.params, plan_version="3",
+            plan_sha256=digest(self.plan)))
+        self.assertFalse(d["ready"])
+        self.assertEqual(d["reason"], "first_cue")
+        self.assertEqual(d["detail"], "no_active_cue")
         self.assert_idle()
 
     async def test_lowband_capability_reports_audio_without_gating(self):
