@@ -76,11 +76,11 @@
         '<div class="dg-script-wrap"><p id="guideScript" tabindex="0"></p><div id="guideScriptFade" class="dg-script-fade" aria-hidden="true" hidden><span>继续向下滑动查看全文</span></div></div><div class="dg-next-preview" id="dgNextPreview" hidden><div class="dg-next-preview-head"><span class="dg-next-kicker">下一项预告</span><span class="dg-next-dur tabular" id="dgNextPreviewDur"></span></div><div class="dg-next-preview-title" id="dgNextPreviewTitle"></div><p class="dg-next-preview-line" id="dgNextPreviewLine"></p><div class="dg-next-preview-foot"><span class="dg-next-preview-state" id="dgNextPreviewState"></span><button type="button" id="dgNextPreviewBtn" class="dg-dock-btn dg-next-preview-btn" hidden>切到下一项 →</button></div></div><p id="guideCaption" hidden></p></div></div>'+
         '<div class="dg-props" id="dgProps" role="group" aria-label="导播控制坞">'+
           '<div class="dg-dock-outputs">'+
-            '<button type="button" class="dg-prop is-on" data-dg-output="舞台声音" aria-pressed="true" title="开关观众大屏声音"><span class="dg-prop-dot"></span><span>舞台声音</span></button>'+
-            '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true" title="切换正常出画或黑屏安全垫片（不关闭大屏页面）"><span class="dg-prop-dot"></span><span>正常出画</span></button>'+
-            '<button type="button" class="dg-prop" data-dg-output="录制" aria-pressed="false" title="开关本地录制"><span class="dg-prop-dot"></span><span>录制</span></button>'+
+            '<button type="button" class="dg-prop is-on" data-dg-output="舞台声音" aria-pressed="true" title="开关观众大屏声音"><svg class="dg-prop-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span>声音</span></button>'+
+            '<button type="button" class="dg-prop is-on" data-dg-output="舞台大屏" aria-pressed="true" title="切换正常出画或黑屏安全垫片（不关闭大屏页面）"><svg class="dg-prop-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span>大屏</span></button>'+
+            '<button type="button" class="dg-prop" data-dg-output="录制" aria-pressed="false" title="开关本地录制"><svg class="dg-prop-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span>录制</span></button>'+
             '<span class="dg-props-sep" aria-hidden="true"></span>'+
-            '<span class="dg-props-label">字幕</span>'+
+            '<span class="dg-props-label" id="dgCaptionLabel"><svg class="dg-prop-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span>字幕</span></span>'+
             '<div class="seg dg-scope-seg" id="dgSubScope" role="group" aria-label="字幕显示范围">'+
               '<button type="button" class="seg-btn active" data-dg-scope="all">全部</button>'+
               '<button type="button" class="seg-btn" data-dg-scope="host_only">仅主持</button>'+
@@ -109,7 +109,7 @@
           '<div class="dg-listen"><button type="button" id="guideAudio">试听样音</button><span role="status" id="guideAudioState"></span></div>'+
           '<div class="dg-detail-actions"><button type="button" id="guideRemote" hidden>另开投屏窗口</button><button type="button" id="guideBack">预览上一项</button>'+
           '<button type="button" id="guideRehearse">返回编辑</button><button type="button" id="guideEdit">编辑节目单</button><button type="button" id="guideRetrySync" hidden>重试同步</button><button type="button" id="guideReviewSync" hidden>核对新版本</button>'+
-          '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools"><button type="button" id="guideAdvanced"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
+          '<button type="button" id="guideFinish">准备开会</button><span id="guideModeTools" hidden><button type="button" id="guideAdvanced" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg><span id="guideAdvancedText">打开完整编导台</span></button></span></div>'+
        '</details></div></div></div>'+
         '<section class="dg-page" id="dgDocsView" hidden aria-label="资料和文档">'+
           '<div class="dg-page-head"><div class="doc-kicker-row"><span class="doc-kicker">文档管理 · 上传 / 查看 / 编辑 / 删除</span></div><h1 class="doc-title">资料和文档</h1><p class="doc-meta">统一管理演示文稿，无需关联节目单；上传后点击即可在右侧查看。</p></div>'+
@@ -124,6 +124,7 @@
           '</div>'+
           '<div class="diag-grid"><div class="diag-side">'+
             '<div><div class="sub-head"><span>服务链路</span><span class="tabular" id="dgSvcMeta">—</span></div><div class="svc-list" id="dgSvcList"></div></div>'+
+            '<div><div class="sub-head"><span>观看链路</span><span class="tabular" id="dgVideoMeta">—</span></div><div class="svc-list" id="dgVideoList"></div></div>'+
           '</div><div class="npu-matrix-wrap"><div class="sub-head"><span id="dgNpuTitle">NPU 算力</span><span id="dgNpuMeta"></span></div><div class="npu-grid" id="dgNpuGrid"></div><div class="npu-detail" id="dgNpuDetail">等待设备读数…</div></div></div>'+
           '<h3 class="diag-section-title">本机编导状态</h3>'+
           '<div class="kpis" id="dgLocalKpis">'+
@@ -2185,7 +2186,7 @@
       }
       return null;
     }
-    if(needsPreparedFace())return ['blocked',mode==='ready'?'开始会议':'继续','本场主持人画面尚未确认，请在「更多操作」打开完整编导台确认。'];
+    if(needsPreparedFace())return ['blocked',mode==='ready'?'开始会议':'继续','本场主持人画面尚未确认，请先连接或恢复直播大屏画面。'];
     if(entry.prepare)return ['rbConnect','连接主持人画面',mounted?'本页已就绪，连接后可见主持人。':'大屏已打开，还需连接主持人画面。'];
     if(entry.reconnect)return ['rbReconnect','重新连接画面','没有收到画面，请重连后再继续。'];
     if(directorSurfaceHint(s)||!validScreen(s)||!directorFrameFresh(s))return ['check',mounted?'核对本机画面':'刷新大屏状态','还没确认出画。'];
@@ -2272,7 +2273,7 @@
     if(separateOutput&&!mounted&&st.connected&&!st.lastError&&!st.continuityPending&&st.writable&&st.leaseId&&phase==='idle'&&
         !s.meeting?.running&&!endingMeeting&&!meetingWorkspaceKey&&!rehearsalSafe()&&s.audio?.muted===false&&
         s.program?.scene!=='blackout'&&window.KunyuDirectorMeetingReturn?.initialSettled!==false){
-      if(needsPreparedFace())return ['blocked','开始会议','本场主持人画面尚未确认，请在「更多操作」打开完整编导台确认。'];
+      if(needsPreparedFace())return ['blocked','开始会议','本场主持人画面尚未确认，请先连接或恢复直播大屏画面。'];
       return ['audienceStart','开始会议',s.stage?.mode==='lowband'?'大屏正在用低带宽预览，画面会比现场慢一点。':''];
     }
     if(separateOutput&&mounted&&st.writable&&!rehearsalSafe()&&phase==='idle'&&!s.meeting?.running)
@@ -2286,8 +2287,8 @@
       if(availabilityReason==='first_cue')return ['edit','编辑第一项',firstCueMessage()];
       if(availabilityReason==='voice_unverified')return ['availability','重查音色库','暂时查不到音色，请稍后重试。'];
       if(availabilityReason==='voice_service_unavailable')return ['availability','重试核对开场',TTS_UNAVAILABLE_COPY];
-      if(availabilityReason==='voice_restricted')return ['blocked','开始会议','当前音色不能用于正式会议，请在「更多操作」打开完整编导台更换。'];
-      if(availabilityReason==='host_changed')return ['blocked','开始会议','播出的主持人形象或音色与本场设置不一致，请在「更多操作」打开完整编导台核对。'];
+      if(availabilityReason==='voice_restricted')return ['blocked','开始会议','当前音色不能用于正式会议，请在「节目设置」中更换主持音色。'];
+      if(availabilityReason==='host_changed')return ['blocked','开始会议','播出的主持人形象或音色与本场设置不一致，请核对「节目设置」。'];
       if(availabilityReason==='plan_changed')return ['edit','核对本场节目单','未确认本机稿已同步，暂不能开会。'];
       if(openingCheckIssue)return ['availability','重试核对开场',openingCheckIssue];
       if(availabilityReason==='stage_unready')
@@ -2907,8 +2908,6 @@
       active==='availability'&&loading||!!(forwarded&&(forwarded.disabled||forwarded.hidden));
     for(const id of ['guideEdit','guideCueEdit','guideBack','guideRehearse','guideFinish','guideAdvanced'])
       $(id).disabled=busy||blockedControls;
-    const navFullDesk=$('dgFullDeskBtn');
-    if(navFullDesk)navFullDesk.disabled=$('guideAdvanced').disabled;
     dgRenderProps();
     if(dgView==='diag')dgRenderLocalStatus();
     if(openingFocus){
@@ -4197,6 +4196,31 @@
     if(svcMeta){
       svcMeta.textContent=links.length?[up?`${up} 在线`:'',rest?`${rest} 待命`:'',down?`${down} 未连`:''].filter(Boolean).join(' · '):(error?'不可用':'—');
     }
+    const videoEl=$('dgVideoList'),videoMeta=$('dgVideoMeta');
+    if(videoEl){
+      const rtc=data?.webrtc,client=rtc?.client;
+      const fresh=client&&(client.age_sec==null||client.age_sec<=20)?client:null;
+      const peer=rtc?.peers?.[0]?.video;
+      const num=(v,unit)=>Number.isFinite(v)?`${Math.round(v*10)/10}${unit}`:'—';
+      videoEl.replaceChildren();
+      if(fresh||peer){
+        const items=[
+          ['接收帧率',num(fresh?.video?.fps??peer?.fps,' fps')],
+          ['视频码率',num(fresh?.video_kbps??peer?.kbps,' kbps')],
+          ['往返延迟',num(fresh?.rtt_ms,' ms')],
+          ['网络抖动',num(fresh?.video?.jitter_ms,' ms')],
+        ];
+        items.forEach(([label,val])=>{
+          const row=dgEl('div','svc-row');
+          row.append(dgEl('span','svc-name',label),dgEl('span','svc-status tabular',val));
+          videoEl.append(row);
+        });
+        if(videoMeta)videoMeta.textContent='已连接';
+      }else{
+        videoEl.append(dgEl('div','svc-row dg-video-empty',error?'监控数据不可用':'等待观看端连接'));
+        if(videoMeta)videoMeta.textContent=error?'不可用':'待连接';
+      }
+    }
     const npu=server.npu;dgRenderNpu(npu);
     const cards=Array.isArray(npu?.cards)?npu.cards:[];
     const diagMeta=$('dgDiagMeta');
@@ -4225,6 +4249,8 @@
     });
     const mode=s.captions?.mode||'all';
     const unsafe=typeof rehearsalSafe==='function'&&rehearsalSafe();
+    const capLabel=$('dgCaptionLabel');
+    if(capLabel){capLabel.classList.toggle('is-on',!!s.captions?.visible&&mode!=='off');}
     const scope=$('dgSubScope');
     if(scope){
       scope.querySelectorAll('[data-dg-scope]').forEach(b=>{
@@ -4598,7 +4624,6 @@
       else if(nav==='docs'||nav==='diag'||nav==='logs'||nav==='preflight')dgSetView(nav);
     });
   });
-  $('dgFullDeskBtn')?.addEventListener('click',()=>{if(!$('dgFullDeskBtn').disabled){dgSetView('stage');$('guideAdvanced')?.click();}});
   desk.querySelectorAll('[data-dg-output]').forEach(btn=>{
     btn.addEventListener('click',()=>{
       if(btn.disabled)return;

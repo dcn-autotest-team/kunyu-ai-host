@@ -3228,6 +3228,49 @@ body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome > div > sma
   }
 }
 
+/* ==========================================================================
+   2026-12-29 迁入旧完整编导台 4 个输出图标 + 观看链路 + 隐藏旧版入口
+   ========================================================================== */
+body[data-guide] #directorGuide #guideModeTools,
+body[data-guide] #directorGuide #guideAdvanced{
+  display:none!important;
+}
+body[data-guide] #directorGuide .dg-prop-ico{
+  width:15px;height:15px;flex:none;
+  fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+  transition:stroke .16s ease,opacity .16s ease;
+}
+body[data-guide] #directorGuide .dg-prop-ico .off-mark{stroke-width:2.1}
+body[data-guide] #directorGuide .dg-prop.is-on .dg-prop-ico .off-mark,
+body[data-guide] #directorGuide .dg-props-label.is-on .dg-prop-ico .off-mark{
+  display:none;
+}
+body[data-guide] #directorGuide .dg-prop.is-on:not(.is-rec) .dg-prop-ico,
+body[data-guide] #directorGuide .dg-props-label.is-on .dg-prop-ico{
+  stroke:#1E8E4E;
+}
+html[data-theme="dark"] body[data-guide] #directorGuide .dg-prop.is-on:not(.is-rec) .dg-prop-ico,
+html[data-theme="dark"] body[data-guide] #directorGuide .dg-props-label.is-on .dg-prop-ico{
+  stroke:#4ADE80;
+}
+body[data-guide] #directorGuide .dg-props-label{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:12px;font-weight:550;color:var(--dg-ink-muted);
+}
+body[data-guide] #directorGuide .dg-props-label.is-on{
+  color:var(--dg-ink-primary);
+}
+body[data-guide] #directorGuide .dg-prop{
+  display:inline-flex;align-items:center;gap:6px;
+}
+body[data-guide] #directorGuide .dg-prop.is-on.is-rec .dg-prop-ico{
+  stroke:#FFFFFF;
+}
+body[data-guide] #directorGuide .dg-video-empty{
+  color:var(--dg-ink-muted);font-size:12.5px;
+}
+
 /* 首屏同步门：在节目单/播控状态/会议阶段就绪前只显示中性等待层，
    避免先画出示例节目单或 PVW 待机封面再跳到最终页面。 */
 body[data-guide="boot"] #directorGuide{display:none!important}
