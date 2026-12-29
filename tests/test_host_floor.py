@@ -2,7 +2,7 @@
 import time
 import unittest
 
-from host.brain import MeetingHost
+from host.brain import MeetingHost, SPEECH_END_GRACE_SECONDS
 
 
 class HostFloorTest(unittest.TestCase):
@@ -41,6 +41,31 @@ class HostFloorTest(unittest.TestCase):
         self.host.on_final("以上是我的汇报。")
         self.assertEqual([k for k, _ in self.host.spoken], ["prompt"])
         self.assertNotIn("yield", [x.get("kind") for x in self.host.host_log])
+
+    def test_late_final_just_after_speech_still_yields(self):
+        # 播报刚结束（_speaking=False）但 ASR final 晚到：仍算对上一句的插话。
+        self.host._speaking = False
+        self.host._speaking_ended_at = time.time() - 0.7
+        self.host.on_final("我补充一个风险。")
+        self.assertIn("yield", [x.get("kind") for x in self.host.host_log])
+
+    def test_late_final_after_grace_does_not_yield(self):
+        self.host._speaking = False
+        self.host._speaking_ended_at = time.time() - SPEECH_END_GRACE_SECONDS - 1.0
+        self.host.on_final("我补充一个风险。")
+        self.assertNotIn("yield", [x.get("kind") for x in self.host.host_log])
+
+    def test_stop_command_just_after_speech_still_interrupts(self):
+        self.host._speaking = False
+        self.host._speaking_ended_at = time.time() - 0.6
+        self.host.on_final("停一下，我先说个事。")
+        self.assertIn("interrupt", [x.get("kind") for x in self.host.host_log])
+
+    def test_stop_command_after_grace_does_not_interrupt(self):
+        self.host._speaking = False
+        self.host._speaking_ended_at = time.time() - SPEECH_END_GRACE_SECONDS - 1.0
+        self.host.on_final("停一下，我先说个事。")
+        self.assertNotIn("interrupt", [x.get("kind") for x in self.host.host_log])
 
     def test_interrupt_releases_wait_without_empty_poll(self):
         self.host._speech_stop.set()

@@ -364,6 +364,9 @@ SETTLE_SECONDS = _PHASE1A["SETTLE_SECONDS"]          # 首次轮询前先等 TTS
 POLL_INTERVAL_SECONDS = _PHASE1A["POLL_INTERVAL_SECONDS"]
 END_CONFIRM_POLLS = _PHASE1A["END_CONFIRM_POLLS"]     # 连续几次 false 才算播完（抗 TTS 欠载空档）
 NO_START_GIVE_UP_SECONDS = 4.0
+# ASR final 常在播报收尾后才到（固定回放里只晚 0.6–0.7s，会随 TTS 时长抖动
+# 让 yield/interrupt 消失）。播报自然结束后保留一小段宽限，仍按“刚刚还在说”处理。
+SPEECH_END_GRACE_SECONDS = 2.0
 FLOOR_PRIORITIES = {
     "closing": 0,
     "advance": 0,
@@ -612,6 +615,7 @@ class MeetingHost:
         self.floor = FloorState() if FloorState else None
         self._speaking = False
         self._speaking_until = 0.0
+        self._speaking_ended_at = 0.0
         # Set when the current line is preempted (interrupt/yield). _wait_speaking_done
         # waits on it, so an interrupt before the first /is_speaking poll cannot
         # leave the say-worker blocked for the full 10s empty-poll window.
@@ -982,6 +986,7 @@ class MeetingHost:
             self.partial = ""
             self._speaking = False
             self._speaking_until = 0.0
+            self._speaking_ended_at = 0.0
             self._closing = False
             self._muted = bool(data.get("muted"))
             self._standby = bool(data.get("standby"))
@@ -1052,6 +1057,12 @@ class MeetingHost:
             self.partial = ""
             self.last_voice_at = now
             was_speaking = self._speaking
+            speaking_ended_at = self._speaking_ended_at
+            recently_speaking = (
+                not was_speaking
+                and speaking_ended_at > 0
+                and now - speaking_ended_at <= SPEECH_END_GRACE_SECONDS
+            )
             agenda_index = self.current
             agenda_item = (dict(self.agenda[self.current])
                            if 0 <= self.current < len(self.agenda) else {})
@@ -1102,7 +1113,7 @@ class MeetingHost:
             self.advance(reason="user")
             return
         if parts and STOP_COMMAND.fullmatch(parts[0]):
-            if was_speaking or address:
+            if was_speaking or address or recently_speaking:
                 self.interrupt()
             return
         if HANDOFF.fullmatch(last) and self.state == "discussing" and self.prompt_count < 2:
@@ -1119,9 +1130,10 @@ class MeetingHost:
             return
         if self.floor_v2 and self.floor:
             # 附和不动作；只有播报/暂停中的实质句才让出话权（floor 内部幂等）。
-            if self.floor.on_final(text, event_id=(turn[0], text)):
+            if (self.floor.on_final(text, event_id=(turn[0], text))
+                    or (recently_speaking and self.floor.is_substantive(text))):
                 self._yield_floor(text)
-        elif was_speaking and self._is_substantive(text):
+        elif (was_speaking or recently_speaking) and self._is_substantive(text):
             self._yield_floor(text)
         if request and ("时间" in request or "分钟" in request or "多久" in request) and any(
             word in request for word in ("还剩", "剩多少", "几分钟", "多久", "多长时间", "时间够", "时间到")
@@ -1210,6 +1222,7 @@ class MeetingHost:
         with self._lock:
             self._speaking = False
             self._speaking_until = 0.0
+            self._speaking_ended_at = 0.0
             self.host_log.append({
                 "t": round(now, 1),
                 "kind": "yield",
@@ -1435,6 +1448,7 @@ class MeetingHost:
                         self.last_citations = citations
                     self._speaking = True
                     self._speaking_until = now + 60
+                    self._speaking_ended_at = 0.0
                     if self.floor_v2 and self.floor:
                         self._floor_owner = (generation, kind, sid)
                         self._floor_cue_dispatch = cue_dispatch
@@ -1458,8 +1472,11 @@ class MeetingHost:
                     self._floor_owner = None
                     self._floor_cue_dispatch = None
                     self._floor_voice = ""
+                    was_speaking = self._speaking
                     self._speaking = False
                     self._speaking_until = 0.0
+                    if was_speaking:
+                        self._speaking_ended_at = time.time()
                 self._say_queue.task_done()
                 # Do not retain a completed take's transient stage/session references at idle.
                 entry = cue_dispatch = None
@@ -1574,6 +1591,7 @@ class MeetingHost:
             with self._lock:
                 self._speaking = False
                 self._speaking_until = 0.0
+                self._speaking_ended_at = 0.0
                 self._turn_id += 1
                 self.last_voice_at = time.time()
                 # 操作员的“打断”同时作废还没播出的答疑（#244）。
@@ -1617,6 +1635,7 @@ class MeetingHost:
         with self._lock:
             self._speaking = False
             self._speaking_until = 0.0
+            self._speaking_ended_at = 0.0
             self.host_log.append({"t": round(time.time(), 1), "kind": kind,
                                   "text": f"（已停止播报，清掉 {drained} 条排队发言）"})
         self.snapshot_state_soon()
