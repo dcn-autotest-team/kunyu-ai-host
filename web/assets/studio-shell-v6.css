@@ -2695,6 +2695,539 @@ body[data-guide] #directorGuide #dgDocsMount .doc-hub > .deck-add.is-dragover{
   background:var(--dg-red-soft)!important;
 }
 
+/* ==========================================================================
+   2026-12-29 资料和文档 · 极简磨砂 / 商业级双栏文档库重设计
+   遵循 OpenViking 四层准则（无冗余微文案、弱化卡片堆叠、单一主操作、左对齐）
+   与项目极简磨砂审美（品牌红仅作 5px 状态点与 16×2px 短线、数字等宽）。
+   ========================================================================== */
+
+/* 1. 页头：收敛冗余眉题与说明文案，留白清晰 + 品牌红 16×2px 标识线 */
+body[data-guide] #directorGuide #dgDocsView .dg-page-head{
+  margin:0 0 22px!important;
+  padding:0!important;
+}
+body[data-guide] #directorGuide #dgDocsView .doc-kicker-row,
+body[data-guide] #directorGuide #dgDocsView .doc-meta{
+  display:none!important;
+}
+body[data-guide] #directorGuide #dgDocsView .doc-title{
+  position:relative;
+  display:inline-block;
+  margin:0!important;
+  padding-bottom:10px;
+  font-size:28px!important;
+  font-weight:700!important;
+  line-height:1.2!important;
+  letter-spacing:-.03em!important;
+  color:var(--dg-ink-primary)!important;
+}
+body[data-guide] #directorGuide #dgDocsView .doc-title::after{
+  content:"";
+  position:absolute;left:0;bottom:0;
+  width:16px;height:2px;border-radius:1px;
+  background:var(--dg-red);
+}
+
+/* 2. 双栏工作区：左侧文档清单表，右侧常驻文稿预览检验器 */
+body[data-guide] #directorGuide #dgDocsView .dg-docs-mount{
+  display:grid!important;
+  grid-template-columns:minmax(0,1.42fr) minmax(320px,1fr)!important;
+  gap:32px!important;
+  align-items:start!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub{
+  display:flex!important;
+  flex-direction:column!important;
+  gap:12px!important;
+  padding:0!important;
+  border:0!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .doc-summary{
+  order:-3;
+  margin:0!important;
+  padding:0 2px!important;
+  border:0!important;
+  background:transparent!important;
+  font-family:var(--dg-sans)!important;
+  font-size:12.5px!important;
+  font-weight:500!important;
+  color:var(--dg-ink-muted)!important;
+  font-variant-numeric:tabular-nums;
+}
+
+/* 3. 工具栏：检索与上传分离为同一条清晰水平工具条，去除笨重虚线大盒 */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add{
+  order:-2;
+  display:grid!important;
+  grid-template-columns:minmax(0,1.6fr) minmax(118px,.82fr) auto!important;
+  align-items:center!important;
+  gap:8px 10px!important;
+  margin:0!important;
+  padding:0!important;
+  border:1px dashed transparent!important;
+  border-radius:12px!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  transition:border-color .16s ease,background-color .16s ease,padding .16s ease;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add.is-dragover{
+  padding:12px!important;
+  border-color:var(--dg-red)!important;
+  background:var(--dg-red-soft)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-filter{
+  grid-column:1!important;
+  grid-row:1!important;
+  height:38px!important;
+  min-height:38px!important;
+  width:100%!important;
+  padding:0 12px 0 34px!important;
+  font-size:13px!important;
+  border-radius:10px!important;
+  border:1px solid var(--dg-line-default)!important;
+  background:var(--dg-sidebar) url("icon-search.svg") no-repeat 11px center / 15px 15px!important;
+  color:var(--dg-ink-primary)!important;
+  transition:border-color .14s ease,background-color .14s ease,box-shadow .14s ease;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-filter:focus{
+  border-color:var(--dg-line-strong)!important;
+  background-color:var(--dg-raised)!important;
+  box-shadow:0 0 0 3px rgba(34,33,30,.07)!important;
+}
+html[data-theme="dark"] body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-filter:focus{
+  box-shadow:0 0 0 3px rgba(243,242,238,.09)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add input:not([type="search"]):not([type="file"]){
+  grid-column:2!important;
+  grid-row:1!important;
+  height:38px!important;
+  min-height:38px!important;
+  padding:0 12px!important;
+  font-size:13px!important;
+  border-radius:10px!important;
+  border:1px solid var(--dg-line-default)!important;
+  background:var(--dg-sidebar)!important;
+  color:var(--dg-ink-primary)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-upload-btn{
+  grid-column:3!important;
+  grid-row:1!important;
+  height:38px!important;
+  min-height:38px!important;
+  min-width:0!important;
+  padding:0 18px!important;
+  border-radius:10px!important;
+  font-size:13px!important;
+  font-weight:600!important;
+  white-space:nowrap;
+  background:var(--dg-go)!important;
+  color:var(--dg-go-ink)!important;
+  border:1px solid var(--dg-go)!important;
+  box-shadow:0 1px 2px rgba(15,15,15,.12)!important;
+  transition:background-color .14s ease,transform .12s ease;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-upload-btn:hover:not(:disabled){
+  background:var(--dg-go-hover)!important;
+  border-color:var(--dg-go-hover)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add > small{
+  grid-column:1 / -1!important;
+  margin:0 0 2px 2px!important;
+  font-size:12px!important;
+  line-height:1.4!important;
+  color:var(--dg-ink-subtle)!important;
+}
+
+/* 4. 文档列表：单一圆角外框 + 发丝线分割行（告别逐行卡片堆叠与文字居中） */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-group:has(.deck-file){
+  order:-1;
+  display:flex!important;
+  flex-direction:column!important;
+  gap:0!important;
+  margin:2px 0 0!important;
+  padding:0!important;
+  border:1px solid var(--dg-line-default)!important;
+  border-radius:16px!important;
+  background:var(--dg-raised)!important;
+  box-shadow:var(--dg-shadow-xs)!important;
+  overflow:hidden!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-row{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) auto!important;
+  align-items:center!important;
+  gap:0!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-bottom:1px solid var(--dg-line-subtle)!important;
+  border-radius:0!important;
+  background:transparent!important;
+  transition:background-color .14s ease,box-shadow .14s ease;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-row:last-child{
+  border-bottom:0!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-row:hover{
+  background:color-mix(in srgb,var(--dg-hover) 52%,transparent)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-row:has(.deck-file[aria-pressed="true"]){
+  background:color-mix(in srgb,var(--dg-sidebar) 88%,var(--dg-raised))!important;
+  box-shadow:inset 3px 0 0 var(--dg-red)!important;
+}
+
+/* 行主体按钮：强制左对齐覆盖 #directorGuide button 的居中默认 */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub button.deck-file{
+  display:grid!important;
+  grid-template-columns:64px minmax(0,1fr) auto!important;
+  align-items:center!important;
+  justify-items:start!important;
+  justify-content:stretch!important;
+  gap:14px!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:68px!important;
+  margin:0!important;
+  padding:12px 8px 12px 16px!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  text-align:left!important;
+  cursor:pointer;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub button.deck-file:hover:not(:disabled){
+  background:transparent!important;
+  border-color:transparent!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub button.deck-file:focus-visible{
+  outline:2px solid var(--dg-red)!important;
+  outline-offset:-2px!important;
+  border-radius:6px!important;
+}
+
+/* 缩略图：统一纸感衬底，兼容 16:9 PPT 与竖版 PDF */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-thumb,
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-thumb-fallback{
+  width:64px!important;
+  height:42px!important;
+  padding:2px!important;
+  object-fit:contain!important;
+  border-radius:7px!important;
+  border:1px solid var(--dg-line-default)!important;
+  background:#FAF9F7!important;
+  box-shadow:0 1px 2px rgba(15,15,15,.06)!important;
+}
+html[data-theme="dark"] body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-thumb{
+  border-color:rgba(255,255,255,.14)!important;
+}
+
+/* 标题 + 元信息：左对齐双行，页数/编号/上传时间同行中点分隔且等宽 */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-main{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  align-items:baseline!important;
+  justify-content:flex-start!important;
+  gap:3px 0!important;
+  min-width:0!important;
+  width:100%!important;
+  text-align:left!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-main strong{
+  flex:0 0 100%!important;
+  min-width:0!important;
+  max-width:100%!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  font-size:14px!important;
+  font-weight:600!important;
+  line-height:1.4!important;
+  color:var(--dg-ink-primary)!important;
+  text-align:left!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-main small{
+  font-size:12px!important;
+  font-weight:450!important;
+  line-height:1.4!important;
+  color:var(--dg-ink-muted)!important;
+  font-variant-numeric:tabular-nums!important;
+  white-space:nowrap!important;
+  text-align:left!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-main small + small::before{
+  content:"·";
+  margin:0 7px;
+  color:var(--dg-line-strong);
+}
+
+/* 状态徽章：极简磨砂规范——品牌红只用 5px 圆点 + 浅雾底描边，不再用实心红块 */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-badges{
+  justify-self:end!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:6px!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-state[hidden]{
+  display:none!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-state[data-state="program"]{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:6px!important;
+  padding:3px 10px!important;
+  border-radius:999px!important;
+  background:var(--dg-red-soft)!important;
+  border:1px solid var(--dg-red-border)!important;
+  color:var(--dg-red-ink)!important;
+  font-size:12px!important;
+  font-weight:600!important;
+  line-height:1.25!important;
+  white-space:nowrap!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-state[data-state="program"]::before{
+  content:"";
+  width:5px;height:5px;border-radius:50%;
+  background:var(--dg-red);
+  flex:none;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-state[data-state="preview"]{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:6px!important;
+  padding:3px 10px!important;
+  border-radius:999px!important;
+  background:var(--dg-well)!important;
+  border:1px solid var(--dg-line-default)!important;
+  color:var(--dg-ink-secondary)!important;
+  font-size:12px!important;
+  font-weight:500!important;
+  line-height:1.25!important;
+}
+
+/* 行尾操作：收进同一行内，低噪幽灵按钮，悬停高亮 */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-side{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:2px!important;
+  padding:0 12px 0 4px!important;
+  flex:none!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-side :is(.doc-edit,.doc-delete){
+  height:30px!important;
+  min-height:30px!important;
+  min-width:0!important;
+  padding:0 10px!important;
+  border-radius:8px!important;
+  border:1px solid transparent!important;
+  background:transparent!important;
+  color:var(--dg-ink-muted)!important;
+  font-size:12.5px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+  white-space:nowrap!important;
+  transition:background-color .14s ease,color .14s ease;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-row:is(:hover,:has(.deck-file[aria-pressed="true"])) .doc-side :is(.doc-edit,.doc-delete){
+  color:var(--dg-ink-secondary)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-side .doc-edit:hover:not(:disabled){
+  background:var(--dg-active)!important;
+  color:var(--dg-ink-primary)!important;
+  border-color:transparent!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-side .doc-delete:hover:not(:disabled){
+  background:var(--dg-red-soft)!important;
+  color:var(--dg-red-ink)!important;
+  border-color:transparent!important;
+}
+
+/* 5. 右侧常驻预览检验器：磨砂圆角画板 + 真实纸张投影 + 居中胶囊翻页器 */
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome{
+  grid-column:2!important;
+  position:sticky!important;
+  top:76px!important;
+  margin:0!important;
+  padding:18px 18px 16px!important;
+  border:1px solid var(--dg-line-default)!important;
+  border-radius:20px!important;
+  background:var(--dg-raised)!important;
+  box-shadow:var(--dg-shadow-xs)!important;
+  text-align:center!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome > .draft-heading{
+  margin:0 0 14px!important;
+  padding:0 0 12px!important;
+  border-bottom:1px solid var(--dg-line-subtle)!important;
+  text-align:left!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome > .draft-heading h3{
+  position:relative;
+  display:inline-block;
+  margin:0!important;
+  padding-bottom:8px;
+  font-size:15px!important;
+  font-weight:650!important;
+  line-height:1.4!important;
+  letter-spacing:-.015em;
+  color:var(--dg-ink-primary)!important;
+  text-align:left!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome > .draft-heading h3::after{
+  content:"";
+  position:absolute;left:0;bottom:0;
+  width:16px;height:2px;border-radius:1px;
+  background:var(--dg-red);
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome > #ops{
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:center!important;
+  padding:20px 18px 16px!important;
+  border-radius:14px!important;
+  border:1px solid var(--dg-line-subtle)!important;
+  background:var(--dg-well)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-page-image{
+  display:block!important;
+  width:auto!important;
+  max-width:100%!important;
+  height:auto!important;
+  aspect-ratio:auto!important;
+  max-height:min(58vh,510px)!important;
+  min-height:0!important;
+  margin:0 auto!important;
+  padding:0!important;
+  object-fit:contain!important;
+  border-radius:6px!important;
+  border:0!important;
+  background:#FFFFFF!important;
+  box-shadow:0 14px 32px -12px rgba(15,15,15,.22),0 2px 6px rgba(15,15,15,.08)!important;
+  filter:none!important;
+}
+html[data-theme="dark"] body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-page-image{
+  box-shadow:0 18px 36px -12px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.08)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-pages{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:4px!important;
+  margin:14px auto 0!important;
+  padding:4px!important;
+  border-radius:999px!important;
+  border:1px solid var(--dg-line-default)!important;
+  background:var(--dg-raised)!important;
+  box-shadow:0 2px 8px rgba(15,15,15,.08),0 0 0 1px rgba(15,15,15,.04)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-pages button{
+  width:30px!important;
+  min-width:30px!important;
+  height:30px!important;
+  min-height:30px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:50%!important;
+  background:transparent!important;
+  color:var(--dg-ink-primary)!important;
+  font-size:16px!important;
+  line-height:1!important;
+  box-shadow:none!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-pages button:hover:not(:disabled){
+  background:var(--dg-active)!important;
+  border-color:transparent!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-pages select{
+  height:30px!important;
+  min-height:30px!important;
+  min-width:74px!important;
+  padding:0 10px!important;
+  border:0!important;
+  border-radius:999px!important;
+  background:transparent!important;
+  color:var(--dg-ink-primary)!important;
+  font-size:12.5px!important;
+  font-weight:550!important;
+  font-variant-numeric:tabular-nums!important;
+  text-align:center!important;
+  text-align-last:center!important;
+  box-shadow:none!important;
+  cursor:pointer;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome .deck-pages select:hover{
+  background:var(--dg-hover)!important;
+}
+body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome > div > small{
+  display:block;
+  padding:32px 16px;
+  font-size:13px;
+  color:var(--dg-ink-muted);
+}
+
+/* 6. 响应式：平板与手机端自适应 */
+@media (max-width:960px){
+  body[data-guide] #directorGuide #dgDocsView .dg-docs-mount{
+    grid-template-columns:1fr!important;
+    gap:20px!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount #rundownFold{
+    grid-column:1!important;
+    order:1!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount #editorHome{
+    grid-column:1!important;
+    position:static!important;
+    order:2!important;
+  }
+}
+@media (max-width:600px){
+  body[data-guide] #directorGuide #dgDocsView .doc-title{
+    font-size:24px!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add{
+    grid-template-columns:minmax(0,1fr) auto!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-filter{
+    grid-column:1 / -1!important;
+    grid-row:1!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add input:not([type="search"]):not([type="file"]){
+    grid-column:1!important;
+    grid-row:2!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub > .deck-add .doc-upload-btn{
+    grid-column:2!important;
+    grid-row:2!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-row{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-hub button.deck-file{
+    grid-template-columns:52px minmax(0,1fr) auto!important;
+    gap:12px!important;
+    padding:12px 14px 6px!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-thumb,
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-thumb-fallback{
+    width:52px!important;
+    height:34px!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-main strong{
+    white-space:normal!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-side{
+    justify-self:end!important;
+    justify-content:flex-end!important;
+    padding:0 12px 10px!important;
+  }
+  body[data-guide] #directorGuide #dgDocsView #dgDocsMount .doc-side :is(.doc-edit,.doc-delete){
+    min-height:36px!important;
+    height:36px!important;
+    padding:0 12px!important;
+  }
+}
+
 /* 首屏同步门：在节目单/播控状态/会议阶段就绪前只显示中性等待层，
    避免先画出示例节目单或 PVW 待机封面再跳到最终页面。 */
 body[data-guide="boot"] #directorGuide{display:none!important}
