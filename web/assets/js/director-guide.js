@@ -270,7 +270,19 @@
   function speechRetryScript(board,cue){
     return String(board?.speechScript||board?.script||cue?.content||'').trim();
   }
-  let full=false,phase='unknown',plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
+  let full=false,phase='unknown',phaseObserved=false,plan=null,cursor=0,step='preview',samplePlan=false,active='',busy=false,pending='';
+  let bootGateDone=false;
+  const bootGateSince=performance.now();
+  function initialBootPending(){
+    if(full||bootGateDone||!guidedEntry)return false;
+    if(performance.now()-bootGateSince>3500){bootGateDone=true;return false;}
+    const st=authority();
+    const statePending=!st.connected&&!st.lastError&&!window.KunyuRehearsal?.authRequired;
+    const planPending=window.__kunyuPlanRestorePending===true;
+    const phasePending=!phaseObserved;
+    if(!statePending&&!planPending&&!phasePending){bootGateDone=true;return false;}
+    return true;
+  }
   let sample=null,sampleScreen=null,sampleTimer=0,sampleFailed=false,voice='',openingFocus=null;
   let speechRetrying=false,speechRetryAt=0,speechRetryTimer=0;
   function resetSpeechRetry(){
@@ -2569,8 +2581,18 @@
     if(!row||row.disabled)return;
     previewCue(row.dataset.guideCue);
   });
-  function sync(current){
+  function sync(current,phasePolled){
     if(current)phase=current;
+    if(phasePolled===true)phaseObserved=true;
+    const hostPhase=window.__kunyuHostPhase;
+    if(hostPhase?.polled&&!phaseObserved){
+      phaseObserved=true;
+      if(phase==='unknown'&&hostPhase.value)phase=hostPhase.value;
+    }
+    if(initialBootPending()){
+      if(document.body.dataset.guide!=='boot')document.body.dataset.guide='boot';
+      return;
+    }
     const stageOpenLink=$('rbStageOpen');
     if(stageOpenLink&&stageOpenLink.onclick!==openLocalStage)stageOpenLink.onclick=openLocalStage;
     if(heldAudience&&(heldAudience.plan!==rundownId||phase==='ended'||full))heldAudience=null;
@@ -4612,5 +4634,6 @@
   window.KunyuDirectorGuide={sync,mayConnect:(frame,s)=>
     !full&&frame===mounted&&!deviceIssue(s)&&['live','ready'].includes(document.body.dataset.guide)};
   sync();
+  setTimeout(()=>{if(!bootGateDone){bootGateDone=true;sync();}},3600);
   setTimeout(()=>{if(document.hidden||dgView!=='stage')return;dgLoadMetrics(false);dgLoadPreflight(false);},1800);
 })();

@@ -268,7 +268,7 @@
     }
 
     /* ---- 立即执行：在首屏绘制前确定主题 ---- */
-    var initial = readUrlTheme() || readStoredTheme() || DEFAULT_THEME;
+    var initial = readUrlTheme() || readStoredTheme() || coerce(root.getAttribute('data-theme')) || DEFAULT_THEME;
     root.setAttribute('data-theme', normalize(initial));
     root.style.colorScheme = normalize(initial);
 
