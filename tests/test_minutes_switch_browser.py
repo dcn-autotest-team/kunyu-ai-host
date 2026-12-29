@@ -28,7 +28,7 @@ class MinutesSwitchBrowser(unittest.TestCase):
         cls.browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN"))
         cls.addClassCleanup(cls.browser.close)
 
-    def open_page(self, name, prefix=""):
+    def open_page(self, name, prefix="", *, deep_link=False):
         page = self.browser.new_page(viewport={"width": 390 if prefix else 1366, "height": 850})
         self.addCleanup(page.close)
         page.set_default_timeout(10000)
@@ -44,6 +44,9 @@ class MinutesSwitchBrowser(unittest.TestCase):
             if path == "/api/history/meetings":
                 return route.fulfill(json={"meetings": MEETINGS, "total": len(MEETINGS)})
             if path == "/api/host/minutes/list":
+                if deep_link:
+                    self.directory = route
+                    return
                 return route.fulfill(json={"data": {"items": MEETINGS}})
             if path.startswith("/api/history/meetings/") or path == "/api/host/minutes":
                 self.held.append(route)
@@ -60,15 +63,22 @@ class MinutesSwitchBrowser(unittest.TestCase):
             route.fulfill(body=data, content_type=content_type + "; charset=utf-8")
 
         page.route("**/*", serve)
-        page.goto(ORIGIN + prefix + "/" + name + ".html")
+        page.goto(ORIGIN + prefix + "/" + name + ".html" + ("?file=A.md" if deep_link else ""))
         return page
 
     def release(self, page, index=0, **response):
         # Playwright can emit the request event before the route callback has run.
         page.wait_for_function("i => window.hasHeldRequest(i)", arg=index)
         route = self.held.pop(index)
-        with page.expect_request_finished(lambda req: req == route.request):
-            route.fulfill(**response)
+        # Chromium can abort an unread HTTP error body once fetch delivers its
+        # status. Successful payloads must still finish transferring.
+        if response.get("status") == 503:
+            with page.expect_response(lambda res: res.request == route.request) as reply:
+                route.fulfill(**response)
+            self.assertEqual(reply.value.status, 503)
+        else:
+            with page.expect_request_finished(lambda req: req == route.request):
+                route.fulfill(**response)
         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
 
     def history_race(self, prefix, late_response, refresh=False):
@@ -111,6 +121,46 @@ class MinutesSwitchBrowser(unittest.TestCase):
         with page.expect_request("**/minutes?file=B.md"):
             page.locator('[data-file="B.md"]').click()
         return page
+
+    def test_deep_link_paints_before_directory_and_binds_actions_afterward(self):
+        page = self.open_page("minutes", "/kunyu", deep_link=True)
+        self.release(page, body=notes("A"), headers={"X-Minutes-Meeting-Id": "A"})
+        expect(page.locator("#paper h1")).to_have_text("A会议")
+        expect(page.locator("#actionsPanel")).to_be_hidden()
+        with page.expect_request("**/minutes/actions?meeting_id=A"):
+            self.directory.fulfill(json={"data": {"items": [dict(MEETINGS[0], meeting_id="A")]}})
+        expect(page.locator('[data-file="A.md"]')).to_have_attribute("aria-current", "true")
+        expect(page.locator("#actionsPanel")).to_be_visible()
+
+    def test_conflicting_directory_never_loads_another_meetings_actions(self):
+        page = self.open_page("minutes", deep_link=True)
+        reads = []
+        page.on("request", lambda req: reads.append(req.url) if "/minutes/actions" in req.url else None)
+        self.release(page, body=notes("A"), headers={"X-Minutes-Meeting-Id": "A"})
+        self.directory.fulfill(json={"data": {"items": [dict(MEETINGS[0], meeting_id="B")]}})
+        expect(page.locator('[data-file="A.md"]')).to_have_attribute("aria-current", "true")
+        expect(page.locator("#paper h1")).to_have_text("A会议")
+        expect(page.locator("#actionsPanel")).to_be_hidden()
+        self.assertEqual(reads, [])
+
+    def test_deep_link_failure_still_offers_latest_after_slow_directory(self):
+        page = self.open_page("minutes", deep_link=True)
+        self.release(page, status=503)
+        self.directory.fulfill(json={"data": {"items": MEETINGS[::-1]}})
+        with page.expect_request("**/minutes?file=B.md"):
+            page.get_by_role("button", name="打开最新纪要").click()
+        self.release(page, body=notes("B"))
+        expect(page.locator("#paper h1")).to_have_text("B会议")
+
+    def test_deep_link_late_body_does_not_replace_new_selection(self):
+        page = self.open_page("minutes", deep_link=True)
+        page.wait_for_function("() => window.hasHeldRequest(0)")
+        self.directory.fulfill(json={"data": {"items": MEETINGS}})
+        page.locator('[data-file="B.md"]').click()
+        self.release(page, 1, body=notes("B"))
+        self.release(page, 0, body=notes("A"), headers={"X-Minutes-Meeting-Id": "A"})
+        expect(page.locator("#paper h1")).to_have_text("B会议")
+        self.assertEqual(parse_qs(urlsplit(page.url).query)["file"], ["B.md"])
 
     def test_agenda_chapters_keep_host_generated_metadata_rows(self):
         # host.brain._legacy_minutes_sections appends these fields after the status.

@@ -103,6 +103,7 @@
 
     function ensureDom(surfaceEl) {
         if (els && surface === surfaceEl && els.frame?.isConnected) return els;
+        stopFramePolling(true);
         surface = surfaceEl;
         const make = (tag, id, cls) => {
             let node = byId(id);
@@ -281,7 +282,7 @@
         } finally {
             clearTimeout(timeout);
             if (stateAbort === controller) stateAbort = null;
-            stateBusy = false;
+            if (gen === stateGen) stateBusy = false;
         }
     }
     function startStatePolling() {
@@ -343,8 +344,9 @@
             const token = controlToken();
             if (token) headers['X-Control-Token'] = token;
             let frameUrl = './api/show/frame?ts=' + Date.now();
-            if (frameTs) frameUrl += '&since_ts=' + frameTs;
+            // Two sources can publish different bytes in the same millisecond.
             if (frameHash) frameUrl += '&since_hash=' + encodeURIComponent(frameHash);
+            else if (frameTs) frameUrl += '&since_ts=' + frameTs;
             const response = await fetch(frameUrl, {
                 cache: 'no-store', headers, signal: controller?.signal,
             });
@@ -356,7 +358,7 @@
             const fw = Number(response.headers.get('X-Frame-Width') || 0);
             const fh = Number(response.headers.get('X-Frame-Height') || 0);
             if ((fw && fw < 64) || (fh && fh < 64)) return;
-            if (!ts || ts === frameTs || (hash && hash === frameHash)) return;
+            if (!ts || (frameHas && (hash ? hash === frameHash : ts === frameTs))) return;
             const source = String(response.headers.get('X-Frame-Source') || '');
             // 旧服务端可能在后台回传黑帧；本端再按当前状态兜底拒绝。
             if (!source && lastFrameState?.stage?.viewport?.visible === false) return;
@@ -383,7 +385,7 @@
         } finally {
             clearTimeout(timeout);
             if (frameAbort === controller) frameAbort = null;
-            frameBusy = false;
+            if (gen === frameGen) frameBusy = false;
         }
     }
 

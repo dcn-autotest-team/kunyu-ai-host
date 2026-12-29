@@ -1101,9 +1101,39 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.locator('[data-open="check"]').click()
         await self.wait_text("#diagView", "切换节目")
 
+    async def test_late_diagnostic_response_cannot_restart_hidden_polling(self):
+        await self.open_console()
+        page = self.page
+        # Resolve the first audit read *after* leaving the panel. Accelerate only
+        # this timer so we can exercise several refreshes without a 10 s sleep.
+        await page.evaluate("""() => {
+            const fetch = window.fetch, interval = window.setInterval;
+            window.auditReads = 0;
+            window.fetch = async (...args) => {
+                if (String(args[0]).includes('/api/show/audit')) {
+                    if (++window.auditReads === 1)
+                        await new Promise(resolve => { window.releaseAudit = resolve; });
+                    return Response.json({data: {items: []}});
+                }
+                return fetch(...args);
+            };
+            window.setInterval = (fn, ms, ...args) =>
+                interval(fn, ms === 5000 ? 100 : ms, ...args);
+        }""")
+        await page.locator('[data-open="check"]').click()
+        await page.locator('button.diag-back').click()
+        await page.evaluate("window.releaseAudit()")
+        await asyncio.sleep(.4)
+        self.assertEqual(await page.evaluate("window.auditReads"), 1)
+        await page.locator('[data-open="check"]').click()
+        await self.wait_text("#diagView", "还没有播控操作")
+        await asyncio.sleep(.4)
+        self.assertGreaterEqual(await page.evaluate("window.auditReads"), 3)
+
     async def test_rail_still_switches_after_opening_diagnostics(self):
         """诊断页是覆盖层；切到别的工具时必须退出诊断页并恢复编导台骨架。"""
-        await self.page.goto(self.base + "/console-next.html")
+        # 裸地址默认重定向至简洁模式，左侧导航只在完整工作区展示。
+        await self.page.goto(self.base + "/console-next.html?workspace=full")
         await self.page.locator('[data-open="check"]').click()
         await self.page.locator("#diagView").wait_for(state="visible")
         await self.page.locator('[data-tab="agenda"]').click()
