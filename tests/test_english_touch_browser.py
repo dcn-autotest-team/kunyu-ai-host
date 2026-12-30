@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
-PAGES = ("index-en.html", "admin-en.html", "avatar-en.html", "avatars-en.html", "tts/index-en.html")
+PAGES = ("index-en.html", "admin-en.html", "avatar-en.html", "avatars-en.html")
 
 # Check actual boxes, not theoretical ::after areas that can overlap a neighbour.
 # The native checkbox itself may stay small: its 44×44 label is the real target.

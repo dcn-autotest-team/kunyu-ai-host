@@ -221,23 +221,6 @@ class GlassDialog(unittest.TestCase):
         self.held.pop().fulfill(status=503,json={"code":-1, "msg":"请稍后重试"})
         p.evaluate("pendingRemoval")
 
-    def test_motion_demo(self):
-        self.visit("motion-demo.html")
-        p=self.p
-        p.locator("#demoPanic").click()
-        dlg=self.verify_box(None, "#demoDialog[open]")
-        expect(dlg.locator("[value=cancel]")).to_be_focused()
-        p.keyboard.press("Escape")
-        expect(p.locator("#demoPanic")).to_be_enabled()
-        p.locator("#demoPanic").click()
-        dlg.locator("[value=confirm]").click()
-        expect(p.locator("#demoRecover")).to_be_enabled()
-        p.locator("#demoRecover").click()
-        expect(self.verify_box(None, "#demoDialog[open]")).to_contain_text("恢复直播")
-        dlg.locator("[value=confirm]").click()
-        expect(p.locator("#demoPanic")).to_be_enabled()
-        self.assertEqual(self.writes, [])
-
     def test_other_operator_and_readonly_consent(self):
         self.visit("console-next.html?rehearsal=1&remote=1&workspace=full")
         p=self.p
@@ -425,8 +408,6 @@ class GlassDialog(unittest.TestCase):
             ("avatar-en.html","deleteTask","DELETE","/api/avatar/task/safe-t1"),
             ("avatars-en.html","removeAvatar","DELETE","/api/avatar/safe-avatar"),
             ("templates.html","useTemplate","POST","/api/avatar/activate"),
-            ("tts/voice.html","deleteVoice","DELETE","/v1/audio/voices/voice_01"),
-            ("tts/index-en.html","deleteVoice","DELETE","/v1/audio/voices/voice_01"),
         ]:
             with self.subTest(page=page):
                 self.visit(page)

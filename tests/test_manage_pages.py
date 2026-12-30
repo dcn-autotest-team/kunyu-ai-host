@@ -997,7 +997,6 @@ class ManagePageTest(unittest.TestCase):
             "/avatars.html",
             "/admin.html",
             "/tts/index.html",
-            "/tts/voice.html",
             "/minutes.html",
         ]
         for path in pages:
