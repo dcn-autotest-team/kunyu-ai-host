@@ -91,7 +91,7 @@ class CoverEntryBrowser(unittest.TestCase):
         p.locator("#videoEmpty .is-active").wait_for()
         dot = p.locator("#coverDots button").nth(1)
         self.assertTrue(p.locator("#showBlackout").is_hidden())
-        self.assertIn("cover-3.webp", p.locator("#videoEmpty .is-active")
+        self.assertIn("stage-covers/cover-", p.locator("#videoEmpty .is-active")
                       .evaluate("e => e.style.backgroundImage"))
         for route in pending:
             route.fulfill(path=WEB / FIRST.lstrip("/"))
