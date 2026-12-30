@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-PAGES = ("index.html", "manage.html", "host.html", "avatar.html", "console-rehearsal.html")
+PAGES = ("index.html", "manage.html", "host.html", "avatar.html")
 TOPBAR_PAGES = ("index.html", "manage.html", "host.html", "avatar.html")
 TOPBAR = "#kunyuCmdTrigger, #kunyuThemeToggle"
 EXTRA = {

@@ -67,10 +67,6 @@
           keywords: ['虚拟相机', '摄像头', 'virtualcam'] },
         { id: 'page:voice-ab', title: '音色对比', url: '/voice_ab.html', subtitle: 'A/B 试听音色样本',
           keywords: ['音色试听', '对比', 'ab', 'voice'] },
-        { id: 'page:motion', title: '动作演示', url: '/motion-demo.html', subtitle: '数字人动作效果',
-          keywords: ['动作', '演示', 'motion'] },
-        { id: 'page:studio', title: '演播室演示', url: '/studio-demo.html', subtitle: '演播室风格画面',
-          keywords: ['演播室', '演示', 'studio'] },
         { id: 'page:after', title: '会后纪要页', url: '/after-meeting.html', subtitle: '会后客户查看视图',
           keywords: ['会后', '客户查看', 'after meeting'] }
     ];

@@ -118,9 +118,6 @@ async def run():
                             ("console-handoff", "console.html?agenda=handoff", "meeting-agenda.html", "", True,
                              {}, "handoff", True),
                             ("console-fallback", "console.html", "console-legacy.html", "旧版编导台", False),
-                            ("demo-alias", "console-notion-demo.html?probe=1#section", "console-next.html", "", True,
-                             {"probe": ["1"], "rehearsal": ["1"], "remote": ["1"]}, "section"),
-                            ("demo-fallback", "console-notion-demo.html", "console-legacy.html", "旧版编导台", False),
                             ("diagnostic-legacy", "console-next.html", "console-legacy.html", "diagnostics"),
                         ]
                         for case in cases:

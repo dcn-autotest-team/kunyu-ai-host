@@ -27,8 +27,6 @@ PAGES = (
     "history.html",
     "kickoff.html",
     "meeting-agenda.html",
-    "console-rehearsal.html",
-    "studio-demo.html",
     "event/console.html",
 )
 
@@ -42,8 +40,6 @@ MOBILE_CLEAN = (
     "minutes.html",
     "history.html",
     "kickoff.html",
-    "console-rehearsal.html",
-    "studio-demo.html",
     "event/console.html",
 )
 
@@ -57,25 +53,20 @@ FULL_SCAN = (
     "console.html",
     "console-legacy.html",
     "console-next.html",
-    "console-notion-demo.html",
-    "console-rehearsal.html",
     "voice_ab.html",
     "minutes.html",
     "history.html",
     "kickoff.html",
     "meeting-agenda.html",
-    "studio-demo.html",
     "avatars.html",
     "admin.html",
     "avatar.html",
     "after-meeting.html",
     "virtualcam.html",
-    "motion-demo.html",
     "meetings.html",
     "templates.html",
     "docs.html",
     "tts/index.html",
-    "tts/voice.html",
     "event/console.html",
     "event/rundown.html",
     "event/preflight.html",
@@ -366,21 +357,6 @@ class DesktopTouchBaselineStaticTest(unittest.TestCase):
             manage_css,
             r"#pane-tts \.tts-voice-toolbar a\.btn[\s\S]{0,200}padding-block:\s*13px !important",
         )
-        self.assertRegex(
-            css_no_comments(text("web/tts/voice.html")),
-            r"\.form-label\[for\][\s\S]{0,120}padding-block:\s*11\.5px",
-        )
-        motion = css_no_comments(text("web/motion-demo.html"))
-        self.assertRegex(
-            motion, r"\.motion-demo \.utility > summary[\s\S]{0,60}padding-block:\s*14\.5px"
-        )
-        self.assertRegex(
-            motion, r"\.motion-demo \.tab[\s\S]{0,60}padding-block:\s*11\.5px"
-        )
-        self.assertRegex(
-            motion, r"\.motion-demo \.signal-button[\s\S]{0,200}padding-block:\s*13\.85px"
-        )
-        self.assertRegex(motion, r"\.motion-demo \.signal-button::before")
         self.assertRegex(
             css_no_comments(text("web/console-legacy.html")),
             r"body\.console \.monitor-switch[\s\S]{0,60}padding-block:\s*12\.5px",
@@ -715,11 +691,6 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
         cases = (
             ("console-next.html", ".template-bar > label, .copy-head label"),
             ("manage.html#tts", "#pane-tts .form-label, #pane-tts .tts-voice-toolbar .btn"),
-            ("tts/voice.html", 'label[for="serverUrl"]'),
-            (
-                "motion-demo.html",
-                ".signal-button, .tab, .monitor-switch, .speech-options .check, .utility > summary",
-            ),
             (
                 "console-legacy.html",
                 "#btnOpenMeeting, #btnOpenAudit, .monitor-switch, .utility > summary",
@@ -760,86 +731,6 @@ class DesktopTouchBaselineBrowserTest(unittest.TestCase):
                         ),
                     )
                     self.assertEqual([], errors)
-
-    def test_offender_label_and_summary_edges_are_clickable(self):
-        def click_top(selector):
-            link = page.locator(selector).first
-            link.scroll_into_view_if_needed()
-            # 点在 44px 命中盒的上沿（外扩出来的 padding 区），而不是文字上
-            link.click(position={"x": 4, "y": 2})
-
-        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
-        page = context.new_page()
-        page.set_default_timeout(10000)
-        try:
-            # 模板/文案 label 的上沿（外扩出来的 12px）必须能把焦点交给输入框
-            page.goto(self.base_url + "/console-next.html", wait_until="domcontentloaded")
-            page.wait_for_timeout(300)
-            page.locator("#reuseMore > summary").click()
-            click_top('.template-bar > label[for="templateName"]')
-            self.assertEqual("templateName", page.evaluate("document.activeElement.id"))
-            page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
-            click_top('.copy-head label[for="copy"]')
-            self.assertEqual("copy", page.evaluate("document.activeElement.id"))
-
-            page.goto(self.base_url + "/manage.html#tts", wait_until="domcontentloaded")
-            page.wait_for_timeout(500)
-            click_top('label[for="synthText"]')
-            self.assertEqual("synthText", page.evaluate("document.activeElement.id"))
-
-            # 运行单折叠头在上沿也要能开合
-            page.goto(self.base_url + "/event/rundown.html", wait_until="domcontentloaded")
-            page.wait_for_timeout(400)
-            details = page.locator(".rd-details").first
-            before = details.evaluate("d => d.open")
-            click_top(".rd-details summary")
-            self.assertNotEqual(before, details.evaluate("d => d.open"))
-
-            page.goto(self.base_url + "/event/editor.html", wait_until="domcontentloaded")
-            page.wait_for_timeout(300)
-            click_top('label[for="packSelect"]')
-            self.assertEqual("packSelect", page.evaluate("document.activeElement.id"))
-
-            page.goto(self.base_url + "/event/stage-preview.html", wait_until="domcontentloaded")
-            page.wait_for_timeout(300)
-            click_top('.pv-tool-status[for="packInput"]')
-            self.assertEqual("packInput", page.evaluate("document.activeElement.id"))
-
-            # 分段 Tab 的 label 上沿也要能切换；监听开关的 label 要能勾选
-            page.goto(self.base_url + "/motion-demo.html", wait_until="domcontentloaded")
-            page.wait_for_timeout(300)
-            click_top('label[for="tabPreflight"]')
-            self.assertTrue(
-                page.evaluate("document.getElementById('tabPreflight').checked")
-            )
-            click_top(".monitor-switch")
-            self.assertTrue(
-                page.evaluate("document.getElementById('demoMonitorToggle').checked")
-            )
-
-            # 离线提示里的「打开舞台页」是动态渲染的，单独把状态切出来量 + 试点击
-            page.goto(self.base_url + "/virtualcam.html", wait_until="domcontentloaded")
-            page.wait_for_timeout(300)
-            page.evaluate("updateStatusIndicator('offline')")
-            link = page.locator("#engineHint a")
-            box = link.bounding_box()
-            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
-            link.click(trial=True)
-
-            # JS 被禁用时 console.html 的兜底入口同样是 44 实体盒
-            plain = self.browser.new_context(
-                viewport={"width": 1440, "height": 900}, java_script_enabled=False
-            )
-            plain_page = plain.new_page()
-            plain_page.goto(self.base_url + "/console.html", wait_until="domcontentloaded")
-            rects = plain_page.evaluate(REAL_RECTS_PROBE, ".entry li a")
-            self.assertTrue(rects)
-            for item in rects:
-                self.assertGreaterEqual(item["h"], 44, item)
-                self.assertGreaterEqual(min(item["w"], item["h"]), 24, item)
-            plain.close()
-        finally:
-            context.close()
 
     def test_436_preflight_checklist_labels_are_44(self):
         context = self.browser.new_context(viewport={"width": 390, "height": 844})

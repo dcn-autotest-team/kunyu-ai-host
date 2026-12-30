@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 BASELINE = WEB / "assets" / "touch-baseline.css"
-PAGES = ("index-en.html", "admin-en.html", "avatar-en.html", "avatars-en.html", "tts/index-en.html")
+PAGES = ("index-en.html", "admin-en.html", "avatar-en.html", "avatars-en.html")
 
 
 def text(name):

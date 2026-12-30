@@ -203,18 +203,6 @@ class VoicePage(unittest.TestCase):
         self.click('[onclick="checkServer()"]')
         self.expect_catalogue("https://engine.invalid")
 
-    def test_late_first_result_does_not_change_newer_selection(self):
-        self.defer = True
-        p = self.page
-        with p.expect_request(lambda req: req.url.endswith(VOICES)):
-            p.goto(ORIGIN + "/tts/voice.html")
-        p.locator("#serverUrl").fill("/custom-engine")
-        self.reply = {"uploaded_voices": [{"name": "newer"}]}
-        self.click('[onclick="checkServer()"]')
-        self.held.pop().fulfill(json=CATALOGUE)
-        p.wait_for_load_state("networkidle")
-        self.assertEqual(p.locator("#voiceListContainer strong").all_text_contents(), ["newer"])
-
     def test_preview_failure_is_localised_and_keeps_input(self):
         p = self.page
         p.route("**/v1/audio/speech", lambda r: r.fulfill(

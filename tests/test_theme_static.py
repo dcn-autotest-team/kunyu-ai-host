@@ -17,8 +17,6 @@ PAGES = [
     "web/docs.html",
     "web/minutes.html",
     "web/tts/index.html",
-    "web/tts/index-en.html",
-    "web/tts/voice.html",
     "web/virtualcam.html",
     "web/voice_ab.html",
     "web/index-en.html",
@@ -57,7 +55,7 @@ class ThemeStaticTest(unittest.TestCase):
 
     def test_narrow_viewport_navbar_brand_can_shrink(self):
         """T-15：kutai 字标是 2221×223 超宽图，375 下必须允许收缩/换行。"""
-        for rel in ("web/avatar.html", "web/tts/voice.html", "web/tts/index-en.html"):
+        for rel in ("web/avatar.html",):
             html = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("@media (max-width: 767.98px)", html, rel)
             block = html.split("@media (max-width: 767.98px)", 1)[1]
@@ -65,27 +63,6 @@ class ThemeStaticTest(unittest.TestCase):
             self.assertIn(".navbar-brand { min-width: 0;", block, rel)
             self.assertIn(".navbar-brand img { height: auto; max-width: 200px; }", block, rel)
             self.assertIn("white-space: normal", block, rel)
-
-    def test_voice_page_autoconnects_on_init(self):
-        """T-16：两种语言都先读配置，再静默连接；手工操作与首次连接用同一引擎。"""
-        for rel in ("web/tts/voice.html", "web/tts/index-en.html"):
-            html = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn('/assets/js/tts-voice-engine.js', html)
-            init = html.split("window.addEventListener('DOMContentLoaded'", 1)[1]
-            self.assertLess(init.index("loadConfig();"), init.index("checkServerOnInit();"))
-        engine = (ROOT / "web/assets/js/tts-voice-engine.js").read_text(encoding="utf-8")
-        self.assertIn("checkServerOnInit: () => probe(true)", engine)
-        self.assertIn("/v1/audio/voices", engine)
-        self.assertIn("renderVoiceList(data)", engine)
-        self.assertIn("reset(failure(err, base))", engine)
-        self.assertNotIn("showToast", engine)
-
-    def test_voice_page_explains_service_vs_venue_voices(self):
-        """T-17：本页是 TTS 服务预设音色，与会场节目音色库（/api/host/voices）不是同一份。"""
-        html = (ROOT / "web" / "tts" / "voice.html").read_text(encoding="utf-8")
-        self.assertIn("/api/host/voices", html)
-        self.assertIn("会场节目音色库", html)
-        self.assertIn("TTS 服务预设音色", html)
 
     def test_theme_key_is_shared_not_page_local(self):
         # manage.html migrates the old page-local key; no new page may write it.

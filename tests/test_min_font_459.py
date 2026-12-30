@@ -20,7 +20,6 @@ WEB = ROOT / "web"
 PAGES = (
     "host.html",
     "kickoff.html",
-    "console-rehearsal.html",
     "minutes.html",
     "console-next.html",
     "manage.html",
@@ -174,10 +173,6 @@ class MinFontStaticTest(unittest.TestCase):
         self.assert_floor(
             text("web/assets/meeting-flow.css"),
             ".kt-flow.is-expanded .kt-flow-chip:not([hidden])",
-        )
-        self.assert_floor(
-            text("web/assets/console-rehearsal.css"),
-            "body.console.studio-demo.rehearsal .deck-key small",
         )
 
     def test_console_next_status_and_diagnostics_floor(self):

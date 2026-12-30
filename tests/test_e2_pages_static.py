@@ -72,9 +72,6 @@ class EnglishEntryTest(unittest.TestCase):
         manager = page("avatars-en.html")
         self.assertIn("中文管理台", manager)
         self.assertNotIn("LiveTalking", manager)
-        tts = page("tts/index-en.html")
-        self.assertIn("TTS Voice Manager", tts)
-        self.assertNotIn("LiveTalking", tts)
 
 
 class ManageAdminTest(unittest.TestCase):
@@ -112,20 +109,6 @@ class ConsoleTakeBackTest(unittest.TestCase):
         self.assertIn("'黑屏 · '+title", html)
 
 
-class MotionDemoLayoutTest(unittest.TestCase):
-    """#220：结构与 motion-demo.css 对齐，恢复控制台网格。"""
-
-    def test_shell_and_demo_bar_selectors_exist(self):
-        css = page("assets/motion-demo.css")
-        self.assertIn("body.motion-demo", css)
-        self.assertIn(".demo-bar", css)
-        self.assertIn(".demo-shell", css)
-        self.assertIn("grid-template-columns", css)
-        html = page("motion-demo.html")
-        self.assertIn("/assets/motion-demo.css", html)
-        self.assertIn('class="shell demo-shell"', html)
-
-
 class VirtualcamHistoryTest(unittest.TestCase):
     """#221：历史条目不再拼接 onclick，引号不会打断，也不能注入。"""
 
@@ -146,9 +129,6 @@ class ConsoleShellTest(unittest.TestCase):
         self.assertIn("params.has('remote')", html)
         self.assertIn("如果页面没有自动跳转", html)
         self.assertIn("/console-next.html?rehearsal=1&amp;remote=1", html)
-        notion = page("console-notion-demo.html")
-        self.assertIn("location.replace('/console.html'", notion)
-        self.assertNotIn("console-next.html", notion)
 
 
 class TtsProbeTest(unittest.TestCase):
