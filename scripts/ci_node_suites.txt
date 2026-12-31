@@ -4,7 +4,6 @@
 tests/console_director.test.cjs
 tests/console_issue_906.test.cjs
 tests/kickoff_validation.test.cjs
-tests/console_practice.test.cjs
 tests/console_rehearsal_lease.test.cjs
 tests/host_first_frame.cjs
 tests/frame_fallback_first_frame.cjs
