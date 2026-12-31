@@ -373,7 +373,7 @@ function loadAgent(overrides = {}) {
         clearBlockingOverlaysLocal, handleCommand, statusPayload, emitCaption, trackSubtitle,
         installCaptionObserverFallback, installCaptionHook, confirmStageClip, stopStageClip,
         stageAudioCommand, hookBigscreenToggle, syncHomeProgramSurface, syncBlackoutSurface,
-        reportOutput, backgroundCueReady, stopLoops, startLoops,
+        reportOutput, backgroundCueReady, stopLoops, startLoops, captureFrame,
         setStageClip: value => { stageClip = value; },
         getStageClip: () => stageClip,
         getStageClipCaption: () => stageClipCaption,
@@ -941,4 +941,62 @@ test('#909-13 monitor/display viewers advertise capacity for stage candidates', 
     assert.ok(sws && sws.url.includes('role=viewer'));
     assert.ok(sws.url.includes('standby=1'), 'demoted stage page advertises that it can take over');
     assert.ok(!sws.url.includes('monitor=1'));
+});
+
+// ─── #991 live speaking / meeting state must not be throttled to 1fps ───
+test('#991 captureFrame uses live speaking and same-revision meeting state', () => {
+    const frames = env => env.agent.st.ws.sent.filter(msg => msg.type === 'frame');
+    const setup = (presenter = 'a924-glide-b') => {
+        const env = loadAgent();
+        env.sandbox.KunyuStagePresenter = {phase: () => 'listen', copyFrame: () => true, apply: () => {}};
+        const ws = fakeControlWs(env);
+        ws.readyState = env.sandbox.WebSocket.OPEN;
+        env.agent.st.ws = ws;
+        env.agent.st.state = snapshot({display: {presenter}});
+        env.dom.video.srcObject = {};
+        env.agent.st.canvas = {
+            width: 0, height: 0,
+            toDataURL: () => 'data:image/jpeg;base64,AAAA',
+            getContext: () => ({drawImage() {}}),
+        };
+        env.agent.st.canvasCtx = {drawImage() {}};
+        return env;
+    };
+
+    let env = setup();
+    env.agent.captureFrame();
+    assert.equal(frames(env).length, 1, 'idle first frame sends');
+    env.clock.advance(300);
+    env.agent.captureFrame();
+    assert.equal(frames(env).length, 1, 'idle still throttled below 1fps');
+    env.clock.advance(900);
+    env.agent.captureFrame();
+    assert.equal(frames(env).length, 2, 'idle resumes after one second');
+
+    env = setup('tpl_t16');
+    env.agent.trackSubtitle({status: 'start', text: '播报开始'}, '小泰', '播报开始');
+    assert.equal(env.agent.st.speaking, true);
+    env.agent.captureFrame();
+    env.clock.advance(210);
+    env.agent.captureFrame();
+    assert.equal(frames(env).length, 2, 'native pre-meeting speech keeps 5fps');
+
+    env = setup();
+    env.agent.trackSubtitle({status: 'start', text: '播报开始'}, '小泰', '播报开始');
+    env.agent.captureFrame();
+    env.clock.advance(210);
+    env.agent.captureFrame();
+    assert.equal(frames(env).length, 2, 'A924 local speech keeps 5fps');
+
+    env = setup();
+    const base = snapshot({revision: 7, display: {presenter: 'a924-glide-b'}, meeting: {running: false}});
+    env.agent.applyState(base, {force: true, stageAuthority: true});
+    env.agent.st.state = base;
+    const sameRevision = snapshot({revision: 7, display: {presenter: 'a924-glide-b'}, meeting: {running: true}});
+    env.agent.applyState(sameRevision, {stageAuthority: true});
+    assert.equal(env.agent.st.state.meeting.running, false, 'same-revision snapshot remains stale');
+    env.agent.captureFrame();
+    env.clock.advance(210);
+    env.agent.captureFrame();
+    assert.equal(frames(env).length, 2, 'A924 meeting listen keeps 5fps');
 });

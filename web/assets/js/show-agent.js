@@ -2305,9 +2305,13 @@
         const now = Date.now();
         const isA924 = st.state?.display?.presenter === 'a924-glide-b';
         const presenterPhase = isA924 ? (window.KunyuStagePresenter?.phase?.() || '') : '';
+        // 本机实时播报用 st.speaking；会议状态用 stageAudioMeetingRunning（同 revision 也会更新），
+        // 不依赖同 revision 不会回发的旧节目快照，避免播报/开会时误降到 1fps。
+        const speaking = st.speaking === true;
+        const meetingRunning = stageAudioMeetingRunning === true;
         const idle = isA924
-            ? (presenterPhase === 'listen' && !st.state?.avatar?.speaking)
-            : (!st.state?.avatar?.speaking && !st.state?.meeting?.running);
+            ? (presenterPhase === 'listen' && !speaking && !meetingRunning)
+            : (!speaking && !meetingRunning);
         // 待机态按 1fps 推帧（远低于服务端 6s 新鲜度阈值），播报/会议态保持 5fps（200ms）。
         if (idle && st.lastFrameAt && now - st.lastFrameAt < 1000) return;
 

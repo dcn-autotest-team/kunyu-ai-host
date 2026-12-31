@@ -88,6 +88,9 @@ PARENT = """<!doctype html><meta charset='utf-8'><title>mirror-perf</title>
   <span id='guideFallback'></span><button id='guideImageRetry' hidden></button>
   <button id='guideEnlarge'></button>
 </div>
+<script src='./assets/js/stage-sidebar.js?v=perf'></script>
+<script src='./assets/js/a924-geometry.js?v=perf'></script>
+<script data-rehearsal-preview src='./assets/js/a924-stage-presenter.js?v=perf'></script>
 <script src='./assets/js/director-mirror.js?v=perf'></script>
 <script>
 window.__active = false;
@@ -105,6 +108,8 @@ window.__make = () => { window.__activatedAt = performance.now(); window.__activ
 window.__drop = () => { window.__active = false; window.KunyuDirectorGuide.sync(); };
 if (new URLSearchParams(location.search).get('mirror') === '1') window.__make();
 </script></body>"""
+
+UPDATE_CAPTION = "大屏字幕同步性能样句（状态更新），请各位注意时间，稍后见。"
 
 LONG_TASKS_INIT = """
 window.__longTasks = [];
@@ -140,16 +145,25 @@ def snapshot(revision=7):
 
 
 class Fixture:
-    def __init__(self, *, active: bool, seconds: float, browser):
+    def __init__(self, *, active: bool, seconds: float, browser, fault_after_first: bool = False):
         self.want_active = active
         self.seconds = seconds
         self.browser = browser
+        self.fault_after_first = fault_after_first
         self.state = snapshot()
         self.requests = []
         self.errors = []
+        self.state_calls = []
         self.context = None
         self.page = None
         self.ready_ms = 0.0
+        self.renderer = {}
+        self.renderer_error = ""
+        self.projection = {}
+        self.update_projected = False
+        self.updated_revision = None
+        self.renderer_ready_ms = None
+        self.render_paints = 0
 
     async def open(self):
         self.context = await self.browser.new_context(viewport={"width": 800, "height": 480})
@@ -165,7 +179,20 @@ class Fixture:
                 "!!(window.KunyuDirectorMirror && window.KunyuDirectorMirror.state())", timeout=8000)
             self.ready_ms = max(0.0, float(await self.page.evaluate(
                 "performance.now() - (window.__activatedAt || 0)")))
+            try:
+                await self.page.wait_for_function(
+                    """() => {
+                        const c = document.querySelector('#agendaProgrammeStage canvas');
+                        return !!(c && c.hasAttribute('data-tai') && c.style.visibility === 'visible'
+                                  && c.dataset.layer === 'assets');
+                    }""", timeout=8000)
+                self.renderer_ready_ms = max(0.0, float(await self.page.evaluate(
+                    "performance.now() - (window.__activatedAt || 0)")))
+            except Exception as exc:
+                self.renderer_error = "%s: %s" % (type(exc).__name__, exc)
         await self.page.wait_for_timeout(350)
+        if self.want_active:
+            self.renderer = await self.renderer_state()
 
     async def route(self, route):
         req = route.request
@@ -181,6 +208,11 @@ class Fixture:
         if key == "perf-parent.html":
             return await route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PARENT)
         if key == "api/show/state":
+            sent = len(self.state_calls) + 1
+            if self.fault_after_first and sent > 1:
+                self.state_calls.append({"t": time.monotonic(), "status": 503})
+                return await route.fulfill(status=503, json={"code": 503})
+            self.state_calls.append({"t": time.monotonic(), "status": 200})
             return await route.fulfill(json={"code": 0, "data": self.state})
         if key.startswith("api/"):
             return await route.fulfill(status=404, json={"code": 404})
@@ -203,22 +235,96 @@ class Fixture:
     async def long_tasks(self):
         return await self.page.evaluate("window.__longTasks ? window.__longTasks.length : 0")
 
+    async def renderer_state(self):
+        return await self.page.evaluate("""() => {
+            const c = document.querySelector('#agendaProgrammeStage canvas');
+            if (!c) return {ready: false, reason: 'no canvas'};
+            const r = c.getBoundingClientRect();
+            let pixels = 0;
+            try {
+                const probe = document.createElement('canvas');
+                probe.width = 4; probe.height = 4;
+                const x = probe.getContext('2d');
+                x.drawImage(c, 0, 0, 4, 4);
+                const d = x.getImageData(0, 0, 4, 4).data;
+                for (let i = 0; i < d.length; i += 4) pixels += d[i] + d[i + 1] + d[i + 2];
+            } catch (e) {
+                return {ready: false, reason: 'sample:' + (e && e.name), layer: c.dataset.layer || ''};
+            }
+            const layer = c.dataset.layer || '';
+            return {
+                ready: c.hasAttribute('data-tai') && c.style.visibility === 'visible'
+                    && layer === 'assets' && r.width > 0 && r.height > 0 && pixels > 0,
+                layer, paints: Number(c.dataset.paints || 0),
+                width: c.width, height: c.height,
+                cssWidth: r.width, cssHeight: r.height, pixels,
+            };
+        }""")
+
+    async def projection_state(self):
+        return await self.page.evaluate("""() => {
+            const cap = document.querySelector('#guideMirrorCaption .gm-cap-text');
+            const state = window.KunyuDirectorMirror && window.KunyuDirectorMirror.state
+                ? window.KunyuDirectorMirror.state() : null;
+            return {
+                revision: state && state.revision != null ? state.revision : null,
+                caption: cap ? String(cap.textContent || '') : '',
+                marker: !!(cap && String(cap.textContent || '').includes('状态更新')),
+            };
+        }""")
+
+    def advance_state(self):
+        revision = int(self.state.get("revision", 7)) + 1
+        self.state = snapshot(revision=revision)
+        self.state["captions"]["current"]["text"] = UPDATE_CAPTION
+        self.state["captions"]["current"]["seq"] = 2
+        self.updated_revision = revision
+
     async def measure(self, base_requests):
         cdp = await self.context.new_cdp_session(self.page)
         await cdp.send("Performance.enable")
         m0 = await self.cdp_metrics(cdp)
         n0 = await self.dom_nodes()
         lt0 = await self.long_tasks()
+        paints0 = await self.page.evaluate(
+            "Number(document.querySelector('#agendaProgrammeStage canvas')?.dataset.paints || 0)")
+        update_task = None
+        if self.want_active:
+            async def update_later():
+                await asyncio.sleep(max(0.2, self.seconds * 0.4))
+                self.advance_state()
+            update_task = asyncio.create_task(update_later())
         await asyncio.sleep(self.seconds)
         m1 = await self.cdp_metrics(cdp)
         n1 = await self.dom_nodes()
         lt1 = await self.long_tasks()
+        paints1 = await self.page.evaluate(
+            "Number(document.querySelector('#agendaProgrammeStage canvas')?.dataset.paints || 0)")
+        self.render_paints = max(0, int(paints1) - int(paints0))
+        requests_during = len(self.requests) - base_requests
+        if update_task:
+            if not update_task.done():
+                await update_task
+            try:
+                await self.page.wait_for_function(
+                    """(rev) => {
+                        const cap = document.querySelector('#guideMirrorCaption .gm-cap-text');
+                        const state = window.KunyuDirectorMirror && window.KunyuDirectorMirror.state
+                            ? window.KunyuDirectorMirror.state() : null;
+                        return !!(state && Number(state.revision) >= rev
+                                  && cap && String(cap.textContent || '').includes('状态更新'));
+                    }""", arg=self.updated_revision, timeout=2500)
+                self.update_projected = True
+            except Exception:
+                self.update_projected = False
+            self.projection = await self.projection_state()
+            self.renderer = await self.renderer_state()
         return {
             "heap_mb": m1.get("JSHeapUsedSize", 0.0) / (1024 * 1024),
             "nodes": n1,
             "task_ms_per_s": (m1.get("TaskDuration", 0.0) - m0.get("TaskDuration", 0.0)) * 1000.0 / self.seconds,
             "long_tasks": max(0, lt1 - lt0),
-            "requests": len(self.requests) - base_requests,
+            "requests": requests_during,
         }
 
     async def lifecycle_cycles(self, cdp):
@@ -235,15 +341,47 @@ class Fixture:
         m = await self.cdp_metrics(cdp)
         return m.get("JSHeapUsedSize", 0.0) / (1024 * 1024)
 
+    def protocol_summary(self):
+        statuses = [c["status"] for c in self.state_calls]
+        ok_times = [c["t"] for c in self.state_calls if c["status"] == 200]
+        age_ms = round((time.monotonic() - max(ok_times)) * 1000.0, 1) if ok_times else None
+        return {
+            "state_calls": len(statuses),
+            "state_ok": statuses.count(200),
+            "state_failures": len(statuses) - statuses.count(200),
+            "state_last_ok_age_ms": age_ms,
+            "renderer": self.renderer,
+            "renderer_ready_ms": None if self.renderer_ready_ms is None else round(self.renderer_ready_ms, 1),
+            "render_paints": self.render_paints,
+            "renderer_error": self.renderer_error,
+            "projection": self.projection,
+            "update_projected": self.update_projected,
+        }
+
     def protocol_issues(self):
         issues = []
         if self.errors:
             issues.append("errors: %s" % self.errors[:3])
+        if self.renderer_error:
+            issues.append("renderer wait: %s" % self.renderer_error)
         api = [r["path"] for r in self.requests if r["path"].startswith("api/")]
         if self.want_active:
             bad = [p for p in api if p != "api/show/state"]
             if bad:
                 issues.append("unexpected api: %s" % sorted(set(bad)))
+            summary = self.protocol_summary()
+            if not summary["state_calls"]:
+                issues.append("active fixture never polled state")
+            if summary["state_failures"]:
+                issues.append("state poll failures: %s/%s non-200" % (
+                    summary["state_failures"], summary["state_calls"]))
+            if summary["state_last_ok_age_ms"] is None or summary["state_last_ok_age_ms"] > 2000:
+                issues.append("state projection stale: last_ok_age_ms=%s" % summary["state_last_ok_age_ms"])
+            renderer = summary["renderer"] or {}
+            if not renderer.get("ready"):
+                issues.append("default renderer not initialized: %s" % renderer)
+            if not summary["update_projected"]:
+                issues.append("known state update not projected: %s" % summary["projection"])
         else:
             if api:
                 issues.append("idle fixture polled api: %s" % sorted(set(api)))
@@ -271,12 +409,14 @@ async def perf_rounds(browser, seconds, rounds):
         bm = await b.measure(base_b)
         bm["cycle_heap_mb"] = await b.lifecycle_cycles(cdp_b)
         issues = a.protocol_issues() + b.protocol_issues()
+        protocol = b.protocol_summary()
         await b.context.close()
         samples.append({
             "round": i + 1,
             "a": am,
             "b": bm,
             "ready_ms": round(b.ready_ms, 3),
+            "protocol": protocol,
             "issues": issues,
         })
     return samples
@@ -414,6 +554,26 @@ def main():
                            "detail": "; ".join(issues[:5]) or "state poll only, no iframe/ws/offer/audio"})
             if issues:
                 failures.extend(issues)
+            protocol_rows = [row.get("protocol") or {} for row in samples]
+            renderer_ok = bool(protocol_rows) and all((p.get("renderer") or {}).get("ready") for p in protocol_rows)
+            renderer_detail = json.dumps([
+                dict(p.get("renderer") or {}, ready_ms=p.get("renderer_ready_ms"),
+                     render_paints=p.get("render_paints")) for p in protocol_rows
+            ], ensure_ascii=False)[:300]
+            checks.append({"id": "renderer_initialized", "status": "PASS" if renderer_ok else "FAIL",
+                           "detail": renderer_detail})
+            update_ok = bool(protocol_rows) and all(p.get("update_projected") for p in protocol_rows)
+            checks.append({"id": "known_update_projected", "status": "PASS" if update_ok else "FAIL",
+                           "detail": "revision+caption update reflected in DOM" if update_ok
+                           else json.dumps([p.get("projection") for p in protocol_rows], ensure_ascii=False)[:300]})
+            state_ok = bool(protocol_rows) and all(
+                p.get("state_calls", 0) > 0 and p.get("state_failures", 0) == 0
+                and p.get("state_last_ok_age_ms") is not None and p.get("state_last_ok_age_ms") <= 2000
+                for p in protocol_rows)
+            checks.append({"id": "state_poll_healthy", "status": "PASS" if state_ok else "FAIL",
+                           "detail": json.dumps([{k: p.get(k) for k in
+                                                  ("state_calls", "state_ok", "state_failures", "state_last_ok_age_ms")}
+                                                 for p in protocol_rows], ensure_ascii=False)[:300]})
             if args.record_baseline:
                 limits = {}
                 for name, rule in LIMIT_RULES.items():

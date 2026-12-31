@@ -6,12 +6,57 @@ captions come from ``captions.current`` (show/clear lifecycle) instead of the
 historical ``captions.recent`` list, and stage layout/status follow the same
 snapshot at the same revision.
 """
+import asyncio
+import io
 import os
 import unittest
+from urllib.parse import urlsplit
 
+from PIL import Image
 from playwright.async_api import async_playwright, expect
 
 from tests.test_director_guide import Show
+
+
+def frame_jpeg(color):
+    buf = io.BytesIO()
+    Image.new('RGB', (160, 90), color).save(buf, format='JPEG')
+    return buf.getvalue()
+
+
+class DelayedFrameShow(Show):
+    def __init__(self, *args, frame_delay=0.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.frame_delay = frame_delay
+        self.frame_requests = 0
+        self.frame_served = 0
+        self.frame_aborted = 0
+
+    async def serve(self, route):
+        url = urlsplit(route.request.url)
+        if url.path == '/kunyu/api/show/frame':
+            self.frame_requests += 1
+            number = self.frame_requests
+            try:
+                await asyncio.sleep(self.frame_delay)
+                body = frame_jpeg((40 * number % 256, 60, 180))
+                await route.fulfill(
+                    status=200, content_type='image/jpeg', headers={
+                        'X-Frame-Ts': str(1700000000000 + number),
+                        'X-Frame-Hash': 'frame-%d' % number,
+                        'X-Frame-Width': '160', 'X-Frame-Height': '90',
+                        'X-Frame-Source': 'stage',
+                    }, body=body)
+                self.frame_served += 1
+            except Exception:
+                self.frame_aborted += 1
+            return
+        return await super().serve(route)
+
+
+def table_text():
+    return ('| 项目 | 数值 |\n| --- | --- |\n'
+            + '\n'.join('| ROW%02d | 数值%02d |' % (i, i) for i in range(1, 13)))
 
 
 class ConsoleLiveMirror(unittest.IsolatedAsyncioTestCase):
@@ -209,6 +254,79 @@ class ConsoleLiveMirror(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(show.writes, [])
         finally:
             await self.close(show)
+
+    async def test_mirror_projects_only_current_program_graphic_page(self):
+        show = Show(owner='me', saved=True, live=True)
+        text = table_text()
+
+        def graphic_page(page):
+            def mutate(snapshot):
+                snapshot['graphic'] = {
+                    'preview': None,
+                    'program': {'id': 'g' * 12, 'title': '年度经营数据', 'kind': 'material',
+                                'layout': 'full', 'text': text, 'page': page, 'pages': 4,
+                                'page_rows': 3, 'taken_at': 10 + page},
+                }
+            return mutate
+
+        self.with_state(show, graphic_page(1))
+        try:
+            page = await show.open(self.browser, (1440, 900))
+            show.release.set()
+            panel = page.locator('#guideMirrorGraphic')
+            body = panel.locator('.gm-graphic-text')
+            await expect(panel).to_be_visible()
+            await expect(body).to_contain_text('ROW01')
+            await expect(body).not_to_contain_text('ROW04')
+            await expect(panel.locator('.gm-graphic-page')).to_have_text('1 / 4')
+            self.assertEqual(await body.locator('.ss-table tbody tr').count(), 3)
+
+            self.with_state(show, graphic_page(2))
+            await expect(body).to_contain_text('ROW04', timeout=3000)
+            await expect(body).not_to_contain_text('ROW01')
+            await expect(body).not_to_contain_text('ROW07')
+            await expect(panel.locator('.gm-graphic-page')).to_have_text('2 / 4')
+            self.assertEqual(await body.locator('.ss-table tbody tr').count(), 3)
+
+            self.with_state(show, graphic_page(3))
+            await expect(body).to_contain_text('ROW07', timeout=3000)
+            await expect(body).not_to_contain_text('ROW04')
+            await expect(body).not_to_contain_text('ROW10')
+            await expect(panel.locator('.gm-graphic-page')).to_have_text('3 / 4')
+
+            self.with_state(show, graphic_page(1))
+            await expect(body).to_contain_text('ROW01', timeout=3000)
+            await expect(body).not_to_contain_text('ROW07')
+            self.assertEqual(show.writes, [])
+        finally:
+            await self.close(show)
+
+    async def test_slow_valid_frames_project_without_hard_abort(self):
+        for delay, budget in ((2.0, 9000), (0.75, 6000)):
+            show = DelayedFrameShow(owner='me', saved=True, live=True, frame_delay=delay)
+
+            def native(snapshot):
+                snapshot['display'] = dict(snapshot.get('display') or {}, presenter='tpl_t16')
+            self.with_state(show, native)
+            try:
+                page = await show.open(self.browser, (1440, 900))
+                show.release.set()
+                await page.wait_for_function(
+                    "() => window.KunyuDirectorMirror?.frameVisible?.() === true", timeout=budget)
+                pixels = await page.locator('#guideMirrorFrame').evaluate("""c => {
+                    const d = c.getContext('2d').getImageData(0, 0, 1, 1).data;
+                    return [d[0], d[1], d[2]];
+                }""")
+                self.assertGreater(sum(pixels), 0, 'rendered frame must not be blank: %r' % (delay,))
+                for _ in range(40):
+                    if show.frame_served >= 2:
+                        break
+                    await asyncio.sleep(0.25)
+                self.assertGreaterEqual(show.frame_served, 2, 'delay=%s served=%s' % (delay, show.frame_served))
+                self.assertEqual(show.frame_aborted, 0, 'delay=%s aborted=%s' % (delay, show.frame_aborted))
+                self.assertEqual(show.writes, [])
+            finally:
+                await self.close(show)
 
 
 if __name__ == '__main__':

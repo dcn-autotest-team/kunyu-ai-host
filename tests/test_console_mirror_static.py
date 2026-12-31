@@ -1,5 +1,6 @@
 """Static contract for the state-driven console program mirror and its gate inputs."""
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -76,6 +77,19 @@ class ConsoleMirrorStatic(unittest.TestCase):
                        "tests.test_console_mirror_proxy"):
             self.assertIn(module, manifest)
 
+    def test_static_and_dynamic_mirror_loader_share_versioned_url(self):
+        console = (ROOT / "web/console-next.html").read_text(encoding="utf-8")
+        guide = (ROOT / "web/assets/js/director-guide.js").read_text(encoding="utf-8")
+        static = re.search(r"director-mirror\.js\?v=([A-Za-z0-9._-]+)", console)
+        dynamic = re.search(r"director-mirror\.js\?v=([A-Za-z0-9._-]+)", guide)
+        self.assertTrue(static and dynamic, "both mirror loaders must stay versioned")
+        self.assertEqual(static.group(1), dynamic.group(1))
+        for asset in ("a924-stage-presenter.js", "presentation-desk.js",
+                      "director-guide.js", "studio-shell-v6.css"):
+            self.assertRegex(console, re.escape(asset) + r"\?v=[A-Za-z0-9._-]+")
+        index = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        self.assertRegex(index, r"a924-stage-presenter\.js\?v=[A-Za-z0-9._-]+")
+        self.assertRegex(index, r"show-agent\.js\?v=[A-Za-z0-9._-]+")
 
 if __name__ == "__main__":
     unittest.main()
