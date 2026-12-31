@@ -521,6 +521,16 @@ class Busy(Exception):
     pass
 
 
+_RUN_LOCK_HELD: set[str] = set()
+
+
+def _run_lock_key(path: Path) -> str:
+    try:
+        return str(Path(path).resolve())
+    except OSError:
+        return str(path)
+
+
 class RunLock:
     """非阻塞 flock；systemd oneshot 之外的并发（人工运行）也会被挡住。"""
 
@@ -534,9 +544,12 @@ class RunLock:
         try:
             fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
+            self.fh.close()
+            self.fh = None
             raise Busy("another release_agent run holds the lock")
         self.fh.write(f"{os.getpid()} {iso()}\n")
         self.fh.flush()
+        _RUN_LOCK_HELD.add(_run_lock_key(self.path))
         return self
 
     def __exit__(self, *exc):
@@ -544,6 +557,8 @@ class RunLock:
             fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
         finally:
             self.fh.close()
+            self.fh = None
+            _RUN_LOCK_HELD.discard(_run_lock_key(self.path))
 
 
 # ── 隔离克隆（PR 合并与门禁都在这里，只有发布才碰生产工作区） ───────────────
@@ -746,8 +761,12 @@ class Gates:
                "--timestamp", ts, "--output-dir", str(out_dir)]
         rc, log_path = self._run(cmd, cwd=self.integ.path, env_extra=env_extra,
                                  timeout=timeout, log_name=f"{ts}.log")
+        is_dry_run = "--dry-run" in args
+        unit_required = (not is_dry_run) and "--skip-unit" not in args
         status, note = gate_outcome(out_dir, ts, rc, log_path,
-                                    components=_gate_expected_components(args))
+                                    components=_gate_expected_components(args),
+                                    unit_required=unit_required,
+                                    allow_dry_run_log=is_dry_run)
         artifact = out_dir / f"{ts}.GATE.md"
         if not artifact.exists():
             artifact = log_path
@@ -815,7 +834,10 @@ class Gates:
         text = log_path.read_text(encoding="utf-8", errors="replace")
         m = re.search(r"Ran (\d+) tests?", text)
         ran = m.group(1) if m else "0"
-        ok = rc == 0 and "FAILED" not in text and "Ran 0 tests" not in text
+        skipped = re.search(r"OK \(skipped=(\d+)\)", text)
+        all_skipped = bool(skipped and int(ran or 0) <= int(skipped.group(1)))
+        ok = (rc == 0 and "FAILED" not in text and "Ran 0 tests" not in text
+              and not all_skipped)
         return ok, log_path, ran
 
     def full_unittest(self, prefix: str) -> dict:
@@ -834,10 +856,19 @@ class Gates:
         m = re.search(r"Ran (\d+) tests?", text)
         total_ran = m.group(1) if m else "?"
         if rc == 0 and "FAILED" not in text:
-            self.report.gate("full unittest", "PASS", str(log_path),
-                             f"ran={total_ran}, full-run green")
-            return {"name": "full unittest", "status": "PASS", "log": log_path,
-                    "note": f"ran={total_ran}"}
+            skipped = re.search(r"OK \(skipped=(\d+)\)", text)
+            all_skipped = bool(skipped and m
+                               and int(m.group(1)) <= int(skipped.group(1)))
+            if m and int(m.group(1)) > 0 and not all_skipped:
+                self.report.gate("full unittest", "PASS", str(log_path),
+                                 f"ran={total_ran}, full-run green")
+                return {"name": "full unittest", "status": "PASS", "log": log_path,
+                        "note": f"ran={total_ran}"}
+            reason = "all skipped" if all_skipped else "no tests ran"
+            self.report.gate("full unittest", "FAIL", str(log_path),
+                             f"ran={total_ran}, {reason}")
+            return {"name": "full unittest", "status": "FAIL", "log": log_path,
+                    "note": f"ran={total_ran}, {reason}"}
 
         mods = failing_test_modules(text)
         rerun_ok, rerun_fail = [], []
@@ -998,7 +1029,8 @@ def _gate_expected_components(args: list[str]) -> list[str] | None:
 
 
 def _gate_payload_problem(data: dict, ts: str,
-                          components: list[str] | None = None) -> str | None:
+                          components: list[str] | None = None,
+                          unit_required: bool = False) -> str | None:
     """Return why a gate JSON is not acceptable evidence, or None when valid."""
     if data.get("schema") != "kunyu.optimization_gate.v1":
         return f"bad gate schema: {data.get('schema')!r}"
@@ -1062,7 +1094,10 @@ def _gate_payload_problem(data: dict, ts: str,
 
     unit = data.get("unit_tests")
     unit_ok = False
-    if unit is not None:
+    if unit is None:
+        if unit_required:
+            return "unit_tests missing"
+    else:
         if not isinstance(unit, dict):
             return "bad unit_tests field"
         if unit.get("status") != "PASS":
@@ -1080,6 +1115,8 @@ def _gate_payload_problem(data: dict, ts: str,
             return "all unit tests skipped"
         unit_ok = True
 
+    if unit_required and not unit_ok:
+        return "unit tests not executed"
     if not any(c.get("status") == "PASS" for c in checks) and not unit_ok:
         return "no PASS evidence (empty or all skipped)"
     return None
@@ -1088,7 +1125,9 @@ def _gate_payload_problem(data: dict, ts: str,
 def gate_outcome(out_dir: Path, ts: str, rc: int,
                  log_path: Path | None = None,
                  components: list[str] | None = None,
-                 expected_components: list[str] | None = None) -> tuple[str, str]:
+                 expected_components: list[str] | None = None,
+                 unit_required: bool = False,
+                 allow_dry_run_log: bool = False) -> tuple[str, str]:
     if expected_components is not None:
         components = expected_components
     path = out_dir / f"{ts}.json"
@@ -1099,7 +1138,8 @@ def gate_outcome(out_dir: Path, ts: str, rc: int,
             return "FAIL", f"invalid gate json: {exc}"
         if not isinstance(data, dict):
             return "FAIL", "invalid gate json: root is not an object"
-        problem = _gate_payload_problem(data, ts, components)
+        problem = _gate_payload_problem(data, ts, components,
+                                        unit_required=unit_required)
         if rc != 0:
             fails = data.get("failures")
             if isinstance(fails, list) and fails:
@@ -1109,11 +1149,12 @@ def gate_outcome(out_dir: Path, ts: str, rc: int,
             return "FAIL", problem
         return "PASS", ""
     # --dry-run prints an explicit conclusion and writes no JSON.  Any other
-    # zero-exit run without a machine-readable payload is missing evidence.
+    # zero-exit run without a machine-readable payload is missing evidence,
+    # even if a dry-run log line can be found in the output.
     text = ""
     if log_path and log_path.exists():
         text = log_path.read_text(encoding="utf-8", errors="replace")
-    if (rc == 0 and "DRY RUN: OK" in text
+    if (allow_dry_run_log and rc == 0 and "DRY RUN: OK" in text
             and "DRY RUN: FAILED" not in text):
         return "PASS", "dry-run self-check OK (no artifact)"
     if rc != 0:
@@ -1465,30 +1506,35 @@ class Agent:
         add = ["web/VERSION", str(notes_rel), *[str(p.relative_to(ROOT)) for p in artifacts]]
         git("add", *add, check=True)
         git("commit", "-m", f"chore(release): {version}", check=True)
+        release_head = git_out("rev-parse", "HEAD")
 
         # 3) tag；已存在同名 tag 说明人工发布过，回滚本地提交
         tag = git("tag", "-a", version, "-m", f"Kunyu release {version}")
         if tag.returncode != 0:
             self._rollback_local(pre_head, rollback_version, version,
-                                 "tag exists/failed", restart=False, delete_tag=False)
+                                 "tag exists/failed", restart=False,
+                                 delete_tag=False, expected_head=release_head)
             return
 
         # 4) 重启 + 健康检查（统一走 restart_gate 空闲判据与共享锁）
+        # --force only skips the release window/quiet period, never safety.
         self.log.info("restart %s for %s", SERVICE, version)
         gate = restart_gate.apply(source="release-agent", reason=f"release {version}",
-                                  force=getattr(self, "force_release", False),
+                                  force=False,
                                   lock_dir=STATE_DIR, locked=True,
                                   log_path=STATE_DIR / "restarts.jsonl")
         if gate.get("status") != "ok":
             self._rollback_local(
                 pre_head, rollback_version, version,
                 f"restart {gate.get('status')}: {gate.get('reason') or 'failed'}",
-                restart=(gate.get("status") != "deferred"))
+                restart=(gate.get("status") != "deferred"),
+                expected_head=release_head)
             return
         healthy = wait_healthy(240)
         if not healthy:
             self._rollback_local(pre_head, rollback_version, version,
-                                 "health check failed after restart")
+                                 "health check failed after restart",
+                                 expected_head=release_head)
             return
 
         # 5) 推送（部署健康后再推，推失败只告警不回滚）
@@ -1529,26 +1575,97 @@ class Agent:
 
     def _rollback_local(self, pre_head: str, previous: str, version: str,
                         reason: str, restart: bool = True,
-                        delete_tag: bool = True) -> None:
+                        delete_tag: bool = True,
+                        expected_head: str | None = None) -> None:
         self.log.error("rollback to %s: %s", pre_head, reason)
-        git("reset", "--hard", pre_head)
-        if delete_tag:
-            git("tag", "-d", version)
-        (ROOT / "VERSION").write_text(previous + "\n", encoding="utf-8")
-        ok = True
-        if restart:
-            result = restart_gate.apply(
-                source="release-agent",
-                reason=f"rollback {previous}: {reason}",
-                force=True, locked=True, lock_dir=STATE_DIR,
-                log_path=STATE_DIR / "restarts.jsonl")
-            ok = result.get("status") == "ok"
-        else:
-            restart_gate.record(source="release-agent",
-                                reason=f"rollback {previous}: {reason}",
-                                ok=ok, log_path=STATE_DIR / "restarts.jsonl")
-        self.report.finish("FAIL", f"{reason}; rolled back to {previous}",
-                           "rollback healthy" if ok else "rollback health check FAILED")
+
+        def fail_manual(detail: str) -> None:
+            self.log.error("rollback FAILED: %s", detail)
+            self.report.finish("FAIL", f"{reason}; rollback FAILED: {detail}",
+                               "manual intervention required; evidence/tag preserved")
+
+        lock_key = _run_lock_key(STATE_DIR / "lock")
+        lock = None
+        if lock_key not in _RUN_LOCK_HELD:
+            lock = RunLock(STATE_DIR / "lock")
+            try:
+                lock.__enter__()
+            except Busy as exc:
+                self.report.finish(
+                    "FAIL", f"{reason}; rollback SKIPPED: {exc}",
+                    "manual intervention required; release left untouched")
+                return
+        try:
+            blocker = release_safety_blocker()
+            if blocker:
+                self.report.finish(
+                    "FAIL", f"{reason}; rollback SKIPPED: {blocker}",
+                    "manual intervention required; release left untouched")
+                return
+
+            expected = expected_head
+            if expected is None:
+                cur = git("rev-parse", "HEAD")
+                if cur.returncode != 0:
+                    fail_manual("cannot determine current HEAD")
+                    return
+                expected = cur.stdout.strip()
+            cur = git("rev-parse", "HEAD")
+            if cur.returncode != 0 or cur.stdout.strip() != expected:
+                fail_manual(
+                    f"working HEAD changed ({cur.stdout.strip() or 'unknown'} != "
+                    f"{expected[:10]})")
+                return
+            work = git("status", "--porcelain", "--untracked-files=no")
+            if work.returncode != 0 or work.stdout.strip():
+                fail_manual("worktree or index changed")
+                return
+
+            reset = git("reset", "--keep", pre_head)
+            if reset.returncode != 0:
+                detail = (reset.stderr or reset.stdout or "").strip()[:300]
+                fail_manual(f"git reset --keep {pre_head[:10]} failed: {detail}")
+                return
+            head_check = git("rev-parse", "HEAD")
+            if head_check.returncode != 0 or head_check.stdout.strip() != pre_head:
+                fail_manual(
+                    f"HEAD did not return to {pre_head[:10]} "
+                    f"({head_check.stdout.strip() or 'unknown'})")
+                return
+
+            ok = True
+            if restart:
+                blocker = release_safety_blocker()
+                if blocker:
+                    fail_manual(f"restart blocked after reset: {blocker}")
+                    return
+                result = restart_gate.apply(
+                    source="release-agent",
+                    reason=f"rollback {previous}: {reason}",
+                    force=False, locked=True, lock_dir=STATE_DIR,
+                    log_path=STATE_DIR / "restarts.jsonl")
+                ok = result.get("status") == "ok"
+                if ok and not wait_healthy(10):
+                    ok = False
+                if not ok:
+                    fail_manual("rollback restart or business health check FAILED")
+                    return
+            else:
+                restart_gate.record(source="release-agent",
+                                    reason=f"rollback {previous}: {reason}",
+                                    ok=ok, log_path=STATE_DIR / "restarts.jsonl")
+
+            if delete_tag:
+                deleted = git("tag", "-d", version)
+                if deleted.returncode != 0:
+                    fail_manual(f"git tag -d {version} failed")
+                    return
+            (ROOT / "VERSION").write_text(previous + "\n", encoding="utf-8")
+            self.report.finish("FAIL", f"{reason}; rolled back to {previous}",
+                               "rollback healthy" if ok else "rollback health check FAILED")
+        finally:
+            if lock is not None:
+                lock.__exit__(None, None, None)
 
     # -- 入口 ---------------------------------------------------------
     def run(self) -> int:
@@ -1577,10 +1694,15 @@ def wait_healthy(timeout: float = 240) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
         st = host_status()
-        if st and st.get("code") == 0:
-            services = st.get("data") or {}
-            if services.get("tts_backend"):
-                return True
+        if isinstance(st, dict) and st.get("code") == 0:
+            data = st.get("data")
+            if isinstance(data, dict) and data:
+                brain = data.get("brain")
+                healthy_shape = (
+                    type(data.get("running")) is bool
+                    and (brain is None or isinstance(brain, dict)))
+                if data.get("tts_backend") or healthy_shape:
+                    return True
         time.sleep(3)
     return False
 

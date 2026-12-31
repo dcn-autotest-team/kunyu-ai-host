@@ -86,6 +86,56 @@ class ParseStateTest(unittest.TestCase):
             guard.parse_state({"code": 0, "data": {"meeting": {"running": "true"}}})
 
 
+class HealthPayloadTest(unittest.TestCase):
+    def test_rejects_http200_business_errors_and_empty_payloads(self):
+        for doc in ({"code": 500, "data": None}, {"code": 0, "data": None},
+                    {"code": 0, "data": {}}, {}, [], {"code": 0, "data": []},
+                    {"code": 0, "data": {"running": False}},
+                    {"code": 0, "data": {"running": False, "brain": None,
+                                         "tts_backend": ""}},
+                    {"code": 0, "data": {"running": "false", "brain": None,
+                                         "tts_backend": "qwen3"}},
+                    {"code": 0, "data": {"running": False, "brain": "bad",
+                                         "tts_backend": "qwen3"}}):
+            with self.subTest(doc=doc):
+                self.assertFalse(guard.health_payload_ok(doc))
+
+    def test_accepts_real_ready_payload(self):
+        for doc in (
+                {"code": 0, "data": {"running": False, "brain": None,
+                                     "tts_backend": "qwen3"}},
+                {"code": 0, "data": {"running": True, "brain": {"state": "discussing"},
+                                     "tts_backend": "omnitts"}}):
+            with self.subTest(doc=doc):
+                self.assertTrue(guard.health_payload_ok(doc))
+
+    def test_poll_health_requires_valid_payload_not_only_http_200(self):
+        class FakeResp:
+            status = 200
+            def __init__(self, payload):
+                self.payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def read(self):
+                return json.dumps(self.payload).encode("utf-8")
+
+        class FakeOpener:
+            def __init__(self, payload):
+                self.payload = payload
+            def open(self, *args, **kwargs):
+                return FakeResp(self.payload)
+
+        bad = FakeOpener({"code": 500, "data": None})
+        with patch.object(guard, "_opener", return_value=bad):
+            self.assertFalse(guard.poll_health("https://127.0.0.1:8010", timeout=0))
+        good = FakeOpener({"code": 0, "data": {
+            "running": False, "brain": None, "tts_backend": "qwen3"}})
+        with patch.object(guard, "_opener", return_value=good):
+            self.assertTrue(guard.poll_health("https://127.0.0.1:8010", timeout=0))
+
+
 class SplitRemoteTest(unittest.TestCase):
     def test_default_and_bare(self):
         self.assertEqual(guard.split_remote("backup/main"), ("backup", "main"))

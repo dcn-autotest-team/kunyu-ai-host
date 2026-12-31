@@ -52,6 +52,15 @@ def head() -> str:
     return git("rev-parse", "HEAD").stdout.strip()
 
 
+def current_branch() -> str:
+    return git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+
+def worktree_clean() -> bool:
+    res = git("status", "--porcelain", "--untracked-files=no")
+    return res.returncode == 0 and not res.stdout.strip()
+
+
 def api(path: str) -> dict:
     ctx = ssl._create_unverified_context()
     with urllib.request.urlopen(API + path, timeout=5, context=ctx) as resp:
@@ -69,6 +78,69 @@ def blocker() -> str | None:
     through so the existing tests keep patching this module.
     """
     return restart_gate.busy_reason(api_fn=api, gates=EXTERNAL_GATES)
+
+
+def _hold_present() -> bool:
+    return (RELEASE_DIR / "HOLD").exists()
+
+
+def _meeting_blocker(force: bool = False) -> str | None:
+    """Check the latest real meeting/stage state; unknown always blocks.
+
+    ``--force`` may skip advisory "someone is watching / gate is running"
+    reasons, but never HOLD, an active meeting, or an unreachable API.
+    """
+    try:
+        why = blocker()
+    except Exception as exc:
+        return f"safety state unavailable: {type(exc).__name__}"
+    if not why:
+        return None
+    if force and (
+            why in ("stage page visible", "stage media connected")
+            or why.startswith("gate running")):
+        return None
+    return why
+
+
+def _safety_blocker(force: bool = False) -> str | None:
+    if _hold_present():
+        return "release HOLD present"
+    why = _meeting_blocker(force=force)
+    if why:
+        return why
+    # A human may create HOLD while blocker() is waiting on the API.
+    return "release HOLD present" if _hold_present() else None
+
+
+def _state_changed(expected_head: str) -> str | None:
+    if current_branch() != BRANCH:
+        return f"not on {BRANCH}"
+    if head() != expected_head:
+        return "working HEAD changed"
+    if not worktree_clean():
+        return "worktree or index changed"
+    return None
+
+
+def _acquire_lock():
+    RELEASE_DIR.mkdir(parents=True, exist_ok=True)
+    fp = (RELEASE_DIR / "lock").open("a")
+    try:
+        fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fp.close()
+        return None
+    return fp
+
+
+def _release_lock(fp) -> None:
+    if fp is None:
+        return
+    try:
+        fcntl.flock(fp.fileno(), fcntl.LOCK_UN)
+    finally:
+        fp.close()
 
 
 def health_ok(deadline: float) -> bool:
@@ -103,7 +175,18 @@ def restart_healthy() -> bool:
     return result.returncode == 0 and health_ok(time.time() + HEALTH_TIMEOUT)
 
 
-def restart_and_check(previous: str, target: str, revision: str) -> int:
+def restart_and_check(previous: str, target: str, revision: str,
+                      force: bool = False) -> int:
+    # Re-check the latest safety state and Git state right before restarting.
+    why = _safety_blocker(force)
+    if not why:
+        why = _state_changed(target)
+    if why:
+        print(f"activation deferred: {why}", flush=True)
+        save_state(result="activation-deferred", previous=previous, head=head(),
+                   attempted=target, reason=why)
+        return 0
+
     print(f"restart {SERVICE} {previous[:10]} -> {target[:10]}", flush=True)
     if restart_healthy():
         (ROOT / "VERSION").write_text(target + "\n")
@@ -122,26 +205,41 @@ def restart_and_check(previous: str, target: str, revision: str) -> int:
     # already respected by both deployment owners, rather than an in-memory
     # flag or a new convention the rolled-back script might not understand.
     hold = RELEASE_DIR / "HOLD"
-    try:
-        with hold.open("x") as fp:
-            fp.write(f"git-sync: {target} failed restart or health check; inspect before retry\n")
-    except FileExistsError:
-        pass  # Never overwrite the operator's existing hold or its reason.
+    operator_hold = hold.exists()
+    if not operator_hold:
+        try:
+            with hold.open("x") as fp:
+                fp.write(f"git-sync: {target} failed restart or health check; inspect before retry\n")
+        except FileExistsError:
+            operator_hold = True  # someone created it between check and create
     print(f"deployment paused; attempting one rollback to {previous[:10]}", flush=True)
-    # A human can edit or commit while the service is starting. Refuse to
-    # overwrite their Git index or worktree; --keep also guards untracked
-    # path collisions and conflicting changes between this check and reset.
-    if head() != target:
-        why = "working HEAD changed"
-    elif (work := git("status", "--porcelain", "--untracked-files=no")).returncode or work.stdout.strip():
-        why = "worktree or index changed"
-    elif git("reset", "--keep", previous).returncode != 0:
-        why = "worktree could not be restored without overwriting changes"
-    elif not restart_healthy():
-        why = "previous release failed restart or health check"
+
+    # Never overwrite a concurrent edit or a HEAD another owner moved, and
+    # never issue the recovery restart unless the latest safety state is idle.
+    why = None
+    if operator_hold:
+        why = "release HOLD present"
     else:
-        why = None
-        (ROOT / "VERSION").write_text(previous + "\n")
+        why = _meeting_blocker(force=False)
+    if not why and current_branch() != BRANCH:
+        why = f"not on {BRANCH}"
+    if not why and head() != target:
+        why = "working HEAD changed"
+    if not why and not worktree_clean():
+        why = "worktree or index changed"
+    if not why:
+        reset = git("reset", "--keep", previous)
+        if reset.returncode != 0:
+            why = "worktree could not be restored without overwriting changes"
+        elif head() != previous:
+            why = "HEAD did not return to previous release"
+    if not why:
+        why = _meeting_blocker(force=False)
+    if not why:
+        if not restart_healthy():
+            why = "previous release failed restart or health check"
+        else:
+            (ROOT / "VERSION").write_text(previous + "\n")
 
     result = "rollback-failed" if why else "rollback"
     fields = dict(result=result, previous=previous, head=head(), attempted=target)
@@ -161,12 +259,58 @@ def restart_and_check(previous: str, target: str, revision: str) -> int:
     return 1
 
 
-def run(dry_run: bool, force: bool) -> int:
-    if (RELEASE_DIR / "HOLD").exists():
-        print("skip: release HOLD present", flush=True)
-        save_state(result="hold")
+def _consume_queued(current: str, force: bool) -> int:
+    lock = _acquire_lock()
+    if lock is None:
+        print("deferred: another restart owner is running (release agent)", flush=True)
+        save_state(result="deferred", reason="lock busy", head=current)
         return 0
-    if git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != BRANCH:
+    try:
+        why = _safety_blocker(force)
+        if why:
+            print(f"deferred: {why}", flush=True)
+            save_state(result="deferred", reason=why, head=current)
+            return 0
+        if subprocess.run(["systemctl", "is-active", "--quiet", SERVICE]).returncode != 0:
+            print("deferred: service not active", flush=True)
+            save_state(result="deferred", reason="service inactive", head=current)
+            return 0
+        changed = _state_changed(current)
+        if changed:
+            print(f"deferred: {changed}", flush=True)
+            save_state(result="deferred", reason=changed, head=current)
+            return 0
+        applied = restart_gate.consume(
+            locked=True, api_fn=api, log_path=RELEASE_DIR / "restarts.jsonl")
+        if applied and applied.get("status") == "ok":
+            print(f"queued restart applied: {applied.get('request')}", flush=True)
+            save_state(result="restarted", head=current,
+                       reason=applied["request"].get("reason"))
+            return 0
+        if applied and applied.get("status") == "failed":
+            print(f"queued restart failed: {applied.get('reason')}", flush=True)
+            save_state(result="restart-failed", head=current,
+                       reason=applied.get("reason"))
+            return 1
+        if applied:
+            why = applied.get("reason") or applied.get("status")
+            print(f"deferred: {why}", flush=True)
+            save_state(result="deferred", reason=why, head=current)
+            return 0
+        print(f"up to date at {current[:10]}", flush=True)
+        save_state(result="noop", head=current)
+        return 0
+    finally:
+        _release_lock(lock)
+
+
+def run(dry_run: bool, force: bool) -> int:
+    if _hold_present():
+        print("skip: release HOLD present", flush=True)
+        if not dry_run:
+            save_state(result="hold")
+        return 0
+    if current_branch() != BRANCH:
         print(f"skip: not on {BRANCH}", flush=True)
         return 0
     dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
@@ -187,28 +331,14 @@ def run(dry_run: bool, force: bool) -> int:
             print(f"up to date at {current[:10]} (dry-run; queued restart untouched)",
                   flush=True)
             return 0
-        # A new branch only queues a request; this tick is the gatekeeper that
-        # applies it when the single predicate says the stage is idle.
-        applied = restart_gate.consume()
-        if applied and applied.get("status") == "ok":
-            print(f"queued restart applied: {applied.get('request')}", flush=True)
-            save_state(result="restarted", head=current,
-                       reason=applied["request"].get("reason"))
-            return 0
-        if applied and applied.get("status") == "failed":
-            print(f"queued restart failed: {applied.get('reason')}", flush=True)
-            save_state(result="restart-failed", head=current,
-                       reason=applied.get("reason"))
-            return 1
-        print(f"up to date at {current[:10]}", flush=True)
-        save_state(result="noop", head=current)
-        return 0
+        return _consume_queued(current, force)
 
     local_newer = git("merge-base", "--is-ancestor", current, target).returncode != 0
     if local_newer:
         print(f"skip: local {current[:10]} is not an ancestor of {REMOTE}/{BRANCH} "
               f"{target[:10]} (unpushed or diverged commits)", flush=True)
-        save_state(result="diverged", head=current, remote=target)
+        if not dry_run:
+            save_state(result="diverged", head=current, remote=target)
         return 0
 
     log = git("log", "--oneline", f"{current}..{target}").stdout.strip()
@@ -217,26 +347,25 @@ def run(dry_run: bool, force: bool) -> int:
         print("dry-run: would ff-merge and restart", flush=True)
         return 0
 
-    with (RELEASE_DIR / "lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("deferred: another restart owner is running (release agent)", flush=True)
-            save_state(result="deferred", reason="lock busy", head=current, remote=target)
-            return 0
+    lock = _acquire_lock()
+    if lock is None:
+        print("deferred: another restart owner is running (release agent)", flush=True)
+        save_state(result="deferred", reason="lock busy", head=current, remote=target)
+        return 0
+    try:
         if subprocess.run(["systemctl", "is-active", "--quiet", SERVICE]).returncode != 0:
             print("deferred: service not active", flush=True)
             save_state(result="deferred", reason="service inactive", head=current, remote=target)
             return 0
-        why = None if force else blocker()
+        why = _safety_blocker(force)
         if why:
             print(f"deferred: {why}", flush=True)
             save_state(result="deferred", reason=why, head=current, remote=target)
             return 0
-        work = git("status", "--porcelain", "--untracked-files=no")
-        if ((RELEASE_DIR / "HOLD").exists() or head() != current or work.returncode
-                or work.stdout.strip()):
-            print("deferred: HOLD or working tree changed before deployment", flush=True)
+        changed = _state_changed(current)
+        if changed:
+            print(f"deferred: {changed}", flush=True)
+            save_state(result="deferred", reason=changed, head=current, remote=target)
             return 0
         merged = git("merge", "--ff-only", target)
         if merged.returncode != 0:
@@ -244,14 +373,24 @@ def run(dry_run: bool, force: bool) -> int:
             save_state(result="merge-failed", head=current, remote=target)
             return 0
         revision = git("rev-list", "--count", f"{current}..{target}").stdout.strip()
-        return restart_and_check(current, target, revision)
+        why = _safety_blocker(force)
+        if not why:
+            why = _state_changed(target)
+        if why:
+            print(f"activation deferred after merge: {why}", flush=True)
+            save_state(result="activation-deferred", previous=current, head=head(),
+                       attempted=target, reason=why)
+            return 0
+        return restart_and_check(current, target, revision, force=force)
+    finally:
+        _release_lock(lock)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="只 fetch 并报告，不合并、不重启")
     ap.add_argument("--force", action="store_true",
-                    help="忽略“有人在看画面/门禁运行中”等保护，立即部署（HOLD 仍生效）")
+                    help="忽略“有人在看画面/门禁运行中”等保护，立即部署（HOLD/会议/未知仍阻止）")
     args = ap.parse_args()
     return run(args.dry_run, args.force)
 

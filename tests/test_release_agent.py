@@ -206,7 +206,8 @@ class GateOutcomeTest(unittest.TestCase):
         self.assertEqual(ra.failing_test_modules(text),
                          ["tests.kb.test_prefetch", "tests.test_remote_m150"])
 
-    def _gate_result(self, data=None, *, ts="t1", rc=0, raw=None, log_text=None):
+    def _gate_result(self, data=None, *, ts="t1", rc=0, raw=None, log_text=None,
+                     unit_required=False, allow_dry_run_log=False):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             if raw is not None:
@@ -217,7 +218,9 @@ class GateOutcomeTest(unittest.TestCase):
             if log_text is not None:
                 log = out / "gate.log"
                 log.write_text(log_text, encoding="utf-8")
-            return ra.gate_outcome(out, ts, rc, log)
+            return ra.gate_outcome(out, ts, rc, log,
+                                   unit_required=unit_required,
+                                   allow_dry_run_log=allow_dry_run_log)
 
     def test_pass_and_fail(self):
         status, _ = self._gate_result(_gate_json("t1"))
@@ -303,9 +306,26 @@ class GateOutcomeTest(unittest.TestCase):
 
     def test_dry_run_log_is_pass(self):
         status, note = self._gate_result(
-            None, ts="dry", rc=0, log_text="self-check PASS\nDRY RUN: OK\n")
+            None, ts="dry", rc=0, log_text="self-check PASS\nDRY RUN: OK\n",
+            allow_dry_run_log=True)
         self.assertEqual(status, "PASS")
         self.assertIn("dry-run", note)
+        # A normal unit/component gate must not borrow a dry-run log as proof.
+        self.assertEqual(self._gate_result(
+            None, ts="unit", rc=0, log_text="self-check PASS\nDRY RUN: OK\n")[0],
+            "FAIL")
+
+    def test_unit_required_gate_rejects_missing_or_skipped_unit_tests(self):
+        data = _gate_json("t1", checks=[{"component": "x", "status": "PASS"}],
+                          unit_tests=None)
+        self.assertEqual(self._gate_result(data, unit_required=True)[0], "FAIL")
+        all_skip = _gate_json(
+            "t1", checks=[],
+            unit_tests={"status": "PASS", "tests": [
+                {"module": "tests.x", "status": "SKIP", "ran": 1}]})
+        self.assertEqual(self._gate_result(all_skip, unit_required=True)[0], "FAIL")
+        self.assertEqual(self._gate_result(
+            _gate_json("t1"), unit_required=True)[0], "PASS")
 
     def test_dry_run_failed_log_is_fail(self):
         self.assertEqual(
@@ -403,6 +423,109 @@ class GatesPolicyTest(unittest.TestCase):
         changed = ["host/brain.py", "scripts/rules_gate.py", "tests/baseline/x.json"]
         self.assertEqual(ra.protected_gate_changes(changed),
                          ["scripts/rules_gate.py", "tests/baseline/x.json"])
+
+
+class RollbackSafetyTest(unittest.TestCase):
+    def _run_rollback(self, *, git_results=None, safety=None, restart_status="ok",
+                      healthy=True, expected_head="newhead",
+                      dirty_status="", reset_result=None):
+        git_results = git_results or {}
+        report = SimpleNamespace(data={}, finish=Mock(), gate=Mock())
+        agent = SimpleNamespace(log=logging.getLogger("test-rollback"),
+                                report=report)
+        calls = []
+        state = {"head": expected_head}
+
+        def fake_git(*args):
+            calls.append(args)
+            if args[:2] == ("rev-parse", "HEAD"):
+                return SimpleNamespace(returncode=0, stdout=state["head"] + "\n",
+                                       stderr="")
+            if args[0] == "status":
+                return SimpleNamespace(returncode=0, stdout=dirty_status, stderr="")
+            if args[0] == "reset":
+                res = reset_result or SimpleNamespace(returncode=0, stdout="", stderr="")
+                if res.returncode == 0:
+                    state["head"] = args[-1]
+                return res
+            if args[0] == "tag":
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(ra, "git", side_effect=fake_git), \
+             patch.object(ra, "git_out", return_value=expected_head), \
+             patch.object(ra, "ROOT", Path(tmp)), \
+             patch.object(ra, "STATE_DIR", Path(tmp)), \
+             patch.object(ra, "release_safety_blocker", return_value=safety), \
+             patch.object(ra, "wait_healthy", return_value=healthy), \
+             patch.object(ra, "RunLock") as lock_cls, \
+             patch.object(ra, "restart_gate") as gate:
+            lock_cls.return_value.__enter__.return_value = None
+            lock_cls.return_value.__exit__.return_value = None
+            gate.apply.return_value = {"status": restart_status}
+            gate.record = Mock()
+            ra.Agent._rollback_local(
+                agent, "oldhead", "v0.1.0", "v0.2.0", "health failed",
+                restart=True, delete_tag=True, expected_head=expected_head)
+        return agent, calls, gate
+
+    def test_reset_failure_preserves_tag_and_does_not_claim_success(self):
+        agent, calls, gate = self._run_rollback(reset_result=SimpleNamespace(
+            returncode=128, stdout="", stderr="fatal: index.lock exists"))
+        self.assertFalse(any(c[:2] == ("tag", "-d") for c in calls))
+        gate.apply.assert_not_called()
+        reason = agent.report.finish.call_args.args[1]
+        self.assertIn("rollback FAILED", reason)
+        self.assertNotIn("rolled back to", reason)
+        self.assertNotIn("healthy", reason)
+
+    def test_unsafe_hold_or_busy_blocks_rollback_before_git_changes(self):
+        for blocker in ("HOLD marker present", "a meeting is active",
+                        "8010 /api/host/status unreachable"):
+            with self.subTest(blocker=blocker):
+                agent, calls, gate = self._run_rollback(safety=blocker)
+                self.assertFalse(any(c[0] in ("reset", "tag") for c in calls))
+                gate.apply.assert_not_called()
+                self.assertIn("rollback SKIPPED",
+                              agent.report.finish.call_args.args[1])
+
+    def test_dirty_worktree_blocks_rollback(self):
+        agent, calls, gate = self._run_rollback(dirty_status=" M file.txt\n")
+        self.assertFalse(any(c[0] in ("reset", "tag") for c in calls))
+        gate.apply.assert_not_called()
+        self.assertIn("worktree", agent.report.finish.call_args.args[1])
+
+    def test_clean_safe_rollback_verifies_restart_and_health(self):
+        agent, calls, gate = self._run_rollback()
+        self.assertIn(("reset", "--keep", "oldhead"), calls)
+        self.assertIn(("tag", "-d", "v0.2.0"), calls)
+        self.assertFalse(gate.apply.call_args.kwargs.get("force"))
+        self.assertIn("rolled back to v0.1.0",
+                      agent.report.finish.call_args.args[1])
+
+
+class OptimizationGateUnitClassifyTest(unittest.TestCase):
+    def test_import_error_and_all_skipped_classification(self):
+        from scripts import optimization_gate as og
+        self.assertEqual(
+            og._classify_unit_result(0, "Ran 1 test\n\nOK (skipped=1)", 1)[0],
+            "FAIL")
+        self.assertEqual(
+            og._classify_unit_result(
+                1,
+                "unittest.loader._FailedTest\nModuleNotFoundError: No module named 'host.x'",
+                None)[0],
+            "FAIL")
+        self.assertEqual(
+            og._classify_unit_result(
+                1,
+                "unittest.loader._FailedTest\nModuleNotFoundError: No module named 'requests'",
+                None)[0],
+            "SKIP")
+        self.assertEqual(
+            og._classify_unit_result(0, "Ran 2 tests\n\nOK (skipped=1)", 2)[0],
+            "PASS")
 
 
 class CiShGateEvidenceTest(unittest.TestCase):
