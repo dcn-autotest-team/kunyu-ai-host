@@ -88,9 +88,13 @@
     decks=decks.filter(d=>!seen.has(d.id)&&seen.add(d.id));
     persist();
   }
-  let loadingLibrary=null;
+  let loadingLibrary=null,libraryLoaded=false,libraryPhase='loading',libraryError='';
   async function loadLibrary(){
     if(loadingLibrary)return loadingLibrary;
+    if(!libraryLoaded){
+      libraryPhase='loading';libraryError='';
+      if(view&&!busy){renderList();renderEditor()}
+    }
     loadingLibrary=(async()=>{
       try{
         const headers={};
@@ -98,12 +102,23 @@
         const opts={cache:'no-store',headers};
         if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)opts.signal=AbortSignal.timeout(8000);
         const res=await fetch('./api/show/decks',opts);
-        if(!res.ok)return;
+        if(!res.ok){
+          libraryPhase='error';
+          libraryError=res.status===404?'未能加载文稿列表：文稿服务尚未启用':
+            res.status===503?'文稿服务暂不可用，未能加载文稿列表':'未能加载文稿列表（HTTP '+res.status+'）';
+          if(view&&!busy){renderList();renderEditor()}
+          return;
+        }
         const data=await res.json();
         mergeLibrary(data&&data.decks);
+        libraryLoaded=true;libraryPhase='ready';libraryError='';
         if(view&&!busy){renderList();renderEditor()}
-      }catch{/* offline/older server: keep the session-only library */}
-      finally{loadingLibrary=null}
+      }catch(err){
+        libraryPhase='error';
+        libraryError=err?.name==='TimeoutError'||err?.name==='AbortError'
+          ?'加载文稿列表超时，请重试':'网络连接异常，未能加载文稿列表';
+        if(view&&!busy){renderList();renderEditor()}
+      }finally{loadingLibrary=null}
     })();
     return loadingLibrary;
   }
@@ -162,13 +177,30 @@
         for(let i=1;i<=d.pages;i++){
           const pick=el('button',String(i));pick.type='button';pick.dataset.slidePage=String(i);
           pick.setAttribute('aria-label','预览第 '+i+' 页');pick.setAttribute('aria-pressed',String(i===page));
-          const thumb=el('img');thumb.loading='lazy';thumb.alt='';thumb.src=url(d.id,i);pick.prepend(thumb);strip.append(pick);
+          const thumb=el('img');thumb.loading='lazy';thumb.alt='';thumb.dataset.page=String(i);
+          thumb.onload=()=>{delete thumb.dataset.failed};
+          thumb.onerror=()=>{if(thumb.isConnected)thumb.dataset.failed='1'};
+          thumb.src=url(d.id,i);pick.prepend(thumb);strip.append(pick);
         }
         editor.__stripKey=stripKey;editor.__stripPages=d.pages;
       }else{
         for(const pick of strip.querySelectorAll('button[data-slide-page]')){
-          const activePage=String(Number(pick.dataset.slidePage)===page);
+          const pickPage=Number(pick.dataset.slidePage);
+          const activePage=String(pickPage===page);
           if(pick.getAttribute('aria-pressed')!==activePage)pick.setAttribute('aria-pressed',activePage);
+          // 只有曾失败的缩略图在当前页按需重试，成功缓存与未翻到的页不重复请求。
+          const thumb=pick.querySelector('img');
+          if(!thumb)continue;
+          if(pickPage!==page){delete thumb.dataset.retryVisit;continue}
+          if(thumb.dataset.failed==='1'&&thumb.dataset.retryVisit!==String(page)){
+            thumb.dataset.retryVisit=String(page);
+            const tried=Number(thumb.dataset.retries||0);
+            if(tried<2){
+              thumb.dataset.retries=String(tried+1);
+              delete thumb.dataset.failed;
+              thumb.src=url(d.id,pickPage)+'?retry='+thumb.dataset.retries;
+            }
+          }
         }
       }
       strip.onclick=e=>{const b=e.target.closest?.('button[data-slide-page]');if(!b)return;turn(Number(b.dataset.slidePage));editor.querySelector('[aria-pressed="true"]')?.focus()};
@@ -425,6 +457,12 @@
         el('span',docs.length+' 份文档'),el('span',covered+' 个环节已关联'));
     }
     list.append(summary);
+    if(libraryPhase==='error'){
+      const fault=el('div','');fault.className='doc-empty doc-load-error';fault.setAttribute('role','status');
+      fault.append(el('span',libraryError||'未能加载文稿列表'),btn('重试',()=>loadLibrary()));list.append(fault);
+    }else if(libraryPhase==='loading'&&!libraryLoaded&&!docs.length){
+      const waiting=el('p','正在加载文稿…');waiting.className='doc-empty doc-loading';waiting.setAttribute('role','status');list.append(waiting);
+    }
     const tools=el('div','');tools.className='deck-add';
     const filter=el('input','');filter.type='search';filter.className='doc-filter';
     filter.placeholder='搜索标题、讲者、环节或编号';filter.setAttribute('aria-label','过滤文档');filter.value=query;
@@ -470,7 +508,7 @@
       list.append(group);
     }
     const noMatch=el('p','没有匹配的文档。');noMatch.className='doc-filter-empty';noMatch.hidden=true;list.append(noMatch);
-    if(!docs.length){const empty=el('p',view.rundownId?'本场还没有文档。添加 PPT / PDF，或在节目单里为环节配文稿。':'还没有文档。添加 PPT / PDF 后可在这里按环节查阅。');empty.className='doc-empty';list.append(empty)}
+    if(!docs.length&&libraryPhase==='ready'){const empty=el('p',view.rundownId?'本场还没有文档。添加 PPT / PDF，或在节目单里为环节配文稿。':'还没有文档。添加 PPT / PDF 后可在这里按环节查阅。');empty.className='doc-empty';list.append(empty)}
     if(report){const status=el('small',report);status.setAttribute('role','status');list.append(status)}
     applyFilter();paintStates();
   }
@@ -557,6 +595,7 @@
       const d=available()[0];selected=d?itemKey(d):'';
     }
     renderList();renderEditor();
+    if(libraryPhase==='error')loadLibrary();
   },refreshAction(){refreshAction?.()},refreshStates:paintStates,setFilter(value){query=String(value||'').trim();applyFilter()},relink,
   unmount(){view=null;prepared=[];labels.clear();refreshAction=null;query=''}};
 })();

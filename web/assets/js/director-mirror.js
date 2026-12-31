@@ -12,6 +12,8 @@
     const CAP_THEME_KEY = 'kunyu_caption_theme_v1';
     const CAP_SIZE_KEY = 'kunyu_caption_size_v1';
     const POLL_MS = 350;
+    const FRAME_FIRST_TIMEOUT_MS = 6000;
+    const FRAME_STREAM_TIMEOUT_MS = 4000;
     const STATE_POLL_MS = 250;
 
     let surface = null;
@@ -46,6 +48,21 @@
         style.id = 'gmMirrorStyle';
         style.textContent = "\n/* \u2500\u2500 \u53ea\u8bfb\u8282\u76ee\u6295\u5f71\uff08\u72b6\u6001\u9a71\u52a8\uff0c\u65e0\u7b2c\u4e8c\u821e\u53f0\u9875\uff09 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */\n#guideSurface #guideMirrorFrame{position:absolute;inset:0;z-index:0;width:100%;height:100%;\n  object-fit:contain;background:#000;pointer-events:none}\n#guideSurface #guideMirrorFrame[hidden]{display:none}\n#guideSurface #guideMirrorSafety{position:absolute;inset:0;z-index:4;display:grid;place-items:center;\n  background:radial-gradient(120% 90% at 50% 0%,#1b1e26 0%,#0a0b0f 70%);pointer-events:none;overflow:hidden}\n#guideSurface #guideMirrorSafety[hidden]{display:none}\n#guideSurface #guideMirrorSafety .gm-safety-cover{position:absolute;inset:0;width:100%;height:100%;\n  object-fit:contain;opacity:.9}\n#guideSurface #guideMirrorSafety .gm-safety-cover[hidden]{display:none}\n#guideSurface #guideMirrorSafety .gm-safety-card{position:relative;z-index:1;display:flex;flex-direction:column;\n  align-items:center;gap:8px;max-width:78%;padding:22px 28px;border-radius:18px;text-align:center;\n  background:rgba(9,10,14,.72);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(16px);\n  box-shadow:0 18px 48px rgba(0,0,0,.45);color:#F4F5F7}\n#guideSurface #guideMirrorSafety .gm-safety-title{font-size:clamp(16px,1.8cqw,24px);font-weight:650;line-height:1.35}\n#guideSurface #guideMirrorSafety .gm-safety-text{font-size:clamp(12px,1.1vw,15px);line-height:1.6;color:rgba(244,245,247,.78)}\n#guideSurface #guideMirrorSafety .gm-safety-title[hidden],\n#guideSurface #guideMirrorSafety .gm-safety-text[hidden]{display:none}\n#guideSurface #guideMirrorSafety.gm-safety-blackout{background:#000}\n#guideSurface #guideMirrorSafety.gm-safety-emergency_line{background:radial-gradient(120% 90% at 50% 0%,#3a0a0f 0%,#09090b 68%)}\n#guideSurface #guideMirrorSafety.gm-safety-qa_card .gm-safety-card{background:rgba(245,246,248,.94);color:#14161A;\n  border-color:rgba(20,22,26,.12);max-width:70%}\n#guideSurface #guideMirrorSafety.gm-safety-qa_card .gm-safety-text{color:#4B5059}\n\n#guideSurface #guideMirrorLower{position:absolute;z-index:3;left:4%;bottom:16%;display:flex;flex-direction:column;\n  gap:2px;max-width:min(58%,520px);padding:10px 16px;border-radius:12px;background:rgba(10,11,14,.78);\n  border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(12px);color:#fff;pointer-events:none}\n#guideSurface #guideMirrorLower[hidden]{display:none}\n#guideSurface #guideMirrorLower .gm-lower-name{font-size:clamp(14px,1.3vw,20px);font-weight:700;line-height:1.3}\n#guideSurface #guideMirrorLower .gm-lower-title{font-size:clamp(11px,1vw,14px);color:rgba(255,255,255,.82);line-height:1.4}\n#guideSurface #guideMirrorLower [hidden]{display:none}\n\n#guideSurface #guideMirrorGraphic{position:absolute;z-index:3;pointer-events:none}\n#guideSurface #guideMirrorGraphic[hidden]{display:none}\n#guideSurface #guideMirrorGraphic .gm-graphic-card{display:flex;flex-direction:column;gap:8px;height:100%;\n  overflow:hidden;box-sizing:border-box;padding:18px 20px;border-radius:16px;background:rgba(10,11,14,.78);\n  border:1px solid rgba(255,255,255,.15);backdrop-filter:blur(16px);color:#F4F5F7}\n#guideSurface #guideMirrorGraphic .gm-graphic-kicker{font-size:11px;letter-spacing:.08em;color:rgba(244,245,247,.6)}\n#guideSurface #guideMirrorGraphic .gm-graphic-title{font-size:clamp(14px,1.3vw,19px);line-height:1.35;font-weight:650}\n#guideSurface #guideMirrorGraphic .gm-graphic-text{flex:1 1 auto;min-height:0;overflow:hidden;white-space:pre-wrap;\n  font-size:clamp(11px,1.02vw,14px);line-height:1.55;color:rgba(244,245,247,.9);word-break:break-word}\n#guideSurface #guideMirrorGraphic .gm-graphic-page{align-self:flex-end;font-size:11px;color:rgba(244,245,247,.58);\n  font-variant-numeric:tabular-nums}\n#guideSurface #guideMirrorGraphic .gm-graphic-page[hidden]{display:none}\n#guideSurface #guideMirrorGraphic.gm-graphic-side{top:12px;right:12px;bottom:12px;width:min(46%,420px)}\n#guideSurface #guideMirrorGraphic.gm-graphic-over{top:12px;right:12px;width:min(40%,360px);max-height:58%}\n#guideSurface #guideMirrorGraphic.gm-graphic-full{inset:0}\n#guideSurface #guideMirrorGraphic.gm-graphic-full .gm-graphic-card{border-radius:0;background:rgba(8,9,12,.94)}\n\n#guideSurface #guideMirrorCaption{position:absolute;z-index:5;left:50%;bottom:22px;transform:translateX(-50%);\n  display:flex;align-items:baseline;gap:.4em;\n  width:fit-content;min-width:0;max-width:min(88%,34em);box-sizing:border-box;padding:7px 14px 8px;\n  border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(10,11,14,.88);\n  backdrop-filter:blur(12px) saturate(1.08);box-shadow:0 8px 24px rgba(0,0,0,.34);\n  color:#fff;font-size:clamp(12px,1vw,15px);line-height:1.55;letter-spacing:.01em;\n  white-space:pre-line;text-shadow:0 1px 2px rgba(0,0,0,.4);pointer-events:none}\n#guideSurface #guideMirrorCaption[hidden]{display:none}\n#guideSurface #guideMirrorCaption .gm-cap-speaker{flex:0 0 auto;max-width:5em;overflow:hidden;white-space:nowrap;\n  text-overflow:ellipsis;font-size:.86em;font-weight:600;color:rgba(255,255,255,.9)}\n#guideSurface #guideMirrorCaption .gm-cap-speaker::after{content:\"\uff1a\";}\n#guideSurface #guideMirrorCaption .gm-cap-text{min-width:0;overflow-wrap:anywhere;display:block}\n#guideSurface #guideMirrorCaption.gm-caption-theme-light{background:rgba(255,255,255,.97);color:#111317;\n  border-color:rgba(31,35,41,.12);box-shadow:0 8px 24px rgba(0,0,0,.18);text-shadow:none}\n#guideSurface #guideMirrorCaption.gm-caption-theme-light .gm-cap-speaker{color:#3F444D}\n#guideSurface #guideMirrorCaption.gm-caption-theme-yellow{color:#FFE27A}\n#guideSurface #guideMirrorCaption.gm-caption-theme-yellow .gm-cap-speaker{color:#FFE9A6}\n#guideSurface #guideMirrorCaption.gm-caption-size-small{font-size:clamp(11px,.88vw,13px)}\n#guideSurface #guideMirrorCaption.gm-caption-size-large{font-size:clamp(14px,1.2vw,18px)}\n#guideSurface #guideMirrorCaption.gm-caption-bigscreen{bottom:clamp(42px,7%,84px);max-width:min(76%,44em);\n  font-size:clamp(15px,1.45vw,25px);padding:9px 18px 10px;border-radius:12px}\n#guideSurface #guideMirrorCaption.gm-caption-bigscreen.gm-caption-size-small{font-size:clamp(13px,1.15vw,21px)}\n#guideSurface #guideMirrorCaption.gm-caption-bigscreen.gm-caption-size-large{font-size:clamp(17px,1.7vw,30px)}\n#guideSurface[data-bigscreen=\"1\"] #guideMirrorLower{bottom:22%}\n\n/* Preview audio toggle keeps its former placement next to the expand button. */\n#guideSurface #guideLiveAudio{position:absolute;z-index:6;top:4px;right:52px;min-height:36px;padding:0 12px;\n  border:0;border-radius:999px;background:rgba(10,11,14,.62);backdrop-filter:blur(6px);color:#F2F3F5;\n  font-size:var(--kt-fs-meta);cursor:pointer}\n#guideSurface #guideLiveAudio[aria-pressed=\"true\"]{background:rgba(215,0,27,.82);color:#fff}\n#guideSurface #guideLiveAudio[hidden]{display:none}\n";
         document.head.appendChild(style);
+        if (!document.getElementById('gmMirrorBlocksStyle')) {
+            const blocksStyle = document.createElement('style');
+            blocksStyle.id = 'gmMirrorBlocksStyle';
+            blocksStyle.textContent =
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-table-wrap{margin:4px 0;overflow:auto}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-table{width:100%;border-collapse:collapse;font-size:.95em;line-height:1.45;white-space:normal}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-table th,\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-table td{padding:3px 6px;border-bottom:1px solid rgba(255,255,255,.14);text-align:left;vertical-align:top}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-table th{font-weight:600;color:rgba(244,245,247,.82)}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text :is(.ss-p,.ss-h,.ss-list,.ss-quote,.ss-pre){margin:0 0 6px;white-space:normal}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text :is(.ss-p,.ss-h,.ss-list,.ss-quote,.ss-pre):last-child{margin-bottom:0}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-list{padding-left:1.4em}\n" +
+                "#guideSurface #guideMirrorGraphic .gm-graphic-text .ss-pre{overflow:auto;font-family:ui-monospace,monospace}";
+            document.head.appendChild(blocksStyle);
+        }
     }
 
     function byId(id) { return document.getElementById(id); }
@@ -341,7 +358,10 @@
         const gen = frameGen;
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         frameAbort = controller;
-        const timeout = setTimeout(() => { try { controller?.abort(); } catch (_) { /* ignore */ } }, 1600);
+        // 首帧等待弱网/慢解码要留余量；有帧后缩短超时，避免失效连接长期挂起。
+        // frameBusy 保证同一时刻只有一个取帧请求，不并发积压。
+        const timeout = setTimeout(() => { try { controller?.abort(); } catch (_) { /* ignore */ } },
+            frameHas ? FRAME_STREAM_TIMEOUT_MS : FRAME_FIRST_TIMEOUT_MS);
         try {
             const headers = {};
             const token = controlToken();
@@ -661,6 +681,40 @@
             }
         }
     }
+    function mirrorPageOptions(pageRows) {
+        const frozen = Math.floor(Number(pageRows) || 0);
+        const height = Number(window.innerHeight) || 1080;
+        const responsive = height >= 1000 ? 6 : height >= 850 ? 5 : height >= 780 ? 4 : 3;
+        const maxRows = frozen >= 1 && frozen <= 24 ? frozen : responsive;
+        return {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows};
+    }
+    function renderGraphicText(text, graphic) {
+        const box = els.graphicText;
+        const page = Math.max(1, Number(graphic.page) || 1);
+        const pages = Math.max(1, Number(graphic.pages) || 1);
+        const sidebar = window.KunyuStageSidebar;
+        let pageBlocks = null;
+        if (text && sidebar && typeof sidebar.parseBlocks === 'function'
+                && typeof sidebar.paginateBlocks === 'function'
+                && typeof sidebar.renderInto === 'function') {
+            try {
+                const blocks = sidebar.parseBlocks(text);
+                if (blocks.length) {
+                    const localPages = sidebar.paginateBlocks(blocks, mirrorPageOptions(graphic.page_rows));
+                    const list = localPages.length !== pages ? [blocks] : localPages;
+                    pageBlocks = list[Math.max(1, Math.min(list.length, page)) - 1] || blocks;
+                }
+            } catch (_) { pageBlocks = null; }
+        }
+        if (!pageBlocks) { setText(box, text); return; }
+        box.replaceChildren();
+        const root = document.createElement('div');
+        const body = document.createElement('div');
+        body.setAttribute('data-ss-body', '');
+        root.appendChild(body);
+        sidebar.renderInto(root, pageBlocks, '', [], {silent: true});
+        while (body.firstChild) box.appendChild(body.firstChild);
+    }
     function setGraphic(graphic) {
         const panel = els.graphic;
         const layout = graphic.layout === 'full' ? 'full' : graphic.layout === 'over_shoulder' ? 'over' : 'side';
@@ -671,9 +725,13 @@
         setText(els.graphicKicker, kindLabel + (graphic.layout === 'side' ? ' · 侧栏' : ''));
         setText(els.graphicTitle, graphic.title || '');
         const text = String(graphic.text || '').trim();
-        setText(els.graphicText, text);
         const page = Number(graphic.page) || 1;
         const pages = Number(graphic.pages) || 1;
+        const sig = [graphic.id || '', page, pages, Number(graphic.page_rows) || 0, text].join('\u0001');
+        if (els.graphicText.__mirrorSig !== sig) {
+            renderGraphicText(text, graphic);
+            els.graphicText.__mirrorSig = sig;
+        }
         setText(els.graphicPage, pages > 1 ? (page + ' / ' + pages) : '');
         showEl(els.graphicPage, pages > 1);
     }

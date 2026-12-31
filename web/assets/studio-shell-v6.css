@@ -827,8 +827,8 @@ body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher:hove
   body[data-guide] #directorGuide #guideNext{max-width:none!important}
   body[data-guide] #directorGuide #guideStage{display:none}
   body[data-guide] #directorGuide #guidePlan{display:none}
-  body[data-guide] #directorGuide .dg-head button,
-  body[data-guide] #directorGuide .dg-head .primary{height:44px;padding:0 10px;font-size:12px;min-width:44px}
+  body[data-guide] #directorGuide .dg-head button:not(.dg-icon-btn),
+  body[data-guide] #directorGuide .dg-head .primary{height:44px!important;min-height:44px!important;padding:0 10px;font-size:12px;min-width:44px}
   body[data-guide] #directorGuide .dg-footer{
     position:fixed;left:0;right:0;bottom:0;top:auto;transform:none;z-index:41;width:auto;box-sizing:border-box;
     padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
@@ -3279,4 +3279,16 @@ body[data-guide="boot"]::after{
   position:fixed;inset:0;z-index:40;display:grid;place-items:center;
   background:var(--dg-canvas);color:var(--dg-ink-muted);
   font:13px/1.5 var(--dg-sans,system-ui,sans-serif);letter-spacing:.02em;
+}
+
+/* #958 ≤899px 高频顶栏操作保持 44px 有效命中区；桌面仍沿用紧凑 32px。 */
+@media (max-width:899px){
+  body[data-guide] #directorGuide .dg-head button#guideInterrupt,
+  body[data-guide] #directorGuide .dg-head button:not(.dg-icon-btn),
+  body[data-guide] #directorGuide .dg-head .primary{
+    height:44px!important;min-height:44px!important;min-width:44px!important;
+  }
+  body[data-guide] #directorGuide .dg-head .dg-head-utils button.kon-launcher{
+    width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;
+  }
 }
