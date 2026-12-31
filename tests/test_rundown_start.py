@@ -314,11 +314,11 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
         self.assertEqual((await self.check())["reason"], "no_frame_source")
 
-    def stage_frame(self, ts=None):
+    def stage_frame(self, ts=None, received_ms=None):
         raw = b"\xff\xd8\xff\xd9"
         payload = {"jpeg": base64.b64encode(raw).decode("ascii"), "w": 640, "h": 360,
                    "ts": self.state._now() if ts is None else ts}
-        self.assertTrue(self.state.set_frame(payload))
+        self.assertTrue(self.state.set_frame(payload, now_ms=received_ms))
 
     def non_webrtc_stage(self):
         # 舞台页在线、可见，但 WebRTC 媒体回执不成立 -> 走低带宽证据判据。
@@ -334,8 +334,25 @@ class OpeningTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_stage_mode_stale_stage_frame_is_not_lowband(self):
         self.non_webrtc_stage()
-        self.stage_frame(ts=self.state._now() - 3000)
+        self.stage_frame(received_ms=self.state._now() - 3000)
         self.assertEqual(self.state.snapshot()["stage"]["mode"], "none")
+
+    async def test_stage_mode_fresh_frame_ignores_skewed_device_clock(self):
+        self.non_webrtc_stage()
+        self.stage_frame(ts=self.state._now() - 10_000)
+        self.assertEqual(self.state.snapshot()["stage"]["mode"], "lowband")
+
+    def test_stage_proof_allows_only_lowband_to_webrtc_upgrade(self):
+        from server.rundown_start import proof_compatible
+        base = (1, "sid", 2, 3, "key", "owner", 4, 5, "run", "presenter", "native",
+                "lowband", "tts", "voice")
+        upgraded = base[:11] + ("webrtc",) + base[12:]
+        self.assertTrue(proof_compatible(base, base))
+        self.assertTrue(proof_compatible(base, upgraded))
+        self.assertFalse(proof_compatible(upgraded, base))
+        changed = base[:7] + (9,) + base[8:]
+        self.assertFalse(proof_compatible(base, changed))
+        self.assertFalse(proof_compatible(base, upgraded[:1] + ("other-sid",) + upgraded[2:]))
 
     async def test_stage_mode_stale_render_frame_is_not_lowband(self):
         self.state.set_stage_online(False)

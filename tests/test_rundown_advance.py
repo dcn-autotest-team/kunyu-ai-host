@@ -278,3 +278,42 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.stage.received)
         self.assertEqual(self.brain.current, 0)
         self.assertTrue(self.brain._say_queue.empty())
+
+    async def test_private_preview_change_during_receipt_does_not_reject_confirmed_take(self):
+        stage = self.stage
+        async def receipt(snap):
+            stage.received.append(snap)
+            preview = await self.state.execute({
+                "action": "preview_set", "args": {"scene": "holding", "data": {"title": "待播预览"}},
+                "expected_revision": snap["revision"], "lease_id": self.p["lease_id"],
+                "command_id": "preview-during-ack",
+            })
+            self.assertGreater(preview["revision"], snap["revision"])
+            return dict(delivered=True, acked=True, error=None)
+        stage.push_confirmed_output = receipt
+        result = await self.go()
+        self.assertTrue(result["advanced"] and result["stage_confirmed"])
+        self.assertEqual(self.brain.current, 1)
+        snap = self.state.snapshot()
+        self.assertEqual(snap["program"]["data"]["cue_id"], "b")
+        self.assertEqual(snap["preview"]["data"]["title"], "待播预览")
+        self.assertEqual(len(self.stage.received), 1)
+
+    async def test_private_preview_change_still_rolls_back_unconfirmed_take(self):
+        stage = self.stage
+        async def receipt(snap):
+            stage.received.append(snap)
+            await self.state.execute({
+                "action": "preview_set", "args": {"scene": "holding", "data": {"title": "待播预览"}},
+                "expected_revision": snap["revision"], "lease_id": self.p["lease_id"],
+                "command_id": "preview-during-missing-ack",
+            })
+            return dict(delivered=True, acked=False, error="timeout")
+        stage.push_confirmed_output = receipt
+        with self.assertRaises(ShowCommandError):
+            await self.go()
+        snap = self.state.snapshot()
+        self.assertNotEqual((snap["program"].get("data") or {}).get("cue_id"), "b")
+        self.assertEqual(snap["preview"]["data"]["title"], "待播预览")
+        self.assertEqual(self.brain.current, 0)
+        self.assertTrue(self.brain._say_queue.empty())

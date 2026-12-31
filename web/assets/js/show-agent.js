@@ -1024,29 +1024,90 @@
         const proof = state.confirm_presenter === true;
         const frames = proof ? videoStats().frames : 0;
         const sourceAdvanced = proof && watchSourceProgress();
+        const backgroundAllowed = rundown && !proof && !verify;
+        let raf1 = 0, raf2 = 0, wakeTimer = null, checkTimer = null, visibilityListener = null;
+        function onAirStillApplied() {
+            if (st.lastAppliedRevision === revision) return true;
+            const cur = st.state;
+            if (!cur || !state || typeof state !== 'object') return false;
+            try {
+                return JSON.stringify([cur.program, cur.graphic?.program, cur.audio,
+                    cur.display?.voice, cur.display?.voice_theme])
+                    === JSON.stringify([state.program, state.graphic?.program, state.audio,
+                    state.display?.voice, state.display?.voice_theme]);
+            } catch (_) { return false; }
+        }
+        const alive = () => ws === st.ws && !st.viewer && !st.standby && !st.stopped
+            && Number.isSafeInteger(revision) && onAirStillApplied() && nowMs() < deadline;
+        function clearVisibleWait() {
+            if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+            if (raf1) { cancelAnimationFrame(raf1); raf1 = 0; }
+            if (raf2) { cancelAnimationFrame(raf2); raf2 = 0; }
+        }
+        function stopWait() {
+            clearVisibleWait();
+            if (checkTimer) { clearTimeout(checkTimer); checkTimer = null; }
+            if (visibilityListener) {
+                document.removeEventListener('visibilitychange', visibilityListener);
+                visibilityListener = null;
+            }
+        }
+        function scheduleCheck() {
+            if (!alive()) { stopWait(); return; }
+            checkTimer = setTimeout(() => { checkTimer = null; check(); }, 60);
+        }
         // Defer until the browser has had a render opportunity; image decoding is asynchronous.
         function check() {
-            if (ws !== st.ws || st.viewer || st.standby || st.stopped || !Number.isSafeInteger(revision) ||
-                    st.lastAppliedRevision !== revision || nowMs() >= deadline) return;
+            if (!alive()) { stopWait(); return; }
             if (proof && (state.avatar?.sessionid !== readSessionId() || stageAudioLease?.id !== state.lease?.id ||
                     stageAudioLease?.control_run !== state.lease?.control_run || document.hidden)) return;
             const video = proof && videoStats();
             const fresh = !proof || (sourceAdvanced(video.frames) && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
                     window.KunyuStagePresenter?.ready(state.display?.presenter));
-            if (fresh && outputReady(state)) send(verify ? {type:'graphic_output_verified', revision, nonce:verify}
-                : {type:'output_applied', revision});
-            else setTimeout(check, 60);
+            if (backgroundAllowed && document.hidden) {
+                // Hidden receipts use the background applied contract only.
+                if (!backgroundCueReady(state)) { scheduleCheck(); return; }
+                if (statusNow()) { stopWait(); send({type:'rundown_applied', revision}); return; }
+                scheduleCheck();
+                return;
+            }
+            if (fresh && outputReady(state)) {
+                stopWait();
+                send(verify ? {type:'graphic_output_verified', revision, nonce:verify}
+                    : {type:'output_applied', revision});
+                return;
+            }
+            scheduleCheck();
         }
-        if (rundown && !proof && !verify && document.hidden) {
-            // Background requestAnimationFrame can be suspended indefinitely.
-            const applied = () => {
-                if (ws !== st.ws || st.viewer || st.standby || st.stopped || st.lastAppliedRevision !== revision ||
-                        !Number.isSafeInteger(revision) || nowMs() >= deadline) return;
-                if (!document.hidden) return requestAnimationFrame(() => requestAnimationFrame(check));
-                if (!backgroundCueReady(state)) return setTimeout(applied, 60);
-                if (statusNow()) send({type:'rundown_applied', revision});
+        function armVisible() {
+            if (!alive()) { stopWait(); return; }
+            if (raf1 || raf2) return;
+            raf1 = requestAnimationFrame(() => {
+                raf1 = 0;
+                raf2 = requestAnimationFrame(() => { raf2 = 0; check(); });
+            });
+            if (backgroundAllowed) {
+                if (wakeTimer) clearTimeout(wakeTimer);
+                // A tab hidden before the rAF fires suspends callbacks; continue
+                // the same receipt through the background applied contract.
+                wakeTimer = setTimeout(() => {
+                    wakeTimer = null;
+                    if (!alive()) { stopWait(); return; }
+                    if (document.hidden) { clearVisibleWait(); check(); }
+                    else armVisible();
+                }, 120);
+            }
+        }
+        if (backgroundAllowed) {
+            visibilityListener = () => {
+                if (!alive()) { stopWait(); return; }
+                clearVisibleWait();
+                if (document.hidden) check();
+                else armVisible();
             };
-            applied();
+            document.addEventListener('visibilitychange', visibilityListener);
+            if (document.hidden) check();
+            else armVisible();
         } else requestAnimationFrame(() => requestAnimationFrame(check));
     }
 
@@ -1714,6 +1775,13 @@
                 && state.program.scene !== 'blackout'
                 && (options.stageAuthority || !st.accepted)) syncHomeProgramSurface(state);
         if (stale) {
+            // Same-revision WS states still carry authoritative projection fields
+            // (meeting phase, lease, speaking). Offer them to read-only page
+            // projections without replaying programme commands; HTTP snapshots
+            // never become a reason to skip the 1.5s safety poll.
+            if (revisionEqual && options.stageAuthority) {
+                try { window.dispatchEvent(new CustomEvent('kunyu-show-state', {detail: state})); } catch (e) { /* ignore */ }
+            }
             if (revisionEqual && options.stageAuthority && pendingPresenter &&
                     (state.lease?.id !== pendingPresenter.lease || state.lease?.control_run !== pendingPresenter.run))
                 finishPresenter(true);
@@ -1744,6 +1812,7 @@
             if (instance) st.meetingInstance = instance;
             st.meetingState = String(meeting.state || '').toLowerCase();
             st.meetingRunning = meeting.running === true;
+            if (!readOnly) stageAudioMeetingRunning = st.meetingRunning;
             const closed = ['closed', 'ended', 'failed'].includes(st.meetingState)
                 || (prevRunning && meeting.running === false);
             try {
@@ -2855,8 +2924,9 @@
         returnMediaKey = nextKey;  // RAM only: reloads and new pages do not inherit an active receiver.
         if (viewerHello) cancelPendingDesired();
         else st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
-        if (viewerHello || mediaKey) window.dispatchEvent(new Event(
-            viewerHello ? 'kunyu-stage-media-standby' : 'kunyu-stage-media-granted'));
+        if (viewerHello || mediaKey) window.dispatchEvent(
+            viewerHello ? new Event('kunyu-stage-media-standby')
+                : new CustomEvent('kunyu-stage-media-granted', {detail: {epoch: mediaGrantEpoch}}));
         installCaptionHook();
         // A server restart resets its monitor_seq to 0/1.  A new hello is a
         // new ordering authority, so re-baseline instead of comparing against
@@ -3244,6 +3314,9 @@
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
         wsOpen: () => st.ws?.readyState === WebSocket.OPEN,
+        // The server broadcasts meeting-phase changes to display/viewer sockets on
+        // the same revision; the primary operator socket has no such push.
+        statePush: () => !!st.viewer,
         mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
         mediaGrantEpoch: () => mediaGrantEpoch,  // Opaque local generation; never expose the key.
         supportsMediaResume: true,

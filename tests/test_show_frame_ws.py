@@ -343,7 +343,8 @@ class FrameSourceSemanticsTest(unittest.IsolatedAsyncioTestCase):
         self.source.observe(_frame())
         stale_ts = int(time.time() * 1000) - 10000
         self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
-                              "w": 480, "h": 270, "ts": stale_ts})
+                              "w": 480, "h": 270, "ts": stale_ts},
+                             now_ms=int(time.time() * 1000) - 10000)
         resp = await self.client.get("/api/show/frame")
         self.assertEqual(resp.status, 200)
         self.assertEqual(resp.headers["X-Frame-Source"], "live")

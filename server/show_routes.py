@@ -49,6 +49,7 @@ from server.show_state import (
     MAX_FRAME_BYTES,
     ShowCommandError,
     ShowState,
+    onair_output_signature,
 )
 from server.render_health import current_render_health
 from server.speech_health import current_speech_health
@@ -533,6 +534,8 @@ class StageBridge:
         # 一上来就继承上一页的超时，会在宽限期外被误判（2026-12-10 生产里
         # 零尺寸页被 4009 后同一页面重连，计时若不清会来回踢）。
         self._unpresentable_since = None
+        if self.state.clear_live_caption_current():
+            await self.broadcast_viewer_state()
         self.state.set_stage_online(True, page=page)
         return StageAttachment(self.media_key, self.stage_audio.key, ws)
 
@@ -553,6 +556,7 @@ class StageBridge:
             self.stage_ws = None
             self.stage_owner = None
             self.stage_plan = None
+            self.state.clear_live_caption_current()
             self.state.set_stage_online(False)
             self._fail_pending("舞台页已断开")
             if not held and old_peer is not None:
@@ -930,7 +934,7 @@ class StageBridge:
         revision = state["revision"]
         future = asyncio.get_running_loop().create_future()
         protected = state if state.get("confirm_presenter") is True else None
-        receipt = (ws, future, protected, rundown)
+        receipt = (ws, future, protected, rundown, onair_output_signature(state))
         if ws and self.online():
             self._output_receipts[revision] = receipt
         started = time.monotonic()
@@ -975,7 +979,12 @@ class StageBridge:
         if background:
             if not receipt[3] or not self.state.stage_background_ack_ready():
                 return
-        if snap["revision"] == revision:
+        matched = snap["revision"] == revision
+        if not matched and receipt[2] is None and receipt[4] == onair_output_signature(snap):
+            # A private preview edit advanced the global revision; the stage is
+            # still confirming the same live programme that was pushed.
+            matched = True
+        if matched:
             receipt[1].set_result("background" if background else True)
         else:
             receipt[1].set_result(False)
@@ -1086,7 +1095,8 @@ class StageBridge:
         })
 
     def _fail_pending(self, message: str) -> None:
-        for _, future, _, _ in self._output_receipts.values():
+        for receipt in self._output_receipts.values():
+            future = receipt[1]
             if not future.done():
                 future.set_result(False)
         for entry in list(self.pending.values()):
@@ -1663,17 +1673,22 @@ def pick_frame(app: web.Application):
     作预览画面。
     """
     state = get_show_state(app)
+
+    def stable(blob, ts, size, source):
+        value = int(ts or 0)
+        identity = (source, value, _frame_hash(blob), int(size[0]), int(size[1]))
+        return blob, state.frame_ts_for_identity(identity, value), size, source
+
     blob, ts, size = state.frame()
-    fresh = bool(blob and ts and int(time.time() * 1000) - int(ts)
-                 <= STAGE_FRAME_MAX_AGE_MS)
+    fresh = bool(blob and ts and state.frame_is_fresh(STAGE_FRAME_MAX_AGE_MS))
     if fresh and not state.stage_viewport_hidden():
-        return blob, ts, size, "stage"
+        return stable(blob, ts, size, "stage")
     opt = app.get("opt")
     picked = frame_source.SOURCE.fallback(getattr(opt, "avatar_id", "") or "")
     if picked is None:
         return None
     blob, ts, size, kind = picked
-    return blob, ts, size, _FRAME_SOURCE.get(kind, kind)
+    return stable(blob, ts, size, _FRAME_SOURCE.get(kind, kind))
 
 
 _LAST_FRAME_HASH_BLOB: bytes | None = None
@@ -1699,8 +1714,12 @@ async def show_frame_get(request: web.Request) -> web.Response:
                                      "X-Frame-Source": "none"})
     blob, ts, size, source = picked
     frame_hash = _frame_hash(blob)
+    identity = f"{source}:{int(ts or 0)}:{frame_hash}:{int(size[0])}x{int(size[1])}"
+    etag_value = hashlib.blake2b(identity.encode("ascii", "ignore"),
+                                 digest_size=12).hexdigest()
     headers = {
         "Cache-Control": "no-store",
+        "ETag": f'"{etag_value}"',
         "X-Frame-Ts": str(ts or 0),
         "X-Frame-Width": str(size[0]),
         "X-Frame-Height": str(size[1]),
@@ -1708,6 +1727,8 @@ async def show_frame_get(request: web.Request) -> web.Response:
     }
     if source != "stage":
         headers["X-Frame-Source"] = _FRAME_KIND.get(source, source)
+    if any(tag.value in (etag_value, "*") for tag in request.if_none_match or ()):
+        return web.Response(status=304, headers=headers)
     since_raw = (request.query.get("since_ts") or "").strip()
     if since_raw and ts:
         try:

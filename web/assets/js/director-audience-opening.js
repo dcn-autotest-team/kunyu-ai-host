@@ -57,12 +57,17 @@
         throw Error('已有其他窗口使用大屏位置。请先确认该窗口；未覆盖、未开会。');
       }else{
         const url=new URL(win.location.href);
-        // Older big screens may have been opened without the v1 parameter.
-        // Reusing them as-is leaves a tab with no receiver proof. This click
-        // authorizes one reload into the current control plane; an explicit
-        // legacy (show_control=0) tab is still never overwritten.
-        if(!url.searchParams.has('show_control')){
-          url.searchParams.set('show_control','1');if(plan)url.searchParams.set('rundown_id',plan);url.searchParams.delete('rundown');
+        const boundPlan=url.searchParams.get('rundown_id')||url.searchParams.get('rundown')||'';
+        // Older big screens may have been opened without the v1 parameter, or
+        // without this session's rundown binding. Reusing them as-is leaves a
+        // tab that the server rejects as plan-less standby on every click.
+        // This click authorizes one reload into the current control plane; an
+        // explicit legacy (show_control=0) tab is still never overwritten.
+        if(!url.searchParams.has('show_control')
+            ||(plan&&boundPlan!==plan&&url.searchParams.get('show_control')!=='0')){
+          url.searchParams.set('show_control','1');
+          if(plan){url.searchParams.set('rundown_id',plan);}
+          url.searchParams.delete('rundown');
           const from=win.document;
           win.location.replace(url.href);
           return {win,target,plan,clock:null,document:null,reloading:from};

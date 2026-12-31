@@ -7,7 +7,7 @@ import uuid
 
 from host.minutes import director as db
 from server import cue_voice, meeting_session, programme_routes
-from server.show_state import ShowCommandError
+from server.show_state import ShowCommandError, onair_output_signature
 
 def conflict(message="节目单、环节或播控状态已变化，请刷新核对。", *, confirmed=False):
     raise ShowCommandError(message, 409, "rundown_changed",
@@ -205,19 +205,23 @@ async def transition(ctx, state, stage, p):
                                  deliver=stage, internal=True)
     ack = result.get("ack") or {}
     revision = result["revision"]
+    committed = result.get("state") if isinstance(result.get("state"), dict) else None
     if result.get("degraded") or not (ack.get("delivered") and ack.get("acked")) or ack.get("error"):
         conflict("大屏未确认画面，主持未推进；请核对大屏后重试。")
-
     step = {**identity, "revision": revision, "base": p["expected_revision"], "done": False}
 
     def valid_output(*, dispatch=False):
         snap, visual = current_output()
         deck = cue.get("deck")
         current = state.active_lease()
+        # A private preview edit may advance revision without changing the live cue.
+        same_onair = dispatch or snap["revision"] == revision or (
+            committed is not None
+            and onair_output_signature(snap) == onair_output_signature(committed))
         return (current and current["id"] == p["lease_id"] and same_meeting() and primary(snap)
                 and primary_socket is stage.stage_ws and stage.media_key == primary_key
                 and intent == (brain._cue_epoch, state._cue_epoch) and not snap["audio"]["muted"]
-                and (dispatch or snap["revision"] == revision)
+                and same_onair
                 and visual.get("cue_id") == cue["id"] and visual.get("rundown_id") == p["rundown_id"]
                 and (not deck or (visual.get("deck_id") == deck["id"] and
                                   (dispatch or visual.get("page") == deck.get("startPage", 1)))))
