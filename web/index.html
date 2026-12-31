@@ -8083,6 +8083,9 @@ async function loadResumeMeeting() {
         if (liveNote) liveNote.hidden = true;
         if (newBtn) newBtn.hidden = false;
         // 未开局但会前草稿还在：只认最近一次新建、且从未真正开会/结束的 session。
+        // 首页 session 与主线 kickoff/议程交接可能同时存在，按最近一次有效工作选，
+        // 不能先命中旧首页 session 就抢走较新的主线草稿。
+        let sessionCandidate = null;
         let last = '';
         try { last = localStorage.getItem('kunyu.session.last.v1') || ''; } catch (_) { /* ignore */ }
         let raw = null;
@@ -8105,47 +8108,74 @@ async function loadResumeMeeting() {
                     }
                 } catch (_) { /* ignore */ }
                 draftNote = draftNote.replace('恢复会前草稿', '未开始的草稿');
-                open('./console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
-                    '继续上次的准备', '继续上次编导台', draftNote);
-                return;
+                let at = 0;
+                try {
+                    const match = /^mtg-([0-9a-z]+)-[0-9a-z]+$/.exec(last);
+                    const ms = match ? parseInt(match[1], 36) : 0;
+                    if (Number.isFinite(ms) && ms > 0) at = ms;
+                } catch (_) { /* ignore */ }
+                const recordForSession = await readMainlinePlanRecord(last);
+                if (!current()) return;
+                const serverAt = Date.parse(String(recordForSession?.updated_at || ''));
+                if (Number.isFinite(serverAt) && serverAt > 0) at = serverAt;
+                sessionCandidate = {
+                    at: Number.isFinite(at) && at > 0 ? at : 0,
+                    url: './console-next.html?session=' + encodeURIComponent(last) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
+                    heading: '继续上次的准备', label: '继续上次编导台', note: draftNote,
+                };
             }
         }
         // 主线 kickoff → 议程 → 编导台交接不会写 session.last；按最近 rundown 找回同一场草稿。
         if (!current()) return;
+        let mainlineCandidate = null;
         const trail = mainlineDraftTrail();
-        if (!trail) return;
-        let trailStarted = false;
-        try { trailStarted = !!window.KunyuMeetingSession?.wasStarted?.(homeStores().localStorage, trail.id); } catch (_) { /* 隐私模式 */ }
-        if (trailStarted) {
-            clearMainlineDraft(trail.id);
-            return;
+        if (trail) {
+            let trailStarted = false;
+            try { trailStarted = !!window.KunyuMeetingSession?.wasStarted?.(homeStores().localStorage, trail.id); } catch (_) { /* 隐私模式 */ }
+            if (trailStarted) {
+                clearMainlineDraft(trail.id);
+            } else {
+                const record = await readMainlinePlanRecord(trail.id);
+                if (!current()) return;
+                const workspace = trail.workspace;
+                if (record || workspace) {
+                    const mirror = workspace || {meetingWorkspaceKey: String(record?.meeting_key || '')};
+                    const endedMainline = await sessionAlreadyEnded(trail.id, meeting, mirror);
+                    if (!current()) return;
+                    if (endedMainline) {
+                        clearMainlineDraft(trail.id);
+                        if (liveNote) liveNote.hidden = true;
+                    } else {
+                        let plan = null;
+                        if (workspace) { try { plan = JSON.parse(workspace.plan); } catch (_) { plan = null; } }
+                        if (!plan && record?.plan) plan = record.plan;
+                        let storedTitle = '';
+                        try { storedTitle = String(localStorage.getItem('kunyu.rundown-title.v1.' + trail.id) || '').trim(); } catch (_) { /* ignore */ }
+                        const title = storedTitle || String(record?.title || '').trim();
+                        let draftNote = '未开始的草稿';
+                        if (title) draftNote += ' · ' + title;
+                        if (Array.isArray(plan?.cues) && plan.cues.length) {
+                            draftNote += ' · ' + plan.cues.length + ' 个环节';
+                            if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
+                        }
+                        const at = Date.parse(String(record?.updated_at || ''));
+                        mainlineCandidate = {
+                            at: Number.isFinite(at) && at > 0 ? at : 0,
+                            url: './console-next.html?rundown=' + encodeURIComponent(trail.id) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
+                            heading: '继续上次的准备', label: '继续上次编导台', note: draftNote,
+                        };
+                    }
+                }
+            }
         }
-        const record = await readMainlinePlanRecord(trail.id);
         if (!current()) return;
-        const workspace = trail.workspace;
-        if (!record && !workspace) return;
-        const mirror = workspace || {meetingWorkspaceKey: String(record?.meeting_key || '')};
-        const endedMainline = await sessionAlreadyEnded(trail.id, meeting, mirror);
-        if (!current()) return;
-        if (endedMainline) {
-            clearMainlineDraft(trail.id);
-            if (liveNote) liveNote.hidden = true;
-            return;
+        let chosen = null;
+        if (sessionCandidate && mainlineCandidate) {
+            chosen = mainlineCandidate.at > sessionCandidate.at ? mainlineCandidate : sessionCandidate;
+        } else {
+            chosen = sessionCandidate || mainlineCandidate;
         }
-        let plan = null;
-        if (workspace) { try { plan = JSON.parse(workspace.plan); } catch (_) { plan = null; } }
-        if (!plan && record?.plan) plan = record.plan;
-        let storedTitle = '';
-        try { storedTitle = String(localStorage.getItem('kunyu.rundown-title.v1.' + trail.id) || '').trim(); } catch (_) { /* ignore */ }
-        const title = storedTitle || String(record?.title || '').trim();
-        let draftNote = '未开始的草稿';
-        if (title) draftNote += ' · ' + title;
-        if (Array.isArray(plan?.cues) && plan.cues.length) {
-            draftNote += ' · ' + plan.cues.length + ' 个环节';
-            if (plan.cues[0]?.title) draftNote += ' · 首项「' + String(plan.cues[0].title) + '」';
-        }
-        open('./console-next.html?rundown=' + encodeURIComponent(trail.id) + '&rehearsal=1&remote=1' + consoleOutputSuffix(),
-            '继续上次的准备', '继续上次编导台', draftNote);
+        if (chosen) open(chosen.url, chosen.heading, chosen.label, chosen.note);
     } catch (_) {
         if (!current()) return;
         failed = true;

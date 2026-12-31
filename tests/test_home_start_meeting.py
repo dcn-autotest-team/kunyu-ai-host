@@ -343,10 +343,14 @@ def build_app(backend):
                                 if key not in ('stage_host', 'stage_presenter')}
                     fingerprint = json.dumps(portable, sort_keys=True, ensure_ascii=False,
                                              separators=(',', ':'))
-                    plans.append({'rundown_id': rid, 'title': title, 'has_title': bool(saved_title),
+                    meeting_key = str(rec.get('meeting_key') or '')
+                    has_title = bool(saved_title)
+                    key = ((meeting_key, title, fingerprint) if (has_title or meeting_key)
+                           else ('rundown', rid))
+                    plans.append({'rundown_id': rid, 'title': title, 'has_title': has_title,
                                   'first_cue': first or '', 'cue_count': len(cues),
                                   'updated_at': rec.get('updated_at') or '',
-                                  '_key': (str(rec.get('meeting_key') or ''), title, fingerprint)})
+                                  '_key': key})
                 plans.sort(key=lambda x: x.get('updated_at') or '', reverse=True)
                 deduped, seen = [], set()
                 for item in plans:
@@ -1447,6 +1451,87 @@ class HomeStartMeetingBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertIn('旧会议串词', await page.locator('#guideScript').text_content())
         self.assertEqual(self.errors, [])
 
+
+    async def test_newer_mainline_draft_beats_older_homepage_session(self):
+        from datetime import datetime, timezone
+        ctx = await self.new_context(390, 844)
+        page = await self.open_home(ctx, 390)
+        a_id = await page.evaluate("""() => {
+            const started = window.KunyuMeetingSession.startNew(
+                {sessionStorage, localStorage},
+                {core: window.KunyuKickoffCore, now: Date.now() - 5000});
+            return started.id;
+        }""")
+        self.assertTrue(a_id.startswith('mtg-'))
+        record = self.backend.seed_plan('mainline-b-954', '现场运营月会')
+        record['updated_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        record['title'] = '现场运营月会'
+        await page.evaluate("""(id) => {
+            localStorage.setItem('kunyu.last-rundown.v1', id);
+            localStorage.setItem('kunyu.rundown-title.v1.' + id, '现场运营月会');
+        }""", 'mainline-b-954')
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('nav.home-steps .home-start-btn').click()
+        await expect(page.locator('#startResumeBtn')).to_be_visible()
+        await expect(page.locator('#startResumeHint')).to_contain_text('现场运营月会')
+        # Keeping the older homepage draft too: only the chosen one opens.
+        self.assertTrue(await page.evaluate(
+            "(id) => !!localStorage.getItem('kunyu.session.mirror.v1.' + id)", a_id))
+        await page.locator('#startResumeBtn').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'rundown=mainline-b-954' in url)
+        await self.wait_console(page)
+        self.assertEqual(self.errors, [])
+
+    async def test_older_mainline_draft_keeps_newer_homepage_session(self):
+        ctx = await self.new_context(390, 844)
+        page = await self.open_home(ctx, 390)
+        a_id = await page.evaluate("""() => {
+            const started = window.KunyuMeetingSession.startNew(
+                {sessionStorage, localStorage},
+                {core: window.KunyuKickoffCore, now: Date.now()});
+            return started.id;
+        }""")
+        record = self.backend.seed_plan('mainline-old-954', '旧主线草稿')
+        record['updated_at'] = '2026-01-01T00:00:00Z'
+        await page.evaluate("""(id) => {
+            localStorage.setItem('kunyu.last-rundown.v1', id);
+        }""", 'mainline-old-954')
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('nav.home-steps .home-start-btn').click()
+        await expect(page.locator('#startResumeBtn')).to_be_visible()
+        await page.locator('#startResumeBtn').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' + a_id in url)
+        await self.wait_console(page)
+        self.assertEqual(self.errors, [])
+
+    async def test_same_template_legacy_plans_keep_both_local_titles(self):
+        first = self.backend.seed_plan('legacy-fin-948', '正式开场')
+        first['updated_at'] = '2026-12-24T02:00:00Z'
+        second = self.backend.seed_plan('legacy-buy-948', '正式开场')
+        second['updated_at'] = '2026-12-24T03:00:00Z'
+        ctx = await self.new_context(1440, 900)
+        page = await self.open_home(ctx, 1440)
+        await page.evaluate("""() => {
+          localStorage.setItem('kunyu.rundown-title.v1.legacy-fin-948', '财务月会');
+          localStorage.setItem('kunyu.rundown-title.v1.legacy-buy-948', '采购月会');
+        }""")
+        await page.reload(wait_until='domcontentloaded')
+        await page.wait_for_function("() => typeof window.startNewMeeting === 'function'")
+        await page.locator('#homeStartMeetingTop').click()
+        await expect(page.locator('#startMeetingDialog')).to_be_visible()
+        rows = page.locator('#startPlanList .start-plan-row')
+        await expect(rows.filter(has_text='财务月会')).to_have_count(1)
+        await expect(rows.filter(has_text='采购月会')).to_have_count(1)
+        await rows.filter(has_text='财务月会').click()
+        await page.wait_for_url(lambda url: '/console-next.html' in url and 'session=' in url)
+        await self.wait_console(page)
+        sid = parse_qs(urlsplit(page.url).query).get('session', [''])[0]
+        self.assertTrue(sid.startswith('mtg-'))
+        self.assertEqual(await page.evaluate(
+            "(sid) => localStorage.getItem('kunyu.rundown-title.v1.' + sid)", sid), '财务月会')
+        self.assertEqual(self.errors, [])
 
 if __name__ == '__main__':
     unittest.main()

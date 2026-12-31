@@ -269,12 +269,16 @@ class RehearsalPlanStore:
             ))
         items.sort(key=lambda item: item[0], reverse=True)
         # 同一会议内容的重复交接（新标签页/重新打开 kickoff 常生成新 rundown id）
-        # 只保留最新一条：标题与节目单内容都相同才合并；同标题不同内容仍各自保留。
+        # 只保留最新一条：必须有可信身份（服务端标题或同 meeting_key）且内容相同；
+        # 旧记录没有服务端标题，会名只存在本机，不能仅凭模板内容判重复。
         selected = []
         seen = set()
         limit_n = max(1, min(int(limit or 20), 50))
         for _, fingerprint, entry in items:
-            key = (str(entry.get("meeting_key") or ""), entry["title"], fingerprint)
+            if entry.get("has_title") or entry.get("meeting_key"):
+                key = (str(entry.get("meeting_key") or ""), entry["title"], fingerprint)
+            else:
+                key = ("rundown", entry["rundown_id"])
             if key in seen:
                 continue
             seen.add(key)

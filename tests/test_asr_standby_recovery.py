@@ -463,6 +463,63 @@ class HybridStandbyRecoveryTest(unittest.TestCase):
         self.assertEqual(q_probe.frames, 0)
         hybrid.close()
 
+    def test_close_during_recovery_still_closes_detached_fallback_once(self):
+        stop_entered, stop_release = threading.Event(), threading.Event()
+
+        class StallFailover(FailoverASR):
+            def stop_recovery(self):
+                stop_entered.set()
+                stop_release.wait(3)
+                super().stop_recovery()
+
+        q_down = LeafASR("qwen3", connected=False, error="qwen down")
+        q_up = LeafASR("qwen3", connected=True, backend="qwen3")
+        inner_up = LeafASR("kuntai", connected=True, backend="kuntai")
+        inner_factory = ScriptedFactory(inner_up)
+        secondary = ScriptedFactory(LeafASR("sensetime", connected=False))
+        tertiary = ScriptedFactory(LeafASR("local", connected=False))
+
+        def failover_factory(**kwargs):
+            return StallFailover(
+                on_final=kwargs["on_final"],
+                on_delta=kwargs.get("on_delta"),
+                on_error=kwargs.get("on_error"),
+                primary_factory=inner_factory,
+                secondary_factory=secondary,
+                tertiary_factory=tertiary,
+                recover_seconds=30,
+            )
+
+        hybrid = HybridASR(
+            on_final=lambda text: None,
+            qwen_factory=ScriptedFactory(q_down, q_up),
+            failover_factory=failover_factory,
+            recover_seconds=30,
+        )
+        hybrid.start()
+        fallback = hybrid.fallback
+        self.assertIs(hybrid.active, fallback)
+
+        probe_thread = threading.Thread(target=hybrid._probe.probe_once, daemon=True)
+        probe_thread.start()
+        self.assertTrue(stop_entered.wait(2))
+        # Recovery already swapped in the new primary and detached the old chain.
+        self.assertIs(hybrid.primary, q_up)
+        self.assertIs(hybrid.active, q_up)
+        self.assertIsNone(hybrid.fallback)
+
+        hybrid.close()
+        stop_release.set()
+        probe_thread.join(3)
+        self.assertFalse(probe_thread.is_alive())
+
+        for leaf, name in ((q_down, "q_down"), (q_up, "q_up"), (inner_up, "fallback leaf")):
+            self.assertTrue(leaf.closed, name)
+            self.assertEqual(leaf.close_calls, 1, name)
+        self.assertTrue(fallback._closed)
+        self.assertEqual(fallback._probe.running, False)
+        self.assertFalse(inner_up.emit_final("迟到回调"))
+
     def test_successful_primary_handoff_cannot_be_overwritten_by_stale_fallback(self):
         entered, release = threading.Event(), threading.Event()
         q_down = LeafASR("qwen3", connected=False, error="qwen down")

@@ -259,6 +259,42 @@ class QwenTtsConnectionIsolationTest(unittest.TestCase):
         self.assertGreaterEqual(elapsed, 0.12)
         self.assertEqual(len(self._end_events()), 2)
 
+    def test_timeout_retires_connection_so_late_old_done_cannot_complete_next(self):
+        """超时后同音色续用：旧连接的迟到 created/done 不能算新句成功。"""
+        self.tts.response_timeout = 0.05
+        self.assertIs(self.tts.txt_to_audio(("超时句", {})), False)
+        old = self.initial_client
+        self.assertTrue(old.closed)
+        self.tts.response_timeout = 0.5
+
+        def hook(client, commit_no):
+            # Late events from the retired connection arrive after B starts.
+            def late():
+                old.callback.on_event({
+                    "type": "response.created",
+                    "response": {"id": "resp-A"},
+                })
+                old.callback.on_event({
+                    "type": "response.done",
+                    "response": {"id": "resp-A"},
+                })
+
+            timer = threading.Timer(0.01, late)
+            timer.daemon = True
+            timer.start()
+            _emit_response(client, "resp-B", delay=0.15)
+
+        _FakeClient.hook = hook
+        started = time.monotonic()
+        result = self.tts.txt_to_audio(("新句同音色", {}))
+        elapsed = time.monotonic() - started
+
+        self.assertTrue(result)
+        self.assertGreaterEqual(elapsed, 0.12)
+        self.assertNotIn(_FakeClient.instances[0], _FakeClient.instances[1:])
+        self.assertEqual(len(_FakeClient.instances), 2)
+        self.assertEqual(len(self._end_events()), 1)
+
     def test_error_close_and_timeout_are_not_success(self):
         """error / 当前连接 close / timeout 都必须返回失败且不伪造 end。"""
         def hook(client, commit_no):

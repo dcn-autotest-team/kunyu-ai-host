@@ -567,6 +567,7 @@
     let actionState = 'none';  // none | loading | ready | missing | error
     let actionError = '';
     let actionMeetingId = '';
+    let actionMeetingKey = '';
     let actionToken = 0;
     // #340 归档包：当前这场会的 meeting_id（列表没有时取自纪要响应头）。
     let archiveMeetingId = '';
@@ -1140,6 +1141,11 @@
         return (item && item.meeting_id) || '';
     }
 
+    function meetingKeyOf(file) {
+        const item = railItemFor(file);
+        return (item && item.meeting_key) || '';
+    }
+
     function namesFromLabels(payload) {
         const rows = payload && payload.data;
         if (!Array.isArray(rows)) return [];
@@ -1225,7 +1231,7 @@
     }
 
     function actionPayload(row, fields) {
-        const body = { meeting_id: actionMeetingId };
+        const body = { meeting_id: actionMeetingId, meeting_key: actionMeetingKey };
         if (row.item_id) body.item_id = row.item_id;
         else body.index = row.index;
         Object.keys(fields).forEach(key => { body[key] = fields[key]; });
@@ -1253,6 +1259,9 @@
                     || ('更新待办失败（HTTP ' + response.status + '）'));
             }
             const data = payload.data || {};
+            if (data.meeting_key && actionMeetingKey && String(data.meeting_key) !== actionMeetingKey) {
+                throw new Error('待办已更新到别的场次，请刷新后重试');
+            }
             if (Array.isArray(data.actions)) actionRows = data.actions;
             syncActionRow(tr, data.item || rowNow(live));
             setRowSave(tr, data.changed ? '已保存' : '无变化', false);
@@ -1468,7 +1477,11 @@
         if (sub) sub.textContent = note;
         const csvReady = actionState === 'ready';
         if (csvReady) {
-            csv.href = '/api/host/minutes/actions.csv?meeting_id=' + encodeURIComponent(actionMeetingId);
+            const keyQuery = actionMeetingKey
+                ? '?meeting_key=' + encodeURIComponent(actionMeetingKey)
+                    + (actionMeetingId ? '&meeting_id=' + encodeURIComponent(actionMeetingId) : '')
+                : '?meeting_id=' + encodeURIComponent(actionMeetingId);
+            csv.href = '/api/host/minutes/actions.csv' + keyQuery;
             csv.setAttribute('aria-disabled', 'false');
         } else {
             csv.removeAttribute('href');
@@ -1491,7 +1504,7 @@
             retry.type = 'button';
             retry.className = 'btn';
             retry.textContent = '重试';
-            retry.addEventListener('click', () => loadActions(actionMeetingId));
+            retry.addEventListener('click', () => loadActions(actionMeetingId, actionMeetingKey));
             box.appendChild(retry);
             body.appendChild(box);
             return;
@@ -1507,20 +1520,22 @@
         body.appendChild(actionMessage('这场纪要没有关联会议，无法同步待办。'));
     }
 
-    function resetActions(meetingId) {
+    function resetActions(meetingId, meetingKey) {
         ++actionToken;
         actionRows = [];
         actionSpeakers = [];
         actionState = meetingId ? 'loading' : 'none';
         actionError = '';
         actionMeetingId = meetingId || '';
+        actionMeetingKey = meetingKey || '';
         renderActionsPanel();
     }
 
-    async function loadActions(meetingId) {
+    async function loadActions(meetingId, meetingKey) {
         if (!meetingId) return;
         const token = ++actionToken;
         actionMeetingId = meetingId;
+        actionMeetingKey = meetingKey || '';
         actionState = 'loading';
         actionError = '';
         renderActionsPanel();
@@ -1529,7 +1544,10 @@
             .then(response => response.ok ? response.json() : null)
             .catch(() => null);
         try {
-            const response = await fetch('/api/host/minutes/actions?meeting_id=' + encodeURIComponent(meetingId),
+            const keyQuery = actionMeetingKey
+                ? '?meeting_key=' + encodeURIComponent(actionMeetingKey)
+                : '?meeting_id=' + encodeURIComponent(meetingId);
+            const response = await fetch('/api/host/minutes/actions' + keyQuery,
                 { cache: 'no-store' });
             let payload = null;
             try { payload = await response.json(); } catch (err) { payload = null; }
@@ -1547,6 +1565,7 @@
                     || ('读取待办失败（HTTP ' + response.status + '）'));
             }
             if (!payload || payload.code !== 0 || !payload.data) throw new Error('待办接口响应无效');
+            if (payload.data.meeting_key) actionMeetingKey = String(payload.data.meeting_key);
             actionRows = Array.isArray(payload.data.actions) ? payload.data.actions : [];
             actionState = 'ready';
             renderActionsPanel();
@@ -1709,7 +1728,7 @@
         // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
         markdown = '';
         setDocReady(false);
-        resetActions(meetingIdOf(requested));
+        resetActions(meetingIdOf(requested), meetingKeyOf(requested));
         setArchiveMeeting(meetingIdOf(requested));
         hideArchiveState();
         document.title = '会议纪要';
@@ -1753,6 +1772,7 @@
             if (!text.trim()) throw new Error('这份纪要暂无正文，请稍后重试。');
             // 列表缺 meeting_id 时（无参纪要），响应头标明正文属于哪一场会。
             const headerMeetingId = (response.headers.get('X-Minutes-Meeting-Id') || '').trim();
+            const headerMeetingKey = (response.headers.get('X-Minutes-Meeting-Key') || '').trim();
             // 直达链接与目录并行加载。旧服务缺少来源头时仍等目录确认会议身份。
             if (directory && !headerMeetingId) {
                 await directory;
@@ -1778,7 +1798,7 @@
                     resetActions('');
                     return;
                 }
-                loadActions(meetingId);
+                loadActions(meetingId, headerMeetingKey || meetingKeyOf(requested));
             }
             if (directory) directory.then(bindActions);
             else bindActions();

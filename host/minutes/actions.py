@@ -19,9 +19,9 @@ The rendered Markdown is a projection: the `## 待办（action）` section is
 rewritten in place using the effective items, so the minutes page and the
 read-only share page show the new owner/due/status after a refresh.
 
-A session selector (`file=`, the `minutes_docs.md_name` basename) pins the
-read/patch to that one document (#390); omitting it keeps the latest-document
-behaviour unchanged.
+Writes are addressed only by an exact `meeting_key` (#390): `meeting_id` is
+never used to guess which session to edit. Reads accept `meeting_key` too,
+while `file=` (the `minutes_docs.md_name` basename) remains a legacy selector.
 """
 import csv
 import io
@@ -42,6 +42,7 @@ _STATUS_BY_LABEL = {label: code for code, label in STATUS_LABELS.items()}
 
 MAX_OWNER_CHARS = 64
 MAX_MEETING_ID_CHARS = 200
+MAX_MEETING_KEY_CHARS = 200
 ACTION_HEADING = "## 待办（action）"
 CSV_COLUMNS = ("序号", "待办", "负责人", "截止", "状态")
 _OVERLAY_KEYS = ("owner", "due", "status")
@@ -119,6 +120,20 @@ def normalize_meeting_id(value):
     return meeting_id
 
 
+def normalize_meeting_key(value):
+    """#390 精确会次键：必填、非空白、不含控制/空白字符。"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise _invalid("需要 meeting_key")
+    if not isinstance(value, str):
+        raise _invalid("meeting_key 需为字符串")
+    key = value.strip()
+    if len(key) > MAX_MEETING_KEY_CHARS:
+        raise _invalid("meeting_key 过长")
+    if any(ch.isspace() or not ch.isprintable() for ch in key):
+        raise _invalid("meeting_key 不合法")
+    return key
+
+
 # ── document view ────────────────────────────────────────────────
 
 def _doc_items(doc):
@@ -192,29 +207,48 @@ def normalize_minutes_file(value):
         raise _invalid(str(exc))
 
 
-def _find_meeting_doc(conn, meeting_id, file_name=None):
+def _find_meeting_doc(conn, meeting_id, file_name=None, meeting_key=None):
+    # Explicit meeting_key is the exact session identity (#390); meeting_id
+    # alone is only kept for legacy read paths that still pass file=.
+    if meeting_key is not None:
+        row = conn.execute(
+            "SELECT d.meeting_key, m.meeting_id, d.doc_json, d.markdown, d.md_name "
+            "FROM minutes_docs d JOIN meetings m ON m.meeting_key=d.meeting_key "
+            "WHERE d.meeting_key=? AND d.md_name IS NOT NULL AND d.md_name<>'' LIMIT 1",
+            (meeting_key,),
+        ).fetchone()
+        if row is not None:
+            if file_name is not None and row["md_name"] != file_name:
+                raise ActionError("conflict", "meeting_key 与 file 不一致", 409)
+            if meeting_id and row["meeting_id"] != meeting_id:
+                raise ActionError("conflict", "meeting_key 与 meeting_id 不一致", 409)
+        return row
     # No explicit session: byte-for-byte the pre-#390 query and ordering.
     if file_name is None:
         return conn.execute(
-            "SELECT d.meeting_key, d.doc_json, d.markdown, d.md_name FROM minutes_docs d "
+            "SELECT d.meeting_key, m.meeting_id, d.doc_json, d.markdown, d.md_name "
+            "FROM minutes_docs d "
             "JOIN meetings m ON m.meeting_key=d.meeting_key "
             "WHERE m.meeting_id=? AND d.md_name IS NOT NULL AND d.md_name<>'' "
             "ORDER BY d.generated_at DESC, d.meeting_key DESC LIMIT 1",
             (meeting_id,),
         ).fetchone()
     return conn.execute(
-        "SELECT d.meeting_key, d.doc_json, d.markdown, d.md_name FROM minutes_docs d "
+        "SELECT d.meeting_key, m.meeting_id, d.doc_json, d.markdown, d.md_name "
+        "FROM minutes_docs d "
         "JOIN meetings m ON m.meeting_key=d.meeting_key "
         "WHERE m.meeting_id=? AND d.md_name=? LIMIT 1",
         (meeting_id, file_name),
     ).fetchone()
 
 
-def load_actions(db_path=None, meeting_id="", file_name=None):
-    """(meeting_key, effective actions): named session or latest one."""
+def load_actions(db_path=None, meeting_id="", file_name=None, meeting_key=None):
+    """(meeting_key, effective actions): exact key, named session or latest one."""
+    if meeting_key is not None:
+        meeting_key = normalize_meeting_key(meeting_key)
     conn = connect(resolve_db(db_path))
     try:
-        row = _find_meeting_doc(conn, meeting_id, file_name)
+        row = _find_meeting_doc(conn, meeting_id, file_name, meeting_key)
         if not row:
             raise ActionError("not_found", "纪要不存在或尚未生成", 404)
         doc = json.loads(row["doc_json"] or "{}")
@@ -355,12 +389,14 @@ def _baseline(item):
 
 
 def patch_action(db_path=None, meeting_id="", item_id=None, index=None,
-                 fields=None, now=None, file_name=None):
+                 fields=None, now=None, file_name=None, meeting_key=None):
     """Validate, merge, persist and return the idempotent PATCH payload.
 
-    ``file_name`` pins the session; without it the latest document of
-    ``meeting_id`` is patched exactly as before #390.
+    ``meeting_key`` is required (#390): never resolve a write by guessing a
+    session from a shared ``meeting_id``. ``file``/``meeting_id`` still act as
+    consistency checks when supplied.
     """
+    meeting_key = normalize_meeting_key(meeting_key)
     fields = dict(fields or {})
     if not fields:
         raise _invalid("没有可更新的字段")
@@ -379,9 +415,11 @@ def patch_action(db_path=None, meeting_id="", item_id=None, index=None,
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            row = _find_meeting_doc(conn, meeting_id, file_name)
+            row = _find_meeting_doc(conn, meeting_id, file_name, meeting_key)
             if not row:
                 raise ActionError("not_found", "纪要不存在或尚未生成", 404)
+            if not meeting_id:
+                meeting_id = str(row["meeting_id"] or "")
             doc = json.loads(row["doc_json"] or "{}")
             if not isinstance(doc, dict):
                 doc = {}

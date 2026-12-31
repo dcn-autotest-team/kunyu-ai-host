@@ -165,6 +165,25 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await event(response), ("done", {}))
             self.assertEqual(await response.read(), b"")
 
+    async def test_math_less_than_does_not_block_streaming_sentences(self):
+        self.chunks = ["2 ", "<", " 3。"]
+        self.tail = ["下一句。"]
+        async with await self.turn() as response:
+            self.assertEqual(await asyncio.wait_for(event(response), 1),
+                             ("sentence", {"text": "2 < 3。"}))
+            self.assertFalse(self.hold.is_set())
+            self.hold.set()
+            self.assertEqual(await event(response), ("sentence", {"text": "下一句。"}))
+            self.assertEqual(await event(response), ("done", {}))
+
+    async def test_plain_less_than_at_end_is_spoken(self):
+        self.hold.set()
+        self.chunks = ["甲 < 乙"]
+        self.tail = []
+        async with await self.turn() as response:
+            self.assertEqual(await event(response), ("sentence", {"text": "甲 < 乙"}))
+            self.assertEqual(await event(response), ("done", {}))
+
     async def test_abort_during_silence_frees_upstream_and_slot(self):
         first, second = await self.turn(), await self.turn()
         try:

@@ -333,6 +333,18 @@ class RehearsalPlanApiTest(unittest.IsolatedAsyncioTestCase):
         limited = await store.list_recent(2)
         self.assertEqual([p["rundown_id"] for p in limited], ["other-content", "other-title"])
 
+    async def test_list_keeps_unnamed_same_template_plans_for_distinct_rundowns(self):
+        for rid in ("legacy-finance", "legacy-purchase"):
+            self.now += 1
+            status, payload, _ = await self.put(
+                self.body(rundown_id=rid, meeting_key="", plan=PLAN))
+            self.assertEqual(status, 200, payload)
+        status, listed, _ = await self.get(list="1")
+        self.assertEqual(status, 200)
+        legacy = [p for p in listed["plans"] if p["rundown_id"].startswith("legacy-")]
+        self.assertEqual(len(legacy), 2, listed["plans"])
+        self.assertTrue(all(p["has_title"] is False for p in legacy))
+
     # 环境变量覆盖存储目录（测试/隔离实例用）
     async def test_env_root_override(self):
         target = Path(self.tmp.name) / "env-root"

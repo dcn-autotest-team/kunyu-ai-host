@@ -391,7 +391,7 @@
     /* ── 待办 ───────────────────────────────────────────── */
     async function collectActions(items) {
         var queue = (items || []).filter(function (item) {
-            return String(item.meeting_id || '').trim();
+            return String(item.meeting_key || item.meeting_id || '').trim();
         }).slice(0, ACTION_WINDOW);
         var rows = [];
         var failures = [];
@@ -401,15 +401,20 @@
             while (cursor < queue.length) {
                 var item = queue[cursor];
                 cursor += 1;
-                var result = await requestJson(API.actions + '?meeting_id=' +
-                    encodeURIComponent(item.meeting_id));
+                var meetingKey = String(item.meeting_key || '').trim();
+                var query = meetingKey
+                    ? '?meeting_key=' + encodeURIComponent(meetingKey)
+                    : '?meeting_id=' + encodeURIComponent(item.meeting_id);
+                var result = await requestJson(API.actions + query);
                 if (result.status === 404) continue;    // 该场没有可读纪要，不算失败
                 if (!result.ok) { failures.push({ item: item, result: result }); continue; }
                 var data = dataOf(result);
+                var meetingKeyValue = String(data && data.meeting_key || meetingKey || '').trim();
                 (data && data.actions || []).forEach(function (action) {
                     if (!action || String(action.status) === 'done') return;
                     rows.push({
                         meetingId: String(item.meeting_id),
+                        meetingKey: meetingKeyValue,
                         file: String(item.file || ''),
                         meetingTitle: String(item.title || '').trim() || '未命名会议',
                         meetingTime: Number(item.mtime || 0),
@@ -432,7 +437,7 @@
     function dedupeActions(rows) {
         var kept = {};
         rows.forEach(function (row) {
-            var key = row.meetingId + '|' + (row.itemId || row.index);
+            var key = (row.meetingKey || row.meetingId) + '|' + (row.itemId || row.index);
             var prev = kept[key];
             // 同一场会有多份纪要时，保留 mtime 最新的那份作为「回纪要」入口。
             if (!prev || row.meetingTime >= prev.meetingTime) kept[key] = row;
@@ -469,6 +474,7 @@
     function buildActionRow(row) {
         var node = el('div', 'act-row');
         node.setAttribute('data-meeting', row.meetingId);
+        node.setAttribute('data-meeting-key', row.meetingKey || '');
         node.setAttribute('data-item', row.itemId);
 
         var check = el('label', 'act-check');
@@ -509,16 +515,19 @@
         var result = await requestJson(API.actions, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ meeting_id: row.meetingId, item_id: row.itemId, status: 'done' })
+            body: JSON.stringify({ meeting_id: row.meetingId, meeting_key: row.meetingKey,
+                item_id: row.itemId, status: 'done' })
         });
         check.classList.remove('is-busy');
         var data = dataOf(result);
         var item = data && data.item;
-        if (!result.ok || !item || String(item.status) !== 'done') {
+        var wrongMeeting = data && data.meeting_key && row.meetingKey
+            && String(data.meeting_key) !== row.meetingKey;
+        if (!result.ok || !item || String(item.status) !== 'done' || wrongMeeting) {
             input.checked = false;
             input.disabled = row.status === 'disputed';
-            var message = (result.json && result.json.message)
-                || errorLabel(result, '更新待办');
+            var message = wrongMeeting ? '待办已更新到别的场次，请刷新后重试'
+                : ((result.json && result.json.message) || errorLabel(result, '更新待办'));
             toast(message, true);
             return;
         }
@@ -545,8 +554,10 @@
     }
 
     async function verifyMinutesDone(row) {
-        var result = await requestText(API.minutesDoc + '?meeting_id=' +
-            encodeURIComponent(row.meetingId));
+        var query = row.file
+            ? '?file=' + encodeURIComponent(row.file)
+            : '?meeting_id=' + encodeURIComponent(row.meetingId);
+        var result = await requestText(API.minutesDoc + query);
         if (!result.ok) return null;               // 读不到正文就不下结论
         return minutesHasDone(result.text, row.text);
     }

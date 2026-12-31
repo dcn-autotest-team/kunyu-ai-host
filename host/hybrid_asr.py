@@ -431,9 +431,11 @@ class HybridASR:
                 if (backend is not None and backend is not candidate
                         and all(backend is not b for b in to_close)):
                     to_close.append(backend)
-            if not self._closed:
-                for backend in to_close:
-                    self._close_backend(backend)
+            # The swap detached these backends from ``self`` under the lock,
+            # so this recovery owns their release even if close() ran after
+            # the swap (it can only see the new primary now).
+            for backend in to_close:
+                self._close_backend(backend)
             return True
         finally:
             with self._lock:

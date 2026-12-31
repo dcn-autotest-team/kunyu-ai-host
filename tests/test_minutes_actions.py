@@ -144,7 +144,7 @@ class ValidationTest(unittest.TestCase):
 
     def test_empty_update_is_rejected(self):
         with self.assertRaises(minute_actions.ActionError) as ctx:
-            minute_actions.patch_action(None, MID, item_id=IT_A, fields={})
+            minute_actions.patch_action(None, MID, item_id=IT_A, fields={}, meeting_key=KEY)
         self.assertEqual(ctx.exception.code, "invalid")
 
 
@@ -246,7 +246,7 @@ class ActionsApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_patch_persists_overlay_and_rewrites_markdown(self):
         response, body = await self.patch({
-            "meeting_id": MID, "index": 0, "owner": "张三",
+            "meeting_id": MID, "meeting_key": KEY, "index": 0, "owner": "张三",
             "due": "2026-12-20", "status": "done",
         })
         self.assertEqual(response.status, 200, body)
@@ -274,7 +274,7 @@ class ActionsApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("- 联调排期｜负责人：待确认", row["markdown"])
 
     async def test_item_id_patch_is_idempotent(self):
-        body = {"meeting_id": MID, "item_id": IT_B, "status": "done"}
+        body = {"meeting_id": MID, "meeting_key": KEY, "item_id": IT_B, "status": "done"}
         first_response, first = await self.patch(body)
         self.assertEqual(first_response.status, 200, first)
         first_doc = _doc_row(self.db)["doc_json"]
@@ -288,9 +288,9 @@ class ActionsApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(json.loads(first_doc)["actions_json"]["items"]), 1)
 
     async def test_revert_to_baseline_drops_override(self):
-        await self.patch({"meeting_id": MID, "item_id": IT_A, "status": "done"})
+        await self.patch({"meeting_id": MID, "meeting_key": KEY, "item_id": IT_A, "status": "done"})
         response, body = await self.patch({
-            "meeting_id": MID, "item_id": IT_A, "status": "open",
+            "meeting_id": MID, "meeting_key": KEY, "item_id": IT_A, "status": "open",
         })
         self.assertEqual(response.status, 200)
         self.assertFalse(body["data"]["changed"])
@@ -299,7 +299,7 @@ class ActionsApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_clear_due_and_owner(self):
         response, body = await self.patch({
-            "meeting_id": MID, "item_id": IT_A, "due": None, "owner": None,
+            "meeting_id": MID, "meeting_key": KEY, "item_id": IT_A, "due": None, "owner": None,
         })
         self.assertEqual(response.status, 200, body)
         self.assertEqual(body["data"]["item"]["due"], "")
@@ -307,7 +307,7 @@ class ActionsApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["data"]["item"]["owner"], "")
 
     async def test_concurrent_identical_patch_has_no_duplicates(self):
-        body = {"meeting_id": MID, "item_id": IT_A, "owner": "张三", "status": "done"}
+        body = {"meeting_id": MID, "meeting_key": KEY, "item_id": IT_A, "owner": "张三", "status": "done"}
         first, second = await asyncio.gather(self.patch(body), self.patch(body))
         for response, payload in (first, second):
             self.assertEqual(response.status, 200, payload)
@@ -317,16 +317,23 @@ class ActionsApiTest(unittest.IsolatedAsyncioTestCase):
     async def test_reverse_cases(self):
         cases = [
             ({"meeting_id": MID, "index": 0, "status": "finished"}, 400, "invalid"),
-            ({"meeting_id": MID, "index": 0, "due": "2026-02-30"}, 400, "invalid"),
-            ({"meeting_id": MID, "index": 0, "due": "明天"}, 400, "invalid"),
-            ({"meeting_id": "no-such-meeting", "index": 0, "status": "done"}, 404, "not_found"),
-            ({"meeting_id": MID, "index": 99, "status": "done"}, 404, "not_found"),
-            ({"meeting_id": MID, "item_id": IT_D, "status": "done"}, 400, "not_action"),
-            ({"meeting_id": MID, "item_id": "it_nope", "status": "done"}, 404, "not_found"),
-            ({"meeting_id": MID, "status": "done"}, 400, "invalid"),
-            ({"meeting_id": MID, "item_id": IT_A, "index": 0, "status": "done"}, 400, "invalid"),
-            ({"meeting_id": MID, "index": 0}, 400, "invalid"),
+            ({"meeting_id": MID, "meeting_key": KEY, "index": 0, "status": "finished"}, 400, "invalid"),
+            ({"meeting_id": MID, "meeting_key": KEY, "index": 0, "due": "2026-02-30"}, 400, "invalid"),
+            ({"meeting_id": MID, "meeting_key": KEY, "index": 0, "due": "明天"}, 400, "invalid"),
+            ({"meeting_id": "no-such-meeting", "meeting_key": KEY, "index": 0, "status": "done"},
+             409, "conflict"),
+            ({"meeting_id": "no-such-meeting", "meeting_key": "no-such-key",
+              "index": 0, "status": "done"}, 404, "not_found"),
+            ({"meeting_id": MID, "meeting_key": KEY, "index": 99, "status": "done"}, 404, "not_found"),
+            ({"meeting_id": MID, "meeting_key": KEY, "item_id": IT_D, "status": "done"}, 400, "not_action"),
+            ({"meeting_id": MID, "meeting_key": KEY, "item_id": "it_nope", "status": "done"}, 404, "not_found"),
+            ({"meeting_id": MID, "meeting_key": KEY, "status": "done"}, 400, "invalid"),
+            ({"meeting_id": MID, "meeting_key": KEY, "item_id": IT_A, "index": 0,
+              "status": "done"}, 400, "invalid"),
+            ({"meeting_id": MID, "meeting_key": KEY, "index": 0}, 400, "invalid"),
+            ({"meeting_id": MID, "index": 0, "status": "done"}, 400, "invalid"),
             ({"index": 0, "status": "done"}, 400, "invalid"),
+            ({"meeting_id": MID, "meeting_key": "", "index": 0, "status": "done"}, 400, "invalid"),
         ]
         for body, expected_status, expected_code in cases:
             response, payload = await self.patch(body)
@@ -425,7 +432,8 @@ class StorePreservationTest(unittest.TestCase):
             store.save_minutes(doc1)
             store.write_markdown(_markdown(doc1), md_name=f"{KEY}.md")
 
-            minute_actions.patch_action(db, MID, IT_A, None, {"status": "done"})
+            minute_actions.patch_action(db, MID, IT_A, None, {"status": "done"},
+                                        meeting_key=KEY)
             doc2 = _doc(items, generated="2026-12-15T10:10:00")
             store.save_minutes(doc2)
             saved = store.load_minutes()
@@ -497,7 +505,7 @@ class SessionScopedActionsApiTest(unittest.IsolatedAsyncioTestCase):
     async def test_patch_without_file_changes_latest_only(self):
         old_before = _doc_row(self.db, OLD_KEY)
         response, body = await self.patch(
-            {"meeting_id": MID, "item_id": IT_A, "status": "done"})
+            {"meeting_id": MID, "meeting_key": LATEST_KEY, "item_id": IT_A, "status": "done"})
         self.assertEqual(response.status, 200, body)
         self.assertEqual(body["data"]["meeting_key"], LATEST_KEY)
         latest = json.loads(_doc_row(self.db, LATEST_KEY)["doc_json"])
@@ -510,8 +518,8 @@ class SessionScopedActionsApiTest(unittest.IsolatedAsyncioTestCase):
     async def test_patch_file_changes_named_session_only(self):
         latest_before = _doc_row(self.db, LATEST_KEY)
         response, body = await self.patch(
-            {"meeting_id": MID, "file": OLD_FILE, "item_id": IT_A,
-             "status": "done"})
+            {"meeting_id": MID, "meeting_key": OLD_KEY, "file": OLD_FILE,
+             "item_id": IT_A, "status": "done"})
         self.assertEqual(response.status, 200, body)
         self.assertEqual(body["data"]["meeting_key"], OLD_KEY)
         self.assertEqual(body["data"]["item"]["status"], "done")
@@ -547,11 +555,60 @@ class SessionScopedActionsApiTest(unittest.IsolatedAsyncioTestCase):
         for response, body in (await self.get(
                 meeting_id=MID, file="20261215-000000-000000.md"),
                 await self.patch({"meeting_id": MID,
+                                  "meeting_key": "20261215-000000-000000-structured",
                                   "file": "20261215-000000-000000.md",
                                   "item_id": IT_A, "status": "done"})):
             self.assertEqual(response.status, 404, body)
             self.assertEqual(body["code"], "not_found")
 
+    async def test_get_actions_by_meeting_key_exact_and_conflict(self):
+        response, body = await self.get(meeting_key=OLD_KEY)
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(body["data"]["meeting_key"], OLD_KEY)
+        self.assertEqual([row["item_id"] for row in body["data"]["actions"]],
+                         [IT_A, "it_old_only"])
+        response, body = await self.get(meeting_key=OLD_KEY, meeting_id=OTHER_MID)
+        self.assertEqual(response.status, 409, body)
+        self.assertEqual(body["code"], "conflict")
+        response, body = await self.get(meeting_key="no-such-key")
+        self.assertEqual(response.status, 404, body)
+        response, body = await self.get(meeting_key="")
+        self.assertEqual(response.status, 400, body)
+        self.assertEqual(body["code"], "invalid")
+
+    async def test_patch_requires_meeting_key_and_rejects_mismatch(self):
+        response, body = await self.patch(
+            {"meeting_id": MID, "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 400, body)
+        self.assertIn("meeting_key", body["message"])
+        before_old = _doc_row(self.db, OLD_KEY)
+        before_latest = _doc_row(self.db, LATEST_KEY)
+        response, body = await self.patch(
+            {"meeting_id": OTHER_MID, "meeting_key": OLD_KEY,
+             "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 409, body)
+        self.assertEqual(body["code"], "conflict")
+        response, body = await self.patch(
+            {"meeting_id": MID, "meeting_key": OLD_KEY, "file": LATEST_FILE,
+             "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 409, body)
+        self.assertEqual(_doc_row(self.db, OLD_KEY)["doc_json"], before_old["doc_json"])
+        self.assertEqual(_doc_row(self.db, LATEST_KEY)["doc_json"], before_latest["doc_json"])
+
+    async def test_cross_session_same_item_id_only_touches_target(self):
+        response, body = await self.patch(
+            {"meeting_key": OLD_KEY, "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 200, body)
+        self.assertEqual(body["data"]["meeting_key"], OLD_KEY)
+        old = json.loads(_doc_row(self.db, OLD_KEY)["doc_json"])
+        latest = json.loads(_doc_row(self.db, LATEST_KEY)["doc_json"])
+        self.assertEqual(old["actions_json"]["items"][IT_A]["status"], "done")
+        self.assertNotIn("actions_json", latest)
+        response, body = await self.patch(
+            {"meeting_key": LATEST_KEY, "item_id": IT_A, "status": "done"})
+        self.assertEqual(response.status, 200, body)
+        latest = json.loads(_doc_row(self.db, LATEST_KEY)["doc_json"])
+        self.assertEqual(latest["actions_json"]["items"][IT_A]["status"], "done")
     async def test_csv_file_exports_that_session(self):
         response = await self.client.get(
             "/api/host/minutes/actions.csv",
@@ -599,13 +656,13 @@ class LegacyByteCompatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first_body, await second.read())
         self.assertEqual(hashlib.sha256(first_body).hexdigest(), LEGACY_GET_SHA256)
 
-    async def test_patch_without_file_hashes_like_pre_390(self):
+    async def test_patch_requires_meeting_key_instead_of_legacy_hash(self):
         payload = {"meeting_id": MID, "item_id": IT_A, "status": "done",
                    "owner": "张三"}
-        first = await self.client.patch("/api/host/minutes/actions", json=payload)
-        self.assertEqual(first.status, 200)
-        first_body = await first.read()
-        second = await self.client.patch("/api/host/minutes/actions", json=payload)
-        self.assertEqual(second.status, 200)
-        self.assertEqual(first_body, await second.read())
-        self.assertEqual(hashlib.sha256(first_body).hexdigest(), LEGACY_PATCH_SHA256)
+        before = _doc_row(self.db)["doc_json"]
+        response = await self.client.patch("/api/host/minutes/actions", json=payload)
+        self.assertEqual(response.status, 400)
+        body = await response.json()
+        self.assertEqual(body["code"], "invalid")
+        self.assertIn("meeting_key", body["message"])
+        self.assertEqual(_doc_row(self.db)["doc_json"], before)

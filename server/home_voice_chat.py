@@ -147,6 +147,17 @@ _SHORT_OPENING = re.compile(r"[\u3400-\u9fff]{5,8}，")
 _OPENING_PAUSE = re.compile(r"(?<!\d)[，,：:](?!\d)")
 _SENTENCE_END = re.compile(r"[。！？!?；;\n]|\.(?=\s)")
 _WORD_BREAK = re.compile(r"\s|[\u3400-\u9fff](?=[\u3400-\u9fff])")
+_THINK_TAGS = ("<think>", "</think>")
+
+
+def _incomplete_think_tag(text):
+    """Only a trailing prefix of an actual think tag is an unfinished tag."""
+    for tag in _THINK_TAGS:
+        for n in range(1, len(tag)):
+            if text.endswith(tag[:n]):
+                return True
+    return False
+
 
 
 def _piece_end(text, sent, count, early_question, limit_chars, continuous):
@@ -227,7 +238,7 @@ async def _sentences(res, *, early_question=False, limit_chars=_REPLY_LIMIT, con
             if count + len(pending) > limit_chars:
                 pending = pending[:limit_chars - count]
                 overflow = True
-            if pending.rfind("<") > pending.rfind(">"):
+            if _incomplete_think_tag(pending):
                 break
             n = _piece_end(pending, sent, count, early_question, limit_chars, continuous)
             if not n:
@@ -243,7 +254,7 @@ async def _sentences(res, *, early_question=False, limit_chars=_REPLY_LIMIT, con
     if interrupted is not None:
         # The fan-out budget may have batched several complete sentences.
         # Spend the reserved last slot on those, never on an unfinished tail.
-        if not hidden and "<" not in pending:
+        if not hidden and not _incomplete_think_tag(pending) and not any(tag in pending for tag in _THINK_TAGS):
             end = max((m.end() for m in _SENTENCE_END.finditer(pending)), default=0)
             if pending[:end].strip("。！？!?；;，,：: \t\r\n"):
                 yield pending[:end]

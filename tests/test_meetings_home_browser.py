@@ -178,6 +178,8 @@ class MeetingsHomeBrowserTest(unittest.IsolatedAsyncioTestCase):
             _list_item(A_DOC, A_MID, "周会 A", a_ts / 1000.0),
             _list_item(D_DOC, D_MID, "周会 D", self.d_ts / 1000.0),
         ]
+        self.items[0]["meeting_key"] = A_KEY
+        self.items[1]["meeting_key"] = D_KEY
 
         self.runner = web.AppRunner(self._build_app(self.meetings, self.items))
         await self.runner.setup()
