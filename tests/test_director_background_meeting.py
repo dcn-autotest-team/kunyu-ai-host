@@ -78,7 +78,8 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         pw = await async_playwright().start()
         self.addAsyncCleanup(pw.stop)
         browser = await pw.chromium.launch(executable_path=os.getenv("KUNYU_TEST_CHROMIUM") or None,
-                                           args=["--autoplay-policy=no-user-gesture-required"])
+                                           args=["--autoplay-policy=no-user-gesture-required",
+                                                 "--disable-features=WebRtcHideLocalIpsWithMdns"])
         self.addAsyncCleanup(browser.close)
         ctx = await browser.new_context(viewport=dict(width=1366, height=768), locale="zh-CN")
         self.addAsyncCleanup(ctx.close)
@@ -115,10 +116,9 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         await p.bring_to_front()
         await self.hide_page(self.screen)
         await expect(p.locator("#guideStage")).to_contain_text("大屏已连接", timeout=8000)
-        await p.locator("#guideMore").click()
-        await p.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
-        self.advance = p.locator("#list [data-a=advance]")
-        await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=10000)
+        self.advance = p.locator("#guideNext")
+        await expect(self.advance).to_have_text("下一步：嘉宾致辞", timeout=10000)
+        await expect(self.advance).to_be_enabled(timeout=10000)
         self.assertFalse(self.state.snapshot()["stage"]["viewport"]["visible"])
 
     async def hide_page(self, page):
@@ -147,6 +147,23 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
                      window.KunyuRehearsal?.state?.stage?.applied_revision ===
                      window.KunyuRehearsal?.state?.revision""", timeout=8000)
 
+    async def wait_guide_ready(self, title="嘉宾致辞", timeout=15000):
+        deadline = asyncio.get_running_loop().time() + timeout / 1000.0
+        acquire = self.page.locator("#rbAcquire")
+        nxt = self.page.locator("#guideNext")
+        last = ""
+        while True:
+            if await acquire.count() and await acquire.is_visible():
+                await acquire.click()
+            if await nxt.count() and await nxt.is_visible():
+                last = (await nxt.inner_text()).strip()
+                if ("下一步：" + title) in last and await nxt.is_enabled():
+                    self.advance = nxt
+                    return
+            if asyncio.get_running_loop().time() >= deadline:
+                self.fail("guideNext not ready: %r" % (last,))
+            await self.page.wait_for_timeout(200)
+
 
     async def test_hidden_stage_survives_watchdog_while_console_mirror_visible(self):
         # 2026-12-25 生产回归：新版编导台直播预览把只读监视器 iframe 作为
@@ -156,7 +173,6 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         ws_before = self.show_bridge.stage_ws
         self.assertIsNotNone(ws_before)
         self.assertFalse(self.state.snapshot()["stage"]["viewport"]["visible"])
-        await self.page.evaluate("document.getElementById('guideAdvanced')?.click()")
         await expect(self.page.locator("#guideSurface")).to_be_visible(timeout=8000)
         await expect(self.page.locator("#guideSurfaceTag")).to_have_text("后台大屏 · 实况")
         self.assertEqual(await self.page.locator("#guideLive").count(), 0)
@@ -172,7 +188,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
             Object.defineProperty(a, 'currentTime', {configurable: true, get: () => 0});
         }""")
         self.assertEqual(await self.click_advance(), 200)
-        await expect(self.advance).to_have_text("进入：总结")
+        await expect(self.advance).to_have_text("下一步：总结")
         self.assertEqual(self.runner.brain.current, 1)
 
     async def test_hidden_visibility_hide_race_advances_without_waiting_for_heartbeat(self):
@@ -213,33 +229,20 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
             v.muted = false; v.dispatchEvent(new Event('volumechange'));
             v.muted = true; v.dispatchEvent(new Event('volumechange'));
         }""")
-        self.assertEqual(await self.click_advance(), 409)
-        self.assertEqual(self.runner.brain.current, 0)
-        self.assertEqual(self.state.snapshot()["program"]["data"], before["data"])
-        await self.screen.locator("#video").evaluate("""v => {
-            v.muted = false; v.dispatchEvent(new Event('volumechange'));
-        }""")
+        self.assertTrue(await self.screen.locator("#video").evaluate("v => v.muted"))
+        # The visible Next confirm gesture restores the muted stage surface
+        # before submitting the advance, so the show advances once.
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 1)
+        self.assertFalse(await self.screen.locator("#video").evaluate("v => v.muted"))
+        self.assertNotEqual(self.state.snapshot()["program"]["data"], before["data"])
 
     async def test_console_reload_midmeeting_recovers_and_advances_hidden(self):
         await self.page.reload()
         await self.page.wait_for_load_state("domcontentloaded")
         # The reloaded console may be read-only until it reacquires the lease;
         # the stage page and its hidden media stay untouched.
-        for _ in range(40):
-            if await self.page.locator("#rbAcquire").is_visible():
-                await self.page.locator("#rbAcquire").click()
-                break
-            if await self.page.locator("#list [data-a=advance]").is_visible():
-                break
-            await self.page.wait_for_timeout(250)
-        if not await self.page.locator("#list [data-a=advance]").is_visible():
-            await self.page.locator("#guideMore").click()
-            await self.page.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
-        self.advance = self.page.locator("#list [data-a=advance]")
-        await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=15000)
-        await expect(self.advance).to_be_enabled(timeout=15000)
+        await self.wait_guide_ready("嘉宾致辞")
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 1)
 
@@ -250,19 +253,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.screen.locator("#audio").evaluate("a => a.paused"))
         await self.page.reload()
         await self.page.wait_for_load_state("domcontentloaded")
-        for _ in range(40):
-            if await self.page.locator("#rbAcquire").is_visible():
-                await self.page.locator("#rbAcquire").click()
-                break
-            if await self.page.locator("#list [data-a=advance]").is_visible():
-                break
-            await self.page.wait_for_timeout(250)
-        if not await self.page.locator("#list [data-a=advance]").is_visible():
-            await self.page.locator("#guideMore").click()
-            await self.page.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
-        self.advance = self.page.locator("#list [data-a=advance]")
-        await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=15000)
-        await expect(self.advance).to_be_enabled(timeout=15000)
+        await self.wait_guide_ready("嘉宾致辞")
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 1)
         self.assertFalse(await self.screen.locator("#audio").evaluate("a => a.paused"))
@@ -274,31 +265,50 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.runner.brain.current, 0)
         await self.page.wait_for_function(
             "() => window.KunyuRehearsal?.state?.stage?.online === false", timeout=8000)
-        link = self.page.locator("#rbStageOpen")
-        await expect(link).to_be_visible(timeout=8000)
-        async with ctx.expect_page() as opened:
-            await link.click()
-        fresh = await opened.value
+        await expect(self.advance).to_have_text("打开大屏", timeout=8000)
+        await self.advance.click()
+        fresh = None
+        for _ in range(40):
+            fresh = next((p for p in ctx.pages if not p.is_closed() and "index.html" in p.url), None)
+            if fresh:
+                break
+            await self.page.wait_for_timeout(100)
+        self.assertIsNotNone(fresh)
         await fresh.wait_for_load_state("domcontentloaded")
         await self.hide_page(fresh)
         await self.wait_show(lambda s: (
             s["stage"]["online"] and s["stage"].get("applied_revision") == s["revision"]))
         await self.wait_console_state()
+        await expect(self.advance).to_have_text("下一步：嘉宾致辞", timeout=8000)
         await expect(self.advance).to_be_enabled(timeout=8000)
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 1)
 
     async def test_double_click_advance_only_advances_once(self):
         revision = self.state.snapshot()["revision"]
-        await self.advance.evaluate("b => { b.click(); b.click(); }")
-        await expect(self.advance).to_have_text("进入：总结", timeout=10000)
+        await self.advance.click()
+        await expect(self.page.locator("#guideNextDialog")).to_be_visible()
+        await self.page.locator("#guideNextConfirm").evaluate("b => { b.click(); b.click(); }")
+        await expect(self.advance).to_have_text("下一步：总结", timeout=10000)
         await self.page.wait_for_timeout(500)
         self.assertEqual(self.runner.brain.current, 1)
         self.assertEqual(self.state.snapshot()["revision"], revision + 1)
 
     async def click_advance(self):
+        dialog = self.page.locator("#guideNextDialog")
         async with self.page.expect_response("**/api/show/rundown/advance") as pending:
-            await self.advance.click()
+            for _ in range(3):
+                await self.advance.click()
+                if await dialog.is_visible():
+                    break
+                # 暂停/静音的大屏在首次点击时可能只恢复声音，第二次才进入确认。
+                await self.page.wait_for_timeout(150)
+            if await dialog.is_visible():
+                for _ in range(3):
+                    await self.page.locator("#guideNextConfirm").click()
+                    await self.page.wait_for_timeout(300)
+                    if not await dialog.is_visible():
+                        break
         return (await pending.value).status
 
     async def test_reloaded_stage_paused_audio_resumes_on_live_advance(self):
@@ -318,31 +328,37 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
 
     async def test_guest_and_host_cues_without_animation_frames(self):
         self.assertEqual(await self.click_advance(), 200)
-        await expect(self.advance).to_have_text("进入：总结")
+        await expect(self.advance).to_have_text("下一步：总结")
         self.assertEqual(await self.click_advance(), 200)
         self.assertEqual(self.runner.brain.current, 2)
         self.assertEqual(self.speak.call_count, 3)
 
     async def test_paused_audio_cannot_advance_or_replay(self):
         before_program = self.state.snapshot()["program"]
-        await self.screen.locator("#audio").evaluate("a => a.pause()")
-        self.assertEqual(await self.click_advance(), 409)
+        # Simulate an autoplay-blocked stage whose audio cannot be resumed:
+        # the guide must not offer or submit the next-cue advance.
+        await self.screen.locator("#audio").evaluate("""a => {
+            a.__qaPlay = a.play.bind(a);
+            a.play = () => Promise.reject(new DOMException('blocked', 'NotAllowedError'));
+            a.pause();
+        }""")
+        await expect(self.advance).to_have_text("继续", timeout=5000)
+        await expect(self.page.locator("#guideStatus")).to_contain_text("大屏声音尚未播放")
+        await self.page.wait_for_timeout(300)
         after_program = self.state.snapshot()["program"]
         self.assertEqual(after_program["data"].get("cue_id"), before_program["data"].get("cue_id"),
-                         "failed stage receipt must not leave the next cue committed")
+                         "unresumable paused audio must not advance the next cue")
         self.assertEqual(self.runner.brain.current, 0)
         self.assertEqual(self.speak.call_count, 1)
-        # A definitive 409 clears the pending-check state: the next click is
-        # offered again (and is rejected again while audio stays paused), not
-        # trapped behind a stale "核对当前环节" button.
-        await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=5000)
-        self.assertEqual(await self.click_advance(), 409)
-        self.assertEqual(self.runner.brain.current, 0)
-        # Resuming audio in the stage tab must recover without reloading or
-        # restarting the meeting: the next click proceeds and advances the host.
-        await self.screen.locator("#audio").evaluate("a => a.play()")
+        # Once playback is allowed again, the visible Next action recovers
+        # without reloading and advances the host.
+        await self.screen.locator("#audio").evaluate("""a => {
+            a.play = a.__qaPlay;
+            return a.play();
+        }""")
+        await expect(self.advance).to_have_text("下一步：嘉宾致辞", timeout=8000)
         self.assertEqual(await self.click_advance(), 200)
-        await expect(self.advance).to_have_text("进入：总结")
+        await expect(self.advance).to_have_text("下一步：总结")
         self.assertEqual(self.runner.brain.current, 1)
 
     async def test_lease_takeover_then_hidden_rundown_take(self):
