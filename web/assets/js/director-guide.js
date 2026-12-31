@@ -1075,6 +1075,10 @@
     $('guideInterruptCancel')?.click();
   });
   interruptDialog?.addEventListener('close',()=>{
+    // #980: close is queued natively. A stale close from the previous round
+    // can arrive after the operator reopened the dialog; never let it wipe
+    // the current draft, focus or open state.
+    if(interruptDialog?.open)return;
     interruptActionToken++;
     interruptOpened=null;
     interruptRefreshToken++;
@@ -3209,6 +3213,16 @@
       dgDrawerLoading=false;dgRenderDrawerList();
     }
   }
+  // #975: only a real stage ACK for this revision counts as on-screen. A
+  // 200 reply with degraded/no-ack is submitted-but-unconfirmed and must not
+  // be reported as success or retried automatically.
+  function dgOutputConfirmed(reply){
+    return reply?.degraded===false&&reply.ack?.acked===true&&reply.ack?.delivered===true&&!reply.ack?.error;
+  }
+  function dgTakeUnconfirmed(reply){
+    if(reply?.stage_online===false||reply?.ack?.delivered===false)return '大屏离线或未送达';
+    return String(reply?.ack?.error||'主舞台未确认当前画面').replace(/[。.!！\s]+$/,'');
+  }
   async function dgDrawerPushDeck(d,startPage=1){
     if(dgDrawerBusy||!d?.id)return;
     const s=KunyuRehearsal.state||{},st=authority();
@@ -3223,13 +3237,20 @@
       const preview=nextState.graphic?.preview;
       if(!preview)throw Error('未生成待播文稿');
       const guard=typeof graphicTakeGuard==='function'?graphicTakeGuard(nextState,preview):{};
-      await checkedOutput('graphic_take',guard,nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      const receipt=await checkedOutput('graphic_take',guard,nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
       dgSaveDeckPage(d.id,page);
       await KunyuRehearsal.freshState?.().catch(()=>{});
+      if(!dgOutputConfirmed(receipt)){
+        text('dgDrawerStatus','文稿已提交，大屏未确认：'+dgTakeUnconfirmed(receipt)+'。请核对大屏后再决定是否重投');
+        try{note('文稿已提交，大屏未确认','error');}catch(_){}
+        return;
+      }
       text('dgDrawerStatus','已上屏：'+(d.title||'演示文稿')+'（第 '+page+' 页）');
       try{note('文稿已上屏：'+(d.title||'演示文稿'),'stage');}catch(_){}
     }catch(err){
-      text('dgDrawerStatus','上屏未生效：'+(err?.message||'请重试'));
+      const definite=Number.isInteger(err?.status)&&err.status>=400&&err.status<500;
+      text('dgDrawerStatus',(definite?'上屏未生效：':'上屏结果未确认，请核对大屏：')+(err?.message||'请重试'));
+      try{note(definite?'文稿上屏未生效':'文稿上屏结果未确认','error');}catch(_){}
     }finally{
       dgDrawerBusy=false;dgSyncDrawerNow();dgRenderDrawerList();sync();
     }
@@ -3249,12 +3270,19 @@
       const nextState=pRes?.state||KunyuRehearsal.state||s;
       const preview=nextState.graphic?.preview;
       if(!preview)throw Error('未生成待播资料');
-      await checkedOutput('graphic_take',{},nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
+      const receipt=await checkedOutput('graphic_take',{},nextState,st.leaseId,()=>!rehearsalSafe()&&!rundownProblem);
       await KunyuRehearsal.freshState?.().catch(()=>{});
+      if(!dgOutputConfirmed(receipt)){
+        text('dgDrawerStatus','文字已提交，大屏未确认：'+dgTakeUnconfirmed(receipt)+'。内容已保留，请核对大屏后再决定是否重投');
+        try{note('文字已提交，大屏未确认','error');}catch(_){}
+        return;
+      }
       text('dgDrawerStatus','文字已上屏');
       try{note('资料已直接上屏','stage');}catch(_){}
     }catch(err){
-      text('dgDrawerStatus','投字未生效：'+(err?.message||'请重试'));
+      const definite=Number.isInteger(err?.status)&&err.status>=400&&err.status<500;
+      text('dgDrawerStatus',(definite?'投字未生效：':'投字结果未确认，请核对大屏：')+(err?.message||'请重试'));
+      try{note(definite?'投字未生效':'投字结果未确认','error');}catch(_){}
     }finally{
       dgDrawerBusy=false;dgSyncDrawerNow();dgRenderDrawerList();sync();
     }

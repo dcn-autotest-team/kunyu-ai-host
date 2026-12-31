@@ -52,6 +52,8 @@ class Faults:
         self.save_status = 0
         self.interrupt_gate = False
         self.state_mutator = None
+        self.command_reply = None
+        self.command_gate = ''
         self._events = {}
 
     def gate(self, name):
@@ -143,6 +145,24 @@ def install_faults(app, backend, faults):
         if path == '/api/host/speak' and request.method == 'POST':
             faults.speaks.append(await request.json())
             return web.json_response({'code': 0, 'data': {}}, headers={'Cache-Control': 'no-store'})
+        if path == '/api/show/command' and request.method == 'POST':
+            body = await request.json()
+            response = await handler(request)
+            action = body.get('action')
+            gated = faults.command_gate and faults.command_gate == action
+            if faults.command_reply or gated:
+                payload = json.loads((response.body or b'{}').decode('utf-8'))
+                if faults.command_reply:
+                    faults.command_reply(action, payload, body)
+                if gated:
+                    started, release = faults._events['command']
+                    started.set()
+                    await asyncio.wait_for(release.wait(), 10)
+                    faults.command_gate = ''
+                headers = {k: v for k, v in response.headers.items()
+                           if k.lower() in ('cache-control', 'x-kunyu-server-time-ms')}
+                return web.json_response(payload, status=response.status, headers=headers)
+            return response
         return await handler(request)
     app.middlewares.insert(0, middleware)
 
@@ -1079,6 +1099,135 @@ class ConsoleEdgeRobustness(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await dialog.evaluate('d => d.open'))
         await page.locator('#guideInterruptCancel').click()
         await expect(dialog).to_be_hidden()
+        self.assertEqual(errors, [])
+        await ctx.close()
+
+    async def test_interrupt_late_close_cannot_wipe_reopened_draft_at_1440_and_390(self):
+        for width, height in ((1440, 900), (390, 844)):
+            self.backend.reset()
+            self.backend.seed_plan('demo-session', '旧会议环节')
+            self.backend.plans['demo-session'].update(
+                plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+            self.faults.command_reply = None
+            self.faults.command_gate = ''
+            ctx, page, errors = await self.open_live(width, height)
+            result = await page.evaluate("""async () => {
+              const trigger=document.getElementById('guideInterrupt');
+              const dialog=document.getElementById('guideInterruptDialog');
+              const cancel=document.getElementById('guideInterruptCancel');
+              const input=document.getElementById('guideInterruptInput');
+              trigger.click();
+              const firstOpen=dialog.open;
+              cancel.click();
+              trigger.click();
+              input.value='新草稿保持';
+              await new Promise(r=>setTimeout(r,80));
+              const held={open:dialog.open,value:input.value};
+              cancel.click();
+              await new Promise(r=>setTimeout(r,80));
+              return {firstOpen,held,closed:!dialog.open};
+            }""")
+            self.assertTrue(result['firstOpen'], width)
+            self.assertTrue(result['held']['open'], width)
+            self.assertEqual(result['held']['value'], '新草稿保持', width)
+            self.assertTrue(result['closed'], width)
+            self.assertEqual(errors, [])
+            await ctx.close()
+
+    async def test_quick_text_requires_real_stage_ack_at_1440_and_390(self):
+        for width, height in ((1440, 900), (390, 844)):
+            self.backend.reset()
+            self.backend.seed_plan('demo-session', '旧会议环节')
+            self.backend.plans['demo-session'].update(
+                plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+            self.faults.command_reply = None
+            self.faults.command_gate = ''
+            ctx, page, errors = await self.open_live(width, height)
+            await page.locator('#dgDockGraphic').click()
+            await page.locator('[data-dg-drawer-tab="text"]').click()
+            await page.locator('#dgDrawerTextInput').fill('未确认测试文字')
+            def unconfirmed(action, payload, body):
+                if action == 'graphic_take':
+                    payload['data']['degraded'] = True
+                    payload['data']['ack'] = {'acked': False, 'delivered': True,
+                                             'error': '主舞台未确认当前画面'}
+            self.faults.command_reply = unconfirmed
+            await page.locator('#dgDrawerTextPush').click()
+            await expect(page.locator('#dgDrawerStatus')).to_contain_text('文字已提交，大屏未确认', timeout=8000)
+            status = await page.locator('#dgDrawerStatus').inner_text()
+            self.assertNotIn('文字已上屏', status, width)
+            self.assertNotIn('资料已直接上屏', await page.locator('#guideSurface').inner_text(), width)
+            takes = [c for c in self.backend.commands if c.get('action') == 'graphic_take']
+            self.assertEqual(len(takes), 1, width)
+            self.faults.command_reply = None
+            await page.locator('#dgDrawerTextInput').fill('确认成功文字')
+            await page.locator('#dgDrawerTextPush').click()
+            await expect(page.locator('#dgDrawerStatus')).to_have_text('文字已上屏', timeout=8000)
+            self.assertEqual(errors, [])
+            await ctx.close()
+
+    async def test_advance_waits_for_inflight_clear_and_uses_latest_revision(self):
+        for width, height in ((1440, 900), (390, 844)):
+            self.backend.reset()
+            self.backend.seed_plan('demo-session', '旧会议环节')
+            self.backend.plans['demo-session'].update(
+                plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+            self.faults.command_reply = None
+            self.faults.command_gate = ''
+            ctx, page, errors = await self.open_live(width, height)
+            await page.locator('#dgDockGraphic').click()
+            await page.locator('[data-dg-drawer-tab="text"]').click()
+            await page.locator('#dgDrawerTextInput').fill('先上屏资料')
+            await page.locator('#dgDrawerTextPush').click()
+            await expect(page.locator('#dgDrawerStatus')).to_have_text('文字已上屏', timeout=8000)
+            await page.locator('#dgDrawerClose').click()
+            self.faults.command_gate = 'graphic_clear'
+            started, release = self.faults.gate('command')
+            await page.locator('#dgGraphicClear').click()
+            await asyncio.wait_for(started.wait(), 8)
+            await page.locator('#guideNext').click()
+            await expect(page.locator('#guideNextDialog')).to_be_visible()
+            await page.locator('#guideNextConfirm').click()
+            await page.wait_for_timeout(400)
+            self.assertEqual(self.backend.advance_posts, [], width)
+            release.set()
+            await self.wait_until(lambda: self.backend.current == 1, 8)
+            self.assertEqual(len(self.backend.advance_posts), 1, width)
+            posted = self.backend.advance_posts[0]
+            self.assertEqual(posted['expected_revision'], self.backend.rev - 1, width)
+            self.assertEqual(errors, [])
+            await ctx.close()
+
+    async def test_advance_does_not_fire_when_inflight_clear_fails(self):
+        self.backend.reset()
+        self.backend.seed_plan('demo-session', '旧会议环节')
+        self.backend.plans['demo-session'].update(
+            plan={'schema': 'kunyu-kickoff-plan/1', 'cues': [dict(c) for c in PLAN]}, version=2)
+        ctx, page, errors = await self.open_live()
+        await page.locator('#dgDockGraphic').click()
+        await page.locator('[data-dg-drawer-tab="text"]').click()
+        await page.locator('#dgDrawerTextInput').fill('先上屏资料')
+        await page.locator('#dgDrawerTextPush').click()
+        await expect(page.locator('#dgDrawerStatus')).to_have_text('文字已上屏', timeout=8000)
+        await page.locator('#dgDrawerClose').click()
+        def failed_clear(action, payload, body):
+            if action == 'graphic_clear':
+                payload['code'] = 'graphic_failed'
+                payload['message'] = '撤下未确认'
+        self.faults.command_reply = failed_clear
+        self.faults.command_gate = 'graphic_clear'
+        started, release = self.faults.gate('command')
+        await page.locator('#dgGraphicClear').click()
+        await asyncio.wait_for(started.wait(), 8)
+        await page.locator('#guideNext').click()
+        await expect(page.locator('#guideNextDialog')).to_be_visible()
+        await page.locator('#guideNextConfirm').click()
+        await page.wait_for_timeout(300)
+        release.set()
+        await page.wait_for_timeout(800)
+        self.assertEqual(self.backend.advance_posts, [])
+        self.assertEqual(self.backend.current, 0)
+        self.assertIn('未推进', await page.locator('.director-agenda [data-v=notice]').inner_text())
         self.assertEqual(errors, [])
         await ctx.close()
 

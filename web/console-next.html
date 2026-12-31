@@ -870,7 +870,8 @@ function mountAgendaBoard(root){
    const ctx={...binding,lease_id:st.leaseId,expected_revision:KunyuRehearsal.state?.revision};
    return sameRunAuthority(ctx,rundownReceiptFloor)&&ctx.expected_revision<rundownReceiptFloor.revision?null:ctx;
   },
-  advance:body=>KunyuRehearsal.post('./api/show/rundown/advance',body),
+  advance:body=>advanceRundown(body),
+  outputBusy:()=>KunyuRehearsal.pendingGuarded?.()===true,
   readOutput:()=>KunyuRehearsal.freshState(),
   paintOutput:()=>paintRundown(),
   syncConfirmed:async(request,revision)=>{
@@ -3813,6 +3814,38 @@ function checkedOutput(action,args,snapshot,leaseId,valid=()=>true){
 }
 function outputConfirmed(reply){
  return reply?.degraded===false&&reply.ack?.acked===true&&reply.ack.delivered===true&&!reply.ack.error;
+}
+// #982: an advance clicked while a guarded show command (e.g. clear) is still
+// in flight must not post the cached revision. Wait for the real receipt,
+// revalidate the same run/lease/targets and submit at most once with the
+// latest revision; any failure leaves the next click to the operator.
+async function advanceRundown(body){
+ const wait=KunyuRehearsal.pendingGuarded?.()===true;
+ if(!wait)return KunyuRehearsal.post('./api/show/rundown/advance',body);
+ const failures=KunyuRehearsal.guardedFailureCount?.()??0;
+ await KunyuRehearsal.settled?.();
+ if((KunyuRehearsal.guardedFailureCount?.()??0)!==failures)
+  throw Object.assign(Error('资料操作未确认，未推进；请核对资料和大屏后重试。'),{status:409,code:'output_unconfirmed'});
+ let st=KunyuRehearsal.status();
+ if(!st.writable||st.leaseId!==body.lease_id)
+  throw Object.assign(Error('播控权已变化，未推进；请核对后重试。'),{status:409,code:'lease_changed'});
+ const binding=window.KunyuDirectorMeetingReturn?.runBinding?.();
+ if(!binding||binding.meeting_key!==body.meeting_key||binding.rundown_id!==body.rundown_id||
+    binding.plan_version!==body.plan_version)
+  throw Object.assign(Error('会议或节目单已变化，未推进；请核对后重试。'),{status:409,code:'meeting_changed'});
+ let fresh=null;
+ try{fresh=await KunyuRehearsal.freshState?.();}catch(_){fresh=null;}
+ st=KunyuRehearsal.status();const state=KunyuRehearsal.state||{};
+ if(!fresh||!st.writable||st.leaseId!==body.lease_id)
+  throw Object.assign(Error('播控状态未确认，未推进；请核对后重试。'),{status:409,code:'state_unconfirmed'});
+ if(rehearsalSafe()||state.audio?.muted||state.program?.scene==='blackout'||
+    !['avatar_live','lower_third'].includes(state.program?.scene)||state.stage?.output_local_muted===true)
+  throw Object.assign(Error('画面或声音处于保护态，未推进。'),{status:409,code:'blocked'});
+ if(!Number.isSafeInteger(state.revision)||state.revision<=body.expected_revision)
+  throw Object.assign(Error('资料操作未确认，未推进；请核对资料和大屏后重试。'),{status:409,code:'output_unconfirmed'});
+ const sent=state.revision;
+ const receipt=await KunyuRehearsal.post('./api/show/rundown/advance',{...body,expected_revision:sent});
+ return receipt&&typeof receipt==='object'?{...receipt,expected_revision:sent}:receipt;
 }
 function mountRehearsal(){
  const bar=document.createElement('div');

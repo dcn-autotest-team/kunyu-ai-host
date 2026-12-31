@@ -115,7 +115,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
         await p.bring_to_front()
         await self.hide_page(self.screen)
         await expect(p.locator("#guideStage")).to_contain_text("大屏已连接", timeout=8000)
-        await p.locator("#guideDetailTitle").click()
+        await p.locator("#guideMore").click()
         await p.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
         self.advance = p.locator("#list [data-a=advance]")
         await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=10000)
@@ -235,7 +235,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
                 break
             await self.page.wait_for_timeout(250)
         if not await self.page.locator("#list [data-a=advance]").is_visible():
-            await self.page.locator("#guideDetailTitle").click()
+            await self.page.locator("#guideMore").click()
             await self.page.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
         self.advance = self.page.locator("#list [data-a=advance]")
         await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=15000)
@@ -258,7 +258,7 @@ class BackgroundMeeting(unittest.IsolatedAsyncioTestCase):
                 break
             await self.page.wait_for_timeout(250)
         if not await self.page.locator("#list [data-a=advance]").is_visible():
-            await self.page.locator("#guideDetailTitle").click()
+            await self.page.locator("#guideMore").click()
             await self.page.get_by_role("button", name="打开完整编导台", exact=True).click(timeout=5000)
         self.advance = self.page.locator("#list [data-a=advance]")
         await expect(self.advance).to_have_text("进入：嘉宾致辞", timeout=15000)

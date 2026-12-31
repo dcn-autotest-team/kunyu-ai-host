@@ -97,6 +97,8 @@ class FakeBackend:
         self.plan_version = 0
         self.avatar_connected = False
         self.stage_online = False
+        self.graphic_program = None
+        self.graphic_preview = None
         self.commands = []
         self.start_posts = []
         self.advance_posts = []
@@ -146,7 +148,7 @@ class FakeBackend:
             'lease': lease,
             'program': program,
             'preview': {'scene': 'avatar_live', 'data': {}},
-            'graphic': {'program': None, 'preview': None},
+            'graphic': {'program': self.graphic_program, 'preview': self.graphic_preview},
             'display': {'presenter': 'a924-glide-b', 'voice': 'zh_meet_f01', 'bigscreen': False},
             'captions': {'visible': True, 'mode': 'all'},
             'audio': {'muted': False},
@@ -281,6 +283,24 @@ def build_app(backend):
             data = {'state': backend.state(), 'lease_id': backend.lease['id'] if backend.lease else '',
                     'degraded': False, 'ack': {'acked': True, 'delivered': True}}
             return ok(data)
+        if action == 'graphic_preview':
+            args = body.get('args') or {}
+            backend.graphic_preview = {k: args.get(k) for k in
+                ('id', 'kind', 'title', 'text', 'layout', 'page', 'pages', 'rudown_id') if args.get(k) is not None}
+            backend.graphic_preview.setdefault('id', 'graphic-preview')
+            backend.rev += 1
+            return ok({'state': backend.state(), 'lease_id': backend.lease['id'] if backend.lease else '',
+                       'degraded': False, 'ack': {'acked': True, 'delivered': True}})
+        if action == 'graphic_take':
+            backend.graphic_program = backend.graphic_preview
+            backend.rev += 1
+            return ok({'state': backend.state(), 'lease_id': backend.lease['id'] if backend.lease else '',
+                       'degraded': False, 'ack': {'acked': True, 'delivered': True}})
+        if action == 'graphic_clear':
+            backend.graphic_program = None
+            backend.rev += 1
+            return ok({'state': backend.state(), 'lease_id': backend.lease['id'] if backend.lease else '',
+                       'degraded': False, 'ack': {'acked': True, 'delivered': True}})
         backend.rev += 1
         return ok({'state': backend.state(), 'lease_id': backend.lease['id'] if backend.lease else '',
                    'degraded': False, 'ack': {'acked': True, 'delivered': True}})

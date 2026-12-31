@@ -292,7 +292,7 @@
       // #703：本机预览的状态已在编导台顶栏写明一次，这里不再复述。
       else if (!snap.live) notice = !cue?'请先载入节目单。':'';
       else if(pendingFollow) notice = '已收到大屏确认，正在核对主持进度。';
-      else if(advancing) notice = '';
+      else if(advancing) notice = opts.outputBusy?.() ? '正在等待资料操作确认，确认后只推进一次。' : '';
       else if(snap.state==='closing') notice = '正在收尾，请等待结束确认。';
       else if(current<0) notice = '本场议程与节目单尚未对应，请核对节目单。';
       else if(lookingAhead) {
@@ -316,7 +316,8 @@
         const block=opts.blocker();
         notice=block.message;
         if(block.id)point(block.id,block.label);
-      } else if(!intent()) notice='请先核对本场节目单和当前环节。';
+      } else if(opts.outputBusy?.()) notice='资料操作正在确认，点击下一步会等待最新状态后再推进。';
+      else if(!intent()) notice='请先核对本场节目单和当前环节。';
       // A fast ACK can arrive between the two taps of a single double-tap.
       const cooldown=unlockAt-performance.now();
       if(cooldown>0 && ((!advance.hidden && !advance.disabled && !check) || (!finish.hidden && !finish.disabled))){
@@ -519,8 +520,10 @@
       rejected=null;remember(request);
       render();
       Promise.resolve().then(()=>opts.advance(request)).then(async receipt=>{
+        const submitted=Number.isSafeInteger(receipt?.expected_revision)?receipt.expected_revision:request.expected_revision;
+        if(Number.isSafeInteger(receipt?.expected_revision))request.expected_revision=receipt.expected_revision;
         if(receipt?.advanced!==true || receipt.stage_confirmed!==true ||
-           !Number.isSafeInteger(receipt.revision) || receipt.revision!==request.expected_revision+1 ||
+           !Number.isSafeInteger(receipt.revision) || receipt.revision!==submitted+1 ||
            ['meeting_key','rundown_id','plan_version','from_cue_id','to_cue_id'].some(k=>receipt[k]!==request[k]))
           throw Error('未收到本环节的大屏确认');
         remember(null);pendingFollow=request;
