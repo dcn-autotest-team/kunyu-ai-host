@@ -47,7 +47,7 @@ python3 -m venv /tmp/cienv && /tmp/cienv/bin/pip install aiohttp
 - 快测集合新增：`test_stage_sidebar_static`、`test_record_endpoint`、`test_agent_text_refs`、`test_release_agent`、`test_stage_acceptance_gate`。
 
 保留（看似旧、实际仍守回滚面）：
-- 约 18 个只压 `console-legacy.html` / `console-rehearsal.html` 的用例。旧编导台是文档写明的回滚入口，删掉等于回滚无回归。
+- 只压 `console-legacy.html` 的回滚用例。旧编导台是文档写明的回滚入口，删掉等于回滚无回归。
 
 ## 5. 已知缺口（别当绿）
 
