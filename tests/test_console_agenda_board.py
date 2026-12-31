@@ -40,7 +40,9 @@ class StaticContract(unittest.TestCase):
         self.assertIn("if(tab==='agenda')mountAgendaBoard(root);", html)
         # 旧的「准备」按钮行不再由编导台自己拼一份；运行单统一走 board。
         self.assertNotIn("button('准备'", html)
-        self.assertIn("advance:body=>KunyuRehearsal.post('./api/show/rundown/advance',body)", html)
+        self.assertIn("advance:body=>advanceRundown(body)", html)
+        self.assertIn("async function advanceRundown(body)", html)
+        self.assertIn("pendingGuarded", html)
 
     def test_board_is_read_only_and_advanced_only_with_lease(self):
         board = (WEB / "assets/js/director-agenda-board.js").read_text(encoding="utf-8")

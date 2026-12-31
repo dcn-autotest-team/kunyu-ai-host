@@ -479,6 +479,18 @@
         return refresh();
     }
 
+    // Guarded show commands are the only ones allowed to change revision.
+    // An advance clicked while one is still in flight must wait for its real
+    // state instead of posting the stale expected_revision (#982).
+    let guardedDepth = 0, guardedFailures = 0;
+    function pendingGuarded() { return guardedDepth > 0; }
+    function guardedFailureCount() { return guardedFailures; }
+    async function settled() {
+        do {
+            await queue.then(() => {}, () => {});
+            if (guardedDepth > 0) await new Promise(resolve => setTimeout(resolve, 0));
+        } while (guardedDepth > 0);
+    }
     function command(action, args = {}, options = {}) {
         // Only a guarded black-out or long-press panic may race an on-air
         // command. Both POST the observed lease + revision. The server rejects
@@ -490,7 +502,15 @@
             safetyWrite = sendCommand(action, args, options, true).finally(() => { safetyWrite = null; });
             return safetyWrite;
         }
-        return enqueue(() => sendCommand(action, args, options));
+        const guarded = !!options.guard;
+        if (guarded) guardedDepth++;
+        const result = enqueue(() => sendCommand(action, args, options));
+        if (guarded) {
+            Promise.resolve(result).catch(() => { guardedFailures++; }).finally(() => {
+                guardedDepth = Math.max(0, guardedDepth - 1);
+            });
+        }
+        return result;
     }
 
     // Resolve a relative button press only once earlier commands have settled.
@@ -920,6 +940,7 @@
         enabled: requested && allowed,
         getMeetingSession, saveMeetingPlan,
         start, stop, refresh, freshState, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, prepareStageNotice, status,
+        pendingGuarded, guardedFailureCount, settled,
         openingActor: () => status().writable ? actor : '',
         get state() {
             return state;
