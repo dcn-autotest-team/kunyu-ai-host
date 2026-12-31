@@ -172,6 +172,7 @@ class StageFrameSource:
         self._next_at = 0.0
         self._still: Optional[Tuple[bytes, int, Tuple[int, int]]] = None
         self._still_key = None
+        self._still_ts: Optional[int] = None
         self._warned = False
         self.offers = 0
         self.encoded = 0
@@ -204,7 +205,10 @@ class StageFrameSource:
                 logger.warning("[FRAME] fallback encode failed; skip live frames",
                                exc_info=True)
             return False
-        self._live = (jpeg, int(time.time() * 1000), size)
+        stamp = int(time.time() * 1000)
+        if self._live is not None and stamp <= self._live[1]:
+            stamp = self._live[1] + 1
+        self._live = (jpeg, stamp, size)
         self.encoded += 1
         return True
 
@@ -237,7 +241,11 @@ class StageFrameSource:
         except Exception:  # noqa: BLE001
             logger.warning("[FRAME] fallback still failed path=%s", path, exc_info=True)
             return None
-        self._still = (jpeg, int(stat.st_mtime_ns // 1000000), size)
+        stamp = int(stat.st_mtime_ns // 1000000)
+        if self._still_ts is not None and stamp <= self._still_ts:
+            stamp = self._still_ts + 1
+        self._still_ts = stamp
+        self._still = (jpeg, stamp, size)
         self._still_key = key
         return self._still
 

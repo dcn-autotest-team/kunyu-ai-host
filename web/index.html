@@ -1937,8 +1937,9 @@
         /* 大屏右上角是会议状态胶囊（待机/连接中/直播中/断连）、右侧是资料层；声音提示改放
            右下角、叠在「退出大屏」上方，三块都不互相遮挡。 */
         #stageOutputRecovery { display: none; position: fixed; z-index: 1899; bottom: 68px; right: 18px; gap: 8px; }
-        body.bigscreen-on #stageOutputRecovery { display: flex; }
-        #stageOutputRecovery button { background: #202126; color: #fff; }
+        body.bigscreen-on #stageOutputRecovery,
+        body.stage-page:not(.standalone-stage) #stageOutputRecovery.audio-recovery { display: flex; }
+        #stageOutputRecovery button { background: #202126; color: #fff; min-height: 44px; }
         #stageOutputRecovery button[hidden] { display: none !important; }
         body:has(#stageDeckPage:not([hidden]), #showLowerThird.is-title-card:not([hidden])) #programOverlayCaption.show {
             display: grid;
@@ -2293,7 +2294,7 @@ html[data-theme] .site-header .home-start-top:hover { background: var(--primary-
                         <button class="stage-btn icon-only stage-btn-sm" id="btnDownload" onclick="downloadRecord()" disabled aria-label="下载录像" title="下载录像">
                             <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
                         </button>
-                        <button class="stage-btn" id="btnAudio" aria-label="开启声音" title="开启声音" onclick="enableAudio(true)" style="display:none;">
+                        <button class="stage-btn" id="btnAudio" aria-label="开启声音" title="开启声音" onclick="enableLocalAudio()" style="display:none;">
                             <svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg>
                         </button>
                     </div>
@@ -3007,6 +3008,7 @@ let connState = 'idle';
 // 多观众时声音只归一个页面：stage 优先，其次 host；副屏默认静音但保留画面。
 let viewerAudioOwner = true;
 let viewerAudioOverride = false;
+let stageMediaStandby = false;  // 4009/4008 standby: never local-listen or auto-resume.
 let viewerInstance = null;
 // 本页自己的静音（用户点浏览器原生控制条或「静音」按钮）。声音真正落在
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
@@ -3029,7 +3031,7 @@ function programAudioMuted() {
 
 function viewerAudioSilent(serverMuted = programAudioMuted()) {
     // display 大屏只做画面订阅，永不制造第二路声音。
-    return displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+    return displayMode || stageMediaStandby || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
 }
 
 function applyViewerAudio(legacyMuted) {
@@ -3140,7 +3142,11 @@ bindNativeAudioControls();
 
 function applyViewerState(data) {
     if (!data || typeof data !== 'object') return;
-    if (data.audio_owner !== undefined) viewerAudioOwner = !!data.audio_owner;
+    if (data.audio_owner !== undefined) {
+        const wasOwner = viewerAudioOwner;
+        viewerAudioOwner = !!data.audio_owner;
+        if (wasOwner && !viewerAudioOwner) viewerAudioOverride = false;
+    }
     applyViewerAudio();
 }
 let _connectTimer = null;
@@ -3550,15 +3556,21 @@ function renderAudioPrompt(serverMuted = programAudioMuted()) {
     const video = document.getElementById('video');
     const big = document.getElementById('bigscreen');
     const paused = _previewHeld && video && video.srcObject && (!big || big.hidden);
-    const localMuted = audio && audio.srcObject && (audio.volume === 0 || pageAudioMuted || (!viewerAudioOwner && !viewerAudioOverride));
+    const localMuted = audio && audio.srcObject && (audio.muted || audio.volume === 0 || pageAudioMuted || (!viewerAudioOwner && !viewerAudioOverride));
     const offerListen = !paused && (audioNeedsGesture || localMuted);
     const btn = document.getElementById('btnAudio');
     if (btn) {
         btn.style.display = offerListen ? 'inline-block' : 'none';
         btn.disabled = serverMuted;
     }
+    // Full-bleed stages hide the toolbar; only a legitimate audio owner gets a
+    // contextual recovery entry, never a standby/display/non-owner or safety mute.
+    const recoverable = !displayMode && viewerAudioOwner && !stageMediaStandby && !serverMuted
+        && !paused && offerListen;
     const bigAudio = document.getElementById('bigscreenAudio');
-    if (bigAudio) { bigAudio.hidden = !offerListen; bigAudio.disabled = serverMuted; }
+    if (bigAudio) { bigAudio.hidden = !recoverable; bigAudio.disabled = serverMuted; }
+    const recovery = document.getElementById('stageOutputRecovery');
+    if (recovery) recovery.classList.toggle('audio-recovery', recoverable);
     const message = paused ? '画面已暂停，声音也已暂停。点画面上的 ▶ 继续播放。'
         : !offerListen ? ''
         : serverMuted ? '节目恢复声音后，可点「开启声音」在本页监听。'
@@ -3580,9 +3592,9 @@ function showAudioHint() {
 function resumeStageAudio() {
     const audio = document.getElementById('audio');
     if (!audio || !audio.srcObject || !audio.paused || audio.ended) return false;
-    if (displayMode || programAudioMuted() || pageAudioMuted) return false;
+    if (displayMode || stageMediaStandby || programAudioMuted() || pageAudioMuted) return false;
     if (holdVoiceForPausedPreview(audio)) return false;
-    if (!viewerAudioOwner && !viewerAudioOverride) return false;
+    if (!viewerAudioOwner) return false;
     if (audio.muted || !(audio.volume > 0)) return false;
     const source = audio.srcObject;
     audio.play().then(() => {
@@ -3625,18 +3637,23 @@ function restoreDirectorStageOutput() {
     return '';
 }
 
-function enableAudio(restoreLocalVolume = false) {
+function unlockStageAudio(restoreLocalVolume, allowLocalListen) {
     const audioEl = document.getElementById('audio');
+    if (!audioEl) return;
     if (programAudioMuted() || holdVoiceForPausedPreview(audioEl)) return;
+    if (displayMode || stageMediaStandby) return;
+    if (!allowLocalListen && !viewerAudioOwner) return;
     const video = document.getElementById('video');
-    if (video.volume === 0) {
+    if (video && video.volume === 0) {
         if (!restoreLocalVolume) return; // Legacy remote requests cannot override a local zero.
         video.volume = lastLocalAudibleVolume;
         _videoAudioExpected = {muted: video.muted, volume: video.volume};
     }
+    // Only an explicit local listening action may take the secondary-screen
+    // override path; automatic start/retry recovery stays owner-only.
     viewerAudioOverride = true;
     pageAudioMuted = false;
-    audioEl.volume = video.volume;
+    if (video) audioEl.volume = video.volume;
     applyViewerAudio();
     const lowCtx = _lowAudio.ctx;
     if (lowCtx && lowCtx.state !== 'running') {
@@ -3661,6 +3678,14 @@ function enableAudio(restoreLocalVolume = false) {
         showAudioHint();
         showError('音频播放失败：' + (err.message || err));
     });
+}
+
+function enableAudio(restoreLocalVolume = false) {
+    unlockStageAudio(restoreLocalVolume, false);
+}
+
+function enableLocalAudio() {
+    unlockStageAudio(true, true);
 }
 
 // ─── WebRTC ────────────────────────────────────────────────
@@ -4697,6 +4722,7 @@ function fallbackToStageMedia(seq, previous, resumeOnlySid = '') {
 // Kept for the entire HTTPS route, including terminal failures: showing a tab
 // must never turn a denied ticket into a fresh WebRTC /offer.
 let httpsStageRoute = null;
+let lastStageGrantEpoch = null;
 function retryStageMedia(generation, previous, stalled = false) {
     const route = httpsStageRoute;
     const sid = route?.liveSid || route?.acceptedSid;
@@ -4783,13 +4809,40 @@ function recoverOnStageReturn() {
     }
 }
 window.addEventListener('online', recoverOnStageReturn);
-window.addEventListener('kunyu-stage-media-granted', () => {
+window.addEventListener('kunyu-stage-media-granted', (event) => {
     document.body.classList.remove('audience-standby');
+    stageMediaStandby = false;
+    const route = httpsStageRoute;
+    const epoch = Number(event?.detail?.epoch);
+    const freshGrant = !Number.isFinite(epoch) || epoch !== lastStageGrantEpoch;
+    if (Number.isFinite(epoch)) lastStageGrantEpoch = epoch;
+    if (route) {
+        route.standby = false;
+        if (freshGrant) route.probes = 0;
+        if (pc && pc.transport === 'https'
+                && (pc.connectionState === 'closed' || pc.connectionState === 'failed')) {
+            try { pc.close(); } catch (_) { /* ignore */ }
+            pc = null; setSessionId(null);
+        }
+        const sid = route.liveSid || route.acceptedSid;
+        if (!pc && sid && !manualDisconnect && canSwitchStageMedia()
+                && (freshGrant || route.retryOnGrant || route.failed)) {
+            route.pending = true;
+        }
+        route.retryOnGrant = false;
+    }
     recoverOnStageReturn();
 });
 window.addEventListener('kunyu-stage-media-standby', () => {
     clearFirstFrameTicket();
-    if (httpsStageRoute) { httpsStageRoute.standby = true; httpsStageRoute.pending = false; }
+    stageMediaStandby = true;
+    viewerAudioOverride = false;
+    if (httpsStageRoute) {
+        if (httpsStageRoute.pending) httpsStageRoute.retryOnGrant = true;
+        httpsStageRoute.standby = true;
+        httpsStageRoute.pending = false;
+    }
+    applyViewerAudio();
 });
 function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '') {
     if (seq !== connectSeq || pc !== previous || !canSwitchStageMedia()) return false;
@@ -4811,8 +4864,13 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
         if (generation !== connectSeq) return;
         pc = null; setSessionId(null); updateStatus(false);
         clearSubtitles(); failOpening(reason); showError(reason);
-        if (retryable) retryStageMedia(generation, null);
-        else if (httpsStageRoute) httpsStageRoute.pending = false;
+        if (httpsStageRoute) httpsStageRoute.failed = true;
+        if (retryable) {
+            if (httpsStageRoute && httpsStageRoute.standby) httpsStageRoute.retryOnGrant = true;
+            retryStageMedia(generation, null);
+        } else if (httpsStageRoute) {
+            httpsStageRoute.pending = false;
+        }
     }
     try {
         link = window.KunyuStageMedia.open({
@@ -4823,11 +4881,11 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
                     link.close(); failed('节目已变更，已停止续接'); return;
                 }
                 if (typeof info.sessionid === 'string' && info.sessionid) httpsStageRoute.acceptedSid = info.sessionid;
+                httpsStageRoute.failed = false;
                 setSessionId(info.sessionid);
                 viewerInstance = info.viewer_instance;
-                viewerAudioOwner = !!info.audio_owner;
+                applyViewerState({audio_owner: !!info.audio_owner});
                 appliedVoice = info.voice || '';
-                applyViewerAudio();
                 _answerAppliedAt = performance.now();
                 markStageLive();
             },
@@ -9165,16 +9223,25 @@ window.addEventListener('pageshow', function (event) {
         if (closedInfo) showClosed(closedInfo); else hide();
     }
     let pollSeq = 0, pollAbort = null, lastWsStateAt = 0, lastHttpPollAt = 0;
+    const WS_STATE_FRESH_MS = 5000;
     window.addEventListener('kunyu-show-state', function (e) {
         if (!e || !e.detail) return;
         lastWsStateAt = Date.now();
+        // A newer authoritative push makes every in-flight HTTP snapshot obsolete:
+        // a late response for the previous meeting must never roll the display back.
+        pollSeq += 1;
+        if (pollAbort) { try { pollAbort.abort(); } catch (_) { /* ignore */ } pollAbort = null; }
         apply(e.detail);
     });
     function poll(force) {
         if (window.__kunyuStandalone || document.hidden) return;
-        // 舞台 WS 在线且已同步过状态时，退避至 15s 兜底轮询，消除每 1.5s 的冗余 HTTP 请求。
+        // Only a role that the server pushes state to (display/viewer) and that
+        // received a recent push may back off; the primary operator socket has no
+        // same-revision push, and a stale/missed stream falls back to 1.5s polling.
         const now = Date.now();
-        if (!force && lastWsStateAt && window.ShowAgent?.wsOpen?.() && now - lastHttpPollAt < 15000) return;
+        const wsPushActive = !!(window.ShowAgent?.wsOpen?.() && window.ShowAgent?.statePush?.()
+            && lastWsStateAt && now - lastWsStateAt <= WS_STATE_FRESH_MS);
+        if (!force && wsPushActive && now - lastHttpPollAt < 15000) return;
         lastHttpPollAt = now;
         const seq = ++pollSeq;
         if (pollAbort) { try { pollAbort.abort(); } catch (_) { /* ignore */ } }

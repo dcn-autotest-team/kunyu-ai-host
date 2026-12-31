@@ -176,6 +176,36 @@ class StageFirstFrameRetry(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.page.evaluate("sessionid"))
         await self.page.clock.fast_forward(20000)
         await asyncio.sleep(0.3)
+
+    async def test_regrant_after_standby_resumes_failed_media_same_programme(self):
+        await self.begin()
+        await self.first_frame_wait()
+        await self.page.evaluate("dispatchEvent(new Event('kunyu-stage-media-standby'))")
+        await self.attaches[-1].close(code=1012)
+        await self.page.wait_for_function("!pc", timeout=4000)
+        await self.page.clock.fast_forward(5000)
+        self.assertEqual(self.counts(), (1, 1, 0))
+        await self.page.evaluate(
+            "dispatchEvent(new CustomEvent('kunyu-stage-media-granted',{detail:{epoch:2}}))")
+        await self.page.clock.fast_forward(1000)
+        await self.attach(2)
+        await self.first_frame_wait()
+        self.assertEqual((self.tickets[-1]["resume"], self.tickets[-1].get("resume_only")),
+                         (SID, True))
+        self.assertEqual(self.counts(), (2, 2, 0))
+
+    async def test_drop_after_regrant_resumes_same_programme(self):
+        await self.begin()
+        await self.first_frame_wait()
+        await self.page.evaluate(
+            "dispatchEvent(new CustomEvent('kunyu-stage-media-granted',{detail:{epoch:2}}))")
+        await self.attaches[-1].close(code=1012)
+        await self.page.wait_for_function("!pc", timeout=4000)
+        await self.page.clock.fast_forward(1000)
+        await self.attach(2)
+        await self.first_frame_wait()
+        self.assertEqual((self.tickets[-1]["resume"], self.tickets[-1].get("resume_only")),
+                         (SID, True))
         self.assertEqual(self.counts(), (2, 2, 0))
 
 

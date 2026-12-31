@@ -110,6 +110,28 @@ def _safety_program_state(scene: Any, data: Any = None) -> bool:
     return False
 
 
+def onair_output_signature(snapshot: Any) -> str:
+    """Identity of what the stage was asked to put on air.
+
+    Private preview/graphic-preview edits advance the global revision without
+    changing this signature, so an in-flight output receipt for the same live
+    cue remains confirmable (and rollback remains possible).
+    """
+    if not isinstance(snapshot, dict):
+        return ""
+    display = snapshot.get("display") if isinstance(snapshot.get("display"), dict) else {}
+    try:
+        return json.dumps([
+            snapshot.get("program"),
+            (snapshot.get("graphic") or {}).get("program")
+            if isinstance(snapshot.get("graphic"), dict) else None,
+            snapshot.get("audio"),
+            {k: display.get(k) for k in ("presenter", "avatar_id", "voice", "voice_theme", "bigscreen")},
+        ], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return ""
+
+
 # 由舞台页执行、需要 command + ack 的本地动作。
 STAGE_ACTIONS = frozenset({
     "avatar_start",
@@ -851,8 +873,13 @@ class ShowState:
 
         self._frame_bytes: Optional[bytes] = None
         self._frame_ts_ms: Optional[int] = None
+        # Server clock when the frame was accepted. Device clocks (stage Date.now)
+        # can be skewed or jump; freshness must only trust this arrival time.
+        self._frame_received_at_ms: Optional[int] = None
         self._frame_size = (0, 0)
         self._frame_seq = 0
+        self._served_frame_identity = None
+        self._served_frame_ts: Optional[int] = None
 
         self._lease: Optional[Dict[str, Any]] = None
         self._monitor_active = False
@@ -1336,8 +1363,8 @@ class ShowState:
         if self._frame_bytes is None:
             return {"available": False, "ts": None, "age_sec": None, "width": 0, "height": 0}
         age = None
-        if self._frame_ts_ms is not None:
-            age = round(max(0.0, (now - self._frame_ts_ms) / 1000.0), 2)
+        if self._frame_received_at_ms is not None:
+            age = round(max(0.0, (now - self._frame_received_at_ms) / 1000.0), 2)
         return {
             "available": True,
             "ts": self._frame_ts_ms,
@@ -1845,6 +1872,10 @@ class ShowState:
             active = bool(text)
         with self._lock:
             if not active or not text:
+                # A delayed clear from an older meeting instance must not wipe
+                # the caption the current stage is actually showing.
+                if not self._live_caption_scope_ok_locked(data):
+                    return False
                 changed = self._caption_current is not None
                 self._caption_current = None
                 return changed
@@ -2112,15 +2143,50 @@ class ShowState:
         elif ts < 10 ** 12:  # 秒级时间戳统一成毫秒
             ts = int(ts * 1000)
         with self._lock:
+            # A client millisecond clock can map two different frames to the same
+            # externally visible ts. Keep ts as the frame identity clients compare
+            # (since_ts), so a changed frame advances it by one millisecond.
+            if (self._frame_ts_ms is not None and ts == self._frame_ts_ms
+                    and (blob != self._frame_bytes
+                         or (width, height) != self._frame_size)):
+                ts = self._frame_ts_ms + 1
             self._frame_bytes = blob
             self._frame_ts_ms = ts
+            self._frame_received_at_ms = now
             self._frame_size = (width, height)
             self._frame_seq += 1
         return True
 
+    def frame_is_fresh(self, max_age_ms: int, now_ms: Optional[int] = None) -> bool:
+        now = int(now_ms if now_ms is not None else self._clock())
+        with self._lock:
+            return bool(self._frame_bytes is not None
+                        and self._frame_received_at_ms is not None
+                        and now - self._frame_received_at_ms <= max_age_ms)
+
+    def clear_live_caption_current(self) -> bool:
+        """Drop the page-owned current caption without touching recent history."""
+        with self._lock:
+            if self._caption_current is None:
+                return False
+            self._caption_current = None
+            return True
+
     def frame(self) -> tuple:
         with self._lock:
             return self._frame_bytes, self._frame_ts_ms, self._frame_size
+
+    def frame_ts_for_identity(self, identity: Any, ts: int) -> int:
+        """Return a stable ts that uniquely identifies this frame across sources."""
+        value = int(ts or 0)
+        with self._lock:
+            if self._served_frame_identity == identity and self._served_frame_ts is not None:
+                return self._served_frame_ts
+            if self._served_frame_ts is not None and value <= self._served_frame_ts:
+                value = self._served_frame_ts + 1
+            self._served_frame_identity = identity
+            self._served_frame_ts = value
+            return value
 
     # ─── 状态变更辅助 ────────────────────────────────────────────────
     @property
@@ -2174,7 +2240,8 @@ class ShowState:
             }
 
     def _revert_failed_rundown(self, saved: Dict[str, Any], expected_revision: int,
-                               now: Optional[int] = None) -> Optional[Dict[str, Any]]:
+                               now: Optional[int] = None,
+                               committed: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
         """Undo a committed rundown_take that never reached the stage.
 
         The caller only advances the host after the stage confirms. Leaving the
@@ -2183,13 +2250,23 @@ class ShowState:
         host. Restore the exact previous programme/graphic/voice and publish a
         fresh revision so the stage (which may already have applied the failed
         cue) rolls back with the server. Returns None if another command
-        changed the revision while the receipt was pending.
+        changed the live programme while the receipt was pending.
         """
         with self._lock:
-            if not saved or self._revision != expected_revision:
+            if not saved:
                 return None
+            if self._revision != expected_revision:
+                # Private preview edits can bump the global revision without
+                # touching live output; allow rollback only for that case and
+                # keep the newer private preview intact.
+                if (not committed or self._revision < expected_revision
+                        or onair_output_signature(self.snapshot(now)) != onair_output_signature(committed)):
+                    return None
+            current_preview = copy.deepcopy(self._graphic.get("preview"))
             self._program = copy.deepcopy(saved["program"])
-            self._graphic = copy.deepcopy(saved["graphic"])
+            graphic = copy.deepcopy(saved["graphic"])
+            graphic["preview"] = current_preview
+            self._graphic = graphic
             for key in ("voice", "voice_theme"):
                 if key in saved["display"]:
                     self._display[key] = copy.deepcopy(saved["display"][key])
@@ -2838,9 +2915,31 @@ class ShowState:
         if prepare is not None:
             # Runs only for a new command that passed idempotency, lease and
             # revision checks (e.g. resolve deck metadata before preview).
+            prepared_meeting = self._host_meeting_stamp()
             prepared = prepare(payload, action)
             if asyncio.iscoroutine(prepared) or isinstance(prepared, asyncio.Future):
                 await prepared
+            # Async preparation (e.g. deck meta) yields to other commands. The
+            # earlier checks are stale by now: revalidate before mutating so a
+            # slower older selection cannot overwrite a newer preview.
+            with self._lock:
+                fresh_now = max(now, int(self._clock()))
+                if not is_lease_action:
+                    lease = self.active_lease(fresh_now)
+                    if not lease or not lease_id or lease_id != lease.get("id"):
+                        raise ShowCommandError("需要有效的编导租约：请先 lease_acquire", 403,
+                                               "lease_required",
+                                               data={"revision": self._revision,
+                                                     "state": self.snapshot(fresh_now)})
+                    if expected != self._revision:
+                        raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
+                                               409, "conflict",
+                                               data={"revision": self._revision,
+                                                     "state": self.snapshot(fresh_now)})
+                if self._host_meeting_stamp() != prepared_meeting:
+                    raise ShowCommandError("会议已变化，请核对后再操作。", 409, "conflict",
+                                           data={"revision": self._revision,
+                                                 "state": self.snapshot(fresh_now)})
 
         mutated = False
         effect_result: Optional[Dict[str, Any]] = None
@@ -3438,7 +3537,8 @@ class ShowState:
             extra.pop("stage_result", None)
             snapshot = self.snapshot(now)
         if action == "rundown_take" and degraded and rundown_saved is not None:
-            reverted = self._revert_failed_rundown(rundown_saved, snapshot["revision"], now)
+            reverted = self._revert_failed_rundown(rundown_saved, snapshot["revision"], now,
+                                                   committed=snapshot)
             if reverted is not None:
                 failed_revision = snapshot["revision"]
                 snapshot = reverted

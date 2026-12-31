@@ -15,6 +15,7 @@
     const FRAME_FIRST_TIMEOUT_MS = 6000;
     const FRAME_STREAM_TIMEOUT_MS = 4000;
     const STATE_POLL_MS = 250;
+    const FRAME_SLOW_LATENCY_MS = 1200;
 
     let surface = null;
     let els = null;
@@ -36,6 +37,9 @@
     let frameHas = false;
     let frameAbort = null;
     let frameActive = false;
+    let frameSlow = false;
+    let frameNoFrame = false;
+    let frameMetaKey = null;
     let lastFrameState = null;
     let audio = null;
     let audioRequested = false;
@@ -342,6 +346,7 @@
             frameHas = false;
             frameTs = 0;
             frameHash = '';
+            frameNoFrame = true;
             if (els?.frame) els.frame.hidden = true;
         }
     }
@@ -358,10 +363,16 @@
         const gen = frameGen;
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         frameAbort = controller;
-        // 首帧等待弱网/慢解码要留余量；有帧后缩短超时，避免失效连接长期挂起。
+        const startedAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        // 首帧等待弱网/慢解码留余量；有帧后缩短超时，慢流再延长，避免失效连接长期挂起。
         // frameBusy 保证同一时刻只有一个取帧请求，不并发积压。
-        const timeout = setTimeout(() => { try { controller?.abort(); } catch (_) { /* ignore */ } },
-            frameHas ? FRAME_STREAM_TIMEOUT_MS : FRAME_FIRST_TIMEOUT_MS);
+        const timeoutMs = !frameHas ? FRAME_FIRST_TIMEOUT_MS
+            : (frameSlow ? FRAME_FIRST_TIMEOUT_MS : FRAME_STREAM_TIMEOUT_MS);
+        let timedOut = false;
+        const timeout = setTimeout(() => {
+            timedOut = true;
+            try { controller?.abort(); } catch (_) { /* ignore */ }
+        }, timeoutMs);
         try {
             const headers = {};
             const token = controlToken();
@@ -374,7 +385,23 @@
                 cache: 'no-store', headers, signal: controller?.signal,
             });
             if (!frameActive || gen !== frameGen) return;
+            if (response.status === 401 || response.status === 403) {
+                stopFramePolling(true);
+                queueSync();
+                return;
+            }
             if (response.status === 204) return;
+            if (response.status === 404) {
+                if (frameHas || !frameNoFrame) {
+                    frameHas = false;
+                    frameTs = 0;
+                    frameHash = '';
+                    frameNoFrame = true;
+                    if (els?.frame) els.frame.hidden = true;
+                    queueSync();
+                }
+                return;
+            }
             if (!response.ok) return;
             const ts = Number(response.headers.get('X-Frame-Ts') || 0);
             const hash = String(response.headers.get('X-Frame-Hash') || '');
@@ -397,13 +424,20 @@
             if (!ctx) { bitmap.close?.(); return; }
             ctx.drawImage(bitmap, 0, 0);
             bitmap.close?.();
+            const recovered = !frameHas || frameNoFrame;
             frameTs = ts;
             frameHash = hash;
             frameHas = true;
+            frameNoFrame = false;
             canvas.hidden = false;
             const art = byId('guideArt');
             if (art) art.hidden = true;
+            if (recovered) queueSync();
+            const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+            if (elapsed > FRAME_SLOW_LATENCY_MS) frameSlow = true;
+            else if (elapsed < 900) frameSlow = false;
         } catch (_) {
+            if (timedOut) frameSlow = true;
             /* 网络抖动/离线：保留上一帧或缩略图，不把预览闪黑。 */
         } finally {
             clearTimeout(timeout);
@@ -875,6 +909,12 @@
                 } catch (_) { /* ignore */ }
             } else if (nativeAvatar) {
                 if (face) setArt('./api/avatar/' + encodeURIComponent(face) + '/thumbnail');
+                const frameKey = String(s.meeting?.instance_id || '') + '|' + String(s.meeting?.program_session_id || '') + '|' + String(s.avatar?.sessionid || '');
+                if (frameMetaKey !== null && frameMetaKey !== frameKey) {
+                    stopFramePolling(true);
+                    frameSlow = false;
+                }
+                frameMetaKey = frameKey;
                 lastFrameState = s;
                 lastRender.wantFrame = true;
                 if (frameHas && els.frame) { els.frame.hidden = false; if (art) art.hidden = true; }
@@ -899,10 +939,12 @@
         const appliedCurrent = stageOnline && Number.isFinite(Number(applied))
             && Number(applied) === Number(revision);
         const background = stageInfo.viewport?.visible === false;
-        const onair = appliedCurrent;
+        const frameWaiting = nativeAvatar && lastRender.wantFrame && !frameHas && frameNoFrame;
+        const onair = appliedCurrent && !frameWaiting;
         let tag = '';
         if (!stageOnline) tag = '大屏离线 · 示意';
         else if (background) tag = '后台大屏 · 实况';
+        else if (frameWaiting) tag = '等待舞台画面 · 示意';
         else if (appliedCurrent) tag = '当前环节 · 已上屏';
         else tag = '当前环节 · 待确认';
         return {

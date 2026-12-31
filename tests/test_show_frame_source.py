@@ -171,6 +171,57 @@ class ShowFrameFallbackTest(unittest.IsolatedAsyncioTestCase):
         legacy = await self.client.get("/api/show/frame")
         self.assertEqual(await legacy.read(), raw + b"new")
 
+    async def test_stage_frame_freshness_uses_server_receipt_clock(self):
+        import base64
+        now = int(time.time() * 1000)
+        fresh = b"\xff\xd8\xff\xe0" + b"fresh" * 40
+        self.assertTrue(self.state.set_frame({
+            "jpeg": base64.b64encode(fresh).decode("ascii"),
+            "w": 480, "h": 270, "ts": now - 100_000,  # skewed slow device clock
+        }, now_ms=now))
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(await resp.read(), fresh)
+        self.assertNotIn("X-Frame-Source", resp.headers)
+        self.assertEqual(resp.headers["X-Frame-Ts"], str(now - 100_000))
+        # A fast device clock must not keep a frame fresh after 6s without receipt.
+        stale = b"\xff\xd8\xff\xe0" + b"stale" * 40
+        self.assertTrue(self.state.set_frame({
+            "jpeg": base64.b64encode(stale).decode("ascii"),
+            "w": 480, "h": 270, "ts": now + 10_000,
+        }, now_ms=now - 7_000))
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers["X-Frame-Source"], "avatar-still")
+        self.assertNotEqual(await resp.read(), stale)
+
+    async def test_same_millisecond_still_switch_revalidates_but_same_frame_dedupes(self):
+        green = self.root / "avatars" / "a37" / "stage.jpg"
+        green.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (1280, 720), (1, 255, 2)).save(green, "JPEG", quality=85)
+        red = self.root / "avatars" / "a36" / "stage.jpg"
+        base_ns = 1_700_000_000_000_000_000
+        os.utime(red, ns=(base_ns + 100, base_ns + 100))
+        os.utime(green, ns=(base_ns + 200, base_ns + 200))
+        first = await self.client.get("/api/show/frame")
+        self.assertEqual(first.status, 200)
+        red_bytes = await first.read()
+        stamp = first.headers["X-Frame-Ts"]
+        for _ in range(9):
+            same = await self.client.get("/api/show/frame", params={"since_ts": stamp})
+            self.assertEqual(same.status, 204)
+            self.assertEqual(await same.read(), b"")
+        self.app["opt"].avatar_id = "a37"
+        changed = await self.client.get("/api/show/frame", params={"since_ts": stamp})
+        self.assertEqual(changed.status, 200)
+        green_bytes = await changed.read()
+        self.assertNotEqual(green_bytes, red_bytes)
+        self.assertNotEqual(changed.headers["X-Frame-Ts"], stamp)
+        cached = await self.client.get(
+            "/api/show/frame", headers={"If-None-Match": changed.headers["ETag"]})
+        self.assertEqual(cached.status, 304)
+        self.assertEqual(await cached.read(), b"")
+
     async def test_live_frame_fallback_advances_ts(self):
         self.assertTrue(self.source.observe(_frame(), now=0.0))
         first = await self.client.get("/api/show/frame")

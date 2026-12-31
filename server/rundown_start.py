@@ -461,6 +461,24 @@ def observe(app, owner, expected, plan, first, *, dispatch=False, receiver=None)
             snap["lease"]["control_run"], presenter, native, mode, base, voice)
 
 
+def proof_compatible(ticket_proof, current_proof) -> bool:
+    """An otherwise identical stage may upgrade lowband -> webrtc mid-ticket.
+
+    Downgrade, identity/revision/lease/session changes and any non-forward mode
+    change remain refused, so a stale ticket can never open a different stage.
+    """
+    if current_proof == ticket_proof:
+        return True
+    if not isinstance(ticket_proof, tuple) or not isinstance(current_proof, tuple):
+        return False
+    if len(ticket_proof) != len(current_proof) or len(ticket_proof) < 3:
+        return False
+    mode_index = len(ticket_proof) - 3
+    return (ticket_proof[mode_index] == "lowband" and current_proof[mode_index] == "webrtc"
+            and ticket_proof[:mode_index] == current_proof[:mode_index]
+            and ticket_proof[mode_index + 1:] == current_proof[mode_index + 1:])
+
+
 def register(brain, registry, expected, actor, serialized, revision, verify):
     """No event-loop interleaving between final guard and publication.
 
@@ -536,8 +554,12 @@ def setup(app):
             raise Refused("first_cue", _first_cue_detail(first_raw))
         prior = state._host_meeting_stamp()
         source = await check_voice(proof, agenda)
-        if state._host_meeting_stamp() != prior or observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver) != proof:
+        second = observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver)
+        if state._host_meeting_stamp() != prior or not proof_compatible(proof, second):
             raise Refused("stage_unready")
+        if second[-3] == "webrtc" and not approved:
+            first_raw = next(c for c in plan["cues"] if c["minutes"] > 0)
+            raise Refused("first_cue", _first_cue_detail(first_raw))
         if len(tickets) >= 128:
             raise Refused("busy")
         token, attempt = secrets.token_urlsafe(32), uuid.uuid4().hex
@@ -568,8 +590,13 @@ def setup(app):
                 def verify():
                     if time.monotonic() >= deadline or state._host_meeting_stamp() != prior:
                         raise Refused("meeting_changed")
-                    if observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver) != proof:
+                    current = observe(app, owner, expected, plan, agenda[0]["id"], receiver=receiver)
+                    if not proof_compatible(proof, current):
                         raise Refused("stage_unready")
+                    # A lowband ticket upgraded to WebRTC must satisfy the
+                    # WebRTC fixed-opening contract; the upgrade never relaxes it.
+                    if current[-3] == "webrtc":
+                        read_plan(record, expected, fixed_opening=True)
 
                 verify()
                 from host.runner import runner
@@ -612,7 +639,7 @@ def setup(app):
                             return (runner.brain is brain and brain.sessionid == proof[1]
                                     and brain.state == "discussing" and brain.current == 0
                                     and brain._cue_epoch == 0 and not brain._standby and not brain._muted
-                                    and observe(app, owner, expected, plan, agenda[0]["id"], dispatch=True, receiver=receiver) == proof)
+                                    and proof_compatible(proof, observe(app, owner, expected, plan, agenda[0]["id"], dispatch=True, receiver=receiver)))
                         except Exception:
                             return False
 

@@ -1969,6 +1969,33 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(successes + duplicates + errors, 10000)
         self.assertGreater(successes, 5000)
 
+    async def test_async_prepare_revalidates_revision_before_mutating(self):
+        lease = await self._acquire()
+        gate = asyncio.Event()
+
+        async def delayed(payload, action):
+            await gate.wait()
+
+        first = asyncio.create_task(self.state.execute({
+            "actor": "director", "action": "preview_set", "lease_id": lease,
+            "expected_revision": 0, "command_id": "slow-a",
+            "args": {"scene": "holding", "data": {"title": "A"}},
+        }, prepare=delayed))
+        await asyncio.sleep(0)
+        second = await self.state.execute({
+            "actor": "director", "action": "preview_set", "lease_id": lease,
+            "expected_revision": 0, "command_id": "fast-b",
+            "args": {"scene": "holding", "data": {"title": "B"}},
+        })
+        self.assertEqual(second["revision"], 1)
+        gate.set()
+        with self.assertRaises(ShowCommandError) as caught:
+            await first
+        self.assertEqual(caught.exception.status, 409)
+        snap = self.state.snapshot()
+        self.assertEqual(snap["preview"]["data"]["title"], "B")
+        self.assertEqual(snap["revision"], 1)
+
 
 class AuditPersistenceTest(unittest.TestCase):
     """#349：审计重启不再归零；查询内存/文件混合且降级可见。"""
