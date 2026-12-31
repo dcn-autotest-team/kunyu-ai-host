@@ -344,6 +344,27 @@ def split_remote(value: str) -> tuple[str, str]:
     return remote, branch
 
 
+def health_payload_ok(doc: object) -> bool:
+    """Accept only a real host/status ready payload, not any HTTP 200 JSON."""
+    if not isinstance(doc, dict) or doc.get("code") != 0:
+        return False
+    data = doc.get("data")
+    if not isinstance(data, dict) or not data:
+        return False
+    if type(data.get("running")) is not bool:
+        return False
+    if "brain" not in data:
+        return False
+    brain = data.get("brain")
+    if brain is not None and not isinstance(brain, dict):
+        return False
+    if "tts_backend" in data:
+        tts_backend = data.get("tts_backend")
+        if not isinstance(tts_backend, str) or not tts_backend.strip():
+            return False
+    return True
+
+
 def poll_health(api_url: str, timeout: float = HEALTH_TIMEOUT,
                 interval: float = HEALTH_INTERVAL) -> bool:
     url = api_url.rstrip("/") + "/api/host/status"
@@ -352,8 +373,9 @@ def poll_health(api_url: str, timeout: float = HEALTH_TIMEOUT,
         try:
             with _opener().open(url, timeout=5.0) as resp:
                 if resp.status == 200:
-                    json.load(resp)
-                    return True
+                    doc = json.load(resp)
+                    if health_payload_ok(doc):
+                        return True
         except Exception:
             pass
         if time.monotonic() >= deadline:

@@ -353,7 +353,8 @@ def apply(*, source: str, reason: str, force: bool = False,
 
 
 def consume(*, queue_dir=None, lock_dir=None, log_path=None, api_fn=None,
-            runner=None, health=None, now=None, min_interval=None) -> dict | None:
+            runner=None, health=None, now=None, min_interval=None,
+            locked: bool = False) -> dict | None:
     """Pop the oldest queued request and restart when idle and not rate-limited."""
     requests = pending(queue_dir=queue_dir)
     if not requests:
@@ -366,7 +367,7 @@ def consume(*, queue_dir=None, lock_dir=None, log_path=None, api_fn=None,
             return None
     item = requests[0]
     result = apply(source=item.get("source", ""), reason=item.get("reason", ""),
-                   api_fn=api_fn, runner=runner, health=health,
+                   api_fn=api_fn, runner=runner, health=health, locked=locked,
                    lock_dir=lock_dir, log_path=log_path, now=now)
     if result.get("status") in ("ok", "failed"):
         _clear([item])

@@ -167,6 +167,86 @@ class RestartRecoveryTest(unittest.TestCase):
         self.assertEqual(self.last_good.read_text().strip(), self.target)
         self.assertEqual(self.log.read_text().splitlines(), ["restart"])
 
+    def test_operator_hold_during_failed_health_skips_recovery_restart(self):
+        hold = sync.RELEASE_DIR / "HOLD"
+
+        def health(_deadline):
+            hold.write_text("operator: investigating")
+            return False
+
+        with patch.object(sync, "health_ok", side_effect=health):
+            self.assertNotEqual(sync.run(False, False), 0)
+        self.assertEqual(self.log.read_text().splitlines(), ["restart"])
+        self.assertEqual(self.outcome(), "rollback-failed")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
+        self.assertEqual(hold.read_text(), "operator: investigating")
+
+    def test_busy_or_unknown_safety_blocks_recovery_restart(self):
+        for reason in ("meeting active", "8010 status unavailable: URLError"):
+            with self.subTest(reason=reason):
+                self.git("reset", "-q", "--hard", self.previous)
+                if self.log.exists():
+                    self.log.unlink()
+                hold = sync.RELEASE_DIR / "HOLD"
+                if hold.exists():
+                    hold.unlink()
+
+                def blocker_after_restart():
+                    return reason if self.log.exists() else None
+
+                with patch.dict(os.environ, {"CTL_MODE": "first"}), \
+                     patch.object(sync, "blocker", side_effect=blocker_after_restart):
+                    self.assertNotEqual(sync.run(False, False), 0)
+                self.assertEqual(self.log.read_text().splitlines(), ["restart"])
+                self.assertEqual(self.outcome(), "rollback-failed")
+                self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
+                fields = json.loads((self.state / "last.json").read_text())
+                self.assertIn(reason, fields["reason"])
+
+    def test_hold_created_after_fetch_blocks_merge_and_keeps_safety(self):
+        real_git = sync.git
+        hold = sync.RELEASE_DIR / "HOLD"
+
+        def git_with_hold(*args, **kwargs):
+            res = real_git(*args, **kwargs)
+            if args and args[0] == "fetch" and not hold.exists():
+                hold.write_text("manual freeze")
+            return res
+
+        with patch.object(sync, "git", side_effect=git_with_hold), \
+             patch.object(sync, "health_ok") as health:
+            self.assertEqual(sync.run(False, False), 0)
+            health.assert_not_called()
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.previous)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(hold.read_text(), "manual freeze")
+
+    def test_queued_restart_defers_when_hold_appears_after_fetch(self):
+        # HEAD already equals remote target; a queued restart would normally apply.
+        self.git("reset", "-q", "--hard", self.target)
+        queue = self.repo.parent / "queue"
+        queue.mkdir()
+        from scripts import restart_gate
+        item = restart_gate.request("branch-watch", "new branch pr/x", queue_dir=queue)
+        self.assertIsNotNone(item)
+        real_git = sync.git
+        hold = sync.RELEASE_DIR / "HOLD"
+
+        def git_with_hold(*args, **kwargs):
+            res = real_git(*args, **kwargs)
+            if args and args[0] == "fetch" and not hold.exists():
+                hold.write_text("manual freeze")
+            return res
+
+        with patch.object(sync, "git", side_effect=git_with_hold), \
+             patch.object(restart_gate, "QUEUE_DIR", queue), \
+             patch.object(sync.restart_gate, "consume") as consume:
+            self.assertEqual(sync.run(False, False), 0)
+            consume.assert_not_called()
+        self.assertTrue(Path(item).exists())
+        self.assertEqual(hold.read_text(), "manual freeze")
+        self.assertFalse(self.log.exists())
+
 
 class BlockerTest(unittest.TestCase):
     """Defer rules read from host/status + show/state; gates are neutralised."""

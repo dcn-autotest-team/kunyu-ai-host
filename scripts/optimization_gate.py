@@ -2133,13 +2133,18 @@ def _classify_unit_result(rc: int, output: str, ran: int | None) -> tuple[str, s
     """Map a unittest process result to (status, reason).
 
     rc=0 with zero executed tests is NOT a pass: an emptied module would
-    otherwise silently satisfy the curated-test step.
+    otherwise silently satisfy the curated-test step.  A module whose tests
+    are all skipped is also rejected so a required module cannot be hidden
+    behind ``@unittest.skip`` while another module passes.
     """
     if rc == 0:
         if ran is None:
             return "FAIL", "unittest exited 0 but no 'Ran N test' count was found"
         if ran == 0:
             return "FAIL", "unittest ran 0 tests (no evidence)"
+        skipped = re.search(r"OK \(skipped=(\d+)\)", output)
+        if skipped and int(skipped.group(1)) >= ran:
+            return "FAIL", "all unit tests skipped"
         return "PASS", ""
     if ("unittest.loader._FailedTest" in output
             and re.search(r"ModuleNotFoundError|ImportError", output)):
@@ -2152,7 +2157,10 @@ def _classify_unit_result(rc: int, output: str, ran: int | None) -> tuple[str, s
     return "FAIL", (output.strip().splitlines() or ["unknown failure"])[-1]
 
 
-def run_unit_tests(modules: list[str], timeout: int = 240) -> dict:
+def run_unit_tests(modules: list[str], timeout: int = 240,
+                   required: set[str] | None = None) -> dict:
+    if required is None:
+        required = set(CURATED_TESTS) & set(modules)
     rows = []
     for module in modules:
         path = ROOT / (module.replace(".", "/") + ".py")
@@ -2185,6 +2193,8 @@ def run_unit_tests(modules: list[str], timeout: int = 240) -> dict:
         skipped = re.search(r"OK \(skipped=(\d+)\)", output)
         ran_count = int(ran.group(1)) if ran else None
         status, reason = _classify_unit_result(rc, output, ran_count)
+        if status == "SKIP" and module in required:
+            status, reason = "FAIL", f"required module: {reason}"
         rows.append({
             "module": module,
             "status": status,
