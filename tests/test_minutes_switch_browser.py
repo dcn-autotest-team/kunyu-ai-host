@@ -127,7 +127,7 @@ class MinutesSwitchBrowser(unittest.TestCase):
         self.release(page, body=notes("A"), headers={"X-Minutes-Meeting-Id": "A"})
         expect(page.locator("#paper h1")).to_have_text("A会议")
         expect(page.locator("#actionsPanel")).to_be_hidden()
-        with page.expect_request("**/minutes/actions?meeting_id=A"):
+        with page.expect_request("**/minutes/actions?meeting_key=A"):
             self.directory.fulfill(json={"data": {"items": [dict(MEETINGS[0], meeting_id="A")]}})
         expect(page.locator('[data-file="A.md"]')).to_have_attribute("aria-current", "true")
         expect(page.locator("#actionsPanel")).to_be_visible()

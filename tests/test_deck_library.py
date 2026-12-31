@@ -126,6 +126,42 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
         listed = await (await self.client.get("/api/show/decks")).json()
         self.assertEqual(listed["decks"], [entry])
 
+
+    async def test_patch_updates_title_and_speaker_on_server(self):
+        self.deck("a" * 32, {"id": "a" * 32, "title": "旧标题", "pages": 1,
+                             "created_at": "2026-12-10T15:01:38Z"})
+        resp = await self.client.patch(
+            "/api/show/decks/" + "a" * 32, json={"speaker": " 李四 "})
+        self.assertEqual(resp.status, 200)
+        entry = (await resp.json())["deck"]
+        self.assertEqual(entry["title"], "旧标题")
+        self.assertEqual(entry["speaker"], "李四")
+        meta = json.loads((self.root / ("a" * 32) / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["speaker"], "李四")
+        listed = await (await self.client.get("/api/show/decks")).json()
+        self.assertEqual(listed["decks"][0]["speaker"], "李四")
+
+        resp = await self.client.patch(
+            "/api/show/decks/" + "a" * 32, json={"title": "新标题", "speaker": "王五"})
+        self.assertEqual(resp.status, 200)
+        entry = (await resp.json())["deck"]
+        self.assertEqual((entry["title"], entry["speaker"]), ("新标题", "王五"))
+
+        resp = await self.client.patch(
+            "/api/show/decks/" + "a" * 32, json={"speaker": ""})
+        self.assertEqual(resp.status, 200)
+        entry = (await resp.json())["deck"]
+        self.assertEqual(entry["title"], "新标题")
+        self.assertNotIn("speaker", entry)
+        listed = await (await self.client.get("/api/show/decks")).json()
+        self.assertNotIn("speaker", listed["decks"][0])
+
+        for body in ({"speaker": 7}, {}, {"title": ""}):
+            resp = await self.client.patch("/api/show/decks/" + "a" * 32, json=body)
+            self.assertEqual(resp.status, 400, body)
+        resp = await self.client.patch(
+            "/api/show/decks/" + "b" * 32, json={"title": "新稿"})
+        self.assertEqual(resp.status, 404)
     async def test_word_upload_is_still_rejected(self):
         data = FormData()
         data.add_field("file", b"docx-bytes", filename="讲稿.docx")

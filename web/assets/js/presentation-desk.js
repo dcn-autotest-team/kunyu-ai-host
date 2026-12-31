@@ -73,16 +73,32 @@
     try{sessionStorage.setItem(storageKey,JSON.stringify(decks))}catch{}
   }
   /* The server library survives refresh/reboot; local cue linkage stays with the
-     operator's session. Server fields win for identity, local link fields win. */
-  const linkKeys=['cueId','cueTitle','speaker','rundownId','prepared','startPage'];
+     operator's session. Server fields (including speaker when set) win; local
+     link fields fill the rest, and a local speaker survives when the server
+     metadata omits it (legacy uploads). */
+  const linkKeys=['cueId','cueTitle','rundownId','prepared','startPage'];
   function mergeLibrary(items){
-    for(const remote of Array.isArray(items)?items:[]){
-      if(!valid(remote))continue;
-      const local=decks.find(d=>d.id===remote.id);
-      if(!local){decks.push({...remote});continue}
-      const keep={};
-      for(const k of linkKeys)if(local[k]!==undefined)keep[k]=local[k];
-      Object.assign(local,remote,keep);
+    const list=Array.isArray(items)?items:null;
+    if(list){
+      for(const remote of list){
+        if(!valid(remote))continue;
+        const local=decks.find(d=>d.id===remote.id);
+        if(!local){decks.push({...remote});continue}
+        const keep={};
+        for(const k of linkKeys)if(local[k]!==undefined)keep[k]=local[k];
+        Object.assign(local,remote,keep);
+      }
+      // Authoritative library response: purge local copies deleted elsewhere.
+      const remoteIds=new Set(list.filter(valid).map(d=>d.id));
+      const removed=decks.some(d=>!remoteIds.has(d.id));
+      if(removed){
+        decks=decks.filter(d=>remoteIds.has(d.id));
+        const alive=new Set(decks.map(d=>d.id));
+        for(const key of [...positions.keys()]){
+          if(!alive.has(key.split(':').pop()))positions.delete(key);
+        }
+        if(selected&&!decks.some(d=>itemKey(d)===selected))selected='';
+      }
     }
     const seen=new Set();
     decks=decks.filter(d=>!seen.has(d.id)&&seen.add(d.id));
@@ -242,7 +258,7 @@
   let editDlg=null;
   function editDeck(d){
     if(busy||!d)return;
-    const owner=view,info=labels.get(d)||{},origTitle=String(d.title||'');
+    const owner=view,info=labels.get(d)||{},origTitle=String(d.title||''),origSpeaker=String(d.speaker||'');
     if(!editDlg){
       editDlg=document.createElement('dialog');
       editDlg.className='dg-deck-edit-dialog';
@@ -272,22 +288,30 @@
     form.onsubmit=async e=>{
       e.preventDefault();
       const nextTitle=tInput.value.trim().replace(/\s+/g,' ').slice(0,120);
+      const nextSpeaker=sInput.value.trim().replace(/\s+/g,' ').slice(0,80);
       if(!nextTitle){msg.textContent='标题不能为空';tInput.focus();return;}
       save.disabled=cancel.disabled=true;msg.textContent='保存中…';
       try{
-        if(!d.prepared&&nextTitle!==origTitle){
+        const titleChanged=nextTitle!==origTitle, speakerChanged=nextSpeaker!==origSpeaker;
+        if(!d.prepared&&(titleChanged||speakerChanged)){
+          const patch={};
+          if(titleChanged)patch.title=nextTitle;
+          if(speakerChanged)patch.speaker=nextSpeaker;
           const token=(()=>{try{return localStorage.getItem('kunyu_control_token_v1')||''}catch{return ''}})();
           const headers={'Content-Type':'application/json'};if(token)headers['X-Control-Token']=token;
-          const opts={method:'PATCH',headers,body:JSON.stringify({title:nextTitle})};
+          const opts={method:'PATCH',headers,body:JSON.stringify(patch)};
           if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)opts.signal=AbortSignal.timeout(15000);
           const res=await fetch('./api/show/decks/'+encodeURIComponent(d.id),opts);
           let body=null;try{body=await res.json()}catch{}
           if(!res.ok)throw Error(String(body?.message||('保存失败（HTTP '+res.status+'）')));
-          d.title=body?.deck?.title||nextTitle;
+          if(titleChanged)d.title=body?.deck?.title||nextTitle;
+          d.speaker=typeof body?.deck?.speaker==='string'?body.deck.speaker:nextSpeaker;
         }else if(d.prepared){
           d.title=nextTitle;
+          d.speaker=nextSpeaker;
+        }else{
+          d.speaker=nextSpeaker;
         }
-        d.speaker=sInput.value.trim();
         if(!standaloneEdit){
           const cueId=cSel.value;
           if(cueId){

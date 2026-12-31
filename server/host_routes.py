@@ -841,6 +841,7 @@ def _minutes_item(row):
     duration = span if span is not None and span <= 86400 else 0
     return {
         "meeting_id": row.get("meeting_id") or "",
+        "meeting_key": row.get("meeting_key") or "",
         "title": row.get("title") or "",
         "status": row.get("status") or "",
         "file": file_name,
@@ -944,13 +945,14 @@ def _minutes_error(status, message, code="invalid"):
     )
 
 
-def _minutes_markdown(text, *, meeting_id="", file="", generated_at=""):
+def _minutes_markdown(text, *, meeting_id="", file="", generated_at="", meeting_key=""):
     """纪要正文响应；带来源头，调用方不必再猜正文属于哪一场会。"""
     headers = {"Cache-Control": "no-store"}
-    if file or meeting_id or generated_at:
+    if file or meeting_id or generated_at or meeting_key:
         headers["X-Minutes-Meeting-Id"] = str(meeting_id or "")
         headers["X-Minutes-File"] = str(file or "")
         headers["X-Minutes-Generated-At"] = str(generated_at or "")
+        headers["X-Minutes-Meeting-Key"] = str(meeting_key or "")
     return web.Response(text=text, content_type="text/markdown", headers=headers)
 
 
@@ -981,6 +983,7 @@ async def minutes(request):
                 meeting_id=doc.get("meeting_id") or "",
                 file=doc.get("md_name") or "",
                 generated_at=doc.get("generated_at") or "",
+                meeting_key=doc.get("meeting_key") or "",
             )
         # 没有任何纪要：明确 404，绝不退回磁盘上的历史 Markdown。
         return _minutes_error(404, "还没有已生成纪要的会议", "minutes_not_found")

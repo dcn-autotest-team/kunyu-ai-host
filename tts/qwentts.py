@@ -169,6 +169,23 @@ class QwenTTS(BaseTTS):
             return
         logger.info(f"QwenTTS 初始化完成: model={self.model}, voice={voice}")
 
+    def _retire_connection_locked(self, connection_gen):
+        """Retire a connection that cannot pair replies anymore.
+
+        On timeout/error the committed reply may still deliver ``response.created``
+        / ``response.done`` later. Bumping the generation makes those events stale
+        so they can never complete the next sentence; the caller closes the
+        returned client outside the lock.
+        """
+        if connection_gen != self._connection_gen:
+            return None
+        self._connection_gen += 1
+        client = self._tts_client
+        self._tts_client = None
+        self._callback = None
+        self._connection_closed = True
+        return client
+
     def _handle_connection_closed(self, connection_gen, close_status_code, close_msg):
         with self._lock:
             if connection_gen != self._connection_gen:
@@ -227,10 +244,14 @@ class QwenTTS(BaseTTS):
 
             if event_type == 'response.created':
                 if response_id:
-                    self._seen_response_ids.add(response_id)
                     if (pending is not None and pending.status is None
-                            and pending.response_id is None):
+                            and pending.response_id is None
+                            and response_id not in self._seen_response_ids
+                            and response_id not in self._completed_response_ids):
                         pending.response_id = response_id
+                        self._seen_response_ids.add(response_id)
+                    elif response_id not in self._completed_response_ids:
+                        self._seen_response_ids.add(response_id)
                 return
 
             if event_type == 'response.audio.delta':
@@ -308,26 +329,40 @@ class QwenTTS(BaseTTS):
 
             # 等待当前连接的当前回复 response.done（音频在回调中流式处理）
             completed = pending.event.wait(timeout=self.response_timeout)
+            retire = None
             with self._lock:
                 status = pending.status
                 if self._pending_reply is pending:
                     self._pending_reply = None
+                if not completed or status != 'done':
+                    retire = self._retire_connection_locked(pending.connection_gen)
+            if retire is not None:
+                try:
+                    retire.close()
+                except Exception:
+                    logger.exception("QwenTTS 关闭失效连接失败")
 
             if not completed or status != 'done':
                 logger.warning(
                     f"QwenTTS 合成未完成: status={status or 'timeout'}, "
                     f"timeout={self.response_timeout}s")
                 return False
-
             t_end = time.perf_counter()
             logger.info(f"QwenTTS 合成完成，耗时: {t_end - t_start:.2f}s")
             return True
 
         except Exception as e:
+            retire = None
             if pending is not None:
                 with self._lock:
                     if self._pending_reply is pending:
                         self._pending_reply = None
+                    retire = self._retire_connection_locked(pending.connection_gen)
+            if retire is not None:
+                try:
+                    retire.close()
+                except Exception:
+                    logger.exception("QwenTTS 关闭失效连接失败")
             logger.exception(f"QwenTTS txt_to_audio 异常: {e}")
             return False
 

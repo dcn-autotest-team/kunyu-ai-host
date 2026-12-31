@@ -164,6 +164,8 @@ class MinutesActionsBrowserTest(unittest.IsolatedAsyncioTestCase):
             # 真 GET /actions 会 404，验证前端不把它当崩溃。
             self._list_item(GHOST_DOC, GHOST_LIST_ID, "2026-12-15T11:00:05"),
         ]
+        self.items[0]["meeting_key"] = KEY
+        self.items[1]["meeting_key"] = EMPTY_KEY
 
         self.runner = web.AppRunner(self._build_app())
         await self.runner.setup()
@@ -287,7 +289,7 @@ class MinutesActionsBrowserTest(unittest.IsolatedAsyncioTestCase):
         return (await response.json())["data"]["actions"]
 
     async def patch_api(self, item_id, **fields):
-        payload = {"meeting_id": MID, "item_id": item_id, **fields}
+        payload = {"meeting_id": MID, "meeting_key": KEY, "item_id": item_id, **fields}
         response = await self.page.request.patch(
             self.base + "/api/host/minutes/actions", data=payload)
         self.assertTrue(response.ok)
